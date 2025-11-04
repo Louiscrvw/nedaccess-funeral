@@ -1,0 +1,388 @@
+1) Product vision & information architecture
+Two portals (role-aware, one codebase)
+
+User Portal (Applicant)
+Goal: complete a loan application quickly and correctly.
+Primary flows: start application → upload docs → run KYC → prefill → complete form → submit → track status.
+
+Admin Portal (Ops/Admin)
+Goal: review and manage applications and configuration.
+Primary flows: search/list applications → view application details & KYC → manage lookups → manage form versions → read integration/export details → config & thresholds.
+
+Global navigation
+
+Top AppBar with brand, environment badge (e.g., “UAT”), profile menu, dark-mode toggle.
+
+Left Drawer (responsive): contextual nav items based on role.
+
+Breadcrumbs under AppBar on entity pages (e.g., Applications › #123 › Details).
+
+2) Visual language: Material UI (MUI) theme & UX patterns
+Theme (starting point)
+
+Palette: primary (brand), secondary (accent), success/error/warning, grey ramp. Dark & light modes supported.
+
+Typography: Inter/Roboto; sizes: h1–h6, subtitle1/2, body1/2, button, caption, overline.
+
+Shape: rounded corners (8-12px), soft shadows, comfortable density.
+
+Motion: subtle transitions (opacity/transform 150–200ms) on dialogs, drawers, steppers.
+
+Example MUI theme (drop in src/theme.ts):
+
+import { createTheme } from '@mui/material/styles';
+
+export const theme = createTheme({
+  palette: {
+    mode: 'light',
+    primary: { main: '#0A7D5C' },   // TODO: replace with your brand green
+    secondary: { main: '#2D5BFF' },
+    error: { main: '#D32F2F' },
+    success: { main: '#2E7D32' },
+    warning: { main: '#ED6C02' },
+    background: { default: '#F7F8FA', paper: '#FFFFFF' },
+  },
+  shape: { borderRadius: 10 },
+  typography: {
+    fontFamily: `'Inter', 'Roboto', 'Helvetica', 'Arial', sans-serif`,
+    h4: { fontWeight: 700 },
+    button: { textTransform: 'none', fontWeight: 600 }
+  },
+  components: {
+    MuiButton: { styleOverrides: { root: { borderRadius: 12 } } },
+    MuiPaper: { defaultProps: { elevation: 1 } }
+  }
+});
+
+UX patterns we’ll use
+
+Stepper Wizard for the application form (one section per step).
+
+Sticky action bar for “Save & Continue” / “Back” / “Submit” with autosave indicator.
+
+Inline validation + top summary panel on submit errors.
+
+Repeaters with add/remove, reorder (drag handle), item titles (e.g., “Debt Item #2”).
+
+Doc upload dropzones showing accepted types, max size, and AV scan state.
+
+KYC panel with selfie/ID progress states (“Attached”, “Scanning”, “Ready to run”, “Match 92% ✅”).
+
+Empty states (illustrations + button) and skeleton loaders for perceived performance.
+
+3) App architecture & tech choices
+
+React 18 + Vite (SPA; cPanel-friendly static hosting)
+
+Material UI v5 + MUI X DataGrid (admin tables)
+
+Routing: React Router v6, code-split routes
+
+Data fetching & cache: TanStack React Query
+
+Forms: React Hook Form + @hookform/resolvers/zod
+
+State for UI bits: Zustand (light client state) or simple React context
+
+HTTP client: fetch (wrapped) or Axios; JWT via OIDC (Keycloak)
+
+Build: env-driven (VITE_API_BASE_URL, VITE_AUTH_*), dark mode saved in localStorage
+
+i18n: optional with react-i18next (en-ZA default)
+
+Folder structure
+
+src/
+  app/               # providers (Theme, Router, Auth, QueryClient)
+  components/        # shared UI (FormField, Dropzone, Repeater, StatusChip)
+  features/
+    auth/
+    applications/    # list, details, wizard
+    kyc/
+    documents/
+    admin/
+      lookups/
+      forms/
+      integrations/
+      config/
+  hooks/
+  lib/               # api client, query keys, guards, formatters
+  pages/             # route-level components
+  theme.ts
+  main.tsx
+
+4) User Portal — feature spec
+4.1 Dashboard
+
+Cards: “Start new application”, most recent application (status chip), KYC status, documents progress bar, checklist “what’s left”.
+
+CTA: Continue where you left off.
+
+4.2 Application Wizard (dynamic form)
+
+Stepper per sections[] of the schema.
+
+Renderer maps field types → MUI:
+
+text/alphanumeric → TextField
+
+numeric → TextField with numeric adorners and min/max
+
+boolean → Switch or Checkbox
+
+date → DatePicker (MUI X)
+
+dropdown → Autocomplete backed by /lookups/:category
+
+group → nested card of fields
+
+repeater → list of “cards” with add/remove/reorder
+
+Visible/Required rules: respected live (hide field, or mark required).
+
+Autosave: on blur or every 600ms debounce; show “Saved just now • ✓”.
+
+Locked identity fields: readOnly with lock icon and tooltip “Locked by KYC—edit requires re-KYC”.
+
+Validation: Zod per field; inline error text + step summary error count.
+
+4.3 Documents
+
+Section UI: one card per required doc, showing accept types and size limit.
+
+Dropzone: drag-and-drop, file preview name, progress bar.
+
+Rules: conditional requirement (e.g., Payslip).
+
+AV state: PENDING/CLEAN/INFECTED chip; block submit if not CLEAN for required docs.
+
+Action: “Open camera” on mobile for selfie/ID capture (uses getUserMedia), or file picker fallback.
+
+4.4 KYC
+
+Attachments view: Selfie, ID front/back (optional hold). Each has:
+
+status chip (Not attached / Attached / Scanned)
+
+“Replace” action, file details
+
+Run KYC button (disabled until required docs attached & CLEAN):
+
+Shows running spinner; then Result card with face similarity % and pass/fail.
+
+Identity extracted panel (surname, names, DOB, ID #, nationality).
+
+“Apply to form” (calls prefill endpoint) → fields lock.
+
+Errors: missing attachments or AV infected show inline alerts with resolution links.
+
+4.5 Review & Submit
+
+Summary screen:
+
+Key fields and computed metrics (Income, Expenses, Instalments, Disposable Income, DTI) with sparklines.
+
+Missing items checklist (sections or documents).
+
+Confirmations (T&Cs, marketing consent, “I confirm information is accurate” box).
+
+Submit CTA:
+
+On success: success screen with application reference, next steps.
+
+On failure: sticky error banner + scroll-to-first-error.
+
+4.6 Application Status & History
+
+Timeline: Created → KYC Passed → Submitted, with timestamps.
+
+Actions: View PDF summary (future), contact support.
+
+5) Admin Portal — feature spec
+5.1 Admin Dashboard
+
+KPIs: submissions today/7d, KYC pass rate, avg DTI, doc failure rate.
+
+Filters: date range, product.
+
+5.2 Applications (search & table)
+
+DataGrid (MUI X) columns: ID, Applicant, Product, Status, Created, Updated, KYC status, DTI.
+
+Filters: status, product, date range, search (ID/email/phone—optional).
+
+Pagination with server-side queries (React Query).
+
+5.3 Application Details (read-only)
+
+Tabs: Overview • Answers • Sections • Documents • KYC • Snapshot • Integration JSON
+
+Overview: timeline, badges, “Open Integration Details” (GET /integrations…).
+
+Answers: nested tree viewer (locked flags).
+
+Sections: repeater tables (Assets, Debts, Insurance).
+
+Documents: metadata table; AV chips; preview if image (no download unless role allows).
+
+KYC: selfie comparisons (similarity, threshold) and extracted identity.
+
+Snapshot: metrics cards.
+
+Admin actions: (future) Re-run KYC, override submit, export.
+
+5.4 Lookups Manager
+
+Table per category with reorder (sort_order), activate/deactivate, inline edit label.
+
+“Add value” dialog; validation on unique value.
+
+5.5 Form Version Manager
+
+List versions (active chip), created date, diff button (future), activate button.
+
+Read-only JSON viewer with schema validation status.
+
+5.6 Integrations
+
+Generate integration token (scopes, expiry). Show plaintext once.
+
+Copy buttons, revoke.
+
+5.7 Config
+
+Display/update (admin-only) runtime flags shown read-only in UI (actual change via backend if exposed):
+
+FACE_MATCH_THRESHOLD, KYC_MAX_SYNC_PAGES, LIVENESS_MODE, STORAGE_KIND.
+
+6) Dynamic Form Renderer — how it works (frontend)
+Component model
+
+<FormWizard applicationId />
+
+pulls schema (GET /products/:key/form), pinned form version, answers/sections snapshot
+
+renders <StepPage> for each section
+
+<FieldRenderer>
+Maps a field JSON definition → MUI input with RHF controller
+
+<RepeaterRenderer>
+Uses RHF FieldArray; each item renders <FieldRenderer> for item fields
+
+Visibility: if visibleWhen fails, hide the field and clear its value from the RHF model on blur/submit.
+
+Required: if visible and required/requiredWhen true, add required rule; display a * in label and aHelperText for errors.
+
+RHF + Zod wiring
+
+Build Zod schema dynamically from form JSON (same rules as backend); same regex patterns; numeric min/max.
+
+Use zodResolver for RHF.
+
+Autosave on debounced change → PATCH /applications/:id/answers or PUT …/section/:key.
+
+Dropdowns
+
+optionsCategory → useLookup(category) hook (React Query) with caching and search support.
+
+For large lists (countries), use Autocomplete with freeSolo disabled.
+
+7) KYC & documents — frontend details
+File capture & upload
+
+Dropzone (react-dropzone or MUI Upload) with client-side checks:
+
+Accept MIME whitelist; max size; multiple=false for most docs.
+
+Mobile camera capture: <input accept="image/*" capture="user"> for selfie; <video/getUserMedia> fallback.
+
+Progress UI: linear progress per doc; show AV state once backend sets it.
+
+KYC run UX
+
+Disable run button until required attachments are present and CLEAN.
+
+When running: show spinner + “We’re analysing your photos securely… (~5–10s)”.
+
+On result:
+
+Pass: green check, similarity %, “Apply to form” (prefill & lock).
+
+Fail: red banner with likely cause (blurry image, face not centered), “Try again” guidance.
+
+8) Security, accessibility, performance
+Security
+
+OIDC login (Keycloak): PKCE, silent refresh; tokens in memory + HttpOnly cookie for API (backend preferred).
+
+Role-based route guards:
+
+User routes require applicant
+
+Admin routes require ops or admin
+
+No PII in console logs; mask ID numbers in UI when redact=on is required.
+
+Accessibility (WCAG 2.1 AA)
+
+Proper labels/aria-describedby, focus order, visible focus states, color contrast ≥ 4.5:1
+
+Keyboard accessible steppers, dialogs, repeaters (add/remove/reorder)
+
+Announce validation errors via aria-live
+
+Performance
+
+Route-level code splitting; prefetch likely next step in wizard
+
+React Query caching; background refetch on window focus
+
+Debounced autosave; avoid over-render (memoized FieldRenderer)
+
+Virtualized lists if repeater items grow large (>50)
+
+9) API integration (front → back)
+
+Env
+
+VITE_API_BASE_URL=https://api.example.com
+VITE_AUTH_ISSUER=https://<keycloak>/realms/<realm>
+VITE_AUTH_CLIENT_ID=frontend
+
+
+Client patterns
+
+useQuery(['form', productKey], ...)
+
+useMutation for answers/sections with optimistic UI (but verify backend accepts)
+
+Standard error handler maps backend error envelope → MUI Alert + RHF setError
+
+Endpoints used
+
+Lookups, product form, create application, patch answers, put section, documents, uploads (or presign S3), KYC create/attach/run/result, prefill, submit, application details (for admin read)
+
+10) Delivery plan (frontend tasks for your agent)
+
+Project scaffold: Vite + React + TS + MUI + Router + React Query + RHF + Zod; Theme provider, dark mode.
+
+Auth: Keycloak OIDC; route guards; role extraction.
+
+Layout: AppBar/Drawer with role-aware nav; breadcrumbs; responsive breakpoints.
+
+Dashboard (user): resume CTA, progress checklist.
+
+Form Wizard: renderer (fields, group, repeater), visibility/required, autosave, validation.
+
+Documents: dropzones with rules; AV states; camera capture for selfie/ID.
+
+KYC: session attach UI, run KYC, show results, apply prefill & locks.
+
+Review & Submit: computed metrics view, checklist, submit & error handling.
+
+Admin: dashboard, applications list (DataGrid), application details tabs, lookup manager, form version manager, integrations, config.
+
+Polish: a11y QA, skeletons, toasts, error boundary, i18n stubs.
+
+Build & deploy: env wiring, cPanel static hosting guide.

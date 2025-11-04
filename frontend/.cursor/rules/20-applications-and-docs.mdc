@@ -1,0 +1,58 @@
+---
+description: Application CRUD, answers/sections, document registration and analysis. Prevent duplicate drafts per product. Keep forms as source of truth.
+globs:
+  - "src/**/*.{ts,tsx}"
+  - ".cursor/**"
+alwaysApply: true
+---
+
+# Applications & Documents – Contracts (enforced)
+
+## Forms
+- `GET /forms/:productKey` (alias: `GET /products/:key/form`) → active form JSON
+
+## Drafts
+- List: `GET /applications?status=DRAFT` (or `GET /applications/drafts`)
+  - Items include: `id, product_id, status, created_at, updated_at, product_key, product_name, product_short_description`
+- Create: `POST /applications` → `{ id, status: 'DRAFT' }`
+  - **Duplicate block**: returns `409` with
+    ```json
+    {
+      "error": "draft_exists_for_product",
+      "details": { "applicationId": 123, "productId": 3, "createdAt": "..." }
+    }
+    ```
+
+## Answers & Sections
+- Answers: `PATCH /applications/:id/answers` → `{ answers: Record<dotPath, value> }` → `{ updated: string[] }`
+- Sections: `PUT /applications/:id/section/:sectionKey` → `{ data: object|object[] }` → `{ ok: true, itemsCount }`
+
+## Application Documents (register metadata only)
+- Register: `POST /applications/:id/documents`
+  - Local: `{ docKey, filePath, mimeType, sizeBytes }`
+  - S3: `{ docKey, s3: { bucket, key }, mimeType, sizeBytes }`
+- Upload helpers:
+  - `POST /uploads` (multipart `file`) → `{ filePath, mimeType, sizeBytes }`
+  - `POST /uploads/presign` → `{ bucket, key }`
+
+## Analysis
+- Payslip: `POST /applications/:id/payslip/analyze` → `{ ok: true, extracted, confidence, mode }`
+- Bank: `POST /applications/:id/bank-statement/analyze` → `{ ok: true, extracted, mode }`
+- Address: `POST /applications/:id/address-proof/analyze` → `{ ok: true, extracted, mode }`
+- `mode`: `"queries"` (S3 + Textract) or `"regex"` (local OCR/parser)
+- Typical persisted keys (examples):
+  - Payslip: `employment.*`, `income.*`, `payslip.*`
+  - Bank: `bank.*`
+  - Address: `address.*`
+
+## Submit
+- `POST /applications/:id/submit?force=false` → `{ status: 'SUBMITTED', snapshot }` (409 if already submitted unless `force=true`)
+
+## KYC Gate (Application use)
+- Application actions that require KYC pass if user has a **recent PASSED KYC** (no per-application KYC)
+
+### UI Rules
+- DO show product name/description from drafts endpoint
+- DO redirect to existing draft on `409` duplicate
+- DO bind inputs to form schema; send minimal patches
+- DON’T upload binaries directly to app docs without first using `/uploads` or `/uploads/presign`

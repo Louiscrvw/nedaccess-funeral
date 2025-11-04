@@ -1,0 +1,933 @@
+{
+  "version": 5,
+  "productKey": "funeral_cover",
+  "title": "NNLA Funeral Plan Application Form",
+  "description": "Application for Funeral Plan coverage with multiple plan options",
+  
+  "sections": [
+    {
+      "key": "plan_selection",
+      "title": "Plan Selection",
+      "description": "Select your funeral plan coverage options",
+      "fields": [
+        {
+          "key": "individual_plan",
+          "label": "Option A: Individual Funeral Plan",
+          "type": "boolean",
+          "helperText": "Coverage for yourself only"
+        },
+        {
+          "key": "family_plan",
+          "label": "Option B: Family Funeral Plan",
+          "type": "boolean",
+          "helperText": "Coverage for spouse and up to 9 children under 21"
+        },
+        {
+          "key": "parents_plan",
+          "label": "Option C: Parents Funeral Plan",
+          "type": "boolean",
+          "helperText": "Coverage for parents and parents-in-law"
+        },
+        {
+          "key": "extended_plan",
+          "label": "Option D: Extended Family Funeral Plan",
+          "type": "boolean",
+          "helperText": "Coverage for up to 4 extended family members"
+        },
+        {
+          "key": "individual_cover",
+          "label": "Individual Plan - Cover Amount",
+          "type": "dropdown",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.individual_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.individual_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "optionsCategory": "cover_amounts"
+        },
+        {
+          "key": "family_cover",
+          "label": "Family Plan - Cover Amount",
+          "type": "dropdown",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.family_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.family_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "optionsCategory": "cover_amounts"
+        },
+        {
+          "key": "extended_cover",
+          "label": "Extended Family - Cover Amount",
+          "type": "dropdown",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "optionsCategory": "cover_amounts_extended",
+          "helperText": "All extended family members must have the same cover amount"
+        },
+        {
+          "key": "extended_count",
+          "label": "Number of Extended Family Members",
+          "type": "dropdown",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "optionsCategory": "extended_count"
+        },
+        {
+          "key": "staff_application",
+          "label": "Is this a Staff Application?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        }
+      ]
+    },
+    {
+      "key": "financial_needs",
+      "title": "Financial Needs Analysis",
+      "description": "Please answer these questions to ensure this product meets your needs",
+      "fields": [
+        {
+          "key": "product_explained",
+          "label": "Has this Product been explained to you adequately?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        },
+        {
+          "key": "have_dependents",
+          "label": "Do you have any dependents?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        },
+        {
+          "key": "can_afford",
+          "label": "Can you afford this premium?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        }
+      ]
+    },
+    {
+      "key": "applicant",
+      "title": "Applicant Details",
+      "description": "Details of the person applying (if different from Main Insured)",
+      "fields": [
+        {
+          "key": "different_from_insured",
+          "label": "Is the applicant different from the Main Insured?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        },
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "dropdown",
+          "optionsCategory": "title",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "initials",
+          "label": "Initials",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "first_name",
+          "label": "First Name",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "surname",
+          "label": "Surname",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "id_passport",
+          "label": "ID/Passport Number",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          }
+        },
+        {
+          "key": "date_of_birth",
+          "label": "Date of Birth",
+          "type": "date",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "gender",
+          "label": "Gender",
+          "type": "dropdown",
+          "optionsCategory": "gender",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "marital_status",
+          "label": "Marital Status",
+          "type": "dropdown",
+          "optionsCategory": "marital_status",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "cell",
+          "label": "Cell Number",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "email",
+          "label": "Email Address",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "relationship_to_insured",
+          "label": "Relationship to Insured",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "main_insured",
+      "title": "Main Insured Life",
+      "description": "Details of the main person to be insured",
+      "visibleWhen": {
+        "any": [
+          { "fieldKey": "plan_selection.individual_plan", "operator": "eq", "value": true },
+          { "fieldKey": "plan_selection.family_plan", "operator": "eq", "value": true },
+          { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
+        ]
+      },
+      "fields": [
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "dropdown",
+          "optionsCategory": "title",
+          "required": true
+        },
+        {
+          "key": "initials",
+          "label": "Initials",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "first_name",
+          "label": "First Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "surname",
+          "label": "Surname",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "id_passport",
+          "label": "ID/Passport Number",
+          "type": "text",
+          "required": true,
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          }
+        },
+        {
+          "key": "date_of_birth",
+          "label": "Date of Birth",
+          "type": "date",
+          "required": true
+        },
+        {
+          "key": "gender",
+          "label": "Gender",
+          "type": "dropdown",
+          "optionsCategory": "gender",
+          "required": true
+        },
+        {
+          "key": "marital_status",
+          "label": "Marital Status",
+          "type": "dropdown",
+          "optionsCategory": "marital_status",
+          "required": true
+        },
+        {
+          "key": "cell",
+          "label": "Cell Number",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "email",
+          "label": "Email Address",
+          "type": "text"
+        },
+        {
+          "key": "postal_address_line1",
+          "label": "Postal Address Line 1",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "postal_address_line2",
+          "label": "Postal Address Line 2",
+          "type": "text"
+        },
+        {
+          "key": "town",
+          "label": "Town",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "key": "family_members",
+      "title": "Family Plan Members",
+      "description": "Details of family members to be covered",
+      "visibleWhen": {
+        "all": [
+          { "fieldKey": "plan_selection.family_plan", "operator": "eq", "value": true }
+        ]
+      },
+      "fields": [
+        {
+          "key": "include_spouse",
+          "label": "Include Spouse?",
+          "type": "boolean"
+        },
+        {
+          "key": "spouse_initials",
+          "label": "Spouse Initials",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "spouse_first_name",
+          "label": "Spouse First Name",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "spouse_surname",
+          "label": "Spouse Surname",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "spouse_id_passport",
+          "label": "Spouse ID/Passport",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+            ]
+          },
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          }
+        },
+        {
+          "key": "spouse_date_of_birth",
+          "label": "Spouse Date of Birth",
+          "type": "date",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "children_count",
+          "label": "Number of Children to Cover (Under 21)",
+          "type": "dropdown",
+          "optionsCategory": "children_count"
+        },
+        {
+          "key": "children_details",
+          "label": "Children Details (Name, ID, DOB for each child - separated by semicolons)",
+          "type": "text",
+          "helperText": "Example: John Doe, 12345678901, 2010-05-15; Jane Doe, 12345678902, 2012-08-20"
+        }
+      ]
+    },
+    {
+      "key": "parents_details",
+      "title": "Parents Plan Details",
+      "description": "Details of parents to be covered",
+      "visibleWhen": {
+        "all": [
+          { "fieldKey": "plan_selection.parents_plan", "operator": "eq", "value": true }
+        ]
+      },
+      "fields": [
+        {
+          "key": "include_father",
+          "label": "Include Father?",
+          "type": "boolean"
+        },
+        {
+          "key": "father_details",
+          "label": "Father Details (Name, ID, Age Band, Cover Amount)",
+          "type": "text",
+          "helperText": "Example: John Doe Sr, 12345678901, Under 64 years, N$ 10,000",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "include_mother",
+          "label": "Include Mother?",
+          "type": "boolean"
+        },
+        {
+          "key": "mother_details",
+          "label": "Mother Details (Name, ID, Age Band, Cover Amount)",
+          "type": "text",
+          "helperText": "Example: Jane Doe Sr, 12345678902, Under 64 years, N$ 10,000",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "include_father_in_law",
+          "label": "Include Father-in-Law?",
+          "type": "boolean"
+        },
+        {
+          "key": "father_in_law_details",
+          "label": "Father-in-Law Details (Name, ID, Age Band, Cover Amount)",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "include_mother_in_law",
+          "label": "Include Mother-in-Law?",
+          "type": "boolean"
+        },
+        {
+          "key": "mother_in_law_details",
+          "label": "Mother-in-Law Details (Name, ID, Age Band, Cover Amount)",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "extended_details",
+      "title": "Extended Family Details",
+      "description": "Details of extended family members",
+      "visibleWhen": {
+        "all": [
+          { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
+        ]
+      },
+      "fields": [
+        {
+          "key": "member_1_details",
+          "label": "Extended Family Member 1 Details",
+          "type": "text",
+          "helperText": "Name, ID, Relationship, Date of Birth"
+        },
+        {
+          "key": "member_2_details",
+          "label": "Extended Family Member 2 Details",
+          "type": "text",
+          "helperText": "Name, ID, Relationship, Date of Birth"
+        },
+        {
+          "key": "member_3_details",
+          "label": "Extended Family Member 3 Details",
+          "type": "text",
+          "helperText": "Name, ID, Relationship, Date of Birth"
+        },
+        {
+          "key": "member_4_details",
+          "label": "Extended Family Member 4 Details",
+          "type": "text",
+          "helperText": "Name, ID, Relationship, Date of Birth"
+        }
+      ]
+    },
+    {
+      "key": "beneficiary",
+      "title": "Beneficiary Details",
+      "description": "Beneficiary must be over 18 years old",
+      "fields": [
+        {
+          "key": "relationship",
+          "label": "Relationship to Main Insured",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "beneficiary_relationships"
+        },
+        {
+          "key": "id_number",
+          "label": "Beneficiary ID Number",
+          "type": "text",
+          "required": true,
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          }
+        },
+        {
+          "key": "surname",
+          "label": "Beneficiary Surname",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "first_name",
+          "label": "Beneficiary First Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "cell",
+          "label": "Beneficiary Cell Number",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "key": "payment",
+      "title": "Payment Options",
+      "description": "Banking details for debit order",
+      "fields": [
+        {
+          "key": "account_holder",
+          "label": "Account Holder Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "source_of_funds",
+          "label": "Source of Funds/Income",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "bank",
+          "label": "Bank Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "branch",
+          "label": "Branch Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "account_number",
+          "label": "Account Number",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "branch_code",
+          "label": "Branch Code",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "account_type",
+          "label": "Account Type",
+          "type": "dropdown",
+          "optionsCategory": "account_types",
+          "required": true
+        },
+        {
+          "key": "deduction_date",
+          "label": "Preferred Deduction Date",
+          "type": "dropdown",
+          "optionsCategory": "deduction_dates",
+          "required": true
+        }
+      ]
+    },
+    {
+      "key": "declaration",
+      "title": "Declaration",
+      "description": "Please read and confirm",
+      "fields": [
+        {
+          "key": "correspondence",
+          "label": "Preferred correspondence method",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "correspondence_preference"
+        },
+        {
+          "key": "confirm",
+          "label": "I confirm that I have read and understood all declarations",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "key": "date",
+          "label": "Date",
+          "type": "date",
+          "required": true
+        },
+        {
+          "key": "signature_confirmation",
+          "label": "Type your full name as digital signature",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "key": "consultant",
+      "title": "Consultant Details",
+      "description": "Agent/consultant information",
+      "fields": [
+        {
+          "key": "surname",
+          "label": "Consultant Surname",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "first_names",
+          "label": "Consultant First Name(s)",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "staff_code",
+          "label": "Staff Code",
+          "type": "text"
+        },
+        {
+          "key": "namfisa_registered",
+          "label": "Namfisa Registered?",
+          "type": "dropdown",
+          "optionsCategory": "yes_no",
+          "required": true
+        },
+        {
+          "key": "namfisa_license",
+          "label": "Namfisa License Number",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "consultant.namfisa_registered", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "consultant.namfisa_registered", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "signature_confirmation",
+          "label": "Consultant Signature (Type full name)",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "date",
+          "label": "Date",
+          "type": "date",
+          "required": true
+        }
+      ]
+    }
+  ],
+  
+  "optionsCategories": {
+    "yes_no": [
+      { "value": "yes", "label": "Yes" },
+      { "value": "no", "label": "No" }
+    ],
+    "children_count": [
+      { "value": "0", "label": "0" },
+      { "value": "1", "label": "1" },
+      { "value": "2", "label": "2" },
+      { "value": "3", "label": "3" },
+      { "value": "4", "label": "4" },
+      { "value": "5", "label": "5" },
+      { "value": "6", "label": "6" },
+      { "value": "7", "label": "7" },
+      { "value": "8", "label": "8" },
+      { "value": "9", "label": "9" }
+    ],
+    "extended_count": [
+      { "value": "1", "label": "1 Member" },
+      { "value": "2", "label": "2 Members" },
+      { "value": "3", "label": "3 Members" },
+      { "value": "4", "label": "4 Members (Maximum)" }
+    ],
+    "title": [
+      { "value": "mr", "label": "Mr" },
+      { "value": "mrs", "label": "Mrs" },
+      { "value": "ms", "label": "Ms" },
+      { "value": "dr", "label": "Dr" },
+      { "value": "prof", "label": "Prof" }
+    ],
+    "gender": [
+      { "value": "male", "label": "Male" },
+      { "value": "female", "label": "Female" }
+    ],
+    "marital_status": [
+      { "value": "single", "label": "Single" },
+      { "value": "married", "label": "Married" },
+      { "value": "divorced", "label": "Divorced" },
+      { "value": "separated", "label": "Separated" },
+      { "value": "widowed", "label": "Widowed" },
+      { "value": "other", "label": "Other" }
+    ],
+    "cover_amounts": [
+      { "value": "5000", "label": "N$ 5,000" },
+      { "value": "10000", "label": "N$ 10,000" },
+      { "value": "15000", "label": "N$ 15,000" },
+      { "value": "20000", "label": "N$ 20,000" },
+      { "value": "30000", "label": "N$ 30,000" }
+    ],
+    "cover_amounts_extended": [
+      { "value": "5000", "label": "N$ 5,000" },
+      { "value": "10000", "label": "N$ 10,000" },
+      { "value": "15000", "label": "N$ 15,000" },
+      { "value": "20000", "label": "N$ 20,000" }
+    ],
+    "account_types": [
+      { "value": "current", "label": "Current" },
+      { "value": "savings", "label": "Savings" },
+      { "value": "transmission", "label": "Transmission" }
+    ],
+    "deduction_dates": [
+      { "value": "1", "label": "1st of the month" },
+      { "value": "7", "label": "7th of the month" },
+      { "value": "15", "label": "15th of the month" },
+      { "value": "20", "label": "20th of the month" },
+      { "value": "26", "label": "26th of the month" },
+      { "value": "last", "label": "Last day of the month" }
+    ],
+    "correspondence_preference": [
+      { "value": "email", "label": "Email" },
+      { "value": "postal", "label": "Postal Service" }
+    ],
+    "beneficiary_relationships": [
+      { "value": "mother", "label": "Mother" },
+      { "value": "father", "label": "Father" },
+      { "value": "spouse", "label": "Spouse" },
+      { "value": "brother", "label": "Brother" },
+      { "value": "sister", "label": "Sister" },
+      { "value": "aunt", "label": "Aunt" },
+      { "value": "uncle", "label": "Uncle" },
+      { "value": "niece", "label": "Niece" },
+      { "value": "nephew", "label": "Nephew" },
+      { "value": "cousin", "label": "Cousin" },
+      { "value": "grandmother", "label": "Grandmother" },
+      { "value": "grandfather", "label": "Grandfather" }
+    ]
+  },
+  
+  "documents": [
+    {
+      "key": "id_document",
+      "label": "Certified Copy of ID/Passport",
+      "required": true
+    },
+    {
+      "key": "banking_details",
+      "label": "Proof of Banking Details",
+      "required": true
+    }
+  ],
+  
+  "termsAndConditions": {
+    "key": "terms_and_conditions",
+    "title": "Terms and Conditions",
+    "content": "By signing this application form, I acknowledge and agree to the following:\n\n1. GENERAL TERMS\n- I understand that this is an application for funeral cover and does not constitute acceptance by NNLA.\n- NNLA reserves the right to accept or decline this application.\n- All information provided is true and accurate to the best of my knowledge.\n\n2. PREMIUM PAYMENT\n- I authorize NNLA to debit my account on the selected deduction date each month.\n- Cover will only commence once the first premium has been successfully collected.\n- Failure to pay premiums may result in suspension or cancellation of cover.\n\n3. COVER DETAILS\n- Cover amounts and premiums are as selected in this application.\n- Waiting periods apply as per the policy terms.\n- Exclusions and limitations apply as detailed in the policy document.\n\n4. CLAIMS\n- Claims must be reported within 30 days of the event.\n- Required documentation must be submitted for claims processing.\n- NNLA reserves the right to investigate all claims.\n\n5. DATA PROTECTION\n- I consent to NNLA processing my personal information for policy administration.\n- Information may be shared with service providers for policy management.\n- I have the right to access and correct my personal information.\n\n6. CANCELLATION\n- Either party may cancel this policy by providing 30 days written notice.\n- No refund of premiums will be made upon cancellation.\n\n7. CHANGES\n- Any changes to this policy must be requested in writing.\n- Changes are subject to NNLA approval and may affect premiums.\n\nI confirm that I have read, understood, and agree to be bound by these terms and conditions.",
+    "agreementText": "I confirm that I have read and understood all terms and conditions"
+  }
+}

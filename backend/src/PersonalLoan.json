@@ -1,0 +1,328 @@
+{
+  "version": 1,
+  "productKey": "personal_loan",
+  "title": "Personal Loan Application",
+  "description": "Apply for a personal loan to finance your needs. Complete the application with your financial details and receive a credit decision.",
+  "shortDescription": "Quick and easy personal loan application process",
+  "targetAudience": "both",
+    "visibility": { 
+      "user": true, 
+      "agent": true, 
+      "admin": true 
+  },
+  "workflow": {
+    "initial": "APPLICATION",
+    "states": [
+      {
+        "key": "APPLICATION",
+        "label": "Application",
+        "editableBy": ["user", "agent"],
+        "transitions": [{ "to": "SUBMITTED", "action": "submit" }]
+      },
+      {
+        "key": "SUBMITTED",
+        "label": "Submitted",
+        "editableBy": [],
+        "transitions": [{ "to": "UNDER_REVIEW", "action": "start_review" }]
+      },
+      {
+        "key": "UNDER_REVIEW",
+        "label": "Under Review",
+        "editableBy": ["admin", "ops"],
+        "transitions": [
+          { "to": "APPROVED", "when": { "field": "decision.status_admin", "equals": "APPROVED" } },
+          { "to": "REJECTED", "when": { "field": "decision.status_admin", "equals": "REJECTED" } },
+          { "to": "REFERRED", "when": { "field": "decision.status_admin", "equals": "REFERRED" } },
+          { "to": "OFFERED", "when": { "field": "decision.status_admin", "equals": "OFFERED" } }
+        ]
+      },
+      {
+        "key": "APPROVED",
+        "label": "Approved",
+        "editableBy": ["admin", "ops"],
+        "transitions": [{ "to": "OFFERED", "action": "make_offer" }]
+      },
+      {
+        "key": "OFFERED",
+        "label": "Offer Made",
+        "editableBy": ["user", "agent"],
+        "transitions": [
+          { "to": "ACCEPTED", "when": { "field": "offer.user_decision", "equals": "ACCEPT" } },
+          { "to": "DECLINED", "when": { "field": "offer.user_decision", "equals": "REJECT" } }
+        ]
+      },
+      {
+        "key": "ACCEPTED",
+        "label": "Accepted",
+        "editableBy": ["admin", "ops"],
+        "transitions": [{ "to": "PROCESSING" }]
+      },
+      { "key": "PROCESSING", "label": "Processing", "editableBy": ["admin", "ops"], "transitions": [{ "to": "FULFILLMENT" }] },
+      { "key": "FULFILLMENT", "label": "Fulfillment", "editableBy": ["admin", "ops"], "transitions": [{ "to": "DISBURSEMENT" }] },
+      { "key": "DISBURSEMENT", "label": "Disbursement", "terminal": true },
+      { "key": "DECLINED", "label": "Offer Declined", "terminal": true },
+      { "key": "REJECTED", "label": "Rejected", "terminal": true },
+      { "key": "REFERRED", "label": "Referred", "editableBy": ["admin", "ops"], "transitions": [{ "to": "UNDER_REVIEW" }] }
+    ]
+  },
+  "sections": [
+    {
+      "key": "agent_info",
+      "title": "Agent Information",
+      "fields": [
+        { "key": "agent_number", "label": "Agent Number", "type": "alphanumeric", "required": false, "readonly": true, "prefillFromKyc": "users.agent_number", "userside": false }
+      ]
+    },
+    {
+      "key": "loan_details",
+      "title": "Loan Details",
+      "description": "Tell us how much you want to borrow, for how long, and why. If you have a Nedbank reference number from a previous enquiry, include it.",
+      "fields": [
+        { "key": "nedbank_reference_number", "label": "Nedbank Reference Number", "type": "alphanumeric", "required": false, "userside": false },
+        { "key": "loan_amount", "label": "Loan Amount", "type": "numeric", "min": 0, "required": true, "userside": true },
+        { "key": "loan_term_in_months", "label": "Term", "type": "dropdown", "optionsCategory": "loan_term", "required": true, "userside": true },
+        { "key": "loan_purpose", "label": "Purpose", "type": "dropdown", "optionsCategory": "loan_purpose", "required": true, "userside": true }
+      ]
+    },
+
+    {
+      "key": "employment",
+      "title": "Employment",
+      "description": "Tell us about your current employment. These details help us assess stability of income.",
+      "fields": [
+        { "key": "employment_type", "label": "Employment Type", "type": "dropdown", "optionsCategory": "employment_type", "required": true, "userside": true },
+        { "key": "present_employer", "label": "Present Employer", "type": "text", "required": true, "userside": true },
+        { "key": "employed_since_year", "label": "Employed Since (Year)", "type": "numeric", "min": 1900, "required": true, "userside": true },
+        { "key": "employed_since_month", "label": "Employed Since (Month)", "type": "numeric", "min": 1, "max": 12, "required": true, "userside": true },
+        { "key": "occupation", "label": "Occupation", "type": "text", "required": true, "userside": true },
+        { "key": "employment_industry", "label": "Industry", "type": "dropdown", "optionsCategory": "employment_industry", "required": true, "userside": true },
+        { "key": "work_physical_address", "label": "Work Physical Address", "type": "text", "required": true, "userside": true },
+        { "key": "work_contact_number", "label": "Work Contact Number", "type": "text", "required": true, "userside": true }
+      ]
+    },
+
+    {
+      "key": "income",
+      "title": "Income",
+      "description": "Provide your monthly income details. Enter 0 for items that do not apply.",
+      "fields": [
+        { "key": "gross_monthly_salary", "label": "Gross Monthly Salary", "type": "numeric", "min": 0, "required": true, "userside": true },
+        { "key": "permanent_allowances", "label": "Permanent Allowances", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "pension_or_retirement_annuities", "label": "Pension or Retirement Annuities", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "thirteenth_cheque_bonus", "label": "13th Cheque / Bonus", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "disability_grant", "label": "Disability Grant", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "overtime_and_non_recurring_income", "label": "Overtime & Non-recurring Income", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "commission_six_months_average", "label": "Commission (6-month average)", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "maintenance", "label": "Maintenance Income", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "deductions", "label": "Deductions", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "net_salary", "label": "Net Salary", "type": "numeric", "min": 0, "required": true, "userside": true },
+        { "key": "rental_income", "label": "Rental Income", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "other_income", "label": "Other Income", "type": "numeric", "min": 0, "required": false, "userside": true }
+      ]
+    },
+
+    {
+      "key": "household_expenses",
+      "title": "Household Expenses",
+      "description": "Your typical monthly household expenses. Enter 0 for any items that do not apply.",
+      "fields": [
+        { "key": "accommodation_rent", "label": "Accommodation / Rent", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "transport", "label": "Transport", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "food_groceries", "label": "Food & Groceries", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "education", "label": "Education", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "medical_expenses", "label": "Medical Expenses", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "water_and_electricity", "label": "Water & Electricity", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "maintenance_expense", "label": "Maintenance", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "insurance_premiums", "label": "Insurance Premiums", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "bank_fees_and_overdraft_interest_costs", "label": "Bank Fees & Overdraft Interest Costs", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "other_household_expenses", "label": "Other Household Expenses", "type": "numeric", "min": 0, "required": false, "userside": true }
+      ]
+    },
+
+    {
+      "key": "bank",
+      "title": "Bank Details",
+      "description": "Provide the bank account into which funds will be paid and from which instalments may be debited. Include existing Nedbank account details if applicable.",
+      "fields": [
+        { "key": "bank_name", "label": "Bank Name", "type": "dropdown", "optionsCategory": "bank_name", "required": true, "userside": true },
+        { "key": "account_number", "label": "Account Number", "type": "alphanumeric", "required": true, "userside": true },
+        { "key": "account_description", "label": "Account Description", "type": "text", "required": false, "userside": true },
+        { "key": "existing_nedbank_loan", "label": "Existing Nedbank Loan", "type": "boolean", "required": false, "userside": true },
+        { "key": "existing_nedbank_loan_account_number", "label": "Existing Nedbank Loan Acc No.", "type": "alphanumeric", "required": false, "visibleWhen": { "field": "existing_nedbank_loan", "equals": true }, "userside": true },
+        { "key": "existing_nedbank_current_account_number", "label": "Existing Nedbank Current Acc No.", "type": "alphanumeric", "required": false, "userside": true },
+        { "key": "balance", "label": "Current Balance", "type": "numeric", "required": false, "userside": true }
+      ]
+    },
+
+    {
+      "key": "debt_obligations",
+      "title": "Debt Obligations",
+      "description": "List your current credit commitments (e.g., loans, credit cards, store accounts). Add each obligation separately.",
+      "type": "repeater",
+      "itemLabel": "Debt Item",
+      "fields": [
+        { "key": "type", "label": "Type", "type": "dropdown", "optionsCategory": "debt_type", "required": true, "userside": true },
+        { "key": "institution", "label": "Institution", "type": "text", "required": true, "userside": true },
+        { "key": "installment", "label": "Monthly Instalment", "type": "numeric", "min": 0, "required": true, "userside": true },
+        { "key": "outstanding", "label": "Outstanding Balance", "type": "numeric", "min": 0, "required": true, "userside": true },
+        { "key": "account_number", "label": "Account Number", "type": "alphanumeric", "required": false, "userside": true },
+        { "key": "description", "label": "Description", "type": "text", "required": false, "userside": true }
+      ]
+    },
+
+    {
+      "key": "assets",
+      "title": "Assets",
+      "description": "Tell us about assets you own (e.g., property, vehicles, investments). This helps us assess your overall financial position.",
+      "type": "repeater",
+      "itemLabel": "Asset",
+      "fields": [
+        { "key": "type", "label": "Type", "type": "dropdown", "optionsCategory": "asset_type", "required": true, "userside": true },
+        { "key": "name", "label": "Name/Description", "type": "text", "required": true, "userside": true },
+        { "key": "value", "label": "Estimated Value", "type": "numeric", "min": 0, "required": true, "userside": true },
+        { "key": "institution", "label": "Institution", "type": "text", "required": false, "userside": true },
+        { "key": "description", "label": "Notes", "type": "text", "required": false, "userside": true }
+      ]
+    },
+
+    {
+      "key": "insurance",
+      "title": "Insurance Policies",
+      "description": "If you have life or other policies that could support your application, add them here.",
+      "type": "repeater",
+      "itemLabel": "Policy",
+      "fields": [
+        { "key": "type", "label": "Type", "type": "dropdown", "optionsCategory": "insurance_type", "required": true, "userside": true },
+        { "key": "name", "label": "Policy Name", "type": "text", "required": true, "userside": true },
+        { "key": "value", "label": "Cover Value", "type": "numeric", "min": 0, "required": true, "userside": true },
+        { "key": "institution", "label": "Insurer", "type": "text", "required": true, "userside": true },
+        { "key": "description", "label": "Notes", "type": "text", "required": false, "userside": true }
+      ]
+    },
+
+    {
+      "key": "payslip",
+      "title": "Payslip Details",
+      "description": "Enter the deductions shown on your payslip. If a line does not apply, leave it at 0.",
+      "fields": [
+        { "key": "taxation", "label": "Taxation", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "union_fees", "label": "Union Fees", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "pension_provident", "label": "Pension/Provident", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "medical_aid", "label": "Medical Aid", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "assurance", "label": "Assurance", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "payslip_admin_orders", "label": "Admin Orders", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "garnishee_orders", "label": "Garnishee Orders", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "other_deductions", "label": "Other Deductions", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "housing_deductions", "label": "Housing Deductions", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "vehicle_deductions", "label": "Vehicle Deductions", "type": "numeric", "min": 0, "required": false, "userside": true },
+        { "key": "non_current_month_deductions", "label": "Non-current Month Deductions", "type": "numeric", "min": 0, "required": false, "userside": true }
+      ]
+    },
+
+    {
+      "key": "decision",
+      "title": "Credit Decision (Admin)",
+      "description": "Admin/ops fields to record the credit decision and offer terms.",
+      "fields": [
+        {
+          "key": "status_admin",
+          "label": "Decision",
+          "type": "dropdown",
+          "optionsCategory": "loan_decision_status",
+          "userside": false
+        },
+        { "key": "interest_rate", "label": "Interest Rate (%)", "type": "numeric", "userside": false },
+        { "key": "installment", "label": "Monthly Installment", "type": "numeric", "userside": false }
+      ]
+    },
+
+    {
+      "key": "offer",
+      "title": "Offer",
+      "description": "Your loan offer details and decision.",
+      "fields": [
+        {
+          "key": "offer_summary",
+          "label": "Offer Summary",
+          "type": "text",
+          "visibleWhen": { "field": "app.status", "in": ["OFFERED"] },
+          "userside": true
+        },
+        {
+          "key": "user_decision",
+          "label": "Do you accept the offer?",
+          "type": "dropdown",
+          "optionsCategory": "offer_decision",
+          "visibleWhen": { "field": "app.status", "in": ["OFFERED"] },
+          "requiredWhen": { "field": "app.status", "in": ["OFFERED"] },
+          "userside": true
+        }
+      ]
+    }
+  ],
+  "documents": [
+    { 
+      "key": "proof_of_address", 
+      "label": "Proof of Address (≤ 3 months)", 
+      "required": true, 
+      "accept": ["application/pdf", "image/jpeg", "image/png"], 
+      "maxSizeMB": 10,
+      "ocr": {
+        "enabled": true,
+        "mode": "ANALYZE_DOCUMENT",
+        "triggerState": "SUBMITTED"
+      }
+    },
+    { 
+      "key": "payslip", 
+      "label": "Latest Payslip", 
+      "required": true, 
+      "accept": ["application/pdf"], 
+      "maxSizeMB": 10, 
+      "requiredWhen": { "field": "employment.employment_type", "in": ["Permanent Employee", "Fixed Term", "Contractor"] },
+      "extractText": true,
+      "ocr": {
+        "enabled": true,
+        "mode": "QUERIES",
+        "triggerState": "UNDER_REVIEW",
+        "queries": [
+          { "alias": "gross_salary", "text": "What is the gross salary amount?" },
+          { "alias": "net_salary", "text": "What is the net salary amount?" },
+          { "alias": "employer_name", "text": "What is the employer name?" },
+          { "alias": "employee_name", "text": "What is the employee name?" },
+          { "alias": "pay_period", "text": "What is the pay period or pay date?" }
+        ]
+      }
+    },
+    { 
+      "key": "bank_statement", 
+      "label": "3-month Bank Statement", 
+      "required": true, 
+      "accept": ["application/pdf"], 
+      "maxSizeMB": 20,
+      "extractText": true,
+      "ocr": {
+        "enabled": true,
+        "mode": "QUERIES",
+        "triggerState": "UNDER_REVIEW",
+        "queries": [
+          { "alias": "account_number", "text": "What is the account number?" },
+          { "alias": "account_holder", "text": "What is the account holder name?" },
+          { "alias": "bank_name", "text": "What is the bank name?" },
+          { "alias": "closing_balance", "text": "What is the closing balance?" }
+        ]
+      }
+    },
+    { 
+      "key": "additional_docs", 
+      "label": "Additional Supporting Documents", 
+      "required": false, 
+      "multiple": true,
+      "ocr": {
+        "enabled": true,
+        "mode": "DETECT_TEXT",
+        "triggerState": "UNDER_REVIEW"
+      }
+    }
+  ]
+}

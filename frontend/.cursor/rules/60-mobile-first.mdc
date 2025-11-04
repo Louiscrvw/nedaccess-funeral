@@ -1,0 +1,20 @@
+---
+description: Enforce mobile-first, responsive UX across all components, pages, and views. Optimise for small screens, touch, and variable network conditions.
+globs:
+  - "src/**/*.{ts,tsx,css}"
+  - "public/**/*"
+  - ".cursor/**"
+alwaysApply: true
+---
+
+# Mobile-First & Responsive Rules (enforced)
+
+## Layout & Breakpoints
+- Treat **mobile (≤600px)** as the primary target. Scale up using MUI breakpoints.
+- Use MUI Grid/Stack and `sx` responsive objects: `{ xs: ..., sm: ..., md: ... }`.
+- Page padding: `px: { xs: 2, sm: 3 }`, max width: `Container maxWidth="md"` (or smaller for dense forms).
+- Avoid fixed widths; prefer `width: '100%'` and **flex** layouts.
+
+### Example
+```tsx
+<Box sx={{ p: { xs: 2, sm: 3 }, gap: 2, display: 'flex', flexDirection: { xs: 'column', md: 'row' } }} />

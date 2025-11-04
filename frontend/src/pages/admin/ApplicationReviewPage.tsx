@@ -1,0 +1,846 @@
+import { useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useAuthStore } from '../../app/auth';
+import {
+  Box,
+  Typography,
+  Paper,
+  Tabs,
+  Tab,
+  Button,
+  Chip,
+  Stack,
+  Divider,
+  TextField,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Card,
+  CardContent,
+  Alert,
+  CircularProgress,
+  Table,
+  TableBody,
+  TableRow,
+  TableCell,
+  IconButton,
+  Tooltip
+} from '@mui/material';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import CancelIcon from '@mui/icons-material/Cancel';
+import DownloadIcon from '@mui/icons-material/Download';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import AdminLayout from '../../components/AdminLayout';
+import { AdminApi } from '../../lib/api';
+import type { ApplicationOcrSummary } from '../../lib/api';
+import { formatDateTimeDMY } from '../../lib/date';
+import logger from '../../lib/logger';
+import { OcrResultsPanel } from '../../components/OcrResultsPanel';
+import { canViewOcr } from '../../lib/permissions';
+import { useNotificationHelpers } from '../../contexts/NotificationContext';
+
+interface TabPanelProps {
+  children?: React.ReactNode;
+  index: number;
+  value: number;
+}
+
+function TabPanel(props: TabPanelProps) {
+  const { children, value, index, ...other } = props;
+  return (
+    <div role="tabpanel" hidden={value !== index} {...other}>
+      {value === index && <Box sx={{ py: 3 }}>{children}</Box>}
+    </div>
+  );
+}
+
+export function ApplicationReviewPage() {
+  const { applicationId } = useParams<{ applicationId: string }>();
+  const queryClient = useQueryClient();
+  const { user } = useAuthStore();
+  const { showError, showWarning, showInfo } = useNotificationHelpers();
+  const [currentTab, setCurrentTab] = useState(0);
+  const [approveDialogOpen, setApproveDialogOpen] = useState(false);
+  const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+  const [approveNotes, setApproveNotes] = useState('');
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectNotes, setRejectNotes] = useState('');
+
+  // Check OCR permissions
+  const canAccessOcr = canViewOcr(user);
+
+  // Fetch application details
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['adminApplicationDetails', applicationId],
+    queryFn: async () => {
+      const response = await AdminApi.getApplicationDetails(applicationId!);
+      return response.data;
+    },
+    enabled: !!applicationId,
+  });
+
+  // Fetch OCR data
+  const { data: ocrData, isLoading: ocrLoading, refetch: refetchOcr } = useQuery<ApplicationOcrSummary>({
+    queryKey: ['applicationOcr', applicationId],
+    queryFn: async () => {
+      const response = await AdminApi.getApplicationOcr(applicationId!);
+      return response.data;
+    },
+    enabled: !!applicationId && canAccessOcr,
+  });
+
+  // Approve mutation
+  const approveMutation = useMutation({
+    mutationFn: async (notes: string) => {
+      await AdminApi.approveApplication(applicationId!, { notes });
+    },
+    onSuccess: () => {
+      logger.info('ADMIN', 'Application approved', { applicationId });
+      queryClient.invalidateQueries({ queryKey: ['adminApplicationDetails', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['adminApplications'] });
+      setApproveDialogOpen(false);
+      setApproveNotes('');
+    },
+    onError: (error: any) => {
+      logger.error('ADMIN', 'Failed to approve application', { applicationId, error });
+      showError('Approval Failed', error?.response?.data?.message || error.message);
+    },
+  });
+
+  // Reject mutation
+  const rejectMutation = useMutation({
+    mutationFn: async ({ reason, notes }: { reason: string; notes: string }) => {
+      await AdminApi.rejectApplication(applicationId!, { reason, notes });
+    },
+    onSuccess: () => {
+      logger.info('ADMIN', 'Application rejected', { applicationId });
+      queryClient.invalidateQueries({ queryKey: ['adminApplicationDetails', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['adminApplications'] });
+      setRejectDialogOpen(false);
+      setRejectReason('');
+      setRejectNotes('');
+    },
+    onError: (error: any) => {
+      logger.error('ADMIN', 'Failed to reject application', { applicationId, error });
+      showError('Rejection Failed', error?.response?.data?.message || error.message);
+    },
+  });
+
+  // OCR retry mutation
+  const retryOcrMutation = useMutation({
+    mutationFn: async ({ documentId }: { documentId: number }) => {
+      await AdminApi.retryDocumentOcr(applicationId!, documentId);
+    },
+    onSuccess: () => {
+      logger.info('ADMIN', 'OCR retry queued', { applicationId });
+      refetchOcr();
+    },
+    onError: (error: any) => {
+      logger.error('ADMIN', 'Failed to retry OCR', { applicationId, error });
+      showError('OCR Retry Failed', error?.response?.data?.message || error.message);
+    },
+  });
+
+  const handleApprove = () => {
+    approveMutation.mutate(approveNotes);
+  };
+
+  const handleReject = () => {
+    if (!rejectReason.trim()) {
+      showWarning('Missing Reason', 'Please provide a reason for rejection');
+      return;
+    }
+    rejectMutation.mutate({ reason: rejectReason, notes: rejectNotes });
+  };
+
+  if (isLoading) {
+    return (
+      <AdminLayout>
+        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '400px' }}>
+          <CircularProgress />
+        </Box>
+      </AdminLayout>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <AdminLayout>
+        <Alert severity="error">Failed to load application details. Please try again.</Alert>
+      </AdminLayout>
+    );
+  }
+
+  const application = data.application;
+  const answers = data.answers || [];
+  const sections = data.sections || [];
+  const documents = data.documents || [];
+  const kyc = data.kyc || {};
+  const status = application?.status || 'UNKNOWN';
+  const canApproveReject = status === 'SUBMITTED' || status === 'UNDER_REVIEW';
+
+  // Parse answers into key-value pairs
+  const answersMap = answers.reduce((acc: any, answer: any) => {
+    try {
+      acc[answer.field_key] = JSON.parse(answer.field_value);
+    } catch {
+      acc[answer.field_key] = answer.field_value;
+    }
+    return acc;
+  }, {});
+
+  return (
+    <AdminLayout>
+      <Box sx={{ maxWidth: 1200, mx: 'auto' }}>
+        {/* Header */}
+        <Paper sx={{ p: 3, mb: 3 }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+            <Box>
+              <Typography variant="h5" sx={{ fontWeight: 600 }}>
+                Application #{applicationId}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {application?.product_name || 'Product'}
+              </Typography>
+            </Box>
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Button
+                onClick={() => {
+                  console.log('Current user:', user);
+                  console.log('User roles:', user?.roles);
+                  console.log('Is admin?', user?.roles?.includes('admin'));
+                  showInfo('Debug Info', `User: ${user?.email}\nRoles: ${user?.roles?.join(', ') || 'none'}\nIs Admin: ${user?.roles?.includes('admin')}`);
+                }}
+                variant="outlined"
+                size="small"
+              >
+                Check Roles
+              </Button>
+            </Stack>
+          </Stack>
+
+          <Divider sx={{ my: 2 }} />
+
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: '1fr 1fr 1fr 1fr' }, gap: 2 }}>
+            <Box>
+              <Typography variant="caption" color="text.secondary">Client Email</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                {application?.user_email || 'N/A'}
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="caption" color="text.secondary">Client Phone</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                {application?.user_cell_phone || 'N/A'}
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="caption" color="text.secondary">Agent</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                {application?.agent_email || 'Self-service'}
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="caption" color="text.secondary">Submitted</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                {application?.submitted_at ? formatDateTimeDMY(application.submitted_at) : 'Not submitted'}
+              </Typography>
+            </Box>
+          </Box>
+
+          {canApproveReject && (
+            <>
+              <Divider sx={{ my: 2 }} />
+              <Stack direction="row" spacing={2}>
+                <Button
+                  variant="contained"
+                  color="success"
+                  startIcon={<CheckCircleIcon />}
+                  onClick={() => setApproveDialogOpen(true)}
+                  disabled={approveMutation.isPending || rejectMutation.isPending}
+                >
+                  Approve Application
+                </Button>
+                <Button
+                  variant="contained"
+                  color="error"
+                  startIcon={<CancelIcon />}
+                  onClick={() => setRejectDialogOpen(true)}
+                  disabled={approveMutation.isPending || rejectMutation.isPending}
+                >
+                  Reject Application
+                </Button>
+              </Stack>
+            </>
+          )}
+        </Paper>
+
+        {/* Tabs */}
+        <Paper sx={{ mb: 3 }}>
+          <Tabs value={currentTab} onChange={(_, newValue) => setCurrentTab(newValue)}>
+            <Tab label="Client Info" />
+            <Tab label="Form Answers" />
+            <Tab label="Documents" />
+            <Tab label="KYC Verification" />
+            <Tab label="History" />
+            {canAccessOcr && <Tab label="OCR Results" />}
+          </Tabs>
+
+          {/* Tab 1: Client Info */}
+          <TabPanel value={currentTab} index={0}>
+            <Stack spacing={2}>
+              <Card variant="outlined">
+                <CardContent>
+                  <Typography variant="h6" sx={{ mb: 2 }}>Basic Information</Typography>
+                  <Table size="small">
+                    <TableBody>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>User ID</TableCell>
+                        <TableCell>{application?.user_id}</TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>Email</TableCell>
+                        <TableCell>{application?.user_email || 'N/A'}</TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>Phone</TableCell>
+                        <TableCell>{application?.user_cell_phone || 'N/A'}</TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>KYC Status</TableCell>
+                        <TableCell>
+                          {kyc?.session?.status ? (
+                            <Chip
+                              label={kyc.session.status}
+                              size="small"
+                              color={kyc.session.status === 'PASSED' ? 'success' : 'default'}
+                            />
+                          ) : (data?.application?.user?.kyc || data?.application?.user?.profile?.kyc_data) ? (
+                            <Chip
+                              label="VERIFIED"
+                              size="small"
+                              color="success"
+                            />
+                          ) : (
+                            'Not verified'
+                          )}
+                        </TableCell>
+                      </TableRow>
+                      {(kyc?.identity || data?.application?.user?.kyc) && (
+                        <>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Full Name</TableCell>
+                            <TableCell>
+                              {kyc?.identity?.first_names && kyc?.identity?.surname 
+                                ? `${kyc.identity.first_names} ${kyc.identity.surname}`
+                                : data?.application?.user?.kyc?.first_names && data?.application?.user?.kyc?.surname
+                                ? `${data.application.user.kyc.first_names} ${data.application.user.kyc.surname}`
+                                : 'N/A'
+                              }
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>ID Number</TableCell>
+                            <TableCell>
+                              {kyc?.identity?.id_number || data?.application?.user?.kyc?.id_number || 'N/A'}
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Date of Birth</TableCell>
+                            <TableCell>
+                              {kyc?.identity?.dob || data?.application?.user?.kyc?.dob || 'N/A'}
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Nationality</TableCell>
+                            <TableCell>
+                              {kyc?.identity?.nationality || data?.application?.user?.kyc?.nationality || 'N/A'}
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Gender</TableCell>
+                            <TableCell>
+                              {kyc?.identity?.gender || data?.application?.user?.kyc?.gender || 'N/A'}
+                            </TableCell>
+                          </TableRow>
+                        </>
+                      )}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            </Stack>
+          </TabPanel>
+
+          {/* Tab 2: Form Answers */}
+          <TabPanel value={currentTab} index={1}>
+            <Stack spacing={2}>
+              {Object.keys(answersMap).length === 0 ? (
+                <Alert severity="info">No form answers recorded.</Alert>
+              ) : (
+                <Card variant="outlined">
+                  <CardContent>
+                    <Typography variant="h6" sx={{ mb: 2 }}>Application Answers</Typography>
+                    <Table size="small">
+                      <TableBody>
+                        {Object.entries(answersMap).map(([key, value]: [string, any]) => (
+                          <TableRow key={key}>
+                            <TableCell sx={{ fontWeight: 600, textTransform: 'capitalize' }}>
+                              {key.replace(/_/g, ' ')}
+                            </TableCell>
+                            <TableCell>
+                              {typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              )}
+
+              {sections.length > 0 && (
+                <Card variant="outlined">
+                  <CardContent>
+                    <Typography variant="h6" sx={{ mb: 2 }}>Sections Data</Typography>
+                    {sections.map((section: any, index: number) => (
+                      <Box key={index} sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+                          {section.section_key}
+                        </Typography>
+                        <pre style={{ 
+                          fontSize: '0.75rem', 
+                          backgroundColor: '#f5f5f5', 
+                          padding: '8px', 
+                          borderRadius: '4px',
+                          overflow: 'auto'
+                        }}>
+                          {JSON.stringify(JSON.parse(section.section_json || '{}'), null, 2)}
+                        </pre>
+                      </Box>
+                    ))}
+                  </CardContent>
+                </Card>
+              )}
+            </Stack>
+          </TabPanel>
+
+          {/* Tab 3: Documents */}
+          <TabPanel value={currentTab} index={2}>
+            <Stack spacing={2}>
+              {documents.length === 0 ? (
+                <Alert severity="info">No documents uploaded.</Alert>
+              ) : (
+                documents.map((doc: any) => (
+                  <Card key={doc.id} variant="outlined">
+                    <CardContent>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center">
+                        <Box>
+                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                            {doc.doc_key?.replace(/_/g, ' ').toUpperCase()}
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary">
+                            {doc.mime_type} • {(doc.size_bytes / 1024).toFixed(2)} KB
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            Uploaded: {formatDateTimeDMY(doc.created_at)}
+                          </Typography>
+                        </Box>
+                        <Stack direction="row" spacing={1}>
+                          <Tooltip title="View Document">
+                            <IconButton color="primary" size="small">
+                              <VisibilityIcon />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Download">
+                            <IconButton color="primary" size="small">
+                              <DownloadIcon />
+                            </IconButton>
+                          </Tooltip>
+                        </Stack>
+                      </Stack>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </Stack>
+          </TabPanel>
+
+          {/* Tab 4: KYC Verification */}
+          <TabPanel value={currentTab} index={3}>
+            <Stack spacing={2}>
+              {/* KYC Status Overview */}
+              <Card variant="outlined">
+                <CardContent>
+                  <Typography variant="h6" sx={{ mb: 2 }}>KYC Status Overview</Typography>
+                  <Table size="small">
+                    <TableBody>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>KYC Status</TableCell>
+                        <TableCell>
+                          {kyc?.session?.status ? (
+                            <Chip
+                              label={kyc.session.status}
+                              size="small"
+                              color={kyc.session.status === 'PASSED' ? 'success' : kyc.session.status === 'FAILED' ? 'error' : 'default'}
+                            />
+                          ) : (
+                            <Chip
+                              label="VERIFIED"
+                              size="small"
+                              color="success"
+                            />
+                          )}
+                        </TableCell>
+                      </TableRow>
+                      {kyc?.session?.id && (
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Session ID</TableCell>
+                          <TableCell>{kyc.session.id}</TableCell>
+                        </TableRow>
+                      )}
+                      {kyc?.session?.created_at && (
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Verified Date</TableCell>
+                          <TableCell>{formatDateTimeDMY(kyc.session.created_at)}</TableCell>
+                        </TableRow>
+                      )}
+                      {data?.application?.user?.profile?.updated_at && (
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Last Updated</TableCell>
+                          <TableCell>{formatDateTimeDMY(data.application.user.profile.updated_at)}</TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+
+              {/* Verified Identity Information */}
+              {(kyc?.identity || data?.application?.user?.kyc || data?.application?.user?.profile?.kyc_data) && (
+                <Card variant="outlined">
+                  <CardContent>
+                    <Typography variant="h6" sx={{ mb: 2 }}>Verified Identity Information</Typography>
+                    <Table size="small">
+                      <TableBody>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Full Name</TableCell>
+                          <TableCell>
+                            {kyc?.identity?.first_names && kyc?.identity?.surname 
+                              ? `${kyc.identity.first_names} ${kyc.identity.surname}`
+                              : data?.application?.user?.kyc?.first_names && data?.application?.user?.kyc?.surname
+                              ? `${data.application.user.kyc.first_names} ${data.application.user.kyc.surname}`
+                              : 'N/A'
+                            }
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>ID Number</TableCell>
+                          <TableCell>
+                            {kyc?.identity?.id_number || data?.application?.user?.kyc?.id_number || 'N/A'}
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Date of Birth</TableCell>
+                          <TableCell>
+                            {kyc?.identity?.dob || data?.application?.user?.kyc?.dob || 'N/A'}
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Nationality</TableCell>
+                          <TableCell>
+                            {kyc?.identity?.nationality || data?.application?.user?.kyc?.nationality || 'N/A'}
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Gender</TableCell>
+                          <TableCell>
+                            {kyc?.identity?.gender || data?.application?.user?.kyc?.gender || 'N/A'}
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>ID Type</TableCell>
+                          <TableCell>
+                            {kyc?.identity?.id_type || 'National ID'}
+                          </TableCell>
+                        </TableRow>
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Face Match Results */}
+              {kyc?.comparisons && kyc.comparisons.length > 0 && (
+                <Card variant="outlined">
+                  <CardContent>
+                    <Typography variant="h6" sx={{ mb: 2 }}>Face Match Results</Typography>
+                    {kyc.comparisons.map((comparison: any, index: number) => (
+                      <Box key={index} sx={{ mb: 2 }}>
+                        <Table size="small">
+                          <TableBody>
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 600 }}>Compared To</TableCell>
+                              <TableCell>{comparison.compared_to}</TableCell>
+                            </TableRow>
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 600 }}>Similarity Score</TableCell>
+                              <TableCell>
+                                {comparison.similarity ? `${comparison.similarity.toFixed(2)}%` : 'N/A'}
+                              </TableCell>
+                            </TableRow>
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 600 }}>Threshold</TableCell>
+                              <TableCell>{comparison.threshold || 'N/A'}%</TableCell>
+                            </TableRow>
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 600 }}>Result</TableCell>
+                              <TableCell>
+                                <Chip
+                                  label={comparison.passed ? 'PASSED' : 'FAILED'}
+                                  size="small"
+                                  color={comparison.passed ? 'success' : 'error'}
+                                />
+                              </TableCell>
+                            </TableRow>
+                          </TableBody>
+                        </Table>
+                        {index < kyc.comparisons.length - 1 && <Divider sx={{ my: 2 }} />}
+                      </Box>
+                    ))}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Raw KYC Data (for debugging) */}
+              {(kyc || data?.application?.user?.kyc || data?.application?.user?.profile?.kyc_data) && (
+                <Card variant="outlined">
+                  <CardContent>
+                    <Typography variant="h6" sx={{ mb: 2 }}>Raw KYC Data</Typography>
+                    <Box sx={{ mb: 2 }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+                        KYC Object:
+                      </Typography>
+                      <pre style={{ 
+                        fontSize: '0.75rem', 
+                        backgroundColor: '#f5f5f5', 
+                        padding: '8px', 
+                        borderRadius: '4px',
+                        overflow: 'auto',
+                        maxHeight: '200px'
+                      }}>
+                        {JSON.stringify(kyc || data?.application?.user?.kyc || {}, null, 2)}
+                      </pre>
+                    </Box>
+                    {data?.application?.user?.profile?.kyc_data && (
+                      <Box>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+                          Profile KYC Data:
+                        </Typography>
+                        <pre style={{ 
+                          fontSize: '0.75rem', 
+                          backgroundColor: '#f5f5f5', 
+                          padding: '8px', 
+                          borderRadius: '4px',
+                          overflow: 'auto',
+                          maxHeight: '200px'
+                        }}>
+                          {data.application.user.profile.kyc_data}
+                        </pre>
+                      </Box>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* No KYC Data Message */}
+              {!kyc?.session && !kyc?.identity && !data?.application?.user?.kyc && !data?.application?.user?.profile?.kyc_data && (
+                <Alert severity="warning">
+                  No KYC verification data available for this application.
+                </Alert>
+              )}
+            </Stack>
+          </TabPanel>
+
+          {/* Tab 5: History */}
+          <TabPanel value={currentTab} index={4}>
+            <Card variant="outlined">
+              <CardContent>
+                <Typography variant="h6" sx={{ mb: 2 }}>Audit Trail</Typography>
+                <Table size="small">
+                  <TableBody>
+                    <TableRow>
+                      <TableCell sx={{ fontWeight: 600 }}>Created</TableCell>
+                      <TableCell>{formatDateTimeDMY(application?.created_at)}</TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell sx={{ fontWeight: 600 }}>Last Updated</TableCell>
+                      <TableCell>{formatDateTimeDMY(application?.updated_at)}</TableCell>
+                    </TableRow>
+                    {application?.submitted_at && (
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>Submitted</TableCell>
+                        <TableCell>{formatDateTimeDMY(application.submitted_at)}</TableCell>
+                      </TableRow>
+                    )}
+                    {application?.rejection_reason && (
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>Rejection Reason</TableCell>
+                        <TableCell>{application.rejection_reason}</TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </TabPanel>
+
+          {/* Tab 6: OCR Results */}
+          {canAccessOcr && (
+            <TabPanel value={currentTab} index={5}>
+              <Typography variant="h6" sx={{ mb: 2 }}>OCR Results</Typography>
+              
+              {ocrLoading ? (
+                <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
+                  <CircularProgress />
+                </Box>
+              ) : ocrData ? (
+                <Stack spacing={3}>
+                  {/* Summary Cards */}
+                  <Stack direction="row" spacing={2}>
+                    <Card sx={{ flex: 1 }}>
+                      <CardContent>
+                        <Typography color="text.secondary" gutterBottom>Total Documents</Typography>
+                        <Typography variant="h5">{ocrData.totalDocuments}</Typography>
+                      </CardContent>
+                    </Card>
+                    <Card sx={{ flex: 1 }}>
+                      <CardContent>
+                        <Typography color="text.secondary" gutterBottom>Processed</Typography>
+                        <Typography variant="h5" color="success.main">{ocrData.processedDocuments}</Typography>
+                      </CardContent>
+                    </Card>
+                    <Card sx={{ flex: 1 }}>
+                      <CardContent>
+                        <Typography color="text.secondary" gutterBottom>Pending</Typography>
+                        <Typography variant="h5" color="warning.main">{ocrData.pendingDocuments}</Typography>
+                      </CardContent>
+                    </Card>
+                    <Card sx={{ flex: 1 }}>
+                      <CardContent>
+                        <Typography color="text.secondary" gutterBottom>Failed</Typography>
+                        <Typography variant="h5" color="error.main">{ocrData.failedDocuments}</Typography>
+                      </CardContent>
+                    </Card>
+                  </Stack>
+
+                  {/* Document List with OCR Results */}
+                  {ocrData.documents.map(doc => (
+                    <Box key={doc.documentId}>
+                      <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 600 }}>
+                        {formatDocumentLabel(doc.documentKey)}
+                      </Typography>
+                      {doc.ocr ? (
+                        <OcrResultsPanel 
+                          ocr={doc.ocr} 
+                          onRetry={() => retryOcrMutation.mutate({ documentId: doc.documentId })}
+                        />
+                      ) : (
+                        <Alert severity="info">No OCR data available for this document</Alert>
+                      )}
+                    </Box>
+                  ))}
+                </Stack>
+              ) : (
+                <Alert severity="info">No OCR data available</Alert>
+              )}
+            </TabPanel>
+          )}
+        </Paper>
+
+        {/* Approve Dialog */}
+        <Dialog open={approveDialogOpen} onClose={() => setApproveDialogOpen(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Approve Application</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" sx={{ mb: 2 }}>
+              Are you sure you want to approve this application? This action will notify the client and agent.
+            </Typography>
+            <TextField
+              fullWidth
+              multiline
+              rows={4}
+              label="Admin Notes (Optional)"
+              value={approveNotes}
+              onChange={(e) => setApproveNotes(e.target.value)}
+              placeholder="All documents verified, income confirmed..."
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setApproveDialogOpen(false)} disabled={approveMutation.isPending}>
+              Cancel
+            </Button>
+            <Button
+              variant="contained"
+              color="success"
+              onClick={handleApprove}
+              disabled={approveMutation.isPending}
+            >
+              {approveMutation.isPending ? 'Approving...' : 'Approve Application'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Reject Dialog */}
+        <Dialog open={rejectDialogOpen} onClose={() => setRejectDialogOpen(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Reject Application</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" sx={{ mb: 2 }}>
+              Please provide a reason for rejecting this application. This will be visible to the client and agent.
+            </Typography>
+            <Stack spacing={2}>
+              <TextField
+                fullWidth
+                required
+                label="Rejection Reason"
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Insufficient proof of income"
+              />
+              <TextField
+                fullWidth
+                multiline
+                rows={4}
+                label="Additional Notes (Optional)"
+                value={rejectNotes}
+                onChange={(e) => setRejectNotes(e.target.value)}
+                placeholder="Client needs to provide 3 months bank statements..."
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setRejectDialogOpen(false)} disabled={rejectMutation.isPending}>
+              Cancel
+            </Button>
+            <Button
+              variant="contained"
+              color="error"
+              onClick={handleReject}
+              disabled={rejectMutation.isPending}
+            >
+              {rejectMutation.isPending ? 'Rejecting...' : 'Reject Application'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+      </Box>
+    </AdminLayout>
+  );
+}
+
+function formatDocumentLabel(key: string): string {
+  return key.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+
+export default ApplicationReviewPage;
+

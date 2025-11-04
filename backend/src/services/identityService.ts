@@ -1,0 +1,211 @@
+import { AppDataSource } from '../config/typeorm.ops';
+import { QueryRunner } from 'typeorm';
+
+export interface IdentityData {
+  title?: string;
+  firstName?: string;
+  middleName?: string;
+  lastName?: string;
+  dateOfBirth?: string;
+  sex?: string;
+  nationality?: string;
+  placeOfBirth?: string;
+  countryOfBirth?: string;
+  residenceStatus?: string;
+  idType?: string;
+  idNumber?: string;
+  passportIssueDate?: string;
+  passportExpiryDate?: string;
+  passportIssuePlace?: string;
+  passportIssueCountry?: string;
+}
+
+export interface IdentityVerification {
+  verificationSource: 'AWS' | 'AGENT';
+  verifiedAt?: Date;
+  verifiedByAgentId?: string;
+  confidenceScore?: number;
+  extractedDataJson?: string;
+}
+
+/**
+ * Create or update identity record for a user
+ */
+export async function createOrUpdateIdentity(
+  userId: string,
+  identityData: IdentityData,
+  kycSessionId: string | null,
+  verification: IdentityVerification,
+  queryRunner?: QueryRunner
+): Promise<void> {
+  const qr = queryRunner || AppDataSource.createQueryRunner();
+  const shouldRelease = !queryRunner;
+
+  try {
+    if (!queryRunner) {
+      await qr.connect();
+    }
+
+    const now = new Date();
+
+    // Check if identity exists
+    const existing = await qr.query(
+      'SELECT TOP 1 id FROM identities WHERE user_id=@0',
+      [userId]
+    );
+
+    if (existing && existing.length > 0) {
+      // Update existing identity
+      await qr.query(
+        `UPDATE identities 
+         SET title = @1,
+             first_name = @2,
+             middle_name = @3,
+             last_name = @4,
+             date_of_birth = @5,
+             sex = @6,
+             nationality = @7,
+             place_of_birth = @8,
+             country_of_birth = @9,
+             residence_status = @10,
+             id_type = @11,
+             id_number = @12,
+             passport_issue_date = @13,
+             passport_expiry_date = @14,
+             passport_issue_place = @15,
+             passport_issue_country = @16,
+             kyc_session_id = @17,
+             verification_source = @18,
+             verified_at = @19,
+             verified_by_agent_id = @20,
+             confidence_score = @21,
+             extracted_data_json = @22,
+             updated_at = @23
+         WHERE user_id = @0`,
+        [
+          userId,
+          identityData.title || null,
+          identityData.firstName || null,
+          identityData.middleName || null,
+          identityData.lastName || null,
+          identityData.dateOfBirth || null,
+          identityData.sex || null,
+          identityData.nationality || null,
+          identityData.placeOfBirth || null,
+          identityData.countryOfBirth || null,
+          identityData.residenceStatus || null,
+          identityData.idType || null,
+          identityData.idNumber || null,
+          identityData.passportIssueDate || null,
+          identityData.passportExpiryDate || null,
+          identityData.passportIssuePlace || null,
+          identityData.passportIssueCountry || null,
+          kycSessionId,
+          verification.verificationSource,
+          verification.verifiedAt || now,
+          verification.verifiedByAgentId || null,
+          verification.confidenceScore || null,
+          verification.extractedDataJson || null,
+          now
+        ]
+      );
+    } else {
+      // Insert new identity
+      await qr.query(
+        `INSERT INTO identities (
+          user_id, kyc_session_id, title, first_name, middle_name, last_name,
+          date_of_birth, sex, nationality, place_of_birth, country_of_birth, 
+          residence_status, id_type, id_number,
+          passport_issue_date, passport_expiry_date, passport_issue_place, passport_issue_country,
+          verification_source, verified_at, verified_by_agent_id, confidence_score, 
+          extracted_data_json, created_at, updated_at
+        ) VALUES (
+          @0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, @14, @15, @16, @17, @18, @19, @20, @21, @22, @23, @24
+        )`,
+        [
+          userId,
+          kycSessionId,
+          identityData.title || null,
+          identityData.firstName || null,
+          identityData.middleName || null,
+          identityData.lastName || null,
+          identityData.dateOfBirth || null,
+          identityData.sex || null,
+          identityData.nationality || null,
+          identityData.placeOfBirth || null,
+          identityData.countryOfBirth || null,
+          identityData.residenceStatus || null,
+          identityData.idType || null,
+          identityData.idNumber || null,
+          identityData.passportIssueDate || null,
+          identityData.passportExpiryDate || null,
+          identityData.passportIssuePlace || null,
+          identityData.passportIssueCountry || null,
+          verification.verificationSource,
+          verification.verifiedAt || now,
+          verification.verifiedByAgentId || null,
+          verification.confidenceScore || null,
+          verification.extractedDataJson || null,
+          now,
+          now
+        ]
+      );
+    }
+  } finally {
+    if (shouldRelease) {
+      await qr.release();
+    }
+  }
+}
+
+/**
+ * Get identity by user ID
+ */
+export async function getIdentityByUserId(userId: string): Promise<any | null> {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  
+  const result = await AppDataSource.query(
+    'SELECT TOP 1 * FROM identities WHERE user_id=@0',
+    [userId]
+  );
+
+  return result && result.length > 0 ? result[0] : null;
+}
+
+/**
+ * Check if identity is complete (has all required fields)
+ */
+export function verifyIdentityComplete(identity: any): { complete: boolean; missing: string[] } {
+  const required = ['first_name', 'last_name', 'date_of_birth', 'nationality', 'id_type', 'id_number'];
+  const missing: string[] = [];
+
+  for (const field of required) {
+    if (!identity[field]) {
+      missing.push(field);
+    }
+  }
+
+  return {
+    complete: missing.length === 0,
+    missing
+  };
+}
+
+/**
+ * Check if ID number is already in use by another user
+ */
+export async function isIdNumberInUse(idNumber: string, excludeUserId?: string): Promise<boolean> {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  
+  let query = 'SELECT TOP 1 1 FROM identities WHERE id_number=@0';
+  const params: any[] = [idNumber];
+
+  if (excludeUserId) {
+    query += ' AND user_id <> @1';
+    params.push(excludeUserId);
+  }
+
+  const result = await AppDataSource.query(query, params);
+  return result && result.length > 0;
+}
+

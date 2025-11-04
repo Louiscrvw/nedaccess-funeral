@@ -1,0 +1,441 @@
+import { useState } from 'react';
+import { Box, Button, Container, Link, Stack, TextField, Typography, Card, CardContent, InputAdornment, Divider, Switch, Alert } from '@mui/material';
+import { Email, Lock, PersonAdd, VpnKey, AccountBalanceWallet } from '@mui/icons-material';
+import { AuthApi, KycApi } from '../lib/api';
+import { useAuthStore } from '../app/auth';
+import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
+import { AppFooter } from '../components/AppFooter';
+import logger from '../lib/logger';
+import { useLoading } from '../contexts/LoadingContext';
+import { useForm, Controller } from 'react-hook-form';
+import { startAutoRefresh } from '../lib/authRefresh';
+
+interface LoginFormData {
+  email: string;
+  password: string;
+}
+
+export function LoginPage() {
+  const [searchParams] = useSearchParams();
+  const sessionExpired = searchParams.get('session_expired') === 'true';
+  const [loading, setLoading] = useState(false);
+  const [authSource, setAuthSource] = useState<'local' | 'paytoday'>('local');
+  const [error, setError] = useState<string | null>(null);
+  const setUser = useAuthStore((s) => s.setUser);
+  const navigate = useNavigate();
+  const { showLoading, hideLoading } = useLoading();
+  
+  const { control, handleSubmit } = useForm<LoginFormData>({
+    defaultValues: {
+      email: '',
+      password: ''
+    }
+  });
+
+  const onSubmit = async (data: LoginFormData) => {
+    logger.auth('Login attempt started', { email: data.email, authSource });
+    setError(null);
+    setLoading(true);
+    
+    // Show loading screen with authentication message
+    const loadingMessage = authSource === 'paytoday' 
+      ? 'Authenticating with PayToday...' 
+      : 'Signing you in...';
+    showLoading(loadingMessage, 'overlay', 'medium');
+    
+    try {
+      // Get CSRF token before login (required for cookie-based auth)
+      try {
+        await AuthApi.refreshCsrf();
+        logger.auth('CSRF token refreshed before login');
+      } catch (csrfError) {
+        logger.warn('AUTH', 'Failed to refresh CSRF token before login', { error: csrfError });
+        // Continue anyway - the login endpoint might set it
+      }
+      
+      const res = await AuthApi.login({ 
+        email: data.email, 
+        password: data.password, 
+        authSource 
+      });
+      const responseData: any = res?.data;
+      logger.auth('Login successful', { userId: responseData?.user?.id, email: responseData?.user?.email, cellPhone: responseData?.user?.cellPhone });
+      
+      if (responseData?.user) {
+        let next = responseData.user;
+        try {
+          const status = await KycApi.status(90);
+          if (status?.data?.verified || status?.data?.ok || status?.data?.withinWindow) {
+            next = { ...next, kycStatus: 'PASSED', kycPassedAt: status?.data?.passedAt ?? new Date().toISOString() };
+            logger.auth('KYC status verified during login', { userId: next.id, kycPassedAt: next.kycPassedAt });
+          }
+        } catch (kycError) {
+          logger.debug('AUTH', 'KYC status check failed during login', { error: kycError });
+        }
+        // Overwrite any prior user cache with the fresh login user
+        setUser(next);
+        
+        // Start auto-refresh interval
+        startAutoRefresh();
+      }
+      logger.navigation('Redirecting to dashboard after successful login');
+      // Invalidate cached forms on login by bumping a version key
+      try { localStorage.setItem('formsCacheVersion', String(Date.now())); } catch {}
+      navigate('/dashboard');
+    } catch (err: any) {
+      logger.error('AUTH', 'Login failed', { email: data.email, authSource, error: err?.response?.data || err?.message });
+      
+      // Format error messages for better user experience
+      const formatErrorMessage = (error: string, errorData?: any) => {
+        switch (error) {
+          case 'invalid_credentials':
+            return 'Invalid email or password. Please check your credentials and try again.';
+          case 'user_not_found':
+            return 'No account found with this email address. Please check your email or sign up for a new account.';
+          case 'account_locked':
+            return 'Your account has been temporarily locked. Please contact support for assistance.';
+          case 'account_disabled':
+            return 'Your account has been disabled. Please contact support for assistance.';
+          case 'too_many_attempts':
+            return 'Too many failed login attempts. Please wait a few minutes before trying again.';
+          case 'paytoday_auth_failed':
+            return 'PayToday authentication failed. Please try again or use regular login.';
+          case 'paytoday_login_failed':
+            // Parse PayToday specific error details
+            if (errorData?.message) {
+              const message = errorData.message;
+              if (message.includes('invalid_grant') && message.includes('Invalid user credentials')) {
+                return 'Invalid PayToday credentials. Please check your email and password.';
+              }
+              if (message.includes('keycloak_token_failed')) {
+                return 'PayToday authentication service is currently unavailable. Please try again later or use regular login.';
+              }
+              // Extract the actual error description if available
+              const match = message.match(/error_description":"([^"]+)"/);
+              if (match) {
+                return `PayToday authentication failed: ${match[1]}`;
+              }
+            }
+            return 'PayToday authentication failed. Please check your credentials and try again.';
+          case 'network_error':
+            return 'Network connection error. Please check your internet connection and try again.';
+          default:
+            return error || 'Login failed. Please try again.';
+        }
+      };
+      
+      const rawError = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'Login failed';
+      const errorData = err?.response?.data;
+      setError(formatErrorMessage(rawError, errorData));
+    } finally {
+      setLoading(false);
+      hideLoading();
+    }
+  };
+
+  return (
+    <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <Box 
+        sx={{ 
+          flexGrow: 1,
+          background: (theme) => `linear-gradient(135deg, ${theme.palette.primary.main}15 0%, ${theme.palette.secondary.main}15 100%)`,
+          display: 'flex',
+          alignItems: 'center',
+          py: 4,
+          position: 'relative',
+          zIndex: 1
+        }}
+      >
+        <Container maxWidth="md">
+          <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+            <Card 
+              elevation={24} 
+              sx={{ 
+                width: '100%',
+                maxWidth: 500,
+                borderRadius: 4,
+                overflow: 'hidden',
+                background: (theme) => `linear-gradient(145deg, ${theme.palette.background.paper} 0%, ${theme.palette.grey[50]} 100%)`,
+                border: (theme) => `1px solid ${theme.palette.divider}20`
+              }}
+            >
+              {/* Header Section */}
+              <Box 
+                sx={{ 
+                  background: (theme) => theme.palette.gradients.primary,
+                  p: 4,
+                  textAlign: 'center',
+                  position: 'relative',
+                  overflow: 'hidden'
+                }}
+              >
+                <Box
+                  sx={{
+                    position: 'absolute',
+                    top: -50,
+                    right: -50,
+                    width: 100,
+                    height: 100,
+                    borderRadius: '50%',
+                    background: 'rgba(255,255,255,0.1)',
+                  }}
+                />
+                <Box
+                  sx={{
+                    position: 'absolute',
+                    bottom: -30,
+                    left: -30,
+                    width: 60,
+                    height: 60,
+                    borderRadius: '50%',
+                    background: 'rgba(255,255,255,0.1)',
+                  }}
+                />
+                <PersonAdd sx={{ fontSize: 48, color: 'white', mb: 2 }} />
+                <Typography variant="h4" sx={{ color: 'white', fontWeight: 700, mb: 1 }}>
+                  Welcome Back
+                </Typography>
+                <Typography variant="body1" sx={{ color: 'rgba(255,255,255,0.9)' }}>
+                  Sign in to your account
+                </Typography>
+              </Box>
+
+              <CardContent sx={{ p: 4 }}>
+                {sessionExpired && (
+                  <Alert severity="warning" sx={{ mb: 2 }}>
+                    Your session has expired. Please log in again.
+                  </Alert>
+                )}
+                
+                <Box sx={{ mb: 3, textAlign: 'center' }}>
+                  <Typography variant="h6" sx={{ fontWeight: 600, color: 'text.primary', mb: 1 }}>
+                    Sign In
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Enter your credentials to access your account
+                  </Typography>
+                </Box>
+                <Box component="form" onSubmit={handleSubmit(onSubmit)}>
+                  <Stack spacing={3}>
+                    {/* Auth Source Switch (iOS-like, centered) */}
+                    <Box sx={{ width: '100%' }}>
+                      <Box sx={{ maxWidth: 480, mx: 'auto', textAlign: 'center' }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                          Choose sign-in method
+                        </Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2, p: 1.25, borderRadius: 3, bgcolor: 'action.hover' }}>
+                          <Stack direction="row" alignItems="center" spacing={0.75} sx={{ color: authSource === 'paytoday' ? 'text.disabled' : 'primary.main' }}>
+                            <VpnKey fontSize="small" />
+                            <Typography variant="caption" sx={{ fontWeight: 600 }}>NedAccess</Typography>
+                          </Stack>
+                          <Switch
+                            checked={authSource === 'paytoday'}
+                            onChange={(e) => setAuthSource(e.target.checked ? 'paytoday' : 'local')}
+                            sx={{
+                              transform: 'scale(1.1)',
+                              '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': {
+                                background: (t) => t.palette.gradients.primary,
+                                opacity: 1,
+                              },
+                              '& .MuiSwitch-track': {
+                                borderRadius: 999,
+                              },
+                              '& .MuiSwitch-thumb': {
+                                width: 18,
+                                height: 18,
+                              },
+                            }}
+                          />
+                          <Stack direction="row" alignItems="center" spacing={0.75} sx={{ color: authSource === 'paytoday' ? 'secondary.main' : 'text.disabled' }}>
+                            <AccountBalanceWallet fontSize="small" />
+                            <Typography variant="caption" sx={{ fontWeight: 600 }}>PayToday</Typography>
+                          </Stack>
+                        </Box>
+                        <Typography variant="caption" color="text.secondary" sx={{ mt: 1.25, display: 'block' }}>
+                          {authSource === 'paytoday'
+                            ? 'Use your PayToday credentials to sign in. We never store your PayToday password.'
+                            : 'Sign in here with your NedAccess email and password.'}
+                        </Typography>
+                      </Box>
+                    </Box>
+
+
+                    {/* Email Field */}
+                    <Box>
+                      <Controller
+                        name="email"
+                        control={control}
+                        rules={{ 
+                          required: 'Email is required',
+                          pattern: {
+                            value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
+                            message: 'Invalid email address'
+                          }
+                        }}
+                        render={({ field, fieldState }) => (
+                          <TextField 
+                            {...field}
+                            label="Email Address" 
+                            type="email" 
+                            required 
+                            fullWidth 
+                            variant="outlined"
+                            error={!!fieldState.error}
+                            helperText={fieldState.error?.message}
+                            slotProps={{
+                              input: {
+                                startAdornment: (
+                                  <InputAdornment position="start">
+                                    <Email color="action" />
+                                  </InputAdornment>
+                                ),
+                              }
+                            }}
+                            sx={{
+                              '& .MuiOutlinedInput-root': {
+                                borderRadius: 2,
+                                '&:hover .MuiOutlinedInput-notchedOutline': {
+                                  borderColor: 'primary.main',
+                                },
+                              }
+                            }}
+                          />
+                        )}
+                      />
+                    </Box>
+
+                    {/* Password Field */}
+                    <Box>
+                      <Controller
+                        name="password"
+                        control={control}
+                        rules={{ 
+                          required: 'Password is required',
+                          minLength: {
+                            value: 6,
+                            message: 'Password must be at least 6 characters'
+                          }
+                        }}
+                        render={({ field, fieldState }) => (
+                          <TextField 
+                            {...field}
+                            label="Password" 
+                            type="password" 
+                            required 
+                            fullWidth 
+                            variant="outlined"
+                            error={!!fieldState.error}
+                            helperText={fieldState.error?.message}
+                            slotProps={{
+                              input: {
+                                startAdornment: (
+                                  <InputAdornment position="start">
+                                    <Lock color="action" />
+                                  </InputAdornment>
+                                ),
+                              }
+                            }}
+                            sx={{
+                              '& .MuiOutlinedInput-root': {
+                                borderRadius: 2,
+                                '&:hover .MuiOutlinedInput-notchedOutline': {
+                                  borderColor: 'primary.main',
+                                },
+                              }
+                            }}
+                          />
+                        )}
+                      />
+                    </Box>
+
+                    {/* Error Messages */}
+                    {error && (
+                      <Box sx={{ p: 2, borderRadius: 2, backgroundColor: 'error.light', color: 'error.contrastText' }}>
+                        <Typography variant="body2">{error}</Typography>
+                      </Box>
+                    )}
+
+                    {/* Action Buttons */}
+                    <Stack direction="row" spacing={2}>
+                      <Button 
+                        variant="outlined" 
+                        fullWidth
+                        onClick={() => navigate('/')}
+                        sx={{
+                          px: 4,
+                          py: 1.5,
+                          fontSize: '1.125rem',
+                          borderRadius: 2,
+                          borderColor: 'secondary.main',
+                          color: 'secondary.main',
+                          '&:hover': {
+                            backgroundColor: 'secondary.light',
+                            borderColor: 'secondary.main',
+                            transform: 'translateY(-1px)',
+                          },
+                          transition: 'all 0.2s ease-in-out',
+                        }}
+                      >
+                        Back
+                      </Button>
+                      <Button 
+                        type="submit" 
+                        variant="contained" 
+                        fullWidth 
+                        disabled={loading}
+                        size="large"
+                        sx={{ 
+                          py: 1.5,
+                          borderRadius: 2,
+                          background: (theme) => theme.palette.gradients.primary,
+                          '&:hover': {
+                            background: (theme) => theme.palette.gradients.primary,
+                            transform: 'translateY(-1px)',
+                            boxShadow: 4
+                          },
+                          transition: 'all 0.2s ease-in-out'
+                        }}
+                      >
+                        {loading ? 'Signing in…' : 'Continue'}
+                      </Button>
+                    </Stack>
+
+                    <Divider sx={{ my: 2 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        or
+                      </Typography>
+                    </Divider>
+
+                    {/* Register Link */}
+                    <Box sx={{ textAlign: 'center' }}>
+                      <Typography variant="body2" color="text.secondary">
+                        Don't have an account?{' '}
+                        <Link 
+                          component={RouterLink} 
+                          to="/register"
+                          sx={{ 
+                            fontWeight: 600,
+                            textDecoration: 'none',
+                            '&:hover': {
+                              textDecoration: 'underline'
+                            }
+                          }}
+                        >
+                          Sign up here
+                        </Link>
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </Box>
+              </CardContent>
+            </Card>
+          </Box>
+        </Container>
+
+      </Box>
+      <AppFooter />
+    </Box>
+  );
+}
+
+

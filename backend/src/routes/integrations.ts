@@ -1,0 +1,535 @@
+import { Router, type Router as ExpressRouter, type Request, type Response } from 'express';
+import { z } from 'zod';
+import { requireIntegrationScopeOrRole } from '../middleware/auth';
+import { requireApiKey } from '../middleware/apiKey';
+import { rateLimit } from '../middleware/rateLimit';
+import { logApiKeyRequest } from '../services/apiKeyLogger';
+import { fetchAllApplicationsForExport, applicationsToCSV } from '../services/csvExport';
+import { AppDataSource } from '../config/typeorm.ops';
+
+const router: ExpressRouter = Router();
+
+// Apply rate limiting to all integration endpoints
+// 100 requests per 15 minutes per API key
+router.use(rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100,
+  message: 'Too many API requests. Please try again later.'
+}));
+
+// NOTE: API key validation and logging is handled per-route
+// Each route uses requireApiKey middleware which validates the key
+// Then logApiKeyRequest middleware logs the request
+
+// GET /integrations/applications - List and search applications
+router.get('/applications', requireApiKey(['applications:read']), logApiKeyRequest, async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // Parse query parameters
+    const status = req.query.status as string | undefined;
+    const productId = req.query.product_id ? Number(req.query.product_id) : undefined;
+    const userEmail = req.query.user_email as string | undefined;
+    const dateFrom = req.query.date_from as string | undefined;
+    const dateTo = req.query.date_to as string | undefined;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    
+    const offset = (page - 1) * limit;
+    
+    // Build WHERE clauses
+    const whereClauses: string[] = [];
+    const params: any[] = [];
+    let paramIndex = 0;
+    
+    if (status) {
+      whereClauses.push(`a.status = @${paramIndex}`);
+      params.push(status);
+      paramIndex++;
+    }
+    
+    if (productId) {
+      whereClauses.push(`a.product_id = @${paramIndex}`);
+      params.push(productId);
+      paramIndex++;
+    }
+    
+    if (userEmail) {
+      whereClauses.push(`u.email = @${paramIndex}`);
+      params.push(userEmail);
+      paramIndex++;
+    }
+    
+    if (dateFrom) {
+      whereClauses.push(`a.created_at >= @${paramIndex}`);
+      params.push(dateFrom);
+      paramIndex++;
+    }
+    
+    if (dateTo) {
+      whereClauses.push(`a.created_at <= @${paramIndex}`);
+      params.push(dateTo);
+      paramIndex++;
+    }
+    
+    const whereClause = whereClauses.length > 0 ? 'WHERE ' + whereClauses.join(' AND ') : '';
+    
+    // Get total count
+    const countQuery = `
+      SELECT COUNT(*) as total 
+      FROM applications a 
+      LEFT JOIN users u ON u.id = a.user_id 
+      ${whereClause}
+    `;
+    const [countResult] = await AppDataSource.query(countQuery, params);
+    const total = Number(countResult.total);
+    
+    // Get paginated results
+    const dataQuery = `
+      SELECT 
+        a.id, 
+        a.user_id, 
+        a.product_id, 
+        a.status, 
+        a.created_at, 
+        a.updated_at,
+        u.email as user_email,
+        p.name as product_name,
+        p.key_slug as product_key
+      FROM applications a
+      LEFT JOIN users u ON u.id = a.user_id
+      LEFT JOIN products p ON p.id = a.product_id
+      ${whereClause}
+      ORDER BY a.created_at DESC
+      OFFSET @${paramIndex} ROWS
+      FETCH NEXT @${paramIndex + 1} ROWS ONLY
+    `;
+    
+    const items = await AppDataSource.query(dataQuery, [...params, offset, limit]);
+    
+    return res.json({
+      items,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+        hasMore: offset + limit < total
+      }
+    });
+  } catch (err) {
+    console.error('[INTEGRATION] List applications failed:', err);
+    return res.status(500).json({ error: 'list_applications_failed' });
+  }
+});
+
+// GET /integrations/applications/:id/details
+router.get('/applications/:id/details', requireApiKey(['applications:read']), logApiKeyRequest, async (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const { lookupApplication } = await import('../utils/applicationLookup');
+    const result = await lookupApplication(id, 'id, user_id, product_id, status, computed_snapshot, created_at');
+    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    const appRows = [result.app];
+    const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+    const [answers, sections, documents, kycSession, identities, comparisons] = await Promise.all([
+      AppDataSource.query(`SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`, [id]),
+      AppDataSource.query('SELECT section_key, section_json FROM application_section_answers WHERE application_id=@0', [id]),
+      AppDataSource.query('SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0', [id]),
+      AppDataSource.query('SELECT TOP 1 id, status, notes, created_at FROM kyc_sessions WHERE application_id=@0 ORDER BY created_at DESC', [id]),
+      AppDataSource.query('SELECT TOP 1 last_name AS surname, first_name AS first_names, id_type, id_number, date_of_birth AS dob, nationality AS country, sex AS gender FROM identities WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE application_id=@0) ORDER BY id DESC', [id]),
+      AppDataSource.query('SELECT compared_to, similarity, threshold, passed FROM selfie_comparisons WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE application_id=@0) ORDER BY id DESC', [id]),
+    ]);
+
+    const details = {
+      application: appRows[0],
+      answers,
+      sections,
+      documents,
+      kyc: {
+        session: kycSession[0] || null,
+        identity: identities[0] || null,
+        comparisons,
+      },
+      snapshot: appRows[0].computed_snapshot || null,
+    };
+    return res.json(details);
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    return res.status(500).json({ error: 'integration_details_failed' });
+  }
+});
+
+export default router;
+
+// POST /integrations/applications/:id/edit-answers { edits: [{ key, value }], reason }
+router.post('/applications/:id/edit-answers', requireApiKey(['applications:edit']), logApiKeyRequest, async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_request' });
+    const body = req.body as { edits: Array<{ key: string; value: unknown }>; reason?: string };
+    if (!body?.edits || !Array.isArray(body.edits) || body.edits.length === 0) return res.status(400).json({ error: 'invalid_body' });
+    for (const e of body.edits) {
+      const prev = await AppDataSource.query('SELECT TOP 1 field_value FROM application_answers WHERE application_id=@0 AND field_key=@1', [id, e.key]);
+      await AppDataSource.query(
+        `INSERT INTO application_answer_edits (application_id, field_key, old_value, new_value, edited_by, reason)
+         VALUES (@0, @1, @2, @3, @4, @5)`,
+        [id, e.key, JSON.stringify(prev[0]?.field_value ?? null), JSON.stringify(e.value ?? null), String((req as any).apiKey?.name || 'api'), body.reason || null]
+      );
+      const exists = await AppDataSource.query('SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1', [id, e.key]);
+      const val = String(typeof e.value === 'string' ? e.value : JSON.stringify(e.value));
+      if (exists && exists.length) {
+        await AppDataSource.query(
+          'UPDATE application_answers SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1',
+          [id, e.key, val]
+        );
+      } else {
+        await AppDataSource.query(
+          'INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)',
+          [id, e.key, val]
+        );
+      }
+    }
+    return res.json({ 
+      success: true,
+      answersUpdated: body.edits.length,
+      fieldsUpdated: body.edits.map(e => e.key),
+      message: `Successfully updated ${body.edits.length} answer(s) via API integration`
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    return res.status(500).json({ error: 'integration_edit_answers_failed' });
+  }
+});
+
+// POST /integrations/applications/:id/edit-section { sectionKey, json, reason }
+router.post('/applications/:id/edit-section', requireApiKey(['applications:edit']), logApiKeyRequest, async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_request' });
+    const { sectionKey, json, reason } = req.body || {};
+    if (!sectionKey || json === undefined) return res.status(400).json({ error: 'invalid_body' });
+    const prev = await AppDataSource.query('SELECT TOP 1 section_json FROM application_section_answers WHERE application_id=@0 AND section_key=@1', [id, sectionKey]);
+    await AppDataSource.query(
+      `INSERT INTO application_section_edits (application_id, section_key, old_json, new_json, edited_by, reason)
+       VALUES (@0, @1, @2, @3, @4, @5)`,
+      [id, sectionKey, JSON.stringify(prev[0]?.section_json ?? null), JSON.stringify(json ?? null), String((req as any).apiKey?.name || 'api'), reason || null]
+    );
+    const secExists = await AppDataSource.query('SELECT TOP 1 1 FROM application_section_answers WHERE application_id=@0 AND section_key=@1', [id, sectionKey]);
+    const secVal = JSON.stringify(json);
+    if (secExists && secExists.length) {
+      await AppDataSource.query(
+        'UPDATE application_section_answers SET section_json=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND section_key=@1',
+        [id, sectionKey, secVal]
+      );
+    } else {
+      await AppDataSource.query(
+        'INSERT INTO application_section_answers (application_id, section_key, section_json) VALUES (@0, @1, @2)',
+        [id, sectionKey, secVal]
+      );
+    }
+    return res.json({ ok: true, sectionKey });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    return res.status(500).json({ error: 'integration_edit_section_failed' });
+  }
+});
+
+// PATCH /integrations/applications/:id/status - Update application status
+router.patch('/applications/:id/status', requireApiKey(['applications:write']), logApiKeyRequest, async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_request' });
+    
+    const bodySchema = z.object({
+      status: z.enum([
+        'DRAFT', 
+        'SUBMITTED', 
+        'UNDER_REVIEW', 
+        'APPROVED', 
+        'REJECTED', 
+        'OFFERED', 
+        'ACCEPTED', 
+        'DECLINED',
+        'REFERRED',
+        'PENDING_DOCUMENTS',
+        'COMPLETED',
+        'CANCELLED'
+      ]),
+      reason: z.string().optional(),
+      notes: z.string().optional()
+    });
+    
+    const parsed = bodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
+    }
+    
+    const { status, reason, notes } = parsed.data;
+    
+    // Check if application exists
+    const { lookupApplication, getApplicationTableName } = await import('../utils/applicationLookup');
+    const result = await lookupApplication(id, 'id, status, product_id');
+    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    const app = result.app;
+    const tableName = result.isAgentApplication ? 'agent_applications' : 'applications';
+    
+    const oldStatus = app.status;
+    
+    // Update status
+    await AppDataSource.query(
+      `UPDATE ${tableName} SET status=@1, updated_at=GETUTCDATE() WHERE id=@0`,
+      [id, status]
+    );
+    
+    // Update status in answers for visibility
+    const statusValue = JSON.stringify(status);
+    const existingAnswer = await AppDataSource.query(
+      'SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1',
+      [id, 'app.status']
+    );
+    
+    if (existingAnswer && existingAnswer.length) {
+      await AppDataSource.query(
+        'UPDATE application_answers SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1',
+        [id, 'app.status', statusValue]
+      );
+    } else {
+      await AppDataSource.query(
+        'INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)',
+        [id, 'app.status', statusValue]
+      );
+    }
+    
+    // Log the status change in audit trail
+    await AppDataSource.query(
+      `INSERT INTO application_answer_edits (application_id, field_key, old_value, new_value, edited_by, reason)
+       VALUES (@0, @1, @2, @3, @4, @5)`,
+      [
+        id, 
+        'app.status', 
+        JSON.stringify(oldStatus), 
+        JSON.stringify(status), 
+        String((req as any).apiKey?.name || 'integration_api'), 
+        reason || notes || `Status changed from ${oldStatus} to ${status} via API`
+      ]
+    );
+    
+    return res.json({ 
+      ok: true, 
+      application_id: id,
+      status,
+      old_status: oldStatus,
+      message: `Application ${id} status updated from ${oldStatus} to ${status}`
+    });
+  } catch (err) {
+    console.error('[INTEGRATION] Update status failed:', err);
+    return res.status(500).json({ error: 'update_status_failed' });
+  }
+});
+
+// GET /integrations/users/:userId - Get user profile and KYC data
+router.get('/users/:userId', requireApiKey(['users:read']), logApiKeyRequest, async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const userId = req.params.userId;
+    
+    // Get user data
+    const [user] = await AppDataSource.query(
+      'SELECT TOP 1 id, email, cell_phone, kyc_status, kyc_passed_at, kyc_valid_until, created_at FROM users WHERE id=@0',
+      [userId]
+    );
+    
+    if (!user) return res.status(404).json({ error: 'user_not_found' });
+    
+    // Get normalized KYC data from structured tables
+    const [identity] = await AppDataSource.query(
+      'SELECT TOP 1 * FROM identities WHERE user_id=@0 ORDER BY created_at DESC',
+      [userId]
+    );
+    
+    const [contact] = await AppDataSource.query(
+      'SELECT TOP 1 * FROM contact_details WHERE user_id=@0 ORDER BY created_at DESC',
+      [userId]
+    );
+    
+    const [address] = await AppDataSource.query(
+      'SELECT TOP 1 * FROM addresses WHERE user_id=@0 AND address_type=@1 ORDER BY created_at DESC',
+      [userId, 'residential']
+    );
+    
+    return res.json({
+      id: user.id,
+      email: user.email,
+      cellPhone: user.cell_phone,
+      kycStatus: user.kyc_status,
+      kycPassedAt: user.kyc_passed_at,
+      kycValidUntil: user.kyc_valid_until,
+      createdAt: user.created_at,
+      kyc: {
+        identity: identity || null,
+        contact: contact || null,
+        address: address || null,
+      }
+    });
+  } catch (err) {
+    console.error('[INTEGRATION] Get user failed:', err);
+    return res.status(500).json({ error: 'get_user_failed' });
+  }
+});
+
+// POST /integrations/applications - Create a new application
+router.post('/applications', requireApiKey(['applications:write']), logApiKeyRequest, async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    const bodySchema = z.object({
+      user_email: z.string().email(),
+      product_id: z.number(),
+      answers: z.record(z.string(), z.unknown()).optional(),
+      sections: z.record(z.string(), z.unknown()).optional()
+    });
+    
+    const parsed = bodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
+    }
+    
+    const { user_email, product_id, answers, sections } = parsed.data;
+    
+    // Find or create user
+    let [user] = await AppDataSource.query('SELECT TOP 1 id FROM users WHERE email=@0', [user_email]);
+    
+    if (!user) {
+      return res.status(400).json({ 
+        error: 'user_not_found', 
+        message: 'User must be created first. Use the registration endpoint or admin panel.' 
+      });
+    }
+    
+    const userId = user.id;
+    
+    // Verify product exists
+    const [product] = await AppDataSource.query('SELECT TOP 1 id FROM products WHERE id=@0', [product_id]);
+    if (!product) {
+      return res.status(404).json({ error: 'product_not_found' });
+    }
+    
+    // Get the active form definition for this product
+    const [formDef] = await AppDataSource.query(
+      'SELECT TOP 1 id FROM form_definitions WHERE product_id=@0 AND is_active=1 ORDER BY created_at DESC',
+      [product_id]
+    );
+    
+    if (!formDef) {
+      return res.status(400).json({ error: 'no_active_form_definition' });
+    }
+    
+    // Create application
+    const [result] = await AppDataSource.query(
+      'INSERT INTO applications (user_id, product_id, form_definition_id, status) OUTPUT INSERTED.id VALUES (@0, @1, @2, @3)',
+      [userId, product_id, formDef.id, 'DRAFT']
+    );
+    
+    const applicationId = result.id;
+    
+    // Insert answers if provided
+    if (answers && Object.keys(answers).length > 0) {
+      for (const [key, value] of Object.entries(answers)) {
+        await AppDataSource.query(
+          'INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)',
+          [applicationId, key, JSON.stringify(value)]
+        );
+      }
+    }
+    
+    // Insert sections if provided
+    if (sections && Object.keys(sections).length > 0) {
+      for (const [key, value] of Object.entries(sections)) {
+        await AppDataSource.query(
+          'INSERT INTO application_section_answers (application_id, section_key, section_json) VALUES (@0, @1, @2)',
+          [applicationId, key, JSON.stringify(value)]
+        );
+      }
+    }
+    
+    return res.status(201).json({
+      application_id: applicationId,
+      user_id: userId,
+      product_id,
+      status: 'DRAFT',
+      created_at: new Date().toISOString()
+    });
+  } catch (err) {
+    console.error('[INTEGRATION] Create application failed:', err);
+    return res.status(500).json({ error: 'create_application_failed' });
+  }
+});
+
+// GET /integrations/applications/:id/documents - List documents
+router.get('/applications/:id/documents', requireApiKey(['documents:read']), logApiKeyRequest, async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const id = Number(req.params.id);
+    
+    const documents = await AppDataSource.query(
+      'SELECT id, doc_key, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0 ORDER BY created_at DESC',
+      [id]
+    );
+    
+    return res.json({ documents });
+  } catch (err) {
+    console.error('[INTEGRATION] List documents failed:', err);
+    return res.status(500).json({ error: 'list_documents_failed' });
+  }
+});
+
+// GET /integrations/applications/export/csv - Export applications to CSV
+// Requires scope: integration:applications:read
+router.get('/applications/export/csv', requireApiKey, logApiKeyRequest, requireIntegrationScopeOrRole('integration:applications:read', ['admin']), async (req: Request, res: Response) => {
+  try {
+    // Optional filter by product
+    const productKey = req.query.product as string | undefined;
+
+    // Fetch applications with answers
+    const { applications, columns, productName } = await fetchAllApplicationsForExport(productKey);
+
+    if (applications.length === 0) {
+      return res.status(404).json({ 
+        error: 'no_applications_found',
+        message: productKey 
+          ? `No applications found for product: ${productKey}`
+          : 'No applications found'
+      });
+    }
+
+    // Generate CSV
+    const csv = applicationsToCSV(applications, columns);
+
+    // Set headers for CSV download
+    const timestamp = new Date().toISOString().split('T')[0];
+    const filename = productKey 
+      ? `${productKey}_applications_${timestamp}.csv`
+      : `applications_${timestamp}.csv`;
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('X-Product-Name', productName);
+    res.setHeader('X-Total-Records', applications.length.toString());
+
+    return res.send(csv);
+  } catch (err) {
+    console.error('[INTEGRATION] CSV export failed:', err);
+    return res.status(500).json({ error: 'export_failed' });
+  }
+});
+
+

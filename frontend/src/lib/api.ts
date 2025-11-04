@@ -1,0 +1,1502 @@
+import axios from 'axios';
+import logger from './logger';
+
+// Prefer env overrides; otherwise default to relative /api behind Nginx proxy
+const envApiUrl =
+  (import.meta as any)?.env?.NEXT_PUBLIC_API_URL ||
+  (import.meta as any)?.env?.VITE_API_BASE_URL ||
+  (typeof window !== 'undefined' && (window as any).__API_URL__) ||
+  '';
+
+const apiBaseUrl = envApiUrl || '/api';
+
+export const api = axios.create({
+  baseURL: apiBaseUrl,
+  withCredentials: true, // Enable httpOnly cookies
+});
+
+// Cookie-based authentication with httpOnly cookies
+// CSRF token protection for state-changing requests
+
+// Request queue for handling concurrent 401 errors during token refresh
+let isRefreshing = false;
+let failedQueue: Array<{
+  resolve: (value?: any) => void;
+  reject: (reason?: any) => void;
+}> = [];
+
+function processQueue(error: Error | null, token: string | null = null) {
+  failedQueue.forEach(prom => {
+    if (error) {
+      prom.reject(error);
+    } else {
+      prom.resolve(token);
+    }
+  });
+  failedQueue = [];
+}
+
+// Helper function to get CSRF token from cookies
+function getCsrfTokenFromCookie(): string | null {
+  if (typeof document === 'undefined') return null;
+  
+  const cookies = document.cookie.split(';');
+  for (const cookie of cookies) {
+    const [name, value] = cookie.trim().split('=');
+    if (name === 'XSRF-TOKEN' || name === 'csrf-token' || name === 'csrfToken') {
+      return decodeURIComponent(value);
+    }
+  }
+  return null;
+}
+
+api.interceptors.request.use((config) => {
+  config.headers = config.headers ?? {};
+  
+  // Add CSRF token for state-changing requests (POST, PUT, PATCH, DELETE)
+  const method = config.method?.toUpperCase();
+  if (method && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    const csrfToken = getCsrfTokenFromCookie();
+    if (csrfToken) {
+      // Send CSRF token in multiple header formats for compatibility
+      config.headers['X-CSRF-Token'] = csrfToken;
+      config.headers['X-XSRF-TOKEN'] = csrfToken;
+      config.headers['csrf-token'] = csrfToken;
+      logger.debug('API', 'Added CSRF token to request', { 
+        method, 
+        url: config.url,
+        hasToken: true,
+        tokenPreview: csrfToken.substring(0, 10) + '...',
+        allCookies: document.cookie
+      });
+    } else {
+      logger.warn('API', 'No CSRF token found in cookies', { 
+        method, 
+        url: config.url,
+        cookies: document.cookie
+      });
+    }
+  }
+  
+  // Log API request
+  logger.api(`Request: ${config.method?.toUpperCase()} ${config.url}`, {
+    method: config.method,
+    url: config.url,
+    baseURL: config.baseURL,
+    headers: config.headers,
+    data: config.data,
+    params: config.params,
+  });
+  
+  return config;
+});
+
+// Redirect to login on unauthorized responses
+let isRedirectingUnauthorized = false;
+api.interceptors.response.use(
+  (response) => {
+    // Log successful API response
+    logger.api(`Response: ${response.config.method?.toUpperCase()} ${response.config.url}`, {
+      status: response.status,
+      statusText: response.statusText,
+      data: response.data,
+      headers: response.headers,
+    });
+    return response;
+  },
+  (error) => {
+    const status = error?.response?.status;
+    const config = error?.config;
+    const errorData = error?.response?.data;
+    const url = config?.url || 'unknown';
+    
+    // OCR-specific error handling - 404 is expected when OCR not available yet
+    if (status === 404 && url.includes('/ocr')) {
+      // Don't log this as an error - it's expected when OCR processing hasn't started
+      return Promise.reject(error);
+    }
+    
+    // Create detailed error context
+    const errorContext = {
+      status,
+      statusText: error?.response?.statusText,
+      url,
+      method: config?.method?.toUpperCase(),
+      baseURL: config?.baseURL,
+      requestData: config?.data,
+      responseData: errorData,
+      message: error?.message,
+      timestamp: new Date().toISOString(),
+      userAgent: typeof window !== 'undefined' ? window.navigator.userAgent : 'unknown',
+    };
+    
+    // Log API error with full context
+    logger.error('API', `Error: ${config?.method?.toUpperCase()} ${url}`, errorContext);
+    
+    // Additional debugging for 403 errors
+    if (status === 403) {
+      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.error('🚨 403 FORBIDDEN ERROR - AUTHENTICATION ISSUE');
+      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.error('URL:', url);
+      console.error('Method:', config?.method?.toUpperCase());
+      console.error('Using cookie-based authentication');
+      console.error('Error Data:', errorData);
+      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    }
+    
+    // Persist critical errors for debugging (especially auth errors)
+    if (status === 401 || status === 403 || status === 500) {
+      logger.persistError('API_ERROR', `${status} ${config?.method?.toUpperCase()} ${url}`, errorContext);
+    }
+    
+    // Check if it's a CSRF error (403 with specific message)
+    const isCsrfError = status === 403 && (
+      errorData?.error === 'csrf_invalid' || 
+      errorData?.error === 'csrf_token_invalid' ||
+      errorData?.error === 'invalid_csrf_token' ||
+      errorData?.message?.toLowerCase().includes('csrf')
+    );
+    
+    // Check if it's a business logic error (403 with forbidden_state_edit)
+    const isBusinessLogicError = status === 403 && errorData?.error === 'forbidden_state_edit';
+    
+    // Handle CSRF errors by refreshing CSRF token and retrying request
+    if (isCsrfError) {
+      const originalRequest = config as any;
+      
+      // Skip retry for CSRF refresh endpoint itself to prevent loops
+      if (originalRequest._skipCsrfRetry || url?.includes('/auth/csrf-token')) {
+        logger.warn('API', 'Skipping CSRF retry for CSRF refresh endpoint', { url });
+        return Promise.reject(error);
+      }
+      
+      if (originalRequest._csrfRetry) {
+        // Already tried refreshing CSRF, don't retry again
+        logger.error('API', 'CSRF token refresh failed, cannot retry', { url, method: config?.method });
+        console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+        console.error('🛡️ CSRF TOKEN ERROR - REFRESH FAILED');
+        console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+        console.error('URL:', url);
+        console.error('Method:', config?.method?.toUpperCase());
+        console.error('Current CSRF Cookie:', getCsrfTokenFromCookie()?.substring(0, 20) + '...');
+        console.error('All Cookies:', document.cookie);
+        console.error('');
+        console.error('POSSIBLE CAUSES:');
+        console.error('1. Backend CSRF cookie is httpOnly (cannot be read by JavaScript)');
+        console.error('2. Backend is rotating CSRF tokens on each request');
+        console.error('3. Cookie domain mismatch between frontend and backend');
+        console.error('4. Backend CSRF middleware is not configured correctly');
+        console.error('');
+        console.error('SOLUTION: Contact backend team to verify:');
+        console.error('  - CSRF cookie must have httpOnly: false');
+        console.error('  - Cookie domain must match: ' + window.location.hostname);
+        console.error('  - CSRF tokens should not rotate during active sessions');
+        console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+        
+        logger.persistError('CSRF_ERROR', 'CSRF token refresh failed', {
+          ...errorContext,
+          authMethod: 'cookie-based',
+          cookies: typeof document !== 'undefined' ? document.cookie : 'N/A',
+          csrfToken: getCsrfTokenFromCookie()?.substring(0, 20),
+          domain: window.location.hostname,
+        });
+        
+        return Promise.reject(error);
+      }
+      
+      originalRequest._csrfRetry = true;
+      
+      logger.warn('API', 'CSRF error detected, attempting to refresh CSRF token', { url, method: config?.method });
+      
+      // Refresh CSRF token and retry original request
+      return refreshCsrfToken()
+        .then(() => {
+          logger.info('API', 'CSRF token refreshed, retrying original request');
+          // Remove the retry flag and try again
+          delete originalRequest._csrfRetry;
+          return api(originalRequest);
+        })
+        .catch(csrfError => {
+          logger.error('API', 'Failed to refresh CSRF token', { error: csrfError });
+          return Promise.reject(error);
+        });
+    }
+    
+    if (isBusinessLogicError) {
+      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.error('🚫 BUSINESS LOGIC ERROR - APPLICATION STATE');
+      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.error('This application cannot be edited in its current state.');
+      console.error('URL:', url);
+      console.error('Method:', config?.method?.toUpperCase());
+      console.error('Error:', errorData);
+      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.error('Possible reasons:');
+      console.error('1. Application is already SUBMITTED');
+      console.error('2. Application is APPROVED/REJECTED');
+      console.error('3. Application is in a locked state');
+      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      
+      logger.persistError('BUSINESS_LOGIC_ERROR', 'Application state prevents editing', {
+        ...errorContext,
+        applicationState: errorData?.error,
+      });
+    }
+    
+    // Handle 401 errors with automatic token refresh
+    if (status === 401 && !url.includes('/auth/refresh') && !url.includes('/auth/login') && !isCsrfError && !isBusinessLogicError) {
+      const originalRequest = config as any;
+      
+      // Prevent infinite retry loops
+      if (originalRequest._retry) {
+        return Promise.reject(error);
+      }
+      
+      // If already refreshing, queue this request
+      if (isRefreshing) {
+        return new Promise((resolve, reject) => {
+          failedQueue.push({ resolve, reject });
+        }).then(() => {
+          return api(originalRequest);
+        }).catch(err => {
+          return Promise.reject(err);
+        });
+      }
+      
+      originalRequest._retry = true;
+      isRefreshing = true;
+      
+      logger.auth('🔄 401 Unauthorized - Attempting token refresh', { url, method: config?.method });
+      
+      return new Promise((resolve, reject) => {
+        // Use the imported AuthApi (will be defined below)
+        api.post('/auth/refresh', {})
+          .then(() => {
+            isRefreshing = false;
+            processQueue(null);
+            logger.auth('✓ Token refreshed successfully, retrying original request');
+            resolve(api(originalRequest));
+          })
+          .catch(refreshError => {
+            isRefreshing = false;
+            processQueue(refreshError as Error);
+            
+            // Don't redirect if we're already on the login page
+            const isOnLoginPage = typeof window !== 'undefined' && window.location.pathname === '/login';
+            
+            if (!isRedirectingUnauthorized && !isOnLoginPage) {
+              isRedirectingUnauthorized = true;
+              logger.warn('AUTH', 'Token refresh failed on 401, redirecting to login');
+              
+              // Clean up auth data
+              try {
+                localStorage.removeItem('user');
+                localStorage.removeItem('currentApplicationId');
+                localStorage.removeItem('currentProductKey');
+              } catch {}
+              
+              window.location.href = '/login?session_expired=true';
+            }
+            
+            reject(refreshError);
+          });
+      });
+    }
+    
+    // Handle 403 errors (not CSRF or business logic errors)
+    if (status === 403 && !isRedirectingUnauthorized && !isCsrfError && !isBusinessLogicError) {
+      const isOnLoginPage = typeof window !== 'undefined' && window.location.pathname === '/login';
+      
+      if (!isOnLoginPage) {
+        isRedirectingUnauthorized = true;
+        
+        logger.auth('🚨 FORBIDDEN ACCESS - Redirecting to login', { url, status });
+        logger.persistError('AUTH_REDIRECT', 'Forbidden access detected', { status, url, error: errorData });
+        
+        // Clean up auth data
+        try {
+          localStorage.removeItem('user');
+          localStorage.removeItem('currentApplicationId');
+          localStorage.removeItem('currentProductKey');
+        } catch {}
+        
+        setTimeout(() => {
+          if (typeof window !== 'undefined') {
+            window.location.href = '/login';
+          }
+        }, 2000);
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+export type LoginBody = { email: string; password: string; authSource: 'local' | 'paytoday' };
+export type RegisterBody = { email: string; password: string; cellPhone: string; role?: string };
+
+// Auth response types
+export interface RegisterResponse {
+  success: boolean;
+  token?: string;
+  user: {
+    id: number;
+    email: string;
+    cellPhone: string;
+    roles: string[];
+  };
+  message?: string;
+}
+
+// Application types
+export interface DraftApplication {
+  id: number;
+  product_id: number;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  product_key: string;
+  product_name: string;
+  product_short_description: string;
+}
+
+export interface ApplicationsResponse {
+  items: DraftApplication[];
+}
+
+// Error types for new API responses
+export interface DuplicateDraftError {
+  error: 'draft_exists_for_product';
+  details: {
+    applicationId: number;
+    productId: number;
+    createdAt: string;
+  };
+  message: string;
+}
+
+// Document interfaces
+export interface Document {
+  id: number;
+  docKey: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+  capture?: {
+    live: boolean;
+    cameraFacing: 'user' | 'environment';
+    device: 'webcam' | 'mobile' | 'upload';
+  };
+}
+
+export interface DocumentsResponse {
+  items: Document[];
+  count: number;
+}
+
+export interface KycProfileResponse {
+  verified: boolean;
+  status: string;
+  profile?: {
+    surname: string;
+    first_names: string;
+    id_type: string;
+    id_number: string;
+    dob: string;
+    country: string;
+    gender: string;
+    verified_at: string;
+    latest_kyc_session_id: number;
+    updated_at: string;
+  };
+}
+
+// Async KYC types
+export interface KycStatusResponse {
+  status: 'PROCESSING' | 'PASSED' | 'FAILED' | 'PENDING_REVIEW';
+  completed: boolean;
+  processedAt?: string;
+  message?: string;
+  result?: {
+    identity: {
+      first_name: string;
+      middle_name?: string;
+      last_name: string;
+      date_of_birth: string;
+      sex: 'M' | 'F' | 'Other';
+      id_number: string;
+      nationality?: string;
+    };
+    comparisons: any[];
+  };
+}
+
+export interface KycRunResponse {
+  message: string;
+  kycSessionId: number;
+  jobId: string;
+  status: 'PROCESSING';
+}
+
+export interface ApplicationAnswersResponse {
+  answers: Record<string, any>;
+}
+
+// Workflow types
+export type WorkflowInstance = {
+  id: number | string;
+  product_key: string;
+  application_id: number | string;
+  current_state: string;
+  updated_at: string;
+};
+
+export type WorkflowEvent = {
+  id: number | string;
+  from_state: string | null;
+  to_state: string;
+  action?: string | null;
+  actor_id?: number | string | null;
+  actor_roles_json?: string | null;
+  created_at: string;
+  snapshot_json?: any;
+};
+
+export type WorkflowTransitionResult = { from: string | null; to: string };
+
+// Workflow form definition types
+export interface WorkflowCondition {
+  field: string;
+  equals?: any;
+  in?: any[];
+}
+
+export interface WorkflowTransition {
+  to: string;
+  action?: string;
+  when?: WorkflowCondition;
+}
+
+export interface WorkflowState {
+  key: string;
+  label?: string;
+  editableBy?: string[];
+  terminal?: boolean;
+  transitions?: WorkflowTransition[];
+}
+
+export interface WorkflowDefinition {
+  initial: string;
+  states: WorkflowState[];
+}
+
+// Workflow API response types
+export interface WorkflowActionsResponse {
+  state: {
+    key: string;
+    label: string;
+    canEdit: boolean;
+    isTerminal: boolean;
+  } | null;
+  actions: Array<{
+    action: string;
+    to: string;
+  }>;
+}
+
+export interface WorkflowStateResponse {
+  productKey: string;
+  instance: WorkflowInstance | null;
+}
+
+export interface WorkflowEventsResponse {
+  events: WorkflowEvent[];
+}
+
+// Utility to fetch CSRF token from backend
+export async function refreshCsrfToken(): Promise<void> {
+  try {
+    // Call CSRF endpoint - backend will set CSRF token as a cookie
+    // Mark this request to skip CSRF retry logic to prevent infinite loops
+    await api.get('/auth/csrf-token', { 
+      withCredentials: true,
+      headers: { 
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      _skipCsrfRetry: true // Custom flag to prevent interceptor loops
+    } as any);
+    
+    // Small delay to ensure cookie is set
+    await new Promise(resolve => setTimeout(resolve, 100));
+    
+    // Cookie-based authentication requires CSRF tokens
+    const csrfToken = getCsrfTokenFromCookie();
+    if (!csrfToken) {
+      throw new Error('CSRF token cookie not set after refresh');
+    }
+    
+    logger.info('API', '✅ CSRF token refreshed successfully', { 
+      endpoint: '/auth/csrf-token',
+      timestamp: new Date().toISOString(),
+      hasToken: !!csrfToken,
+      tokenPreview: csrfToken ? csrfToken.substring(0, 10) + '...' : 'N/A'
+    });
+  } catch (error: any) {
+    logger.error('API', '❌ Failed to fetch CSRF token', { 
+      error: error?.message,
+      status: error?.response?.status 
+    });
+    throw error;
+  }
+}
+
+export const AuthApi = {
+  login: (body: LoginBody) => api.post('/auth/login', body),
+  register: (body: RegisterBody) => api.post<RegisterResponse>('/auth/register', body),
+  // Use /profile instead of /auth/me (backend doesn't have /auth/me)
+  // Force fresh data with cache-busting headers to prevent stale 304 responses
+  me: () => api.get('/profile', {
+    headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
+  }),
+  logout: () => api.post('/auth/logout', {}),
+  refresh: () => api.post('/auth/refresh', {}),
+  verifyEmail: (body: { token: string }) => api.post<{ message: string; email: string }>('/auth/verify-email', body),
+  refreshCsrf: refreshCsrfToken,
+};
+
+// OCR Result Interfaces
+export interface OcrResult {
+  id: number;
+  documentId: number;
+  documentKey: string;
+  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+  mode: 'DETECT_TEXT' | 'ANALYZE_DOCUMENT' | 'ANALYZE_ID' | 'QUERIES';
+  pageCount: number | null;
+  text: string | null;
+  kvPairs: Record<string, unknown> | null;
+  queryResults: Record<string, { text: string; confidence?: number }> | null;
+  errorMessage: string | null;
+  processedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApplicationOcrSummary {
+  applicationId: number;
+  totalDocuments: number;
+  processedDocuments: number;
+  pendingDocuments: number;
+  failedDocuments: number;
+  documents: Array<{
+    documentId: number;
+    documentKey: string;
+    mimeType: string;
+    uploadedAt: string;
+    ocr: OcrResult | null;
+  }>;
+}
+
+// OCR Available Response
+export interface OcrAvailableResponse {
+  available: boolean;
+  documents: Array<{
+    documentKey: string;
+    documentId: number;
+    status: string;
+    fields: Array<{ path: string; value: any; confidence: number }>;
+    avgConfidence: number;
+    needsReview: boolean;
+  }>;
+  canApply: boolean;
+  needsReview: boolean;
+  totalFields: number;
+}
+
+// OCR Preview Response
+export interface OcrPreviewResponse {
+  fields: Record<string, any>;
+  confidence: Record<string, number>;
+  warnings: string[];
+  lowConfidenceFields: string[];
+}
+
+// OCR Apply Response
+export interface OcrApplyResponse {
+  ok: boolean;
+  appliedCount: number;
+  skippedCount: number;
+}
+
+// OCR Status Response
+export interface OcrStatusResponse {
+  statuses: Array<{ doc_key: string; status: string }>;
+  summary: { 
+    total: number; 
+    processing: number; 
+    completed: number; 
+    failed: number;
+  };
+}
+
+// OCR Review Item
+export interface OcrReviewItem {
+  review_id: number;
+  application_id: number;
+  product_name: string;
+  user_email: string;
+  confidence_score: number;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CORRECTED';
+  created_at: string;
+  reviewed_at?: string;
+  reviewed_by?: string;
+}
+
+// OCR Review Detail
+export interface OcrReviewDetail {
+  review: {
+    review_id: number;
+    application_id: number;
+    status: string;
+    original_data: Record<string, any>;
+    corrected_data?: Record<string, any>;
+    notes?: string;
+    created_at: string;
+    reviewed_at?: string;
+  };
+  application: {
+    id: number;
+    product_name: string;
+    user_email: string;
+    status: string;
+  };
+  documents: Array<{
+    document_id: number;
+    doc_key: string;
+    mime_type: string;
+    query_results?: Record<string, { text: string; confidence?: number }>;
+  }>;
+}
+
+// OCR Stats Response
+export interface OcrStatsResponse {
+  pending: number;
+  approved: number;
+  rejected: number;
+  avgConfidence: number;
+  totalProcessed: number;
+}
+
+// Upload response from blob storage
+export interface UploadResponse {
+  tempId: number | string; // Backend sometimes returns string
+  mimeType: string;
+  sizeBytes: number;
+  originalName: string;
+  message: string;
+}
+
+// Uploads & Documents
+export const UploadsApi = {
+  // Upload file and get tempId (blob stored in DB)
+  uploadLocal: async (file: File): Promise<UploadResponse> => {
+    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('📤 STARTING FILE UPLOAD');
+    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('File name:', file.name);
+    console.log('File size:', file.size, 'bytes');
+    console.log('File type:', file.type);
+    console.log('Cookies:', document.cookie);
+    const csrfToken = getCsrfTokenFromCookie();
+    console.log('CSRF Token:', csrfToken ? csrfToken.substring(0, 10) + '...' : 'Not found');
+    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    
+    const form = new FormData();
+    form.append('file', file);
+    
+    try {
+      // DON'T manually set Content-Type for FormData - browser adds boundary automatically
+      const response = await api.post('/uploads', form);
+      
+      console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('✅ UPLOAD SUCCESS');
+      console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('Response:', response.data);
+      console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      
+      // Backend now returns { tempId, mimeType, sizeBytes } instead of { filePath, mimeType, sizeBytes }
+      return response.data;
+    } catch (error: any) {
+      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.error('❌ UPLOAD FAILED');
+      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.error('Status Code:', error.response?.status);
+      console.error('Status Text:', error.response?.statusText);
+      console.error('Error Response:', JSON.stringify(error.response?.data, null, 2));
+      console.error('Request URL:', error.config?.url);
+      console.error('Request Method:', error.config?.method?.toUpperCase());
+      console.error('Request Headers:', error.config?.headers);
+      console.error('Error Message:', error.message);
+      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      
+      // Persist error for debugging
+      logger.persistError('UPLOAD', `Upload failed: ${error.message}`, {
+        status: error.response?.status,
+        statusText: error.response?.statusText,
+        data: error.response?.data,
+        url: error.config?.url,
+        method: error.config?.method,
+        timestamp: new Date().toISOString(),
+      });
+      
+      throw error;
+    }
+  },
+};
+
+export type RegisterDocumentBody =
+  | { docKey: string; tempId: number | string; mimeType?: string; sizeBytes?: number; capture?: any }
+  | { docKey: string; filePath: string; mimeType: string; sizeBytes: number } // Legacy support
+  | { docKey: string; s3: { bucket: string; key: string }; mimeType: string; sizeBytes: number };
+
+export const DocumentsApi = {
+  register: (applicationId: number | string, body: RegisterDocumentBody) =>
+    api.post(`/applications/${applicationId}/documents`, body),
+};
+
+// KYC - User-scoped model
+export const KycApi = {
+  // Upload KYC documents for the current user (now using tempId from blob storage)
+  uploadDocument: (body: { docKey: string; tempId: number | string; mimeType?: string; sizeBytes?: number; capture?: any } | { docKey: string; filePath: string; mimeType: string; sizeBytes: number } | { docKey: string; s3: { bucket: string; key: string }; mimeType: string; sizeBytes: number }) =>
+    api.post('/kyc/documents', body),
+  
+  // Create a user-scoped KYC session (no applicationId needed)
+  createSession: () => api.post('/kyc/sessions', {}),
+  // Set the document type for this session
+  setType: (sessionId: number | string, documentType: 'ID_CARD'|'DRIVER_LICENCE'|'PASSPORT') =>
+    api.post(`/kyc/sessions/${sessionId}/type`, { documentType }),
+  
+  // Attach uploaded docs to session using kycDocumentId
+  attach: (sessionId: number | string, role: 'selfie'|'id_front'|'id_back'|'id_hold'|'drivers_front'|'passport', kycDocumentId: number | string) =>
+    api.post(`/kyc/sessions/${sessionId}/attach`, { role, kycDocumentId }),
+  
+  // Execute KYC (now returns 202 for async processing)
+  run: (sessionId: number | string) => api.post(`/kyc/sessions/${sessionId}/run`),
+  
+  // NEW: Check KYC session status (async polling)
+  getStatus: (sessionId: number | string) => api.get(`/kyc/sessions/${sessionId}/status`),
+  
+  // Read KYC outcome
+  result: (sessionId: number | string) => api.get(`/kyc/sessions/${sessionId}/result`),
+  
+  // Generate PDF certificate (after PASSED)
+  certificate: (sessionId: number | string) => api.post(`/kyc/sessions/${sessionId}/certificate`),
+  
+  // Check user's KYC status (legacy endpoint for compatibility)
+  // Force fresh data with cache-busting headers to prevent stale 304 responses
+  status: (days: number = 90) => api.get('/kyc/status', { 
+    params: { days },
+    headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
+  }),
+  
+  // Liveness endpoints (AWS Amplify integration)
+  startLivenessSession: () => api.post('/kyc/liveness/start', {}),
+  getLivenessResult: (kycSessionId: number | string) => api.get(`/kyc/liveness/${kycSessionId}/result`),
+  
+  // Get user's KYC profile details
+  // Force fresh data with cache-busting headers to prevent stale 304 responses
+  profile: () => api.get('/kyc/profile', {
+    headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
+  }),
+  
+  // List user's KYC documents
+  listDocuments: () => api.get<DocumentsResponse>('/kyc/documents'),
+  
+  // View/download a KYC document
+  viewDocument: (documentId: number | string) => api.get(`/kyc/documents/${documentId}/content`, { responseType: 'blob' }),
+};
+
+export const ApplicationsApi = {
+  // Create application - now blocks duplicates per product (409 error)
+  create: (productKey: string) => api.post('/applications', { productKey }),
+  
+  patchAnswers: (
+    applicationId: number | string,
+    answers: Record<string, any>
+  ) => api.patch(`/applications/${applicationId}/answers`, { answers }),
+  putSection: (
+    applicationId: number | string,
+    sectionKey: string,
+    data: any
+  ) => api.put(`/applications/${applicationId}/section/${sectionKey}`, { data }),
+  
+  // List applications with optional status filter and pagination
+  list: (status?: string, page?: number, size?: number) => {
+    const params: any = {};
+    if (status) params.status = status;
+    if (page) params.page = page;
+    if (size) params.size = size;
+    return api.get<ApplicationsResponse>('/applications', { params });
+  },
+  
+  // Convenience endpoint for draft applications
+  getDrafts: () => api.get<ApplicationsResponse>('/applications/drafts'),
+  
+  // List documents for a specific application
+  listDocuments: (applicationId: number | string) => api.get<DocumentsResponse>(`/applications/${applicationId}/documents`),
+  
+  // View/download an application document
+  viewDocument: (applicationId: number | string, documentId: number | string) => api.get(`/applications/${applicationId}/documents/${documentId}/content`, { responseType: 'blob' }),
+  
+  // Get application details for continued editing
+  getDetails: (applicationId: number | string) => api.get(`/applications/${applicationId}`),
+  
+  // Get application answers for continued editing
+  getAnswers: (applicationId: number | string) => api.get(`/applications/${applicationId}/answers`),
+  // Get combined application state (answers + sections)
+  getState: (applicationId: number | string) => api.get(`/applications/${applicationId}/state`),
+
+  // Workflow endpoints
+  getWorkflow: (applicationId: number | string) => api.get<WorkflowStateResponse>(`/applications/${applicationId}/workflow`),
+  getWorkflowEvents: (applicationId: number | string) => api.get<WorkflowEventsResponse>(`/applications/${applicationId}/workflow/events`),
+  getWorkflowActions: (applicationId: number | string) => api.get<WorkflowActionsResponse>(`/applications/${applicationId}/workflow/actions`),
+  transitionWorkflow: (
+    applicationId: number | string,
+    body: { action?: string; to?: string }
+  ) => api.post<WorkflowTransitionResult>(`/applications/${applicationId}/workflow/transition`, body),
+  
+  // Submit application
+  submit: (applicationId: number | string) => api.post<{ status: string; snapshot: any }>(`/applications/${applicationId}/submit`),
+  
+  // Cancel application (user self-cancel, DRAFT/SUBMITTED only)
+  cancel: (applicationId: number | string) => api.post<{ success: boolean; applicationId: number; status: string; message: string }>(`/applications/${applicationId}/cancel`),
+  
+  // Get application sections (for repeater/group data)
+  getSections: (applicationId: number | string) => api.get<{ [sectionKey: string]: any }>(`/applications/${applicationId}/sections`),
+  
+  // Update application section (for repeater/group data)
+  updateSection: (applicationId: number | string, sectionKey: string, data: any) => 
+    api.put(`/applications/${applicationId}/section/${sectionKey}`, { data }),
+};
+
+// Products
+export interface ProductSummary {
+  key: string;
+  name: string;
+  description?: string;
+}
+
+export const ProductsApi = {
+  list: async (): Promise<ProductSummary[]> => {
+    const { data } = await api.get<{ products: { product_key: string; name: string; short_description?: string }[] }>(
+      '/products'
+    );
+    return (data.products || []).map((p) => ({ key: p.product_key, name: p.name, description: p.short_description ?? '' }));
+  },
+  form: async (productKey: string) => api.get(`/forms/${productKey}`),
+};
+
+export const LookupsApi = {
+  list: (category: string, q: string = '') => api.get(`/lookups/${category}`, { params: { q } }),
+};
+
+// Forms by application (filtered)
+export interface FormPrefillResponse {
+  prefilled: Record<string, any>;
+  applied: string[];
+  availableSources: string[];
+}
+
+export const FormsApi = {
+  byApplication: (applicationId: number | string) => api.get(`/forms/by-application/${applicationId}`),
+  kycOnboarding: () => api.get('/forms/kyc_onboarding'),
+  getPrefill: (productKey: string, clientId?: string | number) => 
+    api.get<FormPrefillResponse>(`/forms/${productKey}/prefill`, { 
+      params: clientId ? { clientId } : undefined 
+    }),
+};
+
+// ============================================
+// Profile API Types (Normalized Structure)
+// ============================================
+
+export interface User {
+  id: string;
+  email: string;
+  cellPhone: string | null;
+  roles: string[];
+  kycStatus: 'NONE' | 'PENDING' | 'PASSED' | 'FAILED';
+  kycPassedAt: string | null;
+  kycValidUntil: string | null;
+  emailVerifiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Identity {
+  id: string;
+  title?: string;
+  first_name: string;
+  middle_name?: string;
+  last_name: string;
+  date_of_birth: string;
+  sex: 'M' | 'F' | 'Other';
+  nationality: string;
+  place_of_birth?: string;
+  country_of_birth?: string;
+  residence_status?: string;
+  id_type: string;
+  id_number: string;
+  passport_issue_date?: string;
+  passport_expiry_date?: string;
+  passport_issue_place?: string;
+  passport_issue_country?: string;
+  verification_source: 'AWS' | 'AGENT';
+  verified_at: string;
+  confidence_score?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContactDetails {
+  id: string;
+  mobile_country_code: string;
+  mobile_number: string;
+  email: string;
+  allow_email: boolean;
+  allow_sms: boolean;
+  allow_phone: boolean;
+  allow_direct_mail: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Address {
+  id: string;
+  address_type: 'POSTAL' | 'RESIDENTIAL';
+  unit_number?: string;
+  building_name?: string;
+  street_number?: string;
+  street_name?: string;
+  address_line_1: string;
+  address_line_2?: string;
+  suburb?: string;
+  city: string;
+  region?: string;
+  postal_code?: string;
+  country: string;
+  is_primary: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Employment {
+  id: string;
+  employment_status: string;
+  occupation?: string;
+  employer_name?: string;
+  income_frequency?: string;
+  total_monthly_income?: number;
+  married_in_community_of_property: boolean;
+  srcfunds_salary: boolean;
+  srcfunds_business: boolean;
+  srcfunds_investment: boolean;
+  srcfunds_pension: boolean;
+  srcfunds_other: boolean;
+  srcfunds_other_description?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CompleteProfileResponse {
+  user: User;
+  identity: Identity | null;
+  contact: ContactDetails | null;
+  addresses: Address[];
+  employment: Employment | null;
+}
+
+// Update request types
+export interface IdentityUpdate {
+  title?: string;
+  firstName?: string;
+  middleName?: string;
+  lastName?: string;
+  dateOfBirth?: string;
+  sex?: 'M' | 'F' | 'Other';
+  nationality?: string;
+  placeOfBirth?: string;
+  countryOfBirth?: string;
+  residenceStatus?: string;
+  idType?: string;
+  idNumber?: string;
+  passportIssueDate?: string;
+  passportExpiryDate?: string;
+  passportIssuePlace?: string;
+  passportIssueCountry?: string;
+}
+
+export interface ContactUpdate {
+  mobileCountryCode?: string;
+  mobileNumber?: string;
+  email?: string;
+  allowEmail?: boolean;
+  allowSms?: boolean;
+  allowPhone?: boolean;
+  allowDirectMail?: boolean;
+}
+
+export interface AddressUpdate {
+  addressType: 'POSTAL' | 'RESIDENTIAL';
+  unitNumber?: string;
+  buildingName?: string;
+  streetNumber?: string;
+  streetName?: string;
+  addressLine1?: string;
+  addressLine2?: string;
+  suburb?: string;
+  city?: string;
+  region?: string;
+  postalCode?: string;
+  country?: string;
+  isPrimary?: boolean;
+}
+
+export interface EmploymentUpdate {
+  employmentStatus?: string;
+  occupation?: string;
+  employerName?: string;
+  incomeFrequency?: string;
+  totalMonthlyIncome?: number;
+  marriedInCommunityOfProperty?: boolean;
+  srcfundsSalary?: boolean;
+  srcfundsBusiness?: boolean;
+  srcfundsInvestment?: boolean;
+  srcfundsPension?: boolean;
+  srcfundsOther?: boolean;
+  srcfundsOtherDescription?: string;
+}
+
+export interface ApiSuccessResponse {
+  ok: boolean;
+  message: string;
+  addressId?: number;
+}
+
+// AWS Configuration
+export interface AwsConfig {
+  key: string;
+  value: any;
+  valueType: 'string' | 'number' | 'boolean' | 'json';
+  description: string | null;
+  isSensitive: boolean;
+  category: string | null;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+export interface AwsConfigListResponse {
+  configs: AwsConfig[];
+}
+
+// SFTP Export
+export interface SftpExport {
+  id: string;
+  applicationId: string;
+  productKey: string;
+  status: 'PENDING' | 'UPLOADING' | 'SUCCESS' | 'FAILED' | 'RETRYING';
+  csvFilename: string;
+  zipFilename: string;
+  remoteCsvPath: string;
+  remoteZipPath: string;
+  fileSizeBytes: number;
+  attemptCount: number;
+  maxAttempts: number;
+  lastAttemptAt: string;
+  nextRetryAt: string | null;
+  errorMessage: string | null;
+  exportedAt: string | null;
+  notificationSent: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SftpExportsResponse {
+  items: SftpExport[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface SftpExportDetails {
+  id: string;
+  applicationId: string;
+  productKey: string;
+  sftpConfigId: string | null;
+  status: string;
+  csvFilename: string;
+  zipFilename: string;
+  remoteCsvPath: string;
+  remoteZipPath: string;
+  fileSizeBytes: number;
+  attemptCount: number;
+  maxAttempts: number;
+  lastAttemptAt: string;
+  nextRetryAt: string | null;
+  errorMessage: string | null;
+  exportedAt: string | null;
+  notificationSent: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// SFTP Configuration
+export interface SftpConfiguration {
+  id: string;
+  name: string;
+  productKey: string | null;
+  host: string;
+  port: number;
+  username: string;
+  rootPath: string;
+  enabled: boolean;
+  usePasswordAuth: boolean;
+  retryIntervalMinutes: number;
+  maxRetryAttempts: number;
+  failureNotificationEmail: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SftpConfigurationsResponse {
+  items: SftpConfiguration[];
+}
+
+export interface SftpConfigurationFormData {
+  id?: string;
+  name: string;
+  productKey?: string | null;
+  host: string;
+  port: number;
+  username: string;
+  password?: string;
+  privateKey?: string;
+  rootPath: string;
+  enabled: boolean;
+  usePasswordAuth: boolean;
+  retryIntervalMinutes: number;
+  maxRetryAttempts: number;
+  failureNotificationEmail?: string | null;
+  ipWhitelist?: string[];
+}
+
+export interface SftpTestConnectionResponse {
+  success: boolean;
+  message: string;
+  error?: string;
+}
+
+// Legacy profile types (deprecated)
+export type UserProfile = {
+  marital_status?: string | null;
+  cellphone_number?: string | null;
+  residential?: { line1?: string; line2?: string; city?: string; postal_code?: string; country?: string } | null;
+  postal?: { line1?: string; line2?: string; city?: string; postal_code?: string; country?: string } | null;
+  kycAnswers?: Record<string, any>;
+  kyc_data?: string | null; // JSON string from legacy backend
+};
+
+export type GetProfileResponse = {
+  id: number | string;
+  email: string;
+  cellPhone?: string | null;
+  profile?: UserProfile | null;
+  kyc?: Record<string, any> | null;
+};
+
+// ============================================
+// Profile API
+// ============================================
+
+export const ProfileApi = {
+  // Normalized endpoints (uses /profile/complete and specific resource updates)
+  getComplete: () => api.get<CompleteProfileResponse>('/profile/complete', {
+    headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
+  }),
+  updateIdentity: (body: IdentityUpdate) => api.put<ApiSuccessResponse>('/profile/identity', body),
+  updateContact: (body: ContactUpdate) => api.put<ApiSuccessResponse>('/profile/contact', body),
+  updateAddress: (body: AddressUpdate) => api.put<ApiSuccessResponse>('/profile/address', body),
+  updateEmployment: (body: EmploymentUpdate) => api.put<ApiSuccessResponse>('/profile/employment', body),
+  
+  // Legacy endpoint for backward compatibility
+  get: () => api.get<GetProfileResponse>('/profile', {
+    headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
+  }),
+  update: (body: Partial<UserProfile> & { kycAnswers?: Record<string, any> }) => api.put('/profile', body),
+};
+
+// Agent APIs
+export const AgentApi = {
+  // Client Management
+  searchClient: (params: { email?: string; phone?: string }) =>
+    api.get('/agents/clients/search', { params }),
+  createClient: (body: { email?: string; firstName: string; lastName: string; mobile?: string; metadata?: any }) =>
+    api.post('/agents/clients', body),
+  listClients: () => api.get('/agents/clients', {
+    headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
+  }),
+  getClient: (userId: string) => api.get(`/agents/clients/${userId}`, {
+    headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
+  }),
+  
+  // Agent KYC Orchestration
+  uploadKycDocument: (body: { clientUserId: string; role: string; fileData: string; fileName: string; mimeType: string }) =>
+    api.post('/agents/kyc/upload', body),
+  runKyc: (body: { 
+    clientUserId: string; 
+    documentType: 'ID_CARD'|'DRIVER_LICENCE'|'PASSPORT'; 
+    documents: Array<{ role: string; tempId: number; mimeType: string; sizeBytes: number }>;
+    identity: {
+      firstName: string;
+      lastName: string;
+      middleName?: string;
+      dateOfBirth: string;
+      sex: 'M'|'F'|'Other';
+      nationality: string;
+      idNumber: string;
+      address?: string;
+      city?: string;
+      country?: string;
+      postalCode?: string;
+    }
+  }) =>
+    api.post('/agents/kyc/run', body),
+  getKycStatus: (userId: string) => api.get(`/agents/kyc/status/${userId}`),
+  
+  // Agent Application Management
+  listApplications: () => api.get('/agents/applications'),
+  getClientApplications: (clientId: string) => api.get(`/agents/clients/${clientId}/applications`),
+  createApplication: (clientId: string, body: { productKey?: string; productId?: number }) =>
+    api.post('/agents/applications', { clientUserId: clientId, ...body }),
+  getApplication: (applicationId: string) => api.get(`/agent-applications/${applicationId}`),
+  updateApplication: (applicationId: string, body: { answers?: any; status?: string; notes?: string }) => {
+    // Normalize payload: if callers pass flat fields instead of { answers: {...} }, wrap them
+    const allowedTopLevelKeys = new Set(['answers', 'status', 'notes']);
+    const hasAnswersKey = Object.prototype.hasOwnProperty.call(body ?? {}, 'answers');
+    let payload: any = body;
+
+    if (!hasAnswersKey) {
+      const otherKeys = Object.keys(body ?? {}).filter((k) => !allowedTopLevelKeys.has(k));
+      if (otherKeys.length > 0) {
+        payload = { answers: body };
+      }
+    }
+
+    return api.put(`/agent-applications/${applicationId}`, payload);
+  },
+  updateApplicationAnswers: (clientId: string, applicationId: string, body: { section_key: string; answers: any }) =>
+    api.put(`/agents/applications/${applicationId}/answers`, { clientUserId: clientId, ...body }),
+  // Agent submit uses agent-applications PUT with status
+  submitApplication: (clientId: string, applicationId: string, body?: { notes?: string; answers?: Record<string, any> }) =>
+    api.put(`/agent-applications/${applicationId}`, { status: 'SUBMITTED', clientUserId: clientId, ...(body || {}) }),
+  
+  // Agent cancel application
+  cancelApplication: (applicationId: string, body?: { reason?: string; notes?: string }) =>
+    api.post<{ success: boolean; applicationId: number; status: string; message: string }>(`/agent-applications/${applicationId}/cancel`, body || {}),
+  
+  // Agent Form Definitions
+  listForms: () => api.get('/agents/forms'),
+  getForm: (productKey: string) => api.get(`/agents/forms/${productKey}`),
+  
+  // FATCA operations for clients
+  getFatcaLookups: () => api.get('/fatca/lookups'),
+  getFatcaData: (userId: string) => api.get(`/fatca/${userId}`),
+  createFatcaData: (body: any) => api.post('/fatca', body),
+  updateFatcaData: (fatcaId: string, body: any) => api.put(`/fatca/${fatcaId}`, body),
+  
+  // Client Profile Management (normalized)
+  updateClientIdentity: (userId: string, data: any) => 
+    api.put(`/agent/clients/${userId}/identity`, data),
+  updateClientContact: (userId: string, data: any) => 
+    api.put(`/agent/clients/${userId}/contact`, data),
+  updateClientAddress: (userId: string, data: any) => 
+    api.put(`/agent/clients/${userId}/address`, data),
+  updateClientEmployment: (userId: string, data: any) => 
+    api.put(`/agent/clients/${userId}/employment`, data),
+};
+
+// Admin APIs
+export const AdminApi = {
+  // Applications
+  listApplications: (params?: { status?: string; product_id?: number; agent_id?: number; date_from?: string; date_to?: string; page?: number; limit?: number }) => 
+    api.get('/admin/applications', { params }),
+  listSubmittedApplications: () => api.get('/admin/applications/submitted'),
+  getApplicationFull: (applicationId: number | string) => api.get(`/admin/applications/${applicationId}/full`),
+  getApplicationDetails: (applicationId: number | string) => api.get(`/integrations/applications/${applicationId}/details`),
+  updateApplicationStatus: (applicationId: number | string, body: { status: string }) => api.post(`/admin/applications/${applicationId}/status`, body),
+  approveApplication: (applicationId: number | string, body?: { notes?: string }) => api.post(`/admin/applications/${applicationId}/approve`, body || {}),
+  rejectApplication: (applicationId: number | string, body: { reason: string; notes?: string }) => api.post(`/admin/applications/${applicationId}/reject`, body),
+  cancelApplication: (applicationId: number | string, body: { reason: string; notes?: string }) => api.post<{ success: boolean; applicationId: number; status: string; message: string }>(`/admin/applications/${applicationId}/cancel`, body),
+  exportApplicationsCSV: (productKey?: string, agentId?: string) => {
+    const params = new URLSearchParams();
+    if (productKey) params.append('product', productKey);
+    if (agentId) params.append('agentId', agentId);
+    const queryString = params.toString();
+    return api.get(`/admin/applications/export/csv${queryString ? `?${queryString}` : ''}`, {
+      responseType: 'text',
+      headers: {
+        'Accept': 'text/csv'
+      }
+    });
+  },
+
+  // Forms
+  upsertForm: (product: string, body: any) => api.post(`/admin/forms/${product}/upsert`, body),
+  activateForm: (product: string) => api.post(`/admin/forms/${product}/activate`, {}),
+
+  // Notifications
+  sendNotification: (body: any) => api.post('/admin/notifications', body),
+  sendNotificationsBulk: (body: any) => api.post('/admin/notifications/bulk', body),
+  listUserNotifications: () => api.get('/notifications'),
+  markNotificationRead: (deliveryId: number | string) => api.post(`/notifications/${deliveryId}/read`, {}),
+
+  // Lookups
+  upsertLookup: (category: string, body: any) => api.post(`/admin/lookups/${category}`, body),
+
+  // KYC Reviews
+  listKycReviews: (params?: { status?: string }) => api.get('/admin/kyc-reviews', { params }),
+  approveKyc: (reviewId: number | string, body?: { notes?: string }) => api.post(`/admin/kyc-reviews/${reviewId}/approve`, body || {}),
+  rejectKyc: (reviewId: number | string, body?: { notes?: string }) => api.post(`/admin/kyc-reviews/${reviewId}/reject`, body || {}),
+  reviewKycSession: (sessionId: number | string, body: any) => api.post(`/admin/kyc/reviews/${sessionId}`, body),
+  
+  // User Management
+  listUsers: (params?: { role?: string; kyc_status?: string; onboarded_by_agent_id?: number; email_search?: string; page?: number; limit?: number }) =>
+    api.get('/admin/users', { params }),
+  updateUser: (userId: number | string, body: { roles?: string[]; kyc_status?: string; notes?: string }) => 
+    api.put(`/admin/users/${userId}`, body),
+  deleteUser: (userId: number | string) => api.delete(`/admin/users/${userId}`),
+
+  // Risk
+  createRiskEvent: (body: any) => api.post('/admin/risk/events', body),
+
+  // Reports
+  getPerfReport: () => api.get('/admin/reports/perf'),
+  getTimeOnTaskReport: () => api.get('/admin/reports/time-on-task'),
+  getSummaryReport: () => api.get('/admin/reports/summary'),
+  getApplicationsByDay: (params?: { from?: string; to?: string }) => api.get('/admin/reports/applications/by-day', { params }),
+  getApplicationStats: (params?: { date_from?: string; date_to?: string }) => api.get('/admin/reports/applications', { params }),
+  getKycStats: (params?: { date_from?: string; date_to?: string }) => api.get('/admin/reports/kyc', { params }),
+  listApplicationsReport: (params?: { status?: string; q?: string; offset?: number; limit?: number; from?: string; to?: string }) => api.get('/admin/reports/applications', { params }),
+  listUsersReport: (params?: { kycStatus?: string; role?: string; q?: string; offset?: number; limit?: number }) => api.get('/admin/reports/users', { params }),
+  listKycSessionsReport: (params?: { status?: string; from?: string; to?: string; offset?: number; limit?: number }) => api.get('/admin/reports/kyc/sessions', { params }),
+  listAuditRecent: (params?: { action?: string; userId?: string|number; limit?: number }) => api.get('/admin/audit/recent', { params }),
+
+  // Downloads (issue tokens)
+  issueApplicationDocumentDownload: (body: { applicationId: number; documentId: number }) => api.post('/admin/downloads/application-document', body),
+  issueKycDocumentDownload: (body: { documentId: number }) => api.post('/admin/downloads/kyc-document', body),
+  // Client will open GET /downloads/:token in new tab
+
+  // AWS Credentials Management
+  listAwsCredentials: () => api.get('/admin/aws/credentials'),
+  createAwsCredentials: (body: { name: string; accessKeyId: string; secretAccessKey: string; region?: string; roleArn?: string }) => 
+    api.post('/admin/aws/credentials', body),
+  validateAwsCredentials: (body: { name: string; accessKeyId: string; secretAccessKey: string; region?: string; roleArn?: string }) => 
+    api.post('/admin/aws/credentials/validate', body),
+  activateAwsCredentials: (name: string) => api.post('/admin/aws/credentials/activate', { name }),
+  deleteAwsCredentials: (name: string) => api.delete(`/admin/aws/credentials/${name}`),
+  
+  // AWS Configuration Management
+  listAwsConfig: (category?: string) => api.get<AwsConfigListResponse>('/admin/aws-config', { params: category ? { category } : undefined }),
+  getAwsConfig: (key: string) => api.get<AwsConfig>(`/admin/aws-config/${key}`),
+  updateAwsConfig: (key: string, value: any) => api.put(`/admin/aws-config/${key}`, { value }),
+  deleteAwsConfig: (key: string) => api.delete(`/admin/aws-config/${key}`),
+  refreshAwsConfig: () => api.post('/admin/aws-config/refresh', {}),
+  
+  // API Key Management
+  listApiKeys: () => api.get('/admin/api-keys'),
+  getApiKey: (id: string | number) => api.get(`/admin/api-keys/${id}`),
+  generateApiKey: (body: { name: string; scopes: string[]; expiresInDays?: number }) => 
+    api.post('/admin/api-keys', body),
+  revokeApiKey: (id: string | number, body?: { reason?: string }) => 
+    api.patch(`/admin/api-keys/${id}/revoke`, body || {}),
+  deactivateApiKey: (id: string | number) => 
+    api.patch(`/admin/api-keys/${id}/deactivate`, {}),
+  activateApiKey: (id: string | number) => 
+    api.patch(`/admin/api-keys/${id}/activate`, {}),
+
+  // OCR Methods (Admin/Ops only)
+  getDocumentOcr: (applicationId: number | string, documentId: number | string) => 
+    api.get(`/applications/${applicationId}/documents/${documentId}/ocr`),
+  getApplicationOcr: (applicationId: number | string) => 
+    api.get<ApplicationOcrSummary>(`/applications/${applicationId}/ocr`),
+  retryDocumentOcr: (applicationId: number | string, documentId: number | string) => 
+    api.post(`/applications/${applicationId}/documents/${documentId}/ocr/retry`, {}),
+  
+  // OCR Review Methods (Admin only)
+  getOcrReviews: (params?: { status?: string; limit?: number; offset?: number }) =>
+    api.get<{ reviews: OcrReviewItem[]; total: number }>('/admin/ocr-reviews', { params }),
+  getOcrReviewDetail: (applicationId: number | string) =>
+    api.get<OcrReviewDetail>(`/admin/applications/${applicationId}/ocr-review`),
+  submitOcrReview: (applicationId: number | string, data: {
+    status: 'APPROVED' | 'REJECTED' | 'CORRECTED';
+    notes?: string;
+    correctedData?: Record<string, any>;
+  }) =>
+    api.post<{ ok: boolean }>(`/admin/applications/${applicationId}/ocr-review`, data),
+  getOcrStats: () =>
+    api.get<OcrStatsResponse>('/admin/ocr-reviews/stats'),
+  
+  // SFTP Export Management
+  listSftpExports: (params?: { status?: string; productKey?: string; applicationId?: string; page?: number; limit?: number }) =>
+    api.get<SftpExportsResponse>('/admin/sftp-exports', { params }),
+  getSftpExportDetails: (id: string) =>
+    api.get<SftpExportDetails>(`/admin/sftp-exports/${id}`),
+  retrySftpExport: (id: string) =>
+    api.post<{ success: boolean; message: string }>(`/admin/sftp-exports/${id}/retry`, {}),
+  manualExportApplication: (applicationId: string | number) =>
+    api.post<{ success: boolean; message: string }>(`/admin/applications/${applicationId}/export-sftp`, {}),
+  
+  // SFTP Configuration Management
+  listSftpConfigurations: () =>
+    api.get<SftpConfigurationsResponse>('/admin/sftp-configurations'),
+  createSftpConfiguration: (data: SftpConfigurationFormData) =>
+    api.post<{ ok: boolean; message: string }>('/admin/sftp-configurations', data),
+  updateSftpConfiguration: (id: string, data: SftpConfigurationFormData) =>
+    api.post<{ ok: boolean; message: string }>('/admin/sftp-configurations', { ...data, id }),
+  testSftpConnection: (id: string) =>
+    api.post<SftpTestConnectionResponse>(`/admin/sftp-configurations/${id}/test`, {}),
+  deleteSftpConfiguration: (id: string) =>
+    api.delete(`/admin/sftp-configurations/${id}`),
+};
+
+// ============================================
+// User-facing OCR API
+// ============================================
+
+export const OcrApi = {
+  // Check if OCR data is available for an application
+  checkAvailable: (applicationId: number | string) => 
+    api.get<OcrAvailableResponse>(`/applications/${applicationId}/ocr-available`),
+  
+  // Get OCR preview data for review
+  getPreview: (applicationId: number | string, documentKey?: string) => 
+    api.get<OcrPreviewResponse>(`/applications/${applicationId}/ocr-preview`, {
+      params: documentKey ? { documentKey } : undefined
+    }),
+  
+  // Apply OCR data to application answers
+  applyData: (applicationId: number | string, options?: { 
+    documentKeys?: string[]; 
+    fields?: string[] 
+  }) => 
+    api.post<OcrApplyResponse>(
+      `/applications/${applicationId}/apply-ocr`,
+      options
+    ),
+  
+  // Get detailed OCR status for all documents
+  getStatus: (applicationId: number | string) => 
+    api.get<OcrStatusResponse>(`/applications/${applicationId}/ocr-status`),
+};
+
+

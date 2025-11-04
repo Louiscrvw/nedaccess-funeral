@@ -1,0 +1,91 @@
+name: Deploy backend to staging
+on:
+  push:
+    branches: [ staging ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Debug workspace
+        run: |
+          pwd
+          ls -la
+          echo "has yarn.lock?"; test -f yarn.lock && echo yes || echo no
+
+      - name: Enable Yarn 4
+        run: |
+          corepack enable
+          corepack prepare yarn@4.10.3 --activate
+          yarn -v
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'yarn'
+
+      - name: Install (CI)
+        run: yarn install --immutable
+
+      - name: Build (CI)
+        run: yarn build
+
+      - name: Package runtime files
+        run: |
+          tar czf build.tgz \
+            ecosystem.config.js \
+            package.json yarn.lock \
+            dist \
+            .env.example 2>/dev/null || true
+
+      - name: Preflight connectivity
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+        run: |
+          echo "HOST=$SSH_HOST"
+          echo "PORT=${SSH_PORT:-22}"
+          bash -lc 'timeout 5 bash -c "cat < /dev/null > /dev/tcp/$SSH_HOST/${SSH_PORT:-22}" && echo OPEN || echo CLOSED'
+
+      - name: Upload to server
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          scp -o StrictHostKeyChecking=no -i ~/.ssh/id_ed25519 -P ${SSH_PORT:-22} build.tgz $SSH_USER@$SSH_HOST:/var/www/backend-staging/uploads/build.tgz
+
+      - name: Activate & reload PM2
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh -o StrictHostKeyChecking=no -i ~/.ssh/id_ed25519 -p ${SSH_PORT:-22} $SSH_USER@$SSH_HOST '
+            set -e
+            rel=/var/www/backend-staging/releases/$(date +%Y%m%d%H%M%S)
+            mkdir -p $rel
+            tar xzf /var/www/backend-staging/uploads/build.tgz -C $rel
+
+            rm -f /var/www/backend-staging/current
+            ln -s $rel /var/www/backend-staging/current
+
+            cd /var/www/backend-staging/current
+            corepack enable >/dev/null 2>&1 || true
+            corepack prepare yarn@4.10.3 --activate
+            yarn install --immutable
+
+            pm2 startOrReload ecosystem.config.js || pm2 start node --name backend-staging -- dist/server.js
+            pm2 save
+          '

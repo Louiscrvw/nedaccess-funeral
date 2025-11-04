@@ -1,0 +1,182 @@
+export type Primitive = string | number | boolean | null;
+
+export type ConditionOperator =
+  | 'eq'
+  | 'neq'
+  | 'in'
+  | 'nin'
+  | 'gt'
+  | 'lt'
+  | 'gte'
+  | 'lte'
+  | 'truthy'
+  | 'falsy';
+
+export interface ConditionRule {
+  fieldKey: string;
+  operator: ConditionOperator;
+  value?: Primitive | Primitive[];
+}
+
+export interface Condition {
+  all?: ConditionRule[];
+  any?: ConditionRule[];
+}
+
+// Simple format (backward compatible)
+export interface SimpleWhen {
+  field: string;
+  equals?: Primitive;
+  in?: Primitive[];
+}
+
+export interface FieldBase {
+  key: string;
+  label: string;
+  helpText?: string;
+  placeholder?: string;
+  type:
+    | 'text'
+    | 'numeric'
+    | 'boolean'
+    | 'date'
+    | 'dropdown'
+    | 'alphanumeric'
+    | 'signature'
+    | 'group'
+    | 'repeater';
+  required?: boolean;
+  requiredWhen?: Condition;
+  visibleWhen?: Condition;
+  defaultValue?: unknown;
+  prefillFromKyc?: string | undefined;
+  readonly?: boolean;
+  userside?: boolean;
+}
+
+export interface TextField extends FieldBase {
+  type: 'text';
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+}
+
+export interface NumericField extends FieldBase {
+  type: 'numeric';
+  min?: number;
+  max?: number;
+  step?: number;
+  decimals?: number;
+}
+
+export interface BooleanField extends FieldBase {
+  type: 'boolean';
+}
+
+export interface DateField extends FieldBase {
+  type: 'date';
+  minDate?: string; // ISO date string
+  maxDate?: string; // ISO date string
+  format?: string; // display/parse hint
+}
+
+export interface DropdownOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+export interface DropdownField extends FieldBase {
+  type: 'dropdown';
+  options?: DropdownOption[];
+  optionsCategory?: string; // lookup category to fetch options
+  multi?: boolean;
+  allowCustom?: boolean;
+}
+
+export interface AlphanumericField extends FieldBase {
+  type: 'alphanumeric';
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string; // regex string, e.g., ^[A-Z0-9]+$
+}
+
+export interface SignatureField extends FieldBase {
+  type: 'signature';
+}
+
+export interface GroupField extends FieldBase {
+  type: 'group';
+  fields: Field[];
+}
+
+export interface RepeaterField extends FieldBase {
+  type: 'repeater';
+  itemLabel?: string;
+  minItems?: number;
+  maxItems?: number;
+  fields: Field[];
+}
+
+export type Field =
+  | TextField
+  | NumericField
+  | BooleanField
+  | DateField
+  | DropdownField
+  | AlphanumericField
+  | SignatureField
+  | GroupField
+  | RepeaterField;
+
+export interface BaseSection {
+  key: string;
+  title: string;
+  description?: string;
+  visibleWhen?: Condition | SimpleWhen;
+  fields: Field[];
+}
+
+export interface RepeaterSection {
+  key: string;
+  title: string;
+  type: 'repeater';
+  itemLabel?: string;
+  visibleWhen?: Condition | SimpleWhen;
+  fields: Field[];
+}
+
+export interface TermsAndConditionsSection {
+  key: string;
+  title: string;
+  content: string;
+  agreementText: string;
+  visibleWhen?: Condition | SimpleWhen;
+}
+
+export type Section = BaseSection | RepeaterSection | TermsAndConditionsSection;
+
+export interface DocumentRequirement {
+  key: string;
+  label: string;
+  required: boolean;
+  accept: string[];
+  maxSizeMB?: number;
+  multiple?: boolean;
+  requiredWhen?: Condition;
+  extractText?: boolean;
+  ocr?: {
+    enabled: boolean;
+    mode: 'DETECT_TEXT' | 'ANALYZE_DOCUMENT' | 'ANALYZE_ID' | 'QUERIES';
+    triggerState: string;
+    queries?: Array<{ alias: string; text: string }>;
+  };
+}
+
+export interface FormJson {
+  version: number;
+  productKey: string;
+  title: string;
+  sections: Section[];
+  documents?: DocumentRequirement[];
+}

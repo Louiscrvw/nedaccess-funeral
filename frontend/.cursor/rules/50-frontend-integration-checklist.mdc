@@ -1,0 +1,42 @@
+---
+description: End-to-end integration checklist to keep UI consistent and minimal in tokens. Treat as enforced build order.
+globs:
+  - "src/**/*.{ts,tsx}"
+  - "README.md"
+  - ".cursor/**"
+alwaysApply: true
+---
+
+# Frontend Integration Checklist (enforced)
+
+1) **Auth**
+   - Build register/login using cookie-first auth; expose logout calling `POST /auth/logout`
+
+2) **Product → Form**
+   - On product select, fetch `GET /forms/:productKey`; bind inputs to schema
+
+3) **Application**
+   - Create: `POST /applications` → store `applicationId`
+   - Answers/Sections: `PATCH /answers`, `PUT /section/:sectionKey` with minimal diffs
+
+4) **Docs**
+   - Upload: `POST /uploads` (local) or `POST /uploads/presign` (S3)
+   - Register: `POST /applications/:id/documents`
+
+5) **Analysis**
+   - Call specific analyse endpoints; display extracted fields, `mode`, and confidence when available
+
+6) **KYC**
+   - Follow user-scoped flow: upload → session → attach → run → result; optionally certificate
+   - Gate application actions on latest PASSED KYC
+
+7) **Submit**
+   - `POST /applications/:id/submit`; handle validation errors and show final snapshot
+
+8) **Admin/Backoffice**
+   - Add views to list submitted apps, full view, notifications, reports, and secure downloads
+
+### Do / Don’t
+- DO keep API requests minimal and idempotent where possible
+- DO centralise error → toast + inline field feedback
+- DON’T create duplicate drafts; handle `409` by routing to existing draft

@@ -1,0 +1,37 @@
+---
+description: Admin/Backoffice and integrations contracts used by the frontend admin portal. Read-only integrations and controlled downloads.
+globs:
+  - "src/**/*.{ts,tsx}"
+  - ".cursor/**"
+alwaysApply: true
+---
+
+# Admin & Integrations – Contracts (enforced)
+
+## Admin (portal)
+- Applications
+  - `GET /admin/applications/submitted`
+  - `GET /admin/applications/:id/full`
+- Forms
+  - `POST /admin/forms/:product/upsert`
+- Notifications
+  - Admin: `POST /admin/notifications`, `POST /admin/notifications/bulk`
+  - User:  `GET /notifications`, `POST /notifications/:deliveryId/read`
+- Reports
+  - `GET /admin/reports/perf`, `GET /admin/reports/time-on-task`
+- Downloads
+  - Issue link: `POST /admin/downloads/application-document` | `POST /admin/downloads/kyc-document`
+  - Client fetch: `GET /downloads/:token`
+
+## Integrations (read-only)
+- `GET /integrations/applications/:id/details`
+  - Returns consolidated: `application, answers, sections, documents, kyc.session, kyc.identity, kyc.comparisons, snapshot`
+  - Auth via integration token (scope) or admin/ops (dev headers)
+
+## Lookups
+- `GET /lookups/:category?q=` → dropdown values
+
+### UI Rules
+- DO hide admin endpoints for non-admin/ops users
+- DO open issued download tokens in a new window/tab
+- DON’T assume permanent links; tokens expire

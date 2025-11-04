@@ -1,0 +1,33 @@
+---
+description: User-scoped KYC flow. KYC is once-per-user (by user_id) and reused across applications until expiry. Enforce document roles, attach, run, result, and certificate.
+globs:
+  - "src/**/*.{ts,tsx}"
+  - ".cursor/**"
+alwaysApply: true
+---
+
+# KYC (User-Scoped) – Contracts & UI Rules (enforced)
+
+## Model
+- KYC is **user-scoped** (owned by `user_id`), not application-scoped
+- Application flows check **latest PASSED user KYC** (valid ~90 days)
+
+## Document Registration
+- `POST /kyc/documents`
+  - Body (local): `{ docKey: 'kyc_selfie'|'kyc_id_front'|'kyc_id_back'|'kyc_id_hold', filePath, mimeType, sizeBytes }`
+  - Body (S3): `{ docKey, s3: { bucket, key }, mimeType, sizeBytes }`
+  - Response: `{ ok: true, kycDocumentId }`
+
+## Session Lifecycle
+- Create: `POST /kyc/sessions` → `{ id, status: 'CREATED', userId, expiresAt }`
+- Attach: `POST /kyc/sessions/:id/attach` → `{ role: 'selfie'|'id_front'|'id_back'|'id_hold', kycDocumentId }`
+- Run: `POST /kyc/sessions/:id/run`
+- Result: `GET /kyc/sessions/:id/result`
+- Certificate (after PASSED): `POST /kyc/sessions/:id/certificate` → `{ filePath, mimeType: 'application/pdf', sizeBytes }`
+
+## Result Shape (success)
+```json
+{
+  "parsed": { "surname": "...", "firstNames": "...", "idNumber": "....", "dob": "YYYY-MM-DD", "country": "NAMIBIA", "gender": "MALE" },
+  "compare": { "similarity": 95.38, "passed": true }
+}

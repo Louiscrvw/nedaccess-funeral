@@ -1,0 +1,1396 @@
+import { useState, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Box,
+  Typography,
+  Button,
+  Stack,
+  Card,
+  CardContent,
+  Alert,
+  TextField,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  Radio,
+  RadioGroup,
+  FormControlLabel,
+  FormLabel,
+  Chip,
+  CircularProgress,
+  Paper,
+  Divider,
+  Container,
+  LinearProgress
+} from '@mui/material';
+import {
+  ArrowBack,
+  ArrowForward,
+  PersonAdd,
+  CameraAlt,
+  CheckCircle,
+  Search as SearchIcon,
+  Upload as UploadIcon
+} from '@mui/icons-material';
+import { AgentApi } from '../lib/api';
+import logger from '../lib/logger';
+import { CameraCapture } from '../components/CameraCapture';
+import { useNotificationHelpers } from '../contexts/NotificationContext';
+import StepperHeader from '../components/kyc/StepperHeader';
+
+const steps = [
+  'Search or Create Client',
+  'Upload ID Documents',
+  'Enter Identity Details',
+  'Review & Submit'
+];
+
+interface Client {
+  id: string;
+  userId: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  cellPhone: string;
+  kycStatus?: string;
+}
+
+interface CapturedPhoto {
+  role: 'ID_FRONT' | 'ID_BACK';
+  file: File;
+  preview: string;
+  tempId: number | null;
+  mimeType: string;
+  sizeBytes: number;
+  uploading: boolean;
+}
+
+interface IdentityData {
+  firstName: string;
+  lastName: string;
+  middleName?: string;
+  dateOfBirth: string;
+  sex: 'M' | 'F' | 'Other';
+  nationality: string;
+  idNumber: string;
+  address?: string;
+  city?: string;
+  country?: string;
+  postalCode?: string;
+}
+
+export default function AgentKycWizardPage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { showSuccess, showError, showInfo } = useNotificationHelpers();
+  
+  // State
+  const [activeStep, setActiveStep] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  
+  // Step 0: Search or Create Client
+  const [searchMode, setSearchMode] = useState<'search' | 'create'>('search');
+  const [searchBy, setSearchBy] = useState<'email' | 'phone'>('email');
+  const [searchValue, setSearchValue] = useState('');
+  const [searchResult, setSearchResult] = useState<any>(null);
+  const [clientData, setClientData] = useState({
+    email: '',
+    firstName: '',
+    lastName: '',
+    mobile: ''
+  });
+  const [selectedClient, setSelectedClient] = useState<Client | null>(null);
+  
+  // Step 1: Document Upload
+  const [documentType, setDocumentType] = useState<'ID_CARD' | 'DRIVER_LICENCE' | 'PASSPORT'>('ID_CARD');
+  const [photos, setPhotos] = useState<Record<'ID_FRONT' | 'ID_BACK', CapturedPhoto | null>>({
+    ID_FRONT: null,
+    ID_BACK: null
+  });
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [currentCaptureRole, setCurrentCaptureRole] = useState<'ID_FRONT' | 'ID_BACK' | null>(null);
+  
+  // Step 2: Identity Details
+  const [identityData, setIdentityData] = useState<IdentityData>({
+    firstName: '',
+    lastName: '',
+    middleName: '',
+    dateOfBirth: '',
+    sex: 'M',
+    nationality: 'Namibian',
+    idNumber: '',
+    address: '',
+    city: '',
+    country: 'Namibia',
+    postalCode: ''
+  });
+  
+  // Step 3: Result
+  const [kycResult, setKycResult] = useState<any>(null);
+
+  // Handle clientId URL parameter
+  useEffect(() => {
+    const clientIdParam = searchParams.get('clientId');
+    if (clientIdParam) {
+      logger.info('AGENT_KYC_WIZARD', 'Client ID provided via URL', { clientId: clientIdParam });
+      loadClientById(clientIdParam);
+    }
+  }, [searchParams]);
+
+  // Load client directly by ID
+  const loadClientById = async (clientId: string) => {
+    setLoading(true);
+    setError(null);
+    
+    try {
+      const response = await AgentApi.getClient(clientId);
+      const clientData = response.data.client || response.data;
+      
+      if (clientData) {
+        const client: Client = {
+          userId: clientData.id,
+          id: clientData.id,
+          email: clientData.email,
+          firstName: clientData.firstName || clientData.first_name || '',
+          lastName: clientData.lastName || clientData.last_name || '',
+          cellPhone: clientData.cellPhone || clientData.cell_phone || '',
+          kycStatus: clientData.kyc_status || clientData.kycStatus
+        };
+        
+        setSelectedClient(client);
+        
+        // Pre-fill identity data from client
+        setIdentityData(prev => ({
+          ...prev,
+          firstName: client.firstName,
+          lastName: client.lastName
+        }));
+        
+        // Advance to document upload step
+        setActiveStep(1);
+        
+        logger.info('AGENT_KYC_WIZARD', 'Client loaded and advanced to document upload', { clientId });
+      } else {
+        setError('Client not found');
+      }
+    } catch (err: any) {
+      logger.error('AGENT_KYC_WIZARD', 'Failed to load client', { error: err });
+      setError(err?.response?.data?.message || 'Failed to load client');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Step 0: Search for existing client
+  const handleSearch = async () => {
+    if (!searchValue.trim()) {
+      setError('Please enter an email or phone number');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    
+    try {
+      const params = searchBy === 'email' ? { email: searchValue } : { phone: searchValue };
+      const response = await AgentApi.searchClient(params);
+      
+      setSearchResult(response.data);
+      
+      if (response.data.exists) {
+        showInfo('Client Found', 'This client already exists. Click to select them.');
+        } else {
+        showInfo('No Client Found', 'No client found with this information. You can create a new one.');
+      }
+      
+      logger.info('AGENT_KYC_WIZARD', 'Client search completed', { 
+        searchBy, 
+        exists: response.data.exists 
+      });
+    } catch (err: any) {
+      logger.error('AGENT_KYC_WIZARD', 'Client search failed', { error: err });
+      setError(err?.response?.data?.message || 'Search failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Step 0: Select existing client from search
+  const handleSelectExistingClient = () => {
+    if (!searchResult?.user) return;
+    
+    const user = searchResult.user;
+    const client: Client = {
+      userId: user.id,
+      id: user.id,
+      email: user.email,
+      firstName: user.firstName || user.first_name || '',
+      lastName: user.lastName || user.last_name || '',
+      cellPhone: user.cellPhone || user.cell_phone || user.mobile || '',
+      kycStatus: user.kyc_status || user.kycStatus
+    };
+    
+    setSelectedClient(client);
+    
+    // Pre-fill identity data
+    setIdentityData(prev => ({
+      ...prev,
+      firstName: client.firstName,
+      lastName: client.lastName
+    }));
+    
+    showSuccess('Client Selected', `Proceeding with ${client.firstName} ${client.lastName}`);
+    setActiveStep(1);
+  };
+
+  // Step 0: Create new client
+  const handleCreateClient = async () => {
+    if (!clientData.firstName.trim() || !clientData.lastName.trim()) {
+      setError('First name and last name are required');
+      return;
+    }
+
+    if (!clientData.email.trim() && !clientData.mobile.trim()) {
+      setError('Either email or mobile number is required');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+      
+    try {
+      const response = await AgentApi.createClient({
+        email: clientData.email || undefined,
+        mobile: clientData.mobile || undefined,
+        firstName: clientData.firstName,
+        lastName: clientData.lastName
+      });
+      
+      const data = response.data;
+      const client: Client = {
+        userId: data.userId,
+        id: data.userId,
+        email: data.email || clientData.email,
+        firstName: data.firstName || clientData.firstName,
+        lastName: data.lastName || clientData.lastName,
+        cellPhone: clientData.mobile
+      };
+      
+      setSelectedClient(client);
+      
+      // Pre-fill identity data
+      setIdentityData(prev => ({
+        ...prev,
+        firstName: client.firstName,
+        lastName: client.lastName
+      }));
+      
+      showSuccess('Client Created', `${client.firstName} ${client.lastName} has been ${data.created ? 'created' : 'linked'} successfully`);
+      setActiveStep(1);
+      
+      logger.info('AGENT_KYC_WIZARD', 'Client created/linked successfully', { 
+        userId: data.userId,
+        created: data.created
+      });
+    } catch (err: any) {
+      logger.error('AGENT_KYC_WIZARD', 'Failed to create client', { error: err });
+      
+      // Check if it's a CSRF error
+      const isCsrfError = err?.response?.status === 403 && 
+                         (err?.response?.data?.error === 'csrf_token_invalid' || 
+                          err?.response?.data?.error === 'csrf_invalid');
+      
+      if (isCsrfError) {
+        setError('Security token error. Please reload the page and try again.');
+        showError('Security Error', 'Please reload the page to continue.');
+      } else {
+        const errorMsg = err?.response?.data?.message || err?.response?.data?.error || 'Failed to create client';
+        setError(errorMsg);
+        showError('Creation Failed', errorMsg);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Step 1: Convert File to base64
+  const fileToBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const base64 = (reader.result as string).split(',')[1];
+        resolve(base64);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  };
+
+  // Step 1: Handle photo capture
+  const handlePhotoCapture = (file: File) => {
+    if (!currentCaptureRole) return;
+    
+    handleFileSelect(file, currentCaptureRole);
+    
+    setCameraOpen(false);
+    setCurrentCaptureRole(null);
+  };
+
+  // Step 1: Handle file upload or capture
+  const handleFileSelect = async (file: File, role: 'ID_FRONT' | 'ID_BACK') => {
+    if (!selectedClient) return;
+    
+    const preview = URL.createObjectURL(file);
+    
+    // Update state with preview immediately
+    setPhotos(prev => ({
+      ...prev,
+      [role]: {
+        role,
+        file,
+        preview,
+        tempId: null,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        uploading: true
+      }
+    }));
+    
+    try {
+      const base64 = await fileToBase64(file);
+      
+      const response = await AgentApi.uploadKycDocument({
+        clientUserId: selectedClient.userId,
+        role,
+        fileData: base64,
+        fileName: file.name,
+        mimeType: file.type
+      });
+      
+      const data = response.data;
+      
+      // Update with tempId
+    setPhotos(prev => ({
+      ...prev,
+        [role]: {
+          role,
+          file,
+          preview,
+          tempId: data.tempId,
+          mimeType: data.mimeType,
+          sizeBytes: data.sizeBytes,
+          uploading: false
+        }
+      }));
+      
+      showSuccess('Upload Complete', `${role === 'ID_FRONT' ? 'ID Front' : 'ID Back'} uploaded successfully`);
+      
+      logger.info('AGENT_KYC_WIZARD', 'Document uploaded successfully', { 
+        role, 
+        tempId: data.tempId 
+      });
+    } catch (err: any) {
+      logger.error('AGENT_KYC_WIZARD', 'Document upload failed', { error: err, role });
+    setPhotos(prev => ({
+      ...prev,
+      [role]: null
+    }));
+      showError('Upload Failed', err?.response?.data?.message || 'Failed to upload document');
+    }
+  };
+
+  // Step 1: Open camera for capture
+  const handleOpenCamera = (role: 'ID_FRONT' | 'ID_BACK') => {
+    setCurrentCaptureRole(role);
+    setCameraOpen(true);
+  };
+
+  // Step 1: Handle file input change
+  const handleFileInputChange = (event: React.ChangeEvent<HTMLInputElement>, role: 'ID_FRONT' | 'ID_BACK') => {
+    const file = event.target.files?.[0];
+    if (file) {
+      handleFileSelect(file, role);
+    }
+  };
+
+  // Step 2: Validate age >= 18
+  const validateAge = (dateOfBirth: string): boolean => {
+    if (!dateOfBirth) return false;
+    const dob = new Date(dateOfBirth);
+    const age = Math.floor((Date.now() - dob.getTime()) / (365.25 * 24 * 60 * 60 * 1000));
+    return age >= 18;
+  };
+
+  // Step 2: Handle identity form change
+  const handleIdentityChange = (field: keyof IdentityData, value: any) => {
+    setIdentityData(prev => ({
+      ...prev,
+      [field]: value
+    }));
+  };
+
+  // Step 3: Submit KYC
+  const handleSubmitKyc = async () => {
+    if (!selectedClient || !photos.ID_FRONT?.tempId || !photos.ID_BACK?.tempId) {
+      setError('Missing required documents');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    
+    try {
+      const response = await AgentApi.runKyc({
+        clientUserId: selectedClient.userId,
+        documentType,
+        documents: [
+          {
+            role: 'ID_FRONT',
+            tempId: photos.ID_FRONT.tempId,
+            mimeType: photos.ID_FRONT.mimeType,
+            sizeBytes: photos.ID_FRONT.sizeBytes
+          },
+          {
+            role: 'ID_BACK',
+            tempId: photos.ID_BACK.tempId,
+            mimeType: photos.ID_BACK.mimeType,
+            sizeBytes: photos.ID_BACK.sizeBytes
+          }
+        ],
+          identity: {
+          firstName: identityData.firstName,
+          lastName: identityData.lastName,
+          middleName: identityData.middleName,
+          dateOfBirth: identityData.dateOfBirth,
+            sex: identityData.sex,
+            nationality: identityData.nationality,
+          idNumber: identityData.idNumber,
+          address: identityData.address,
+          city: identityData.city,
+          country: identityData.country || 'Namibia',
+          postalCode: identityData.postalCode
+        }
+      });
+      
+      const data = response.data;
+      setKycResult(data);
+      
+      showSuccess('KYC Verified', `${selectedClient.firstName} ${selectedClient.lastName}'s identity has been verified successfully!`);
+      
+      logger.info('AGENT_KYC_WIZARD', 'KYC submitted successfully', { 
+        userId: selectedClient.userId,
+        kycSessionId: data.kycSessionId,
+        status: data.status
+      });
+      
+      setActiveStep(3);
+    } catch (err: any) {
+      logger.error('AGENT_KYC_WIZARD', 'KYC submission failed', { error: err });
+      const errorMsg = err?.response?.data?.message || err?.response?.data?.error || 'KYC submission failed';
+      setError(errorMsg);
+      showError('Verification Failed', errorMsg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Navigation handlers
+  const handleNext = () => {
+    setError(null);
+    
+    if (activeStep === 0) {
+      if (!selectedClient) {
+        setError('Please select or create a client first');
+        return;
+      }
+      setActiveStep(1);
+    } else if (activeStep === 1) {
+      if (!photos.ID_FRONT?.tempId || !photos.ID_BACK?.tempId) {
+        setError('Please upload both ID front and back photos');
+        return;
+      }
+      setActiveStep(2);
+    } else if (activeStep === 2) {
+      // Validate identity form
+      if (!identityData.firstName || !identityData.lastName || !identityData.dateOfBirth || !identityData.idNumber) {
+        setError('Please fill in all required identity fields');
+        return;
+      }
+      if (!validateAge(identityData.dateOfBirth)) {
+        setError('Client must be at least 18 years old');
+        return;
+      }
+      setActiveStep(3);
+    }
+  };
+
+  const handleBack = () => {
+    setError(null);
+    if (activeStep > 0) {
+      setActiveStep(activeStep - 1);
+    }
+  };
+
+  const handleComplete = () => {
+    navigate('/agent');
+  };
+
+  // Render step content
+  const renderStepContent = () => {
+    switch (activeStep) {
+      case 0:
+        return renderSearchOrCreateClient();
+      case 1:
+        return renderDocumentUpload();
+      case 2:
+        return renderIdentityForm();
+      case 3:
+        return renderReviewAndSubmit();
+      default:
+        return null;
+    }
+  };
+
+  // Step 0: Search or Create Client
+  const renderSearchOrCreateClient = () => (
+    <Card 
+      variant="outlined"
+      sx={{ 
+        border: '1px solid',
+        borderColor: 'divider',
+        borderRadius: 3
+      }}
+    >
+      <CardContent sx={{ p: 4 }}>
+        <Stack spacing={3}>
+          <Typography variant="h6">Find or Create Client</Typography>
+          
+          {selectedClient ? (
+            <Alert severity="success">
+              <Typography variant="body1" fontWeight={600}>
+                Selected Client: {selectedClient.firstName} {selectedClient.lastName}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                Email: {selectedClient.email || 'N/A'} | Phone: {selectedClient.cellPhone || 'N/A'}
+              </Typography>
+              {selectedClient.kycStatus === 'PASSED' && (
+                <Chip label="KYC Already Passed" color="success" size="small" sx={{ mt: 1 }} />
+              )}
+            </Alert>
+          ) : (
+            <>
+              <Stack direction="row" spacing={2}>
+                <Button
+                  variant={searchMode === 'search' ? 'contained' : 'outlined'}
+                  onClick={() => setSearchMode('search')}
+                  startIcon={<SearchIcon />}
+                >
+                  Search Existing
+                </Button>
+                <Button
+                  variant={searchMode === 'create' ? 'contained' : 'outlined'}
+                  onClick={() => setSearchMode('create')}
+                  startIcon={<PersonAdd />}
+                >
+                  Create New
+                </Button>
+              </Stack>
+              
+              {searchMode === 'search' ? (
+                <Stack spacing={2}>
+                  <FormControl fullWidth>
+                    <InputLabel>Search By</InputLabel>
+                    <Select
+                      value={searchBy}
+                      onChange={(e) => setSearchBy(e.target.value as 'email' | 'phone')}
+                      label="Search By"
+                    >
+                      <MenuItem value="email">Email</MenuItem>
+                      <MenuItem value="phone">Phone</MenuItem>
+                    </Select>
+                  </FormControl>
+
+                  <TextField
+                    fullWidth
+                    label={searchBy === 'email' ? 'Email Address' : 'Phone Number'}
+                    value={searchValue}
+                    onChange={(e) => setSearchValue(e.target.value)}
+                    placeholder={searchBy === 'email' ? 'john@example.com' : '+264812345678'}
+                  />
+                  
+                  <Button
+                    variant="contained"
+                    onClick={handleSearch}
+                    disabled={loading || !searchValue.trim()}
+                    startIcon={loading ? <CircularProgress size={20} /> : <SearchIcon />}
+                    sx={{
+                      background: (t) => t.palette.gradients.primary,
+                      '&:hover': {
+                        background: (t) => t.palette.gradients.primary,
+                        transform: 'translateY(-1px)',
+                        boxShadow: 4
+                      },
+                      borderRadius: 2,
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      px: 3,
+                      py: 1.5
+                    }}
+                  >
+                    Search
+                  </Button>
+                  
+                  {searchResult && (
+                    <Alert severity={searchResult.exists ? 'info' : 'warning'}>
+                      {searchResult.exists ? (
+                        <Stack spacing={1}>
+                          <Typography variant="body2">
+                            <strong>Client Found:</strong> {searchResult.user.email || searchResult.user.cellPhone}
+                      </Typography>
+                          <Button
+                            size="small"
+                            variant="contained"
+                            onClick={handleSelectExistingClient}
+                          >
+                            Select This Client
+                          </Button>
+                        </Stack>
+                      ) : (
+                      <Typography variant="body2">
+                          No client found. Switch to "Create New" to add this client.
+                      </Typography>
+                      )}
+                    </Alert>
+                  )}
+                </Stack>
+              ) : (
+                <Stack spacing={2}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                  <TextField
+                    fullWidth
+                    required
+                      label="First Name"
+                    value={clientData.firstName}
+                      onChange={(e) => setClientData({ ...clientData, firstName: e.target.value })}
+                  />
+                  <TextField
+                    fullWidth
+                    required
+                      label="Last Name"
+                    value={clientData.lastName}
+                      onChange={(e) => setClientData({ ...clientData, lastName: e.target.value })}
+                  />
+                  </Stack>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                  <TextField
+                    fullWidth
+                      label="Email"
+                    type="email"
+                    value={clientData.email}
+                      onChange={(e) => setClientData({ ...clientData, email: e.target.value })}
+                      placeholder="john@example.com"
+                  />
+                  <TextField
+                    fullWidth
+                      label="Mobile"
+                      value={clientData.mobile}
+                      onChange={(e) => setClientData({ ...clientData, mobile: e.target.value })}
+                      placeholder="+264812345678"
+                    />
+                  </Stack>
+                  
+                  <Alert severity="info">
+                    Either email or mobile number is required. Both can be provided.
+                  </Alert>
+                  
+                  <Button
+                    variant="contained"
+                    onClick={handleCreateClient}
+                    disabled={loading}
+                    startIcon={loading ? <CircularProgress size={20} /> : <PersonAdd />}
+                    sx={{
+                      background: (t) => t.palette.gradients.primary,
+                      '&:hover': {
+                        background: (t) => t.palette.gradients.primary,
+                        transform: 'translateY(-1px)',
+                        boxShadow: 4
+                      },
+                      borderRadius: 2,
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      px: 3,
+                      py: 1.5
+                    }}
+                  >
+                    Create Client
+                  </Button>
+                </Stack>
+              )}
+            </>
+          )}
+        </Stack>
+            </CardContent>
+          </Card>
+        );
+
+  // Step 1: Document Upload
+  const renderDocumentUpload = () => (
+    <Card 
+      variant="outlined"
+      sx={{ 
+        border: '1px solid',
+        borderColor: 'divider',
+        borderRadius: 3
+      }}
+    >
+      <CardContent sx={{ p: 4 }}>
+              <Stack spacing={3}>
+          <Typography variant="h6">Upload ID Documents</Typography>
+          
+          <Typography variant="body2" color="text.secondary">
+            Client: <strong>{selectedClient?.firstName} {selectedClient?.lastName}</strong>
+          </Typography>
+                
+                <FormControl fullWidth>
+                  <InputLabel>Document Type</InputLabel>
+                  <Select
+                    value={documentType}
+              onChange={(e) => setDocumentType(e.target.value as any)}
+                    label="Document Type"
+                  >
+                    <MenuItem value="ID_CARD">ID Card</MenuItem>
+              <MenuItem value="DRIVER_LICENCE">Driver's Licence</MenuItem>
+                    <MenuItem value="PASSPORT">Passport</MenuItem>
+                  </Select>
+                </FormControl>
+
+          <Divider />
+          
+          {/* ID Front */}
+                          <Box>
+            <Typography variant="subtitle1" gutterBottom fontWeight={600}>
+              ID Front Photo {photos.ID_FRONT?.tempId && <Chip label="Uploaded" color="success" size="small" />}
+            </Typography>
+            
+            <Paper 
+              elevation={2}
+              sx={{ 
+                p: 2, 
+                borderRadius: 2,
+                border: '2px dashed',
+                borderColor: photos.ID_FRONT?.tempId ? 'success.main' : 'divider',
+                mb: 2
+              }}
+            >
+            {photos.ID_FRONT?.preview && (
+                <Box sx={{ 
+                  mb: 2,
+                  borderRadius: 2,
+                  overflow: 'hidden',
+                  boxShadow: 2
+                }}>
+                <img
+                  src={photos.ID_FRONT.preview}
+                  alt="ID Front"
+                    style={{ 
+                      width: '100%', 
+                      maxHeight: 300, 
+                      objectFit: 'contain',
+                      display: 'block'
+                    }}
+                              />
+                            </Box>
+            )}
+            </Paper>
+            
+            <Stack direction="row" spacing={2}>
+                              <Button
+                                variant="outlined"
+                startIcon={<CameraAlt />}
+                onClick={() => handleOpenCamera('ID_FRONT')}
+                disabled={photos.ID_FRONT?.uploading}
+                sx={{ borderRadius: 2, textTransform: 'none', px: 3, py: 1.5 }}
+                              >
+                Capture
+                              </Button>
+              
+              <Button
+                variant="outlined"
+                component="label"
+                startIcon={<UploadIcon />}
+                disabled={photos.ID_FRONT?.uploading}
+                sx={{ borderRadius: 2, textTransform: 'none', px: 3, py: 1.5 }}
+              >
+                Upload
+                <input
+                  type="file"
+                  hidden
+                  accept="image/*"
+                  onChange={(e) => handleFileInputChange(e, 'ID_FRONT')}
+                />
+              </Button>
+              
+              {photos.ID_FRONT?.uploading && <CircularProgress size={24} />}
+                            </Stack>
+                          </Box>
+          
+          <Divider />
+          
+          {/* ID Back */}
+                          <Box>
+            <Typography variant="subtitle1" gutterBottom fontWeight={600}>
+              ID Back Photo {photos.ID_BACK?.tempId && <Chip label="Uploaded" color="success" size="small" />}
+            </Typography>
+            
+            <Paper 
+              elevation={2}
+              sx={{ 
+                p: 2, 
+                borderRadius: 2,
+                border: '2px dashed',
+                borderColor: photos.ID_BACK?.tempId ? 'success.main' : 'divider',
+                mb: 2
+              }}
+            >
+            {photos.ID_BACK?.preview && (
+                <Box sx={{ 
+                  mb: 2,
+                  borderRadius: 2,
+                  overflow: 'hidden',
+                  boxShadow: 2
+                }}>
+                <img
+                  src={photos.ID_BACK.preview}
+                  alt="ID Back"
+                    style={{ 
+                      width: '100%', 
+                      maxHeight: 300, 
+                      objectFit: 'contain',
+                      display: 'block'
+                    }}
+                />
+                            </Box>
+            )}
+            </Paper>
+            
+            <Stack direction="row" spacing={2}>
+                            <Button
+                variant="outlined"
+                              startIcon={<CameraAlt />}
+                onClick={() => handleOpenCamera('ID_BACK')}
+                disabled={photos.ID_BACK?.uploading}
+                sx={{ borderRadius: 2, textTransform: 'none', px: 3, py: 1.5 }}
+              >
+                Capture
+                            </Button>
+              
+              <Button
+                variant="outlined"
+                component="label"
+                startIcon={<UploadIcon />}
+                disabled={photos.ID_BACK?.uploading}
+                sx={{ borderRadius: 2, textTransform: 'none', px: 3, py: 1.5 }}
+              >
+                Upload
+                <input
+                  type="file"
+                  hidden
+                  accept="image/*"
+                  onChange={(e) => handleFileInputChange(e, 'ID_BACK')}
+                />
+              </Button>
+              
+              {photos.ID_BACK?.uploading && <CircularProgress size={24} />}
+            </Stack>
+          </Box>
+              </Stack>
+            </CardContent>
+          </Card>
+        );
+
+  // Step 2: Identity Form
+  const renderIdentityForm = () => (
+    <Card 
+      variant="outlined"
+      sx={{ 
+        border: '1px solid',
+        borderColor: 'divider',
+        borderRadius: 3
+      }}
+    >
+      <CardContent sx={{ p: 4 }}>
+        <Stack spacing={3}>
+          <Typography variant="h6">Enter Identity Details</Typography>
+          
+          <Typography variant="body2" color="text.secondary">
+            Manually enter the client's identity information from their physical ID document.
+              </Typography>
+              
+          <Alert severity="info">
+            All fields marked with * are required
+              </Alert>
+
+          <Divider />
+          
+          <Typography variant="subtitle1" fontWeight={600}>Personal Information</Typography>
+          
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <TextField
+              fullWidth
+              required
+              label="First Name"
+              value={identityData.firstName}
+              onChange={(e) => handleIdentityChange('firstName', e.target.value)}
+            />
+            <TextField
+              fullWidth
+              label="Middle Name"
+              value={identityData.middleName}
+              onChange={(e) => handleIdentityChange('middleName', e.target.value)}
+            />
+            <TextField
+              fullWidth
+              required
+              label="Last Name"
+              value={identityData.lastName}
+              onChange={(e) => handleIdentityChange('lastName', e.target.value)}
+            />
+          </Stack>
+          
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <TextField
+              fullWidth
+              required
+              label="Date of Birth"
+              type="date"
+              value={identityData.dateOfBirth}
+              onChange={(e) => handleIdentityChange('dateOfBirth', e.target.value)}
+              InputLabelProps={{ shrink: true }}
+              error={identityData.dateOfBirth !== '' && !validateAge(identityData.dateOfBirth)}
+              helperText={identityData.dateOfBirth !== '' && !validateAge(identityData.dateOfBirth) ? 'Must be 18 or older' : ''}
+            />
+            
+            <FormControl fullWidth required>
+              <FormLabel>Sex</FormLabel>
+              <RadioGroup
+                row
+                value={identityData.sex}
+                onChange={(e) => handleIdentityChange('sex', e.target.value)}
+              >
+                <FormControlLabel value="M" control={<Radio />} label="Male" />
+                <FormControlLabel value="F" control={<Radio />} label="Female" />
+                <FormControlLabel value="Other" control={<Radio />} label="Other" />
+              </RadioGroup>
+            </FormControl>
+          </Stack>
+          
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <TextField
+              fullWidth
+              required
+              label="Nationality"
+              value={identityData.nationality}
+              onChange={(e) => handleIdentityChange('nationality', e.target.value)}
+            />
+            
+            <TextField
+              fullWidth
+              required
+              label="ID Number"
+              value={identityData.idNumber}
+              onChange={(e) => handleIdentityChange('idNumber', e.target.value)}
+            />
+                  </Stack>
+          
+          <Divider />
+          
+          <Typography variant="subtitle1" fontWeight={600}>Address (Optional)</Typography>
+          
+          <TextField
+            fullWidth
+            label="Street Address"
+            value={identityData.address}
+            onChange={(e) => handleIdentityChange('address', e.target.value)}
+          />
+          
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <TextField
+              fullWidth
+              label="City"
+              value={identityData.city}
+              onChange={(e) => handleIdentityChange('city', e.target.value)}
+            />
+            <TextField
+              fullWidth
+              label="Postal Code"
+              value={identityData.postalCode}
+              onChange={(e) => handleIdentityChange('postalCode', e.target.value)}
+            />
+            <TextField
+              fullWidth
+              label="Country"
+              value={identityData.country}
+              onChange={(e) => handleIdentityChange('country', e.target.value)}
+            />
+          </Stack>
+        </Stack>
+            </CardContent>
+          </Card>
+        );
+
+  // Step 3: Review and Submit
+  const renderReviewAndSubmit = () => {
+    if (kycResult) {
+      // Success screen
+        return (
+        <Card 
+          elevation={0}
+          sx={{ 
+            border: '2px solid',
+            borderColor: 'success.main',
+            borderRadius: 4
+          }}
+        >
+          <CardContent sx={{ p: 5 }}>
+            <Stack spacing={4} alignItems="center">
+              <Box 
+                sx={{ 
+                  width: 120, 
+                  height: 120, 
+                  borderRadius: '50%',
+                  background: (t) => t.palette.gradients.success || 'linear-gradient(135deg, #4caf50 0%, #81c784 100%)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: 8
+                }}
+              >
+                <CheckCircle sx={{ fontSize: 80, color: 'white' }} />
+              </Box>
+              
+              <Typography variant="h4" fontWeight={700} textAlign="center">
+                KYC Verification Complete!
+              </Typography>
+              
+              <Typography variant="body1" color="text.secondary" textAlign="center">
+                Identity verification for <strong>{selectedClient?.firstName} {selectedClient?.lastName}</strong> has been successfully completed.
+              </Typography>
+              
+              <Paper sx={{ p: 3, width: '100%', bgcolor: 'background.default' }}>
+                <Stack spacing={2}>
+                  <Box display="flex" justifyContent="space-between">
+                    <Typography variant="body2" color="text.secondary">Session ID:</Typography>
+                    <Typography variant="body2" fontWeight={600}>#{kycResult.kycSessionId}</Typography>
+                  </Box>
+                  <Box display="flex" justifyContent="space-between">
+                    <Typography variant="body2" color="text.secondary">Status:</Typography>
+                    <Chip label={kycResult.status} color="success" size="small" />
+                  </Box>
+                  <Box display="flex" justifyContent="space-between">
+                    <Typography variant="body2" color="text.secondary">Verification Method:</Typography>
+                    <Typography variant="body2" fontWeight={600}>Agent Manual</Typography>
+                </Box>
+                  {kycResult.result?.validUntil && (
+                    <Box display="flex" justifyContent="space-between">
+                      <Typography variant="body2" color="text.secondary">Valid Until:</Typography>
+                      <Typography variant="body2" fontWeight={600}>
+                        {new Date(kycResult.result.validUntil).toLocaleDateString()}
+                      </Typography>
+                    </Box>
+                  )}
+              </Stack>
+              </Paper>
+              
+              <Alert severity="success" sx={{ width: '100%' }}>
+                <Typography variant="body2">
+                  ✉️ Confirmation email sent to client
+                </Typography>
+                <Typography variant="body2">
+                  📄 Certificate generated
+                </Typography>
+              </Alert>
+              
+              <Button
+                variant="contained"
+                size="large"
+                onClick={handleComplete}
+                fullWidth
+                sx={{
+                  background: (t) => t.palette.gradients.primary,
+                  '&:hover': {
+                    background: (t) => t.palette.gradients.primary,
+                    transform: 'translateY(-1px)',
+                    boxShadow: 4
+                  },
+                  borderRadius: 2,
+                  textTransform: 'none',
+                  fontWeight: 600,
+                  py: 1.5
+                }}
+              >
+                Done
+              </Button>
+            </Stack>
+          </CardContent>
+        </Card>
+      );
+    }
+    
+    // Review screen before submission
+        return (
+      <Card 
+        variant="outlined"
+        sx={{ 
+          border: '1px solid',
+          borderColor: 'divider',
+          borderRadius: 3
+        }}
+      >
+        <CardContent sx={{ p: 4 }}>
+          <Stack spacing={3}>
+            <Typography variant="h6">Review & Submit</Typography>
+            
+            <Alert severity="warning">
+              <Typography variant="body2" fontWeight={600}>
+                ⚠️ Agent Verification Confirmation
+              </Typography>
+              <Typography variant="body2">
+                By clicking "Verify Client KYC", you confirm that you have physically verified the client's identity and documents in person.
+              </Typography>
+            </Alert>
+            
+            <Divider />
+            
+            <Typography variant="subtitle1" fontWeight={600}>Client Information</Typography>
+            <Paper sx={{ p: 2, bgcolor: 'background.default' }}>
+              <Stack spacing={1}>
+                <Typography variant="body2">
+                  <strong>Name:</strong> {identityData.firstName} {identityData.middleName} {identityData.lastName}
+                </Typography>
+                <Typography variant="body2">
+                  <strong>Date of Birth:</strong> {identityData.dateOfBirth} ({Math.floor((Date.now() - new Date(identityData.dateOfBirth).getTime()) / (365.25 * 24 * 60 * 60 * 1000))} years old)
+                </Typography>
+                <Typography variant="body2">
+                  <strong>Sex:</strong> {identityData.sex === 'M' ? 'Male' : identityData.sex === 'F' ? 'Female' : 'Other'}
+                </Typography>
+                <Typography variant="body2">
+                  <strong>Nationality:</strong> {identityData.nationality}
+                </Typography>
+                <Typography variant="body2">
+                  <strong>ID Number:</strong> {identityData.idNumber}
+                </Typography>
+                {identityData.address && (
+                  <Typography variant="body2">
+                    <strong>Address:</strong> {identityData.address}, {identityData.city}, {identityData.postalCode}, {identityData.country}
+                  </Typography>
+                )}
+              </Stack>
+            </Paper>
+            
+            <Divider />
+            
+            <Typography variant="subtitle1" fontWeight={600}>Documents</Typography>
+          <Stack direction="row" spacing={2}>
+              {photos.ID_FRONT?.preview && (
+                <Box>
+                  <Typography variant="caption" display="block" gutterBottom>ID Front</Typography>
+                  <img
+                    src={photos.ID_FRONT.preview}
+                    alt="ID Front"
+                    style={{ width: 150, height: 100, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd' }}
+                  />
+                </Box>
+              )}
+              {photos.ID_BACK?.preview && (
+                <Box>
+                  <Typography variant="caption" display="block" gutterBottom>ID Back</Typography>
+                  <img
+                    src={photos.ID_BACK.preview}
+                    alt="ID Back"
+                    style={{ width: 150, height: 100, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd' }}
+                  />
+                </Box>
+              )}
+            </Stack>
+            <Typography variant="body2" color="text.secondary">
+              Document Type: <strong>{documentType.replace('_', ' ')}</strong>
+            </Typography>
+            
+            <Button
+              variant="contained"
+              size="large"
+              onClick={handleSubmitKyc}
+              disabled={loading}
+              startIcon={loading ? <CircularProgress size={20} /> : <CheckCircle />}
+              fullWidth
+              sx={{
+                background: (t) => t.palette.gradients.primary,
+                '&:hover': {
+                  background: (t) => t.palette.gradients.primary,
+                  transform: 'translateY(-1px)',
+                  boxShadow: 4
+                },
+                borderRadius: 2,
+                textTransform: 'none',
+                fontWeight: 600,
+                py: 1.5
+              }}
+            >
+              {loading ? 'Verifying...' : '✅ Verify Client KYC'}
+            </Button>
+          </Stack>
+        </CardContent>
+      </Card>
+    );
+  };
+
+  return (
+    <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+      <Box sx={{ flexGrow: 1, py: 4 }}>
+        <Container maxWidth="md">
+          <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+            <Card 
+              elevation={24} 
+              sx={{ 
+                width: '100%',
+                maxWidth: 900,
+                borderRadius: 4,
+                overflow: 'hidden',
+                background: (theme) => `linear-gradient(145deg, ${theme.palette.background.paper} 0%, ${theme.palette.grey[50]} 100%)`,
+                border: (theme) => `1px solid ${theme.palette.divider}20`
+              }}
+            >
+              {/* Gradient Header */}
+              <Box 
+                sx={{ 
+                  background: (theme) => theme.palette.gradients.primary,
+                  p: 4,
+                  textAlign: 'center',
+                  position: 'relative',
+                  overflow: 'hidden'
+                }}
+              >
+                <Typography variant="h4" sx={{ color: 'white', fontWeight: 700, mb: 1 }}>
+                  Client Onboarding & Verification
+                </Typography>
+                <Typography variant="body1" sx={{ color: 'rgba(255,255,255,0.9)', mb: 2 }}>
+                  Complete KYC verification for your client
+                </Typography>
+                
+                {/* Progress Bar */}
+                <Box sx={{ mt: 3 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" justifyContent="center" sx={{ mb: 1 }}>
+                    <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.9)' }}>
+                      Verification Progress
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: 'white', fontWeight: 600 }}>
+                      {Math.round((activeStep / (steps.length - 1)) * 100)}%
+          </Typography>
+        </Stack>
+                  <LinearProgress 
+                    variant="determinate" 
+                    value={(activeStep / (steps.length - 1)) * 100} 
+                    sx={{ 
+                      height: 8, 
+                      borderRadius: 4,
+                      bgcolor: 'rgba(255,255,255,0.2)',
+                      '& .MuiLinearProgress-bar': {
+                        bgcolor: 'white',
+                      }
+                    }}
+                  />
+                </Box>
+              </Box>
+
+              {/* Stepper */}
+              <Box sx={{ p: 4 }}>
+                <StepperHeader steps={steps} activeIndex={activeStep} />
+      </Box>
+
+      {/* Error Display */}
+              <Box sx={{ px: 4 }}>
+      {error && (
+        <Alert 
+          severity="error" 
+                    sx={{ 
+                      mb: 3,
+                      borderLeft: 4,
+                      borderColor: 'error.main',
+                      borderRadius: 2
+                    }} 
+          onClose={() => setError(null)}
+          action={
+            error.includes('Security token') || error.includes('reload') ? (
+              <Button color="inherit" size="small" onClick={() => window.location.reload()}>
+                Reload
+              </Button>
+            ) : undefined
+          }
+        >
+          {error}
+        </Alert>
+      )}
+              </Box>
+
+      {/* Step Content */}
+              <Box sx={{ px: 4, pb: 4 }}>
+      {renderStepContent()}
+      </Box>
+
+              {/* Navigation Footer */}
+      {activeStep < 3 && (
+                <Box sx={{ p: 4, borderTop: '1px solid', borderColor: 'divider' }}>
+        <Stack direction="row" spacing={2} justifyContent="space-between">
+        <Button
+          onClick={handleBack}
+            disabled={activeStep === 0 || loading}
+          startIcon={<ArrowBack />}
+                      sx={{ borderRadius: 2, textTransform: 'none', px: 3, py: 1.5 }}
+        >
+          Back
+        </Button>
+        
+            <Button
+              variant="contained"
+              onClick={handleNext}
+              disabled={loading}
+              endIcon={<ArrowForward />}
+                      sx={{
+                        background: (t) => t.palette.gradients.primary,
+                        '&:hover': { 
+                          background: (t) => t.palette.gradients.primary,
+                          transform: 'translateY(-1px)',
+                          boxShadow: 4
+                        },
+                        borderRadius: 2,
+                        textTransform: 'none',
+                        fontWeight: 600,
+                        px: 3,
+                        py: 1.5
+                      }}
+                    >
+                      {activeStep === 2 ? 'Review' : 'Next'}
+            </Button>
+        </Stack>
+                </Box>
+      )}
+
+            </Card>
+          </Box>
+        </Container>
+      </Box>
+
+      {/* Camera Capture Dialog */}
+      <CameraCapture
+        open={cameraOpen}
+        onCapture={handlePhotoCapture}
+        onClose={() => {
+          setCameraOpen(false);
+          setCurrentCaptureRole(null);
+        }}
+      />
+    </Box>
+  );
+}

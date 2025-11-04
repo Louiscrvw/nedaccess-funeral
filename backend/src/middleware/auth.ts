@@ -1,0 +1,245 @@
+import { Request, Response, NextFunction } from 'express';
+import jwt from 'jsonwebtoken';
+import { AppDataSource } from '../config/typeorm.ops';
+import { env } from '../config/env';
+import { verifyAccessToken } from '../services/jwt';
+
+export const requireAuth = (req: Request, res: Response, next: NextFunction) => {
+  // Prefer JWT cookie or Authorization: Bearer
+  const bearer = ((req.headers['authorization'] as string) || '').startsWith('Bearer ')
+    ? (req.headers['authorization'] as string).slice(7)
+    : undefined;
+  const token = (req.cookies?.accessToken as string | undefined) || bearer;
+  if (token) {
+    const claims = verifyAccessToken(token);
+    if (claims) {
+      req.user = { id: claims.sub, roles: claims.roles || [] };
+      
+      // Hint to frontend to refresh if token expires soon (< 2 minutes)
+      const decoded = jwt.decode(token) as any;
+      if (decoded?.exp) {
+        const expiresIn = decoded.exp - Math.floor(Date.now() / 1000);
+        if (expiresIn < 120 && expiresIn > 0) {
+          res.setHeader('X-Token-Expiring-Soon', 'true');
+        }
+      }
+      
+      return next();
+    }
+  }
+  
+  // Fallback to dev headers - ONLY ALLOWED IN NON-PRODUCTION ENVIRONMENTS
+  // CRITICAL SECURITY: Disable in production to prevent authentication bypass
+  if (env.NODE_ENV === 'production') {
+    // In production, never allow dev headers - this is a security risk
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  
+  const userId = (req.headers['x-user-id'] as string | undefined)?.trim();
+  const rolesHeader = (req.headers['x-user-roles'] as string | undefined) || '';
+  const roles = rolesHeader
+    .split(',')
+    .map((r) => r.trim())
+    .filter((r) => r.length > 0);
+  if (!userId) return res.status(401).json({ error: 'unauthorized' });
+  if (env.AUTH_ALLOW_USER_IDS) {
+    const allow = env.AUTH_ALLOW_USER_IDS.split(',').map((s) => s.trim()).filter(Boolean);
+    if (!allow.includes(userId)) return res.status(401).json({ error: 'unauthorized' });
+  }
+  // Normalize legacy roles: map 'applicant' to 'user'
+  const normalized = roles.includes('applicant') ? Array.from(new Set([...roles.filter(r => r !== 'applicant'), 'user'])) : roles;
+  req.user = { id: userId, roles: normalized };
+  return next();
+};
+
+export function requireOwnerOrRole(role?: string) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.user) return res.status(401).json({ error: 'unauthorized' });
+      const applicationId = req.params.applicationId || req.params.id;
+      if (!applicationId) return res.status(400).json({ error: 'applicationId_required' });
+
+      if (!AppDataSource.isInitialized) {
+        await AppDataSource.initialize();
+      }
+
+      // Try regular applications first
+      console.log('[AUTH] Checking application ownership', { applicationId, userId: req.user.id });
+      let rows = await AppDataSource.query(
+        'SELECT TOP 1 user_id FROM applications WHERE id = @0',
+        [applicationId]
+      );
+      console.log('[AUTH] Regular applications query result:', { found: rows.length > 0, rows });
+      
+      let isOwner = false;
+      
+      // Fallback to agent_applications if not found
+      if (!rows.length) {
+        console.log('[AUTH] Not found in applications, checking agent_applications');
+        // For agent applications, check both agent_id and client_id
+        const agentRows = await AppDataSource.query(
+          'SELECT TOP 1 agent_id, client_id FROM agent_applications WHERE id = @0',
+          [applicationId]
+        );
+        console.log('[AUTH] Agent applications query result:', { found: agentRows.length > 0, agentRows });
+        
+        if (!agentRows.length) {
+          console.log('[AUTH] Application not found in either table');
+          return res.status(404).json({ error: 'application_not_found' });
+        }
+        
+        // User is owner if they're either the agent who created it or the client
+        const agentId = String(agentRows[0].agent_id);
+        const clientId = String(agentRows[0].client_id);
+        isOwner = agentId === req.user.id || clientId === req.user.id;
+        console.log('[AUTH] Agent application ownership check:', { 
+          agentId, 
+          clientId, 
+          userId: req.user.id, 
+          isOwner 
+        });
+      } else {
+        // Regular application - check if user_id matches
+        const ownerId = rows[0].user_id as string;
+        isOwner = ownerId === req.user.id;
+        console.log('[AUTH] Regular application ownership check:', { ownerId, userId: req.user.id, isOwner });
+      }
+
+      const hasRole = role ? (req.user.roles || []).includes(role) : false;
+      console.log('[AUTH] Final auth check:', { isOwner, hasRole, role, userRoles: req.user.roles });
+      if (!isOwner && !hasRole) return res.status(403).json({ error: 'forbidden' });
+
+      return next();
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error(err);
+      return res.status(500).json({ error: 'auth_check_failed' });
+    }
+  };
+}
+
+// For routes where :id is a KYC session id; verifies the caller owns the session (user-scoped or app-scoped)
+export function requireKycSessionOwner(role?: string) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.user) return res.status(401).json({ error: 'unauthorized' });
+      const sessionId = req.params.id;
+      if (!sessionId) return res.status(400).json({ error: 'sessionId_required' });
+
+      if (!AppDataSource.isInitialized) {
+        await AppDataSource.initialize();
+      }
+
+      const sess = await AppDataSource.query(
+        `SELECT TOP 1 user_id AS session_user_id FROM kyc_sessions WHERE id=@0`,
+        [sessionId]
+      );
+      if (!sess.length) return res.status(404).json({ error: 'session_not_found' });
+      const ownerId = sess[0].session_user_id as string;
+      const isOwner = ownerId === req.user.id;
+      const hasRole = role ? (req.user.roles || []).includes(role) : false;
+      if (!isOwner && !hasRole) return res.status(403).json({ error: 'forbidden' });
+
+      return next();
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error(err);
+      return res.status(500).json({ error: 'auth_check_failed' });
+    }
+  };
+}
+
+// Integration token scope check (Bearer <token>)
+export function requireIntegrationScope(scope: string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const auth = (req.headers['authorization'] as string | undefined) || '';
+      const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+      if (!token) return res.status(401).json({ error: 'unauthorized' });
+      const raw = env.INTEGRATION_TOKENS;
+      if (!raw) return res.status(401).json({ error: 'unauthorized' });
+      const list: Array<{ token: string; scopes: string[] }> = JSON.parse(raw);
+      const found = list.find((t) => t.token === token);
+      if (!found) return res.status(403).json({ error: 'forbidden' });
+      if (!found.scopes.includes(scope)) return res.status(403).json({ error: 'forbidden' });
+      // Attach minimal integration identity
+      req.user = { id: 'integration', roles: ['integration'] };
+      return next();
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error(err);
+      return res.status(500).json({ error: 'integration_auth_failed' });
+    }
+  };
+}
+
+// Role check for JWT/user headers (admin/ops, etc.)
+export function requireRole(...roles: string[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) return res.status(401).json({ error: 'unauthorized' });
+    const userRoles = req.user.roles || [];
+    // Harden: admin allowlist grants implicit admin role
+    if (roles.includes('admin') && env.AUTH_ADMIN_USER_IDS && req.user.id) {
+      const admins = env.AUTH_ADMIN_USER_IDS.split(',').map((s) => s.trim()).filter(Boolean);
+      if (admins.includes(req.user.id)) return next();
+    }
+    const ok = roles.some((r) => userRoles.includes(r));
+    if (!ok) return res.status(403).json({ error: 'forbidden' });
+    return next();
+  };
+}
+
+// Block agents from accessing specific routes (user-only routes)
+// Note: ops users are NOT blocked - they can access user routes
+export function blockAgents(req: Request, res: Response, next: NextFunction) {
+  if (!req.user) return res.status(401).json({ error: 'unauthorized' });
+  const userRoles = req.user.roles || [];
+  if (userRoles.includes('agent')) {
+    return res.status(403).json({ error: 'forbidden', message: 'This route is not available for agents' });
+  }
+  return next();
+}
+
+// Either a valid integration token with scope OR a user with any of roles
+export function requireIntegrationScopeOrRole(scope: string, roles: string[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const auth = (req.headers['authorization'] as string | undefined) || '';
+      const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+      if (bearer) {
+        const raw = env.INTEGRATION_TOKENS;
+        if (raw) {
+          const list: Array<{ token: string; scopes: string[] }> = JSON.parse(raw);
+          const found = list.find((t) => t.token === bearer);
+          if (found && found.scopes.includes(scope)) {
+            req.user = { id: 'integration', roles: ['integration'] };
+            return next();
+          }
+        }
+      }
+      // fallback to user roles (header-based auth)
+      // CRITICAL SECURITY: Disable dev headers in production
+      if (env.NODE_ENV === 'production') {
+        return res.status(401).json({ error: 'unauthorized' });
+      }
+      
+      const userId = (req.headers['x-user-id'] as string | undefined)?.trim();
+      if (!userId) return res.status(401).json({ error: 'unauthorized' });
+      const rolesHeader = (req.headers['x-user-roles'] as string | undefined) || '';
+      const userRoles = rolesHeader
+        .split(',')
+        .map((r) => r.trim())
+        .filter((r) => r.length > 0);
+      const ok = roles.some((r) => userRoles.includes(r));
+      if (!ok) return res.status(403).json({ error: 'forbidden' });
+      req.user = { id: userId, roles: userRoles };
+      return next();
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error(err);
+      return res.status(500).json({ error: 'integration_or_role_failed' });
+    }
+  };
+}
+
+

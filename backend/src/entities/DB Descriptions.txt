@@ -1,0 +1,503 @@
+schema_name	table_name	column_ordinal	column_name	data_type	max_length	precision	scale	is_nullable	is_computed	is_identity	default_constraint_name	default_definition	column_description
+dbo	agent_application_answers	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	agent_application_answers	2	application_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	agent_application_answers	3	field_key	nvarchar	400	0	0	0	0	NO	NULL	NULL	NULL
+dbo	agent_application_answers	4	field_value	nvarchar	-1	0	0	0	0	NO	NULL	NULL	NULL
+dbo	agent_application_answers	5	created_at	datetime2	8	27	7	0	0	NO	DF__agent_app__creat__4FD1D5C8	(getutcdate())	NULL
+dbo	agent_application_answers	6	updated_at	datetime2	8	27	7	0	0	NO	DF__agent_app__updat__50C5FA01	(getutcdate())	NULL
+dbo	agent_applications	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	agent_applications	2	agent_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	agent_applications	3	client_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	agent_applications	4	product_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	agent_applications	5	form_definition_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	agent_applications	6	status	nvarchar	80	0	0	0	0	NO	DF__agent_app__statu__4B0D20AB	('DRAFT')	NULL
+dbo	agent_applications	7	submitted_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	agent_applications	8	rejection_reason	nvarchar	4000	0	0	1	0	NO	NULL	NULL	NULL
+dbo	agent_applications	9	notes	nvarchar	2000	0	0	1	0	NO	NULL	NULL	NULL
+dbo	agent_applications	10	created_at	datetime2	8	27	7	0	0	NO	DF__agent_app__creat__4C0144E4	(getutcdate())	NULL
+dbo	agent_applications	11	updated_at	datetime2	8	27	7	0	0	NO	DF__agent_app__updat__4CF5691D	(getutcdate())	NULL
+dbo	agent_clients	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	agent_clients	2	agent_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	agent_clients	3	client_name	nvarchar	800	0	0	0	0	NO	NULL	NULL	NULL
+dbo	agent_clients	4	client_email	nvarchar	1020	0	0	0	0	NO	NULL	NULL	NULL
+dbo	agent_clients	5	client_phone	nvarchar	80	0	0	1	0	NO	NULL	NULL	NULL
+dbo	agent_clients	6	client_id_number	nvarchar	400	0	0	1	0	NO	NULL	NULL	NULL
+dbo	agent_clients	7	notes	nvarchar	2000	0	0	1	0	NO	NULL	NULL	NULL
+dbo	agent_clients	8	created_at	datetime2	8	27	7	0	0	NO	DF__agent_cli__creat__4183B671	(getutcdate())	NULL
+dbo	agent_clients	9	updated_at	datetime2	8	27	7	0	0	NO	DF__agent_cli__updat__4277DAAA	(getutcdate())	NULL
+dbo	agent_form_definitions	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	agent_form_definitions	2	product_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	agent_form_definitions	3	version	int	4	10	0	0	0	NO	DF__agent_for__versi__45544755	((1))	NULL
+dbo	agent_form_definitions	4	json_schema	nvarchar	-1	0	0	0	0	NO	NULL	NULL	NULL
+dbo	agent_form_definitions	5	is_active	bit	1	1	0	0	0	NO	DF__agent_for__is_ac__46486B8E	((1))	NULL
+dbo	agent_form_definitions	6	title	nvarchar	800	0	0	1	0	NO	NULL	NULL	NULL
+dbo	agent_form_definitions	7	description	nvarchar	4000	0	0	1	0	NO	NULL	NULL	NULL
+dbo	agent_form_definitions	8	created_at	datetime2	8	27	7	0	0	NO	DF__agent_for__creat__473C8FC7	(getutcdate())	NULL
+dbo	agent_form_definitions	9	updated_at	datetime2	8	27	7	0	0	NO	DF__agent_for__updat__4830B400	(getutcdate())	NULL
+dbo	api_keys	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	api_keys	2	name	nvarchar	510	0	0	0	0	NO	NULL	NULL	NULL
+dbo	api_keys	3	key_hash	nvarchar	510	0	0	0	0	NO	NULL	NULL	NULL
+dbo	api_keys	4	key_prefix	nvarchar	40	0	0	0	0	NO	NULL	NULL	NULL
+dbo	api_keys	5	scopes	nvarchar	-1	0	0	0	0	NO	NULL	NULL	NULL
+dbo	api_keys	6	is_active	bit	1	1	0	0	0	NO	DF__api_keys__is_act__14E61A24	((1))	NULL
+dbo	api_keys	7	last_used_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	api_keys	8	expires_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	api_keys	9	created_by	nvarchar	128	0	0	1	0	NO	NULL	NULL	NULL
+dbo	api_keys	10	created_at	datetime2	8	27	7	0	0	NO	DF__api_keys__create__15DA3E5D	(getutcdate())	NULL
+dbo	api_keys	11	updated_at	datetime2	8	27	7	0	0	NO	DF__api_keys__update__16CE6296	(getutcdate())	NULL
+dbo	api_keys	12	revoked_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	api_keys	13	revoked_by	nvarchar	128	0	0	1	0	NO	NULL	NULL	NULL
+dbo	api_keys	14	revoked_reason	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	application_answers	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	application_answers	2	application_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	application_answers	3	field_key	nvarchar	240	0	0	0	0	NO	NULL	NULL	NULL
+dbo	application_answers	4	field_value	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	application_answers	5	created_at	datetime2	8	27	7	0	0	NO	DF__applicati__creat__73501C2F	(getutcdate())	NULL
+dbo	application_answers	6	updated_at	datetime2	8	27	7	0	0	NO	DF__applicati__updat__74444068	(getutcdate())	NULL
+dbo	application_documents	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	application_documents	2	application_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	application_documents	3	doc_key	nvarchar	480	0	0	0	0	NO	NULL	NULL	NULL
+dbo	application_documents	4	file_path	ntext	16	0	0	1	0	NO	NULL	NULL	NULL
+dbo	application_documents	5	mime_type	nvarchar	400	0	0	0	0	NO	NULL	NULL	NULL
+dbo	application_documents	6	size_bytes	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	application_documents	7	created_at	datetime2	8	27	7	0	0	NO	DF__applicati__creat__2F650636	(getutcdate())	NULL
+dbo	application_documents	8	file_content	varbinary	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	application_section_answers	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	application_section_answers	2	application_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	application_section_answers	3	section_key	nvarchar	240	0	0	0	0	NO	NULL	NULL	NULL
+dbo	application_section_answers	4	section_data	nvarchar	-1	0	0	0	0	NO	NULL	NULL	NULL
+dbo	application_section_answers	5	created_at	datetime2	8	27	7	0	0	NO	DF__applicati__creat__7814D14C	(getutcdate())	NULL
+dbo	application_section_answers	6	updated_at	datetime2	8	27	7	0	0	NO	DF__applicati__updat__7908F585	(getutcdate())	NULL
+dbo	applications	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	applications	2	user_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	applications	3	product_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	applications	4	form_definition_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	applications	5	status	nvarchar	40	0	0	0	0	NO	DF__applicati__statu__74794A92	('DRAFT')	NULL
+dbo	applications	6	submitted_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	applications	7	rejection_reason	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	applications	8	created_at	datetime2	8	27	7	0	0	NO	DF__applicati__creat__756D6ECB	(getutcdate())	NULL
+dbo	applications	9	updated_at	datetime2	8	27	7	0	0	NO	DF__applicati__updat__76619304	(getutcdate())	NULL
+dbo	aws_credentials	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	aws_credentials	2	access_key_id	nvarchar	510	0	0	0	0	NO	NULL	NULL	NULL
+dbo	aws_credentials	3	secret_access_key	nvarchar	510	0	0	0	0	NO	NULL	NULL	NULL
+dbo	aws_credentials	4	region	nvarchar	100	0	0	0	0	NO	NULL	NULL	NULL
+dbo	aws_credentials	5	service	nvarchar	200	0	0	0	0	NO	NULL	NULL	NULL
+dbo	aws_credentials	6	is_active	bit	1	1	0	0	0	NO	DF__aws_crede__is_ac__1E3A7A34	((1))	NULL
+dbo	aws_credentials	7	created_at	datetime2	8	27	7	0	0	NO	DF__aws_crede__creat__1F2E9E6D	(getutcdate())	NULL
+dbo	aws_credentials	8	updated_at	datetime2	8	27	7	0	0	NO	DF__aws_crede__updat__2022C2A6	(getutcdate())	NULL
+dbo	aws_credentials	9	rotated_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	aws_credentials	10	name	nvarchar	100	0	0	1	0	NO	NULL	NULL	NULL
+dbo	common_passwords	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	common_passwords	2	password_text	nvarchar	510	0	0	0	0	NO	NULL	NULL	NULL
+dbo	common_passwords	3	password_length	int	4	10	0	0	0	NO	NULL	NULL	NULL
+dbo	common_passwords	4	created_at	datetime2	8	27	7	0	0	NO	DF__common_pa__creat__1B5E0D89	(getutcdate())	NULL
+dbo	document_ocr	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	document_ocr	2	application_document_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	document_ocr	3	textract_mode	nvarchar	40	0	0	0	0	NO	NULL	NULL	NULL
+dbo	document_ocr	4	page_count	int	4	10	0	1	0	NO	NULL	NULL	NULL
+dbo	document_ocr	5	text	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	document_ocr	6	kv_pairs	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	document_ocr	7	features	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	document_ocr	8	status	nvarchar	40	0	0	0	0	NO	DF__document___statu__595B4002	('PENDING')	NULL
+dbo	document_ocr	9	job_id	nvarchar	200	0	0	1	0	NO	NULL	NULL	NULL
+dbo	document_ocr	10	queries	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	document_ocr	11	query_results	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	document_ocr	12	error_message	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	document_ocr	13	processed_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	document_ocr	14	created_at	datetime2	8	27	7	0	0	NO	DF__document___creat__5B438874	(getutcdate())	NULL
+dbo	document_ocr	15	updated_at	datetime2	8	27	7	0	0	NO	DF__document___updat__5C37ACAD	(getutcdate())	NULL
+dbo	document_ocr	16	retry_count	int	4	10	0	1	0	NO	DF__document___retry__5D2BD0E6	((0))	NULL
+dbo	document_ocr	17	last_error	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	document_ocr	18	s3_bucket	nvarchar	510	0	0	1	0	NO	NULL	NULL	NULL
+dbo	document_ocr	19	s3_key	nvarchar	1000	0	0	1	0	NO	NULL	NULL	NULL
+dbo	document_ocr	20	cleanup_completed	bit	1	1	0	1	0	NO	DF__document___clean__5E1FF51F	((0))	NULL
+dbo	dropdown_values	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	dropdown_values	2	category	nvarchar	240	0	0	0	0	NO	NULL	NULL	NULL
+dbo	dropdown_values	3	value	nvarchar	240	0	0	0	0	NO	NULL	NULL	NULL
+dbo	dropdown_values	4	label	nvarchar	320	0	0	0	0	NO	NULL	NULL	NULL
+dbo	dropdown_values	5	is_active	bit	1	1	0	0	0	NO	DF__dropdown___is_ac__0662F0A3	((1))	NULL
+dbo	dropdown_values	6	sort_order	int	4	10	0	0	0	NO	DF__dropdown___sort___075714DC	((0))	NULL
+dbo	form_definitions	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	form_definitions	2	product_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	form_definitions	3	version	nvarchar	40	0	0	0	0	NO	NULL	NULL	NULL
+dbo	form_definitions	4	title	nvarchar	510	0	0	1	0	NO	NULL	NULL	NULL
+dbo	form_definitions	5	description	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	form_definitions	6	json_schema	nvarchar	-1	0	0	0	0	NO	NULL	NULL	NULL
+dbo	form_definitions	7	is_active	bit	1	1	0	0	0	NO	DF__form_defi__is_ac__6EC0713C	((1))	NULL
+dbo	form_definitions	8	created_at	datetime2	8	27	7	0	0	NO	DF__form_defi__creat__6FB49575	(getutcdate())	NULL
+dbo	form_definitions	9	updated_at	datetime2	8	27	7	0	0	NO	DF__form_defi__updat__70A8B9AE	(getutcdate())	NULL
+dbo	identities	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	identities	2	user_id	bigint	8	19	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	3	kyc_session_id	bigint	8	19	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	4	last_kyc_session_id	bigint	8	19	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	5	surname	nvarchar	640	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	6	first_names	nvarchar	640	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	7	id_type	nvarchar	128	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	8	id_number	nvarchar	256	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	9	dob	date	3	10	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	10	country	nvarchar	256	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	11	gender	nvarchar	128	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	12	confidence	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	13	raw_json	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	14	first_name	nvarchar	640	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	15	last_name	nvarchar	640	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	16	middle_name	nvarchar	640	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	17	date_of_birth	date	3	10	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	18	sex	nvarchar	40	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	19	nationality	nvarchar	400	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	20	document_type	nvarchar	200	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	21	extracted_data_json	text	16	0	0	1	0	NO	NULL	NULL	NULL
+dbo	identities	22	created_at	datetime2	8	27	7	0	0	NO	DF__identitie__creat__3335971A	(getutcdate())	NULL
+dbo	identities	23	updated_at	datetime2	8	27	7	0	0	NO	DF__identitie__updat__3429BB53	(getutcdate())	NULL
+dbo	kyc_documents	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	kyc_documents	2	user_id	nvarchar	256	0	0	0	0	NO	NULL	NULL	NULL
+dbo	kyc_documents	3	doc_key	nvarchar	480	0	0	0	0	NO	NULL	NULL	NULL
+dbo	kyc_documents	4	file_path	ntext	16	0	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_documents	5	mime_type	nvarchar	400	0	0	0	0	NO	NULL	NULL	NULL
+dbo	kyc_documents	6	size_bytes	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	kyc_documents	7	capture_meta	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_documents	8	created_at	datetime2	8	27	7	0	0	NO	DF__kyc_docum__creat__2C88998B	(getutcdate())	NULL
+dbo	kyc_documents	9	file_content	varbinary	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_reviews	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	kyc_reviews	2	kyc_session_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	kyc_reviews	3	reviewer_id	nvarchar	256	0	0	0	0	NO	NULL	NULL	NULL
+dbo	kyc_reviews	4	created_at	datetime2	8	27	7	0	0	NO	NULL	NULL	NULL
+dbo	kyc_reviews	5	updated_at	datetime2	8	27	7	0	0	NO	NULL	NULL	NULL
+dbo	kyc_reviews	6	user_id	nvarchar	256	0	0	0	0	NO	NULL	NULL	NULL
+dbo	kyc_reviews	7	review_status	nvarchar	80	0	0	0	0	NO	DF__kyc_revie__revie__3EA749C6	('PENDING')	NULL
+dbo	kyc_reviews	8	review_type	nvarchar	200	0	0	0	0	NO	NULL	NULL	NULL
+dbo	kyc_reviews	9	review_notes	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_reviews	10	risk_level	nvarchar	80	0	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_reviews	11	decision_reason	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_reviews	12	reviewed_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	kyc_sessions	2	user_id	nvarchar	256	0	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	3	status	nvarchar	80	0	0	0	0	NO	DF__kyc_sessi__statu__370627FE	('CREATED')	NULL
+dbo	kyc_sessions	4	selfie_doc_id	bigint	8	19	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	5	id_front_doc_id	bigint	8	19	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	6	id_back_doc_id	bigint	8	19	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	7	id_hold_doc_id	bigint	8	19	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	8	notes	nvarchar	2048	0	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	9	created_at	datetime2	8	27	7	0	0	NO	DF__kyc_sessi__creat__37FA4C37	(getutcdate())	NULL
+dbo	kyc_sessions	10	updated_at	datetime2	8	27	7	0	0	NO	DF__kyc_sessi__updat__38EE7070	(getutcdate())	NULL
+dbo	kyc_sessions	11	application_id	bigint	8	19	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	12	session_id	nvarchar	480	0	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	13	kind	nvarchar	80	0	0	0	0	NO	DF__kyc_sessio__kind__39E294A9	('KYC')	NULL
+dbo	kyc_sessions	14	expires_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	15	document_type	nvarchar	80	0	0	1	0	NO	DF__kyc_sessi__docum__3AD6B8E2	('ID_CARD')	NULL
+dbo	kyc_sessions	16	agent_verified	bit	1	1	0	1	0	NO	DF__kyc_sessi__agent__3BCADD1B	((0))	NULL
+dbo	kyc_sessions	17	verification_method	nvarchar	200	0	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	18	processed_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	19	liveness_confidence	decimal	5	5	2	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	20	liveness_status	nvarchar	100	0	0	1	0	NO	NULL	NULL	NULL
+dbo	kyc_sessions	21	liveness_metadata	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	migrations	1	id	int	4	10	0	0	0	YES	NULL	NULL	NULL
+dbo	migrations	2	timestamp	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	migrations	3	name	varchar	255	0	0	0	0	NO	NULL	NULL	NULL
+dbo	notification_deliveries	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	notification_deliveries	2	notification_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	notification_deliveries	3	delivery_method	nvarchar	100	0	0	0	0	NO	NULL	NULL	NULL
+dbo	notification_deliveries	4	delivery_address	nvarchar	510	0	0	0	0	NO	NULL	NULL	NULL
+dbo	notification_deliveries	5	status	nvarchar	40	0	0	0	0	NO	DF__notificat__statu__13BCEBC1	('PENDING')	NULL
+dbo	notification_deliveries	6	attempts	int	4	10	0	0	0	NO	DF__notificat__attem__14B10FFA	((0))	NULL
+dbo	notification_deliveries	7	max_attempts	int	4	10	0	0	0	NO	DF__notificat__max_a__15A53433	((3))	NULL
+dbo	notification_deliveries	8	last_attempt_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	notification_deliveries	9	delivered_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	notification_deliveries	10	error_message	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	notification_deliveries	11	external_id	nvarchar	510	0	0	1	0	NO	NULL	NULL	NULL
+dbo	notification_deliveries	12	created_at	datetime2	8	27	7	0	0	NO	DF__notificat__creat__1699586C	(getutcdate())	NULL
+dbo	notification_deliveries	13	updated_at	datetime2	8	27	7	0	0	NO	DF__notificat__updat__178D7CA5	(getutcdate())	NULL
+dbo	notifications	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	notifications	2	user_id	nvarchar	128	0	0	0	0	NO	NULL	NULL	NULL
+dbo	notifications	3	type	nvarchar	100	0	0	0	0	NO	NULL	NULL	NULL
+dbo	notifications	4	title	nvarchar	510	0	0	0	0	NO	NULL	NULL	NULL
+dbo	notifications	5	message	nvarchar	-1	0	0	0	0	NO	NULL	NULL	NULL
+dbo	notifications	6	priority	nvarchar	40	0	0	0	0	NO	DF__notificat__prior__0E04126B	('NORMAL')	NULL
+dbo	notifications	7	status	nvarchar	40	0	0	0	0	NO	DF__notificat__statu__0EF836A4	('PENDING')	NULL
+dbo	notifications	8	scheduled_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	notifications	9	sent_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	notifications	10	read_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	notifications	11	metadata	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	notifications	12	created_at	datetime2	8	27	7	0	0	NO	DF__notificat__creat__0FEC5ADD	(getutcdate())	NULL
+dbo	notifications	13	updated_at	datetime2	8	27	7	0	0	NO	DF__notificat__updat__10E07F16	(getutcdate())	NULL
+dbo	products	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	products	2	key_slug	nvarchar	200	0	0	0	0	NO	NULL	NULL	NULL
+dbo	products	3	name	nvarchar	320	0	0	0	0	NO	NULL	NULL	NULL
+dbo	products	4	description	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	products	5	is_active	bit	1	1	0	0	0	NO	DF__products__is_act__690797E6	((1))	NULL
+dbo	products	6	created_at	datetime2	8	27	7	0	0	NO	DF__products__create__69FBBC1F	(getutcdate())	NULL
+dbo	products	7	updated_at	datetime2	8	27	7	0	0	NO	DF__products__update__6AEFE058	(getutcdate())	NULL
+dbo	products	8	short_description	nvarchar	1000	0	0	1	0	NO	NULL	NULL	NULL
+dbo	products	9	show_in_listing	bit	1	1	0	0	0	NO	DF__products__show_i__29AC2CE0	((1))	NULL
+dbo	risk_events	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	risk_events	2	user_id	nvarchar	128	0	0	0	0	NO	NULL	NULL	NULL
+dbo	risk_events	3	kyc_session_id	bigint	8	19	0	1	0	NO	NULL	NULL	NULL
+dbo	risk_events	4	event_type	nvarchar	100	0	0	0	0	NO	NULL	NULL	NULL
+dbo	risk_events	5	risk_level	nvarchar	40	0	0	0	0	NO	NULL	NULL	NULL
+dbo	risk_events	6	risk_score	decimal	5	5	2	0	0	NO	DF__risk_even__risk___0880433F	((0.00))	NULL
+dbo	risk_events	7	description	nvarchar	-1	0	0	0	0	NO	NULL	NULL	NULL
+dbo	risk_events	8	source	nvarchar	200	0	0	0	0	NO	NULL	NULL	NULL
+dbo	risk_events	9	metadata	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	risk_events	10	resolved	bit	1	1	0	0	0	NO	DF__risk_even__resol__09746778	((0))	NULL
+dbo	risk_events	11	resolved_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	risk_events	12	resolved_by	nvarchar	128	0	0	1	0	NO	NULL	NULL	NULL
+dbo	risk_events	13	created_at	datetime2	8	27	7	0	0	NO	DF__risk_even__creat__0A688BB1	(getutcdate())	NULL
+dbo	selfie_comparisons	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	selfie_comparisons	2	kyc_session_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	selfie_comparisons	3	compared_to	nvarchar	40	0	0	0	0	NO	NULL	NULL	NULL
+dbo	selfie_comparisons	4	similarity	decimal	5	5	2	0	0	NO	NULL	NULL	NULL
+dbo	selfie_comparisons	5	threshold	decimal	5	5	2	0	0	NO	NULL	NULL	NULL
+dbo	selfie_comparisons	6	passed	bit	1	1	0	0	0	NO	NULL	NULL	NULL
+dbo	selfie_comparisons	7	quality	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	user_profiles	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	user_profiles	2	user_id	bigint	8	19	0	0	0	NO	NULL	NULL	NULL
+dbo	user_profiles	3	profile_json	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	user_profiles	4	kyc_data	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	user_profiles	5	created_at	datetime2	8	27	7	0	0	NO	DF__user_prof__creat__0F2D40CE	(getutcdate())	NULL
+dbo	user_profiles	6	updated_at	datetime2	8	27	7	0	0	NO	DF__user_prof__updat__10216507	(getutcdate())	NULL
+dbo	users	1	id	bigint	8	19	0	0	0	YES	NULL	NULL	NULL
+dbo	users	2	email	nvarchar	510	0	0	0	0	NO	NULL	NULL	NULL
+dbo	users	3	password_hash	nvarchar	510	0	0	0	0	NO	NULL	NULL	NULL
+dbo	users	4	first_name	nvarchar	200	0	0	1	0	NO	NULL	NULL	NULL
+dbo	users	5	last_name	nvarchar	200	0	0	1	0	NO	NULL	NULL	NULL
+dbo	users	6	cell_phone	nvarchar	40	0	0	1	0	NO	NULL	NULL	NULL
+dbo	users	7	id_number	nvarchar	40	0	0	1	0	NO	NULL	NULL	NULL
+dbo	users	8	roles	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	users	9	email_verified_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	users	10	verification_token	nvarchar	510	0	0	1	0	NO	NULL	NULL	NULL
+dbo	users	11	paytoday_user_id	nvarchar	200	0	0	1	0	NO	NULL	NULL	NULL
+dbo	users	12	created_at	datetime2	8	27	7	0	0	NO	DF__users__created_a__6442E2C9	(getutcdate())	NULL
+dbo	users	13	updated_at	datetime2	8	27	7	0	0	NO	DF__users__updated_a__65370702	(getutcdate())	NULL
+dbo	users	14	failed_login_attempts	int	4	10	0	1	0	NO	DF__users__failed_lo__17C286CF	((0))	NULL
+dbo	users	15	failed_login_window_start	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	users	16	account_locked_until	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	users	17	last_failed_login_ip	nvarchar	90	0	0	1	0	NO	NULL	NULL	NULL
+dbo	users	18	last_failed_login_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	users	19	kyc_status	nvarchar	40	0	0	0	0	NO	DF__users__kyc_statu__5A846E65	('NONE')	NULL
+dbo	users	20	kyc_passed_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	users	21	kyc_valid_until	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	users	22	last_kyc_session_id	bigint	8	19	0	1	0	NO	NULL	NULL	NULL
+dbo	users	23	created_by_agent	bit	1	1	0	0	0	NO	DF__users__created_b__5B78929E	((0))	NULL
+dbo	users	24	onboarded_by_agent_id	bigint	8	19	0	1	0	NO	NULL	NULL	NULL
+dbo	users	25	username	nvarchar	160	0	0	1	0	NO	NULL	NULL	NULL
+dbo	users	26	paytoday_realm	nvarchar	200	0	0	1	0	NO	NULL	NULL	NULL
+dbo	users	27	email_verification_token	nvarchar	256	0	0	1	0	NO	NULL	NULL	NULL
+dbo	users	28	email_verification_expires_at	datetime2	8	27	7	1	0	NO	NULL	NULL	NULL
+dbo	workflow_events	1	id	int	4	10	0	0	0	YES	NULL	NULL	NULL
+dbo	workflow_events	2	workflow_instance_id	int	4	10	0	0	0	NO	NULL	NULL	NULL
+dbo	workflow_events	3	from_state	nvarchar	100	0	0	0	0	NO	NULL	NULL	NULL
+dbo	workflow_events	4	to_state	nvarchar	100	0	0	0	0	NO	NULL	NULL	NULL
+dbo	workflow_events	5	action	nvarchar	100	0	0	1	0	NO	NULL	NULL	NULL
+dbo	workflow_events	6	actor_id	nvarchar	510	0	0	1	0	NO	NULL	NULL	NULL
+dbo	workflow_events	7	actor_roles_json	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	workflow_events	8	snapshot_json	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	workflow_events	9	created_at	datetime2	8	27	7	0	0	NO	DF__workflow___creat__27C3E46E	(getutcdate())	NULL
+dbo	workflow_instances	1	id	int	4	10	0	0	0	YES	NULL	NULL	NULL
+dbo	workflow_instances	2	product_key	nvarchar	200	0	0	0	0	NO	NULL	NULL	NULL
+dbo	workflow_instances	3	application_id	bigint	8	19	0	1	0	NO	NULL	NULL	NULL
+dbo	workflow_instances	4	user_id	nvarchar	510	0	0	1	0	NO	NULL	NULL	NULL
+dbo	workflow_instances	5	current_state	nvarchar	100	0	0	0	0	NO	NULL	NULL	NULL
+dbo	workflow_instances	6	context_json	nvarchar	-1	0	0	1	0	NO	NULL	NULL	NULL
+dbo	workflow_instances	7	created_at	datetime2	8	27	7	0	0	NO	DF__workflow___creat__22FF2F51	(getutcdate())	NULL
+dbo	workflow_instances	8	updated_at	datetime2	8	27	7	0	0	NO	DF__workflow___updat__23F3538A	(getutcdate())	NULL
+
+
+
+
+
+schema_name	table_name	constraint_name	constraint_type	key_ordinal	column_name
+dbo	agent_application_answers	PK__agent_ap__3213E83F0649BC69	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	agent_applications	PK__agent_ap__3213E83FAAB007F7	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	agent_clients	PK__agent_cl__3213E83F46750202	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	agent_form_definitions	PK__agent_fo__3213E83FA0E1C89B	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	api_keys	PK__api_keys__3213E83F7415BF8C	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	api_keys	UQ__api_keys__14E22E867E24CA6F	UNIQUE_CONSTRAINT	1	key_hash
+dbo	application_answers	PK__applicat__3213E83F8B6B173C	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	application_documents	PK__applicat__3213E83FEDF30ED0	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	application_section_answers	PK__applicat__3213E83F01307FC2	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	applications	PK__applicat__3213E83F818D3DC9	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	aws_credentials	PK__aws_cred__3213E83F02022BF1	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	common_passwords	PK__common_p__3213E83FB3EE782B	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	document_ocr	PK__document__3213E83F6F83737C	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	dropdown_values	PK__dropdown__3213E83FE4DB5E5E	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	dropdown_values	uq_dropdown_category_value	UNIQUE_CONSTRAINT	1	category
+dbo	dropdown_values	uq_dropdown_category_value	UNIQUE_CONSTRAINT	2	value
+dbo	form_definitions	PK__form_def__3213E83FE7BF1478	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	form_definitions	uq_form_definitions_product_version	UNIQUE_CONSTRAINT	1	product_id
+dbo	form_definitions	uq_form_definitions_product_version	UNIQUE_CONSTRAINT	2	version
+dbo	identities	PK__identiti__3213E83F276DFC9A	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	kyc_documents	PK__kyc_docu__3213E83F059D2984	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	kyc_reviews	PK__kyc_revi__3213E83F55F56C89	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	kyc_sessions	PK__kyc_sess__3213E83F71683081	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	migrations	PK_8c82d7f526340ab734260ea46be	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	notification_deliveries	PK__notifica__3213E83F3C9DCB46	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	notifications	PK__notifica__3213E83F0C7C8B28	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	products	PK__products__3213E83F4311C3E0	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	products	uq_products_key_slug	UNIQUE_CONSTRAINT	1	key_slug
+dbo	risk_events	PK__risk_eve__3213E83FBFBFCF20	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	selfie_comparisons	PK__selfie_c__3213E83FF0BED4C8	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	user_profiles	PK__user_pro__3213E83FEA511385	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	user_profiles	UQ__user_pro__B9BE370EDEB3C403	UNIQUE_CONSTRAINT	1	user_id
+dbo	users	PK__users__3213E83F59899D9A	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	users	uq_users_email	UNIQUE_CONSTRAINT	1	email
+dbo	workflow_events	PK__workflow__3213E83FF080017C	PRIMARY_KEY_CONSTRAINT	1	id
+dbo	workflow_instances	PK__workflow__3213E83F44260EEC	PRIMARY_KEY_CONSTRAINT	1	id
+
+
+
+
+schema_name	table_name	index_name	index_id	index_type	is_unique	is_primary_key	key_ordinal	index_column_id	column_name	is_included_column
+dbo	agent_application_answers	idx_agent_application_answers_application_id	2	NONCLUSTERED	0	0	1	1	application_id	0
+dbo	agent_application_answers	idx_agent_application_answers_field_key	3	NONCLUSTERED	0	0	1	1	field_key	0
+dbo	agent_application_answers	PK__agent_ap__3213E83F0649BC69	1	CLUSTERED	1	1	1	1	id	0
+dbo	agent_applications	idx_agent_applications_agent_id	2	NONCLUSTERED	0	0	1	1	agent_id	0
+dbo	agent_applications	idx_agent_applications_client_id	3	NONCLUSTERED	0	0	1	1	client_id	0
+dbo	agent_applications	idx_agent_applications_product_id	4	NONCLUSTERED	0	0	1	1	product_id	0
+dbo	agent_applications	idx_agent_applications_status	5	NONCLUSTERED	0	0	1	1	status	0
+dbo	agent_applications	PK__agent_ap__3213E83FAAB007F7	1	CLUSTERED	1	1	1	1	id	0
+dbo	agent_clients	idx_agent_clients_agent_id	2	NONCLUSTERED	0	0	1	1	agent_id	0
+dbo	agent_clients	idx_agent_clients_client_email	3	NONCLUSTERED	0	0	1	1	client_email	0
+dbo	agent_clients	PK__agent_cl__3213E83F46750202	1	CLUSTERED	1	1	1	1	id	0
+dbo	agent_form_definitions	idx_agent_form_definitions_product_id	2	NONCLUSTERED	0	0	1	1	product_id	0
+dbo	agent_form_definitions	idx_agent_form_definitions_version	3	NONCLUSTERED	0	0	1	1	version	0
+dbo	agent_form_definitions	PK__agent_fo__3213E83FA0E1C89B	1	CLUSTERED	1	1	1	1	id	0
+dbo	api_keys	idx_api_keys_created_by	5	NONCLUSTERED	0	0	1	1	created_by	0
+dbo	api_keys	idx_api_keys_is_active	4	NONCLUSTERED	0	0	1	1	is_active	0
+dbo	api_keys	idx_api_keys_key_hash	3	NONCLUSTERED	0	0	1	1	key_hash	0
+dbo	api_keys	PK__api_keys__3213E83F7415BF8C	1	CLUSTERED	1	1	1	1	id	0
+dbo	api_keys	UQ__api_keys__14E22E867E24CA6F	2	NONCLUSTERED	1	0	1	1	key_hash	0
+dbo	application_answers	idx_answer_app	2	NONCLUSTERED	0	0	1	1	application_id	0
+dbo	application_answers	PK__applicat__3213E83F8B6B173C	1	CLUSTERED	1	1	1	1	id	0
+dbo	application_documents	idx_application_documents_doc_key	3	NONCLUSTERED	0	0	1	1	doc_key	0
+dbo	application_documents	idx_doc_app	2	NONCLUSTERED	0	0	1	1	application_id	0
+dbo	application_documents	PK__applicat__3213E83FEDF30ED0	1	CLUSTERED	1	1	1	1	id	0
+dbo	application_section_answers	idx_section_app	2	NONCLUSTERED	0	0	1	1	application_id	0
+dbo	application_section_answers	PK__applicat__3213E83F01307FC2	1	CLUSTERED	1	1	1	1	id	0
+dbo	applications	idx_applications_status	3	NONCLUSTERED	0	0	1	1	status	0
+dbo	applications	idx_applications_user_id	2	NONCLUSTERED	0	0	1	1	user_id	0
+dbo	applications	PK__applicat__3213E83F818D3DC9	1	CLUSTERED	1	1	1	1	id	0
+dbo	aws_credentials	PK__aws_cred__3213E83F02022BF1	1	CLUSTERED	1	1	1	1	id	0
+dbo	common_passwords	idx_common_passwords_length	3	NONCLUSTERED	0	0	1	1	password_length	0
+dbo	common_passwords	IX_common_passwords_password_text	2	NONCLUSTERED	0	0	1	1	password_text	0
+dbo	common_passwords	PK__common_p__3213E83FB3EE782B	1	CLUSTERED	1	1	1	1	id	0
+dbo	document_ocr	idx_dococr_doc	2	NONCLUSTERED	0	0	1	1	application_document_id	0
+dbo	document_ocr	idx_document_ocr_app_doc_id	4	NONCLUSTERED	0	0	1	1	application_document_id	0
+dbo	document_ocr	idx_document_ocr_pending	5	NONCLUSTERED	0	0	1	1	status	0
+dbo	document_ocr	idx_document_ocr_status	3	NONCLUSTERED	0	0	1	1	status	0
+dbo	document_ocr	PK__document__3213E83F6F83737C	1	CLUSTERED	1	1	1	1	id	0
+dbo	dropdown_values	idx_dropdown_values_cat	3	NONCLUSTERED	0	0	1	1	category	0
+dbo	dropdown_values	idx_dropdown_values_cat	3	NONCLUSTERED	0	0	2	2	sort_order	0
+dbo	dropdown_values	PK__dropdown__3213E83FE4DB5E5E	1	CLUSTERED	1	1	1	1	id	0
+dbo	dropdown_values	uq_dropdown_category_value	2	NONCLUSTERED	1	0	1	1	category	0
+dbo	dropdown_values	uq_dropdown_category_value	2	NONCLUSTERED	1	0	2	2	value	0
+dbo	form_definitions	PK__form_def__3213E83FE7BF1478	1	CLUSTERED	1	1	1	1	id	0
+dbo	form_definitions	uq_form_definitions_product_version	2	NONCLUSTERED	1	0	1	1	product_id	0
+dbo	form_definitions	uq_form_definitions_product_version	2	NONCLUSTERED	1	0	2	2	version	0
+dbo	identities	idx_identities_kyc_session_id	3	NONCLUSTERED	0	0	1	1	kyc_session_id	0
+dbo	identities	idx_identities_last_kyc_session_id	4	NONCLUSTERED	0	0	1	1	last_kyc_session_id	0
+dbo	identities	idx_identities_user_id	2	NONCLUSTERED	0	0	1	1	user_id	0
+dbo	identities	PK__identiti__3213E83F276DFC9A	1	CLUSTERED	1	1	1	1	id	0
+dbo	kyc_documents	idx_kyc_documents_doc_key	3	NONCLUSTERED	0	0	1	1	doc_key	0
+dbo	kyc_documents	idx_kyc_documents_user_id	2	NONCLUSTERED	0	0	1	1	user_id	0
+dbo	kyc_documents	PK__kyc_docu__3213E83F059D2984	1	CLUSTERED	1	1	1	1	id	0
+dbo	kyc_reviews	idx_kyc_reviews_kyc_session_id	2	NONCLUSTERED	0	0	1	1	kyc_session_id	0
+dbo	kyc_reviews	idx_kyc_reviews_reviewer_id	3	NONCLUSTERED	0	0	1	1	reviewer_id	0
+dbo	kyc_reviews	idx_kyc_reviews_status	5	NONCLUSTERED	0	0	1	1	review_status	0
+dbo	kyc_reviews	idx_kyc_reviews_user_id	4	NONCLUSTERED	0	0	1	1	user_id	0
+dbo	kyc_reviews	PK__kyc_revi__3213E83F55F56C89	1	CLUSTERED	1	1	1	1	id	0
+dbo	kyc_sessions	idx_kyc_sessions_application_id	5	NONCLUSTERED	0	0	1	1	application_id	0
+dbo	kyc_sessions	idx_kyc_sessions_session_id	4	NONCLUSTERED	0	0	1	1	session_id	0
+dbo	kyc_sessions	idx_kyc_sessions_status	3	NONCLUSTERED	0	0	1	1	status	0
+dbo	kyc_sessions	idx_kyc_sessions_user_id	2	NONCLUSTERED	0	0	1	1	user_id	0
+dbo	kyc_sessions	PK__kyc_sess__3213E83F71683081	1	CLUSTERED	1	1	1	1	id	0
+dbo	migrations	PK_8c82d7f526340ab734260ea46be	1	CLUSTERED	1	1	1	1	id	0
+dbo	notification_deliveries	idx_delivery_notification	2	NONCLUSTERED	0	0	1	1	notification_id	0
+dbo	notification_deliveries	PK__notifica__3213E83F3C9DCB46	1	CLUSTERED	1	1	1	1	id	0
+dbo	notifications	idx_notification_user	2	NONCLUSTERED	0	0	1	1	user_id	0
+dbo	notifications	PK__notifica__3213E83F0C7C8B28	1	CLUSTERED	1	1	1	1	id	0
+dbo	products	idx_products_key_slug	3	NONCLUSTERED	0	0	1	1	key_slug	0
+dbo	products	PK__products__3213E83F4311C3E0	1	CLUSTERED	1	1	1	1	id	0
+dbo	products	uq_products_key_slug	2	NONCLUSTERED	1	0	1	1	key_slug	0
+dbo	risk_events	idx_risk_event_created	7	NONCLUSTERED	0	0	1	1	created_at	0
+dbo	risk_events	idx_risk_event_level	5	NONCLUSTERED	0	0	1	1	risk_level	0
+dbo	risk_events	idx_risk_event_resolved	6	NONCLUSTERED	0	0	1	1	resolved	0
+dbo	risk_events	idx_risk_event_session	3	NONCLUSTERED	0	0	1	1	kyc_session_id	0
+dbo	risk_events	idx_risk_event_type	4	NONCLUSTERED	0	0	1	1	event_type	0
+dbo	risk_events	idx_risk_event_user	2	NONCLUSTERED	0	0	1	1	user_id	0
+dbo	risk_events	PK__risk_eve__3213E83FBFBFCF20	1	CLUSTERED	1	1	1	1	id	0
+dbo	selfie_comparisons	idx_selfie_session_comp	2	NONCLUSTERED	0	0	1	1	kyc_session_id	0
+dbo	selfie_comparisons	PK__selfie_c__3213E83FF0BED4C8	1	CLUSTERED	1	1	1	1	id	0
+dbo	user_profiles	PK__user_pro__3213E83FEA511385	1	CLUSTERED	1	1	1	1	id	0
+dbo	user_profiles	UQ__user_pro__B9BE370EDEB3C403	2	NONCLUSTERED	1	0	1	1	user_id	0
+dbo	users	idx_users_account_locked	5	NONCLUSTERED	0	0	1	1	account_locked_until	0
+dbo	users	idx_users_created_by_agent	8	NONCLUSTERED	0	0	1	1	created_by_agent	0
+dbo	users	idx_users_email	4	NONCLUSTERED	0	0	1	1	email	0
+dbo	users	idx_users_failed_login_window	6	NONCLUSTERED	0	0	1	1	failed_login_window_start	0
+dbo	users	idx_users_kyc_status_valid	7	NONCLUSTERED	0	0	1	1	kyc_status	0
+dbo	users	idx_users_kyc_status_valid	7	NONCLUSTERED	0	0	2	2	kyc_valid_until	0
+dbo	users	idx_users_onboarded_by_agent	9	NONCLUSTERED	0	0	1	1	onboarded_by_agent_id	0
+dbo	users	idx_users_username	10	NONCLUSTERED	0	0	1	1	username	0
+dbo	users	PK__users__3213E83F59899D9A	1	CLUSTERED	1	1	1	1	id	0
+dbo	users	uq_users_email	3	NONCLUSTERED	1	0	1	1	email	0
+dbo	users	uq_users_paytoday_user_id	2	NONCLUSTERED	1	0	1	1	paytoday_user_id	0
+dbo	workflow_events	idx_workflow_event_instance	2	NONCLUSTERED	0	0	1	1	workflow_instance_id	0
+dbo	workflow_events	PK__workflow__3213E83FF080017C	1	CLUSTERED	1	1	1	1	id	0
+dbo	workflow_instances	idx_workflow_product_app	4	NONCLUSTERED	0	0	1	1	product_key	0
+dbo	workflow_instances	idx_workflow_product_app	4	NONCLUSTERED	0	0	2	2	application_id	0
+dbo	workflow_instances	idx_workflow_product_user	5	NONCLUSTERED	0	0	1	1	product_key	0
+dbo	workflow_instances	idx_workflow_product_user	5	NONCLUSTERED	0	0	2	2	user_id	0
+dbo	workflow_instances	idx_workflow_state	6	NONCLUSTERED	0	0	1	1	current_state	0
+dbo	workflow_instances	PK__workflow__3213E83F44260EEC	1	CLUSTERED	1	1	1	1	id	0
+dbo	workflow_instances	UQ_workflow_app	2	NONCLUSTERED	1	0	1	1	product_key	0
+dbo	workflow_instances	UQ_workflow_app	2	NONCLUSTERED	1	0	2	2	application_id	0
+dbo	workflow_instances	UQ_workflow_user	3	NONCLUSTERED	1	0	1	1	product_key	0
+dbo	workflow_instances	UQ_workflow_user	3	NONCLUSTERED	1	0	2	2	user_id	0
+
+
+
+parent_schema	parent_table	fk_name	parent_columns	ref_schema	referenced_table	referenced_columns	delete_referential_action_desc	update_referential_action_desc
+dbo	application_answers	fk_application_answers_app	application_id	dbo	applications	id	CASCADE	NO_ACTION
+dbo	application_documents	fk_application_documents_app	application_id	dbo	applications	id	CASCADE	NO_ACTION
+dbo	application_section_answers	fk_application_section_answers_app	application_id	dbo	applications	id	CASCADE	NO_ACTION
+dbo	applications	fk_applications_form_definition	form_definition_id	dbo	form_definitions	id	CASCADE	NO_ACTION
+dbo	applications	fk_applications_product	product_id	dbo	products	id	NO_ACTION	NO_ACTION
+dbo	applications	fk_applications_user	user_id	dbo	users	id	CASCADE	NO_ACTION
+dbo	form_definitions	fk_form_definitions_product	product_id	dbo	products	id	CASCADE	NO_ACTION
+dbo	notification_deliveries	fk_notification_deliveries_notification	notification_id	dbo	notifications	id	CASCADE	NO_ACTION
+dbo	user_profiles	fk_user_profiles_user	user_id	dbo	users	id	CASCADE	NO_ACTION
+dbo	users	fk_user_onboarded_by_agent	onboarded_by_agent_id	dbo	users	id	NO_ACTION	NO_ACTION
+dbo	workflow_events	FK_workflow_event_instance	workflow_instance_id	dbo	workflow_instances	id	CASCADE	NO_ACTION
+dbo	workflow_instances	FK_workflow_application	application_id	dbo	applications	id	CASCADE	NO_ACTION
+
+
+
+
+schema_name	table_name	column_count	nullable_count	identity_count
+dbo	agent_application_answers	6	0	1
+dbo	agent_applications	11	3	1
+dbo	agent_clients	9	3	1
+dbo	agent_form_definitions	9	2	1
+dbo	api_keys	14	6	1
+dbo	application_answers	6	1	1
+dbo	application_documents	8	2	1
+dbo	application_section_answers	6	0	1
+dbo	applications	9	2	1
+dbo	aws_credentials	10	2	1
+dbo	common_passwords	4	0	1
+dbo	document_ocr	20	14	1
+dbo	dropdown_values	6	0	1
+dbo	form_definitions	9	2	1
+dbo	identities	23	20	1
+dbo	kyc_documents	9	3	1
+dbo	kyc_reviews	12	4	1
+dbo	kyc_sessions	21	16	1
+dbo	migrations	3	0	1
+dbo	notification_deliveries	13	4	1
+dbo	notifications	13	4	1
+dbo	products	9	2	1
+dbo	risk_events	13	4	1
+dbo	selfie_comparisons	7	1	1
+dbo	user_profiles	6	2	1
+dbo	users	28	21	1
+dbo	workflow_events	9	4	1
+dbo	workflow_instances	8	3	1

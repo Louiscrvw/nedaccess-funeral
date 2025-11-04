@@ -1,0 +1,34 @@
+<p>Congratulations! Your loan application has been approved and is ready for processing.</p>
+
+<div style="background: #f0fdf4; padding: 24px; border-radius: 12px; margin: 24px 0; border-left: 4px solid #10a867;">
+  <h3 style="margin: 0 0 16px 0; color: #006341; font-size: 18px; font-weight: 600;">Application Details</h3>
+  <div style="display: grid; gap: 12px;">
+    <div><strong style="color: #374151;">Product:</strong> <span style="color: #6b7280;">{{productName}}</span></div>
+    <div><strong style="color: #374151;">Application ID:</strong> <span style="color: #6b7280; font-family: monospace;">{{applicationId}}</span></div>
+    <div><strong style="color: #374151;">Status:</strong> <span style="color: #10a867; font-weight: 600; background: #e7f7f1; padding: 4px 8px; border-radius: 4px;">APPROVED</span></div>
+  </div>
+</div>
+
+{{#if adminNotes}}
+<div style="background: #f8fafc; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #6b7280;">
+  <h4 style="margin: 0 0 12px 0; color: #374151; font-size: 16px; font-weight: 600;">Important Information</h4>
+  <p style="margin: 0; color: #6b7280; line-height: 1.6;">{{adminNotes}}</p>
+</div>
+{{/if}}
+
+<div style="background: #e7f7f1; padding: 20px; border-radius: 8px; margin: 24px 0; border-left: 4px solid #10a867;">
+  <h4 style="margin: 0 0 12px 0; color: #006341; font-size: 16px; font-weight: 600;">Next Steps</h4>
+  <ul style="margin: 0; color: #374151; padding-left: 20px; line-height: 1.6;">
+    <li>Your loan will be processed according to our standard procedures</li>
+    <li>You will receive further communication regarding disbursement</li>
+    <li>Please ensure all required documents are up to date</li>
+  </ul>
+</div>
+
+<div style="text-align: center; margin: 32px 0;">
+  <a href="{{frontendUrl}}/applications/{{applicationId}}" style="background: linear-gradient(135deg, #10a867 0%, #00e677 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: 600; font-size: 16px; box-shadow: 0 4px 12px rgba(16, 168, 103, 0.3);">
+    View Application Details
+  </a>
+</div>
+
+<p style="color: #6b7280; font-size: 14px;">Thank you for choosing VerifyToday for your financial needs.</p>

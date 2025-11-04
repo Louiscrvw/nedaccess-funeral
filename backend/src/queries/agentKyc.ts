@@ -1,0 +1,129 @@
+import { runQuery } from './base';
+
+export async function ensureClientBelongsToAgent(clientUserId: string, agentId: string) {
+	return runQuery<any>(
+		`SELECT TOP 1 id FROM users 
+		 WHERE id = @0 AND onboarded_by_agent_id = @1`,
+		[clientUserId, agentId]
+	);
+}
+
+export async function insertKycDocument(params: {
+	userId: string;
+	docKey: string;
+	filePath: string;
+	mimeType: string;
+	sizeBytes: number;
+	captureMetaJson: string;
+}) {
+	return runQuery<any>(
+		`INSERT INTO kyc_documents (user_id, doc_key, file_path, mime_type, size_bytes, capture_metadata)
+		 OUTPUT INSERTED.id
+		 VALUES (@0, @1, @2, @3, @4, @5)`,
+		[
+			params.userId,
+			params.docKey,
+			params.filePath,
+			params.mimeType,
+			params.sizeBytes,
+			params.captureMetaJson,
+		]
+	);
+}
+
+export async function createKycSession(userId: string, documentType: string) {
+	return runQuery<any>(
+		`INSERT INTO kyc_sessions (user_id, kind, status, document_type)
+		 OUTPUT INSERTED.id
+		 VALUES (@0, 'KYC', 'CREATED', @1)`,
+		[userId, documentType]
+	);
+}
+
+export async function attachDocumentToSession(sessionId: number, role: string, docId: number) {
+	// Whitelist allowed column names to prevent SQL injection
+	const allowedColumns: Record<string, string> = {
+		'selfie': 'selfie_doc_id',
+		'id_front': 'id_front_doc_id',
+		'id_back': 'id_back_doc_id',
+		'id_hold': 'id_hold_doc_id',
+		'passport': 'id_front_doc_id',
+	};
+	
+	const roleLower = role.toLowerCase();
+	const column = allowedColumns[roleLower];
+	
+	if (!column) {
+		throw new Error(`Invalid role: ${role}. Allowed roles: ${Object.keys(allowedColumns).join(', ')}`);
+	}
+	
+	return runQuery<any>(
+		`UPDATE kyc_sessions SET ${column} = @0 WHERE id = @1`,
+		[docId, sessionId]
+	);
+}
+
+export async function markSessionAgentVerified(sessionId: number, documentType: string, agentId?: string) {
+	return runQuery<any>(
+		`UPDATE kyc_sessions 
+		 SET 
+		   document_type = @0, 
+		   status = 'PASSED',
+		   verification_method = 'AGENT_MANUAL',
+		   agent_verified_by = @2,
+		   processed_at = GETUTCDATE()
+		 WHERE id = @1`,
+		[documentType, sessionId, agentId || null]
+	);
+}
+
+// DEPRECATED: KYC data now stored in users table directly
+// This function is now a no-op as updateUserKycPassed handles everything
+export async function upsertKycProfile(userId: string, expiresAt: Date, agentId: string) {
+	// Data is now stored in users table via updateUserKycPassed
+	// Keeping this function for backwards compatibility but it does nothing
+	return Promise.resolve({ affected: 0 });
+}
+
+export async function updateUserKycPassed(userId: string, validUntil: Date, sessionId: number) {
+	return runQuery<any>(
+		`UPDATE users 
+		 SET 
+		   kyc_status = 'PASSED',
+		   kyc_passed_at = GETUTCDATE(),
+		   kyc_valid_until = @0,
+		   last_kyc_session_id = @1
+		 WHERE id = @2`,
+		[validUntil, sessionId, userId]
+	);
+}
+
+export async function getUserEmail(userId: string) {
+	return runQuery<any>(`SELECT TOP 1 email FROM users WHERE id = @0`, [userId]);
+}
+
+export async function setSessionPassed(sessionId: number) {
+	return runQuery<any>(`UPDATE kyc_sessions SET status = 'PASSED' WHERE id = @0`, [sessionId]);
+}
+
+export async function getKycProfile(userId: string) {
+	// Now reads from users table instead of kyc_profiles
+	return runQuery<any>(
+		`SELECT TOP 1 kyc_passed_at as verified_at, kyc_valid_until as expires_at
+		 FROM users
+		 WHERE id = @0`,
+		[userId]
+	);
+}
+
+export async function getLatestPassedSession(userId: string) {
+	return runQuery<any>(
+		`SELECT TOP 1 id 
+		 FROM kyc_sessions 
+		 WHERE user_id = @0 AND status='PASSED'
+		 ORDER BY updated_at DESC`,
+		[userId]
+	);
+}
+
+

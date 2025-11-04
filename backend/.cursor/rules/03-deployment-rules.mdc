@@ -1,0 +1,299 @@
+---
+description: Deployment script requirements and standards for reliable, repeatable deployments
+globs: ["**/*.ps1", "**/*.sh", "**/deploy*", "**/*.yml", "**/*.yaml", "**/ecosystem.config.js"]
+alwaysApply: true
+---
+
+# Deployment Script Requirements
+
+## PowerShell Script Standards
+- Always use UTF-8 encoding **without BOM** for YAML, JSON, and configuration files
+- Use `[System.IO.File]::WriteAllText($path, $content, [System.Text.UTF8Encoding]::new($false))` instead of `Out-File -Encoding UTF8`
+- Never use `Out-File` for `.yarnrc.yml`, `.env`, `ecosystem.config.js`, or any config files that will be parsed by tools
+- Always include `sed -i 's/\r$//'` when executing remote bash scripts to handle Windows CRLF line endings
+- Use single quotes for SSH command strings to avoid PowerShell variable expansion issues
+- Check the latest update files for linter issues before running the deploy
+## Yarn Configuration
+- Always specify `nodeLinker: node-modules` in `.yarnrc.yml` (never use Yarn PnP in production)
+- Package `.yarnrc.yml` in deployment archives to ensure consistent dependency installation
+- Remove PnP artifacts (`.pnp.cjs`, `.pnp.loader.mjs`) in deployment scripts
+- Always verify `node_modules` directory exists after `yarn install`
+- Use `corepack yarn install --immutable` for CI/production deployments
+- Fallback to `yarn install` if `--immutable` fails (for first-time deployments)
+
+## PM2 Configuration
+- Always set `HOST: '0.0.0.0'` in PM2 ecosystem config to allow external connections
+- Never set `HOST: '127.0.0.1'` or leave it unset in production (defaults to localhost)
+- Use `script: 'node dist/server.js'` not `script: 'yarn'` with args
+- Include `NODE_ENV: 'production'` explicitly in PM2 env config
+- Always save PM2 configuration after starting: `pm2 save`
+
+## Deployment Script Structure
+1. **Build Phase (Local)**
+   - Enable corepack: `corepack enable`
+   - Prepare yarn: `corepack prepare yarn@4.10.3 --activate`
+   - Install dependencies: `yarn install --immutable`
+   - Build application: `yarn build`
+
+2. **Package Phase (Local)**
+   - Create `ecosystem.config.js` with UTF-8 (no BOM)
+   - Create `.yarnrc.yml` with UTF-8 (no BOM)
+   - Package: `tar -czf build.tgz ecosystem.config.js .yarnrc.yml package.json yarn.lock dist .env`
+
+3. **Upload Phase**
+   - Use SCP with SSH key authentication
+   - Upload to `/var/www/{app}-staging/uploads/build.tgz`
+
+4. **Deploy Phase (Remote)**
+   - Create timestamped release directory: `/var/www/{app}-staging/releases/$(date +%Y%m%d%H%M%S)`
+   - Extract archive to release directory
+   - Update `current` symlink to new release
+   - Run `corepack yarn install --immutable` (with fallback)
+   - Verify `node_modules` exists (fail if missing)
+   - Restart PM2 with pre-configured `ecosystem.config.js`
+   - Wait for application to start (5 seconds)
+   - Test health endpoint: `curl -s http://127.0.0.1:PORT/healthz`
+   - Display PM2 status and logs if health check fails
+
+## Remote Script Execution
+- Write remote script to temporary file locally
+- Use `[System.IO.File]::WriteAllText()` with UTF-8 (no BOM) for bash scripts
+- SCP script to `/tmp/deploy.sh` on remote server
+- Make executable: `chmod +x /tmp/deploy.sh`
+- Fix line endings: `sed -i 's/\r$//' /tmp/deploy.sh`
+- Execute: `/tmp/deploy.sh`
+- Clean up temporary files after execution
+
+## Error Handling
+- Use `set -euo pipefail` at the start of all bash scripts
+- Check command availability before using: `command -v pm2 >/dev/null 2>&1`
+- Provide fallback commands when possible
+- Display PM2 logs on deployment failure: `pm2 logs {app} --lines 10 --nostream`
+- Exit with non-zero status on failures
+- Log timestamps for all deployment steps: `$(date -Is)`
+
+## Health Checks
+- Always implement `/healthz` endpoint that returns `{"status":"ok"}`
+- Test health endpoint after deployment before declaring success
+- Use internal endpoint for health checks: `http://127.0.0.1:PORT/healthz`
+- Wait appropriate time for application startup (5-10 seconds)
+
+## Security
+- Use SSH key authentication (never passwords)
+- Store SSH keys outside repository
+- Never commit `.env` files with secrets
+- Use strict host key checking in development, disable in CI: `-o StrictHostKeyChecking=no`
+- Keep server alive during long operations: `-o ServerAliveInterval=15`
+
+## File Encoding Rules
+
+### UTF-8 Without BOM (Required)
+- `.yarnrc.yml`
+- `.env`
+- `ecosystem.config.js`
+- Bash scripts (`.sh`)
+- JSON configuration files
+- YAML files
+
+### PowerShell Method
+```powershell
+[System.IO.File]::WriteAllText($filePath, $content, [System.Text.UTF8Encoding]::new($false))
+```
+
+### Bash Method
+```bash
+echo "content" > file  # Bash echo never adds BOM
+cat > file << 'EOF'
+content
+EOF
+```
+
+## Pre-Deployment Checklist
+
+Before running any deployment script, verify:
+- [ ] All configuration files use UTF-8 without BOM
+- [ ] `ecosystem.config.js` includes `HOST: '0.0.0.0'`
+- [ ] `.yarnrc.yml` specifies `nodeLinker: node-modules`
+- [ ] Remote script includes line ending fix: `sed -i 's/\r$//'`
+- [ ] Health check endpoint is implemented and tested
+- [ ] PM2 restart includes health check verification
+- [ ] Error handling with `set -euo pipefail` in bash scripts
+- [ ] Deployment creates timestamped releases (not overwriting)
+- [ ] `node_modules` verification after install
+- [ ] PM2 configuration saved after start
+
+## Common Pitfalls to Avoid
+
+### ❌ NEVER DO THIS:
+```powershell
+# Adds BOM (breaks Yarn)
+$content | Out-File -FilePath ".yarnrc.yml" -Encoding UTF8
+
+# Missing HOST (not externally accessible)
+env: { NODE_ENV: 'production', PORT: '4001' }
+
+# Wrong PM2 script configuration
+script: 'yarn', args: 'node dist/server.js'
+
+# Direct SSH command execution with complex heredoc
+ssh user@host "bash -c 'complex multi-line script here'"
+
+# Missing line ending fix for Windows-created scripts
+chmod +x /tmp/deploy.sh && /tmp/deploy.sh
+```
+
+### ✅ ALWAYS DO THIS:
+```powershell
+# UTF-8 without BOM
+[System.IO.File]::WriteAllText(".yarnrc.yml", $content, [System.Text.UTF8Encoding]::new($false))
+
+# Include HOST for external access
+env: { NODE_ENV: 'production', PORT: '4001', HOST: '0.0.0.0' }
+
+# Direct node execution
+script: 'node dist/server.js'
+
+# Upload script file and execute
+scp script.sh user@host:/tmp/deploy.sh
+ssh user@host "chmod +x /tmp/deploy.sh && sed -i 's/\r$//' /tmp/deploy.sh && /tmp/deploy.sh"
+
+# Always fix line endings
+chmod +x /tmp/deploy.sh && sed -i 's/\r$//' /tmp/deploy.sh && /tmp/deploy.sh
+```
+
+## Debugging Deployment Issues
+
+### Check Encoding
+```powershell
+# PowerShell: Check for BOM
+Get-Content .yarnrc.yml -Encoding Byte | Select-Object -First 3
+# Should NOT start with: 239 187 191 (EF BB BF)
+```
+
+```bash
+# Linux: Check for BOM
+hexdump -C .yarnrc.yml | head -1
+# Should NOT start with: ef bb bf
+```
+
+### Check Line Endings
+```bash
+# Linux: Check line endings
+file deploy.sh
+# Should show: "ASCII text" or "UTF-8 Unicode text"
+# Should NOT show: "with CRLF line terminators"
+```
+
+### Verify Yarn Configuration
+```bash
+# Check if node_modules will be created
+cat .yarnrc.yml
+# Should show: nodeLinker: node-modules
+# Should NOT have weird characters at the start
+```
+
+### Verify PM2 Configuration
+```bash
+# Check PM2 env config
+cat ecosystem.config.js | grep -A 5 "env:"
+# Should include: HOST: '0.0.0.0'
+```
+
+### Check Server Binding
+```bash
+# On server: verify what interfaces the app is listening on
+ss -tlnp | grep :4001
+# Should show: 0.0.0.0:4001 (NOT 127.0.0.1:4001)
+```
+
+## CI/CD Integration
+
+### GitHub Actions / Azure DevOps
+```yaml
+- name: Enable Corepack
+  run: corepack enable
+
+- name: Install dependencies
+  run: corepack yarn install --immutable
+
+- name: Build
+  run: corepack yarn build
+
+- name: Deploy to staging
+  run: |
+    # Ensure UTF-8 without BOM for config files
+    pwsh -Command "[System.IO.File]::WriteAllText('.yarnrc.yml', 'nodeLinker: node-modules', [System.Text.UTF8Encoding]::new(\$false))"
+    ./deploy-staging.ps1
+```
+
+## Rollback Procedure
+
+If deployment fails:
+```bash
+# SSH into server
+ssh deployer@server
+
+# List releases
+ls -lt /var/www/{app}-staging/releases/
+
+# Rollback to previous release
+cd /var/www/{app}-staging
+rm -f current
+ln -s releases/PREVIOUS_RELEASE_TIMESTAMP current
+
+# Restart PM2
+pm2 restart {app}-staging
+
+# Verify
+curl http://127.0.0.1:PORT/healthz
+```
+
+## Monitoring Post-Deployment
+
+```bash
+# Check PM2 status
+pm2 status {app}-staging
+
+# View logs
+pm2 logs {app}-staging
+
+# Monitor in real-time
+pm2 monit
+
+# Check memory/CPU
+pm2 describe {app}-staging
+```
+
+## Release Management
+
+### Keep Last N Releases
+```bash
+# Keep only last 5 releases (in deployment script)
+cd /var/www/{app}-staging/releases
+ls -t | tail -n +6 | xargs rm -rf
+```
+
+### Tag Releases in Git
+```bash
+# Tag release before deployment
+git tag -a v1.0.0 -m "Release 1.0.0"
+git push origin v1.0.0
+```
+
+## Environment-Specific Configurations
+
+### Staging
+- HOST: `0.0.0.0`
+- NODE_ENV: `production`
+- PORT: `4001` (backend) / `3000` (frontend)
+- Log level: `info`
+
+### Production
+- HOST: `0.0.0.0`
+- NODE_ENV: `production`
+- PORT: `80` or `443` (with reverse proxy)
+- Log level: `warn`
+
+---
+
+**Always test deployment scripts in staging before applying to production!**

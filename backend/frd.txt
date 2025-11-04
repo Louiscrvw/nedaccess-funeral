@@ -1,0 +1,609 @@
+0) Conventions
+
+Error envelope (all errors):
+
+type ApiError = { error: { code: string; message: string; details?: Array<{ path?: string; reason: string }> } };
+
+
+Audit (logs_db.audit_log): call audit({action, actorId, resourceType, resourceId, applicationId?, ip?, meta?})
+
+Rate limits: global 100/10min/IP; per-route limits noted below.
+
+Auth:
+
+User JWT: requireAuth() + requireRole(...)
+
+Integration Bearer token: requireIntegrationScope(scope)
+
+Idempotency: For selected POSTs via Idempotency-Key header (see routes marked “Idempotent”).
+
+PII: Never log raw PII in meta or application logs; redaction helpers where relevant.
+
+1) Routes / Controllers
+1.1 Health & Readiness
+GET /healthz
+
+Purpose: Liveness.
+
+Auth: none.
+
+Response: { status: "ok" }
+
+Rate limit: none.
+
+Audit: none.
+
+GET /readyz
+
+Purpose: Readiness (DB connections).
+
+Auth: none.
+
+Response: { ready: true, db: { ops: true, logs: true } }
+
+Audit: none.
+
+1.2 Lookups & Forms
+GET /lookups/:category
+
+Purpose: Fetch dropdown values by category.
+
+Auth: requireAuth()
+
+Query: q?: string (contains), default active items.
+
+Response: { items: Array<{ value: string; label: string }> }
+
+Errors: 404 optional if empty category.
+
+Rate limit: 60/min.
+
+Audit: lookup.fetch with { category }.
+
+GET /products/:key/form
+
+Purpose: Return active form JSON for product.
+
+Auth: requireAuth()
+
+Response: The validated JSON schema.
+
+Errors: 404 NOT_FOUND if product/form missing.
+
+Rate limit: 30/min.
+
+Audit: form.fetch with { productKey, version }.
+
+1.3 Applications
+POST /applications (Idempotent)
+
+Purpose: Create a draft application and pin form version.
+
+Auth: requireAuth() role applicant
+
+Body: { productKey: string }
+
+Response: { id, status: "DRAFT", productKey, formVersion }
+
+Errors: 404 if product/form missing.
+
+Rate limit: 10/min.
+
+Idempotency: supported with Idempotency-Key.
+
+Side effects: DB insert; sets created_form_version.
+
+Audit: application.create.
+
+GET /applications/:id
+
+Purpose: Fetch application shell (no heavy joins).
+
+Auth: requireAuth() + owner or ops/admin.
+
+Response: { id, status, productKey, formVersion, createdAt, updatedAt }
+
+Errors: 403 if not owner/role.
+
+Rate limit: 60/min.
+
+Audit: application.read.
+
+GET /applications
+
+Purpose: Search/paginate applications.
+
+Auth: requireAuth(); applicants see their own.
+
+Query: status? product? userId? from? to? page=1 size=25
+
+Response: { items: [...], page, size, total, hasNext }
+
+Rate limit: 30/min.
+
+Audit: application.search.
+
+1.4 Answers & Sections
+PATCH /applications/:id/answers
+
+Purpose: Upsert scalar answers.
+
+Auth: requireAuth() + owner
+
+Body: { answers: Record<DotPath, unknown> } (e.g., "personal_info.email_address": "a@b.com")
+
+Response: { updated: string[] }
+
+Errors: 400 VALIDATION_ERROR (type mismatch); 409 KYC_LOCKED if locked.
+
+Rate limit: 20/min.
+
+Side effects: Upsert rows in application_answers; Zod validation against form.
+
+Audit: answers.upsert with { count } (no values).
+
+PUT /applications/:id/section/:sectionKey
+
+Purpose: Upsert group or repeater payload.
+
+Auth: requireAuth() + owner
+
+Body: { data: object | object[] }
+
+Response: { sectionKey, itemsCount }
+
+Errors: 400 VALIDATION_ERROR (shape mismatch or scalar section).
+
+Rate limit: 20/min.
+
+Side effects: Upsert application_section_answers.
+
+Audit: section.save with { sectionKey, itemsCount }.
+
+1.5 Documents & Uploads
+POST /uploads (Local mode)
+
+Purpose: Multipart upload to local encrypted volume.
+
+Auth: requireAuth() + owner
+
+Body: form-data with file and applicationId
+
+Response: { filePath, mimeType, sizeBytes }
+
+Errors: 413 large; 415 unsupported.
+
+Rate limit: 10/min.
+
+Side effects: Writes file to disk.
+
+Audit: upload.local.
+
+POST /uploads/presign (S3 mode)
+
+Purpose: Get presigned URL for S3 upload.
+
+Auth: requireAuth() + owner
+
+Body: { applicationId, docKey, mimeType, sizeBytes }
+
+Response: { url, expiresIn, headers? }
+
+Errors: 400 invalid size/mime.
+
+Rate limit: 10/min.
+
+Audit: upload.presign.
+
+POST /applications/:id/documents
+
+Purpose: Register document metadata with validation and AV scan.
+
+Auth: requireAuth() + owner
+
+Body: { docKey, filePath | s3: {bucket,key}, mimeType, sizeBytes }
+
+Response: { docKey, avStatus: "CLEAN" | "PENDING" }
+
+Errors: 422 wrong MIME/size; 404 unknown docKey.
+
+Rate limit: 20/min.
+
+Side effects: Insert/Upsert application_documents; run AV stub; set av_status.
+
+Audit: document.register.
+
+1.6 KYC
+POST /kyc/sessions (Idempotent)
+
+Purpose: Create a KYC session.
+
+Auth: requireAuth() + owner
+
+Body: { applicationId: number }
+
+Response: { id, status: "CREATED" }
+
+Errors: 404 unknown application; 403 not owner.
+
+Rate limit: 10/min.
+
+Audit: kyc.create.
+
+POST /kyc/sessions/:id/attach
+
+Purpose: Link existing app-docs to a session.
+
+Auth: requireAuth() + owner
+
+Body: { role: "selfie"|"id_front"|"id_back"|"id_hold", applicationDocumentId }
+
+Response: 204 No Content
+
+Errors: 400 invalid role; 404 doc not found/belongs to other app.
+
+Rate limit: 30/min.
+
+Audit: kyc.attach with { role }.
+
+POST /kyc/sessions/:id/run
+
+Purpose: Execute OCR + parse + face match (sync).
+
+Auth: requireAuth() + owner
+
+Response: { status: "PASSED"|"FAILED", identity, comparisons }
+
+Errors: 422 missing required attachments or infected docs; 429 AWS rate.
+
+Rate limit: 5/min.
+
+Side effects: Writes identities, selfie_comparisons, document_ocr, updates kyc_sessions.status & notes.
+
+Audit: kyc.run with { passed: boolean }.
+
+GET /kyc/sessions/:id/result
+
+Purpose: Read KYC outcome.
+
+Auth: requireAuth() + owner or ops/admin
+
+Response: { status, identity, comparisons, notes }
+
+Rate limit: 60/min.
+
+Audit: kyc.result.read.
+
+1.7 Prefill & Submit
+POST /applications/:id/prefill-from-kyc
+
+Purpose: Map identities.* to answers via prefillFromKyc and lock them.
+
+Auth: requireAuth() + owner
+
+Response: { prefilled: string[] }
+
+Errors: 409 if no PASSED KYC; 404 if mapping invalid.
+
+Rate limit: 10/min.
+
+Side effects: Upserts application_answers with locked=1.
+
+Audit: prefill.fromKyc.
+
+POST /applications/:id/submit
+
+Purpose: Validate everything & finalize.
+
+Auth: requireAuth() + owner (Admin can ?overrideKyc=true)
+
+Response: { status:"SUBMITTED", snapshot: Snapshot }
+
+Errors: 422 VALIDATION_ERROR (details), 422 KYC_REQUIRED, 409 CONFLICT (already submitted).
+
+Rate limit: 5/min.
+
+Side effects: Update applications.status, store computed_snapshot.
+
+Audit: application.submit.
+
+1.8 Integrations
+GET /integrations/applications/:id/details
+
+Purpose: Denormalised snapshot for partners.
+
+Auth: requireIntegrationScope("integration:applications:read") or requireRole("admin","ops")
+
+Query:
+include=answers,sections,documents,kyc,snapshot,formVersion (default all)
+format=nested|flat (default nested)
+fields=a,b,c (flat only)
+redact=on|off (default off for integration tokens)
+allowDraft=true (admin only)
+
+Response (nested default): { application, answers, sections, documents, kyc, snapshot }
+
+Errors: 403 FORBIDDEN, 409 CONFLICT (not submitted), 404 NOT_FOUND
+
+Rate limit: 30/min.
+
+Audit: integration.details.read with { format, include }.
+
+1.9 Admin (MVP)
+POST /admin/forms/:product/activate
+
+Purpose: Activate a version, deactivate others.
+
+Auth: requireRole("admin")
+
+Body: { version: number }
+
+Response: 204 No Content
+
+Audit: admin.form.activate.
+
+POST /admin/lookups/:category
+
+Purpose: Upsert a lookup item.
+
+Auth: requireRole("admin")
+
+Body: { value,label,sortOrder?,isActive? }
+
+Response: 204 No Content
+
+Audit: admin.lookup.upsert.
+
+GET /admin/config
+
+Purpose: Read runtime config flags.
+
+Auth: requireRole("admin")
+
+Response: { FACE_MATCH_THRESHOLD, KYC_MAX_SYNC_PAGES, LIVENESS_MODE, STORAGE_KIND }
+
+Audit: admin.config.read.
+
+2) Services (Domain Logic)
+2.1 Lookups
+getLookupItems(category: string, q?: string): Promise<Array<{value:string; label:string}>>;
+
+
+Filters active items, ordered by sort_order.
+
+Cache 10 minutes.
+
+Throws if category empty (optional).
+
+2.2 Forms
+getActiveForm(productKey: string): Promise<FormJson & {version:number; productId:number}>;
+getPinnedForm(applicationId: number): Promise<FormJson & {version:number}>;
+validateFormJson(json: unknown): FormJson; // via Zod
+
+
+Validates against Zod; throws VALIDATION_ERROR when invalid.
+
+2.3 Answers & Sections
+upsertScalarAnswers(appId: number, kv: Record<string, unknown>, { lockRespect = true }): Promise<string[]>;
+saveSectionPayload(appId: number, sectionKey: string, data: object | object[]): Promise<{itemsCount: number}>;
+collectCurrentAnswers(appId: number): Promise<{ scalars: Map<string, any>; sections: Map<string, any> }>;
+
+
+Verifies field exists & is scalar vs section; Zod type validation.
+
+When lockRespect, locked fields throw KYC_LOCKED.
+
+2.4 Visibility & Requirement
+isVisible(field: Field, ctx: AnswersCtx): boolean;
+isRequired(field: Field, ctx: AnswersCtx): boolean;
+evaluateSubmissionRequirements(form: FormJson, answers: AnswersCtx, documents: DocMap): ValidationResult;
+
+
+Applies visibleWhen then required/requiredWhen.
+
+Returns { ok: boolean; errors: Array<{path:string; reason:string}> }.
+
+2.5 Documents & AV
+registerDocumentMeta(appId: number, input: {docKey: string, filePath?: string, s3?: {bucket:string,key:string}, mimeType:string, sizeBytes:number}): Promise<{docKey:string; avStatus:"CLEAN"|"PENDING"}>;
+scanDocument(docId: number): Promise<{ clean: boolean; scannedAt: Date }>;
+
+
+Validates MIME/size vs form spec; runs AV (stub); updates av_status.
+
+2.6 Storage
+type FileRef = { kind: "local", path: string } | { kind: "s3", bucket: string, key: string };
+getFileSource(): FileSource; // factory
+interface FileSource { getBytes(ref: FileRef): Promise<Uint8Array>; getMime(ref: FileRef): Promise<string|undefined>; }
+
+2.7 AWS Rekognition (KYC)
+detectFaceQuality(image: FileRef): Promise<{ hasFace: boolean; quality: { brightness?: number; sharpness?: number; pose?: any; eyesOpen?: boolean; mouthOpen?: boolean; confidence?: number } | null }>;
+compareFaces(selfie: FileRef, idPhoto: FileRef, threshold: number): Promise<{ similarity: number; passed: boolean }>;
+
+
+Rejects >15MB files for sync calls.
+
+2.8 AWS Textract (OCR)
+detectText(ref: FileRef): Promise<OcrResult>;
+analyzeDocument(ref: FileRef): Promise<OcrResult>; // FORMS/TABLES, pages ≤ KYC_MAX_SYNC_PAGES
+type OcrResult = { text: string; pages: number; kv?: Record<string,string>; raw?: any };
+
+2.9 Parsers (Namibia)
+parseNamibiaIdFront(text: string): ParsedIdentity;
+parseNamibiaIdBack(text: string): Partial<ParsedIdentity>;
+parseNamibiaDriver(text: string): Partial<ParsedIdentity>;
+type ParsedIdentity = { surname?: string; first_names?: string; id_type?: "ID_CARD"|"DRIVERS"|"PASSPORT"; id_number?: string; dob?: string; country?: string; gender?: string; fields?: Record<string,string>; confidenceHints?: Record<string,number> };
+
+2.10 KYC Orchestrator
+runKyc(inputs: { sessionId: number, selfie?: FileRef, idFront?: FileRef, idBack?: FileRef, idHold?: FileRef, threshold?: number }): Promise<{ status: "PASSED"|"FAILED"; identity?: ParsedIdentity; comparisons?: Array<{ comparedTo: "id_front"|"id_hold"; similarity: number; threshold: number; passed: boolean }> }>;
+
+
+Steps: mark PROCESSING → OCR → parse → face quality → compare → write rows → set status/notes.
+
+No image bytes persisted; buffers zeroed after use.
+
+2.11 Prefill
+prefillFromKyc(appId: number): Promise<string[]>; // returns list of field paths written
+
+
+Reads latest PASSED session → maps fields → upsert with locked=1.
+
+2.12 Metrics
+computeSnapshot(appId: number, answers: AnswersCtx): Snapshot;
+type Snapshot = {
+  totals: { income: number; expenses: number; instalments: number };
+  disposableIncome: number;
+  dti: number | null;
+};
+
+
+null DTI if net salary 0.
+
+2.13 Integration Tokens
+createIntegrationToken(name: string, scopes: string[], expiresAt?: Date): Promise<{ token: string; id: number }>; // returns plaintext once
+verifyToken(bearer: string): Promise<{ id: number; scopes: string[] } | null>;
+
+
+Stores sha256(token); scopes JSON.
+
+2.14 Integration Details Assembler
+buildApplicationDetails(appId: number, opts: { include: Set<string>; format: "nested"|"flat"; redact: boolean; allowDraft: boolean; userIsAdmin: boolean }): Promise<any>;
+
+
+Pulls application + product + pinned form + answers + sections + documents + KYC + snapshot.
+
+Applies redaction and flattening as requested.
+
+2.15 Admin
+activateFormVersion(productKey: string, version: number): Promise<void>;
+upsertLookup(category: string, value: string, label: string, sortOrder?: number, isActive?: boolean): Promise<void>;
+readRuntimeConfig(): Promise<{ FACE_MATCH_THRESHOLD: number; KYC_MAX_SYNC_PAGES: number; LIVENESS_MODE: string; STORAGE_KIND: string }>;
+
+2.16 Audit
+audit(input: { action: string; actorId: string; resourceType: string; resourceId: string; applicationId?: number; ip?: string; meta?: any }): Promise<void>;
+
+
+Guard: strips meta keys matching /email|phone|id(_)?number|surname|first(_)?name/i.
+
+3) Middleware
+3.1 Auth / Roles
+requireAuth(): RequestHandler;                       // verifies JWT via JWKS; sets req.user
+requireRole(...roles: string[]): RequestHandler;     // checks req.user.roles
+requireIntegrationScope(scope: string): RequestHandler; // verifies bearer integration token or admin/ops JWT
+requireOwnerOrRole(role?: string): RequestHandler;   // for routes with :id application param
+
+3.2 Rate Limits
+
+Global limiter, plus route-specific (see controllers).
+
+3.3 Idempotency
+idempotency(): RequestHandler; // reads Idempotency-Key, caches response for configured routes
+
+3.4 Error Handler
+errorHandler(err, req, res, next); // maps to standard ApiError envelope
+
+3.5 Request ID & Logging
+
+Adds req.id and X-Request-Id header; logs structured lines keyed by request ID.
+
+4) Utilities
+4.1 Dot-Path Helpers
+setByPath(obj: any, path: string, value: any): void;
+getByPath(obj: any, path: string): any;
+toNestedAnswers(rows: Array<{ fieldKey: string; fieldValue: any }>): Record<string, any>;
+flatten(obj: any, prefix?: string): Record<string, any>;
+filterKeys(obj: Record<string, any>, allow: string[]): Record<string, any>;
+
+4.2 Redaction
+maskIdNumber(s?: string): string|undefined;
+maskEmail(s?: string): string|undefined;
+maskPhone(s?: string): string|undefined;
+redactAnswers(obj: any): any;
+redactKyc(kyc: any): any;
+redactDocs(docs: any[], allowPaths = false): any[];
+
+4.3 Zod Schemas
+FormZ // form JSON validator
+AnswerValueZ(fieldDef): ZodTypeAny // builds validator per field definition
+SectionDataZ(sectionDef): ZodTypeAny
+
+5) Repositories (TypeORM)
+
+Use custom repositories or service-layer queries; keep methods simple & indexed.
+
+ProductsRepo — find by key, list
+
+FormDefinitionsRepo — by product, active, by (product, version)
+
+ApplicationsRepo — CRUD, search, with pinned version
+
+AnswersRepo — find by app, upsert scalar
+
+SectionAnswersRepo — upsert section payload
+
+DocumentsRepo — upsert meta, by app & key
+
+KycSessionsRepo — create, attach docs, latest for app
+
+IdentitiesRepo — insert parsed identity
+
+SelfieComparisonsRepo — insert comparisons
+
+DocumentOcrRepo — insert OCR result
+
+IntegrationTokensRepo — by hash
+
+AuditRepo (logs_db) — append-only
+
+6) Key Preconditions & Postconditions (Cross-cutting)
+
+Ownership: Every route touching an application checks Application.userId === req.user.id unless ops/admin/integration.
+
+Pinned Form: Validation during submit uses applications.created_form_version.
+
+Locked Fields: Any KYC-prefilled identity answer has locked=1; cannot be changed except via new KYC.
+
+Documents: Must meet MIME/size; AV must be CLEAN before submit.
+
+KYC Gate: Submit requires a PASSED KYC for the same application and user (unless admin override).
+
+No Biometrics in DB: Never persist image bytes or biometric templates; only scores/metadata.
+
+Audit: All sensitive read/writes must audit; meta never contains PII.
+
+7) Error Codes (canonical)
+
+UNAUTHENTICATED, FORBIDDEN, NOT_FOUND
+
+VALIDATION_ERROR (with details[])
+
+CONFLICT (e.g., already submitted; locked fields)
+
+KYC_REQUIRED
+
+RATE_LIMITED
+
+INTERNAL_ERROR
+
+8) Performance & Indexing Notes
+
+Lookups: cache (10 min), index (category, sort_order).
+
+Answers/Sections/Documents: composite indexes on (application_id, field_key|section_key|doc_key).
+
+Applications search: index (status, product_id, created_at) and (user_id, created_at).
+
+KYC: indexes on (application_id, created_at) (sessions) and (kyc_session_id, compared_to) (comparisons).
+
+9) Acceptance Scenarios (end-to-end)
+
+Create → Docs → KYC → Prefill → Submit
+
+All validations, locks, AV checks, KYC gating, metrics snapshot, audit logs confirmed.
+
+Integration details export
+
+Token scope enforced; nested/flat/redaction/fields filters work; no leaks of file paths unless allowed.
+
+Admin flip & lookups
+
+Form version activation and lookup upsert reflect immediately; audit recorded.

@@ -1,0 +1,141 @@
+import { createBrowserRouter, RouterProvider, useLocation } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { PropsWithChildren } from 'react';
+import { useEffect } from 'react';
+import CssBaseline from '@mui/material/CssBaseline';
+import { ThemeProvider } from '@mui/material/styles';
+import theme from '../theme';
+import { RequireAuth, RequireAdmin, RequireAdminOrOps, RequireAgent, RequireUser } from './auth';
+import { LoadingProvider } from '../contexts/LoadingContext';
+import { NotificationProvider } from '../contexts/NotificationContext';
+import GlobalLoadingScreen from '../components/GlobalLoadingScreen';
+import { NotificationToast } from '../components/NotificationToast';
+import { DebugPanel } from '../components/DebugPanel';
+import { LandingPage } from '../pages/LandingPage.tsx';
+import RouteError from '../components/RouteError';
+import { LoginPage } from '../pages/LoginPage.tsx';
+import { RegisterPage } from '../pages/RegisterPage.tsx';
+import { VerifyEmailPage } from '../pages/VerifyEmailPage.tsx';
+import { DashboardPage } from '../pages/DashboardPage.tsx';
+import SubmittedApplicationsPageUser from '../pages/SubmittedApplicationsPage.tsx';
+import SubmittedApplicationDetailPage from '../pages/SubmittedApplicationDetailPage.tsx';
+import { ProductsPage } from '../pages/ProductsPage.tsx';
+import { KycPage } from '../pages/KycPage.tsx';
+import { VaultPage } from '../pages/VaultPage.tsx';
+import { ApplicationFormPage } from '../pages/ApplicationFormPage.tsx';
+import ProtectedLayout from '../components/ProtectedLayout.tsx';
+import SubmittedApplicationsPage from '../pages/admin/SubmittedApplicationsPage.tsx';
+import ApplicationReviewPage from '../pages/admin/ApplicationReviewPage.tsx';
+import ReportsPage from '../pages/admin/ReportsPage.tsx';
+import NotificationsPage from '../pages/admin/NotificationsPage.tsx';
+import UsersPage from '../pages/admin/UsersPage.tsx';
+import AwsCredentialsPage from '../pages/admin/AwsCredentialsPage.tsx';
+import AwsConfigPage from '../pages/admin/AwsConfigPage.tsx';
+import ApiKeysPage from '../pages/admin/ApiKeysPage.tsx';
+import ApiKeyDetailsPage from '../pages/admin/ApiKeyDetailsPage.tsx';
+import { OcrReviewsPage } from '../pages/admin/OcrReviewsPage.tsx';
+import { OcrReviewDetailPage } from '../pages/admin/OcrReviewDetailPage.tsx';
+import SftpExportsPage from '../pages/admin/SftpExportsPage.tsx';
+import SftpExportDetailsPage from '../pages/admin/SftpExportDetailsPage.tsx';
+import SftpConfigurationsPage from '../pages/admin/SftpConfigurationsPage.tsx';
+import { AgentDashboardPage } from '../pages/AgentDashboardPage.tsx';
+import { AgentClientDetailPage } from '../pages/AgentClientDetailPage.tsx';
+import { AgentRedirect } from '../components/AgentRedirect.tsx';
+import AgentApplicationDetailPage from '../pages/AgentApplicationDetailPage.tsx';
+import AgentApplicationWizardPage from '../pages/AgentApplicationWizardPage.tsx';
+import AgentKycWizardPage from '../pages/AgentKycWizardPage.tsx';
+import ProfileSettingsPage from '../pages/ProfileSettingsPage.tsx';
+import { OpsDashboard } from '../pages/OpsDashboard.tsx';
+import logger from '../lib/logger';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 5 * 60 * 1000,
+      gcTime: 10 * 60 * 1000,
+    },
+  },
+});
+
+function Providers({ children }: PropsWithChildren) {
+  return (
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      <QueryClientProvider client={queryClient}>
+        <NotificationProvider>
+          <LoadingProvider>
+            <GlobalLoadingScreen />
+            <NotificationToast />
+            <DebugPanel />
+            {children}
+          </LoadingProvider>
+        </NotificationProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
+  );
+}
+
+function RouteLogger() {
+  const location = useLocation();
+  
+  useEffect(() => {
+    logger.navigation('Route changed', { 
+      pathname: location.pathname, 
+      search: location.search,
+      hash: location.hash 
+    });
+  }, [location]);
+
+  return null;
+}
+
+const router = createBrowserRouter([
+  { path: '/', element: <><RouteLogger /><LandingPage /></> },
+  { path: '/login', element: <><RouteLogger /><LoginPage /></> },
+  { path: '/register', element: <><RouteLogger /><RegisterPage /></> },
+  { path: '/verify-email', element: <><RouteLogger /><VerifyEmailPage /></> },
+  { path: '/dashboard', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AgentRedirect /><DashboardPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/products', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProductsPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/kyc', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><KycPage /></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
+  { path: '/vault', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><VaultPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationsPageUser /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/:applicationId/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationDetailPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/:applicationId/form', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ApplicationFormPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  // Ops routes
+  { path: '/ops', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><OpsDashboard /></ProtectedLayout></RequireAgent></RequireAuth> },
+  // Agent routes
+  { path: '/agent', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentDashboardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/clients/:clientId', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentClientDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/applications/new', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentApplicationWizardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/kyc-wizard', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentKycWizardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/applications/:id', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentApplicationDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/applications/:id/edit', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentApplicationWizardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  // Admin routes
+  { path: '/admin', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SubmittedApplicationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/applications/submitted', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SubmittedApplicationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/applications/:applicationId/review', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ApplicationReviewPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/applications/:applicationId', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ApplicationReviewPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/reports', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ReportsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/users', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><UsersPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/notifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><NotificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/aws-credentials', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsCredentialsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/aws-config', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsConfigPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/api-keys', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ApiKeysPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/api-keys/:id', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ApiKeyDetailsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/ocr-reviews', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><OcrReviewsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/ocr-reviews/:applicationId', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><OcrReviewDetailPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/sftp-exports', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SftpExportsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/sftp-exports/:id', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SftpExportDetailsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/sftp-configurations', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpConfigurationsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+]);
+
+export function AppRouter() {
+  return (
+    <Providers>
+      <RouterProvider router={router} />
+    </Providers>
+  );
+}
+
+

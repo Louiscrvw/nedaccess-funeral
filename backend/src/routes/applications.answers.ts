@@ -1,0 +1,287 @@
+import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import { requireAuth, requireOwnerOrRole, blockAgents } from '../middleware/auth';
+import { idempotency } from '../middleware/idempotency';
+import { requireRecentKyc } from '../middleware/kycPolicy';
+import { requireAgentOrOwner, skipKycForAgents } from '../middleware/agent';
+import { AppDataSource } from '../config/typeorm.ops';
+import { applications as QApplications } from '../queries';
+import { fetchFormByProductId, flattenScalarFieldMap } from '../services/forms';
+import { audit } from '../services/audit';
+import { collectCurrentAnswers } from '../services/validation';
+import { getWorkflowDefinition, getOrInitWorkflowInstance } from '../services/workflow';
+import { validateDropdownValue } from '../utils/validateDropdownValue';
+
+const router = Router();
+
+const limiter = rateLimit({ windowMs: 60_000, max: 20, standardHeaders: true, legacyHeaders: false });
+const createLimiter = rateLimit({ windowMs: 60_000, max: 5, standardHeaders: true, legacyHeaders: false });
+
+const bodySchema = z.object({
+  answers: z.record(z.string(), z.unknown()),
+});
+
+function zodForField(field: any): z.ZodTypeAny {
+  switch (field.type) {
+    case 'text':
+    case 'alphanumeric': {
+      let s = z.string();
+      if (typeof field.minLength === 'number') s = s.min(field.minLength);
+      if (typeof field.maxLength === 'number') s = s.max(field.maxLength);
+      if (typeof field.pattern === 'string') s = s.regex(new RegExp(field.pattern));
+      return s;
+    }
+    case 'numeric': {
+      let n = z.number();
+      if (typeof field.min === 'number') n = n.min(field.min);
+      if (typeof field.max === 'number') n = n.max(field.max);
+      return n;
+    }
+    case 'boolean':
+      return z.boolean();
+    case 'date':
+      return z.string(); // ISO date validations can be added
+    case 'dropdown': {
+      let s = z.string();
+      // For dropdowns with optionsCategory, validate against lookup table
+      if (field.optionsCategory) {
+        s = s.refine(
+          async (v) => await validateDropdownValue(field.optionsCategory, v),
+          { message: `invalid_option_for_category_${field.optionsCategory}` }
+        );
+      }
+      // Fallback: validate against embedded options (deprecated but still supported)
+      else if (Array.isArray(field.options) && field.options.length > 0) {
+        const values = field.options.map((o: any) => o.value);
+        s = s.refine((v) => values.includes(v), { message: 'invalid_option' });
+      }
+      return s;
+    }
+    default:
+      return z.any();
+  }
+}
+
+router.patch('/:id/answers', requireAuth, limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
+  const parse = bodySchema.safeParse(req.body);
+  if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
+  const applicationId = req.params.id;
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const appRows = await QApplications.getApplicationById(Number(applicationId));
+    if (!appRows.length) return res.status(404).json({ error: 'application_not_found' });
+
+    const form = await fetchFormByProductId(Number(appRows[0].product_id));
+    if (!form) return res.status(400).json({ error: 'form_not_found' });
+    const fieldMap = flattenScalarFieldMap(form);
+
+    // Workflow guard: current state must allow editing by caller role
+    const productKeyRow = await QApplications.getProductKeyById(appRows[0].product_id);
+    const productKey = productKeyRow[0]?.key_slug as string;
+    const inst = await getOrInitWorkflowInstance(productKey, Number(applicationId));
+    const def = await getWorkflowDefinition(productKey);
+    const state = (def.states || []).find((s: any) => s.key === inst.current_state);
+    if (!state) return res.status(409).json({ error: 'invalid_workflow_state' });
+    const roles: string[] = req.user?.roles || [];
+    const roleAllowed = (state.editableBy || []).length === 0 || roles.some((r) => (state.editableBy || []).includes(r));
+    if (!roleAllowed) return res.status(403).json({ error: 'forbidden_state_edit' });
+
+    const updates: Array<{ key: string; value: unknown }> = [];
+    const errors: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(parse.data.answers)) {
+      const field = fieldMap.get(key);
+      if (!field) {
+        errors[key] = 'unknown_or_non_scalar_field';
+        continue;
+      }
+      // userside vs role enforcement: end-users can only edit userside===true fields
+      const isUserOnly = roles.length && roles.every((r) => r === 'user');
+      if (isUserOnly && (field as any).userside === false) {
+        errors[key] = 'field_not_editable_by_user_in_current_state';
+        continue;
+      }
+      
+      // Handle null values (for clearing/deleting answers)
+      if (value === null || value === undefined) {
+        updates.push({ key, value: null });
+        continue;
+      }
+      
+      const validator = zodForField(field);
+      const r = validator.safeParse(value);
+      if (!r.success) {
+        errors[key] = r.error.format();
+        continue;
+      }
+      updates.push({ key, value: r.data });
+    }
+
+    if (Object.keys(errors).length) return res.status(400).json({ error: 'validation_failed', details: errors });
+
+    const qr = AppDataSource.createQueryRunner();
+    await qr.connect();
+    await qr.startTransaction();
+    try {
+      for (const u of updates) {
+        // If value is null, delete the answer; otherwise upsert
+        const val = u.value === null ? null : JSON.stringify(u.value);
+        await QApplications.upsertScalarAnswer(Number(applicationId), u.key, val, qr);
+      }
+      await qr.commitTransaction();
+    } catch (e) {
+      await qr.rollbackTransaction();
+      throw e;
+    } finally {
+      await qr.release();
+    }
+
+    await audit({
+      actorId: req.user!.id,
+      action: 'answers.upsert',
+      resourceType: 'application',
+      resourceId: String(applicationId),
+      applicationId: String(applicationId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { count: updates.length },
+    });
+
+    // Return meaningful response
+    const response: any = {
+      success: true,
+      applicationId: Number(applicationId),
+      answersSaved: updates.length,
+      fieldsUpdated: updates.map((u) => u.key),
+      validationErrors: Object.keys(errors).length > 0 ? errors : null
+    };
+    
+    if (updates.length > 0) {
+      response.message = `Successfully saved ${updates.length} answer(s)`;
+    } else {
+      response.message = 'No valid answers to save';
+    }
+    
+    // Attempt auto-transition if conditions are met for current state
+    try {
+      if (productKey) {
+        const { attemptAutoTransition } = await import('../services/workflow');
+        await attemptAutoTransition(productKey, Number(applicationId), req.user!.id, req.user!.roles || []);
+      }
+    } catch (wfErr) {
+      console.warn('[WORKFLOW] Auto-transition check failed:', wfErr);
+    }
+
+    return res.json(response);
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    return res.status(500).json({ error: 'upsert_failed' });
+  }
+});
+
+export default router;
+
+// GET /applications/:id/answers — owner read of scalar answers
+router.get('/:id/answers', requireAuth, blockAgents, limiter, requireOwnerOrRole(), async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const applicationId = Number(req.params.id);
+    const exists = await QApplications.applicationExists(applicationId);
+    if (!exists.length) return res.status(404).json({ error: 'application_not_found' });
+    const data = await collectCurrentAnswers(applicationId);
+    return res.json({ answers: data.scalars });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    return res.status(500).json({ error: 'answers_read_failed' });
+  }
+});
+
+// GET /applications/:id/sections — owner read of section/group/repeater data
+router.get('/:id/sections', requireAuth, blockAgents, limiter, requireOwnerOrRole(), async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const applicationId = Number(req.params.id);
+    const exists = await QApplications.applicationExists(applicationId);
+    if (!exists.length) return res.status(404).json({ error: 'application_not_found' });
+    const data = await collectCurrentAnswers(applicationId);
+    return res.json({ sections: data.sections });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    return res.status(500).json({ error: 'sections_read_failed' });
+  }
+});
+
+// GET /applications/:id/state — combined scalars and sections for editing
+router.get('/:id/state', requireAuth, blockAgents, limiter, requireOwnerOrRole(), async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const applicationId = Number(req.params.id);
+    const exists = await QApplications.applicationExists(applicationId);
+    if (!exists.length) return res.status(404).json({ error: 'application_not_found' });
+    const data = await collectCurrentAnswers(applicationId);
+    return res.json({ answers: data.scalars, sections: data.sections });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    return res.status(500).json({ error: 'application_state_failed' });
+  }
+});
+
+// Create a new application (DRAFT)
+const createBodySchema = z.object({
+  productKey: z.string().min(1).optional(),
+  productId: z.number().int().positive().optional(),
+}).refine((v) => !!(v.productKey || v.productId), { message: 'productKey_or_productId_required' });
+
+router.post('/', requireAuth, blockAgents, idempotency(), createLimiter, async (req, res) => {
+  const parsed = createBodySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
+  const { productKey, productId } = parsed.data;
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    let pid = productId as number | undefined;
+    if (!pid && productKey) {
+      const rows = await QApplications.getProductIdByKey(productKey);
+      if (!rows.length) return res.status(404).json({ error: 'product_not_found' });
+      pid = Number(rows[0].id);
+    }
+    if (!pid) return res.status(400).json({ error: 'product_required' });
+
+    // Guard: prevent multiple DRAFTs for the same product per user
+    const existing = await QApplications.ensureNoDraftForProduct(req.user!.id, pid);
+    if (existing.length) {
+      return res.status(409).json({
+        error: 'draft_exists_for_product',
+        details: {
+          applicationId: Number(existing[0].id),
+          productId: pid,
+          createdAt: existing[0].created_at,
+        },
+        message: 'A draft application for this product already exists. Continue the existing draft or submit it before creating another.'
+      });
+    }
+
+    const result = await QApplications.insertDraftApplication(req.user!.id, pid);
+    const newId = Number(result[0]?.id);
+
+    await audit({
+      actorId: req.user!.id,
+      action: 'applications.create',
+      resourceType: 'application',
+      resourceId: String(newId),
+      applicationId: String(newId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { productId: pid },
+    });
+
+    return res.status(201).json({ id: newId, status: 'DRAFT' });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    return res.status(500).json({ error: 'create_failed' });
+  }
+});
+
+

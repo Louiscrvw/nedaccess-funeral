@@ -1,0 +1,132 @@
+import { useState } from 'react';
+import { useQuery, useMutation } from '@tanstack/react-query';
+import AdminLayout from '../../components/AdminLayout';
+import { AdminApi, AuthApi } from '../../lib/api';
+import { Box, Typography, Paper, Stack, TextField, Button, MenuItem, Table, TableHead, TableRow, TableCell, TableBody, Pagination, Dialog, DialogTitle, DialogContent, DialogActions, Alert, TableContainer, Chip } from '@mui/material';
+import { formatDateDMY } from '../../lib/date';
+
+export default function UsersPage() {
+  const [q, setQ] = useState('');
+  const [kycStatus, setKycStatus] = useState('');
+  const [role, setRole] = useState('');
+  const [page, setPage] = useState(1);
+  const limit = 10;
+  const [createOpen, setCreateOpen] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [newRole, setNewRole] = useState('agent');
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const query = useQuery({
+    queryKey: ['adminUsers', { q, kycStatus, role, page, limit }],
+    queryFn: async () => (await AdminApi.listUsersReport({ q, kycStatus, role, offset: (page - 1) * limit, limit })).data as any,
+  });
+
+  const createUser = useMutation({
+    mutationFn: async () => AuthApi.register({ email, password, cellPhone: '', role: newRole }),
+    onSuccess: () => {
+      setSuccess('User created');
+      setError(null);
+      setCreateOpen(false);
+      setEmail('');
+      setPassword('');
+      setNewRole('agent');
+      query.refetch();
+    },
+    onError: () => {
+      setError('Failed to create user');
+      setSuccess(null);
+    }
+  });
+
+  const items = (query.data?.items || []) as any[];
+  const total = Number(query.data?.total || 0);
+  const pageCount = Math.max(1, Math.ceil(total / limit));
+
+  return (
+    <AdminLayout>
+      <Box>
+        <Typography variant="h5" sx={{ fontWeight: 600, mb: 2 }}>Users</Typography>
+        <Paper sx={{ p: 2, mb: 2 }}>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'center' }}>
+            <TextField label="Search" value={q} onChange={(e) => setQ(e.target.value)} fullWidth />
+            <TextField label="KYC Status" value={kycStatus} onChange={(e) => setKycStatus(e.target.value)} select sx={{ minWidth: 160 }}>
+              <MenuItem value="">Any</MenuItem>
+              <MenuItem value="ACTIVE">ACTIVE</MenuItem>
+              <MenuItem value="EXPIRED">EXPIRED</MenuItem>
+              <MenuItem value="FAILED">FAILED</MenuItem>
+              <MenuItem value="NONE">NONE</MenuItem>
+            </TextField>
+            <TextField label="Role" value={role} onChange={(e) => setRole(e.target.value)} select sx={{ minWidth: 160 }}>
+              <MenuItem value="">Any</MenuItem>
+              <MenuItem value="user">user</MenuItem>
+              <MenuItem value="agent">agent</MenuItem>
+              <MenuItem value="ops">ops</MenuItem>
+              <MenuItem value="admin">admin</MenuItem>
+            </TextField>
+
+            <Button variant="contained" onClick={() => setCreateOpen(true)}>Create User</Button>
+          </Stack>
+        </Paper>
+        <Paper>
+          <TableContainer sx={{ borderRadius: 1, border: '1px solid', borderColor: 'divider' }}>
+          <Table size="small" stickyHeader>
+            <TableHead>
+              <TableRow sx={{ '& th': { bgcolor: 'action.hover', fontWeight: 700 } }}>
+                <TableCell>ID</TableCell>
+                <TableCell>Email</TableCell>
+                <TableCell>Created</TableCell>
+                <TableCell>KYC Status</TableCell>
+                <TableCell>KYC Valid Until</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {items.map((u) => (
+                <TableRow key={u.id} sx={{ '&:nth-of-type(odd)': { bgcolor: 'action.hover' } }}>
+                  <TableCell>{u.id}</TableCell>
+                  <TableCell>{u.email}</TableCell>
+
+                  <TableCell>{u.created_at ? formatDateDMY(u.created_at) : '—'}</TableCell>
+                  <TableCell>
+                    <Chip size="small" label={(u.kycStatus || u.kyc_status || '—')} color={String(u.kycStatus || u.kyc_status).startsWith('ACTIVE') ? 'success' : 'default'} />
+                  </TableCell>
+                  <TableCell>{u.kycValidUntil || u.kyc_valid_until ? formatDateDMY(u.kycValidUntil || u.kyc_valid_until) : '—'}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          </TableContainer>
+          <Box sx={{ p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography variant="caption">Total: {total}</Typography>
+            <Pagination page={page} count={pageCount} onChange={(_, p) => setPage(p)} />
+          </Box>
+        </Paper>
+
+        <Dialog open={createOpen} onClose={() => setCreateOpen(false)} fullWidth maxWidth="xs">
+          <DialogTitle>Create User</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              {error && <Alert severity="error">{error}</Alert>}
+              {success && <Alert severity="success">{success}</Alert>}
+              <TextField label="Email" value={email} onChange={(e) => setEmail(e.target.value)} fullWidth />
+              <TextField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} fullWidth />
+              <TextField label="Role" value={newRole} onChange={(e) => setNewRole(e.target.value)} select fullWidth>
+                <MenuItem value="user">user</MenuItem>
+                <MenuItem value="agent">agent</MenuItem>
+                <MenuItem value="ops">ops</MenuItem>
+                <MenuItem value="admin">admin</MenuItem>
+              </TextField>
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <Button variant="contained" onClick={() => createUser.mutate()} disabled={!email || !password}>Create</Button>
+          </DialogActions>
+        </Dialog>
+      </Box>
+    </AdminLayout>
+  );
+}
+
+

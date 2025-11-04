@@ -1,0 +1,115 @@
+import app from './app';
+import { env } from './config/env';
+import { config } from './config/config';
+import { AppDataSource } from './config/typeorm.ops.minimal';
+import { LogsDataSource } from './config/typeorm.logs';
+import { scheduleCleanup } from './services/unverifiedUserCleanup';
+import { scheduleKycAndTokenCleanup } from './services/kycTokenCleanup';
+import { startTextractWorker } from './workers/textractWorker';
+import { validateTextractBucket } from './services/s3Lifecycle';
+import { getSftpRetryWorker } from './workers/sftpRetryWorker';
+import { getSftpExportQueue } from './config/queue';
+import { processSftpExportJob } from './services/sftpExportProcessor';
+
+const port = config.server.port;
+// In production, default to 0.0.0.0 to allow external connections
+// In development, default to 127.0.0.1 for security
+const host = process.env.HOST || (config.server.nodeEnv === 'production' ? '0.0.0.0' : '127.0.0.1');
+
+/**
+ * Validate critical security configurations at startup
+ */
+function validateSecurityConfig(): void {
+  // Validate JWT secret strength
+  if (env.JWT_SECRET.length < 32) {
+    console.error('❌ CRITICAL SECURITY ERROR: JWT_SECRET must be at least 32 characters long');
+    console.error('   Current length:', env.JWT_SECRET.length);
+    console.error('   Please set a strong JWT_SECRET in your environment variables');
+    process.exit(1);
+  }
+
+  // Warn if JWT secret looks weak (all same characters, common patterns)
+  if (env.JWT_SECRET.match(/^(.)\1+$/)) {
+    console.warn('⚠️  WARNING: JWT_SECRET appears to be composed of repeated characters');
+    console.warn('   Consider using a cryptographically random string');
+  }
+
+  if (env.JWT_SECRET.length < 64 && config.server.nodeEnv === 'production') {
+    console.warn('⚠️  WARNING: JWT_SECRET is less than 64 characters in production');
+    console.warn('   Consider using a longer secret (64+ characters) for enhanced security');
+  }
+
+  console.log('✅ Security configuration validated');
+}
+
+async function bootstrap(): Promise<void> {
+  // Validate security configuration before starting
+  validateSecurityConfig();
+
+  await AppDataSource.initialize();
+  // eslint-disable-next-line no-console
+  console.log('verifytoday connected');
+
+  await LogsDataSource.initialize();
+  // eslint-disable-next-line no-console
+  console.log('verifytoday_logs connected');
+
+  // Schedule cleanup of unverified users (runs every hour)
+  // Deletes users who haven't verified their email within 24 hours
+  scheduleCleanup(60); // 60 minutes
+
+  // Schedule cleanup of old KYC sessions and expired tokens (runs daily)
+  // Cleans up KYC sessions older than 90 days and expired email verification tokens
+  scheduleKycAndTokenCleanup(24, 90); // 24 hours, 90 days max age
+
+  // Validate S3 bucket for Textract (async, non-blocking)
+  if (env.AWS_TEXTRACT_S3_BUCKET) {
+    validateTextractBucket().catch(error => {
+      console.warn('⚠️  S3 bucket validation failed:', error.message);
+      console.warn('⚠️  Textract async operations may fail. Check AWS_TEXTRACT_S3_BUCKET configuration.');
+    });
+  }
+
+  // Start Textract background worker (polls every 30 seconds)
+  startTextractWorker(30000);
+
+  // Start SFTP retry worker (polls every minute for failed exports)
+  if (env.SFTP_ENABLED) {
+    const sftpRetryWorker = getSftpRetryWorker();
+    sftpRetryWorker.start(1); // Check every minute
+    console.log('📤 SFTP retry worker started');
+
+    // Set up SFTP export queue processor
+    const sftpQueue = getSftpExportQueue();
+    if (sftpQueue) {
+      sftpQueue.process(processSftpExportJob);
+      console.log('📤 SFTP export queue processor started');
+    } else {
+      console.warn('⚠️  SFTP export queue not available (Redis not configured), exports will run synchronously');
+    }
+  } else {
+    console.log('📤 SFTP export disabled (SFTP_ENABLED=false)');
+  }
+
+  app.listen(port, host, () => {
+    // eslint-disable-next-line no-console
+    console.log(`Server listening on http://${host}:${port}`);
+    if (config.server.nodeEnv !== 'production') {
+      try {
+        const baseRoutes = ['/', '/healthz', '/__app_routes', '/lookups/__ping'];
+        // eslint-disable-next-line no-console
+        console.log('Dev routes ready:', baseRoutes.join(', '));
+      } catch {
+        // ignore
+      }
+    }
+  });
+}
+
+bootstrap().catch((err) => {
+  // eslint-disable-next-line no-console
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
+
+

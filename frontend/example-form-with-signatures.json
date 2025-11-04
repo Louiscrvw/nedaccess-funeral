@@ -1,0 +1,70 @@
+{
+  "title": "Loan Application with Signatures",
+  "sections": [
+    {
+      "key": "personal_info",
+      "title": "Personal Information",
+      "fields": [
+        {
+          "key": "full_name",
+          "label": "Full Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "email",
+          "label": "Email Address",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "key": "signatures",
+      "title": "Signatures",
+      "fields": [
+        {
+          "key": "applicant_signature",
+          "label": "Applicant Signature",
+          "type": "signature",
+          "required": true,
+          "signatureWidth": 400,
+          "signatureHeight": 200
+        },
+        {
+          "key": "counter_signed_by_registered_agent",
+          "label": "Counter-signed by registered agent (if not registered)",
+          "type": "boolean",
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "agent_signature",
+          "label": "Agent Signature",
+          "type": "signature",
+          "required": false,
+          "signatureWidth": 400,
+          "signatureHeight": 200,
+          "visibleWhen": {
+            "field": "signatures.counter_signed_by_registered_agent",
+            "equals": true
+          }
+        }
+      ]
+    }
+  ],
+  "documents": [
+    {
+      "key": "identity_document",
+      "label": "Identity Document",
+      "required": true,
+      "accept": ["image/jpeg", "image/png"],
+      "maxSizeMB": 5
+    }
+  ],
+  "termsAndConditions": {
+    "title": "Terms and Conditions",
+    "content": "LOAN APPLICATION TERMS AND CONDITIONS\n\n1. INTRODUCTION\nBy submitting this loan application, you agree to be bound by these terms and conditions. Please read them carefully.\n\n2. ELIGIBILITY\n- You must be at least 18 years of age\n- You must be a permanent resident or citizen\n- You must have a valid form of identification\n- You must meet the minimum income requirements\n\n3. APPLICATION PROCESSING\n- All information provided must be accurate and complete\n- False or misleading information may result in application rejection\n- Processing time is typically 5-10 business days\n- We reserve the right to request additional documentation\n\n4. CREDIT CHECK\n- By submitting this application, you authorize us to conduct credit checks\n- Credit checks may affect your credit score\n- We will verify your employment and income information\n\n5. LOAN APPROVAL\n- Loan approval is subject to credit assessment\n- Interest rates and terms are determined based on creditworthiness\n- We reserve the right to reject any application without providing reasons\n- Approved loans are subject to the terms outlined in the loan agreement\n\n6. DATA PRIVACY\n- Your personal information will be handled in accordance with our Privacy Policy\n- We will not share your information with third parties except as required by law\n- Your data will be stored securely and protected from unauthorized access\n\n7. ELECTRONIC SIGNATURES\n- By signing electronically, you acknowledge this is a legally binding signature\n- Electronic signatures have the same legal effect as handwritten signatures\n- You consent to receive documents and communications electronically\n\n8. REPRESENTATIONS AND WARRANTIES\n- You represent that all information provided is true and accurate\n- You warrant that you have the legal capacity to enter into this agreement\n- You acknowledge that you have read and understood these terms\n\n9. AMENDMENTS\n- We reserve the right to amend these terms at any time\n- Amendments will be communicated to you via email or on our website\n- Continued use of our services constitutes acceptance of amended terms\n\n10. CONTACT INFORMATION\nFor questions or concerns, please contact us at:\nEmail: support@nedaccess.com\nPhone: +264 61 299 1111\n\nLast Updated: October 2025",
+    "agreementText": "I have read, understood, and agree to the Terms and Conditions outlined above"
+  }
+}

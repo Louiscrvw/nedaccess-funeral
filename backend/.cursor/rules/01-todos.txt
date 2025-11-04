@@ -1,0 +1,36 @@
+Task 1:
+
+The email sending is not working:
+
+0|backend-staging  | Failed to load template verify-email-content: Error: ENOENT: no such file or directory, open '/var/www/backend-staging/releases/20251010164700/dist/services/emailservices/emails/verify-email-content.hbs'
+0|backend-staging  |     at Object.readFileSync (node:fs:449:20)
+0|backend-staging  |     at loadTemplate (/var/www/backend-staging/releases/20251010164700/dist/services/emailTemplates.js:60:46)
+0|backend-staging  |     at renderEmailVerification (/var/www/backend-staging/releases/20251010164700/dist/services/emailTemplates.js:78:22)
+0|backend-staging  |     at sendEmailVerification (/var/www/backend-staging/releases/20251010164700/dist/services/email.js:23:73)
+0|backend-staging  |     at /var/www/backend-staging/releases/20251010164700/dist/routes/auth.js:82:57
+0|backend-staging  |     at process.processTicksAndRejections (node:internal/process/task_queues:95:5) {
+0|backend-staging  |   errno: -2,
+0|backend-staging  |   code: 'ENOENT',
+0|backend-staging  |   syscall: 'open',
+0|backend-staging  |   path: '/var/www/backend-staging/releases/20251010164700/dist/services/emailservices/emails/verify-email-content.hbs'
+0|backend-staging  | }
+0|backend-staging  | Failed to send verification email: Error: Template verify-email-content not found
+0|backend-staging  |     at loadTemplate (/var/www/backend-staging/releases/20251010164700/dist/services/emailTemplates.js:74:15)
+0|backend-staging  |     at renderEmailVerification (/var/www/backend-staging/releases/20251010164700/dist/services/emailTemplates.js:78:22)
+0|backend-staging  |     at sendEmailVerification (/var/www/backend-staging/releases/20251010164700/dist/services/email.js:23:73)
+0|backend-staging  |     at /var/www/backend-staging/releases/20251010164700/dist/routes/auth.js:82:57
+0|backend-staging  |     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+0|backend-staging  | query: BEGIN TRANSACTION
+0|backend-staging  | query: DECLARE @OutputTable TABLE ("id" bigint, "created_at" datetime2);
+0|backend-staging  | INSERT INTO "audit_log"("actor_id", "action", "resource_type", "resource_id", "application_id", "ip", "meta", "created_at") OUTPUT INSERTED."id", INSERTED."created_at" INTO @OutputTable VALUES (@0, @1, @2, @3, @4, @5, @6, DEFAULT);
+0|backend-staging  | SELECT * FROM @OutputTable -- PARAMETERS: [{"value":"25","type":"varchar","params":["64"]},{"value":"user.register","type":"varchar","params":["64"]},{"value":"user","type":"varchar","params":["64"]},{"value":"25","type":"varchar","params":["64"]},{"value":null,"type":"bigint","params":[]},{"value":"102.208.216.177","type":"varchar","params":["64"]},{"value":null,"type":"ntext","params":[]}]
+0|backend-staging  | query: COMMIT
+0|backend-staging  | {"ts":"2025-10-11T08:11:59.263Z","phase":"end","method":"POST","path":"/auth/register","status":201,"durationMs":1296.01,"userId":null,"ip":"102.208.216.177"}
+0|backend-staging  | ✅ [2025-10-11T08:11:57.970Z] 201 1294ms POST /auth/register uid=anon cookie=n size=177B
+0|backend-staging  | 🌐 [2025-10-11T08:11:57.970Z] CORS Response: Access-Control-Allow-Origin=http://verify.today-ww.net
+
+
+
+
+2. Admin reporting:
+

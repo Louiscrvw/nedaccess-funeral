@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- Allow AWS Rekognition streaming websocket in CSP if CSP is enforced -->
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self' http://localhost:3000 http://127.0.0.1:3000 https://rekognition.eu-west-1.amazonaws.com wss://streaming-rekognition.eu-west-1.amazonaws.com https: http: wss: ws:; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https: http:; img-src 'self' data: blob: https: http:; media-src 'self' blob: https: http:;" />
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/Nedbank.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="NedAccess - Secure identity verification and KYC for modern banking. Streamline customer onboarding with compliant, reliable solutions powered by Nedbank." />
+    <meta name="keywords" content="NedAccess, Nedbank, KYC, identity verification, customer onboarding, banking, compliance, biometric verification" />
+    <meta name="author" content="Nedbank" />
+    
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://nedaccess.today-ww.net/" />
+    <meta property="og:title" content="NedAccess - Secure Identity Verification & KYC" />
+    <meta property="og:description" content="Streamline your KYC processes with advanced identity verification. Secure, reliable, and compliant solutions powered by Nedbank." />
+    <meta property="og:image" content="https://nedaccess.today-ww.net/header-logo.svg" />
+
+    <!-- Twitter -->
+    <meta property="twitter:card" content="summary_large_image" />
+    <meta property="twitter:url" content="https://nedaccess.today-ww.net/" />
+    <meta property="twitter:title" content="NedAccess - Secure Identity Verification & KYC" />
+    <meta property="twitter:description" content="Streamline your KYC processes with advanced identity verification. Secure, reliable, and compliant solutions powered by Nedbank." />
+    <meta property="twitter:image" content="https://nedaccess.today-ww.net/header-logo.svg" />
+    
+    <title>NedAccess - Identity Verification & KYC</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

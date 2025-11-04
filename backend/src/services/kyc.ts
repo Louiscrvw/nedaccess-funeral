@@ -1,0 +1,870 @@
+import { AppDataSource } from '../config/typeorm.ops';
+import { analyzeDocument, analyzeIdSmart, saveDocumentOcr } from './textract';
+import { parseFront, parseBack } from './parsers/namibiaId';
+import { parseDriver } from './parsers/namibiaDriver';
+import { compareFaces } from './rekognition';
+import { env } from '../config/env';
+import { decryptPath } from '../services/paths';
+import { validateDocument, type ValidationResult } from './documentValidation';
+import { normalizeIdentityData } from './normalizeIdentity';
+import { buildCertificatePayload, renderCertificatePdf } from './certificates';
+import { 
+  createKycReview, 
+  createRiskEvent, 
+  checkRecentFailedAttempts, 
+  checkDuplicateIdentity,
+  ReviewType,
+  RiskEventType,
+  RiskLevel
+} from './reviewsAndRisk';
+
+export type IdentityParseInput = {
+  applicationId: number | null;
+  userId: string | null;
+  docSource: 'application' | 'kyc';
+  kycSessionId: number;
+  idFrontDocId?: number | undefined;
+  idBackDocId?: number | undefined;
+  selfieDocId?: number | undefined;
+  idHoldDocId?: number | undefined;
+};
+
+/**
+ * Helper function to get file data from either blob or legacy file path
+ * Writes blob to temp file if needed for processing
+ */
+async function getFilePathOrTemp(doc: any): Promise<string> {
+  const fs = await import('fs');
+  const path = await import('path');
+  const os = await import('os');
+  
+  // If file_content blob exists, write to temp file
+  if (doc.file_content) {
+    const tempDir = os.tmpdir();
+    const tempFile = path.join(tempDir, `kyc_doc_${doc.id}_${Date.now()}.tmp`);
+    await fs.promises.writeFile(tempFile, Buffer.from(doc.file_content));
+    return tempFile;
+  }
+  
+  // Otherwise use legacy file_path
+  if (doc.file_path) {
+    return decryptPath(doc.file_path);
+  }
+  
+  throw new Error(`Document ${doc.id} has no file_content or file_path`);
+}
+
+/**
+ * Cleanup temp files created for blob processing
+ */
+async function cleanupTempFile(filePath: string) {
+  try {
+    if (filePath.includes(require('os').tmpdir())) {
+      const fs = await import('fs');
+      await fs.promises.unlink(filePath);
+    }
+  } catch (err) {
+    // Ignore cleanup errors
+  }
+}
+
+export async function processIdentity(input: IdentityParseInput) {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  // Load doc file paths AND file_content blobs
+  const ids = [
+    [input.idFrontDocId, input.idBackDocId, input.selfieDocId, input.idHoldDocId].filter(Boolean),
+  ];
+  
+  // Whitelist allowed table names to prevent SQL injection
+  const allowedTables = ['application_documents', 'kyc_documents'];
+  const table = input.docSource === 'application' ? 'application_documents' : 'kyc_documents';
+  
+  if (!allowedTables.includes(table)) {
+    throw new Error(`Invalid table name: ${table}. Allowed: ${allowedTables.join(', ')}`);
+  }
+  
+  const docRows = (ids[0] && (ids[0] as any).length)
+    ? await AppDataSource.query(
+        `SELECT id, file_path, file_content, mime_type, doc_key FROM ${table} WHERE id IN (${(ids[0] as any).map((_: any, i: number) => `@${i}`).join(', ')})`,
+        ids[0] as any
+      )
+    : [];
+  const getDoc = (id?: number) => docRows.find((r: any) => Number(r.id) === Number(id));
+
+  const front = getDoc(input.idFrontDocId);
+  const back = getDoc(input.idBackDocId);
+  const selfie = getDoc(input.selfieDocId);
+  const idHold = getDoc(input.idHoldDocId);
+
+  // Validate documents before processing
+  const validationResults: Record<string, ValidationResult> = {};
+  const validationErrors: string[] = [];
+  const tempFiles: string[] = [];
+
+  if (front) {
+    const frontPath = await getFilePathOrTemp(front);
+    tempFiles.push(frontPath);
+    const validation = await validateDocument(
+      frontPath,
+      front.doc_key || 'kyc_id_front',
+      front.mime_type
+    );
+    validationResults['id_front'] = validation;
+    if (!validation.isValid) {
+      validationErrors.push(`ID Front validation failed: ${validation.errors.join(', ')}`);
+    }
+  }
+
+  if (back) {
+    const backPath = await getFilePathOrTemp(back);
+    tempFiles.push(backPath);
+    const validation = await validateDocument(
+      backPath,
+      back.doc_key || 'kyc_id_back',
+      back.mime_type
+    );
+    validationResults['id_back'] = validation;
+    if (!validation.isValid) {
+      validationErrors.push(`ID Back validation failed: ${validation.errors.join(', ')}`);
+    }
+  }
+
+  if (selfie) {
+    const selfiePath = await getFilePathOrTemp(selfie);
+    tempFiles.push(selfiePath);
+    const validation = await validateDocument(
+      selfiePath,
+      selfie.doc_key || 'kyc_selfie',
+      selfie.mime_type
+    );
+    validationResults['selfie'] = validation;
+    if (!validation.isValid) {
+      validationErrors.push(`Selfie validation failed: ${validation.errors.join(', ')}`);
+    }
+  }
+
+  if (idHold) {
+    const idHoldPath = await getFilePathOrTemp(idHold);
+    tempFiles.push(idHoldPath);
+    const validation = await validateDocument(
+      idHoldPath,
+      idHold.doc_key || 'kyc_id_hold',
+      idHold.mime_type
+    );
+    validationResults['id_hold'] = validation;
+    if (!validation.isValid) {
+      validationErrors.push(`ID Hold validation failed: ${validation.errors.join(', ')}`);
+    }
+  }
+
+  // If any validation failed, throw structured error with per-doc details
+  if (validationErrors.length > 0) {
+    const details: Record<string, ValidationResult> = {};
+    if (validationResults['id_front'] && !validationResults['id_front'].isValid) details['id_front'] = validationResults['id_front'];
+    if (validationResults['id_back'] && !validationResults['id_back'].isValid) details['id_back'] = validationResults['id_back'];
+    if (validationResults['selfie'] && !validationResults['selfie'].isValid) details['selfie'] = validationResults['selfie'];
+    if (validationResults['id_hold'] && !validationResults['id_hold'].isValid) details['id_hold'] = validationResults['id_hold'];
+
+    const err: any = new Error('document_validation_failed');
+    err.code = 'document_validation_failed';
+    err.status = 422;
+    err.details = details;
+    throw err;
+  }
+
+  // OCR + parse front/back
+  let parsed: { surname?: string | undefined; firstNames?: string | undefined; idNumber?: string | undefined; dob?: string | undefined; gender?: string | undefined; country?: string | undefined } = {};
+  if (front && tempFiles[0]) {
+    const frontPath = tempFiles[0]; // Already created above during validation
+    let ocr = await analyzeDocument({ kind: 'local', path: frontPath });
+    // Try AnalyzeID when available; fall back to OCR
+    try {
+      const idOut = await analyzeIdSmart({ kind: 'local', path: frontPath });
+      // Map common keys if present
+      const surname = idOut.fields['SURNAME'];
+      const given = idOut.fields['GIVEN_NAMES'] || idOut.fields['GIVEN NAME'] || idOut.fields['GIVENNAME'] || idOut.fields['FIRST_NAMES'];
+      const idno = idOut.fields['IDENTITY_NUMBER'] || idOut.fields['IDENTITY NO'] || idOut.fields['ID_NUMBER'] || idOut.fields['DOCUMENT_NUMBER'];
+      const dob = idOut.fields['DATE_OF_BIRTH'] || idOut.fields['BIRTH_DATE'];
+      if (surname || given || idno || dob) {
+        parsed = { ...parsed, surname: surname || parsed.surname, firstNames: given || parsed.firstNames, idNumber: (idno || parsed.idNumber)?.replace?.(/\s+/g, ''), dob: dob || parsed.dob };
+      }
+    } catch {}
+    if (input.docSource === 'application') {
+      await saveDocumentOcr(front.id, 'ANALYZE_DOCUMENT', ocr as any);
+    }
+    // Detect if it's a driver's licence (heuristic); otherwise parse as ID card
+    const upper = (ocr.text || '').toUpperCase();
+    if (upper.includes('DRIVING LICENCE') || upper.includes('DRIVER') || upper.includes('LICENCE NO')) {
+      const pd = parseDriver(ocr.text);
+      parsed = { ...parsed, surname: pd.surname, firstNames: pd.firstNames, idNumber: pd.idNumber ?? pd.licenceNumber, dob: pd.dob, country: pd.country };
+    } else {
+      const pf = parseFront(ocr.text);
+      parsed = { ...parsed, surname: pf.surname, firstNames: pf.firstNames, idNumber: pf.idNumber, dob: pf.dob, country: pf.country };
+    }
+    if (env.KYC_DEBUG) {
+      // eslint-disable-next-line no-console
+      console.log('[KYC_DEBUG] Parsed fields (front):', parsed);
+      // eslint-disable-next-line no-console
+      console.log('[KYC_DEBUG] OCR text (head 800):', (ocr.text || '').slice(0, 800));
+    }
+  }
+  if (back && tempFiles[1]) {
+    const backPath = tempFiles[1]; // Already created above during validation
+    const ocrb = await analyzeDocument({ kind: 'local', path: backPath });
+    if (input.docSource === 'application') {
+      await saveDocumentOcr(back.id, 'ANALYZE_DOCUMENT', ocrb as any);
+    }
+    const pb = parseBack(ocrb.text);
+    parsed = { ...parsed, dob: parsed.dob || pb.dob, gender: pb.gender, country: parsed.country || pb.country };
+    if (env.KYC_DEBUG) {
+      // eslint-disable-next-line no-console
+      console.log('[KYC_DEBUG] Parsed fields (back):', parsed);
+      // eslint-disable-next-line no-console
+      console.log('[KYC_DEBUG] OCR back text (head 800):', (ocrb.text || '').slice(0, 800));
+    }
+  }
+
+  // Save identity row (upsert by session)
+  // Determine id_type from session.document_type and user_id
+  const sessTypeRows = await AppDataSource.query('SELECT TOP 1 user_id, document_type FROM kyc_sessions WHERE id=@0', [input.kycSessionId]);
+  const idType: 'ID_CARD'|'DRIVER_LICENCE'|'PASSPORT' = (sessTypeRows[0]?.document_type || 'ID_CARD');
+  const userId = sessTypeRows[0]?.user_id;
+  
+  // Ensure we have an id number for identity-bearing documents
+  if ((idType === 'ID_CARD' || idType === 'DRIVER_LICENCE' || idType === 'PASSPORT') && (!parsed.idNumber || String(parsed.idNumber).trim().length === 0)) {
+    const err: any = new Error('document_validation_failed');
+    err.code = 'document_validation_failed';
+    err.status = 422;
+    err.details = { id_front: { documentType: idType, isValid: false, errors: ['missing_id_number'], warnings: [], hints: [], extractedFields: {} } };
+    throw err;
+  }
+  
+  // Map parsed data (old schema) to new identity structure
+  // surname + firstNames => lastName + firstName
+  const nameParts = (parsed.firstNames || '').trim().split(/\s+/);
+  const firstName = nameParts[0] || null;
+  const middleName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : null;
+  
+  // Use new identityService to upsert identity
+  const { createOrUpdateIdentity } = await import('./identityService');
+  const identityData: Record<string, any> = {
+    idType: idType,
+  };
+  if (firstName) identityData.firstName = firstName;
+  if (middleName) identityData.middleName = middleName;
+  if (parsed.surname) identityData.lastName = parsed.surname;
+  if (parsed.dob) identityData.dateOfBirth = parsed.dob;
+  if (parsed.gender) identityData.sex = parsed.gender;
+  if (parsed.country) identityData.nationality = parsed.country;
+  if (parsed.idNumber) identityData.idNumber = parsed.idNumber;
+  
+  // Apply normalization to ensure consistent data format
+  const normalizedIdentityData = normalizeIdentityData(identityData);
+  
+  await createOrUpdateIdentity(
+    userId,
+    normalizedIdentityData,
+    String(input.kycSessionId),
+    {
+      verificationSource: 'AWS',
+      verifiedAt: new Date(),
+      extractedDataJson: JSON.stringify(parsed),
+    }
+  );
+
+  // Enhanced face comparisons: selfie vs id_front, id_back, id_hold
+  const comparisons: Array<{ compared_to: 'id_front' | 'id_back' | 'id_hold'; similarity: number; passed: boolean }> = [];
+
+  if (selfie && tempFiles[2]) {
+    // Compare selfie vs id_front
+    if (front && tempFiles[0]) {
+      const frontCompare = await compareFaces(
+        { kind: 'local', path: tempFiles[2] },
+        { kind: 'local', path: tempFiles[0] },
+        env.FACE_MATCH_THRESHOLD
+      );
+      comparisons.push({ compared_to: 'id_front', ...frontCompare });
+    }
+    
+    // Note: ID back comparison removed - Namibian IDs don't have photos on the back
+    // Only text information (DOB, address, etc.) is present
+    
+    // Compare selfie vs id_hold
+    if (idHold && tempFiles[3]) {
+      const holdCompare = await compareFaces(
+        { kind: 'local', path: tempFiles[2] },
+        { kind: 'local', path: tempFiles[3] },
+        env.FACE_MATCH_THRESHOLD
+      );
+      comparisons.push({ compared_to: 'id_hold', ...holdCompare });
+    }
+    
+    // Save all comparisons
+    for (const comp of comparisons) {
+      await AppDataSource.query(
+        `INSERT INTO selfie_comparisons (kyc_session_id, compared_to, similarity, threshold, passed)
+         VALUES (@0, @1, @2, @3, @4)`,
+        [input.kycSessionId, comp.compared_to, comp.similarity, env.FACE_MATCH_THRESHOLD, comp.passed ? 1 : 0]
+      );
+    }
+  }
+
+  // Cleanup temp files
+  for (const tempFile of tempFiles) {
+    await cleanupTempFile(tempFile);
+  }
+
+  return { parsed, comparisons };
+}
+
+/**
+ * Check if user has a valid liveness verification
+ */
+async function checkLivenessVerification(userId: string): Promise<{
+  hasLiveness: boolean;
+  confidence: number | null;
+  verifiedAt: Date | null;
+}> {
+  // Check for recent liveness verification (within last 24 hours)
+  const result = await AppDataSource.query(
+    `SELECT TOP 1 confidence_score, verified_at 
+     FROM liveness_verifications lv
+     INNER JOIN kyc_sessions ks ON lv.kyc_session_id = ks.id
+     WHERE ks.user_id = @0 
+       AND lv.status = 'SUCCEEDED'
+       AND lv.verified_at >= DATEADD(HOUR, -24, GETUTCDATE())
+     ORDER BY lv.verified_at DESC`,
+    [userId]
+  );
+  
+  if (result.length > 0) {
+    return {
+      hasLiveness: true,
+      confidence: parseFloat(result[0].confidence_score),
+      verifiedAt: result[0].verified_at,
+    };
+  }
+  
+  return {
+    hasLiveness: false,
+    confidence: null,
+    verifiedAt: null,
+  };
+}
+
+/**
+ * Verify consistency across multiple face comparisons
+ * Helps detect spoofing attempts where different photos are used
+ * 
+ * Note: AWS Rekognition returns similarity as percentage (0-100), not decimal (0-1.0)
+ */
+function validateComparisonConsistency(comparisons: Array<{ compared_to: string; similarity: number; passed: boolean }>): {
+  isConsistent: boolean;
+  reason?: string;
+} {
+  if (comparisons.length < 2) {
+    return { isConsistent: true };
+  }
+  
+  // All comparisons should have similar confidence levels
+  // If one passes with 98% but another fails with 60%, it's suspicious
+  // Similarities are already percentages (0-100), not decimals
+  const similarities = comparisons.map(c => c.similarity);
+  const maxSim = Math.max(...similarities);
+  const minSim = Math.min(...similarities);
+  const range = maxSim - minSim;
+  
+  // If range > 30 percentage points, flag as inconsistent
+  if (range > 30) {
+    return {
+      isConsistent: false,
+      reason: `Face comparison variance too high: ${range.toFixed(1)}% difference (max: ${maxSim.toFixed(1)}%, min: ${minSim.toFixed(1)}%)`,
+    };
+  }
+  
+  return { isConsistent: true };
+}
+
+export async function runKyc(kycSessionId: number) {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const sessRows = await AppDataSource.query(
+    `SELECT TOP 1 id, user_id, selfie_doc_id, id_front_doc_id, id_back_doc_id, id_hold_doc_id, document_type
+     FROM kyc_sessions WHERE id=@0`,
+    [kycSessionId]
+  );
+  if (!sessRows.length) throw new Error('session_not_found');
+  const sess = sessRows[0];
+
+  await AppDataSource.query(`UPDATE kyc_sessions SET status='PROCESSING' WHERE id=@0`, [kycSessionId]);
+  try {
+    const result = await processIdentity({
+      applicationId: null,
+      userId: sess.user_id ? String(sess.user_id) : null,
+      docSource: 'kyc',
+      kycSessionId,
+      idFrontDocId: sess.id_front_doc_id ?? undefined,
+      idBackDocId: sess.id_back_doc_id ?? undefined,
+      selfieDocId: sess.selfie_doc_id ?? undefined,
+      idHoldDocId: sess.id_hold_doc_id ?? undefined,
+    });
+    // Cross-user duplicate ID guard: prevent reuse of the same ID number by different users
+    const idNumber = (result.parsed.idNumber || '').trim();
+    if (idNumber) {
+      // Check identities with unique id_number constraint
+      const { isIdNumberInUse } = await import('./identityService');
+      const inUse = await isIdNumberInUse(idNumber, sess.user_id ? String(sess.user_id) : undefined);
+      if (inUse) {
+        await AppDataSource.query(`UPDATE kyc_sessions SET status='FAILED', updated_at=GETUTCDATE() WHERE id=@0`, [kycSessionId]);
+        const err: any = new Error('id_already_linked');
+        err.code = 'id_already_linked';
+        err.status = 409;
+        throw err;
+      }
+    }
+    // Check liveness verification
+    const livenessCheck = await checkLivenessVerification(sess.user_id ? String(sess.user_id) : '');
+    
+    // Check comparison consistency
+    const consistencyCheck = validateComparisonConsistency(result.comparisons || []);
+    
+    // Age/gender consistency (heuristic): compare parsed DOB to Rekognition AgeRange if available via selfie quality stored earlier
+    let inconsistent = false;
+    if (result.parsed.dob) {
+      const dob = new Date(result.parsed.dob);
+      const ageNow = new Date().getFullYear() - dob.getFullYear();
+      // Load latest selfie quality if we stored it somewhere; fallback none
+      // For simplicity, compare match similarity gate with age mismatch heuristic
+      if (ageNow < 10 || ageNow > 100) inconsistent = true;
+    }
+    
+    // Check if comparison consistency failed
+    if (!consistencyCheck.isConsistent) {
+      inconsistent = true;
+      console.warn(`[KYC] Comparison inconsistency detected for session ${kycSessionId}: ${consistencyCheck.reason}`);
+    }
+
+    // Pass if at least 2 out of 3 comparisons passed (if multiple comparisons present)
+    // Or if the single comparison passed (legacy flow)
+    const comparisons = result.comparisons || [];
+    const passedComparisons = comparisons.filter(c => c.passed).length;
+    const totalComparisons = comparisons.length;
+
+    let faceMatchPassed = false;
+    if (totalComparisons >= 2) {
+      // Multi-comparison: require at least 2 passes
+      faceMatchPassed = passedComparisons >= 2;
+    } else if (totalComparisons === 1) {
+      // Legacy single comparison
+      faceMatchPassed = passedComparisons === 1;
+    }
+
+    const passed = faceMatchPassed && !inconsistent ? 1 : 0;
+    
+    // Automated Review Flagging Logic
+    const flagParams: any = {
+      kycSessionId,
+      userId: sess.user_id,
+      passed: passed === 1,
+      inconsistent,
+      parsed: result.parsed,
+      idNumber,
+      comparisons,
+      livenessCheck
+    };
+    const shouldFlagForReview = await checkIfShouldFlagForReview(flagParams);
+    
+    if (shouldFlagForReview.shouldFlag) {
+      // Update status to PENDING_REVIEW instead of FAILED
+      await AppDataSource.query(
+        `UPDATE kyc_sessions SET status=@0, updated_at=GETUTCDATE() WHERE id=@1`,
+        ['PENDING_REVIEW', kycSessionId]
+      );
+      
+      // Create review record
+      await createKycReview({
+        kycSessionId,
+        reviewType: shouldFlagForReview.reviewType,
+        riskLevel: shouldFlagForReview.riskLevel,
+        notes: shouldFlagForReview.notes
+      });
+      
+      // Create risk event if high risk
+      if (shouldFlagForReview.riskLevel === RiskLevel.HIGH || shouldFlagForReview.riskLevel === RiskLevel.CRITICAL) {
+        const riskEventParams: any = {
+          kycSessionId,
+          eventType: shouldFlagForReview.riskEventType || RiskEventType.SUSPICIOUS_PATTERN,
+          riskLevel: shouldFlagForReview.riskLevel,
+          description: shouldFlagForReview.notes || 'KYC session flagged for manual review',
+          source: 'automated_kyc'
+        };
+        if (shouldFlagForReview.metadata) riskEventParams.metadata = shouldFlagForReview.metadata;
+        await createRiskEvent(riskEventParams);
+      }
+    } else {
+      // Normal pass/fail flow
+      await AppDataSource.query(
+        `UPDATE kyc_sessions SET status=@0, updated_at=GETUTCDATE() WHERE id=@1`,
+        [passed ? 'PASSED' : 'FAILED', kycSessionId]
+      );
+    }
+    // Update users table with KYC verification status
+    const userId: any = sess.user_id ?? null;
+    if (userId && passed) {
+      const passedAt = new Date();
+      const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
+      await AppDataSource.query(
+        `UPDATE users
+         SET kyc_status='PASSED', kyc_passed_at=@1, kyc_valid_until=@2, last_kyc_session_id=@3
+         WHERE id=@0`,
+        [userId, passedAt, validUntil, kycSessionId]
+      );
+    } else if (userId && !passed) {
+      // Set status to FAILED if KYC failed
+      await AppDataSource.query(
+        `UPDATE users
+         SET kyc_status='FAILED', last_kyc_session_id=@1
+         WHERE id=@0`,
+        [userId, kycSessionId]
+      );
+    }
+    // Save extracted data to normalized tables (identities, contact_details, addresses)
+    if (userId && passed) {
+      try {
+        const { createOrUpdateIdentity } = await import('./identityService');
+        const { upsertContactDetails } = await import('./contactService');
+        
+        // Parse names
+        let firstName: string | undefined;
+        let middleName: string | undefined;
+        if (result.parsed.firstNames) {
+          const names = String(result.parsed.firstNames).trim().split(/\s+/);
+          firstName = names[0] || undefined;
+          if (names.length > 1) {
+            middleName = names.slice(1).join(' ');
+          }
+        }
+        
+        // Prepare identity data
+        const identityData: any = {};
+        if (firstName) identityData.firstName = firstName;
+        if (middleName) identityData.middleName = middleName;
+        if (result.parsed.surname) identityData.lastName = String(result.parsed.surname);
+        if (result.parsed.dob) identityData.dateOfBirth = String(result.parsed.dob);
+        if (result.parsed.gender) identityData.sex = String(result.parsed.gender);
+        if (result.parsed.country) identityData.nationality = String(result.parsed.country);
+        if (sess.document_type) identityData.idType = sess.document_type;
+        if (result.parsed.idNumber) identityData.idNumber = String(result.parsed.idNumber);
+        
+        // Save identity with AWS verification
+        if (Object.keys(identityData).length > 0) {
+          await createOrUpdateIdentity(
+            String(userId),
+            identityData,
+            String(kycSessionId),
+            {
+              verificationSource: 'AWS',
+              verifiedAt: new Date(),
+              confidenceScore: result.confidence || null,
+              extractedDataJson: JSON.stringify(result.parsed)
+            }
+          );
+          console.log(`[KYC_EXTRACT] Saved identity for user ${userId} to normalized tables`);
+        }
+        
+        // Save contact details (email from user record)
+        const [userRecord] = await AppDataSource.query(
+          'SELECT email FROM users WHERE id=@0',
+          [userId]
+        );
+        if (userRecord && userRecord.email) {
+          await upsertContactDetails(String(userId), {
+            email: userRecord.email
+          });
+        }
+      } catch (extractErr) {
+        // eslint-disable-next-line no-console
+        console.error('[KYC_EXTRACT_ERROR]', extractErr);
+      }
+    }
+    // On PASS: generate certificate PDF with thumbnails, delete original images, insert certificate as kyc_document
+    if (passed) {
+      // Load identity row
+      const ident = await AppDataSource.query(
+        'SELECT TOP 1 last_name AS surname, first_name AS first_names, id_type, id_number, date_of_birth AS dob, nationality AS country, sex AS gender FROM identities WHERE kyc_session_id=@0',
+        [kycSessionId]
+      );
+      // Gather docs (with base64 thumbnails for HTML template)
+      const docs: Array<{ key: string; label: string; mimeType: string; img?: string }> = [];
+      const toThumb = async (label: string, id?: number | null) => {
+        if (!id) return;
+        const r = await AppDataSource.query('SELECT TOP 1 file_path, file_content, mime_type FROM kyc_documents WHERE id=@0', [id]);
+        if (!r.length) return;
+        try {
+          // Get file path or create temp file from blob
+          let filePath: string;
+          let tempFile: string | null = null;
+          
+          if (r[0].file_content) {
+            // Write blob to temp file
+            const fs = await import('fs');
+            const path = await import('path');
+            const os = await import('os');
+            tempFile = path.join(os.tmpdir(), `kyc_thumb_${id}_${Date.now()}.tmp`);
+            await fs.promises.writeFile(tempFile, Buffer.from(r[0].file_content));
+            filePath = tempFile;
+          } else if (r[0].file_path) {
+            filePath = decryptPath(r[0].file_path);
+          } else {
+            docs.push({ key: label.toLowerCase().replace(/\s+/g,'_'), label, mimeType: r[0].mime_type });
+            return;
+          }
+          
+          const b = await (await import('sharp')).default(filePath).resize(240, 180, { fit: 'cover' }).jpeg({ quality: 70 }).toBuffer();
+          docs.push({ key: label.toLowerCase().replace(/\s+/g,'_'), label, mimeType: 'image/jpeg', img: `data:image/jpeg;base64,${b.toString('base64')}` });
+          
+          // Cleanup temp file
+          if (tempFile) {
+            await cleanupTempFile(tempFile);
+          }
+        } catch {
+          docs.push({ key: label.toLowerCase().replace(/\s+/g,'_'), label, mimeType: r[0].mime_type });
+        }
+      };
+      await toThumb('ID Front', sess.id_front_doc_id ?? null);
+      await toThumb('ID Back', sess.id_back_doc_id ?? null);
+      await toThumb('Selfie', sess.selfie_doc_id ?? null);
+      await toThumb('ID Hold', sess.id_hold_doc_id ?? null);
+
+      // Build HTML template payload and render PDF
+      const payload = await buildCertificatePayload({
+        application: { id: 0, product: { keySlug: 'KYC' } },
+        identity: {
+          first_names: ident[0]?.first_names || '',
+          surname: ident[0]?.surname || '',
+          id_type: (sess as any).document_type || 'ID_CARD',
+          id_number: ident[0]?.id_number || '',
+          dob: ident[0]?.dob || undefined,
+          country: ident[0]?.country || undefined,
+        },
+        kyc: { id: kycSessionId, status: 'PASSED', face_similarity: result.comparisons?.[0]?.similarity ?? 0, docs },
+        orgName: 'PayToday',
+        publicVerifyBaseUrl: env.FRONTEND_ORIGIN || 'http://localhost:5173',
+        secret: (await import('../config/config')).config.certificates.signingSecret || 'changeme',
+      });
+      const pdfBuf = await renderCertificatePdf(payload);
+
+      // Insert certificate as a KYC document (store as blob)
+      await AppDataSource.query(
+        `INSERT INTO kyc_documents (user_id, doc_key, file_path, file_content, mime_type, size_bytes)
+         OUTPUT INSERTED.id VALUES (@0, 'kyc_certificate', '', @1, 'application/pdf', @2)`,
+        [sess.user_id, pdfBuf, pdfBuf.byteLength]
+      );
+
+      // Remove original image files and rows
+      const toDeleteIds: number[] = [];
+      if (sess.id_front_doc_id) toDeleteIds.push(Number(sess.id_front_doc_id));
+      if (sess.id_back_doc_id) toDeleteIds.push(Number(sess.id_back_doc_id));
+      if (sess.selfie_doc_id) toDeleteIds.push(Number(sess.selfie_doc_id));
+      if (sess.id_hold_doc_id) toDeleteIds.push(Number(sess.id_hold_doc_id));
+      for (const did of toDeleteIds) {
+        const r = await AppDataSource.query('SELECT TOP 1 file_path, file_content FROM kyc_documents WHERE id=@0', [did]);
+        if (r.length) {
+          // Only delete filesystem files if they exist (legacy documents)
+          if (r[0].file_path && !r[0].file_content) {
+            try { require('fs').unlinkSync(decryptPath(r[0].file_path)); } catch {}
+          }
+          // Blob documents don't need filesystem cleanup
+        }
+      }
+      if (toDeleteIds.length) {
+        // NULL out document references in kyc_sessions before deleting to avoid FK constraint violations
+        await AppDataSource.query(
+          `UPDATE kyc_sessions 
+           SET id_front_doc_id = NULL, 
+               id_back_doc_id = NULL, 
+               selfie_doc_id = NULL,
+               id_hold_doc_id = NULL
+           WHERE id = @0`,
+          [kycSessionId]
+        );
+        await AppDataSource.query(`DELETE FROM kyc_documents WHERE id IN (${toDeleteIds.map((_, i) => `@${i}`).join(',')})`, toDeleteIds);
+      }
+    }
+
+    return result;
+  } catch (e) {
+    await AppDataSource.query(`UPDATE kyc_sessions SET status='FAILED', updated_at=GETUTCDATE() WHERE id=@0`, [kycSessionId]);
+    throw e;
+  }
+}
+
+/**
+ * Determine if a KYC session should be flagged for manual review
+ */
+async function checkIfShouldFlagForReview(params: {
+  kycSessionId: number;
+  userId: string;
+  passed: boolean;
+  inconsistent: boolean;
+  comparisons: Array<{ compared_to: string; similarity: number; passed: boolean }>;
+  parsed: any;
+  idNumber: string;
+  livenessCheck?: { hasLiveness: boolean; confidence: number | null };
+}): Promise<{
+  shouldFlag: boolean;
+  reviewType: ReviewType | string;
+  riskLevel: RiskLevel | string;
+  notes: string;
+  riskEventType?: RiskEventType | string;
+  metadata?: Record<string, any>;
+}> {
+  const { kycSessionId, userId, passed, inconsistent, comparisons, parsed, idNumber, livenessCheck } = params;
+  
+  // 1. Check for low confidence face match across all comparisons
+  if (comparisons && comparisons.length > 0) {
+    for (const comparison of comparisons) {
+      if (!comparison.passed && comparison.similarity > 0) {
+        // Similarity is already a percentage (0-100) from AWS Rekognition
+        const confidencePercent = comparison.similarity;
+        
+        // If similarity is very low (< 70%), it's likely a different person
+        if (confidencePercent < 70) {
+          return {
+            shouldFlag: false, // Auto-reject, don't flag for review
+            reviewType: ReviewType.LOW_FACE_MATCH_CONFIDENCE,
+            riskLevel: RiskLevel.HIGH,
+            notes: `Face match confidence too low for ${comparison.compared_to}: ${confidencePercent.toFixed(1)}%`,
+          };
+        }
+        
+        // If similarity is between 70% and the threshold, flag for manual review
+        if (confidencePercent >= 70 && confidencePercent < env.FACE_MATCH_THRESHOLD) {
+          return {
+            shouldFlag: true,
+            reviewType: ReviewType.LOW_FACE_MATCH_CONFIDENCE,
+            riskLevel: RiskLevel.MEDIUM,
+            notes: `Face match confidence below threshold for ${comparison.compared_to}: ${confidencePercent.toFixed(1)}% (threshold: ${env.FACE_MATCH_THRESHOLD}%)`,
+            metadata: {
+              compared_to: comparison.compared_to,
+              similarity: comparison.similarity,
+              threshold: env.FACE_MATCH_THRESHOLD,
+            },
+          };
+        }
+      }
+    }
+  }
+  
+  // 2. Check for missing or low liveness confidence
+  if (livenessCheck && !livenessCheck.hasLiveness && env.REQUIRE_LIVENESS) {
+    return {
+      shouldFlag: true,
+      reviewType: ReviewType.MANUAL_ESCALATION,
+      riskLevel: RiskLevel.MEDIUM,
+      notes: 'Liveness check required but not completed',
+      metadata: { liveness_missing: true },
+    };
+  }
+  
+  if (livenessCheck && livenessCheck.hasLiveness && 
+      livenessCheck.confidence !== null && 
+      livenessCheck.confidence < env.LIVENESS_CONFIDENCE_THRESHOLD) {
+    return {
+      shouldFlag: true,
+      reviewType: ReviewType.LOW_FACE_MATCH_CONFIDENCE,
+      riskLevel: RiskLevel.HIGH,
+      notes: `Liveness confidence too low: ${livenessCheck.confidence.toFixed(1)}%`,
+      riskEventType: RiskEventType.SUSPICIOUS_PATTERN,
+      metadata: { liveness_confidence: livenessCheck.confidence },
+    };
+  }
+  
+  // 3. Check for age/gender inconsistency
+  if (inconsistent) {
+    return {
+      shouldFlag: true,
+      reviewType: ReviewType.IDENTITY_MISMATCH,
+      riskLevel: RiskLevel.HIGH,
+      notes: 'Age appears inconsistent with document data',
+      riskEventType: RiskEventType.IDENTITY_MISMATCH,
+      metadata: {
+        dob: parsed.dob,
+      },
+    };
+  }
+  
+  // 3. Check for duplicate identity usage
+  if (idNumber) {
+    const dupCheck = await checkDuplicateIdentity(idNumber, userId);
+    if (dupCheck.shouldFlag) {
+      return {
+        shouldFlag: true,
+        reviewType: ReviewType.SUSPECTED_FAKE_DOCUMENT,
+        riskLevel: RiskLevel.CRITICAL,
+        notes: `ID number already used by ${dupCheck.duplicateCount} other user(s): ${dupCheck.userIds.join(', ')}`,
+        riskEventType: RiskEventType.DUPLICATE_IDENTITY,
+        metadata: {
+          id_number: idNumber,
+          duplicate_user_ids: dupCheck.userIds,
+          duplicate_count: dupCheck.duplicateCount,
+        },
+      };
+    }
+  }
+  
+  // 4. Check for multiple recent failed attempts
+  const failedAttemptsCheck = await checkRecentFailedAttempts(userId, 24);
+  if (failedAttemptsCheck.shouldFlag) {
+    return {
+      shouldFlag: true,
+      reviewType: ReviewType.MANUAL_ESCALATION,
+      riskLevel: RiskLevel.HIGH,
+      notes: `User has ${failedAttemptsCheck.count} failed KYC attempts in the last 24 hours`,
+      riskEventType: RiskEventType.MULTIPLE_FAILED_ATTEMPTS,
+      metadata: {
+        failed_attempts: failedAttemptsCheck.count,
+        window_hours: 24,
+      },
+    };
+  }
+  
+  // 5. Check for missing critical data (potential document quality issues)
+  const hasCriticalData = parsed.firstNames && parsed.surname && parsed.idNumber && parsed.dob;
+  if (!hasCriticalData && !passed) {
+    return {
+      shouldFlag: true,
+      reviewType: ReviewType.DOCUMENT_QUALITY_ISSUES,
+      riskLevel: RiskLevel.MEDIUM,
+      notes: 'Missing critical identity data - possible document quality issues or unsupported document format',
+      metadata: {
+        has_first_names: !!parsed.firstNames,
+        has_surname: !!parsed.surname,
+        has_id_number: !!parsed.idNumber,
+        has_dob: !!parsed.dob,
+      },
+    };
+  }
+  
+  // No flags - proceed with normal pass/fail
+  return {
+    shouldFlag: false,
+    reviewType: ReviewType.MANUAL_ESCALATION,
+    riskLevel: RiskLevel.LOW,
+    notes: '',
+  };
+}
+
+export async function getKycResult(kycSessionId: number) {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const ident = await AppDataSource.query(
+    `SELECT TOP 1 last_name AS surname, first_name AS first_names, id_type, id_number, date_of_birth AS dob, nationality AS country, sex AS gender FROM identities WHERE kyc_session_id=@0`,
+    [kycSessionId]
+  );
+  const comps = await AppDataSource.query(
+    `SELECT compared_to, similarity, threshold, passed FROM selfie_comparisons WHERE kyc_session_id=@0 ORDER BY id DESC`,
+    [kycSessionId]
+  );
+  return { identity: ident[0] || null, comparisons: comps };
+}
+
+

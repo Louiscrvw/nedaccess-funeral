@@ -1,0 +1,356 @@
+
+:root {
+  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+  color: #003a29; /* NB_CONTRAST */
+  background: #e7f7f1; /* NB_TINT */
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  font-weight: 500;
+  color: #006341; /* NB_DARK */
+  text-decoration: inherit;
+}
+a:hover {
+  color: #004d36; /* NB_HERITAGE */
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+h1 {
+  font-size: 3.2em;
+  line-height: 1.1;
+}
+
+button {
+  border-radius: 8px;
+  border: 1px solid transparent;
+  padding: 0.6em 1.2em;
+  font-size: 1em;
+  font-weight: 500;
+  font-family: inherit;
+  background-color: #003a29; /* NB_CONTRAST */
+  cursor: pointer;
+  transition: border-color 0.25s;
+}
+button:hover {
+  border-color: #006341; /* NB_DARK */
+}
+button:focus,
+button:focus-visible {
+  outline: 4px auto -webkit-focus-ring-color;
+}
+
+/* Subtle document-textured background wrapper */
+.document-bg {
+  min-height: 100vh;
+  background-image: radial-gradient(rgba(0,0,0,0.05) 1px, transparent 1px);
+  background-size: 16px 16px;
+  background-color: #e7f7f1; /* NB_TINT */
+  filter: grayscale(0.1);
+}
+
+/* OCR Pre-filled Field Styles */
+.field-prefilled {
+  position: relative;
+  padding: 8px;
+  border-radius: 8px;
+  transition: all 0.3s ease-in-out;
+  animation: prefillFadeIn 0.5s ease-out;
+}
+
+.field-prefilled .MuiInputBase-root,
+.field-prefilled .MuiFormControl-root {
+  position: relative;
+}
+
+.field-prefilled input,
+.field-prefilled textarea,
+.field-prefilled select,
+.field-prefilled .MuiInputBase-root {
+  border-left: 3px solid #10a867;
+  background-color: rgba(16, 168, 103, 0.02);
+  transition: all 0.2s ease-in-out;
+}
+
+.field-prefilled input:focus,
+.field-prefilled textarea:focus,
+.field-prefilled select:focus,
+.field-prefilled .MuiInputBase-root.Mui-focused {
+  border-left-color: #0d8b56;
+  background-color: rgba(16, 168, 103, 0.05);
+  box-shadow: 0 0 0 2px rgba(16, 168, 103, 0.1);
+}
+
+/* Pre-fill badge animations */
+.prefill-badge-enter {
+  animation: slideInFromRight 0.3s ease-out;
+}
+
+@keyframes slideInFromRight {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes prefillFadeIn {
+  from {
+    opacity: 0;
+    background-color: rgba(16, 168, 103, 0.15);
+  }
+  to {
+    opacity: 1;
+    background-color: transparent;
+  }
+}
+
+/* Mobile-specific adjustments */
+@media (max-width: 600px) {
+  .field-prefilled input,
+  .field-prefilled textarea,
+  .field-prefilled .MuiInputBase-root {
+    border-left-width: 2px;
+  }
+  
+  .field-prefilled {
+    padding: 6px;
+  }
+}
+
+/* High contrast mode support */
+@media (prefers-contrast: high) {
+  .field-prefilled input,
+  .field-prefilled textarea,
+  .field-prefilled select,
+  .field-prefilled .MuiInputBase-root {
+    border-left-width: 4px;
+  }
+}
+
+/* Legacy badge styles (kept for backward compatibility) */
+.prefill-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  background: #10a867;
+  color: white;
+  font-size: 11px;
+  border-radius: 12px;
+  font-weight: 600;
+  margin-left: 8px;
+}
+
+.field-hint {
+  display: block;
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+/* Screen reader only content */
+.sr-only {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+/* =====================================
+   KYC Prefilled Fields Styling
+   ===================================== */
+
+/* Prefilled field container */
+.field-prefilled {
+  position: relative;
+}
+
+/* Prefilled input styling */
+.field-prefilled input,
+.field-prefilled textarea,
+.field-prefilled select {
+  border-left: 3px solid #4caf50 !important;
+  background-color: #f1f8f4;
+  transition: all 0.2s ease;
+}
+
+.field-prefilled input:focus,
+.field-prefilled textarea:focus,
+.field-prefilled select:focus {
+  background-color: white;
+  border-left-color: #2196f3 !important;
+}
+
+/* KYC Verified badge animation */
+.kyc-verified-badge {
+  animation: badge-enter 0.3s ease-in-out;
+}
+
+@keyframes badge-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Help text for prefilled fields */
+.prefill-help {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #666;
+  font-style: italic;
+}
+
+/* Prefill notifications */
+.prefill-notification {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background-color: #e3f2fd;
+  border-left: 4px solid #2196f3;
+  border-radius: 4px;
+  margin-bottom: 24px;
+  font-size: 14px;
+  color: #1565c0;
+}
+
+.prefill-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  background-color: #e8f5e9;
+  border-left: 4px solid #4caf50;
+  border-radius: 4px;
+  margin-bottom: 24px;
+  font-size: 14px;
+  color: #2e7d32;
+  font-weight: 500;
+}
+
+.prefill-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  background-color: #fff3e0;
+  border-left: 4px solid #ff9800;
+  border-radius: 4px;
+  margin-bottom: 24px;
+  font-size: 14px;
+  color: #e65100;
+}
+
+/* =====================================
+   Conditional Field/Section Transitions
+   ===================================== */
+
+/* Form section transitions */
+.form-section {
+  transition: opacity 0.3s ease, max-height 0.3s ease, margin 0.3s ease;
+  overflow: hidden;
+}
+
+.form-section[data-hidden="true"] {
+  opacity: 0;
+  max-height: 0;
+  margin: 0;
+  pointer-events: none;
+}
+
+.form-section[data-visible="true"] {
+  opacity: 1;
+  max-height: none;
+}
+
+/* Individual field transitions */
+.form-field {
+  transition: opacity 0.2s ease, max-height 0.2s ease, margin 0.2s ease;
+  overflow: hidden;
+}
+
+.form-field[data-hidden="true"] {
+  opacity: 0;
+  max-height: 0;
+  margin: 0;
+  pointer-events: none;
+}
+
+.form-field[data-visible="true"] {
+  opacity: 1;
+  max-height: none;
+}
+
+/* Field appear animation */
+@keyframes fieldAppear {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.form-field[data-visible="true"] {
+  animation: fieldAppear 0.3s ease-out;
+}
+
+/* Section appear animation */
+@keyframes sectionAppear {
+  from {
+    opacity: 0;
+    transform: translateY(-15px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.form-section[data-visible="true"] {
+  animation: sectionAppear 0.4s ease-out;
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  .form-section,
+  .form-field {
+    transition: none;
+    animation: none;
+  }
+  
+  .form-section[data-hidden="true"],
+  .form-field[data-hidden="true"] {
+    display: none;
+  }
+}
+
+/* Focus management for conditionally visible fields */
+.form-field[data-visible="true"] input:focus,
+.form-field[data-visible="true"] textarea:focus,
+.form-field[data-visible="true"] select:focus {
+  outline: 2px solid #006341; /* NB_DARK */
+  outline-offset: 2px;
+}

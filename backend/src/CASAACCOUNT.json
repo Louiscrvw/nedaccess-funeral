@@ -1,0 +1,201 @@
+{
+  "version": 1,
+  "productKey": "casa_account",
+  "title": "Transactional Account",
+  "description": "Open a current or savings account for your daily banking needs. Includes digital banking, SMS notifications, and convenient branch access.",
+  "shortDescription": "Full-service transactional banking account",
+  "targetAudience": "both",
+  "visibility": {
+    "user": true,
+    "agent": true,
+    "admin": true
+  },
+  "workflow": {
+    "initial": "APPLICATION",
+    "states": [
+      { "key": "APPLICATION", "label": "Application", "editableBy": ["user", "agent"], "transitions": [{ "to": "SUBMITTED", "action": "submit" }] },
+      { "key": "SUBMITTED", "label": "Submitted", "editableBy": ["admin", "ops", "agent"], "transitions": [{ "to": "ONBOARDED", "action": "verify_and_onboard" }] },
+      { "key": "ONBOARDED", "label": "Onboarded", "terminal": true }
+    ]
+  },
+  "sections": [
+    {
+      "key": "agent_info",
+      "title": "Agent Information",
+      "fields": [
+        { "key": "agent_number", "label": "Agent Number", "type": "alphanumeric", "required": false, "readonly": true, "prefillFromKyc": "users.agent_number", "userside": false }
+      ]
+    },
+    {
+      "key": "personal_details",
+      "title": "Personal Details",
+      "description": "Your legal name and birth information as it appears on your identification document.",
+      "fields": [
+        { "key": "title", "label": "Title", "type": "dropdown", "optionsCategory": "title", "required": true, "userside": true },
+        { "key": "first_name", "label": "First Name", "type": "text", "required": true, "userside": true },
+        { "key": "middle_name", "label": "Middle Name", "type": "text", "required": false, "userside": true },
+        { "key": "last_name", "label": "Last Name", "type": "text", "required": true, "userside": true },
+        { "key": "initials", "label": "Initials (Derived)", "type": "text", "required": false, "userside": false, "derived": true, "notes": "Derived from first/middle/last names" },
+        { "key": "place_of_birth", "label": "Place of Birth", "type": "text", "required": true, "userside": true },
+        { "key": "country_of_birth", "label": "Country of Birth", "type": "dropdown", "optionsCategory": "country", "required": true, "userside": true },
+        { "key": "nationality", "label": "Nationality", "type": "dropdown", "optionsCategory": "nationality", "required": true, "userside": true },
+        { "key": "residence_status", "label": "Residence Status", "type": "dropdown", "optionsCategory": "residence_status", "required": true, "userside": true },
+        { "key": "resident_country", "label": "Country of Residence", "type": "dropdown", "optionsCategory": "country", "required": true, "userside": true },
+        { "key": "sex", "label": "Sex", "type": "dropdown", "optionsCategory": "gender", "required": true, "userside": true },
+        { "key": "frequency", "label": "Income Frequency", "type": "dropdown", "optionsCategory": "income_frequency", "required": true, "userside": true }
+      ]
+    },
+
+    {
+      "key": "employment",
+      "title": "Employment",
+      "description": "Your current employment and occupation details.",
+      "fields": [
+        { "key": "employment_status", "label": "Employment Status", "type": "dropdown", "optionsCategory": "employment_status", "required": true, "userside": true },
+        { "key": "designation", "label": "Occupation / Designation", "type": "text", "required": true, "userside": true },
+        { "key": "employer", "label": "Employer", "type": "text", "required": true, "userside": true },
+        { "key": "married_icop", "label": "Married In Community of Property (ICoP)", "type": "boolean", "required": true, "userside": true }
+      ]
+    },
+
+    {
+      "key": "contact_details",
+      "title": "Contact Details",
+      "description": "Your primary contact details and communication preferences.",
+      "fields": [
+        { "key": "mob_isd_no", "label": "Mobile Country Dial Code", "type": "dropdown", "optionsCategory": "country_dial_code", "required": true, "userside": true },
+        { "key": "mobile_number", "label": "Mobile Number", "type": "text", "required": true, "userside": true },
+        { "key": "e_mail", "label": "Email Address", "type": "text", "required": true, "userside": true },
+
+        { "key": "comm_email", "label": "Allow Email Communication", "type": "boolean", "required": false, "userside": true },
+        { "key": "comm_mobile", "label": "Allow Mobile/SMS Communication", "type": "boolean", "required": false, "userside": true },
+        { "key": "comm_telephone", "label": "Allow Telephone Communication", "type": "boolean", "required": false, "userside": true },
+        { "key": "comm_direct_mail", "label": "Allow Direct Mail (Post)", "type": "boolean", "required": false, "userside": true }
+      ]
+    },
+
+    {
+      "key": "postal_address",
+      "title": "Postal Address",
+      "description": "Where you receive mail.",
+      "fields": [
+        { "key": "post_addr_line_1", "label": "Line 1", "type": "text", "required": true, "userside": true },
+        { "key": "post_addr_line_2", "label": "Line 2", "type": "text", "required": false, "userside": true },
+        { "key": "post_addr_suburb", "label": "Suburb", "type": "text", "required": false, "userside": true },
+        { "key": "post_addr_town_city", "label": "Town/City", "type": "text", "required": true, "userside": true },
+        { "key": "post_addr_region", "label": "Region/State/Province", "type": "dropdown", "optionsCategory": "region", "required": true, "userside": true, "visibleWhen": { "field": "postal_address.post_addr_type", "equals": "NAMIBIAN_ADDRESS" } },
+        { "key": "post_addr_region_text", "label": "Region/State/Province (Free Text)", "type": "text", "required": true, "userside": true, "visibleWhen": { "field": "postal_address.post_addr_type", "equals": "FOREIGN_ADDRESS" } },
+        { "key": "post_addr_zip_code", "label": "ZIP/Postal Code", "type": "text", "required": true, "userside": true },
+        { "key": "post_addr_country", "label": "Country", "type": "dropdown", "optionsCategory": "country", "required": true, "userside": true }
+      ]
+    },
+
+    {
+      "key": "physical_address",
+      "title": "Residential / Physical Address",
+      "description": "Where you live permanently.",
+      "fields": [
+        { "key": "perm_addr_unit_erf_num", "label": "Unit/ERF Number", "type": "text", "required": false, "userside": true },
+        { "key": "perm_addr_building_name", "label": "Building Name", "type": "text", "required": false, "userside": true },
+        { "key": "perm_addr_street_num", "label": "Street Number", "type": "text", "required": false, "userside": true },
+        { "key": "perm_addr_street_name", "label": "Street Name", "type": "text", "required": true, "userside": true },
+        { "key": "perm_addr_suburb", "label": "Suburb", "type": "text", "required": false, "userside": true },
+        { "key": "perm_addr_town_city", "label": "Town/City", "type": "text", "required": true, "userside": true },
+        { "key": "perm_addr_region", "label": "Region/State/Province", "type": "dropdown", "optionsCategory": "region", "required": true, "userside": true, "visibleWhen": { "field": "physical_address.perm_addr_type", "equals": "NAMIBIAN_ADDRESS" } },
+        { "key": "perm_addr_region_text", "label": "Region/State/Province (Free Text)", "type": "text", "required": true, "userside": true, "visibleWhen": { "field": "physical_address.perm_addr_type", "equals": "FOREIGN_ADDRESS" } },
+        { "key": "perm_addr_zip_code", "label": "ZIP/Postal Code", "type": "text", "required": true, "userside": true },
+        { "key": "perm_addr_country", "label": "Country", "type": "dropdown", "optionsCategory": "country", "required": true, "userside": true }
+      ]
+    },
+
+    {
+      "key": "branch_preference",
+      "title": "Preferred Branch",
+      "description": "Select your preferred branch for in-person services.",
+      "fields": [
+        { "key": "branch", "label": "Branch", "type": "dropdown", "optionsCategory": "branch", "required": true, "userside": true }
+      ]
+    },
+
+    {
+      "key": "identification",
+      "title": "Identification",
+      "description": "Provide your ID or Passport details as applicable.",
+      "fields": [
+        { "key": "unique_id_name", "label": "Identification Type", "type": "dropdown", "optionsCategory": "id_type", "required": true, "userside": true },
+        { "key": "unique_id_value", "label": "Identification Number", "type": "alphanumeric", "required": true, "userside": true },
+
+        { "key": "ppt_iss_date", "label": "Passport Issue Date", "type": "date", "required": false, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" } },
+        { "key": "ppt_exp_date", "label": "Passport Expiry Date", "type": "date", "required": false, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" } },
+        { "key": "ppt_iss_place", "label": "Passport Issue Place", "type": "text", "required": false, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" } },
+        { "key": "ppt_iss_country", "label": "Passport Issue Country", "type": "dropdown", "optionsCategory": "country", "required": false, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" } },
+
+        { "key": "national_id_place_issue", "label": "National ID Place of Issue", "type": "text", "required": false, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "NATIONAL_ID" } }
+      ]
+    },
+
+    {
+      "key": "marketing_and_compliance",
+      "title": "Marketing & Regulatory Declarations",
+      "description": "Your marketing preferences and regulatory compliance.",
+      "fields": [
+        { "key": "mrking_special_offers", "label": "Receive Special Offers", "type": "boolean", "required": false, "userside": true },
+        { "key": "mrking_exclusive_offers", "label": "Receive Exclusive Offers", "type": "boolean", "required": false, "userside": true },
+        { "key": "mrking_research_org", "label": "Receive Research & Organisation Updates", "type": "boolean", "required": false, "userside": true },
+        { "key": "mrking_any_method", "label": "Allow Any Contact Method", "type": "boolean", "required": false, "userside": true },
+        { "key": "mrking_consent_date", "label": "Marketing Consent Date", "type": "date", "required": false, "userside": false },
+
+        { "key": "geog_area", "label": "Geographical Area (Region)", "type": "dropdown", "optionsCategory": "region", "required": true, "userside": true }
+      ]
+    },
+
+    {
+      "key": "digital_channel_prefs",
+      "title": "Digital & SMS Preferences",
+      "description": "Let us know if you want digital banking and SMS updates.",
+      "fields": [
+        { "key": "electronic_banking", "label": "Create Electronic Banking Profile", "type": "boolean", "required": true, "userside": true },
+        { "key": "sms_enabled", "label": "Enable SMS Notifications", "type": "boolean", "required": true, "userside": true }
+      ]
+    },
+
+    {
+      "key": "income_profile",
+      "title": "Income & Sources of Funds",
+      "description": "Your total monthly income and sources of funds.",
+      "fields": [
+        { "key": "total_income", "label": "Total Monthly Income (N$)", "type": "numeric", "min": 0, "required": true, "userside": true },
+
+        { "key": "srcfunds_trading_in_financial_instruments", "label": "Trading in Financial Instruments", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_local_property_investment", "label": "Local Property Investment", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_interest_income", "label": "Interest Income", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_professional_business", "label": "Professional / Business Income", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_royalties_and_license_fees", "label": "Royalties & Licence Fees", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_self_employed", "label": "Self-Employed Income", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_government_grants_and_subsidies", "label": "Government Grants & Subsidies", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_foreign_investments_returns", "label": "Foreign Investment Returns", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_maintenance", "label": "Maintenance", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_foreign_investment_property", "label": "Foreign Investment Property", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_other_source_of_funds", "label": "Other Source of Funds", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_allowance_family_assistance", "label": "Allowance / Family Assistance", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_interest", "label": "Interest (Other)", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_donations_gift", "label": "Donations / Gift", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_court_order", "label": "Court Order", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_commission", "label": "Commission", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_business_concern", "label": "Business Concern", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_salary_earner", "label": "Salary Earner", "type": "boolean", "required": false, "userside": true },
+        { "key": "srcfunds_pensioner", "label": "Pensioner", "type": "boolean", "required": false, "userside": true }
+      ]
+    },
+
+    {
+      "key": "indemnity",
+      "title": "Indemnity & Electronic Interactions",
+      "description": "Consent to electronic interactions and select your preferred electronic channel (if applicable).",
+      "fields": [
+        { "key": "indemnity", "label": "I agree to electronic interactions (indemnity)", "type": "boolean", "required": true, "userside": true },
+        { "key": "indemnity_reason", "label": "Preferred Electronic Method", "type": "dropdown", "optionsCategory": "indemnity_reason", "required": true, "userside": true, "visibleWhen": { "field": "indemnity.indemnity", "equals": true } }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+import { Entity, PrimaryGeneratedColumn, Column, Index, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn, OneToMany } from 'typeorm';
+
+export type ApplicationStatus = 'DRAFT' | 'SUBMITTED' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+@Entity({ name: 'applications' })
+export class Application {
+  @PrimaryGeneratedColumn({ type: 'bigint' })
+  id!: string;
+
+  @Index('idx_app_user')
+  @Column({ name: 'user_id', type: 'varchar', length: 64 })
+  userId!: string;
+
+  @Index('idx_app_product')
+  @Column({ name: 'product_id', type: 'bigint' })
+  productId!: string;
+
+  @Index('idx_app_status')
+  @Column({ 
+    type: 'varchar', 
+    length: 20, 
+    default: 'DRAFT',
+    enum: ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'CANCELLED']
+  })
+  status!: ApplicationStatus;
+
+  @Column({ name: 'computed_snapshot', type: 'text', nullable: true })
+  computedSnapshot!: string | null;
+
+  @CreateDateColumn({ name: 'created_at', type: 'datetime2', default: () => 'GETUTCDATE()' })
+  createdAt!: Date;
+
+  @UpdateDateColumn({ name: 'updated_at', type: 'datetime2', default: () => 'GETUTCDATE()' })
+  updatedAt!: Date;
+
+  // Relations
+  @ManyToOne('Product', 'applications')
+  @JoinColumn({ name: 'product_id' })
+  product!: any;
+
+  @OneToMany('ApplicationAnswer', 'application')
+  answers!: any[];
+
+  @OneToMany('ApplicationSectionAnswer', 'application')
+  sectionAnswers!: any[];
+
+  @OneToMany('ApplicationDocument', 'application')
+  documents!: any[];
+}

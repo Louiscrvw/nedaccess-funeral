@@ -1,0 +1,54 @@
+---
+description: Enforce centralized theming. Use tokens from src/theme.ts; avoid hard-coded colors/gradients.
+globs:
+  - "src/**/*.{ts,tsx}"
+  - "README.md"
+  - ".cursor/**"
+alwaysApply: true
+---
+
+# Theming Rules (enforced)
+
+Location of theme: `src/theme.ts`
+Applied in: `src/app/router.tsx` via MUI `ThemeProvider`
+
+## Tokens
+
+- `palette.header`:
+  - `bg`: App header background color
+  - `tabIndicator`: Tab indicator color
+  - `tabText`: Header tab text color
+- `palette.gradients`:
+  - `primary`: Main brand gradient
+  - `warning`: Warning CTA gradient
+  - `info`: Informational/secondary gradient
+  - `success`: Success gradient
+  - `blue`: Blue variant
+  - `neutral`: Skeleton/placeholder gradient
+  - `highlight`: Marketing highlight gradient
+
+## Usage
+
+Use theme tokens with `sx={(t) => ...}` or `useTheme()`:
+
+```tsx
+// Background
+<Box sx={{ background: (t) => t.palette.gradients.primary }} />
+
+// Header example
+<AppBar sx={{ backgroundColor: (t) => t.palette.header.bg }} />
+
+// Tab indicator
+<Tabs slotProps={{ indicator: { sx: { backgroundColor: (t) => t.palette.header.tabIndicator } } }} />
+```
+
+## Do / Don't
+
+- DO: Reference tokens from `src/theme.ts`
+- DON'T: Hard-code colors or gradients in components/pages
+
+## Adding new tokens
+
+1) Extend the `declare module '@mui/material/styles'` block in `src/theme.ts`
+2) Add default values inside `createTheme({ palette: { ... } })`
+3) Replace inline styles to use the new token

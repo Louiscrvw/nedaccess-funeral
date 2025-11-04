@@ -1,0 +1,1156 @@
+{
+  "info": {
+    "name": "NedAccess API",
+    "_postman_id": "nedaccess-main-collection",
+    "description": "Complete API collection for NedAccess backend.\n\n**Setup Instructions:**\n1. Import this collection into Postman\n2. Import an environment file (Local or Staging)\n3. For authenticated endpoints: Login first, then use the returned accessToken\n4. For integration endpoints: Use your API key as {{integrationToken}}\n\n**Updated:** 2025-10-14",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"user@example.com\",\n  \"password\": \"Passw0rd!\",\n  \"role\": \"applicant\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "register"]
+            }
+          }
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    if (jsonData.accessToken) {",
+                  "        pm.environment.set('accessToken', jsonData.accessToken);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"user@example.com\",\n  \"password\": \"Passw0rd!\",\n  \"authSource\": \"local\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login"]
+            },
+            "description": "Login and automatically set accessToken in environment"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Profile",
+      "item": [
+        {
+          "name": "Get Profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/profile",
+              "host": ["{{baseUrl}}"],
+              "path": ["profile"]
+            }
+          }
+        },
+        {
+          "name": "Update Profile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cellphone_number\": \"+27123456789\",\n  \"kycAnswers\": {\n    \"first_names\": \"John\",\n    \"surname\": \"Doe\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/profile",
+              "host": ["{{baseUrl}}"],
+              "path": ["profile"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Applications",
+      "item": [
+        {
+          "name": "Create Application",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productKey\": \"{{productKey}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/applications",
+              "host": ["{{baseUrl}}"],
+              "path": ["applications"]
+            }
+          }
+        },
+        {
+          "name": "List Applications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/applications",
+              "host": ["{{baseUrl}}"],
+              "path": ["applications"]
+            }
+          }
+        },
+        {
+          "name": "Get Application",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["applications", "{{applicationId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Answers",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"answers\": {\n    \"company_name\": \"Acme Corp\",\n    \"annual_revenue\": \"5000000\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/answers",
+              "host": ["{{baseUrl}}"],
+              "path": ["applications", "{{applicationId}}", "answers"]
+            }
+          }
+        },
+        {
+          "name": "Update Section",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"data\": {\n    \"employer\": \"Acme Corp\",\n    \"position\": \"Manager\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/section/{{sectionKey}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["applications", "{{applicationId}}", "section", "{{sectionKey}}"]
+            }
+          }
+        },
+        {
+          "name": "Submit Application",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/submit?force=false",
+              "host": ["{{baseUrl}}"],
+              "path": ["applications", "{{applicationId}}", "submit"],
+              "query": [
+                {
+                  "key": "force",
+                  "value": "false"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Prefill from KYC",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/prefill-from-kyc",
+              "host": ["{{baseUrl}}"],
+              "path": ["applications", "{{applicationId}}", "prefill-from-kyc"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Forms",
+      "item": [
+        {
+          "name": "Get Form by Product Key",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/forms/{{productKey}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["forms", "{{productKey}}"]
+            }
+          }
+        },
+        {
+          "name": "Get Product Form",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/products/{{productKey}}/form",
+              "host": ["{{baseUrl}}"],
+              "path": ["products", "{{productKey}}", "form"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Documents & Uploads",
+      "item": [
+        {
+          "name": "Upload File",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/uploads",
+              "host": ["{{baseUrl}}"],
+              "path": ["uploads"]
+            }
+          }
+        },
+        {
+          "name": "Get Presigned URL",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filename\": \"document.pdf\",\n  \"mimeType\": \"application/pdf\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/uploads/presign",
+              "host": ["{{baseUrl}}"],
+              "path": ["uploads", "presign"]
+            }
+          }
+        },
+        {
+          "name": "Attach Document to Application",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"docKey\": \"payslip\",\n  \"filePath\": \"/uploads/user123/file.pdf\",\n  \"mimeType\": \"application/pdf\",\n  \"sizeBytes\": 123456\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/documents",
+              "host": ["{{baseUrl}}"],
+              "path": ["applications", "{{applicationId}}", "documents"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "KYC Sessions",
+      "item": [
+        {
+          "name": "Create KYC Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicationId\": {{applicationId}}\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/kyc/sessions",
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "sessions"]
+            }
+          }
+        },
+        {
+          "name": "Attach Document to KYC Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"selfie\",\n  \"applicationDocumentId\": {{documentId}}\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/kyc/sessions/{{kycSessionId}}/attach",
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "sessions", "{{kycSessionId}}", "attach"]
+            }
+          }
+        },
+        {
+          "name": "Run KYC Verification",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/kyc/sessions/{{kycSessionId}}/run",
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "sessions", "{{kycSessionId}}", "run"]
+            }
+          }
+        },
+        {
+          "name": "Get KYC Result",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/kyc/sessions/{{kycSessionId}}/result",
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "sessions", "{{kycSessionId}}", "result"]
+            }
+          }
+        },
+        {
+          "name": "Delete KYC Session",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/kyc/sessions/{{kycSessionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "sessions", "{{kycSessionId}}"]
+            }
+          }
+        },
+        {
+          "name": "Generate KYC Certificate",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/kyc/sessions/{{kycSessionId}}/certificate",
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "sessions", "{{kycSessionId}}", "certificate"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "KYC Identity & Liveness",
+      "item": [
+        {
+          "name": "Parse Identity Document",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicationId\": {{applicationId}},\n  \"kycSessionId\": {{kycSessionId}}\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/kyc/identity/parse",
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "identity", "parse"]
+            }
+          }
+        },
+        {
+          "name": "Start Liveness Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicationId\": {{applicationId}}\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/kyc/liveness/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "liveness", "start"]
+            }
+          }
+        },
+        {
+          "name": "Get Liveness Result",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/kyc/liveness/{{livenessSessionId}}/result",
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "liveness", "{{livenessSessionId}}", "result"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Document Analysis",
+      "item": [
+        {
+          "name": "Analyze Payslip",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicationDocumentId\": {{documentId}}\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/payslip/analyze",
+              "host": ["{{baseUrl}}"],
+              "path": ["applications", "{{applicationId}}", "payslip", "analyze"]
+            }
+          }
+        },
+        {
+          "name": "Analyze Bank Statement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicationDocumentId\": {{documentId}}\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/bank-statement/analyze",
+              "host": ["{{baseUrl}}"],
+              "path": ["applications", "{{applicationId}}", "bank-statement", "analyze"]
+            }
+          }
+        },
+        {
+          "name": "Analyze Address Proof",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicationDocumentId\": {{documentId}}\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/applications/{{applicationId}}/address-proof/analyze",
+              "host": ["{{baseUrl}}"],
+              "path": ["applications", "{{applicationId}}", "address-proof", "analyze"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Lookups",
+      "item": [
+        {
+          "name": "Get Lookup Values",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lookups/{{category}}?q=",
+              "host": ["{{baseUrl}}"],
+              "path": ["lookups", "{{category}}"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "Optional search query"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Integration API (API Key Required)",
+      "description": "Third-party integration endpoints requiring API key authentication",
+      "auth": {
+        "type": "apikey",
+        "apikey": [
+          {
+            "key": "key",
+            "value": "Authorization",
+            "type": "string"
+          },
+          {
+            "key": "value",
+            "value": "ApiKey {{integrationToken}}",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "List Applications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/integrations/applications?status=SUBMITTED&page=1&limit=50",
+              "host": ["{{baseUrl}}"],
+              "path": ["integrations", "applications"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "SUBMITTED",
+                  "description": "Filter by status"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Page number"
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "description": "Results per page (max 100)"
+                },
+                {
+                  "key": "product_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Filter by product ID"
+                },
+                {
+                  "key": "user_email",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Filter by user email"
+                },
+                {
+                  "key": "date_from",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Filter from date (ISO 8601)"
+                },
+                {
+                  "key": "date_to",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Filter to date (ISO 8601)"
+                }
+              ]
+            },
+            "description": "List and search applications with filtering and pagination. Requires scope: applications:read"
+          }
+        },
+        {
+          "name": "Get Application Details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/integrations/applications/{{applicationId}}/details",
+              "host": ["{{baseUrl}}"],
+              "path": ["integrations", "applications", "{{applicationId}}", "details"]
+            },
+            "description": "Get full application details including answers, sections, documents, KYC session, identity, and comparisons. Requires scope: applications:read"
+          }
+        },
+        {
+          "name": "Create Application",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_email\": \"user@example.com\",\n  \"product_id\": 1,\n  \"answers\": {\n    \"company_name\": \"Acme Corp\",\n    \"annual_revenue\": \"5000000\"\n  },\n  \"sections\": {\n    \"employment\": {\n      \"employer\": \"Acme Corp\",\n      \"position\": \"Manager\"\n    }\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/integrations/applications",
+              "host": ["{{baseUrl}}"],
+              "path": ["integrations", "applications"]
+            },
+            "description": "Create a new application for an existing user. User must already exist in the system. Requires scope: applications:write"
+          }
+        },
+        {
+          "name": "Update Application Status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"APPROVED\",\n  \"reason\": \"All documentation verified\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/integrations/applications/{{applicationId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["integrations", "applications", "{{applicationId}}", "status"]
+            },
+            "description": "Update application status (APPROVED, REJECTED, SUBMITTED, DRAFT). Changes are logged to audit trail. Requires scope: applications:write"
+          }
+        },
+        {
+          "name": "Edit Application Answers",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"edits\": [\n    { \"key\": \"company_name\", \"value\": \"New Acme Corp\" },\n    { \"key\": \"annual_revenue\", \"value\": \"6000000\" }\n  ],\n  \"reason\": \"Customer provided updated information\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/integrations/applications/{{applicationId}}/edit-answers",
+              "host": ["{{baseUrl}}"],
+              "path": ["integrations", "applications", "{{applicationId}}", "edit-answers"]
+            },
+            "description": "Edit individual field answers. All edits are logged to audit trail with old/new values. Requires scope: applications:edit"
+          }
+        },
+        {
+          "name": "Edit Application Section",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sectionKey\": \"employment\",\n  \"json\": {\n    \"employer\": \"New Acme Corp\",\n    \"position\": \"Senior Manager\",\n    \"years\": 5\n  },\n  \"reason\": \"Updated employment information\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/integrations/applications/{{applicationId}}/edit-section",
+              "host": ["{{baseUrl}}"],
+              "path": ["integrations", "applications", "{{applicationId}}", "edit-section"]
+            },
+            "description": "Edit entire section data. Changes are logged to audit trail. Requires scope: applications:edit"
+          }
+        },
+        {
+          "name": "Get User Profile & KYC",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/integrations/users/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["integrations", "users", "{{userId}}"]
+            },
+            "description": "Get user profile and KYC data including verification status and validity dates. Requires scope: users:read"
+          }
+        },
+        {
+          "name": "List Application Documents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/integrations/applications/{{applicationId}}/documents",
+              "host": ["{{baseUrl}}"],
+              "path": ["integrations", "applications", "{{applicationId}}", "documents"]
+            },
+            "description": "List all documents for an application with metadata (type, size, mime type, upload date). Requires scope: documents:read"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "description": "Admin endpoints requiring admin or ops role",
+      "item": [
+        {
+          "name": "API Keys",
+          "item": [
+            {
+              "name": "Generate API Key",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Partner ABC Inc.\",\n  \"scopes\": [\"applications:read\", \"applications:write\"],\n  \"expiresInDays\": 365\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/api-keys",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "api-keys"]
+                },
+                "description": "Generate a new API key for third-party integration. ⚠️ The full key is only returned once! Requires admin or ops role."
+              }
+            },
+            {
+              "name": "List API Keys",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/api-keys",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "api-keys"]
+                },
+                "description": "List all API keys with status, last used timestamp, and audit information. Requires admin or ops role."
+              }
+            },
+            {
+              "name": "Get API Key Details",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/api-keys/{{apiKeyId}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "api-keys", "{{apiKeyId}}"]
+                },
+                "description": "Get detailed information about a specific API key. Requires admin or ops role."
+              }
+            },
+            {
+              "name": "Revoke API Key",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Contract terminated\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/api-keys/{{apiKeyId}}/revoke",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "api-keys", "{{apiKeyId}}", "revoke"]
+                },
+                "description": "Permanently revoke an API key. This action cannot be undone. Requires admin or ops role."
+              }
+            },
+            {
+              "name": "Deactivate API Key",
+              "request": {
+                "method": "PATCH",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/api-keys/{{apiKeyId}}/deactivate",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "api-keys", "{{apiKeyId}}", "deactivate"]
+                },
+                "description": "Temporarily deactivate an API key. Can be reactivated later. Requires admin or ops role."
+              }
+            },
+            {
+              "name": "Activate API Key",
+              "request": {
+                "method": "PATCH",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/api-keys/{{apiKeyId}}/activate",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "api-keys", "{{apiKeyId}}", "activate"]
+                },
+                "description": "Reactivate a deactivated API key. Cannot activate revoked keys. Requires admin or ops role."
+              }
+            }
+          ]
+        },
+        {
+          "name": "KYC Reviews",
+          "item": [
+            {
+              "name": "List Pending Reviews",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/kyc/reviews",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "kyc", "reviews"]
+                },
+                "description": "Get list of pending KYC reviews that require manual verification. Requires admin or ops role."
+              }
+            },
+            {
+              "name": "Process KYC Review",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"action\": \"APPROVE\",\n  \"reason\": \"Identity verified manually\",\n  \"notes\": \"All documents match and are valid\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/kyc/reviews/{{kycSessionId}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "kyc", "reviews", "{{kycSessionId}}"]
+                },
+                "description": "Approve or reject a pending KYC review. Updates user KYC status and sends email notification. Requires admin or ops role."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Risk Events",
+          "item": [
+            {
+              "name": "List Unresolved Risk Events",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/risk/events",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "risk", "events"]
+                },
+                "description": "Get list of unresolved high-risk events. Requires admin or ops role."
+              }
+            },
+            {
+              "name": "Create Risk Event",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"userId\": \"user_123\",\n  \"kycSessionId\": 456,\n  \"eventType\": \"MANUAL_REVIEW\",\n  \"riskLevel\": \"HIGH\",\n  \"description\": \"Suspicious document detected\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/risk/events",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "risk", "events"]
+                },
+                "description": "Manually create a risk event. Requires admin or ops role."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Forms",
+          "item": [
+            {
+              "name": "Activate Form Version",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"version\": 1\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/forms/{{productKey}}/activate",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "forms", "{{productKey}}", "activate"]
+                },
+                "description": "Activate a specific form version for a product. Requires admin role."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lookups",
+          "item": [
+            {
+              "name": "Create Lookup Value",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"value\": \"NEW_VAL\",\n  \"label\": \"New Value Label\",\n  \"sortOrder\": 100,\n  \"isActive\": true\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/lookups/{{category}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "lookups", "{{category}}"]
+                },
+                "description": "Create a new lookup value. Requires admin role."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Config",
+          "item": [
+            {
+              "name": "Get System Config",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/config",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "config"]
+                },
+                "description": "Get system configuration. Requires admin role."
+              }
+            }
+          ]
+        },
+        {
+          "name": "AWS Credentials",
+          "item": [
+            {
+              "name": "Get AWS Credentials Status",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/aws-creds",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "aws-creds"]
+                },
+                "description": "Get current AWS credentials status. Requires admin role."
+              }
+            },
+            {
+              "name": "Update AWS Credentials",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"accessKeyId\": \"AKIAIOSFODNN7EXAMPLE\",\n  \"secretAccessKey\": \"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\",\n  \"region\": \"us-east-1\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/aws-creds",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "aws-creds"]
+                },
+                "description": "Update AWS credentials (encrypted in database). Requires admin role."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Certificates",
+      "item": [
+        {
+          "name": "Download Certificate PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/pdf"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/certificates/{{applicationId}}.pdf",
+              "host": ["{{baseUrl}}"],
+              "path": ["certificates", "{{applicationId}}.pdf"]
+            },
+            "description": "Download KYC certificate as PDF. Requires ops/admin role."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Public",
+      "description": "Public endpoints that don't require authentication",
+      "item": [
+        {
+          "name": "Verify Certificate",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cert/{{certificateId}}?a={{publicAppId}}&sig={{publicSig}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["cert", "{{certificateId}}"],
+              "query": [
+                {
+                  "key": "a",
+                  "value": "{{publicAppId}}",
+                  "description": "Application ID"
+                },
+                {
+                  "key": "sig",
+                  "value": "{{publicSig}}",
+                  "description": "Verification signature"
+                }
+              ]
+            },
+            "description": "Publicly verify a KYC certificate using certificate ID and signature. No authentication required."
+          }
+        }
+      ]
+    }
+  ]
+}
+

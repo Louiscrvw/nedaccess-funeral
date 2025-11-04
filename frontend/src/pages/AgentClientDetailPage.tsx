@@ -1,0 +1,523 @@
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+  Box,
+  Typography,
+  Paper,
+  Stack,
+  Button,
+  Chip,
+  Alert,
+  CircularProgress,
+  Card,
+  CardContent,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow
+} from '@mui/material';
+import {
+  ArrowBack,
+  Assignment,
+  VerifiedUser,
+  CheckCircle,
+  Error as ErrorIcon,
+  HourglassEmpty,
+  Email,
+  Phone,
+  Edit
+} from '@mui/icons-material';
+import { AgentApi } from '../lib/api';
+import logger from '../lib/logger';
+
+interface ClientDetail {
+  id: string;
+  email: string;
+  cell_phone?: string;
+  first_name?: string;
+  last_name?: string;
+  kyc_status: 'NONE' | 'PENDING' | 'PASSED' | 'FAILED' | 'PENDING_REVIEW' | 'ATTACHED' | 'IN_PROGRESS';
+  kyc_passed_at?: string;
+  kyc_valid_until?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ClientApplication {
+  id: string;
+  status: string;
+  submitted_at?: string;
+  created_at: string;
+  updated_at: string;
+  client_email?: string;
+  client_phone?: string;
+  product_name?: string;
+  product_key?: string;
+  // Computed/mapped fields
+  productName?: string;
+  createdAt?: string;
+  submittedAt?: string;
+}
+
+export function AgentClientDetailPage() {
+  const { clientId } = useParams<{ clientId: string }>();
+  const navigate = useNavigate();
+  const [client, setClient] = useState<ClientDetail | null>(null);
+  const [applications, setApplications] = useState<ClientApplication[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (clientId) {
+      loadClientDetails();
+    }
+  }, [clientId]);
+
+  const loadClientDetails = async () => {
+    if (!clientId) return;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      // Load client details
+      const clientResponse = await AgentApi.getClient(clientId);
+      const clientData = clientResponse.data.client || clientResponse.data;
+      setClient(clientData);
+
+      // Load client's applications using the new client-specific endpoint
+      const appsResponse = await AgentApi.getClientApplications(clientId);
+      const clientApps = Array.isArray(appsResponse.data) 
+        ? appsResponse.data 
+        : (appsResponse.data?.applications || []);
+      
+      // Map snake_case to camelCase for compatibility
+      const mappedApps = clientApps.map((app: any) => ({
+        ...app,
+        productName: app.product_name || app.productName,
+        createdAt: app.created_at || app.createdAt,
+        submittedAt: app.submitted_at || app.submittedAt,
+      }));
+      
+      setApplications(mappedApps);
+
+      logger.agent('Client details loaded', { clientId, appCount: clientApps.length });
+    } catch (err: any) {
+      logger.error('AGENT', 'Failed to load client details', { error: err, clientId });
+      setError(err.response?.data?.message || 'Failed to load client details');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const getKycStatusColor = (status: string) => {
+    switch (status) {
+      case 'PASSED': return 'success';
+      case 'FAILED': return 'error';
+      case 'PENDING':
+      case 'PENDING_REVIEW':
+      case 'ATTACHED':
+      case 'IN_PROGRESS':
+        return 'warning';
+      case 'NONE':
+      default: 
+        return 'default';
+    }
+  };
+
+  const getKycStatusIcon = (status: string) => {
+    switch (status) {
+      case 'PASSED': return <CheckCircle fontSize="small" />;
+      case 'FAILED': return <ErrorIcon fontSize="small" />;
+      case 'PENDING':
+      case 'PENDING_REVIEW':
+      case 'ATTACHED':
+      case 'IN_PROGRESS':
+        return <HourglassEmpty fontSize="small" />;
+      case 'NONE':
+      default: 
+        return <VerifiedUser fontSize="small" />;
+    }
+  };
+
+  const getApplicationStatusColor = (status: string) => {
+    switch (status.toUpperCase()) {
+      case 'DRAFT': return 'default';
+      case 'SUBMITTED': return 'info';
+      case 'UNDER_REVIEW': return 'warning';
+      case 'APPROVED': return 'success';
+      case 'REJECTED': return 'error';
+      case 'CANCELLED': return 'error';
+      default: return 'default';
+    }
+  };
+
+  const isKycValid = (client: ClientDetail) => {
+    if (client.kyc_status !== 'PASSED') return false;
+    if (!client.kyc_valid_until) return false;
+    return new Date(client.kyc_valid_until) > new Date();
+  };
+
+  if (loading) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (error || !client) {
+    return (
+      <Box sx={{ maxWidth: 800, mx: 'auto', py: 4 }}>
+        <Alert severity="error" sx={{ mb: 3 }}>
+          {error || 'Client not found'}
+        </Alert>
+        <Button startIcon={<ArrowBack />} onClick={() => navigate('/agent')}>
+          Back to Dashboard
+        </Button>
+      </Box>
+    );
+  }
+
+  return (
+    <Box sx={{ maxWidth: 1200, mx: 'auto', py: 4 }}>
+      {/* Header */}
+      <Box sx={{ mb: 4 }}>
+        <Button
+          startIcon={<ArrowBack />}
+          onClick={() => navigate('/agent')}
+          sx={{ mb: 2 }}
+        >
+          Back to Dashboard
+        </Button>
+
+        <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+          <Box>
+            <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
+              {client.first_name || client.last_name
+                ? `${client.first_name || ''} ${client.last_name || ''}`.trim()
+                : client.email}
+            </Typography>
+            <Stack direction="row" spacing={1} alignItems="center">
+              {getKycStatusIcon(client.kyc_status)}
+              <Chip
+                label={client.kyc_status}
+                color={getKycStatusColor(client.kyc_status) as any}
+                size="small"
+              />
+              {isKycValid(client) && (
+                <Chip
+                  label="Valid"
+                  color="success"
+                  size="small"
+                  variant="outlined"
+                />
+              )}
+            </Stack>
+          </Box>
+
+          {client.kyc_status === 'PASSED' ? (
+            <Button
+              variant="contained"
+              startIcon={<Assignment />}
+              onClick={() => navigate(`/agent/applications/new?clientId=${client.id}`)}
+            >
+              Create Application
+            </Button>
+          ) : (
+            <Button
+              variant="outlined"
+              startIcon={<Assignment />}
+              disabled
+            >
+              Complete KYC to Create Application
+            </Button>
+          )}
+        </Stack>
+      </Box>
+
+      {/* Client Information */}
+      <Stack spacing={3} sx={{ mb: 4 }}>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={3}>
+          <Box sx={{ flex: 1 }}>
+            <Card>
+              <CardContent>
+                <Typography variant="h6" sx={{ mb: 2, fontWeight: 600 }}>
+                  Contact Information
+                </Typography>
+                <Stack spacing={2}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Email color="action" />
+                    <Box>
+                      <Typography variant="body2" color="text.secondary">
+                        Email
+                      </Typography>
+                      <Typography variant="body1">{client.email}</Typography>
+                    </Box>
+                  </Box>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Phone color="action" />
+                    <Box>
+                      <Typography variant="body2" color="text.secondary">
+                        Phone
+                      </Typography>
+                      <Typography variant="body1">{client.cell_phone || '—'}</Typography>
+                    </Box>
+                  </Box>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Box>
+
+          <Box sx={{ flex: 1 }}>
+            <Card>
+              <CardContent>
+                <Typography variant="h6" sx={{ mb: 2, fontWeight: 600 }}>
+                  KYC Information
+                </Typography>
+                <Stack spacing={2}>
+                  <Box>
+                    <Typography variant="body2" color="text.secondary">
+                      Status
+                    </Typography>
+                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
+                      {getKycStatusIcon(client.kyc_status)}
+                      <Typography variant="body1">{client.kyc_status}</Typography>
+                    </Stack>
+                  </Box>
+                  {client.kyc_passed_at && (
+                    <Box>
+                      <Typography variant="body2" color="text.secondary">
+                        Verified On
+                      </Typography>
+                      <Typography variant="body1">
+                        {new Date(client.kyc_passed_at).toLocaleString()}
+                      </Typography>
+                    </Box>
+                  )}
+                  {client.kyc_valid_until && (
+                    <Box>
+                      <Typography variant="body2" color="text.secondary">
+                        Valid Until
+                      </Typography>
+                      <Typography variant="body1">
+                        {new Date(client.kyc_valid_until).toLocaleString()}
+                      </Typography>
+                    </Box>
+                  )}
+                  
+                  {/* Continue KYC Button */}
+                  {client.kyc_status !== 'PASSED' && (
+                    <Box sx={{ mt: 2 }}>
+                      <Button
+                        variant="contained"
+                        color="primary"
+                        onClick={() => navigate(`/agent/kyc-wizard?clientId=${client.id}`)}
+                        sx={{ width: '100%' }}
+                      >
+                        {client.kyc_status === 'NONE' ? 'Start KYC Process' : 'Continue KYC Process'}
+                      </Button>
+                    </Box>
+                  )}
+                  
+                  {/* KYC Status Messages */}
+                  {client.kyc_status === 'NONE' && (
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                      Client needs to complete KYC verification
+                    </Typography>
+                  )}
+                  {client.kyc_status === 'ATTACHED' && (
+                    <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>
+                      Documents uploaded - KYC form completion needed
+                    </Typography>
+                  )}
+                  {client.kyc_status === 'IN_PROGRESS' && (
+                    <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>
+                      KYC process in progress - continue form completion
+                    </Typography>
+                  )}
+                  {client.kyc_status === 'FAILED' && (
+                    <Typography variant="body2" color="error.main" sx={{ mt: 1 }}>
+                      KYC verification failed - restart process needed
+                    </Typography>
+                  )}
+                  {client.kyc_status === 'PASSED' && (
+                    <Typography variant="body2" color="success.main" sx={{ mt: 1 }}>
+                      ✓ KYC verification completed successfully
+                    </Typography>
+                  )}
+                </Stack>
+              </CardContent>
+            </Card>
+          </Box>
+        </Stack>
+
+        <Card>
+          <CardContent>
+            <Typography variant="h6" sx={{ mb: 2, fontWeight: 600 }}>
+              Account Details
+            </Typography>
+            <Stack spacing={2}>
+              <Box>
+                <Typography variant="body2" color="text.secondary">
+                  Client ID
+                </Typography>
+                <Typography variant="body1" sx={{ fontFamily: 'monospace' }}>
+                  {client.id}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography variant="body2" color="text.secondary">
+                  Created
+                </Typography>
+                <Typography variant="body1">
+                  {new Date(client.created_at).toLocaleString()}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography variant="body2" color="text.secondary">
+                  Last Updated
+                </Typography>
+                <Typography variant="body1">
+                  {new Date(client.updated_at).toLocaleString()}
+                </Typography>
+              </Box>
+            </Stack>
+          </CardContent>
+        </Card>
+      </Stack>
+
+      {/* Applications */}
+      <Paper sx={{ p: 3 }}>
+        <Typography variant="h6" sx={{ mb: 2, fontWeight: 600 }}>
+          Applications ({applications.length})
+        </Typography>
+
+        {applications.length === 0 ? (
+          <Box sx={{ textAlign: 'center', py: 4 }}>
+            <Assignment sx={{ fontSize: 64, color: 'text.secondary', mb: 2 }} />
+            <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
+              No applications yet
+            </Typography>
+            {client.kyc_status === 'PASSED' && (
+              <Stack direction="row" spacing={2} justifyContent="center">
+                <Button
+                  variant="contained"
+                  startIcon={<Assignment />}
+                  onClick={() => navigate(`/agent/applications/new?clientId=${client.id}`)}
+                >
+                  Create New Application
+                </Button>
+                {applications.some(app => app.status === 'DRAFT') && (
+                  <Button
+                    variant="outlined"
+                    startIcon={<Edit />}
+                    onClick={() => {
+                      const draftApp = applications.find(app => app.status === 'DRAFT');
+                      if (draftApp) {
+                        navigate(`/agent/applications/${draftApp.id}/edit`);
+                      }
+                    }}
+                  >
+                    Continue Draft
+                  </Button>
+                )}
+              </Stack>
+            )}
+            {client.kyc_status !== 'PASSED' && (
+              <Typography variant="body2" color="text.secondary">
+                Complete KYC verification to create applications
+              </Typography>
+            )}
+          </Box>
+        ) : (
+          <TableContainer>
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <TableCell>ID</TableCell>
+                  <TableCell>Product</TableCell>
+                  <TableCell>Status</TableCell>
+                  <TableCell>Created</TableCell>
+                  <TableCell>Submitted</TableCell>
+                  <TableCell>Actions</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {applications.map((app) => (
+                  <TableRow key={app.id} hover>
+                    <TableCell>
+                      <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
+                        #{app.id}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Box>
+                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                          {app.productName || app.product_name || '—'}
+                        </Typography>
+                        {app.product_key && (
+                          <Typography variant="caption" color="text.secondary">
+                            {app.product_key}
+                          </Typography>
+                        )}
+                      </Box>
+                    </TableCell>
+                    <TableCell>
+                      <Chip
+                        label={app.status}
+                        color={getApplicationStatusColor(app.status) as any}
+                        size="small"
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2">
+                        {new Date(app.createdAt || app.created_at).toLocaleDateString()}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {new Date(app.createdAt || app.created_at).toLocaleTimeString([], { 
+                          hour: '2-digit', 
+                          minute: '2-digit' 
+                        })}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      {(app.submittedAt || app.submitted_at) ? (
+                        <>
+                          <Typography variant="body2">
+                            {new Date(app.submittedAt || app.submitted_at!).toLocaleDateString()}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {new Date(app.submittedAt || app.submitted_at!).toLocaleTimeString([], { 
+                              hour: '2-digit', 
+                              minute: '2-digit' 
+                            })}
+                          </Typography>
+                        </>
+                      ) : (
+                        <Typography variant="body2" color="text.secondary">—</Typography>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => navigate(`/agent/applications/${app.id}`)}
+                      >
+                        View
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </Paper>
+    </Box>
+  );
+}
+
+

@@ -1,0 +1,376 @@
+import Handlebars from 'handlebars';
+import fs from 'fs';
+import path from 'path';
+import { config } from '../config/config';
+
+// Dynamic content helper functions
+export function getEmailContext(userType?: 'customer' | 'admin' | 'partner', productType?: string) {
+  const contexts = {
+    customer: {
+      emailType: 'CUSTOMER NOTIFICATION',
+      brandName: 'NedAccess',
+      footerText: 'Powered by Nedbank Namibia'
+    },
+    admin: {
+      emailType: 'ADMIN NOTIFICATION',
+      brandName: 'NedAccess Admin',
+      footerText: 'Nedbank Internal System'
+    },
+    partner: {
+      emailType: 'PARTNER NOTIFICATION',
+      brandName: 'NedAccess Partner',
+      footerText: 'Nedbank Partner Portal'
+    }
+  };
+
+  const baseContext = contexts[userType || 'customer'];
+  
+  // Customize based on product type
+  if (productType) {
+    const productBrands: Record<string, string> = {
+      'personal-loan': 'Personal Loan Portal',
+      'mortgage': 'Mortgage Solutions',
+      'credit-card': 'Credit Card Services',
+      'business-loan': 'Business Banking'
+    };
+    
+    if (productBrands[productType]) {
+      baseContext.brandName = productBrands[productType];
+    }
+  }
+
+  return baseContext;
+}
+
+// Template cache
+const templateCache = new Map<string, HandlebarsTemplateDelegate>();
+
+function loadTemplate(templateName: string): HandlebarsTemplateDelegate {
+  if (templateCache.has(templateName)) {
+    return templateCache.get(templateName)!;
+  }
+
+  const templatePath = path.join(__dirname, 'emailservices', 'emails', `${templateName}.hbs`);
+  const layoutPath = path.join(__dirname, 'emailservices', 'template.hbs');
+  
+  try {
+    const contentTemplate = fs.readFileSync(templatePath, 'utf8');
+    const layoutTemplate = fs.readFileSync(layoutPath, 'utf8');
+    
+    // Compile layout template
+    const layoutCompiled = Handlebars.compile(layoutTemplate);
+    
+    // Create a wrapper that injects content into layout
+    const compiled = (data: any) => {
+      const content = Handlebars.compile(contentTemplate)(data);
+      return layoutCompiled({ ...data, body: content });
+    };
+    
+    templateCache.set(templateName, compiled);
+    
+    return compiled;
+  } catch (error) {
+    console.error(`Failed to load template ${templateName}:`, error);
+    throw new Error(`Template ${templateName} not found`);
+  }
+}
+
+export interface EmailVerificationData {
+  email: string;
+  verificationUrl: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export interface PasswordResetData {
+  email: string;
+  resetUrl: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export interface ApplicationApprovedData {
+  email: string;
+  applicationId: number;
+  productName: string;
+  adminNotes?: string;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export interface ApplicationRejectedData {
+  email: string;
+  applicationId: number;
+  productName: string;
+  rejectionReason: string;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export interface KycPassedData {
+  email: string;
+  kycSessionId: number;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+  agentVerified?: boolean;
+  agentName?: string;
+  agentId?: string;
+}
+
+export interface KycFailedData {
+  email: string;
+  kycSessionId: number;
+  reason?: string;
+  frontendUrl?: string;
+  canRetry?: boolean;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export interface NewApplicationAdminData {
+  adminEmails: string[];
+  applicationId: number;
+  userEmail: string;
+  productName: string;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export interface AccountLockoutData {
+  email: string;
+  lockoutExpiresAt: Date;
+  ipAddress: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderEmailVerification(data: EmailVerificationData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('verify-email-content');
+  const html = template({ 
+    verificationUrl: data.verificationUrl,
+    frontendUrl: config.urls.frontend || config.urls.nextPublicApi,
+    emailType: data.emailType || 'ACCOUNT VERIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: 'Verify Your Email Address - NedAccess',
+    html,
+    text: `Please verify your email address by clicking this link: ${data.verificationUrl}`
+  };
+}
+
+export async function renderPasswordReset(data: PasswordResetData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('password-reset-content');
+  const html = template({ 
+    resetUrl: data.resetUrl,
+    frontendUrl: config.urls.frontend || config.urls.nextPublicApi,
+    emailType: data.emailType || 'SECURITY NOTIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: 'Reset Your Password - NedAccess',
+    html,
+    text: `Reset your password by clicking this link: ${data.resetUrl}`
+  };
+}
+
+export async function renderApplicationApproved(data: ApplicationApprovedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('application-approved-content');
+  const html = template({ 
+    productName: data.productName,
+    applicationId: data.applicationId,
+    adminNotes: data.adminNotes,
+    frontendUrl: data.frontendUrl || config.urls.frontend || config.urls.nextPublicApi,
+    emailType: data.emailType || 'APPLICATION UPDATE',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: `Loan Application Approved - ${data.productName}`,
+    html,
+    text: `Your loan application for ${data.productName} has been approved.`
+  };
+}
+
+export async function renderApplicationRejected(data: ApplicationRejectedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('application-rejected-content');
+  const html = template({ 
+    productName: data.productName,
+    applicationId: data.applicationId,
+    rejectionReason: data.rejectionReason,
+    frontendUrl: data.frontendUrl || config.urls.frontend || config.urls.nextPublicApi,
+    emailType: data.emailType || 'APPLICATION UPDATE',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: `Loan Application Update Required - ${data.productName}`,
+    html,
+    text: `Your loan application for ${data.productName} requires attention: ${data.rejectionReason}`
+  };
+}
+
+export async function renderKycPassed(data: KycPassedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('kyc-passed-content');
+  const html = template({ 
+    kycSessionId: data.kycSessionId,
+    completionDate: new Date().toLocaleDateString(),
+    validityDays: config.kyc.validityDays || 90,
+    frontendUrl: data.frontendUrl || config.urls.frontend || config.urls.nextPublicApi,
+    emailType: data.emailType || 'KYC VERIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+    agentVerified: data.agentVerified || false,
+    agentName: data.agentName || 'Nedbank Agent',
+    agentId: data.agentId || 'Unknown'
+  });
+  
+  const subject = data.agentVerified 
+    ? 'KYC Verification Completed by Agent'
+    : 'KYC Verification Completed Successfully';
+  
+  const text = data.agentVerified
+    ? 'Your KYC verification has been completed by a Nedbank agent. You can now proceed with your loan application.'
+    : 'Your KYC verification has been completed successfully. You can now proceed with your loan application.';
+  
+  return {
+    subject,
+    html,
+    text
+  };
+}
+
+export async function renderKycFailed(data: KycFailedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('kyc-failed-content');
+  const html = template({
+    kycSessionId: data.kycSessionId,
+    reason: data.reason || 'Verification could not be completed',
+    canRetry: data.canRetry !== false,
+    retryUrl: `${data.frontendUrl || config.urls.frontend || config.urls.nextPublicApi}/kyc`,
+    emailType: data.emailType || 'KYC VERIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: 'KYC Verification Failed',
+    html,
+    text: `Your KYC verification (Session ${data.kycSessionId}) failed. Reason: ${data.reason || 'Verification could not be completed'}`
+  };
+}
+
+export async function renderNewApplicationAdmin(data: NewApplicationAdminData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('new-application-admin-content');
+  const html = template({ 
+    productName: data.productName,
+    applicationId: data.applicationId,
+    submissionDate: new Date().toLocaleDateString(),
+    userEmail: data.userEmail,
+    frontendUrl: data.frontendUrl || config.urls.frontend || config.urls.nextPublicApi,
+    emailType: data.emailType || 'ADMIN NOTIFICATION',
+    brandName: data.brandName || 'VerifyToday',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: `New Loan Application Submitted - ${data.productName}`,
+    html,
+    text: `A new loan application for ${data.productName} has been submitted by ${data.userEmail} and requires review.`
+  };
+}
+
+export async function renderAccountLockout(data: AccountLockoutData): Promise<{ subject: string; html: string; text: string }> {
+  const lockoutMinutes = Math.ceil((data.lockoutExpiresAt.getTime() - Date.now()) / (60 * 1000));
+  
+  // Simple HTML email (no template file needed for security alerts)
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Account Temporarily Locked</title>
+    </head>
+    <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
+      <div style="background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin-bottom: 20px;">
+        <h2 style="color: #856404; margin: 0 0 10px 0;">⚠️ Account Temporarily Locked</h2>
+      </div>
+      
+      <p>Hello,</p>
+      
+      <p>Your account has been temporarily locked due to multiple failed login attempts.</p>
+      
+      <div style="background-color: #f8f9fa; border: 1px solid #dee2e6; border-radius: 4px; padding: 15px; margin: 20px 0;">
+        <p style="margin: 5px 0;"><strong>Lock Duration:</strong> ${lockoutMinutes} minutes</p>
+        <p style="margin: 5px 0;"><strong>Unlock Time:</strong> ${data.lockoutExpiresAt.toLocaleString()}</p>
+        <p style="margin: 5px 0;"><strong>IP Address:</strong> ${data.ipAddress}</p>
+      </div>
+      
+      <h3 style="color: #dc3545;">Why was my account locked?</h3>
+      <p>After 5 unsuccessful login attempts within 15 minutes, we temporarily lock accounts to protect against unauthorized access.</p>
+      
+      <h3 style="color: #28a745;">What should I do?</h3>
+      <ul>
+        <li>Wait ${lockoutMinutes} minutes for the lockout to expire automatically</li>
+        <li>Make sure you're using the correct password</li>
+        <li>If you forgot your password, use the "Forgot Password" link on the login page</li>
+        <li>If you didn't attempt to log in, contact support immediately</li>
+      </ul>
+      
+      <div style="background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin: 20px 0;">
+        <p style="margin: 0;"><strong>⚠️ Security Tip:</strong> If this wasn't you, someone may be trying to access your account. We recommend changing your password immediately after the lockout expires.</p>
+      </div>
+      
+      <p style="color: #6c757d; font-size: 12px; margin-top: 30px; padding-top: 20px; border-top: 1px solid #dee2e6;">
+        This is an automated security notification from ${data.brandName || 'NedAccess'}.<br>
+        ${data.footerText || 'Powered by Nedbank Namibia'}
+      </p>
+    </body>
+    </html>
+  `;
+  
+  const text = `
+Account Temporarily Locked
+
+Your account has been temporarily locked due to multiple failed login attempts.
+
+Lock Duration: ${lockoutMinutes} minutes
+Unlock Time: ${data.lockoutExpiresAt.toLocaleString()}
+IP Address: ${data.ipAddress}
+
+Why was my account locked?
+After 5 unsuccessful login attempts within 15 minutes, we temporarily lock accounts to protect against unauthorized access.
+
+What should I do?
+- Wait ${lockoutMinutes} minutes for the lockout to expire automatically
+- Make sure you're using the correct password
+- If you forgot your password, use the "Forgot Password" link on the login page
+- If you didn't attempt to log in, contact support immediately
+
+Security Tip: If this wasn't you, someone may be trying to access your account. We recommend changing your password immediately after the lockout expires.
+  `;
+  
+  return {
+    subject: '⚠️ Account Temporarily Locked - Security Alert',
+    html,
+    text
+  };
+}

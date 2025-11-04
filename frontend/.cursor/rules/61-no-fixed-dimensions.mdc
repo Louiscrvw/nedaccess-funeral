@@ -1,0 +1,22 @@
+---
+description: Prevent fixed pixel widths/heights in components. Enforce responsive sizing via percentages, flex, grid, and MUI breakpoints.
+globs:
+  - "src/**/*.{ts,tsx,css}"
+  - ".cursor/**"
+alwaysApply: true
+---
+
+# No Fixed Dimensions (lint-like enforcement)
+
+## Rule
+- DO NOT hard-code widths or heights in absolute pixels (e.g. `width: 480px`, `height: 600px`).
+- DO use:
+  - `width: '100%'` or `maxWidth` with breakpoints (`{ xs: '100%', md: 600 }`)
+  - `flex` / `Grid` / `Stack` layouts
+  - `theme.breakpoints` responsive overrides
+
+## Examples
+
+❌ Don’t
+```tsx
+<Box sx={{ width: 480, height: 600 }} />

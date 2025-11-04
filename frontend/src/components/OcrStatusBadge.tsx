@@ -1,0 +1,46 @@
+import { Chip } from '@mui/material';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
+import LoopIcon from '@mui/icons-material/Loop';
+import ErrorIcon from '@mui/icons-material/Error';
+
+interface OcrStatusBadgeProps {
+  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+}
+
+export function OcrStatusBadge({ status }: OcrStatusBadgeProps) {
+  const config = {
+    COMPLETED: { 
+      color: 'success' as const, 
+      icon: <CheckCircleIcon fontSize="small" />, 
+      label: 'Completed' 
+    },
+    PENDING: { 
+      color: 'warning' as const, 
+      icon: <HourglassEmptyIcon fontSize="small" />, 
+      label: 'Pending' 
+    },
+    PROCESSING: { 
+      color: 'info' as const, 
+      icon: <LoopIcon fontSize="small" />, 
+      label: 'Processing' 
+    },
+    FAILED: { 
+      color: 'error' as const, 
+      icon: <ErrorIcon fontSize="small" />, 
+      label: 'Failed' 
+    }
+  };
+
+  const { color, icon, label } = config[status];
+
+  return (
+    <Chip 
+      size="small"
+      color={color}
+      icon={icon}
+      label={label}
+    />
+  );
+}
+
