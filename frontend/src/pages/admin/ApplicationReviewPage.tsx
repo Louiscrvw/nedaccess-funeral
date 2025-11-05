@@ -75,7 +75,7 @@ export function ApplicationReviewPage() {
   const { data, isLoading, error } = useQuery({
     queryKey: ['adminApplicationDetails', applicationId],
     queryFn: async () => {
-      const response = await AdminApi.getApplicationDetails(applicationId!);
+      const response = await AdminApi.getApplicationFull(applicationId!);
       return response.data;
     },
     enabled: !!applicationId,

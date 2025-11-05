@@ -17,7 +17,8 @@
     "start:backend": "yarn workspace @nedaccess/backend start",
     "start:frontend": "yarn workspace @nedaccess/frontend preview",
     "clean": "yarn workspaces foreach -A run clean || echo 'No clean script defined'",
-    "lint:frontend": "yarn workspace @nedaccess/frontend lint"
+    "lint:frontend": "yarn workspace @nedaccess/frontend lint",
+    "sync:dropdowns": "cd backend && npx ts-node src/scripts/syncFormDropdowns.ts"
   },
   "engines": {
     "node": ">=20",

@@ -67,6 +67,7 @@ interface CapturedPhoto {
 }
 
 interface IdentityData {
+  title?: string;
   firstName: string;
   lastName: string;
   middleName?: string;
@@ -75,7 +76,10 @@ interface IdentityData {
   nationality: string;
   idNumber: string;
   address?: string;
+  addressLine2?: string;
+  suburb?: string;
   city?: string;
+  region?: string;
   country?: string;
   postalCode?: string;
 }
@@ -114,6 +118,7 @@ export default function AgentKycWizardPage() {
   
   // Step 2: Identity Details
   const [identityData, setIdentityData] = useState<IdentityData>({
+    title: '',
     firstName: '',
     lastName: '',
     middleName: '',
@@ -122,7 +127,10 @@ export default function AgentKycWizardPage() {
     nationality: 'Namibian',
     idNumber: '',
     address: '',
+    addressLine2: '',
+    suburb: '',
     city: '',
+    region: '',
     country: 'Namibia',
     postalCode: ''
   });
@@ -936,6 +944,22 @@ export default function AgentKycWizardPage() {
           
           <Typography variant="subtitle1" fontWeight={600}>Personal Information</Typography>
           
+          <FormControl fullWidth>
+            <InputLabel>Title</InputLabel>
+            <Select
+              value={identityData.title || ''}
+              onChange={(e) => handleIdentityChange('title', e.target.value)}
+              label="Title"
+            >
+              <MenuItem value="">None</MenuItem>
+              <MenuItem value="Mr">Mr</MenuItem>
+              <MenuItem value="Mrs">Mrs</MenuItem>
+              <MenuItem value="Ms">Ms</MenuItem>
+              <MenuItem value="Dr">Dr</MenuItem>
+              <MenuItem value="Prof">Prof</MenuItem>
+            </Select>
+          </FormControl>
+          
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
               fullWidth
@@ -1018,10 +1042,52 @@ export default function AgentKycWizardPage() {
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
               fullWidth
+              label="Address Line 2"
+              value={identityData.addressLine2}
+              onChange={(e) => handleIdentityChange('addressLine2', e.target.value)}
+            />
+            <TextField
+              fullWidth
+              label="Suburb"
+              value={identityData.suburb}
+              onChange={(e) => handleIdentityChange('suburb', e.target.value)}
+            />
+          </Stack>
+          
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <TextField
+              fullWidth
               label="City"
               value={identityData.city}
               onChange={(e) => handleIdentityChange('city', e.target.value)}
             />
+            <FormControl fullWidth>
+              <InputLabel>Region</InputLabel>
+              <Select
+                value={identityData.region || ''}
+                onChange={(e) => handleIdentityChange('region', e.target.value)}
+                label="Region"
+              >
+                <MenuItem value="">None</MenuItem>
+                <MenuItem value="Erongo">Erongo</MenuItem>
+                <MenuItem value="Hardap">Hardap</MenuItem>
+                <MenuItem value="Karas">Karas</MenuItem>
+                <MenuItem value="Kavango East">Kavango East</MenuItem>
+                <MenuItem value="Kavango West">Kavango West</MenuItem>
+                <MenuItem value="Khomas">Khomas</MenuItem>
+                <MenuItem value="Kunene">Kunene</MenuItem>
+                <MenuItem value="Ohangwena">Ohangwena</MenuItem>
+                <MenuItem value="Omaheke">Omaheke</MenuItem>
+                <MenuItem value="Omusati">Omusati</MenuItem>
+                <MenuItem value="Oshana">Oshana</MenuItem>
+                <MenuItem value="Oshikoto">Oshikoto</MenuItem>
+                <MenuItem value="Otjozondjupa">Otjozondjupa</MenuItem>
+                <MenuItem value="Zambezi">Zambezi</MenuItem>
+              </Select>
+            </FormControl>
+          </Stack>
+          
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
               fullWidth
               label="Postal Code"

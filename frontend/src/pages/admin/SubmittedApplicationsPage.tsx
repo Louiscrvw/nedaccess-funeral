@@ -5,7 +5,7 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import AdminLayout from '../../components/AdminLayout';
 import { useNavigate } from 'react-router-dom';
 import { formatDateTimeDMY } from '../../lib/date';
-import { ExportCSVButton } from '../../components/admin/ExportCSVButton';
+import { ExportCSVDropdown } from '../../components/admin/ExportCSVDropdown';
 
 export function SubmittedApplicationsPage() {
   const navigate = useNavigate();
@@ -16,7 +16,7 @@ export function SubmittedApplicationsPage() {
       <Box>
         <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
           <Typography variant="h5" sx={{ fontWeight: 600 }}>Submitted Applications</Typography>
-          <ExportCSVButton variant="outlined" size="medium" />
+          <ExportCSVDropdown />
         </Stack>
         {isLoading ? (
           <Box sx={{ p: 2 }}>

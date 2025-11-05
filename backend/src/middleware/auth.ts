@@ -105,9 +105,12 @@ export function requireOwnerOrRole(role?: string) {
         console.log('[AUTH] Regular application ownership check:', { ownerId, userId: req.user.id, isOwner });
       }
 
-      const hasRole = role ? (req.user.roles || []).includes(role) : false;
-      console.log('[AUTH] Final auth check:', { isOwner, hasRole, role, userRoles: req.user.roles });
-      if (!isOwner && !hasRole) return res.status(403).json({ error: 'forbidden' });
+      // Check if user has the specified role, or is admin/ops (who can access all applications)
+      const userRoles = req.user.roles || [];
+      const isAdminOrOps = userRoles.includes('admin') || userRoles.includes('ops');
+      const hasRole = role ? userRoles.includes(role) : false;
+      console.log('[AUTH] Final auth check:', { isOwner, hasRole, isAdminOrOps, role, userRoles });
+      if (!isOwner && !hasRole && !isAdminOrOps) return res.status(403).json({ error: 'forbidden' });
 
       return next();
     } catch (err) {
@@ -137,8 +140,11 @@ export function requireKycSessionOwner(role?: string) {
       if (!sess.length) return res.status(404).json({ error: 'session_not_found' });
       const ownerId = sess[0].session_user_id as string;
       const isOwner = ownerId === req.user.id;
-      const hasRole = role ? (req.user.roles || []).includes(role) : false;
-      if (!isOwner && !hasRole) return res.status(403).json({ error: 'forbidden' });
+      // Check if user has the specified role, or is admin/ops (who can access all sessions)
+      const userRoles = req.user.roles || [];
+      const isAdminOrOps = userRoles.includes('admin') || userRoles.includes('ops');
+      const hasRole = role ? userRoles.includes(role) : false;
+      if (!isOwner && !hasRole && !isAdminOrOps) return res.status(403).json({ error: 'forbidden' });
 
       return next();
     } catch (err) {

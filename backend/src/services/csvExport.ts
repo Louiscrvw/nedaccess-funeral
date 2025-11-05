@@ -61,6 +61,25 @@ function formatDateTime(date: Date | string | null): string {
 }
 
 /**
+ * Get file extension from MIME type
+ */
+export function getExtensionFromMimeType(mimeType: string): string {
+  const map: Record<string, string> = {
+    'application/pdf': 'pdf',
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/png': 'png',
+    'image/gif': 'gif',
+    'image/webp': 'webp',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/vnd.ms-excel': 'xls',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx'
+  };
+  return map[mimeType] || 'bin';
+}
+
+/**
  * Get column definitions for a product form
  */
 function getColumnDefinitionsForProduct(productKey: string, jsonSchema: any): CSVColumn[] {
@@ -120,6 +139,28 @@ function getColumnDefinitionsForProduct(productKey: string, jsonSchema: any): CS
     }
   }
 
+  // Add document metadata columns
+  if (jsonSchema && Array.isArray(jsonSchema.documents)) {
+    for (const doc of jsonSchema.documents) {
+      formColumns.push(
+        {
+          key: `doc_${doc.key}_filename`,
+          label: `${doc.label} - Filename`
+        },
+        {
+          key: `doc_${doc.key}_size`,
+          label: `${doc.label} - Size (KB)`,
+          transformer: (value) => value ? Math.round(value / 1024).toString() : ''
+        },
+        {
+          key: `doc_${doc.key}_uploaded`,
+          label: `${doc.label} - Upload Date`,
+          transformer: formatDateTime
+        }
+      );
+    }
+  }
+
   return [...baseColumns, ...formColumns];
 }
 
@@ -136,6 +177,38 @@ function getNestedValue(obj: any, path: string): any {
   }
   
   return current;
+}
+
+/**
+ * Validate that all form fields are included in CSV columns
+ * Logs warnings for any missing fields
+ */
+function validateFieldCoverage(jsonSchema: any, columns: CSVColumn[]): void {
+  if (!jsonSchema || !Array.isArray(jsonSchema.sections)) return;
+  
+  const columnKeys = new Set(columns.map(col => col.key));
+  const missingFields: string[] = [];
+  
+  for (const section of jsonSchema.sections) {
+    if (section.type === 'repeater') {
+      if (!columnKeys.has(section.key)) {
+        missingFields.push(`${section.key} (repeater)`);
+      }
+    } else if (Array.isArray(section.fields)) {
+      for (const field of section.fields) {
+        const fieldKey = `${section.key}.${field.key}`;
+        if (!columnKeys.has(fieldKey)) {
+          missingFields.push(fieldKey);
+        }
+      }
+    }
+  }
+  
+  if (missingFields.length > 0) {
+    console.warn('[CSV_EXPORT] Missing fields in CSV columns:', missingFields);
+  } else {
+    console.log('[CSV_EXPORT] ✓ All form fields present in CSV columns');
+  }
 }
 
 /**
@@ -199,11 +272,12 @@ export async function fetchAllApplicationsForExport(
       u.cell_phone as client_phone,
       p.name as product_name,
       p.key_slug as product_key,
-      afd.json_schema
+      COALESCE(afd.json_schema, fd.json_schema) as json_schema
     FROM agent_applications aa
     JOIN users u ON u.id = aa.client_id
     JOIN products p ON p.id = aa.product_id
-    JOIN agent_form_definitions afd ON afd.id = aa.form_definition_id
+    LEFT JOIN agent_form_definitions afd ON afd.id = aa.form_definition_id
+    LEFT JOIN form_definitions fd ON fd.product_id = aa.product_id AND fd.is_active = 1
     WHERE 1=1
   `;
   const agentParams: any[] = [];
@@ -229,7 +303,7 @@ export async function fetchAllApplicationsForExport(
     FROM applications a
     JOIN users u ON u.id = a.user_id
     JOIN products p ON p.id = a.product_id
-    JOIN form_definitions fd ON fd.product_id = a.product_id AND fd.is_active = 1
+    LEFT JOIN form_definitions fd ON fd.product_id = a.product_id AND fd.is_active = 1
     WHERE 1=1
   `;
   const userParams: any[] = [];
@@ -248,6 +322,9 @@ export async function fetchAllApplicationsForExport(
   const jsonSchema = applications[0]?.json_schema ? JSON.parse(applications[0].json_schema) : null;
   const productName = applications[0]?.product_name || productKey || 'All Products';
   const columns = getColumnDefinitionsForProduct(productKey || 'all', jsonSchema);
+  
+  // Validate field coverage
+  validateFieldCoverage(jsonSchema, columns);
 
   // Fetch answers from both sources
   const appIds = applications.map((a: any) => a.id);
@@ -278,6 +355,25 @@ export async function fetchAllApplicationsForExport(
   ingest(agentAnswers as any);
   ingest(userAnswers as any);
 
+  // Fetch documents for all applications
+  const docsSql = appIds.length ? `
+    SELECT application_id, doc_key, file_name, size_bytes, created_at 
+    FROM application_documents 
+    WHERE application_id IN (${placeholders})
+  ` : '';
+
+  const docs = docsSql ? await AppDataSource.query(docsSql, appIds) : [];
+
+  const documentsByAppId: Record<string, Record<string, any>> = {};
+  for (const doc of docs) {
+    if (!documentsByAppId[doc.application_id]) documentsByAppId[doc.application_id] = {};
+    documentsByAppId[doc.application_id][doc.doc_key] = {
+      filename: doc.file_name,
+      size: doc.size_bytes,
+      uploaded: doc.created_at
+    };
+  }
+
   const applicationsWithAnswers: ApplicationRow[] = applications.map((app: any) => ({
     id: app.id,
     status: app.status,
@@ -288,7 +384,16 @@ export async function fetchAllApplicationsForExport(
     client_phone: app.client_phone,
     product_name: app.product_name,
     product_key: app.product_key,
-    answers: answersByAppId[app.id] || {}
+    answers: {
+      ...answersByAppId[app.id] || {},
+      // Flatten document metadata into answers with doc_ prefix
+      ...Object.entries(documentsByAppId[app.id] || {}).reduce((acc, [key, doc]: [string, any]) => {
+        acc[`doc_${key}_filename`] = doc.filename;
+        acc[`doc_${key}_size`] = doc.size;
+        acc[`doc_${key}_uploaded`] = doc.uploaded;
+        return acc;
+      }, {} as any)
+    }
   }));
 
   return { applications: applicationsWithAnswers, columns, productName };

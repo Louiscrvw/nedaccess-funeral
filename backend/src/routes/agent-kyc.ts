@@ -21,6 +21,7 @@ const runKycSchema = z.object({
   })).min(2), // Must have at least 2 documents (front and back)
   // Identity details captured by agent during physical verification
   identity: z.object({
+    title: z.string().optional(),
     firstName: z.string().min(1),
     lastName: z.string().min(1),
     middleName: z.string().optional(),
@@ -30,7 +31,10 @@ const runKycSchema = z.object({
     idNumber: z.string().min(1),
     // Optional fields
     address: z.string().optional(),
+    addressLine2: z.string().optional(),
+    suburb: z.string().optional(),
     city: z.string().optional(),
+    region: z.string().optional(),
     country: z.string().optional(),
     postalCode: z.string().optional()
   })

@@ -76,6 +76,7 @@ export interface BaseSection {
   title: string;                        // Display title
   description?: string;                 // Optional description
   type?: 'standard' | 'repeater' | 'group';  // Section type
+  itemLabel?: string;                   // Label for repeater items (e.g., "Asset", "Debt Item")
   visibleWhen?: VisibilityCondition;    // Condition for section visibility
   fields: FieldBase[];                  // Fields in this section
 }

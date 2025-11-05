@@ -499,6 +499,7 @@ export function ApplicationFormPage() {
                         ref={(repeaterRefs.current[visibleSections[activeSectionIdx].key] ||= React.createRef() as React.RefObject<RepeaterHandle>)}
                         applicationId={applicationId!} 
                         sectionKey={visibleSections[activeSectionIdx].key} 
+                        itemLabel={visibleSections[activeSectionIdx].itemLabel || 'Item'}
                         fields={visibleSections[activeSectionIdx].fields || []} 
                         initialItems={savedSections?.[visibleSections[activeSectionIdx].key] || []}
                         formData={formValues || {}}
@@ -702,9 +703,10 @@ export default ApplicationFormPage;
 
 
 const RepeaterSection = forwardRef(function RepeaterSection(
-  { applicationId, sectionKey, fields, initialItems, formData, userRoles }: { 
+  { applicationId, sectionKey, itemLabel, fields, initialItems, formData, userRoles }: { 
     applicationId: string; 
     sectionKey: string; 
+    itemLabel?: string;
     fields: FieldBase[]; 
     initialItems?: any[];
     formData: Record<string, any>;
@@ -792,7 +794,7 @@ const RepeaterSection = forwardRef(function RepeaterSection(
             <CardContent>
               <Stack spacing={2}>
                 <Typography variant="subtitle2" color="text.secondary">
-                  {editIndex === null ? 'Add Item' : `Edit Item #${(editIndex ?? 0) + 1}`}
+                  {editIndex === null ? `Add ${itemLabel || 'Item'}` : `Edit ${itemLabel || 'Item'} #${(editIndex ?? 0) + 1}`}
                 </Typography>
                 {fields.map((f) => (
                   <FieldRenderer 
@@ -823,7 +825,7 @@ const RepeaterSection = forwardRef(function RepeaterSection(
                     }
                     setValue(`${sectionKey}Editor`, {});
                     setEditIndex(null);
-                  }}>{editIndex === null ? 'Add row' : 'Update row'}</Button>
+                  }}>{editIndex === null ? `Add ${itemLabel || 'Row'}` : `Update ${itemLabel || 'Row'}`}</Button>
                   <Button type="button" variant="outlined" onClick={saveImpl} disabled={saving}>
                     {saving ? 'Saving…' : 'Save rows'}
                   </Button>

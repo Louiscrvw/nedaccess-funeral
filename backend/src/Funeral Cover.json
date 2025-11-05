@@ -137,6 +137,21 @@
       ]
     },
     {
+      "key": "agent_info",
+      "title": "Agent Information",
+      "fields": [
+        {
+          "key": "agent_number",
+          "label": "Agent Number",
+          "type": "alphanumeric",
+          "required": false,
+          "readonly": true,
+          "prefillFromKyc": "users.agent_number",
+          "userside": false
+        }
+      ]
+    },
+    {
       "key": "applicant",
       "title": "Applicant Details",
       "description": "Details of the person applying (if different from Main Insured)",
@@ -153,6 +168,7 @@
           "label": "Title",
           "type": "dropdown",
           "optionsCategory": "title",
+          "prefillFromKyc": "identities.title",
           "visibleWhen": {
             "all": [
               { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
@@ -183,6 +199,7 @@
           "key": "first_name",
           "label": "First Name",
           "type": "text",
+          "prefillFromKyc": "identities.first_name",
           "visibleWhen": {
             "all": [
               { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
@@ -198,6 +215,7 @@
           "key": "surname",
           "label": "Surname",
           "type": "text",
+          "prefillFromKyc": "identities.last_name",
           "visibleWhen": {
             "all": [
               { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
@@ -213,6 +231,7 @@
           "key": "id_passport",
           "label": "ID/Passport Number",
           "type": "text",
+          "prefillFromKyc": "identities.id_number",
           "visibleWhen": {
             "all": [
               { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
@@ -232,6 +251,7 @@
           "key": "date_of_birth",
           "label": "Date of Birth",
           "type": "date",
+          "prefillFromKyc": "identities.date_of_birth",
           "visibleWhen": {
             "all": [
               { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
@@ -248,6 +268,7 @@
           "label": "Gender",
           "type": "dropdown",
           "optionsCategory": "gender",
+          "prefillFromKyc": "identities.sex",
           "visibleWhen": {
             "all": [
               { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
@@ -279,6 +300,7 @@
           "key": "cell",
           "label": "Cell Number",
           "type": "text",
+          "prefillFromKyc": "contact_details.mobile_number",
           "visibleWhen": {
             "all": [
               { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
@@ -294,6 +316,7 @@
           "key": "email",
           "label": "Email Address",
           "type": "text",
+          "prefillFromKyc": "contact_details.email",
           "visibleWhen": {
             "all": [
               { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
@@ -334,7 +357,8 @@
           "label": "Title",
           "type": "dropdown",
           "optionsCategory": "title",
-          "required": true
+          "required": true,
+          "prefillFromKyc": "identities.title"
         },
         {
           "key": "initials",
@@ -346,19 +370,22 @@
           "key": "first_name",
           "label": "First Name",
           "type": "text",
-          "required": true
+          "required": true,
+          "prefillFromKyc": "identities.first_name"
         },
         {
           "key": "surname",
           "label": "Surname",
           "type": "text",
-          "required": true
+          "required": true,
+          "prefillFromKyc": "identities.last_name"
         },
         {
           "key": "id_passport",
           "label": "ID/Passport Number",
           "type": "text",
           "required": true,
+          "prefillFromKyc": "identities.id_number",
           "validation": {
             "pattern": "^[0-9]{11}$",
             "message": "ID number must be exactly 11 digits"
@@ -368,14 +395,16 @@
           "key": "date_of_birth",
           "label": "Date of Birth",
           "type": "date",
-          "required": true
+          "required": true,
+          "prefillFromKyc": "identities.date_of_birth"
         },
         {
           "key": "gender",
           "label": "Gender",
           "type": "dropdown",
           "optionsCategory": "gender",
-          "required": true
+          "required": true,
+          "prefillFromKyc": "identities.sex"
         },
         {
           "key": "marital_status",
@@ -388,29 +417,34 @@
           "key": "cell",
           "label": "Cell Number",
           "type": "text",
-          "required": true
+          "required": true,
+          "prefillFromKyc": "contact_details.mobile_number"
         },
         {
           "key": "email",
           "label": "Email Address",
-          "type": "text"
+          "type": "text",
+          "prefillFromKyc": "contact_details.email"
         },
         {
           "key": "postal_address_line1",
           "label": "Postal Address Line 1",
           "type": "text",
-          "required": true
+          "required": true,
+          "prefillFromKyc": "addresses.postal.address_line_1"
         },
         {
           "key": "postal_address_line2",
           "label": "Postal Address Line 2",
-          "type": "text"
+          "type": "text",
+          "prefillFromKyc": "addresses.postal.address_line_2"
         },
         {
           "key": "town",
           "label": "Town",
           "type": "text",
-          "required": true
+          "required": true,
+          "prefillFromKyc": "addresses.postal.city"
         }
       ]
     },
@@ -756,10 +790,21 @@
           "required": true
         },
         {
-          "key": "signature_confirmation",
-          "label": "Type your full name as digital signature",
-          "type": "text",
-          "required": true
+          "key": "signature",
+          "label": "Applicant Signature",
+          "type": "signature",
+          "required": true,
+          "userside": true,
+          "signatureWidth": 500,
+          "signatureHeight": 150
+        },
+        {
+          "key": "signature_date",
+          "label": "Signature Date",
+          "type": "date",
+          "required": true,
+          "readonly": true,
+          "userside": true
         }
       ]
     },
@@ -808,10 +853,13 @@
           }
         },
         {
-          "key": "signature_confirmation",
-          "label": "Consultant Signature (Type full name)",
-          "type": "text",
-          "required": true
+          "key": "consultant_signature",
+          "label": "Consultant Signature",
+          "type": "signature",
+          "required": true,
+          "userside": false,
+          "signatureWidth": 500,
+          "signatureHeight": 150
         },
         {
           "key": "date",

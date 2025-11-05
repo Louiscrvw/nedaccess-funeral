@@ -147,14 +147,24 @@ async function main(): Promise<void> {
     // Load products
     console.log('\n=== Loading Products ===');
     await loadProduct('PersonalLoan.json');
-    await loadProduct('FuneralCover.json');
-    await loadProduct('funeralcoverv2.json');
+    await loadProduct('Funeral Cover.json');
     await loadProduct('CASAACCOUNT.json');
     await loadProduct('OutgoingPaymentOrder.json');
 
     // Load dropdown values
     console.log('\n=== Loading Dropdown Values ===');
     await loadDropdownValues('dropdown_values.json');
+
+    // Sync form-embedded dropdown options
+    console.log('\n=== Syncing Form Dropdowns ===');
+    const { syncFormDropdownsFromFiles } = await import('./syncFormDropdowns');
+    const { totalInserted, totalUpdated } = await syncFormDropdownsFromFiles([
+      'Funeral Cover.json',
+      'PersonalLoan.json',
+      'CASAACCOUNT.json',
+      'OutgoingPaymentOrder.json'
+    ]);
+    console.log(`Form dropdowns synced: ${totalInserted} inserted, ${totalUpdated} updated`);
 
     console.log('\n=== Summary ===');
     console.log('✅ All products and dropdown values loaded successfully!');

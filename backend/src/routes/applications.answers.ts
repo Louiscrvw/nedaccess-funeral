@@ -186,9 +186,10 @@ router.get('/:id/answers', requireAuth, blockAgents, limiter, requireOwnerOrRole
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
-    const exists = await QApplications.applicationExists(applicationId);
-    if (!exists.length) return res.status(404).json({ error: 'application_not_found' });
-    const data = await collectCurrentAnswers(applicationId);
+    const { lookupApplication } = await import('../utils/applicationLookup');
+    const result = await lookupApplication(applicationId, 'id');
+    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);
     return res.json({ answers: data.scalars });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -202,9 +203,10 @@ router.get('/:id/sections', requireAuth, blockAgents, limiter, requireOwnerOrRol
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
-    const exists = await QApplications.applicationExists(applicationId);
-    if (!exists.length) return res.status(404).json({ error: 'application_not_found' });
-    const data = await collectCurrentAnswers(applicationId);
+    const { lookupApplication } = await import('../utils/applicationLookup');
+    const result = await lookupApplication(applicationId, 'id');
+    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);
     return res.json({ sections: data.sections });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -218,9 +220,10 @@ router.get('/:id/state', requireAuth, blockAgents, limiter, requireOwnerOrRole()
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
-    const exists = await QApplications.applicationExists(applicationId);
-    if (!exists.length) return res.status(404).json({ error: 'application_not_found' });
-    const data = await collectCurrentAnswers(applicationId);
+    const { lookupApplication } = await import('../utils/applicationLookup');
+    const result = await lookupApplication(applicationId, 'id');
+    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);
     return res.json({ answers: data.scalars, sections: data.sections });
   } catch (err) {
     // eslint-disable-next-line no-console

@@ -87,7 +87,7 @@ export async function generateCertificate(input: Inputs): Promise<{ filePath: st
     const encPath = encryptPath(filePath);
     await AppDataSource.query(
       `INSERT INTO kyc_documents (user_id, doc_key, file_path, mime_type, size_bytes)
-       VALUES (?,?,?,?,?)`,
+       VALUES (@0,@1,@2,@3,@4)`,
       [userId, 'kyc_certificate', encPath, mimeType, sizeBytes]
     );
   }

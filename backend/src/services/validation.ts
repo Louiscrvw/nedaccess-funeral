@@ -9,11 +9,15 @@ export type CollectedData = {
   documents: Array<{ doc_key: string; mime_type: string; size_bytes: number }>;
 };
 
-export async function collectCurrentAnswers(applicationId: number): Promise<CollectedData> {
+export async function collectCurrentAnswers(applicationId: number, isAgentApplication: boolean = false): Promise<CollectedData> {
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
+  // Determine table names based on application type
+  const answersTable = isAgentApplication ? 'agent_application_answers' : 'application_answers';
+  const sectionsTable = isAgentApplication ? 'agent_application_section_answers' : 'application_section_answers';
+
   const scalarsRows = await AppDataSource.query(
-    'SELECT field_key, field_value FROM application_answers WHERE application_id=@0',
+    `SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`,
     [applicationId]
   );
   const scalars: Record<string, unknown> = {};
@@ -26,7 +30,7 @@ export async function collectCurrentAnswers(applicationId: number): Promise<Coll
   }
 
   const sectionRows = await AppDataSource.query(
-    'SELECT section_key, section_json FROM application_section_answers WHERE application_id=@0',
+    `SELECT section_key, section_json FROM ${sectionsTable} WHERE application_id=@0`,
     [applicationId]
   );
   const sections: Record<string, unknown> = {};

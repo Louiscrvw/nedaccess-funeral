@@ -16,6 +16,7 @@ export interface KycDocument {
 }
 
 export interface IdentityData {
+  title?: string | undefined;
   firstName: string;
   lastName: string;
   middleName?: string | undefined;
@@ -24,7 +25,10 @@ export interface IdentityData {
   nationality: string;
   idNumber: string;
   address?: string | undefined;
+  addressLine2?: string | undefined;
+  suburb?: string | undefined;
   city?: string | undefined;
+  region?: string | undefined;
   country?: string | undefined;
   postalCode?: string | undefined;
 }
@@ -264,6 +268,7 @@ export class AgentKycService {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
     const identityJson = JSON.stringify({
+      title: identityData.title,
       firstName: identityData.firstName,
       lastName: identityData.lastName,
       middleName: identityData.middleName,
@@ -272,7 +277,10 @@ export class AgentKycService {
       nationality: identityData.nationality,
       idNumber: identityData.idNumber,
       address: identityData.address,
+      addressLine2: identityData.addressLine2,
+      suburb: identityData.suburb,
       city: identityData.city,
+      region: identityData.region,
       country: identityData.country,
       postalCode: identityData.postalCode,
       documentType,
@@ -285,9 +293,10 @@ export class AgentKycService {
     
     // Apply normalization to ensure consistent data format
     const normalizedIdentityData = normalizeIdentityData({
+      ...(identityData.title && { title: identityData.title }),
       firstName: identityData.firstName,
       lastName: identityData.lastName,
-      middleName: identityData.middleName,
+      ...(identityData.middleName && { middleName: identityData.middleName }),
       dateOfBirth: identityData.dateOfBirth,
       sex: identityData.sex,
       nationality: identityData.nationality,
@@ -307,17 +316,66 @@ export class AgentKycService {
       }
     );
 
-    // Also create address record if provided
+    // Create both RESIDENTIAL and POSTAL address records if provided
     if (identityData.address || identityData.city || identityData.country) {
       const { upsertAddress } = await import('./addressService');
+      
+      // Create RESIDENTIAL address (for profile completeness)
       await upsertAddress(userId, {
         addressType: 'RESIDENTIAL',
         addressLine1: identityData.address || '',
+        ...(identityData.addressLine2 && { addressLine2: identityData.addressLine2 }),
+        ...(identityData.suburb && { suburb: identityData.suburb }),
         city: identityData.city || 'Unknown',
-        region: 'Unknown', // Agent KYC doesn't capture region currently
-        postalCode: identityData.postalCode,
+        region: identityData.region || 'Unknown',
+        ...(identityData.postalCode && { postalCode: identityData.postalCode }),
         country: identityData.country || 'Namibia',
         isPrimary: true,
+      });
+      
+      // Also create POSTAL address (for prefill expectations)
+      await upsertAddress(userId, {
+        addressType: 'POSTAL',
+        addressLine1: identityData.address || '',
+        ...(identityData.addressLine2 && { addressLine2: identityData.addressLine2 }),
+        ...(identityData.suburb && { suburb: identityData.suburb }),
+        city: identityData.city || 'Unknown',
+        region: identityData.region || 'Unknown',
+        ...(identityData.postalCode && { postalCode: identityData.postalCode }),
+        country: identityData.country || 'Namibia',
+        isPrimary: false,
+      });
+    }
+    
+    // Create contact_details from client's user record
+    const [clientUser] = await AppDataSource.query(
+      'SELECT email, cell_phone FROM users WHERE id=@0',
+      [userId]
+    );
+
+    if (clientUser && (clientUser.email || clientUser.cell_phone)) {
+      const { upsertContactDetails } = await import('./contactService');
+      
+      // Parse mobile number
+      let countryCode = '+264';
+      let mobileNumber = clientUser.cell_phone;
+      
+      if (clientUser.cell_phone && clientUser.cell_phone.startsWith('+')) {
+        const match = clientUser.cell_phone.match(/^(\+\d{1,4})(.+)$/);
+        if (match) {
+          countryCode = match[1];
+          mobileNumber = match[2].replace(/\s+/g, '');
+        }
+      }
+      
+      await upsertContactDetails(userId, {
+        ...(countryCode && { mobileCountryCode: countryCode }),
+        ...(mobileNumber && { mobileNumber: mobileNumber }),
+        ...(clientUser.email && { email: clientUser.email }),
+        allowEmail: true,
+        allowSms: true,
+        allowPhone: true,
+        allowDirectMail: false
       });
     }
   }

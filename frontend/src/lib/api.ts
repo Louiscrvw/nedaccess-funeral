@@ -1349,6 +1349,11 @@ export const AdminApi = {
       }
     });
   },
+  getProductsForExport: () => api.get('/admin/applications/products'),
+  exportApplicationsZip: () => api.get('/admin/applications/export/csv-zip', {
+    responseType: 'blob',
+    headers: { Accept: 'application/zip' }
+  }),
 
   // Forms
   upsertForm: (product: string, body: any) => api.post(`/admin/forms/${product}/upsert`, body),

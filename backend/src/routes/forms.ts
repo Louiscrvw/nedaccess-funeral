@@ -61,7 +61,7 @@ router.get('/by-application/:id', requireAuth, requireOwnerOrRole(), async (req,
     // Collect current application answers for condition evaluation
     let applicationData;
     try {
-      applicationData = await collectCurrentAnswers(id);
+      applicationData = await collectCurrentAnswers(id, result.isAgentApplication);
     } catch (err) {
       // If we can't collect answers, use empty data (form will show all sections/fields)
       applicationData = { scalars: {}, sections: {}, documents: [] };

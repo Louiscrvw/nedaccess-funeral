@@ -571,15 +571,34 @@ export async function runKyc(kycSessionId: number) {
           console.log(`[KYC_EXTRACT] Saved identity for user ${userId} to normalized tables`);
         }
         
-        // Save contact details (email from user record)
+        // Save contact details (email and mobile from user record)
         const [userRecord] = await AppDataSource.query(
-          'SELECT email FROM users WHERE id=@0',
+          'SELECT email, cell_phone FROM users WHERE id=@0',
           [userId]
         );
-        if (userRecord && userRecord.email) {
+        if (userRecord) {
+          // Parse mobile number (cell_phone might be +264812345678)
+          let countryCode = '+264';
+          let mobileNumber = userRecord.cell_phone;
+          
+          if (userRecord.cell_phone && userRecord.cell_phone.startsWith('+')) {
+            const match = userRecord.cell_phone.match(/^(\+\d{1,4})(.+)$/);
+            if (match) {
+              countryCode = match[1];
+              mobileNumber = match[2].replace(/\s+/g, '');
+            }
+          }
+          
           await upsertContactDetails(String(userId), {
-            email: userRecord.email
+            ...(countryCode && { mobileCountryCode: countryCode }),
+            ...(mobileNumber && { mobileNumber: mobileNumber }),
+            ...(userRecord.email && { email: userRecord.email }),
+            allowEmail: true,
+            allowSms: true,
+            allowPhone: true,
+            allowDirectMail: false
           });
+          console.log(`[KYC_EXTRACT] Saved contact details for user ${userId} to normalized tables`);
         }
       } catch (extractErr) {
         // eslint-disable-next-line no-console

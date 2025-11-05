@@ -11,7 +11,7 @@ import { updateReviewDecision, getPendingReviews, getUnresolvedHighRiskEvents } 
 import { sendKycPassed } from '../services/email';
 import { unlockAccount } from '../services/accountSecurity';
 import { cleanupUnverifiedUsers, getUnverifiedUserStats } from '../services/unverifiedUserCleanup';
-import { fetchAllApplicationsForExport, applicationsToCSV } from '../services/csvExport';
+import { fetchAllApplicationsForExport, applicationsToCSV, getExtensionFromMimeType } from '../services/csvExport';
 import { audit } from '../services/audit';
 import apiKeysRouter from './admin.apiKeys';
 
@@ -433,6 +433,143 @@ router.post('/applications/:id/cancel', requireAuth, requireRole('admin', 'ops')
   }
 });
 
+// ============================================================================
+// Signature Template Management
+// ============================================================================
+
+// GET /admin/signature-templates/:productKey - List templates for product
+router.get('/signature-templates/:productKey', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  try {
+    const { productKey } = req.params;
+    
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    const templates = await AppDataSource.query(
+      'SELECT id, product_key, template_key, doc_key, template_html, required_fields, is_active, created_at, updated_at FROM signature_templates WHERE product_key=@0 ORDER BY created_at DESC',
+      [productKey]
+    );
+    
+    res.json({ templates });
+  } catch (err) {
+    console.error('[ADMIN] List signature templates failed:', err);
+    res.status(500).json({ error: 'list_templates_failed' });
+  }
+});
+
+// GET /admin/signature-templates/:productKey/:templateKey - Get single template
+router.get('/signature-templates/:productKey/:templateKey', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  try {
+    const { productKey, templateKey } = req.params;
+    
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    const templates = await AppDataSource.query(
+      'SELECT TOP 1 id, product_key, template_key, doc_key, template_html, required_fields, is_active, created_at, updated_at FROM signature_templates WHERE product_key=@0 AND template_key=@1',
+      [productKey, templateKey]
+    );
+    
+    if (templates.length === 0) {
+      return res.status(404).json({ error: 'template_not_found' });
+    }
+    
+    res.json({ template: templates[0] });
+  } catch (err) {
+    console.error('[ADMIN] Get signature template failed:', err);
+    res.status(500).json({ error: 'get_template_failed' });
+  }
+});
+
+// POST /admin/signature-templates - Create/Update template (upsert)
+router.post('/signature-templates', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  try {
+    const { productKey, templateKey, docKey, templateHtml, requiredFields, isActive } = req.body;
+    
+    // Validate required fields
+    if (!productKey || !templateKey || !docKey || !templateHtml) {
+      return res.status(400).json({ error: 'missing_required_fields' });
+    }
+    
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // Check if template exists
+    const existing = await AppDataSource.query(
+      'SELECT TOP 1 id FROM signature_templates WHERE product_key=@0 AND template_key=@1',
+      [productKey, templateKey]
+    );
+    
+    const requiredFieldsJson = requiredFields ? JSON.stringify(requiredFields) : null;
+    const activeFlag = isActive !== undefined ? isActive : true;
+    
+    if (existing.length > 0) {
+      // Update
+      await AppDataSource.query(
+        'UPDATE signature_templates SET doc_key=@0, template_html=@1, required_fields=@2, is_active=@3, updated_at=GETUTCDATE() WHERE product_key=@4 AND template_key=@5',
+        [docKey, templateHtml, requiredFieldsJson, activeFlag, productKey, templateKey]
+      );
+      
+      res.json({ message: 'template_updated', productKey, templateKey });
+    } else {
+      // Insert
+      await AppDataSource.query(
+        'INSERT INTO signature_templates (product_key, template_key, doc_key, template_html, required_fields, is_active) VALUES (@0, @1, @2, @3, @4, @5)',
+        [productKey, templateKey, docKey, templateHtml, requiredFieldsJson, activeFlag]
+      );
+      
+      res.json({ message: 'template_created', productKey, templateKey });
+    }
+  } catch (err) {
+    console.error('[ADMIN] Upsert signature template failed:', err);
+    res.status(500).json({ error: 'upsert_template_failed' });
+  }
+});
+
+// DELETE /admin/signature-templates/:productKey/:templateKey - Delete template
+router.delete('/signature-templates/:productKey/:templateKey', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  try {
+    const { productKey, templateKey } = req.params;
+    
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    const result = await AppDataSource.query(
+      'DELETE FROM signature_templates WHERE product_key=@0 AND template_key=@1',
+      [productKey, templateKey]
+    );
+    
+    res.json({ message: 'template_deleted', productKey, templateKey });
+  } catch (err) {
+    console.error('[ADMIN] Delete signature template failed:', err);
+    res.status(500).json({ error: 'delete_template_failed' });
+  }
+});
+
+// POST /admin/signature-templates/preview - Test template rendering
+router.post('/signature-templates/preview', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  try {
+    const { templateHtml, testData } = req.body;
+    
+    if (!templateHtml) {
+      return res.status(400).json({ error: 'missing_template_html' });
+    }
+    
+    const Mustache = require('mustache');
+    const data = testData || {
+      application: { id: 123, productName: 'Test Product', submittedAt: '2025-01-15 12:00', status: 'SUBMITTED' },
+      applicant: { main_insured_first_name: 'John', main_insured_surname: 'Doe', main_insured_id_passport: '12345678' },
+      signatures: { declaration_signature: '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" style="max-width: 400px;" />' },
+      termsAndConditions: '<p>Terms and conditions text here...</p>',
+      generatedAt: '2025-01-15 12:00',
+      certificateId: 'SIG-123-test-1234567890'
+    };
+    
+    const html = Mustache.render(templateHtml, data);
+    
+    res.json({ html, message: 'preview_generated' });
+  } catch (err) {
+    console.error('[ADMIN] Preview signature template failed:', err);
+    res.status(500).json({ error: 'preview_failed', details: err instanceof Error ? err.message : 'Unknown error' });
+  }
+});
+
 export default router;
 
 
@@ -518,27 +655,56 @@ router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), 
     const offsetIdx = params.length; params.push(offset);
     const sizeIdx = params.length; params.push(size);
 
+    // Query both user applications and agent applications
+    const userAppsQuery = `
+      SELECT a.id, a.user_id, a.product_id, a.status, a.created_at, a.updated_at,
+             u.email AS user_email,
+             p.key_slug AS product_key, p.name AS product_name,
+             'user' as source
+      FROM applications a
+      JOIN users u ON u.id = a.user_id
+      JOIN products p ON p.id = a.product_id
+      ${whereSql}
+    `;
+    
+    const agentAppsQuery = `
+      SELECT aa.id, aa.client_id as user_id, aa.product_id, aa.status, aa.created_at, aa.updated_at,
+             u.email AS user_email,
+             p.key_slug AS product_key, p.name AS product_name,
+             'agent' as source
+      FROM agent_applications aa
+      JOIN users u ON u.id = aa.client_id
+      JOIN products p ON p.id = aa.product_id
+      ${whereSql.replace(/a\.status/g, 'aa.status')}
+    `;
+    
+    const combinedQuery = `
+      SELECT * FROM (
+        ${userAppsQuery}
+        UNION ALL
+        ${agentAppsQuery}
+      ) combined
+      ORDER BY updated_at DESC
+      OFFSET @${offsetIdx} ROWS FETCH NEXT @${sizeIdx} ROWS ONLY
+    `;
+    
+    const countQuery = `
+      SELECT COUNT(*) AS cnt FROM (
+        SELECT a.id FROM applications a
+        JOIN users u ON u.id = a.user_id
+        JOIN products p ON p.id = a.product_id
+        ${whereSql}
+        UNION ALL
+        SELECT aa.id FROM agent_applications aa
+        JOIN users u ON u.id = aa.client_id
+        JOIN products p ON p.id = aa.product_id
+        ${whereSql.replace(/a\.status/g, 'aa.status')}
+      ) combined
+    `;
+
     const [items, totalRows] = await Promise.all([
-      AppDataSource.query(
-        `SELECT a.id, a.user_id, a.product_id, a.status, a.created_at, a.updated_at,
-                u.email AS user_email,
-                p.key_slug AS product_key, p.name AS product_name
-         FROM applications a
-         JOIN users u ON u.id = a.user_id
-         JOIN products p ON p.id = a.product_id
-         ${whereSql}
-         ORDER BY a.updated_at DESC
-         OFFSET @${offsetIdx} ROWS FETCH NEXT @${sizeIdx} ROWS ONLY`,
-        params
-      ),
-      AppDataSource.query(
-        `SELECT COUNT(*) AS cnt
-         FROM applications a
-         JOIN users u ON u.id = a.user_id
-         JOIN products p ON p.id = a.product_id
-         ${whereSql.replace(/OFFSET .*$/, '')}`,
-        params.slice(0, q ? 4 : 1) // only status (+ optional q params)
-      ),
+      AppDataSource.query(combinedQuery, params),
+      AppDataSource.query(countQuery, params.slice(0, q ? 4 : 1)),
     ]);
     const total = Number(totalRows[0]?.cnt || 0);
     const hasNext = offset + items.length < total;
@@ -555,14 +721,14 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), a
   try {
     const id = Number(req.params.id);
     const { lookupApplication } = await import('../utils/applicationLookup');
-    const result = await lookupApplication(id, 'id, user_id, product_id, status, computed_snapshot, created_at');
+    const result = await lookupApplication(id, 'id, user_id, product_id, status, created_at');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const appRows = [result.app];
     const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const [answers, sections, documents] = await Promise.all([
       AppDataSource.query(`SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`, [id]),
-      AppDataSource.query('SELECT section_key, section_json FROM application_section_answers WHERE application_id=@0', [id]),
+      AppDataSource.query('SELECT section_key, section_data FROM application_section_answers WHERE application_id=@0', [id]),
       AppDataSource.query('SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0', [id]),
     ]);
     res.json({ application: appRows[0], answers, sections, documents });
@@ -691,6 +857,127 @@ router.post('/users/unverified/cleanup', requireAuth, requireRole('admin'), asyn
   } catch (err) {
     console.error('[ADMIN] Manual cleanup failed:', err);
     return res.status(500).json({ error: 'cleanup_failed' });
+  }
+});
+
+// GET /admin/applications/products - Get list of products with submitted applications
+router.get('/applications/products', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    const query = `
+      SELECT DISTINCT 
+        p.id,
+        p.key_slug,
+        p.name,
+        COUNT(DISTINCT a.id) + COUNT(DISTINCT aa.id) as application_count
+      FROM products p
+      LEFT JOIN applications a ON a.product_id = p.id AND a.status != 'DRAFT'
+      LEFT JOIN agent_applications aa ON aa.product_id = p.id AND aa.status != 'DRAFT'
+      GROUP BY p.id, p.key_slug, p.name
+      HAVING COUNT(DISTINCT a.id) + COUNT(DISTINCT aa.id) > 0
+      ORDER BY p.name
+    `;
+    const products = await AppDataSource.query(query);
+    res.json({ products });
+  } catch (err) {
+    console.error('[ADMIN] Get products for export failed:', err);
+    res.status(500).json({ error: 'failed_to_fetch_products' });
+  }
+});
+
+// GET /admin/applications/export/csv-zip - Export all products as separate CSVs in ZIP
+router.get('/applications/export/csv-zip', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  try {
+    const archiver = require('archiver');
+    
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // Get all products with applications
+    const productsQuery = `
+      SELECT DISTINCT p.key_slug, p.name
+      FROM products p
+      LEFT JOIN applications a ON a.product_id = p.id AND a.status != 'DRAFT'
+      LEFT JOIN agent_applications aa ON aa.product_id = p.id AND aa.status != 'DRAFT'
+      WHERE (a.id IS NOT NULL OR aa.id IS NOT NULL)
+      ORDER BY p.name
+    `;
+    const products = await AppDataSource.query(productsQuery);
+    
+    if (products.length === 0) {
+      return res.status(404).json({ error: 'no_applications_found' });
+    }
+
+    // Set headers for ZIP download
+    const timestamp = new Date().toISOString().split('T')[0];
+    const filename = `applications_all_products_${timestamp}.zip`;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+
+    // Create ZIP archive
+    const archive = archiver('zip', { zlib: { level: 9 } });
+    archive.pipe(res);
+
+    // Generate CSV for each product and add to ZIP
+    for (const product of products) {
+      const { applications, columns } = await fetchAllApplicationsForExport(product.key_slug);
+      
+      if (applications.length > 0) {
+        const csv = applicationsToCSV(applications, columns);
+        const csvFilename = `${product.key_slug}_${timestamp}.csv`;
+        archive.append(csv, { name: csvFilename });
+        
+        // Add documents for each application
+        for (const app of applications) {
+          const appFolderName = `${product.key_slug}/${app.id}`;
+          
+          // Fetch documents from database with file content
+          const docs = await AppDataSource.query(
+            'SELECT doc_key, file_name, file_content, mime_type FROM application_documents WHERE application_id=@0',
+            [app.id]
+          );
+          
+          for (const doc of docs) {
+            if (doc.file_content) {
+              const filename = doc.file_name || `${doc.doc_key}.${getExtensionFromMimeType(doc.mime_type)}`;
+              archive.append(doc.file_content, { 
+                name: `${appFolderName}/${filename}` 
+              });
+            }
+          }
+          
+          // Also include KYC certificate if available (need to get user_id from app)
+          const userIdQuery = app.user_id ? 
+            [app.user_id] : 
+            await AppDataSource.query('SELECT user_id FROM applications WHERE id=@0 UNION SELECT client_id FROM agent_applications WHERE id=@0', [app.id]);
+          
+          if (userIdQuery && userIdQuery.length > 0) {
+            const userId = app.user_id || userIdQuery[0].user_id || userIdQuery[0].client_id;
+            
+            const kycDocs = await AppDataSource.query(
+              'SELECT file_name, file_content FROM kyc_documents WHERE user_id=@0 AND doc_key=@1',
+              [userId, 'kyc_certificate']
+            );
+            
+            for (const kycDoc of kycDocs) {
+              if (kycDoc.file_content) {
+                const kycFilename = kycDoc.file_name || 'KYC_Certificate.pdf';
+                archive.append(kycDoc.file_content, {
+                  name: `${appFolderName}/${kycFilename}`
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    await archive.finalize();
+  } catch (err) {
+    console.error('[ADMIN] ZIP export failed:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'export_failed' });
+    }
   }
 });
 

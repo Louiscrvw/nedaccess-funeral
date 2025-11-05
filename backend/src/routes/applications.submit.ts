@@ -22,10 +22,15 @@ router.post('/:id/submit', requireAuth, requireAgentOrOwner(), skipKycForAgents(
     if (app.status === 'SUBMITTED' && !force) return res.status(409).json({ error: 'already_submitted' });
 
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // Get product key for signature generation
+    const productRows = await AppDataSource.query('SELECT key_slug FROM products WHERE id=@0', [app.product_id]);
+    const productKey = productRows.length > 0 ? productRows[0].key_slug : null;
+    
     const form = await fetchFormByProductId(Number(app.product_id));
     if (!form) return res.status(400).json({ error: 'form_not_found' });
 
-    const data = await collectCurrentAnswers(applicationId);
+    const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);
     const failures = evaluateRequirements(form, data, req.user?.roles);
     if (failures.length) return res.status(422).json({ error: 'validation_failed', failures });
 
@@ -80,6 +85,17 @@ router.post('/:id/submit', requireAuth, requireAgentOrOwner(), skipKycForAgents(
         }
       } catch (wfErr) {
         console.warn('[WORKFLOW] Transition on submit failed:', wfErr);
+      }
+
+      // Generate signature documents (after workflow, before SFTP)
+      if (productKey) {
+        try {
+          const { generateSignatureDocuments } = await import('../services/signatureDocuments');
+          await generateSignatureDocuments(applicationId, productKey, data);
+        } catch (docErr) {
+          console.warn('[SIGNATURE_DOCS] Generation failed:', docErr);
+          // Don't fail submission if document generation fails
+        }
       }
 
       // Trigger SFTP export asynchronously (after commit and workflow)

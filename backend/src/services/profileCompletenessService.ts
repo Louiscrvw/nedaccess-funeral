@@ -259,25 +259,17 @@ export async function checkProfileCompleteness(userId: string): Promise<ProfileC
     }
   }
 
-  // Check address
+  // Check address (OPTIONAL - not required for basic profile completion)
   if (addressCheck.hasResidentialAddress) {
     completedSteps.push(ProfileStep.RESIDENTIAL_ADDRESS);
-  } else {
-    requiredSteps.push(ProfileStep.RESIDENTIAL_ADDRESS);
-    if (addressCheck.missingFields.length > 0) {
-      missingFields.address = addressCheck.missingFields;
-    }
   }
+  // Note: Address is not added to requiredSteps - it's optional until user applies for products
 
-  // Check employment
+  // Check employment (OPTIONAL - not required for basic profile completion)
   if (employmentCheck.hasEmployment) {
     completedSteps.push(ProfileStep.EMPLOYMENT_DETAILS);
-  } else {
-    requiredSteps.push(ProfileStep.EMPLOYMENT_DETAILS);
-    if (employmentCheck.missingFields.length > 0) {
-      missingFields.employment = employmentCheck.missingFields;
-    }
   }
+  // Note: Employment is not added to requiredSteps - it's optional until user applies for products
 
   const totalSteps = 4; // identity, contact, address, employment
   const completionPercentage = Math.round((completedSteps.length / totalSteps) * 100);

@@ -11,8 +11,10 @@ $RemoteBase   = "/var/www/backend-staging"
 corepack enable | Out-Null
 corepack prepare yarn@4.10.3 --activate | Out-Null
 yarn -v
-#yarn install --immutable
-#yarn build  # Already built manually
+cd ..
+yarn install
+cd backend
+yarn build
 
 # --- package only what runtime needs ---
 if (Test-Path build.tgz) { Remove-Item build.tgz -Force }
@@ -179,6 +181,10 @@ if [ -f "dist/config/typeorm.ops.js" ]; then
 else
   echo "[REMOTE] ⚠️ TypeORM config not found, skipping migrations"
 fi
+echo "[REMOTE] Syncing form dropdown values"
+node dist/scripts/loadAllProductsAndDropdowns.js || {
+  echo "[REMOTE] ⚠️ Dropdown sync failed (non-fatal)"
+}
 echo "[REMOTE] Using pre-configured ecosystem.config.js"
 if command -v pm2 >/dev/null 2>&1; then
   echo "[REMOTE] Restarting PM2 app backend-staging"

@@ -85,6 +85,15 @@ router.get('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async 
     
     const applicationId = req.params.id;
     const userId = req.user?.id;
+    const userRoles = req.user?.roles || [];
+    const isAdminOrOps = userRoles.includes('admin') || userRoles.includes('ops');
+    
+    // Admin/ops users can view any application, agents can only view their own
+    const whereClause = isAdminOrOps 
+      ? 'WHERE aa.id = @0'
+      : 'WHERE aa.id = @0 AND aa.agent_id = @1 AND u.onboarded_by_agent_id = @1';
+    
+    const params = isAdminOrOps ? [applicationId] : [applicationId, userId];
     
     const application = await AppDataSource.query(`
       SELECT 
@@ -103,8 +112,8 @@ router.get('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async 
       FROM agent_applications aa
       JOIN users u ON u.id = aa.client_id
       JOIN products p ON p.id = aa.product_id
-      WHERE aa.id = @0 AND aa.agent_id = @1 AND u.onboarded_by_agent_id = @1
-    `, [applicationId, userId]);
+      ${whereClause}
+    `, params);
 
     if (!application.length) {
       return res.status(404).json({ error: 'application_not_found' });
@@ -283,7 +292,8 @@ router.post('/agent-applications', requireAuth, requireAgentOrOwner(), async (re
   }
 });
 
-// GET /agent-applications/:id - Get application details
+// GET /agent-applications/:id - Get application details (DUPLICATE - should be removed)
+// Note: This route is unreachable due to duplicate definition above, but fixing it anyway
 router.get('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async (req, res) => {
   const applicationId = req.params.id;
   
@@ -291,6 +301,15 @@ router.get('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async 
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     const userId = req.user?.id;
+    const userRoles = req.user?.roles || [];
+    const isAdminOrOps = userRoles.includes('admin') || userRoles.includes('ops');
+    
+    // Admin/ops users can view any application, agents can only view their own
+    const whereClause = isAdminOrOps 
+      ? 'WHERE aa.id = @0'
+      : 'WHERE aa.id = @0 AND aa.agent_id = @1 AND u.onboarded_by_agent_id = @1';
+    
+    const params = isAdminOrOps ? [applicationId] : [applicationId, userId];
     
     // Get application with client and product details
     // Try to get with agent_form_definitions first
@@ -312,8 +331,8 @@ router.get('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async 
       JOIN users u ON u.id = aa.client_id
       JOIN products p ON p.id = aa.product_id
       LEFT JOIN agent_form_definitions afd ON afd.id = aa.form_definition_id
-      WHERE aa.id = @0 AND aa.agent_id = @1 AND u.onboarded_by_agent_id = @1
-    `, [applicationId, userId]);
+      ${whereClause}
+    `, params);
     
     // If no json_schema from agent_form_definitions, try form_definitions
     if (application.length && !application[0].json_schema) {
