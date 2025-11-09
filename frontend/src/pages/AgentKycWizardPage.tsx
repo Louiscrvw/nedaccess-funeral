@@ -633,6 +633,9 @@ export default function AgentKycWizardPage() {
       // Employment step is optional - just move to review
       setActiveStep(4); // Move to review
     }
+    
+    // Scroll to top when moving to next step
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleBack = () => {
@@ -1796,7 +1799,18 @@ export default function AgentKycWizardPage() {
 
               {/* Navigation Footer */}
       {activeStep < 4 && (
-                <Box sx={{ p: 4, borderTop: '1px solid', borderColor: 'divider' }}>
+                <Box 
+                  sx={{ 
+                    p: 4, 
+                    borderTop: '1px solid', 
+                    borderColor: 'divider',
+                    position: 'sticky',
+                    bottom: 0,
+                    bgcolor: 'background.paper',
+                    zIndex: 10,
+                    boxShadow: '0 -4px 12px rgba(0,0,0,0.1)'
+                  }}
+                >
         <Stack direction="row" spacing={2} justifyContent="space-between">
         <Button
           onClick={handleBack}
