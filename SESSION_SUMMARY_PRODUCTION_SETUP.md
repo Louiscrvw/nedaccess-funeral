@@ -133,7 +133,7 @@ Documentation/
    └─> Copy templates, fill in values
 
 7. Configure DNS
-   └─> Point nedaccess.today.com.na to 102.209.116.18
+   └─> Point nedaccess.today.com.na to 102.218.213.62
 
 8. Generate SSL Certificates
    └─> sudo certbot --nginx -d nedaccess.today.com.na
@@ -236,7 +236,7 @@ One-time or occasional manual steps:
 ## Production Server Details
 
 **Server:**
-- IP: `102.209.116.18`
+- IP: `102.218.213.62`
 - Username: `nedaccessprodww1`
 - Domain: `nedaccess.today.com.na`
 - OS: Linux (Ubuntu/Debian assumed)
@@ -467,4 +467,5 @@ Follow the `PRODUCTION_DEPLOYMENT_GUIDE.md` for complete step-by-step instructio
 ---
 
 *Session completed: 2025-11-07*
+
 

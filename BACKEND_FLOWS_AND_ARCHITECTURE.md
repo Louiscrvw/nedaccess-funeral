@@ -80,7 +80,7 @@
 ### Deployment Architecture
 
 ```
-Production Server (102.209.116.18)
+Production Server (102.218.213.62)
 ├── /var/www/nedaccess.today.com.na/
 │   ├── backend/
 │   │   ├── dist/              (Compiled JS)
@@ -962,4 +962,5 @@ See `PRODUCTION_DEPLOYMENT_GUIDE.md` for full deployment details.
 
 **Last Updated:** 2025-11-07  
 **Version:** 1.0.0
+
 

@@ -87,10 +87,11 @@ Write-Host "✓ Tag $Version created and pushed successfully!" -ForegroundColor 
 Write-Host "========================================" -ForegroundColor Green
 Write-Host ""
 Write-Host "To deploy to production, SSH into prod server and run:" -ForegroundColor Yellow
-Write-Host "  ssh -i `$HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18" -ForegroundColor Cyan
+Write-Host "  ssh -i `$HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62" -ForegroundColor Cyan
 Write-Host "  /var/www/nedaccess.today.com.na/deploy-production.sh $Version" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "Or use the quick deploy command:" -ForegroundColor Yellow
-Write-Host "  ssh -i `$HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18 '/var/www/nedaccess.today.com.na/deploy-production.sh $Version'" -ForegroundColor Cyan
+Write-Host "  ssh -i `$HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62 '/var/www/nedaccess.today.com.na/deploy-production.sh $Version'" -ForegroundColor Cyan
 Write-Host ""
+
 

@@ -6,7 +6,7 @@ This guide walks you through deploying NedAccess to the production server at `ne
 
 ## Prerequisites
 
-- Production server: `102.209.116.18` (nedaccessprodww1)
+- Production server: `102.218.213.62` (nedaccessprodww1)
 - Database server: `w3.today-ww.net`
 - Databases: `nedaccess`, `nedaccess_logs`
 - Database user: `nedaccess_user`
@@ -39,12 +39,12 @@ cd C:\devs\NedAccess\NedAccess
 .\setup-prod-ssh.ps1
 ```
 
-**Enter the password when prompted** for `nedaccessprodww1@102.209.116.18`
+**Enter the password when prompted** for `nedaccessprodww1@102.218.213.62`
 
 After successful setup, test the connection:
 
 ```powershell
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18 "echo 'Connection successful!'"
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62 "echo 'Connection successful!'"
 ```
 
 ### Phase 2: Production Server Setup
@@ -54,7 +54,7 @@ ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18 "echo 'Connect
 Upload the server setup script to the production server:
 
 ```powershell
-scp -i $HOME\.ssh\id_ed25519_prod C:\devs\NedAccess\NedAccess\prod-server-setup.sh nedaccessprodww1@102.209.116.18:/tmp/
+scp -i $HOME\.ssh\id_ed25519_prod C:\devs\NedAccess\NedAccess\prod-server-setup.sh nedaccessprodww1@102.218.213.62:/tmp/
 ```
 
 #### 2.2 Run Server Setup Script
@@ -62,7 +62,7 @@ scp -i $HOME\.ssh\id_ed25519_prod C:\devs\NedAccess\NedAccess\prod-server-setup.
 SSH into the production server and run the setup script:
 
 ```powershell
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 ```
 
 On the server:
@@ -90,13 +90,13 @@ When prompted for Git repository URL, provide your Git repository URL (e.g., `ht
 Upload the main deployment script:
 
 ```powershell
-scp -i $HOME\.ssh\id_ed25519_prod C:\devs\NedAccess\NedAccess\deploy-production.sh nedaccessprodww1@102.209.116.18:/var/www/nedaccess.today.com.na/
+scp -i $HOME\.ssh\id_ed25519_prod C:\devs\NedAccess\NedAccess\deploy-production.sh nedaccessprodww1@102.218.213.62:/var/www/nedaccess.today.com.na/
 ```
 
 On the server, make it executable:
 
 ```bash
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 chmod +x /var/www/nedaccess.today.com.na/deploy-production.sh
 ```
 
@@ -143,7 +143,7 @@ openssl rand -base64 48
 SSH into production server:
 
 ```bash
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 ```
 
 Create the backend .env file:
@@ -194,7 +194,7 @@ Configure DNS for `nedaccess.today.com.na`:
 1. Add/Update A Record:
    - **Host:** `@` (or `nedaccess.today.com.na`)
    - **Type:** A
-   - **Value:** `102.209.116.18`
+   - **Value:** `102.218.213.62`
    - **TTL:** 300 (or default)
 
 2. Add WWW Record (optional):
@@ -207,7 +207,7 @@ Configure DNS for `nedaccess.today.com.na`:
 
 ```bash
 nslookup nedaccess.today.com.na
-# Should return 102.209.116.18
+# Should return 102.218.213.62
 ```
 
 ### Phase 6: SSL Certificate Setup
@@ -215,7 +215,7 @@ nslookup nedaccess.today.com.na
 After DNS is configured, generate SSL certificates:
 
 ```bash
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 
 # Generate certificates
 sudo certbot --nginx -d nedaccess.today.com.na -d www.nedaccess.today.com.na
@@ -253,7 +253,7 @@ This will:
 SSH into production server and run the deployment:
 
 ```bash
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 
 # Run deployment with the tag
 /var/www/nedaccess.today.com.na/deploy-production.sh v1.0.0
@@ -369,7 +369,7 @@ cd C:\devs\NedAccess\NedAccess
 ### 3. Deploy to Production
 
 ```bash
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 /var/www/nedaccess.today.com.na/deploy-production.sh v1.1.0
 ```
 
@@ -383,7 +383,7 @@ If a deployment fails or has issues:
 
 ```bash
 # SSH into production
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 
 # List recent tags
 cd /var/www/nedaccess.today.com.na/source
@@ -539,7 +539,7 @@ free -m
 - **Production URL:** https://nedaccess.today.com.na
 - **SSH Key:** `$HOME\.ssh\id_ed25519_prod`
 - **Server User:** nedaccessprodww1
-- **Server IP:** 102.209.116.18
+- **Server IP:** 102.218.213.62
 
 ## Deployment Workflow Diagram
 
@@ -592,4 +592,5 @@ This guide provides a complete production deployment process for NedAccess. All 
 - ✅ Monitoring and logging (PM2, nginx, application logs)
 
 Follow the steps in order, and you'll have a production-ready deployment in no time!
+
 

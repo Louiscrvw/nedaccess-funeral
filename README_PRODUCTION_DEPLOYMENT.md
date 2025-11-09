@@ -61,10 +61,10 @@ cd C:\devs\NedAccess\NedAccess
 
 ```powershell
 # Upload server setup script
-scp -i $HOME\.ssh\id_ed25519_prod prod-server-setup.sh nedaccessprodww1@102.209.116.18:/tmp/
+scp -i $HOME\.ssh\id_ed25519_prod prod-server-setup.sh nedaccessprodww1@102.218.213.62:/tmp/
 
 # SSH in and run it
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 sudo bash /tmp/prod-server-setup.sh
 ```
 
@@ -75,7 +75,7 @@ sudo bash /tmp/prod-server-setup.sh
 .\create-production-release.ps1 -Version "v1.0.0"
 
 # Deploy
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 /var/www/nedaccess.today.com.na/deploy-production.sh v1.0.0
 ```
 
@@ -106,7 +106,7 @@ Before deploying, complete these steps:
 - [ ] Create production databases (nedaccess, nedaccess_logs)
 - [ ] Create backend `.env` on server (use template)
 - [ ] Create frontend `.env` on server (use template)
-- [ ] Configure DNS (point to 102.209.116.18)
+- [ ] Configure DNS (point to 102.218.213.62)
 - [ ] Wait for DNS propagation
 - [ ] Generate SSL certificates with certbot
 
@@ -158,7 +158,7 @@ cd C:\devs\NedAccess\NedAccess
 ### Deploy
 
 ```bash
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 /var/www/nedaccess.today.com.na/deploy-production.sh v1.1.0
 ```
 
@@ -236,7 +236,7 @@ Built-in security:
 ## 📊 Server Information
 
 **Production Server:**
-- IP: `102.209.116.18`
+- IP: `102.218.213.62`
 - User: `nedaccessprodww1`
 - Domain: `nedaccess.today.com.na`
 
@@ -320,7 +320,7 @@ Everything is prepared. Just follow the checklist above, and you'll have a produ
 
 ```powershell
 # SSH into production
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 
 # Create release
 .\create-production-release.ps1 -Version "v1.0.0"
@@ -343,4 +343,5 @@ pm2 logs
 **Happy Deploying!** 🚀
 
 *For complete instructions, see: `PRODUCTION_DEPLOYMENT_GUIDE.md`*
+
 

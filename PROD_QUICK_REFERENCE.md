@@ -4,7 +4,7 @@
 
 ```powershell
 # Connect to production server
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 ```
 
 ## Create Release & Deploy
@@ -15,7 +15,7 @@ cd C:\devs\NedAccess\NedAccess
 .\create-production-release.ps1 -Version "v1.0.1"
 
 # 2. Deploy to production (on server)
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 /var/www/nedaccess.today.com.na/deploy-production.sh v1.0.1
 ```
 
@@ -101,6 +101,7 @@ sudo certbot renew --dry-run
 
 ## Emergency Contacts
 
-- Server IP: 102.209.116.18
+- Server IP: 102.218.213.62
 - Database Server: w3.today-ww.net
+
 

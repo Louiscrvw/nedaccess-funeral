@@ -2,7 +2,7 @@
 # This script helps copy the SSH public key to the production server
 
 $PublicKey = Get-Content "$HOME\.ssh\id_ed25519_prod.pub"
-$ProdServer = "nedaccessprodww1@102.209.116.18"
+$ProdServer = "nedaccessprodww1@102.218.213.62"
 
 Write-Host "========================================" -ForegroundColor Green
 Write-Host "SSH Key Setup for Production" -ForegroundColor Green
@@ -32,3 +32,4 @@ Write-Host ""
 Write-Host "You can now connect without password using:" -ForegroundColor Yellow
 Write-Host "  ssh -i `$HOME\.ssh\id_ed25519_prod $ProdServer" -ForegroundColor Cyan
 Write-Host ""
+

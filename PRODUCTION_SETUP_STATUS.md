@@ -98,10 +98,10 @@ cd C:\devs\NedAccess\NedAccess
 
 ```powershell
 # 1. Upload the server setup script
-scp -i $HOME\.ssh\id_ed25519_prod C:\devs\NedAccess\NedAccess\prod-server-setup.sh nedaccessprodww1@102.209.116.18:/tmp/
+scp -i $HOME\.ssh\id_ed25519_prod C:\devs\NedAccess\NedAccess\prod-server-setup.sh nedaccessprodww1@102.218.213.62:/tmp/
 
 # 2. SSH into server
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 
 # 3. Run the setup script
 sudo bash /tmp/prod-server-setup.sh
@@ -121,10 +121,10 @@ sudo bash /tmp/prod-server-setup.sh
 **What You Need to Do:**
 
 ```powershell
-scp -i $HOME\.ssh\id_ed25519_prod C:\devs\NedAccess\NedAccess\deploy-production.sh nedaccessprodww1@102.209.116.18:/var/www/nedaccess.today.com.na/
+scp -i $HOME\.ssh\id_ed25519_prod C:\devs\NedAccess\NedAccess\deploy-production.sh nedaccessprodww1@102.218.213.62:/var/www/nedaccess.today.com.na/
 
 # Then make it executable
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 chmod +x /var/www/nedaccess.today.com.na/deploy-production.sh
 ```
 
@@ -168,7 +168,7 @@ openssl rand -base64 48
 #### B. Create Backend .env
 
 ```bash
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 nano /var/www/nedaccess.today.com.na/backend/.env
 ```
 
@@ -205,13 +205,13 @@ In your DNS management panel for `today.com.na`:
 1. Add A Record:
    - **Host:** `nedaccess` (or `@` for root)
    - **Type:** A
-   - **Value:** `102.209.116.18`
+   - **Value:** `102.218.213.62`
    - **TTL:** 300
 
 2. Verify:
    ```bash
    nslookup nedaccess.today.com.na
-   # Should return: 102.209.116.18
+   # Should return: 102.218.213.62
    ```
 
 **Why Manual:** Requires access to DNS management panel.
@@ -225,7 +225,7 @@ In your DNS management panel for `today.com.na`:
 After DNS is configured:
 
 ```bash
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 sudo certbot --nginx -d nedaccess.today.com.na -d www.nedaccess.today.com.na
 ```
 
@@ -255,7 +255,7 @@ cd C:\devs\NedAccess\NedAccess
 **What You Need to Do:**
 
 ```bash
-ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 /var/www/nedaccess.today.com.na/deploy-production.sh v1.0.0
 ```
 
@@ -389,4 +389,5 @@ All infrastructure preparation is complete. The production deployment system is 
 - Professional DevOps workflow
 
 Good luck with your production deployment! 🚀
+
 

@@ -414,7 +414,7 @@ curl https://nedaccess.today.com.na/api/healthz/aws \
 
 **Check Backend Logs:**
 ```bash
-ssh -i ~/.ssh/id_ed25519_prod nedaccessprodww1@102.209.116.18
+ssh -i ~/.ssh/id_ed25519_prod nedaccessprodww1@102.218.213.62
 pm2 logs backend-production
 ```
 
@@ -487,4 +487,5 @@ When updating documentation:
 **You now have complete backend documentation!** 🎉
 
 Choose the right document for your needs and get started!
+
 
