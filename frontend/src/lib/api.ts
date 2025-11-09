@@ -333,7 +333,7 @@ api.interceptors.response.use(
 );
 
 export type LoginBody = { email: string; password: string; authSource: 'local' | 'paytoday' };
-export type RegisterBody = { email: string; password: string; cellPhone: string; role?: string };
+export type RegisterBody = { email: string; password: string; cellPhone: string; role?: string; adminToken?: string; createdByAdminId?: number };
 
 // Auth response types
 export interface RegisterResponse {

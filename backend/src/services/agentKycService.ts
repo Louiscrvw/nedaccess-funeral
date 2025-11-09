@@ -16,6 +16,7 @@ export interface KycDocument {
 }
 
 export interface IdentityData {
+  // Core identity
   title?: string | undefined;
   firstName: string;
   lastName: string;
@@ -23,7 +24,22 @@ export interface IdentityData {
   dateOfBirth: string;
   sex: 'M' | 'F' | 'Other';
   nationality: string;
+  idType?: string | undefined; // 'NATIONAL_ID' | 'PASSPORT' | 'DRIVERS_LICENSE'
   idNumber: string;
+  
+  // Extended identity fields
+  maritalStatus?: string | undefined; // 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED' | 'SEPARATED'
+  placeOfBirth?: string | undefined;
+  countryOfBirth?: string | undefined;
+  residenceStatus?: string | undefined;
+  
+  // Passport fields (if documentType = PASSPORT)
+  passportIssueDate?: string | undefined;
+  passportExpiryDate?: string | undefined;
+  passportIssuePlace?: string | undefined;
+  passportIssueCountry?: string | undefined;
+  
+  // Address (will be moved to AddressData in future, kept for backward compatibility)
   address?: string | undefined;
   addressLine2?: string | undefined;
   suburb?: string | undefined;
@@ -31,6 +47,47 @@ export interface IdentityData {
   region?: string | undefined;
   country?: string | undefined;
   postalCode?: string | undefined;
+}
+
+export interface ContactData {
+  mobileCountryCode?: string;
+  mobileNumber?: string;
+  email?: string;
+  allowEmail?: boolean;
+  allowSms?: boolean;
+  allowPhone?: boolean;
+  allowDirectMail?: boolean;
+}
+
+export interface AddressData {
+  addressType: 'RESIDENTIAL' | 'POSTAL';
+  unitNumber?: string;
+  buildingName?: string;
+  streetNumber?: string;
+  streetName?: string;
+  addressLine1?: string;
+  addressLine2?: string;
+  suburb?: string;
+  city: string;
+  region: string;
+  postalCode?: string;
+  country: string;
+  isPrimary?: boolean;
+}
+
+export interface EmploymentData {
+  employmentStatus?: string; // 'EMPLOYED' | 'SELF_EMPLOYED' | 'UNEMPLOYED' | 'RETIRED' | 'STUDENT'
+  occupation?: string;
+  employerName?: string;
+  incomeFrequency?: string; // 'MONTHLY' | 'WEEKLY' | 'ANNUALLY'
+  totalMonthlyIncome?: number;
+  marriedInCommunityOfProperty?: boolean;
+  srcfundsSalary?: boolean;
+  srcfundsBusiness?: boolean;
+  srcfundsInvestment?: boolean;
+  srcfundsPension?: boolean;
+  srcfundsOther?: boolean;
+  srcfundsOtherDescription?: string;
 }
 
 export interface AgentKycResult {
@@ -51,13 +108,19 @@ export class AgentKycService {
     clientUserId,
     documentType,
     kycDocuments,
-    identityData
+    identityData,
+    contactData,
+    addressData,
+    employmentData
   }: {
     agentId: string;
     clientUserId: string;
     documentType: 'ID_CARD' | 'DRIVER_LICENCE' | 'PASSPORT';
     kycDocuments: KycDocument[];
     identityData: IdentityData;
+    contactData?: ContactData;
+    addressData?: AddressData;
+    employmentData?: EmploymentData;
   }): Promise<AgentKycResult> {
     try {
       if (!AppDataSource.isInitialized) await AppDataSource.initialize();
@@ -108,7 +171,7 @@ export class AgentKycService {
       await QAgentKyc.markSessionAgentVerified(sessionId, documentType, agentId);
 
       // Step 5: Create/Update Identity record with agent-verified data
-      await this.upsertIdentity(clientUserId, identityData, documentType, sessionId, agentId);
+      await this.upsertIdentity(clientUserId, identityData, documentType, sessionId, agentId, contactData, addressData, employmentData);
 
       // Step 6: Create KYC profile with agent verification
       const validityDays = env.KYC_VALIDITY_DAYS || 90;
@@ -257,13 +320,17 @@ export class AgentKycService {
 
   /**
    * Create or update identity record for agent-verified KYC
+   * Also creates contact, address, and employment records if provided
    */
   private static async upsertIdentity(
     userId: string,
     identityData: IdentityData,
     documentType: string,
     kycSessionId: number,
-    agentId: string
+    agentId: string,
+    contactData?: ContactData,
+    addressData?: AddressData,
+    employmentData?: EmploymentData
   ): Promise<void> {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
@@ -275,7 +342,16 @@ export class AgentKycService {
       dateOfBirth: identityData.dateOfBirth,
       sex: identityData.sex,
       nationality: identityData.nationality,
+      idType: identityData.idType || documentType,
       idNumber: identityData.idNumber,
+      maritalStatus: identityData.maritalStatus,
+      placeOfBirth: identityData.placeOfBirth,
+      countryOfBirth: identityData.countryOfBirth,
+      residenceStatus: identityData.residenceStatus,
+      passportIssueDate: identityData.passportIssueDate,
+      passportExpiryDate: identityData.passportExpiryDate,
+      passportIssuePlace: identityData.passportIssuePlace,
+      passportIssueCountry: identityData.passportIssueCountry,
       address: identityData.address,
       addressLine2: identityData.addressLine2,
       suburb: identityData.suburb,
@@ -300,8 +376,16 @@ export class AgentKycService {
       dateOfBirth: identityData.dateOfBirth,
       sex: identityData.sex,
       nationality: identityData.nationality,
-      idType: documentType,
+      idType: identityData.idType || documentType,
       idNumber: identityData.idNumber,
+      ...(identityData.maritalStatus && { maritalStatus: identityData.maritalStatus }),
+      ...(identityData.placeOfBirth && { placeOfBirth: identityData.placeOfBirth }),
+      ...(identityData.countryOfBirth && { countryOfBirth: identityData.countryOfBirth }),
+      ...(identityData.residenceStatus && { residenceStatus: identityData.residenceStatus }),
+      ...(identityData.passportIssueDate && { passportIssueDate: identityData.passportIssueDate }),
+      ...(identityData.passportExpiryDate && { passportExpiryDate: identityData.passportExpiryDate }),
+      ...(identityData.passportIssuePlace && { passportIssuePlace: identityData.passportIssuePlace }),
+      ...(identityData.passportIssueCountry && { passportIssueCountry: identityData.passportIssueCountry }),
     });
     
     await createOrUpdateIdentity(
@@ -376,6 +460,26 @@ export class AgentKycService {
         allowSms: true,
         allowPhone: true,
         allowDirectMail: false
+      });
+    }
+    
+    // Create/Update employment details if provided
+    if (employmentData) {
+      const { upsertEmployment } = await import('./employmentService');
+      
+      await upsertEmployment(userId, {
+        employmentStatus: employmentData.employmentStatus,
+        occupation: employmentData.occupation,
+        employerName: employmentData.employerName,
+        incomeFrequency: employmentData.incomeFrequency,
+        totalMonthlyIncome: employmentData.totalMonthlyIncome,
+        marriedInCommunityOfProperty: employmentData.marriedInCommunityOfProperty ?? false,
+        srcfundsSalary: employmentData.srcfundsSalary ?? false,
+        srcfundsBusiness: employmentData.srcfundsBusiness ?? false,
+        srcfundsInvestment: employmentData.srcfundsInvestment ?? false,
+        srcfundsPension: employmentData.srcfundsPension ?? false,
+        srcfundsOther: employmentData.srcfundsOther ?? false,
+        srcfundsOtherDescription: employmentData.srcfundsOtherDescription,
       });
     }
   }

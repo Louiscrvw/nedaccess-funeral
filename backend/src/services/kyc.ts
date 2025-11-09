@@ -318,41 +318,6 @@ export async function processIdentity(input: IdentityParseInput) {
 }
 
 /**
- * Check if user has a valid liveness verification
- */
-async function checkLivenessVerification(userId: string): Promise<{
-  hasLiveness: boolean;
-  confidence: number | null;
-  verifiedAt: Date | null;
-}> {
-  // Check for recent liveness verification (within last 24 hours)
-  const result = await AppDataSource.query(
-    `SELECT TOP 1 confidence_score, verified_at 
-     FROM liveness_verifications lv
-     INNER JOIN kyc_sessions ks ON lv.kyc_session_id = ks.id
-     WHERE ks.user_id = @0 
-       AND lv.status = 'SUCCEEDED'
-       AND lv.verified_at >= DATEADD(HOUR, -24, GETUTCDATE())
-     ORDER BY lv.verified_at DESC`,
-    [userId]
-  );
-  
-  if (result.length > 0) {
-    return {
-      hasLiveness: true,
-      confidence: parseFloat(result[0].confidence_score),
-      verifiedAt: result[0].verified_at,
-    };
-  }
-  
-  return {
-    hasLiveness: false,
-    confidence: null,
-    verifiedAt: null,
-  };
-}
-
-/**
  * Verify consistency across multiple face comparisons
  * Helps detect spoofing attempts where different photos are used
  * 
@@ -421,8 +386,6 @@ export async function runKyc(kycSessionId: number) {
         throw err;
       }
     }
-    // Check liveness verification
-    const livenessCheck = await checkLivenessVerification(sess.user_id ? String(sess.user_id) : '');
     
     // Check comparison consistency
     const consistencyCheck = validateComparisonConsistency(result.comparisons || []);
@@ -468,8 +431,7 @@ export async function runKyc(kycSessionId: number) {
       inconsistent,
       parsed: result.parsed,
       idNumber,
-      comparisons,
-      livenessCheck
+      comparisons
     };
     const shouldFlagForReview = await checkIfShouldFlagForReview(flagParams);
     
@@ -564,7 +526,7 @@ export async function runKyc(kycSessionId: number) {
             {
               verificationSource: 'AWS',
               verifiedAt: new Date(),
-              confidenceScore: result.confidence || null,
+              confidenceScore: result.comparisons?.[0]?.similarity || null,
               extractedDataJson: JSON.stringify(result.parsed)
             }
           );
@@ -728,7 +690,6 @@ async function checkIfShouldFlagForReview(params: {
   comparisons: Array<{ compared_to: string; similarity: number; passed: boolean }>;
   parsed: any;
   idNumber: string;
-  livenessCheck?: { hasLiveness: boolean; confidence: number | null };
 }): Promise<{
   shouldFlag: boolean;
   reviewType: ReviewType | string;
@@ -737,7 +698,7 @@ async function checkIfShouldFlagForReview(params: {
   riskEventType?: RiskEventType | string;
   metadata?: Record<string, any>;
 }> {
-  const { kycSessionId, userId, passed, inconsistent, comparisons, parsed, idNumber, livenessCheck } = params;
+  const { kycSessionId, userId, passed, inconsistent, comparisons, parsed, idNumber } = params;
   
   // 1. Check for low confidence face match across all comparisons
   if (comparisons && comparisons.length > 0) {
@@ -774,31 +735,7 @@ async function checkIfShouldFlagForReview(params: {
     }
   }
   
-  // 2. Check for missing or low liveness confidence
-  if (livenessCheck && !livenessCheck.hasLiveness && env.REQUIRE_LIVENESS) {
-    return {
-      shouldFlag: true,
-      reviewType: ReviewType.MANUAL_ESCALATION,
-      riskLevel: RiskLevel.MEDIUM,
-      notes: 'Liveness check required but not completed',
-      metadata: { liveness_missing: true },
-    };
-  }
-  
-  if (livenessCheck && livenessCheck.hasLiveness && 
-      livenessCheck.confidence !== null && 
-      livenessCheck.confidence < env.LIVENESS_CONFIDENCE_THRESHOLD) {
-    return {
-      shouldFlag: true,
-      reviewType: ReviewType.LOW_FACE_MATCH_CONFIDENCE,
-      riskLevel: RiskLevel.HIGH,
-      notes: `Liveness confidence too low: ${livenessCheck.confidence.toFixed(1)}%`,
-      riskEventType: RiskEventType.SUSPICIOUS_PATTERN,
-      metadata: { liveness_confidence: livenessCheck.confidence },
-    };
-  }
-  
-  // 3. Check for age/gender inconsistency
+  // 2. Check for age/gender inconsistency
   if (inconsistent) {
     return {
       shouldFlag: true,

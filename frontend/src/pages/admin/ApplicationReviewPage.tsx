@@ -33,13 +33,15 @@ import CancelIcon from '@mui/icons-material/Cancel';
 import DownloadIcon from '@mui/icons-material/Download';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import AdminLayout from '../../components/AdminLayout';
-import { AdminApi } from '../../lib/api';
+import { AdminApi, FormsApi } from '../../lib/api';
 import type { ApplicationOcrSummary } from '../../lib/api';
+import type { FormJson } from '../../types/form';
 import { formatDateTimeDMY } from '../../lib/date';
 import logger from '../../lib/logger';
 import { OcrResultsPanel } from '../../components/OcrResultsPanel';
 import { canViewOcr } from '../../lib/permissions';
 import { useNotificationHelpers } from '../../contexts/NotificationContext';
+import { formatValueForDisplay, findFieldInForm } from '../../lib/displayFormatters';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -79,6 +81,16 @@ export function ApplicationReviewPage() {
       return response.data;
     },
     enabled: !!applicationId,
+  });
+
+  // Fetch form schema for formatting
+  const { data: formSchema } = useQuery<FormJson>({
+    queryKey: ['formSchema', data?.application?.product_key],
+    queryFn: async () => {
+      const response = await FormsApi.byProductKey(data?.application?.product_key!);
+      return response.data as FormJson;
+    },
+    enabled: !!data?.application?.product_key,
   });
 
   // Fetch OCR data
@@ -385,16 +397,21 @@ export function ApplicationReviewPage() {
                     <Typography variant="h6" sx={{ mb: 2 }}>Application Answers</Typography>
                     <Table size="small">
                       <TableBody>
-                        {Object.entries(answersMap).map(([key, value]: [string, any]) => (
-                          <TableRow key={key}>
-                            <TableCell sx={{ fontWeight: 600, textTransform: 'capitalize' }}>
-                              {key.replace(/_/g, ' ')}
-                            </TableCell>
-                            <TableCell>
-                              {typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value)}
-                            </TableCell>
-                          </TableRow>
-                        ))}
+                        {Object.entries(answersMap).map(([key, value]: [string, any]) => {
+                          const field = findFieldInForm(formSchema || null, key);
+                          const formattedValue = formatValueForDisplay(value, field);
+                          
+                          return (
+                            <TableRow key={key}>
+                              <TableCell sx={{ fontWeight: 600, textTransform: 'capitalize' }}>
+                                {key.replace(/_/g, ' ')}
+                              </TableCell>
+                              <TableCell>
+                                {formattedValue}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
                       </TableBody>
                     </Table>
                   </CardContent>
@@ -450,12 +467,34 @@ export function ApplicationReviewPage() {
                         </Box>
                         <Stack direction="row" spacing={1}>
                           <Tooltip title="View Document">
-                            <IconButton color="primary" size="small">
+                            <IconButton 
+                              color="primary" 
+                              size="small"
+                              onClick={() => {
+                                const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
+                                const url = `${baseUrl}/applications/${applicationId}/documents/${doc.id}/content`;
+                                window.open(url, '_blank');
+                              }}
+                            >
                               <VisibilityIcon />
                             </IconButton>
                           </Tooltip>
                           <Tooltip title="Download">
-                            <IconButton color="primary" size="small">
+                            <IconButton 
+                              color="primary" 
+                              size="small"
+                              onClick={() => {
+                                const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
+                                const url = `${baseUrl}/applications/${applicationId}/documents/${doc.id}/content`;
+                                const link = document.createElement('a');
+                                link.href = url;
+                                link.download = `${doc.doc_key}_${doc.id}`;
+                                link.target = '_blank';
+                                document.body.appendChild(link);
+                                link.click();
+                                document.body.removeChild(link);
+                              }}
+                            >
                               <DownloadIcon />
                             </IconButton>
                           </Tooltip>

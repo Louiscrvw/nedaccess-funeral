@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Box,
   Button,
@@ -53,9 +53,51 @@ export function AmplifyLivenessCheck({
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [statusMessage, setStatusMessage] = useState('');
+  
+  // Mount guard to prevent React 18 StrictMode double-mounting
+  const initialized = useRef(false);
+  
+  // Throttling to prevent rapid retries
+  const lastAttemptRef = useRef<number>(0);
+
+  // Component lifecycle logging
+  useEffect(() => {
+    const mountTime = Date.now();
+    console.log('[LIVENESS COMPONENT] Mounted', { timestamp: new Date().toISOString() });
+    
+    return () => {
+      const unmountTime = Date.now();
+      const lifetime = unmountTime - mountTime;
+      console.log('[LIVENESS COMPONENT] Unmounted', { 
+        timestamp: new Date().toISOString(),
+        lifetimeMs: lifetime
+      });
+    };
+  }, []);
 
   // Initialize liveness session
   const initializeSession = async () => {
+    const now = Date.now();
+    const timeSinceLastAttempt = now - lastAttemptRef.current;
+    
+    // Throttle: minimum 5 seconds between attempts
+    if (lastAttemptRef.current > 0 && timeSinceLastAttempt < 5000) {
+      console.warn('[LIVENESS COMPONENT] Throttling initialization', {
+        timeSinceLastMs: timeSinceLastAttempt,
+        minimumWaitMs: 5000
+      });
+      return;
+    }
+    
+    lastAttemptRef.current = now;
+    
+    const callTime = Date.now();
+    console.log('[LIVENESS COMPONENT] initializeSession called', { 
+      timestamp: new Date().toISOString(),
+      stackTrace: new Error().stack?.split('\n')[2]?.trim(),
+      timeSinceLastAttempt: timeSinceLastAttempt || 'first_attempt'
+    });
+    
     setState('starting_session');
     setError(null);
     setProgress(10);
@@ -63,8 +105,15 @@ export function AmplifyLivenessCheck({
 
     try {
       logger.kyc('Starting Amplify liveness session');
+      console.log('[LIVENESS COMPONENT] Calling startLivenessSession API');
       
       const session = await startLivenessSession();
+      
+      const responseTime = Date.now() - callTime;
+      console.log('[LIVENESS COMPONENT] API responded', { 
+        durationMs: responseTime,
+        sessionId: session.sessionId 
+      });
       
       logger.kyc('Liveness session created', { 
         sessionId: session.sessionId,
@@ -87,10 +136,16 @@ export function AmplifyLivenessCheck({
       setState('ready');
       setProgress(30);
       setStatusMessage('Session ready. Starting face detection...');
+      console.log('[LIVENESS COMPONENT] Initialization successful');
       
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       const awsError = handleAwsError(error);
+      
+      console.error('[LIVENESS COMPONENT] Initialization failed', { 
+        error: awsError.message,
+        stack: awsError.stack?.split('\n').slice(0, 3)
+      });
       
       logger.error('Liveness', 'Failed to initialize session', { error: awsError.message });
       
@@ -102,6 +157,17 @@ export function AmplifyLivenessCheck({
 
   // Start session on component mount
   useEffect(() => {
+    console.log('[LIVENESS COMPONENT] Mount useEffect triggered', {
+      alreadyInitialized: initialized.current
+    });
+    
+    // Prevent double initialization from React 18 StrictMode
+    if (initialized.current) {
+      console.log('[LIVENESS COMPONENT] Already initialized, skipping');
+      return;
+    }
+    
+    initialized.current = true;
     initializeSession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

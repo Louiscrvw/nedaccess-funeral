@@ -4,6 +4,7 @@ import { LookupsApi } from '../lib/api';
 import { useQuery } from '@tanstack/react-query';
 import SignaturePad from './SignaturePad';
 import { PreFilledFieldBadge } from './PreFilledFieldBadge';
+import FormattedTextField from './FormattedTextField';
 import type { FieldBase } from '../types/form';
 import { isFieldVisible, isFieldRequired } from '../lib/formConditions';
 
@@ -203,7 +204,10 @@ export default function FieldRenderer({
     );
   }
 
+  // Determine if we should use FormattedTextField
+  const shouldUseFormatting = !!(field as any).format;
   const inputType = field.type === 'numeric' ? 'number' : field.type === 'date' ? 'date' : 'text';
+  
   return (
     <FieldWrapper>
       <Box>
@@ -211,22 +215,49 @@ export default function FieldRenderer({
         <Controller
           name={name}
           control={control}
-          render={({ field: rhf, fieldState }) => (
-            <TextField 
-              label="" 
-              required={required} 
-              type={inputType} 
-              value={rhf.value ?? ''} 
-              onChange={rhf.onChange} 
-              error={!!fieldState.error} 
-              helperText={fieldState.error?.message} 
-              fullWidth 
-              disabled={!!readOnly}
-              inputProps={{
-                'aria-describedby': ocrMetadata?.isPreFilled ? `${name}-ocr-hint` : undefined
-              }}
-            />
-          )}
+          render={({ field: rhf, fieldState }) => {
+            if (shouldUseFormatting) {
+              // Use FormattedTextField for fields with formatting
+              return (
+                <FormattedTextField
+                  label=""
+                  required={required}
+                  value={rhf.value}
+                  onChange={(value) => {
+                    rhf.onChange(value);
+                    if (onPatch) onPatch(name, value);
+                  }}
+                  format={(field as any).format}
+                  formatOptions={(field as any).formatOptions}
+                  error={!!fieldState.error}
+                  helperText={fieldState.error?.message}
+                  fullWidth
+                  readOnly={!!readOnly}
+                  inputProps={{
+                    'aria-describedby': ocrMetadata?.isPreFilled ? `${name}-ocr-hint` : undefined
+                  }}
+                />
+              );
+            } else {
+              // Use standard TextField for unformatted fields
+              return (
+                <TextField 
+                  label="" 
+                  required={required} 
+                  type={inputType} 
+                  value={rhf.value ?? ''} 
+                  onChange={rhf.onChange} 
+                  error={!!fieldState.error} 
+                  helperText={fieldState.error?.message} 
+                  fullWidth 
+                  disabled={!!readOnly}
+                  inputProps={{
+                    'aria-describedby': ocrMetadata?.isPreFilled ? `${name}-ocr-hint` : undefined
+                  }}
+                />
+              );
+            }
+          }}
         />
       </Box>
     </FieldWrapper>

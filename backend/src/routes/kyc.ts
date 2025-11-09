@@ -19,18 +19,18 @@ router.get('/kyc/documents', requireAuth, blockAgents, async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const rows = await AppDataSource.query(
-      'SELECT id, doc_key, mime_type, size_bytes, created_at, capture_metadata FROM kyc_documents WHERE user_id=@0 ORDER BY created_at DESC',
+      'SELECT id, doc_key, mime_type, size_bytes, created_at, capture_meta FROM kyc_documents WHERE user_id=@0 ORDER BY created_at DESC',
       [req.user!.id]
     );
     
-    // Parse capture_metadata for each document
+    // Parse capture_meta for each document
     const documents = rows.map((row: any) => ({
       id: row.id,
       docKey: row.doc_key,
       mimeType: row.mime_type,
       sizeBytes: row.size_bytes,
       createdAt: row.created_at,
-      capture: row.capture_metadata ? JSON.parse(row.capture_metadata) : null
+      capture: row.capture_meta ? JSON.parse(row.capture_meta) : null
     }));
     
     return res.json({ 
@@ -44,18 +44,62 @@ router.get('/kyc/documents', requireAuth, blockAgents, async (req, res) => {
 });
 
 // GET /applications/:id/documents – list documents for an application (encrypted paths)
-router.get('/applications/:id/documents', requireAuth, requireOwnerOrRole(), async (req, res) => {
+router.get('/applications/:id/documents', requireAuth, async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
+  
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const applicationId = params.data.id;
+    const userId = req.user!.id;
+    const userRoles = req.user?.roles || [];
+    
+    // Check regular applications first
+    let apps = await AppDataSource.query(
+      'SELECT TOP 1 id, user_id FROM applications WHERE id=@0',
+      [applicationId]
+    );
+    
+    let isAuthorized = false;
+    let isAgentApp = false;
+    
+    if (apps.length > 0) {
+      // Regular application - check ownership
+      isAuthorized = (apps[0].user_id === userId) || userRoles.includes('admin') || userRoles.includes('ops');
+    } else {
+      // Check agent_applications
+      apps = await AppDataSource.query(
+        'SELECT TOP 1 id, agent_user_id FROM agent_applications WHERE id=@0',
+        [applicationId]
+      );
+      
+      if (apps.length > 0) {
+        isAgentApp = true;
+        // Agent application - check if user is the agent or admin/ops
+        isAuthorized = (apps[0].agent_user_id === userId) || userRoles.includes('admin') || userRoles.includes('ops');
+      }
+    }
+    
+    if (!apps.length) {
+      console.log('[DOCUMENTS] Application not found:', applicationId);
+      return res.status(404).json({ error: 'application_not_found' });
+    }
+    
+    if (!isAuthorized) {
+      console.log('[DOCUMENTS] User not authorized:', { userId, applicationId, isAgentApp });
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    
+    // Fetch documents
     const rows = await AppDataSource.query(
       'SELECT id, doc_key, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0 ORDER BY created_at DESC',
-      [params.data.id]
+      [applicationId]
     );
+    
+    console.log('[DOCUMENTS] Found documents for application:', { applicationId, isAgentApp, count: rows.length });
     return res.json({ items: rows });
   } catch (err) {
-    console.error(err);
+    console.error('[DOCUMENTS] List documents failed:', err);
     return res.status(500).json({ error: 'application_documents_list_failed' });
   }
 });
@@ -98,11 +142,53 @@ router.get('/kyc/documents/:id/content', requireAuth, async (req, res) => {
 });
 
 // GET /applications/:appId/documents/:docId/content – serve application document content (from blob or legacy file path)
-router.get('/applications/:appId/documents/:docId/content', requireAuth, requireOwnerOrRole(), async (req, res) => {
+router.get('/applications/:appId/documents/:docId/content', requireAuth, async (req, res) => {
   const params = z.object({ appId: z.coerce.number().int().positive(), docId: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    const applicationId = params.data.appId;
+    const userId = req.user!.id;
+    const userRoles = req.user?.roles || [];
+    
+    // Check regular applications first
+    let apps = await AppDataSource.query(
+      'SELECT TOP 1 id, user_id FROM applications WHERE id=@0',
+      [applicationId]
+    );
+    
+    let isAuthorized = false;
+    let isAgentApp = false;
+    
+    if (apps.length > 0) {
+      // Regular application - check ownership
+      isAuthorized = (apps[0].user_id === userId) || userRoles.includes('admin') || userRoles.includes('ops');
+    } else {
+      // Check agent_applications
+      apps = await AppDataSource.query(
+        'SELECT TOP 1 id, agent_user_id FROM agent_applications WHERE id=@0',
+        [applicationId]
+      );
+      
+      if (apps.length > 0) {
+        isAgentApp = true;
+        // Agent application - check if user is the agent or admin/ops
+        isAuthorized = (apps[0].agent_user_id === userId) || userRoles.includes('admin') || userRoles.includes('ops');
+      }
+    }
+    
+    if (!apps.length) {
+      console.log('[DOCUMENT_CONTENT] Application not found:', applicationId);
+      return res.status(404).json({ error: 'application_not_found' });
+    }
+    
+    if (!isAuthorized) {
+      console.log('[DOCUMENT_CONTENT] User not authorized:', { userId, applicationId, isAgentApp });
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    
+    // Fetch document
     const rows = await AppDataSource.query('SELECT id, application_id, file_content, file_path, mime_type FROM application_documents WHERE id=@0 ORDER BY id', [params.data.docId]);
     if (!rows.length) return res.status(404).json({ error: 'document_not_found' });
     if (Number(rows[0].application_id) !== Number(params.data.appId)) return res.status(400).json({ error: 'document_wrong_application' });
@@ -114,6 +200,7 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, require
     if (rows[0].file_content) {
       const fileBuffer = Buffer.from(rows[0].file_content);
       res.setHeader('Content-Length', fileBuffer.length.toString());
+      console.log('[DOCUMENT_CONTENT] Serving document from blob:', { applicationId, docId: params.data.docId, isAgentApp });
       return res.send(fileBuffer);
     }
     
@@ -126,9 +213,10 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, require
     const localPath = decryptPath(fp);
     const stream = fs.createReadStream(localPath);
     stream.on('error', () => res.status(404).json({ error: 'file_missing' }));
+    console.log('[DOCUMENT_CONTENT] Serving document from file path:', { applicationId, docId: params.data.docId, isAgentApp });
     stream.pipe(res);
   } catch (err) {
-    console.error(err);
+    console.error('[DOCUMENT_CONTENT] Serve document failed:', err);
     return res.status(500).json({ error: 'application_document_stream_failed' });
   }
 });
@@ -165,29 +253,33 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req, res) => {
     
     // New approach: Use tempId from POST /uploads (file already in DB)
     if (tempId) {
-      // Verify temp upload exists and belongs to user
+      // Verify temp upload exists in temporary_uploads table and belongs to user
       const tempDoc = await AppDataSource.query(
-        'SELECT TOP 1 id, user_id, file_content, mime_type, size_bytes FROM kyc_documents WHERE id=@0 AND user_id=@1 AND doc_key=@2',
-        [tempId, req.user!.id, 'temp_upload']
+        'SELECT TOP 1 id, user_id, file_content, mime_type, size_bytes FROM temporary_uploads WHERE id=@0 AND user_id=@1',
+        [tempId, req.user!.id]
       );
       
-      if (!tempDoc.length) {
+      if (!tempDoc.length || !tempDoc[0].file_content) {
         return res.status(404).json({ error: 'temp_upload_not_found' });
       }
       
-      // Update the temp record with actual doc_key and capture metadata
-      await AppDataSource.query(
-        'UPDATE kyc_documents SET doc_key=@0, capture_metadata=@1 WHERE id=@2',
-        [docKey, JSON.stringify(capture || null), tempId]
+      // Create a new kyc_documents record with the file content from temp upload
+      const ins = await AppDataSource.query(
+        `INSERT INTO kyc_documents (user_id, doc_key, file_path, file_content, mime_type, size_bytes, capture_meta)
+         OUTPUT INSERTED.id VALUES (@0, @1, @2, @3, @4, @5, @6)`,
+        [req.user!.id, docKey, '', tempDoc[0].file_content, tempDoc[0].mime_type, tempDoc[0].size_bytes, JSON.stringify(capture || null)]
       );
       
-      kycDocumentId = tempId;
+      kycDocumentId = Number(ins[0]?.id);
+      
+      // Delete the temporary upload record (cleanup)
+      await AppDataSource.query('DELETE FROM temporary_uploads WHERE id=@0', [tempId]);
     } 
     // Legacy approach: filePath or S3 (no file_content, store path)
     else {
       const storedPath = filePath ? encryptPath(filePath) : JSON.stringify({ kind: 's3', bucket: s3.bucket, key: s3.key });
       const ins = await AppDataSource.query(
-        `INSERT INTO kyc_documents (user_id, doc_key, file_path, mime_type, size_bytes, capture_metadata)
+        `INSERT INTO kyc_documents (user_id, doc_key, file_path, mime_type, size_bytes, capture_meta)
          OUTPUT INSERTED.id VALUES (@0, @1, @2, @3, @4, @5)`,
         [req.user!.id, docKey, storedPath, mimeType || 'application/octet-stream', sizeBytes || 0, JSON.stringify(capture || null)]
       );
@@ -207,42 +299,45 @@ router.post('/kyc/sessions', requireAuth, idempotency(), async (req, res) => {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const sessionUserId: string = String(req.user!.id);
 
-    // Check for existing active KYC session for this user
-    const existingSession = await AppDataSource.query(`
-      SELECT TOP 1 id, session_id, status, expires_at, document_type, created_at
+    // Check for existing incomplete KYC sessions and cancel them (force fresh start)
+    const existingSessions = await AppDataSource.query(`
+      SELECT id, session_id, status, created_at
       FROM kyc_sessions 
       WHERE user_id = @0 
         AND status IN ('CREATED', 'PENDING', 'PROCESSING')
-        AND (expires_at IS NULL OR expires_at > GETUTCDATE())
       ORDER BY created_at DESC
     `, [sessionUserId]);
 
-    if (existingSession.length > 0) {
-      const session = existingSession[0];
-      console.log(`🔄 Reusing existing KYC session ${session.id} for user ${sessionUserId}`);
+    if (existingSessions.length > 0) {
+      console.log(`🧹 Cleaning up ${existingSessions.length} incomplete KYC session(s) for user ${sessionUserId}`);
+      
+      // First, cancel ALL old sessions
+      for (const oldSession of existingSessions) {
+        await AppDataSource.query(
+          `UPDATE kyc_sessions SET status = 'CANCELLED', updated_at = GETUTCDATE() WHERE id = @0`,
+          [oldSession.id]
+        );
+        console.log(`   ✅ Cancelled session ${oldSession.id}`);
+      }
+      
+      // Then delete ALL kyc_documents for this user (clean slate)
+      const deletedDocs = await AppDataSource.query(
+        `DELETE FROM kyc_documents WHERE user_id = @0`,
+        [sessionUserId]
+      );
+      console.log(`   🧹 Deleted ${deletedDocs.rowsAffected || 0} old KYC document(s) for clean restart`);
       
       await audit({ 
         actorId: req.user!.id, 
-        action: 'kyc.reuse_session', 
+        action: 'kyc.cleanup_old_sessions', 
         resourceType: 'user', 
         resourceId: String(sessionUserId), 
         applicationId: null, 
         ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, 
         meta: { 
-          kycSessionId: session.id,
-          existingStatus: session.status,
-          sessionId: session.session_id
+          cancelledSessions: existingSessions.length,
+          sessionIds: existingSessions.map((s: any) => s.id)
         } 
-      });
-      
-      return res.status(200).json({ 
-        id: session.id, 
-        status: session.status, 
-        userId: sessionUserId, 
-        expiresAt: session.expires_at ? new Date(session.expires_at).toISOString() : null,
-        sessionId: session.session_id,
-        documentType: session.document_type,
-        reused: true
       });
     }
 

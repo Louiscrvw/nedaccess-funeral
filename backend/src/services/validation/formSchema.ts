@@ -18,6 +18,16 @@ const fieldValidatorSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('requiredWhen'), field: z.string(), in: z.array(z.any()), message: z.string().optional() }),
 ]);
 
+// Format options schema for field formatting
+const formatOptionsSchema = z.object({
+  currencySymbol: z.string().optional(),
+  currencyPosition: z.enum(['prefix', 'suffix']).optional(),
+  thousandsSeparator: z.string().optional(),
+  decimalSeparator: z.string().optional(),
+  decimalPlaces: z.number().int().nonnegative().optional(),
+  dateFormat: z.string().optional(),
+}).optional();
+
 // Field schema
 export const fieldSchema = z.object({
   key: z.string().min(1),
@@ -42,7 +52,11 @@ export const fieldSchema = z.object({
   minLength: z.number().int().nonnegative().optional(),
   maxLength: z.number().int().nonnegative().optional(),
   decimals: z.number().int().nonnegative().optional(),
-  format: z.enum(['email','currency','alphanumeric','phone','date','url','number','integer']).optional(),
+  format: z.enum([
+    'email','currency','alphanumeric','phone','date','url','number','integer',
+    'date-short','date-long','date-numeric','percentage'
+  ]).optional(),
+  formatOptions: formatOptionsSchema,
   pattern: z.string().optional(),
   transform: z.array(z.enum(['trim','uppercase','capitalizeWords','stripNonAlnum'])).optional(),
   display: z.object({
@@ -54,6 +68,10 @@ export const fieldSchema = z.object({
   visibleWhen: conditionSchema.optional(),
   requiredWhen: conditionSchema.optional(),
   validators: z.array(fieldValidatorSchema).optional(),
+  prefillFromKyc: z.string().optional(),
+  signatureWidth: z.number().optional(),
+  signatureHeight: z.number().optional(),
+  fields: z.array(z.lazy(() => fieldSchema)).optional(),
 });
 
 // Section schema (supports repeater)

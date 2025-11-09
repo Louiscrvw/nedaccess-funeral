@@ -69,4 +69,13 @@ if [ -d "/var/www/nedaccess.today-ww.net" ]; then
 else
   echo "[REMOTE] ⚠️  Nginx static directory not found, skipping static file update"
 fi
+echo "[REMOTE] Cleaning up old releases (keeping last 15)"
+cd /var/www/frontend-staging/releases
+release_count=$(ls -1 | wc -l)
+if [ $release_count -gt 15 ]; then
+  ls -t | tail -n +16 | xargs -I {} rm -rf {}
+  echo "[REMOTE] ✅ Removed $((release_count - 15)) old releases"
+else
+  echo "[REMOTE] ℹ️  Only $release_count releases, no cleanup needed"
+fi
 echo "[REMOTE] Deploy finished successfully at $(date -Is)"

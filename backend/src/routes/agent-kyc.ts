@@ -21,6 +21,7 @@ const runKycSchema = z.object({
   })).min(2), // Must have at least 2 documents (front and back)
   // Identity details captured by agent during physical verification
   identity: z.object({
+    // Core identity
     title: z.string().optional(),
     firstName: z.string().min(1),
     lastName: z.string().min(1),
@@ -28,8 +29,19 @@ const runKycSchema = z.object({
     dateOfBirth: z.string(), // ISO date format YYYY-MM-DD
     sex: z.enum(['M', 'F', 'Other']),
     nationality: z.string(),
+    idType: z.string().optional(),
     idNumber: z.string().min(1),
-    // Optional fields
+    // Extended identity fields
+    maritalStatus: z.string().optional(),
+    placeOfBirth: z.string().optional(),
+    countryOfBirth: z.string().optional(),
+    residenceStatus: z.string().optional(),
+    // Passport fields (conditional)
+    passportIssueDate: z.string().optional(),
+    passportExpiryDate: z.string().optional(),
+    passportIssuePlace: z.string().optional(),
+    passportIssueCountry: z.string().optional(),
+    // Address (backward compatibility - will be moved to addressData)
     address: z.string().optional(),
     addressLine2: z.string().optional(),
     suburb: z.string().optional(),
@@ -37,14 +49,55 @@ const runKycSchema = z.object({
     region: z.string().optional(),
     country: z.string().optional(),
     postalCode: z.string().optional()
-  })
+  }),
+  // Contact details (optional)
+  contact: z.object({
+    mobileCountryCode: z.string().optional(),
+    mobileNumber: z.string().optional(),
+    email: z.string().email().optional(),
+    allowEmail: z.boolean().optional(),
+    allowSms: z.boolean().optional(),
+    allowPhone: z.boolean().optional(),
+    allowDirectMail: z.boolean().optional()
+  }).optional(),
+  // Address details (optional - new structured format)
+  address: z.object({
+    addressType: z.enum(['RESIDENTIAL', 'POSTAL']),
+    unitNumber: z.string().optional(),
+    buildingName: z.string().optional(),
+    streetNumber: z.string().optional(),
+    streetName: z.string().optional(),
+    addressLine1: z.string().optional(),
+    addressLine2: z.string().optional(),
+    suburb: z.string().optional(),
+    city: z.string().min(1),
+    region: z.string().min(1),
+    postalCode: z.string().optional(),
+    country: z.string().min(1),
+    isPrimary: z.boolean().optional()
+  }).optional(),
+  // Employment details (optional)
+  employment: z.object({
+    employmentStatus: z.string().optional(),
+    occupation: z.string().optional(),
+    employerName: z.string().optional(),
+    incomeFrequency: z.string().optional(),
+    totalMonthlyIncome: z.number().optional(),
+    marriedInCommunityOfProperty: z.boolean().optional(),
+    srcfundsSalary: z.boolean().optional(),
+    srcfundsBusiness: z.boolean().optional(),
+    srcfundsInvestment: z.boolean().optional(),
+    srcfundsPension: z.boolean().optional(),
+    srcfundsOther: z.boolean().optional(),
+    srcfundsOtherDescription: z.string().optional()
+  }).optional()
 });
 
 router.post('/agents/kyc/run', requireAuth, requireAgentOrOwner(), async (req, res) => {
   const parse = runKycSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
-  const { clientUserId, documentType, documents, identity } = parse.data;
+  const { clientUserId, documentType, documents, identity, contact, address, employment } = parse.data;
   
   try {
     const agentId = req.user?.id;
@@ -82,7 +135,10 @@ router.post('/agents/kyc/run', requireAuth, requireAgentOrOwner(), async (req, r
       clientUserId,
       documentType,
       kycDocuments,
-      identityData: identity
+      identityData: identity,
+      contactData: contact,
+      addressData: address,
+      employmentData: employment
     });
     
     await audit({
@@ -96,7 +152,10 @@ router.post('/agents/kyc/run', requireAuth, requireAgentOrOwner(), async (req, r
         clientUserId,
         documentType,
         status: result.status,
-        documentCount: documents.length
+        documentCount: documents.length,
+        hasContact: !!contact,
+        hasAddress: !!address,
+        hasEmployment: !!employment
       }
     });
     

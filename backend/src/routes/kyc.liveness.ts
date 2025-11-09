@@ -11,10 +11,67 @@ import { decryptPath } from '../services/paths';
 
 const router = Router();
 
+// Request tracking for diagnostics and deduplication
+const requestCounters = new Map<string, number>();
+const lastRequestTimes = new Map<string, number>();
+const inFlightRequests = new Map<string, { promise: Promise<any>, timestamp: number }>();
+
+// Clean up old tracking data periodically (every 5 minutes)
+setInterval(() => {
+  const now = Date.now();
+  const CLEANUP_THRESHOLD = 300000; // 5 minutes
+  
+  for (const [userId, timestamp] of lastRequestTimes.entries()) {
+    if (now - timestamp > CLEANUP_THRESHOLD) {
+      requestCounters.delete(userId);
+      lastRequestTimes.delete(userId);
+    }
+  }
+  
+  for (const [userId, data] of inFlightRequests.entries()) {
+    if (now - data.timestamp > 30000) { // 30 seconds
+      inFlightRequests.delete(userId);
+    }
+  }
+}, 300000);
+
 router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
+    const now = Date.now();
+    
+    // Track request count and timing
+    const requestCount = (requestCounters.get(userId) || 0) + 1;
+    const lastRequestTime = lastRequestTimes.get(userId);
+    const timeSinceLastRequest = lastRequestTime ? now - lastRequestTime : null;
+    
+    requestCounters.set(userId, requestCount);
+    lastRequestTimes.set(userId, now);
+    
+    // Diagnostic logging
+    console.log(`[LIVENESS] Request #${requestCount} from user ${userId}`, {
+      userId,
+      requestNumber: requestCount,
+      timestamp: new Date(now).toISOString(),
+      timeSinceLastMs: timeSinceLastRequest,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip
+    });
+    
+    // Check for in-flight request (deduplication)
+    const inFlight = inFlightRequests.get(userId);
+    if (inFlight && (now - inFlight.timestamp) < 10000) {
+      const waitTime = now - inFlight.timestamp;
+      console.log(`[LIVENESS] Deduplicating request for user ${userId} (${waitTime}ms since in-flight started)`);
+      try {
+        const result = await inFlight.promise;
+        console.log(`[LIVENESS] Returning deduplicated result for user ${userId}`);
+        return res.status(201).json(result);
+      } catch (error) {
+        console.log(`[LIVENESS] In-flight request failed, allowing new attempt for user ${userId}`);
+        inFlightRequests.delete(userId);
+      }
+    }
 
     if (env.BYPASS_LIVELINESS) {
       // Create a synthetic session record marked as PASSED
@@ -50,56 +107,84 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
       });
     }
 
-    // Use new Face Liveness Service (AWS best practices)
-    let livenessResult;
-    try {
-      livenessResult = await faceLivenessService.createSession(userId);
-    } catch (awsError: any) {
-      console.error('❌ AWS CreateFaceLivenessSession failed:', awsError.message);
-      return res.status(500).json({ 
-        error: 'aws_session_creation_failed',
-        details: awsError.message 
+    // Wrap main logic in promise for deduplication
+    const requestPromise = (async () => {
+      // Use new Face Liveness Service (AWS best practices)
+      let livenessResult;
+      try {
+        console.log(`[LIVENESS] Calling AWS SDK for user ${userId}`);
+        livenessResult = await faceLivenessService.createSession(userId);
+        console.log(`[LIVENESS] AWS SDK responded for user ${userId}`);
+      } catch (awsError: any) {
+        console.error(`[LIVENESS] ❌ AWS CreateFaceLivenessSession failed for user ${userId}:`, {
+          error: awsError.message,
+          code: awsError.code,
+          userId,
+          requestNumber: requestCount
+        });
+        throw new Error('aws_session_creation_failed');
+      }
+      
+      const awsSessionId = livenessResult.sessionId;
+      console.log(`[LIVENESS] ✅ AWS SessionId received for user ${userId}: ${awsSessionId}`);
+
+      // Create new KYC session for liveliness
+      const result = await AppDataSource.query(
+        `INSERT INTO kyc_sessions (user_id, session_id, kind, status, expires_at) OUTPUT INSERTED.id
+         VALUES (@0, @1, 'LIVENESS', 'CREATED', DATEADD(MINUTE, 30, GETUTCDATE()))`,
+        [userId, awsSessionId]
+      );
+      const kycSessionId = Number(result[0]?.id);
+      
+      // Create initial liveness verification record
+      await AppDataSource.query(
+        `INSERT INTO liveness_verifications (kyc_session_id, aws_session_id, status, confidence_threshold)
+         VALUES (@0, @1, 'IN_PROGRESS', @2)`,
+        [kycSessionId, awsSessionId, env.LIVENESS_CONFIDENCE_THRESHOLD]
+      );
+
+      // Log session creation for debugging
+      console.log(`[LIVENESS] 🆕 Created new liveliness session: KYC=${kycSessionId}, AWS=${awsSessionId}, User=${userId}`);
+
+      await audit({
+        actorId: req.user!.id,
+        action: 'kyc.liveness.start',
+        resourceType: 'user',
+        resourceId: userId,
+        applicationId: null,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        meta: { kycSessionId, awsSessionId, mode: 'rekognition', reused: false, requestNumber: requestCount },
       });
+
+      return { 
+        kycSessionId, 
+        awsSessionId, 
+        region: livenessResult.region, 
+        credentials: livenessResult.credentials,
+        reused: false
+      };
+    })();
+    
+    // Store in-flight request for deduplication
+    inFlightRequests.set(userId, { promise: requestPromise, timestamp: now });
+    
+    try {
+      const responseData = await requestPromise;
+      console.log(`[LIVENESS] ✅ Successfully completed request for user ${userId}`);
+      return res.status(201).json(responseData);
+    } catch (error: any) {
+      console.error(`[LIVENESS] ❌ Request failed for user ${userId}:`, error.message);
+      if (error.message === 'aws_session_creation_failed') {
+        return res.status(500).json({ 
+          error: 'aws_session_creation_failed',
+          message: 'Failed to initialize face verification. Please try again.'
+        });
+      }
+      throw error;
+    } finally {
+      // Clean up in-flight request
+      inFlightRequests.delete(userId);
     }
-    
-    const awsSessionId = livenessResult.sessionId;
-    console.log(`✅ AWS SessionId received: ${awsSessionId}`);
-
-    // Create new KYC session for liveliness
-    const result = await AppDataSource.query(
-      `INSERT INTO kyc_sessions (user_id, session_id, kind, status, expires_at) OUTPUT INSERTED.id
-       VALUES (@0, @1, 'LIVENESS', 'CREATED', DATEADD(MINUTE, 30, GETUTCDATE()))`,
-      [userId, awsSessionId]
-    );
-    const kycSessionId = Number(result[0]?.id);
-    
-    // Create initial liveness verification record
-    await AppDataSource.query(
-      `INSERT INTO liveness_verifications (kyc_session_id, aws_session_id, status, confidence_threshold)
-       VALUES (@0, @1, 'IN_PROGRESS', @2)`,
-      [kycSessionId, awsSessionId, env.LIVENESS_CONFIDENCE_THRESHOLD]
-    );
-
-    // Log session creation for debugging
-    console.log(`🆕 Created new liveliness session: KYC=${kycSessionId}, AWS=${awsSessionId}`);
-
-    await audit({
-      actorId: req.user!.id,
-      action: 'kyc.liveness.start',
-      resourceType: 'user',
-      resourceId: userId,
-      applicationId: null,
-      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
-      meta: { kycSessionId, awsSessionId, mode: 'rekognition', reused: false },
-    });
-
-    return res.status(201).json({ 
-      kycSessionId, 
-      awsSessionId, 
-      region: livenessResult.region, 
-      credentials: livenessResult.credentials,
-      reused: false
-    });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error(err);

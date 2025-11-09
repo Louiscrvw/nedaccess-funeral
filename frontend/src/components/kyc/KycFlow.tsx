@@ -20,8 +20,6 @@ import { useKycSession } from '../../hooks/useKycSession';
 import { useKycPolling } from '../../hooks/useKycPolling';
 import { useKycStatus } from '../../hooks/useKycStatus';
 import { CameraCapture } from '../CameraCapture';
-import { AmplifyLivenessCheck } from './AmplifyLivenessCheck';
-import type { LivenessResultResponse } from '../../lib/livenessApi';
 import type { KycStatusResponse } from '../../lib/api';
 import { mapKycResultToProfile } from '../../lib/kycResultToProfile';
 import { 
@@ -58,14 +56,11 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   const navigate = useNavigate();
   const [state, setState] = useState<FlowState>('consent');
   const [docType, setDocType] = useState<DocType | null>(null);
-  const [_livenessCompleted, setLivenessCompleted] = useState(false);
-  const [_livenessResult, setLivenessResult] = useState<LivenessResultResponse | null>(null);
   const [kycResult, setKycResult] = useState<KycStatusResponse['result'] | null>(null);
   const { showSuccess, showError, showInfo } = useNotificationHelpers();
   const { isKycValid, daysUntilExpiry } = useKycStatus();
   const { startPolling } = useKycPolling();
   const refreshProfile = useAuthStore(s => s.refreshProfile);
-  // Liveliness bypassed (will be handled by AmplifyLivenessCheck)
   const setKycPassed = () => {};
   const session = useKycSession(setKycPassed);
 
@@ -752,57 +747,78 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   }
 
   if (state === 'selfie') {
-    // Handle liveness completion
-    const handleLivenessComplete = (result: LivenessResultResponse) => {
-      console.log('Liveness check complete:', result);
-      setLivenessResult(result);
-      setLivenessCompleted(true);
-      
-      showSuccess(
-        'Verification Successful',
-        `Face verification passed with ${Math.round(result.confidence)}% confidence`
-      );
-      
-      // Proceed to next step - passport doesn't need selfie_with_id
-      if (docType === 'passport') {
-        setState('review');
-      } else {
-        setState('selfie_with_id');
-      }
-    };
-    
-    const handleLivenessError = (error: Error) => {
-      console.error('Liveness check failed:', error);
-      
-      showError(
-        'Verification Failed',
-        error.message,
-        [
-          {
-            label: 'Try Again',
-            onClick: () => {
-              // Component will auto-retry on mount
-              setState('selfie');
-            }
-          },
-          {
-            label: 'Go Back',
-            onClick: () => setState(docType === 'passport' ? 'id_front' : (docType ? 'id_back' : 'doc_type'))
-          }
-        ]
-      );
-    };
-    
-    return (
+    return withCameraModal(
       <Shell 
-        title="Face Liveness Verification"
-        description="Complete the face liveness check to verify your identity. Follow the on-screen instructions."
+        title="Capture Your Selfie"
+        description="Take a clear photo of your face for identity verification."
+        primary="Continue"
+        onPrimary={async () => { 
+          await session.commitSelfie(); 
+          // Proceed to next step - passport doesn't need selfie_with_id
+          if (docType === 'passport') {
+            setState('review');
+          } else {
+            setState('selfie_with_id');
+          }
+        }}
+        primaryDisabled={!session.staged.selfieReady}
       >
-        <AmplifyLivenessCheck
-          onComplete={handleLivenessComplete}
-          onError={handleLivenessError}
-          onCancel={() => setState(docType === 'passport' ? 'id_front' : (docType ? 'id_back' : 'doc_type'))}
-        />
+        <Card variant="outlined" sx={{ p: 2, mb: 3, bgcolor: 'primary.main' + '08' }}>
+          <Stack direction="row" spacing={2} alignItems="center">
+            <Person color="primary" />
+            <Box>
+              <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                Selfie Guidelines
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                • Face the camera directly • Remove glasses or hats • Ensure good lighting • Keep a neutral expression
+              </Typography>
+            </Box>
+          </Stack>
+        </Card>
+
+        {capturedPhotos.selfie ? (
+          <Card variant="outlined" sx={{ p: 2, mb: 2 }}>
+            <Box sx={{ position: 'relative' }}>
+              <img 
+                src={capturedPhotos.selfie.preview} 
+                alt="Selfie" 
+                style={{ width: '100%', borderRadius: 8 }} 
+              />
+              <Button
+                variant="contained"
+                color="error"
+                startIcon={<Delete />}
+                onClick={() => handlePhotoRemove('selfie')}
+                sx={{ mt: 2, width: '100%' }}
+              >
+                Remove Photo
+              </Button>
+            </Box>
+          </Card>
+        ) : (
+          <Button
+            variant="contained"
+            size="large"
+            fullWidth
+            startIcon={<CameraAlt />}
+            onClick={() => {
+              setCurrentCaptureType('selfie');
+              setCameraOpen(true);
+            }}
+            sx={{
+              py: 3,
+              background: (t) => t.palette.gradients.primary,
+              '&:hover': {
+                background: (t) => t.palette.gradients.primary,
+                transform: 'translateY(-2px)',
+                boxShadow: 4
+              }
+            }}
+          >
+            Capture Selfie
+          </Button>
+        )}
       </Shell>
     );
   }

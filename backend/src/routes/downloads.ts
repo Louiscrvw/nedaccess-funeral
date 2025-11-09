@@ -1,55 +1,116 @@
 import { Router } from 'express';
-import crypto from 'node:crypto';
-import { AppDataSource } from '../config/typeorm.ops';
-import { decryptPath } from '../services/paths';
-import fs from 'node:fs';
-import { config } from '../config/config';
+import { verifySignedUrl, getDocument, streamDocument } from '../services/documentDownloadService';
+import { logDocumentAccess, logDocumentAccessFailure } from '../services/documentAuditLog';
+import type { DocumentType } from '../services/documentAuditLog';
 
 const router = Router();
 
-// GET /downloads/:token
-// token shape: kind=appdoc|kycdoc&id=<id>&exp=<unix>&sig=<hmac>
+/**
+ * GET /downloads/:token
+ * 
+ * Secure signed URL download endpoint with:
+ * - Token verification and expiration
+ * - Audit logging
+ * - Security headers
+ * - Proper error handling
+ * - Support for filename and disposition parameters
+ * 
+ * Token format: kind=appdoc|kycdoc&id=<id>&exp=<unix>&disp=inline|attachment&fn=<filename>&req=<userId>&ak=<apiKeyId>&sig=<hmac>
+ */
 router.get('/:token', async (req, res) => {
-  try {
-    const token = String(req.params.token || '');
-    const parts = new URLSearchParams(token.replace(/&/g, '&'));
-    const kind = parts.get('kind');
-    const id = Number(parts.get('id'));
-    const exp = Number(parts.get('exp'));
-    const sig = parts.get('sig') || '';
-    if (!kind || !id || !exp || !sig) return res.status(400).send('Invalid token');
-    if (Date.now() > exp * 1000) return res.status(410).send('Link expired');
-    const payload = `kind=${kind}&id=${id}&exp=${exp}`;
-    const secret = config.certificates.downloadSigningSecret || config.certificates.signingSecret || 'changeme';
-    const expected = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
-    if (sig !== expected) return res.status(400).send('Invalid signature');
+  const token = String(req.params.token || '');
+  let documentType: DocumentType | undefined;
+  let documentId: number | undefined;
 
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    let row: any;
-    if (kind === 'appdoc') {
-      const r = await AppDataSource.query('SELECT TOP 1 file_path, mime_type FROM application_documents WHERE id=@0', [id]);
-      if (!r.length) return res.status(404).send('Not found');
-      row = r[0];
-    } else if (kind === 'kycdoc') {
-      const r = await AppDataSource.query('SELECT TOP 1 file_path, mime_type FROM kyc_documents WHERE id=@0', [id]);
-      if (!r.length) return res.status(404).send('Not found');
-      row = r[0];
-    } else {
-      return res.status(400).send('Invalid kind');
+  try {
+    // Verify signed URL token
+    const verification = verifySignedUrl(token);
+    
+    if (!verification.valid) {
+      const errorCode = verification.error || 'invalid_token';
+      const statusCode = errorCode === 'token_expired' ? 410 : 400;
+      
+      // Log failed access attempt (best effort)
+      if (verification.id && verification.kind) {
+        documentType = verification.kind === 'appdoc' ? 'application_document' : 'kyc_document';
+        await logDocumentAccessFailure(
+          req,
+          documentType,
+          verification.id,
+          'signed_url',
+          errorCode === 'token_expired' ? 'expired' : 'error',
+          `Token verification failed: ${errorCode}`
+        ).catch(console.error);
+      }
+      
+      return res.status(statusCode).json({
+        error: errorCode,
+        message: errorCode === 'token_expired' ? 'Download link has expired' : 'Invalid download link',
+      });
     }
 
-    const fp = row.file_path as string;
-    if (fp.startsWith('{')) return res.status(501).send('S3 streaming not supported');
-    const localPath = decryptPath(fp);
-    const stream = fs.createReadStream(localPath);
-    stream.on('error', () => res.status(404).send('File missing'));
-    res.setHeader('Content-Type', row.mime_type || 'application/octet-stream');
-    res.setHeader('Content-Disposition', 'inline');
-    stream.pipe(res);
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
-    return res.status(500).send('Internal error');
+    // Extract verified parameters
+    documentType = verification.kind === 'appdoc' ? 'application_document' : 'kyc_document';
+    documentId = verification.id!;
+    const disposition = verification.disposition || 'inline';
+    const filename = verification.filename;
+
+    // Get document (no authorization check for signed URLs - they're pre-authorized)
+    const document = await getDocument(documentType, documentId, undefined, true);
+    
+    if (!document) {
+      await logDocumentAccessFailure(
+        req,
+        documentType,
+        documentId,
+        'signed_url',
+        'not_found',
+        'Document not found'
+      ).catch(console.error);
+
+      return res.status(404).json({
+        error: 'document_not_found',
+        message: 'The requested document was not found',
+      });
+    }
+
+    // Log successful access
+    await logDocumentAccess({
+      documentType,
+      documentId,
+      userId: verification.requesterId,
+      apiKeyId: verification.apiKeyId,
+      accessMethod: 'signed_url',
+      ipAddress: req.ip || req.socket?.remoteAddress,
+      userAgent: req.headers['user-agent'],
+      status: 'success',
+      disposition,
+    }).catch(console.error);
+
+    // Stream document with proper headers
+    await streamDocument(document, res, { disposition, filename });
+
+  } catch (error: any) {
+    console.error('[Downloads] Error serving document:', error);
+    
+    // Log error (best effort)
+    if (documentType && documentId) {
+      await logDocumentAccessFailure(
+        req,
+        documentType,
+        documentId,
+        'signed_url',
+        'error',
+        error.message
+      ).catch(console.error);
+    }
+
+    if (!res.headersSent) {
+      return res.status(500).json({
+        error: 'download_failed',
+        message: 'Failed to download document',
+      });
+    }
   }
 });
 

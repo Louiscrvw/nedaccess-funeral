@@ -5,6 +5,9 @@ import { requireApiKey } from '../middleware/apiKey';
 import { rateLimit } from '../middleware/rateLimit';
 import { logApiKeyRequest } from '../services/apiKeyLogger';
 import { fetchAllApplicationsForExport, applicationsToCSV } from '../services/csvExport';
+import { transformAnswers } from '../services/answerTransformer';
+import { getDocument, streamDocument, generateSignedUrl, getDocumentFilename } from '../services/documentDownloadService';
+import { logDocumentAccess, logDocumentAccessFailure } from '../services/documentAuditLog';
 import { AppDataSource } from '../config/typeorm.ops';
 
 const router: ExpressRouter = Router();
@@ -16,6 +19,16 @@ router.use(rateLimit({
   max: 100,
   message: 'Too many API requests. Please try again later.'
 }));
+
+// Document download rate limiter (more restrictive)
+// 100 document downloads per 15 minutes per API key
+const documentDownloadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'rate_limit_exceeded', message: 'Too many document download requests' },
+});
 
 // NOTE: API key validation and logging is handled per-route
 // Each route uses requireApiKey middleware which validates the key
@@ -74,38 +87,70 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
     
     const whereClause = whereClauses.length > 0 ? 'WHERE ' + whereClauses.join(' AND ') : '';
     
-    // Get total count
+    // Query both applications and agent_applications tables
+    // Note: agent_clients doesn't have user_id - clients are not system users
     const countQuery = `
-      SELECT COUNT(*) as total 
-      FROM applications a 
-      LEFT JOIN users u ON u.id = a.user_id 
-      ${whereClause}
+      SELECT COUNT(*) as total FROM (
+        SELECT a.id
+        FROM applications a
+        LEFT JOIN users u ON u.id = a.user_id
+        ${whereClause}
+        UNION ALL
+        SELECT a.id
+        FROM agent_applications a
+        LEFT JOIN agent_clients ac ON ac.id = a.client_id
+        ${whereClause.replace(/u\.email/g, 'ac.client_email')}
+      ) combined
     `;
-    const [countResult] = await AppDataSource.query(countQuery, params);
+    
+    // Build separate parameter arrays for each query if userEmail filter is used
+    const params1 = userEmail ? [...params] : params;
+    const params2 = userEmail ? [...params] : params;
+    
+    const [countResult] = await AppDataSource.query(countQuery, [...params1, ...params2]);
     const total = Number(countResult.total);
     
-    // Get paginated results
+    // Get paginated results from both tables
     const dataQuery = `
-      SELECT 
-        a.id, 
-        a.user_id, 
-        a.product_id, 
-        a.status, 
-        a.created_at, 
-        a.updated_at,
-        u.email as user_email,
-        p.name as product_name,
-        p.key_slug as product_key
-      FROM applications a
-      LEFT JOIN users u ON u.id = a.user_id
-      LEFT JOIN products p ON p.id = a.product_id
-      ${whereClause}
-      ORDER BY a.created_at DESC
+      SELECT * FROM (
+        SELECT 
+          a.id, 
+          a.user_id, 
+          a.product_id, 
+          a.status, 
+          a.created_at, 
+          a.updated_at,
+          u.email as user_email,
+          p.name as product_name,
+          p.key_slug as product_key,
+          'regular' as application_type
+        FROM applications a
+        LEFT JOIN users u ON u.id = a.user_id
+        LEFT JOIN products p ON p.id = a.product_id
+        ${whereClause}
+        UNION ALL
+        SELECT 
+          a.id, 
+          NULL as user_id,
+          a.product_id, 
+          a.status, 
+          a.created_at, 
+          a.updated_at,
+          ac.client_email as user_email,
+          p.name as product_name,
+          p.key_slug as product_key,
+          'agent' as application_type
+        FROM agent_applications a
+        LEFT JOIN agent_clients ac ON ac.id = a.client_id
+        LEFT JOIN products p ON p.id = a.product_id
+        ${whereClause.replace(/u\.email/g, 'ac.client_email')}
+      ) combined
+      ORDER BY created_at DESC
       OFFSET @${paramIndex} ROWS
       FETCH NEXT @${paramIndex + 1} ROWS ONLY
     `;
     
-    const items = await AppDataSource.query(dataQuery, [...params, offset, limit]);
+    const items = await AppDataSource.query(dataQuery, [...params1, ...params2, offset, limit]);
     
     return res.json({
       items,
@@ -128,24 +173,27 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
   try {
     const id = Number(req.params.id);
     const { lookupApplication } = await import('../utils/applicationLookup');
-    const result = await lookupApplication(id, 'id, user_id, product_id, status, computed_snapshot, created_at');
+    const result = await lookupApplication(id, 'id, user_id, product_id, status, created_at');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const appRows = [result.app];
     const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
+    // Get user_id from application for KYC queries
+    const userId = result.app.user_id;
+    
     const [answers, sections, documents, kycSession, identities, comparisons] = await Promise.all([
       AppDataSource.query(`SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`, [id]),
-      AppDataSource.query('SELECT section_key, section_json FROM application_section_answers WHERE application_id=@0', [id]),
+      AppDataSource.query('SELECT section_key, section_data FROM application_section_answers WHERE application_id=@0', [id]),
       AppDataSource.query('SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0', [id]),
-      AppDataSource.query('SELECT TOP 1 id, status, notes, created_at FROM kyc_sessions WHERE application_id=@0 ORDER BY created_at DESC', [id]),
-      AppDataSource.query('SELECT TOP 1 last_name AS surname, first_name AS first_names, id_type, id_number, date_of_birth AS dob, nationality AS country, sex AS gender FROM identities WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE application_id=@0) ORDER BY id DESC', [id]),
-      AppDataSource.query('SELECT compared_to, similarity, threshold, passed FROM selfie_comparisons WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE application_id=@0) ORDER BY id DESC', [id]),
+      userId ? AppDataSource.query('SELECT TOP 1 id, status, notes, created_at FROM kyc_sessions WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
+      userId ? AppDataSource.query('SELECT TOP 1 last_name AS surname, first_name AS first_names, id_type, id_number, date_of_birth AS dob, nationality AS country, sex AS gender FROM identities WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE user_id=@0) ORDER BY id DESC', [userId]) : Promise.resolve([]),
+      userId ? AppDataSource.query('SELECT compared_to, similarity, threshold, passed FROM selfie_comparisons WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE user_id=@0) ORDER BY id DESC', [userId]) : Promise.resolve([]),
     ]);
 
     const details = {
       application: appRows[0],
-      answers,
+      answers: transformAnswers(answers),
       sections,
       documents,
       kyc: {
@@ -153,7 +201,7 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
         identity: identities[0] || null,
         comparisons,
       },
-      snapshot: appRows[0].computed_snapshot || null,
+      snapshot: null,
     };
     return res.json(details);
   } catch (err) {
@@ -491,6 +539,117 @@ router.get('/applications/:id/documents', requireApiKey(['documents:read']), log
     return res.status(500).json({ error: 'list_documents_failed' });
   }
 });
+
+// GET /integrations/applications/:id/documents/:docId/download - Direct download (with streaming)
+router.get(
+  '/applications/:id/documents/:docId/download',
+  requireApiKey(['documents:read', 'applications:read']),
+  logApiKeyRequest,
+  documentDownloadLimiter,
+  async (req, res) => {
+    const appId = Number(req.params.id);
+    const docId = Number(req.params.docId);
+    const apiKeyId = (req as any).apiKeyId;
+
+    try {
+      // Verify input
+      if (!appId || !docId) {
+        return res.status(400).json({ error: 'invalid_parameters' });
+      }
+
+      // Use the new centralized service
+      const document = await getDocument('application_document', docId, undefined, true);
+      
+      if (!document) {
+        await logDocumentAccessFailure(req, 'application_document', docId, 'api_key', 'not_found');
+        return res.status(404).json({ error: 'document_not_found' });
+      }
+
+      // Verify document belongs to application
+      if (Number((document as any).application_id) !== appId) {
+        await logDocumentAccessFailure(req, 'application_document', docId, 'api_key', 'forbidden');
+        return res.status(403).json({ error: 'document_wrong_application' });
+      }
+
+      // Log successful access
+      await logDocumentAccess({
+        documentType: 'application_document',
+        documentId: docId,
+        apiKeyId,
+        accessMethod: 'api_key',
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+        status: 'success',
+        disposition: 'attachment',
+      }).catch(console.error);
+
+      // Stream with security headers
+      const filename = await getDocumentFilename('application_document', docId);
+      await streamDocument(document, res, { disposition: 'attachment', filename: filename || undefined });
+    } catch (error: any) {
+      console.error('[INTEGRATION] Document download failed:', error);
+      await logDocumentAccessFailure(req, 'application_document', docId, 'api_key', 'error', error.message).catch(console.error);
+      
+      if (!res.headersSent) {
+        return res.status(500).json({ error: 'download_failed', message: error.message });
+      }
+    }
+  }
+);
+
+// POST /integrations/applications/:id/documents/:docId/link - Generate signed URL
+router.post(
+  '/applications/:id/documents/:docId/link',
+  requireApiKey(['documents:read', 'applications:read']),
+  logApiKeyRequest,
+  documentDownloadLimiter,
+  async (req, res) => {
+    const appId = Number(req.params.id);
+    const docId = Number(req.params.docId);
+    const apiKeyId = (req as any).apiKeyId;
+
+    try {
+      // Verify input
+      if (!appId || !docId) {
+        return res.status(400).json({ error: 'invalid_parameters' });
+      }
+
+      if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+      // Verify document exists and belongs to application
+      const doc = await AppDataSource.query(
+        'SELECT id, application_id FROM application_documents WHERE id=@0',
+        [docId]
+      );
+
+      if (!doc.length) {
+        return res.status(404).json({ error: 'document_not_found' });
+      }
+
+      if (Number(doc[0].application_id) !== appId) {
+        return res.status(403).json({ error: 'document_wrong_application' });
+      }
+
+      // Generate signed URL (10 min expiry)
+      const filename = await getDocumentFilename('application_document', docId);
+      const { url, expiresAt } = generateSignedUrl('application_document', docId, {
+        ttlSec: 600,
+        disposition: 'attachment',
+        filename: filename || undefined,
+        apiKeyId,
+      });
+
+      return res.json({
+        download_url: url,
+        expires_at: expiresAt.toISOString(),
+        valid_for_seconds: 600,
+      });
+    } catch (error: any) {
+      console.error('[INTEGRATION] Link generation failed:', error);
+      return res.status(500).json({ error: 'link_generation_failed', message: error.message });
+    }
+  }
+);
 
 // GET /integrations/applications/export/csv - Export applications to CSV
 // Requires scope: integration:applications:read

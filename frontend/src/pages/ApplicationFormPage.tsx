@@ -921,11 +921,37 @@ function DocumentRow({
   const [errorDetails, setErrorDetails] = useState<any>(null);
   const [documentId, setDocumentId] = useState<number | null>(null);
   const { showInfo, showError: showNotificationError, showSuccess } = useNotificationHelpers();
+  const queryClient = useQueryClient();
   
   // OCR status tracking
   const [ocrPhase, setOcrPhase] = useState<'idle' | 'processing' | 'ready' | 'failed'>('idle');
   const [extractedFieldCount, setExtractedFieldCount] = useState(0);
   const [needsReview, setNeedsReview] = useState(false);
+  
+  // Query existing documents for this application
+  const { data: existingDocs } = useQuery({
+    queryKey: ['applicationDocuments', applicationId],
+    queryFn: async () => {
+      const { data } = await ApplicationsApi.listDocuments(applicationId);
+      return data.items || [];
+    },
+    enabled: !!applicationId,
+    staleTime: 30000, // 30 seconds
+  });
+  
+  // Find matching document for this doc key
+  const existingDoc = React.useMemo(() => {
+    return existingDocs?.find((d: any) => d.doc_key === doc.key);
+  }, [existingDocs, doc.key]);
+  
+  // Initialize state from existing document
+  React.useEffect(() => {
+    if (existingDoc && !documentId) {
+      setUploadStatus('success');
+      setDocumentId(existingDoc.id);
+      console.log(`${doc.label} already uploaded (ID ${existingDoc.id})`);
+    }
+  }, [existingDoc, documentId, doc.label]);
   
   // OCR polling - only start if document is uploaded and OCR is supported
   const ocrEnabled = documentId !== null && isOcrSupported(doc.key);
@@ -979,6 +1005,14 @@ function DocumentRow({
     }
   }, [ocrEnabled, ocrPhase]);
 
+  const handleViewDocument = () => {
+    if (!documentId) return;
+    // Open document in new tab
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
+    const url = `${baseUrl}/applications/${applicationId}/documents/${documentId}/content`;
+    window.open(url, '_blank');
+  };
+  
   async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     if (!e.target.files || e.target.files.length === 0) return;
     const file = e.target.files[0];
@@ -1015,6 +1049,9 @@ function DocumentRow({
         setDocumentId(id);
         console.log(`${doc.label} uploaded (ID ${id})`);
         
+        // Invalidate documents cache to trigger refetch
+        queryClient.invalidateQueries({ queryKey: ['applicationDocuments', applicationId] });
+        
         // Show notification if OCR is supported
         if (isOcrSupported(doc.key)) {
           showInfo(
@@ -1039,19 +1076,35 @@ function DocumentRow({
             {doc.accept && <Chip size="small" variant="outlined" label={prettyAccept(doc.accept)} />}
             {doc.maxSizeMB && <Chip size="small" variant="outlined" label={`≤ ${doc.maxSizeMB}MB`} />}
             {uploadStatus === 'uploading' && <Chip size="small" color="info" label="Uploading..." />}
-            {uploadStatus === 'success' && <Chip size="small" color="success" label="Uploaded" />}
+            {uploadStatus === 'success' && <Chip size="small" color="success" label="Uploaded ✓" />}
             {uploadStatus === 'error' && <Chip size="small" color="error" label="Failed" />}
           </Stack>
+          {existingDoc && uploadStatus === 'success' && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+              {existingDoc.mime_type} • {(existingDoc.size_bytes / 1024).toFixed(1)} KB
+              {existingDoc.created_at && ` • Uploaded ${new Date(existingDoc.created_at).toLocaleDateString()}`}
+            </Typography>
+          )}
         </Box>
-        <Box sx={{ width: { xs: '100%', sm: 'auto' } }}>
+        <Stack direction="row" spacing={1} sx={{ width: { xs: '100%', sm: 'auto' } }}>
+          {uploadStatus === 'success' && documentId && (
+            <Button 
+              variant="outlined"
+              onClick={handleViewDocument}
+              sx={{ minWidth: { xs: 'auto', sm: '100px' } }}
+            >
+              View
+            </Button>
+          )}
           <Button 
-            fullWidth 
-            variant="outlined" 
+            fullWidth={uploadStatus !== 'success'}
+            variant={uploadStatus === 'success' ? 'outlined' : 'contained'}
             component="label"
             disabled={uploadStatus === 'uploading'}
-            color={uploadStatus === 'error' ? 'error' : uploadStatus === 'success' ? 'success' : 'primary'}
+            color={uploadStatus === 'error' ? 'error' : 'primary'}
+            sx={{ minWidth: { xs: 'auto', sm: '100px' } }}
           >
-            {uploadStatus === 'uploading' ? 'Uploading...' : uploadStatus === 'success' ? 'Uploaded' : 'Upload'}
+            {uploadStatus === 'uploading' ? 'Uploading...' : uploadStatus === 'success' ? 'Replace' : 'Upload'}
             <input 
               type="file" 
               hidden 
@@ -1059,7 +1112,7 @@ function DocumentRow({
               accept={Array.isArray(doc.accept) ? doc.accept.join(',') : undefined} 
             />
           </Button>
-        </Box>
+        </Stack>
       </Stack>
       
       {/* OCR Status Card */}

@@ -115,7 +115,34 @@ function AgentDocumentUpload({
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'uploading' | 'success' | 'error'>('idle');
   const [uploadProgress, setUploadProgress] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [documentId, setDocumentId] = useState<number | null>(null);
   const { showSuccess, showError } = useNotificationHelpers();
+  const queryClient = useQueryClient();
+  
+  // Query existing documents for this application
+  const { data: existingDocs } = useQuery({
+    queryKey: ['applicationDocuments', applicationId],
+    queryFn: async () => {
+      const { data } = await ApplicationsApi.listDocuments(String(applicationId));
+      return data.items || [];
+    },
+    enabled: !!applicationId,
+    staleTime: 30000, // 30 seconds
+  });
+  
+  // Find matching document for this doc key
+  const existingDoc = React.useMemo(() => {
+    return existingDocs?.find((d: any) => d.doc_key === docDef.key);
+  }, [existingDocs, docDef.key]);
+  
+  // Initialize state from existing document
+  React.useEffect(() => {
+    if (existingDoc && !documentId) {
+      setUploadStatus('success');
+      setDocumentId(existingDoc.id);
+      console.log(`${docDef.label} already uploaded (ID ${existingDoc.id})`);
+    }
+  }, [existingDoc, documentId, docDef.label]);
   
   // Evaluate if document is required based on form state
   const isRequired = useMemo(() => {
@@ -171,7 +198,7 @@ function AgentDocumentUpload({
       });
 
       // Step 2: Register document with application
-      await DocumentsApi.register(String(applicationId), {
+      const reg = await DocumentsApi.register(String(applicationId), {
         docKey: docDef.key,
         tempId: tempIdNum, // Use number instead of string
         mimeType,
@@ -180,12 +207,23 @@ function AgentDocumentUpload({
 
       setUploadProgress(100);
       setUploadStatus('success');
+      
+      // Get document ID for viewing
+      const id = reg?.data?.applicationDocumentId;
+      if (id) {
+        setDocumentId(id);
+        
+        // Invalidate documents cache to trigger refetch
+        queryClient.invalidateQueries({ queryKey: ['applicationDocuments', applicationId] });
+      }
+      
       showSuccess('Document Uploaded', `${docDef.label} uploaded successfully`);
       
       logger.info('AGENT_DOC_UPLOAD', 'Document registered successfully', {
         applicationId,
         docKey: docDef.key,
-        tempId
+        tempId,
+        documentId: id
       });
     } catch (error: any) {
       setUploadStatus('error');
@@ -202,6 +240,14 @@ function AgentDocumentUpload({
     }
   };
 
+  const handleViewDocument = () => {
+    if (!documentId) return;
+    // Open document in new tab
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
+    const url = `${baseUrl}/applications/${applicationId}/documents/${documentId}/content`;
+    window.open(url, '_blank');
+  };
+  
   const prettyAccept = (accept: string[]) => {
     return accept.map(t => {
       if (t === 'application/pdf') return 'PDF';
@@ -226,22 +272,38 @@ function AgentDocumentUpload({
               {uploadStatus === 'success' && <Chip size="small" color="success" label="Uploaded ✓" />}
               {uploadStatus === 'error' && <Chip size="small" color="error" label="Failed" />}
             </Stack>
+            {existingDoc && uploadStatus === 'success' && (
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                {existingDoc.mime_type} • {(existingDoc.size_bytes / 1024).toFixed(1)} KB
+                {existingDoc.created_at && ` • Uploaded ${new Date(existingDoc.created_at).toLocaleDateString()}`}
+              </Typography>
+            )}
           </Box>
           
-          <Button
-            variant={uploadStatus === 'success' ? 'outlined' : 'contained'}
-            component="label"
-            disabled={uploadStatus === 'uploading'}
-            color={uploadStatus === 'error' ? 'error' : uploadStatus === 'success' ? 'success' : 'primary'}
-          >
-            {uploadStatus === 'uploading' ? `Uploading... ${uploadProgress}%` : uploadStatus === 'success' ? 'Replace' : 'Upload'}
-            <input
-              type="file"
-              hidden
-              onChange={handleFile}
-              accept={Array.isArray(docDef.accept) ? docDef.accept.join(',') : undefined}
-            />
-          </Button>
+          <Stack direction="row" spacing={1}>
+            {uploadStatus === 'success' && documentId && (
+              <Button
+                variant="outlined"
+                onClick={handleViewDocument}
+              >
+                View
+              </Button>
+            )}
+            <Button
+              variant={uploadStatus === 'success' ? 'outlined' : 'contained'}
+              component="label"
+              disabled={uploadStatus === 'uploading'}
+              color={uploadStatus === 'error' ? 'error' : 'primary'}
+            >
+              {uploadStatus === 'uploading' ? `Uploading... ${uploadProgress}%` : uploadStatus === 'success' ? 'Replace' : 'Upload'}
+              <input
+                type="file"
+                hidden
+                onChange={handleFile}
+                accept={Array.isArray(docDef.accept) ? docDef.accept.join(',') : undefined}
+              />
+            </Button>
+          </Stack>
         </Box>
 
         {uploadStatus === 'uploading' && (

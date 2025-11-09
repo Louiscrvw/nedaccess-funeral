@@ -44,6 +44,15 @@ echo '[REMOTE] Testing nginx configuration'
 sudo nginx -t
 echo '[REMOTE] Reloading nginx'
 sudo systemctl reload nginx
+echo '[REMOTE] Cleaning up old releases (keeping last 15)'
+cd /var/www/frontend-staging/releases
+release_count=$(ls -1 | wc -l)
+if [ $release_count -gt 15 ]; then
+  ls -t | tail -n +16 | xargs -I {} rm -rf {}
+  echo '[REMOTE] ✅ Removed '$((release_count - 15))' old releases'
+else
+  echo '[REMOTE] ℹ️  Only '$release_count' releases, no cleanup needed'
+fi
 echo '[REMOTE] Deployment completed successfully!'
 echo '[REMOTE] Frontend available at: http://'$(hostname -I | awk '{print $1}')
 '@

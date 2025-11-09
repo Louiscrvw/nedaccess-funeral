@@ -33,12 +33,13 @@ const registerSchema = z.object({
   cellPhone: z.string().min(10).max(20).regex(/^[\+]?[0-9\s\-\(\)]+$/, 'Invalid phone number format').optional().or(z.literal('')).transform(val => val === '' ? undefined : val),
   role: z.enum(['admin','agent','user','ops']).default('user'),
   adminToken: z.string().optional(),
+  createdByAdminId: z.number().optional(),
 });
 
 router.post('/auth/register', idempotency(), limiter, async (req, res) => {
   const parse = registerSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
-  const { email, username, password, cellPhone, role, adminToken } = parse.data;
+  const { email, username, password, cellPhone, role, adminToken, createdByAdminId } = parse.data;
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
@@ -64,10 +65,14 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
     const passwordHash = await bcrypt.hash(password, 12);
     const roles = JSON.stringify([role]);
     
-    // Generate email verification token (only for non-agent/ops roles)
-    const verificationToken = (role === 'agent' || role === 'ops') ? null : generateVerificationToken();
-    const verificationExpiresAt = (role === 'agent' || role === 'ops') ? null : new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
-    const emailVerifiedAt = (role === 'agent' || role === 'ops') ? new Date() : null; // Auto-verify agents and ops
+    // Check if user is created by admin
+    const isCreatedByAdmin = !!createdByAdminId;
+    const requiresPasswordChange = isCreatedByAdmin;
+    
+    // Generate email verification token (auto-verify admin-created users, agents, and ops)
+    const verificationToken = (role === 'agent' || role === 'ops' || isCreatedByAdmin) ? null : generateVerificationToken();
+    const verificationExpiresAt = (role === 'agent' || role === 'ops' || isCreatedByAdmin) ? null : new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+    const emailVerifiedAt = (role === 'agent' || role === 'ops' || isCreatedByAdmin) ? new Date() : null; // Auto-verify agents, ops, and admin-created users
     
     // Generate a unique username if none provided
     let finalUsername = username;
@@ -92,8 +97,8 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
     
     try {
       const ins = await qr.query(
-        'INSERT INTO users (email, username, password_hash, roles, cell_phone, email_verification_token, email_verification_expires_at, email_verified_at) OUTPUT INSERTED.id VALUES (@0,@1,@2,@3,@4,@5,@6,@7)',
-        [email.toLowerCase(), finalUsername, passwordHash, roles, cellPhone || null, verificationToken, verificationExpiresAt, emailVerifiedAt]
+        'INSERT INTO users (email, username, password_hash, roles, cell_phone, email_verification_token, email_verification_expires_at, email_verified_at, requires_password_change, created_by_admin_id) OUTPUT INSERTED.id VALUES (@0,@1,@2,@3,@4,@5,@6,@7,@8,@9)',
+        [email.toLowerCase(), finalUsername, passwordHash, roles, cellPhone || null, verificationToken, verificationExpiresAt, emailVerifiedAt, requiresPasswordChange ? 1 : 0, createdByAdminId || null]
       );
       const userId = Number(ins[0]?.id);
       
@@ -110,8 +115,13 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
       
       await qr.commitTransaction();
       
-      // Send verification email (only for non-agent roles) - after commit
-      if (role !== 'agent' && role !== 'ops' && verificationToken) {
+      // Send appropriate email based on user creation method
+      if (isCreatedByAdmin) {
+        // TODO: Implement sendAdminCreatedUserEmail
+        console.log('[AUTH] Admin-created user - email will be sent with auto-login link');
+        // Will be implemented in next step
+      } else if (role !== 'agent' && role !== 'ops' && verificationToken) {
+        // Send verification email for self-signup users
         try {
           const verificationUrl = generateVerificationUrl(verificationToken);
           await sendEmailVerification({

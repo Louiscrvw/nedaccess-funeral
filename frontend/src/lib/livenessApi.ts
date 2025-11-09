@@ -38,11 +38,27 @@ export interface LivenessResultResponse {
  * This creates a KYC session and returns temporary AWS credentials
  */
 export async function startLivenessSession(): Promise<LivenessSessionResponse> {
+  const startTime = Date.now();
+  console.log('[LIVENESS API] Calling POST /kyc/liveness/start', {
+    timestamp: new Date().toISOString()
+  });
+  
   try {
     const response = await api.post('/kyc/liveness/start', {});
+    const duration = Date.now() - startTime;
+    console.log('[LIVENESS API] POST /kyc/liveness/start succeeded', {
+      durationMs: duration,
+      sessionId: response.data.sessionId,
+      kycSessionId: response.data.kycSessionId
+    });
     return response.data;
   } catch (error: any) {
-    console.error('Failed to start liveness session:', error);
+    const duration = Date.now() - startTime;
+    console.error('[LIVENESS API] POST /kyc/liveness/start failed', {
+      durationMs: duration,
+      status: error.response?.status,
+      error: error.response?.data?.error || error.message
+    });
     throw new Error(
       error.response?.data?.message || 
       'Failed to initialize face verification. Please try again.'

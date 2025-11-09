@@ -51,6 +51,38 @@ export interface SimpleWhen {
 export type VisibilityCondition = Condition | SimpleWhen;
 
 /**
+ * Date format options
+ */
+export type DateFormat = 'date-short' | 'date-long' | 'date-numeric';
+
+/**
+ * Number/Currency format options
+ */
+export type NumberFormat = 'currency' | 'number' | 'percentage' | 'integer';
+
+/**
+ * All available format types
+ */
+export type FieldFormat = DateFormat | NumberFormat;
+
+/**
+ * Format options for configuring field display/input formatting
+ */
+export interface FormatOptions {
+  // Currency options
+  currencySymbol?: string;                        // e.g., "N$", "$", "€"
+  currencyPosition?: 'prefix' | 'suffix';         // Position of currency symbol
+  
+  // Number options
+  thousandsSeparator?: string;                    // Default: ","
+  decimalSeparator?: string;                      // Default: "."
+  decimalPlaces?: number;                         // Default: 2 for currency, 0 for integer
+  
+  // Date options
+  dateFormat?: string;                            // Custom date format string (if needed)
+}
+
+/**
  * Base field definition with conditional logic support
  */
 export interface FieldBase {
@@ -66,6 +98,8 @@ export interface FieldBase {
   signatureHeight?: number;                       // For signature fields
   userside?: boolean;                             // If false, only visible to agents/admins
   fields?: FieldBase[];                           // For group fields (nested fields)
+  format?: FieldFormat;                           // Display/input format specification
+  formatOptions?: FormatOptions;                  // Configuration for the specified format
 }
 
 /**

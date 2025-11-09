@@ -1,4 +1,6 @@
 import { AppDataSource } from '../config/typeorm.ops';
+import { formatFieldValue } from './formatters';
+import type { FieldFormat, FormatOptions } from './formatters';
 
 /**
  * CSV Export Service
@@ -118,15 +120,24 @@ function getColumnDefinitionsForProduct(productKey: string, jsonSchema: any): CS
           
           let transformer: ((value: any) => string | undefined) | undefined = undefined;
           
-          // Apply transformers based on field type
-          if (field.type === 'date') {
-            transformer = formatDate;
-          } else if (field.type === 'boolean') {
-            transformer = (value) => value === true ? 'Yes' : value === false ? 'No' : '';
-          } else if (field.type === 'signature') {
-            transformer = (value) => value ? 'SIGNED' : 'NOT SIGNED';
-          } else if (typeof field.type === 'object' || Array.isArray(field.type)) {
-            transformer = (value) => JSON.stringify(value || '');
+          // Check if field has formatting specification
+          if ((field as any).format) {
+            const format = (field as any).format as FieldFormat;
+            const formatOptions = (field as any).formatOptions as FormatOptions | undefined;
+            
+            // Use formatFieldValue for fields with format specification
+            transformer = (value) => formatFieldValue(value, format, formatOptions);
+          } else {
+            // Apply default transformers based on field type
+            if (field.type === 'date') {
+              transformer = formatDate;
+            } else if (field.type === 'boolean') {
+              transformer = (value) => value === true ? 'Yes' : value === false ? 'No' : '';
+            } else if (field.type === 'signature') {
+              transformer = (value) => value ? 'SIGNED' : 'NOT SIGNED';
+            } else if (typeof field.type === 'object' || Array.isArray(field.type)) {
+              transformer = (value) => JSON.stringify(value || '');
+            }
           }
           
           formColumns.push({

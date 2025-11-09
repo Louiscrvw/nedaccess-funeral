@@ -207,6 +207,15 @@ else
   echo "pm2 not found in PATH" >&2
   exit 1
 fi
+echo "[REMOTE] Cleaning up old releases (keeping last 15)"
+cd /var/www/backend-staging/releases
+release_count=$(ls -1 | wc -l)
+if [ $release_count -gt 15 ]; then
+  ls -t | tail -n +16 | xargs -I {} rm -rf {}
+  echo "[REMOTE] ✅ Removed $((release_count - 15)) old releases"
+else
+  echo "[REMOTE] ℹ️  Only $release_count releases, no cleanup needed"
+fi
 echo "[REMOTE] Deploy finished successfully at $(date -Is)"
 '@
 

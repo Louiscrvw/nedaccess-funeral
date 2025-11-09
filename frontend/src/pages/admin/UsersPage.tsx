@@ -4,6 +4,7 @@ import AdminLayout from '../../components/AdminLayout';
 import { AdminApi, AuthApi } from '../../lib/api';
 import { Box, Typography, Paper, Stack, TextField, Button, MenuItem, Table, TableHead, TableRow, TableCell, TableBody, Pagination, Dialog, DialogTitle, DialogContent, DialogActions, Alert, TableContainer, Chip } from '@mui/material';
 import { formatDateDMY } from '../../lib/date';
+import { useAuthStore } from '../../app/auth';
 
 export default function UsersPage() {
   const [q, setQ] = useState('');
@@ -17,6 +18,7 @@ export default function UsersPage() {
   const [newRole, setNewRole] = useState('agent');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const { user } = useAuthStore();
 
   const query = useQuery({
     queryKey: ['adminUsers', { q, kycStatus, role, page, limit }],
@@ -24,7 +26,18 @@ export default function UsersPage() {
   });
 
   const createUser = useMutation({
-    mutationFn: async () => AuthApi.register({ email, password, cellPhone: '', role: newRole }),
+    mutationFn: async () => {
+      const adminToken = import.meta.env.VITE_ADMIN_REGISTRATION_TOKEN;
+      const adminId = user?.id;
+      return AuthApi.register({ 
+        email, 
+        password, 
+        cellPhone: '', 
+        role: newRole,
+        adminToken,
+        createdByAdminId: adminId
+      });
+    },
     onSuccess: () => {
       setSuccess('User created');
       setError(null);

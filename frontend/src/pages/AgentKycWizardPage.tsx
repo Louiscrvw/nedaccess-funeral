@@ -22,7 +22,8 @@ import {
   Paper,
   Divider,
   Container,
-  LinearProgress
+  LinearProgress,
+  Checkbox
 } from '@mui/material';
 import {
   ArrowBack,
@@ -31,7 +32,8 @@ import {
   CameraAlt,
   CheckCircle,
   Search as SearchIcon,
-  Upload as UploadIcon
+  Upload as UploadIcon,
+  Info as InfoIcon
 } from '@mui/icons-material';
 import { AgentApi } from '../lib/api';
 import logger from '../lib/logger';
@@ -43,6 +45,7 @@ const steps = [
   'Search or Create Client',
   'Upload ID Documents',
   'Enter Identity Details',
+  'Employment Details (Optional)',
   'Review & Submit'
 ];
 
@@ -67,6 +70,7 @@ interface CapturedPhoto {
 }
 
 interface IdentityData {
+  // Core identity
   title?: string;
   firstName: string;
   lastName: string;
@@ -74,7 +78,19 @@ interface IdentityData {
   dateOfBirth: string;
   sex: 'M' | 'F' | 'Other';
   nationality: string;
+  idType?: string;
   idNumber: string;
+  // Extended identity fields
+  maritalStatus?: string;
+  placeOfBirth?: string;
+  countryOfBirth?: string;
+  residenceStatus?: string;
+  // Passport fields
+  passportIssueDate?: string;
+  passportExpiryDate?: string;
+  passportIssuePlace?: string;
+  passportIssueCountry?: string;
+  // Address (backward compatibility)
   address?: string;
   addressLine2?: string;
   suburb?: string;
@@ -82,6 +98,21 @@ interface IdentityData {
   region?: string;
   country?: string;
   postalCode?: string;
+}
+
+interface EmploymentData {
+  employmentStatus?: string;
+  occupation?: string;
+  employerName?: string;
+  incomeFrequency?: string;
+  totalMonthlyIncome?: number;
+  marriedInCommunityOfProperty?: boolean;
+  srcfundsSalary?: boolean;
+  srcfundsBusiness?: boolean;
+  srcfundsInvestment?: boolean;
+  srcfundsPension?: boolean;
+  srcfundsOther?: boolean;
+  srcfundsOtherDescription?: string;
 }
 
 export default function AgentKycWizardPage() {
@@ -125,7 +156,16 @@ export default function AgentKycWizardPage() {
     dateOfBirth: '',
     sex: 'M',
     nationality: 'Namibian',
+    idType: '',
     idNumber: '',
+    maritalStatus: '',
+    placeOfBirth: '',
+    countryOfBirth: '',
+    residenceStatus: '',
+    passportIssueDate: '',
+    passportExpiryDate: '',
+    passportIssuePlace: '',
+    passportIssueCountry: '',
     address: '',
     addressLine2: '',
     suburb: '',
@@ -135,7 +175,23 @@ export default function AgentKycWizardPage() {
     postalCode: ''
   });
   
-  // Step 3: Result
+  // Step 3: Employment Details
+  const [employmentData, setEmploymentData] = useState<EmploymentData>({
+    employmentStatus: '',
+    occupation: '',
+    employerName: '',
+    incomeFrequency: 'MONTHLY',
+    totalMonthlyIncome: undefined,
+    marriedInCommunityOfProperty: false,
+    srcfundsSalary: false,
+    srcfundsBusiness: false,
+    srcfundsInvestment: false,
+    srcfundsPension: false,
+    srcfundsOther: false,
+    srcfundsOtherDescription: ''
+  });
+  
+  // Step 4: Result
   const [kycResult, setKycResult] = useState<any>(null);
 
   // Handle clientId URL parameter
@@ -450,6 +506,13 @@ export default function AgentKycWizardPage() {
     setError(null);
     
     try {
+      // Build employment object only if any employment field is filled
+      const hasEmploymentData = 
+        employmentData.employmentStatus || 
+        employmentData.occupation || 
+        employmentData.employerName || 
+        employmentData.totalMonthlyIncome;
+      
       const response = await AgentApi.runKyc({
         clientUserId: selectedClient.userId,
         documentType,
@@ -468,18 +531,51 @@ export default function AgentKycWizardPage() {
           }
         ],
           identity: {
+          ...(identityData.title && { title: identityData.title }),
           firstName: identityData.firstName,
           lastName: identityData.lastName,
-          middleName: identityData.middleName,
+          ...(identityData.middleName && { middleName: identityData.middleName }),
           dateOfBirth: identityData.dateOfBirth,
             sex: identityData.sex,
             nationality: identityData.nationality,
+          ...(identityData.idType && { idType: identityData.idType }),
           idNumber: identityData.idNumber,
-          address: identityData.address,
-          city: identityData.city,
-          country: identityData.country || 'Namibia',
-          postalCode: identityData.postalCode
-        }
+          // Extended identity fields
+          ...(identityData.maritalStatus && { maritalStatus: identityData.maritalStatus }),
+          ...(identityData.placeOfBirth && { placeOfBirth: identityData.placeOfBirth }),
+          ...(identityData.countryOfBirth && { countryOfBirth: identityData.countryOfBirth }),
+          ...(identityData.residenceStatus && { residenceStatus: identityData.residenceStatus }),
+          // Passport fields (conditional on documentType)
+          ...(documentType === 'PASSPORT' && identityData.passportIssueDate && { passportIssueDate: identityData.passportIssueDate }),
+          ...(documentType === 'PASSPORT' && identityData.passportExpiryDate && { passportExpiryDate: identityData.passportExpiryDate }),
+          ...(documentType === 'PASSPORT' && identityData.passportIssuePlace && { passportIssuePlace: identityData.passportIssuePlace }),
+          ...(documentType === 'PASSPORT' && identityData.passportIssueCountry && { passportIssueCountry: identityData.passportIssueCountry }),
+          // Address fields
+          ...(identityData.address && { address: identityData.address }),
+          ...(identityData.addressLine2 && { addressLine2: identityData.addressLine2 }),
+          ...(identityData.suburb && { suburb: identityData.suburb }),
+          ...(identityData.city && { city: identityData.city }),
+          ...(identityData.region && { region: identityData.region }),
+          ...(identityData.country && { country: identityData.country }),
+          ...(identityData.postalCode && { postalCode: identityData.postalCode })
+        },
+        // Include employment data if provided
+        ...(hasEmploymentData && {
+          employment: {
+            ...(employmentData.employmentStatus && { employmentStatus: employmentData.employmentStatus }),
+            ...(employmentData.occupation && { occupation: employmentData.occupation }),
+            ...(employmentData.employerName && { employerName: employmentData.employerName }),
+            ...(employmentData.incomeFrequency && { incomeFrequency: employmentData.incomeFrequency }),
+            ...(employmentData.totalMonthlyIncome !== undefined && { totalMonthlyIncome: employmentData.totalMonthlyIncome }),
+            marriedInCommunityOfProperty: employmentData.marriedInCommunityOfProperty || false,
+            srcfundsSalary: employmentData.srcfundsSalary || false,
+            srcfundsBusiness: employmentData.srcfundsBusiness || false,
+            srcfundsInvestment: employmentData.srcfundsInvestment || false,
+            srcfundsPension: employmentData.srcfundsPension || false,
+            srcfundsOther: employmentData.srcfundsOther || false,
+            ...(employmentData.srcfundsOtherDescription && { srcfundsOtherDescription: employmentData.srcfundsOtherDescription })
+          }
+        })
       });
       
       const data = response.data;
@@ -490,10 +586,11 @@ export default function AgentKycWizardPage() {
       logger.info('AGENT_KYC_WIZARD', 'KYC submitted successfully', { 
         userId: selectedClient.userId,
         kycSessionId: data.kycSessionId,
-        status: data.status
+        status: data.status,
+        hasEmployment: hasEmploymentData
       });
       
-      setActiveStep(3);
+      setActiveStep(4); // Updated to new review step index
     } catch (err: any) {
       logger.error('AGENT_KYC_WIZARD', 'KYC submission failed', { error: err });
       const errorMsg = err?.response?.data?.message || err?.response?.data?.error || 'KYC submission failed';
@@ -507,6 +604,7 @@ export default function AgentKycWizardPage() {
   // Navigation handlers
   const handleNext = () => {
     setError(null);
+    setLoading(false); // Clear any stuck loading state
     
     if (activeStep === 0) {
       if (!selectedClient) {
@@ -530,12 +628,16 @@ export default function AgentKycWizardPage() {
         setError('Client must be at least 18 years old');
         return;
       }
-      setActiveStep(3);
+      setActiveStep(3); // Move to employment step
+    } else if (activeStep === 3) {
+      // Employment step is optional - just move to review
+      setActiveStep(4); // Move to review
     }
   };
 
   const handleBack = () => {
     setError(null);
+    setLoading(false); // Clear any stuck loading state
     if (activeStep > 0) {
       setActiveStep(activeStep - 1);
     }
@@ -555,6 +657,8 @@ export default function AgentKycWizardPage() {
       case 2:
         return renderIdentityForm();
       case 3:
+        return renderEmploymentForm();
+      case 4:
         return renderReviewAndSubmit();
       default:
         return null;
@@ -1030,6 +1134,98 @@ export default function AgentKycWizardPage() {
           
           <Divider />
           
+          <Typography variant="subtitle1" fontWeight={600}>Extended Information (Optional)</Typography>
+          
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <FormControl fullWidth>
+              <InputLabel>Marital Status</InputLabel>
+              <Select
+                value={identityData.maritalStatus || ''}
+                onChange={(e) => handleIdentityChange('maritalStatus', e.target.value)}
+                label="Marital Status"
+              >
+                <MenuItem value="">None</MenuItem>
+                <MenuItem value="SINGLE">Single</MenuItem>
+                <MenuItem value="MARRIED">Married</MenuItem>
+                <MenuItem value="DIVORCED">Divorced</MenuItem>
+                <MenuItem value="WIDOWED">Widowed</MenuItem>
+                <MenuItem value="SEPARATED">Separated</MenuItem>
+              </Select>
+            </FormControl>
+            
+            <FormControl fullWidth>
+              <InputLabel>Residence Status</InputLabel>
+              <Select
+                value={identityData.residenceStatus || ''}
+                onChange={(e) => handleIdentityChange('residenceStatus', e.target.value)}
+                label="Residence Status"
+              >
+                <MenuItem value="">None</MenuItem>
+                <MenuItem value="CITIZEN">Citizen</MenuItem>
+                <MenuItem value="PERMANENT_RESIDENT">Permanent Resident</MenuItem>
+                <MenuItem value="WORK_PERMIT">Work Permit</MenuItem>
+                <MenuItem value="VISITOR">Visitor</MenuItem>
+              </Select>
+            </FormControl>
+          </Stack>
+          
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <TextField
+              fullWidth
+              label="Place of Birth"
+              value={identityData.placeOfBirth}
+              onChange={(e) => handleIdentityChange('placeOfBirth', e.target.value)}
+            />
+            <TextField
+              fullWidth
+              label="Country of Birth"
+              value={identityData.countryOfBirth}
+              onChange={(e) => handleIdentityChange('countryOfBirth', e.target.value)}
+            />
+          </Stack>
+          
+          {documentType === 'PASSPORT' && (
+            <>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+                Passport Information
+              </Typography>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField
+                  fullWidth
+                  label="Passport Issue Date"
+                  type="date"
+                  value={identityData.passportIssueDate}
+                  onChange={(e) => handleIdentityChange('passportIssueDate', e.target.value)}
+                  InputLabelProps={{ shrink: true }}
+                />
+                <TextField
+                  fullWidth
+                  label="Passport Expiry Date"
+                  type="date"
+                  value={identityData.passportExpiryDate}
+                  onChange={(e) => handleIdentityChange('passportExpiryDate', e.target.value)}
+                  InputLabelProps={{ shrink: true }}
+                />
+              </Stack>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField
+                  fullWidth
+                  label="Passport Issue Place"
+                  value={identityData.passportIssuePlace}
+                  onChange={(e) => handleIdentityChange('passportIssuePlace', e.target.value)}
+                />
+                <TextField
+                  fullWidth
+                  label="Passport Issue Country"
+                  value={identityData.passportIssueCountry}
+                  onChange={(e) => handleIdentityChange('passportIssueCountry', e.target.value)}
+                />
+              </Stack>
+            </>
+          )}
+          
+          <Divider />
+          
           <Typography variant="subtitle1" fontWeight={600}>Address (Optional)</Typography>
           
           <TextField
@@ -1106,7 +1302,200 @@ export default function AgentKycWizardPage() {
           </Card>
         );
 
-  // Step 3: Review and Submit
+  // Step 3: Employment Form (Optional)
+  const renderEmploymentForm = () => {
+    const handleEmploymentChange = (field: keyof EmploymentData, value: any) => {
+      setEmploymentData(prev => ({ ...prev, [field]: value }));
+    };
+    
+    const hasAnyEmploymentData = 
+      employmentData.employmentStatus || 
+      employmentData.occupation || 
+      employmentData.employerName || 
+      employmentData.totalMonthlyIncome;
+      
+    return (
+      <Card 
+        variant="outlined"
+        sx={{ 
+          border: '1px solid',
+          borderColor: 'divider',
+          borderRadius: 3
+        }}
+      >
+        <CardContent sx={{ p: 4 }}>
+          <Stack spacing={3}>
+            <Box>
+              <Typography variant="h6">Employment Details (Optional)</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                This step is completely optional. Click "Continue to Review" to proceed without entering employment details, or fill in the information below if available.
+              </Typography>
+            </Box>
+            
+            <Alert severity="info" icon={<InfoIcon />}>
+              <Typography variant="body2" fontWeight={600}>No employment information required</Typography>
+              <Typography variant="body2">
+                You can skip this step entirely and proceed to review. Employment details can be added later if needed.
+              </Typography>
+            </Alert>
+
+            <Divider />
+            
+            <Typography variant="subtitle1" fontWeight={600}>Employment Status</Typography>
+            
+            <FormControl fullWidth>
+              <InputLabel>Employment Status</InputLabel>
+              <Select
+                value={employmentData.employmentStatus || ''}
+                onChange={(e) => handleEmploymentChange('employmentStatus', e.target.value)}
+                label="Employment Status"
+              >
+                <MenuItem value="">Select Status</MenuItem>
+                <MenuItem value="EMPLOYED">Employed</MenuItem>
+                <MenuItem value="SELF_EMPLOYED">Self-Employed</MenuItem>
+                <MenuItem value="UNEMPLOYED">Unemployed</MenuItem>
+                <MenuItem value="RETIRED">Retired</MenuItem>
+                <MenuItem value="STUDENT">Student</MenuItem>
+              </Select>
+            </FormControl>
+            
+            {(employmentData.employmentStatus === 'EMPLOYED' || employmentData.employmentStatus === 'SELF_EMPLOYED') && (
+              <>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                  <TextField
+                    fullWidth
+                    label="Occupation"
+                    value={employmentData.occupation}
+                    onChange={(e) => handleEmploymentChange('occupation', e.target.value)}
+                  />
+                  <TextField
+                    fullWidth
+                    label="Employer Name"
+                    value={employmentData.employerName}
+                    onChange={(e) => handleEmploymentChange('employerName', e.target.value)}
+                  />
+                </Stack>
+                
+                <Divider />
+                
+                <Typography variant="subtitle1" fontWeight={600}>Income Information</Typography>
+                
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                  <FormControl fullWidth>
+                    <InputLabel>Income Frequency</InputLabel>
+                    <Select
+                      value={employmentData.incomeFrequency || 'MONTHLY'}
+                      onChange={(e) => handleEmploymentChange('incomeFrequency', e.target.value)}
+                      label="Income Frequency"
+                    >
+                      <MenuItem value="MONTHLY">Monthly</MenuItem>
+                      <MenuItem value="WEEKLY">Weekly</MenuItem>
+                      <MenuItem value="ANNUALLY">Annually</MenuItem>
+                    </Select>
+                  </FormControl>
+                  
+                  <TextField
+                    fullWidth
+                    label="Total Monthly Income (NAD)"
+                    type="number"
+                    value={employmentData.totalMonthlyIncome || ''}
+                    onChange={(e) => handleEmploymentChange('totalMonthlyIncome', parseFloat(e.target.value) || undefined)}
+                    InputProps={{ inputProps: { min: 0, step: 100 } }}
+                  />
+                </Stack>
+                
+                <Divider />
+                
+                <Typography variant="subtitle1" fontWeight={600}>Source of Funds</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  Select all that apply
+                </Typography>
+                
+                <Stack spacing={1}>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={employmentData.srcfundsSalary || false}
+                        onChange={(e) => handleEmploymentChange('srcfundsSalary', e.target.checked)}
+                      />
+                    }
+                    label="Salary"
+                  />
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={employmentData.srcfundsBusiness || false}
+                        onChange={(e) => handleEmploymentChange('srcfundsBusiness', e.target.checked)}
+                      />
+                    }
+                    label="Business Income"
+                  />
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={employmentData.srcfundsInvestment || false}
+                        onChange={(e) => handleEmploymentChange('srcfundsInvestment', e.target.checked)}
+                      />
+                    }
+                    label="Investment Returns"
+                  />
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={employmentData.srcfundsPension || false}
+                        onChange={(e) => handleEmploymentChange('srcfundsPension', e.target.checked)}
+                      />
+                    }
+                    label="Pension"
+                  />
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={employmentData.srcfundsOther || false}
+                        onChange={(e) => handleEmploymentChange('srcfundsOther', e.target.checked)}
+                      />
+                    }
+                    label="Other"
+                  />
+                </Stack>
+                
+                {employmentData.srcfundsOther && (
+                  <TextField
+                    fullWidth
+                    label="Other Source Description"
+                    value={employmentData.srcfundsOtherDescription}
+                    onChange={(e) => handleEmploymentChange('srcfundsOtherDescription', e.target.value)}
+                    multiline
+                    rows={2}
+                  />
+                )}
+                
+                <Divider />
+                
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={employmentData.marriedInCommunityOfProperty || false}
+                      onChange={(e) => handleEmploymentChange('marriedInCommunityOfProperty', e.target.checked)}
+                    />
+                  }
+                  label="Married in Community of Property"
+                />
+              </>
+            )}
+            
+            {hasAnyEmploymentData && (
+              <Alert severity="success">
+                Employment information will be saved
+              </Alert>
+            )}
+          </Stack>
+        </CardContent>
+      </Card>
+    );
+  };
+
+  // Step 4: Review and Submit
   const renderReviewAndSubmit = () => {
     if (kycResult) {
       // Success screen
@@ -1406,7 +1795,7 @@ export default function AgentKycWizardPage() {
       </Box>
 
               {/* Navigation Footer */}
-      {activeStep < 3 && (
+      {activeStep < 4 && (
                 <Box sx={{ p: 4, borderTop: '1px solid', borderColor: 'divider' }}>
         <Stack direction="row" spacing={2} justifyContent="space-between">
         <Button
@@ -1437,7 +1826,7 @@ export default function AgentKycWizardPage() {
                         py: 1.5
                       }}
                     >
-                      {activeStep === 2 ? 'Review' : 'Next'}
+                      {activeStep === 3 ? 'Continue to Review' : 'Next'}
             </Button>
         </Stack>
                 </Box>

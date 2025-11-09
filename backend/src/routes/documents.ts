@@ -32,19 +32,47 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
+    console.log('[DOCUMENT_REGISTER] Starting registration:', {
+      applicationId,
+      docKey,
+      tempId,
+      userId: req.user!.id,
+      userRoles: req.user!.roles
+    });
+    
     // If tempId provided, fetch the temporary upload
     let fileContent: Buffer | null = null;
     let actualMimeType = mimeType;
     let actualSizeBytes = sizeBytes;
     
     if (tempId) {
+      console.log('[DOCUMENT_REGISTER] Fetching temp upload:', { tempId, userId: req.user!.id });
+      
       const tempDoc = await AppDataSource.query(
-        'SELECT file_content, mime_type, size_bytes FROM temporary_uploads WHERE id = @0 AND user_id = @1',
-        [tempId, req.user!.id]
+        'SELECT file_content, mime_type, size_bytes, user_id FROM temporary_uploads WHERE id = @0',
+        [tempId]
       );
       
+      console.log('[DOCUMENT_REGISTER] Temp upload query result:', {
+        found: tempDoc.length > 0,
+        tempUserId: tempDoc[0]?.user_id,
+        requestUserId: req.user!.id
+      });
+      
       if (!tempDoc.length || !tempDoc[0].file_content) {
+        console.log('[DOCUMENT_REGISTER] Temp upload not found');
         return res.status(404).json({ error: 'temp_upload_not_found' });
+      }
+      
+      // Check ownership - allow if uploaded by current user OR if user is agent/ops/admin
+      const tempUserId = tempDoc[0].user_id;
+      const isOwner = tempUserId === req.user!.id;
+      const userRoles = req.user!.roles || [];
+      const isPrivileged = userRoles.includes('agent') || userRoles.includes('admin') || userRoles.includes('ops');
+      
+      if (!isOwner && !isPrivileged) {
+        console.log('[DOCUMENT_REGISTER] User does not own temp upload:', { tempUserId, userId: req.user!.id });
+        return res.status(403).json({ error: 'temp_upload_forbidden' });
       }
       
       fileContent = tempDoc[0].file_content;
