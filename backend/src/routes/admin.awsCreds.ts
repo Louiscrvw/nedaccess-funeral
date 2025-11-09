@@ -79,8 +79,6 @@ router.get('/aws/credentials', requireAuth, requireRole('admin'), async (_req, r
   }
 });
 
-export default router;
-
 // POST /admin/aws/credentials/activate { name }
 router.post('/aws/credentials/activate', requireAuth, requireRole('admin'), writeLimiter, async (req, res) => {
   const body = z.object({ name: z.string().min(1) }).safeParse(req.body);
@@ -117,4 +115,5 @@ router.delete('/aws/credentials/:name', requireAuth, requireRole('admin'), write
   }
 });
 
+export default router;
 
