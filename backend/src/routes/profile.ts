@@ -631,7 +631,14 @@ router.put('/profile/address', requireAuth, async (req, res) => {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
 
-    const addressId = await upsertAddress(userId, parsed.data);
+    // Ensure required fields are present
+    const addressData = {
+      ...parsed.data,
+      city: parsed.data.city || '',
+      region: parsed.data.region || '',
+      country: parsed.data.country || 'Namibia'
+    };
+    const addressId = await upsertAddress(userId, addressData as any);
 
     return res.json({ 
       ok: true, 

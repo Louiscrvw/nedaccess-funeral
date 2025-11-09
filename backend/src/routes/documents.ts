@@ -158,7 +158,7 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
     });
 
     // Trigger immediate text extraction if configured
-    if (docDef.extractText === true) {
+    if ('extractText' in docDef && docDef.extractText === true) {
       const { triggerTextExtraction } = await import('../services/documentTextExtractor');
       
       // Build FileRef for the document

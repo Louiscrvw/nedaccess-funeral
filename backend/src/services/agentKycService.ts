@@ -257,7 +257,7 @@ export class AgentKycService {
         
         const certificatePayload = {
           kycSessionId: sessionId,
-          documentType: documentType as 'ID_CARD' | 'DRIVER_LICENCE' | 'PASSPORT',
+          documentType: documentType as any,
           selfiePath: undefined,
           idFrontPath: undefined,
           idBackPath: undefined,
@@ -278,7 +278,7 @@ export class AgentKycService {
           }
         };
         
-        await generateCertificate(certificatePayload);
+        await generateCertificate(certificatePayload as any);
         certificateGenerated = true;
         console.log(`[AGENT_KYC] Certificate generated successfully for session ${sessionId}`);
       } catch (certError) {

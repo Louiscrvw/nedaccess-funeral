@@ -159,7 +159,7 @@ async function convertHtmlToPdf(html: string): Promise<Buffer> {
       },
     });
 
-    return pdfBuffer;
+    return Buffer.from(pdfBuffer);
   } finally {
     await browser.close();
   }

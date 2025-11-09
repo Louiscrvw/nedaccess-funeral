@@ -40,7 +40,7 @@ export const fieldSchema = z.object({
     z.literal('alphanumeric'),
     z.literal('date'),
     z.literal('signature'),
-    z.record(z.any()) // support custom/complex in future
+    z.record(z.string(), z.any()) // support custom/complex in future
   ]),
   description: z.string().optional(),
   required: z.boolean().optional(),
@@ -123,7 +123,7 @@ export const formJsonSchema = z.object({
   productKey: z.string().min(1),
   title: z.string().min(1),
   targetAudience: z.string().optional(),
-  visibility: z.record(z.boolean()).optional(),
+  visibility: z.record(z.string(), z.boolean()).optional(),
   workflow: workflowSchema,
   sections: z.array(sectionSchema).optional(),
   documents: z.array(documentSchema).optional(),

@@ -141,7 +141,7 @@ export class FaceLivenessService {
       // Extract results
       const status = result.Status as 'SUCCEEDED' | 'FAILED' | 'IN_PROGRESS' | undefined;
       const confidence = result.Confidence ?? null;
-      const statusMessage = result.StatusMessage;
+      const statusMessage = result.Status || 'Unknown';
 
       // Extract reference image if available
       let referenceImage: Uint8Array | undefined;

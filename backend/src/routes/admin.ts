@@ -947,12 +947,12 @@ router.get('/applications/export/csv-zip', requireAuth, requireRole('admin', 'op
           }
           
           // Also include KYC certificate if available (need to get user_id from app)
-          const userIdQuery = app.user_id ? 
-            [app.user_id] : 
+          const userIdQuery = (app as any).user_id || (app as any).client_id ? 
+            [(app as any).user_id || (app as any).client_id] : 
             await AppDataSource.query('SELECT user_id FROM applications WHERE id=@0 UNION SELECT client_id FROM agent_applications WHERE id=@0', [app.id]);
           
           if (userIdQuery && userIdQuery.length > 0) {
-            const userId = app.user_id || userIdQuery[0].user_id || userIdQuery[0].client_id;
+            const userId = (app as any).user_id || (app as any).client_id || userIdQuery[0].user_id || userIdQuery[0].client_id;
             
             const kycDocs = await AppDataSource.query(
               'SELECT file_name, file_content FROM kyc_documents WHERE user_id=@0 AND doc_key=@1',

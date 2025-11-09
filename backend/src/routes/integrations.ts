@@ -25,9 +25,7 @@ router.use(rateLimit({
 const documentDownloadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 100,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'rate_limit_exceeded', message: 'Too many document download requests' },
+  message: 'Too many document download requests',
 });
 
 // NOTE: API key validation and logging is handled per-route

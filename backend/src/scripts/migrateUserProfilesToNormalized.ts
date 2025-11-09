@@ -81,7 +81,7 @@ interface KycDataLegacy {
   [key: string]: any;
 }
 
-async function migrateUserProfiles() {
+async function migrateUserProfilesToNormalized() {
   try {
     console.log('🔄 Starting migration from user_profiles to normalized tables...\n');
 

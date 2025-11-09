@@ -133,7 +133,6 @@ export async function getDocument(
       fileContent: doc.file_content,
       mimeType: doc.mime_type,
       sizeBytes: doc.size_bytes,
-      application_id: doc.application_id,
     };
   } else if (type === 'kyc_document') {
     query = `

@@ -8,7 +8,7 @@ import { z } from 'zod';
 const router = Router();
 
 // GET /admin/ocr-reviews - List applications needing OCR review
-router.get('/ocr-reviews', requireAuth, requireRole(['admin', 'ops']), async (req, res) => {
+router.get('/ocr-reviews', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const { status, limit, offset } = req.query;
     const statusFilter = (status as string) || 'PENDING';
@@ -62,7 +62,7 @@ router.get('/ocr-reviews', requireAuth, requireRole(['admin', 'ops']), async (re
 });
 
 // GET /admin/applications/:id/ocr-review - Get OCR review details
-router.get('/applications/:id/ocr-review', requireAuth, requireRole(['admin', 'ops']), async (req, res) => {
+router.get('/applications/:id/ocr-review', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     
@@ -148,14 +148,14 @@ router.get('/applications/:id/ocr-review', requireAuth, requireRole(['admin', 'o
 });
 
 // POST /admin/applications/:id/ocr-review - Submit review decision
-router.post('/applications/:id/ocr-review', requireAuth, requireRole(['admin', 'ops']), async (req, res) => {
+router.post('/applications/:id/ocr-review', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     
     const schema = z.object({
       status: z.enum(['APPROVED', 'REJECTED', 'CORRECTED']),
       notes: z.string().optional(),
-      correctedData: z.record(z.any()).optional()
+      correctedData: z.record(z.string(), z.any()).optional()
     });
     
     const body = schema.safeParse(req.body);
@@ -256,7 +256,7 @@ router.post('/applications/:id/ocr-review', requireAuth, requireRole(['admin', '
 });
 
 // GET /admin/ocr-reviews/stats - Get OCR review statistics
-router.get('/ocr-reviews/stats', requireAuth, requireRole(['admin', 'ops']), async (req, res) => {
+router.get('/ocr-reviews/stats', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
