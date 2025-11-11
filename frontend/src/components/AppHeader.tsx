@@ -46,6 +46,21 @@ export function AppHeader() {
     navTabs = agentTabs;
   }
   // Regular users see user tabs (default)
+  
+  // Determine logo home link based on user role
+  let logoHomeLink = '/';
+  if (user) {
+    if (isAdmin) {
+      logoHomeLink = '/admin';
+    } else if (isOpsUser) {
+      logoHomeLink = '/ops';
+    } else if (isAgentUser) {
+      logoHomeLink = '/agent';
+    } else {
+      logoHomeLink = '/dashboard';
+    }
+  }
+  
   const current = navTabs.findIndex(t => {
     // For agent tabs, use more specific matching
     if (isAgentUser && t.path.startsWith('/agent')) {
@@ -95,7 +110,7 @@ export function AppHeader() {
         <Toolbar disableGutters sx={{ height: 64 }}>
           <Box
             component={RouterLink}
-            to="/"
+            to={logoHomeLink}
             sx={{
               display: 'flex',
               flexDirection: 'column',

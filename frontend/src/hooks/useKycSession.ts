@@ -363,6 +363,28 @@ export function useKycSession(setKycPassed: () => void) {
           throw error;
         }
         
+        // Handle 500 Internal Server Errors with message
+        if (error?.response?.status === 500) {
+          const errorData = error.response.data;
+          const errorMessage = errorData?.message || errorData?.error || 'Internal server error occurred';
+          logger.error('KYC', 'Server error during verification', { sessionId, error: errorData });
+          
+          setLastErrorCode(errorData?.error || 'server_error');
+          setError(`Verification failed: ${errorMessage}`);
+          
+          throw error;
+        }
+        
+        // Handle other errors
+        if (error?.response?.data) {
+          const errorData = error.response.data;
+          const errorMessage = errorData?.message || errorData?.error || 'An unexpected error occurred';
+          logger.error('KYC', 'Verification error', { sessionId, status: error.response.status, error: errorData });
+          
+          setLastErrorCode(errorData?.error || 'unknown_error');
+          setError(errorMessage);
+        }
+        
         // Re-throw other errors
         throw error;
       }

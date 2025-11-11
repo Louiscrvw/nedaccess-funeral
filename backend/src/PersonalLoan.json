@@ -126,9 +126,9 @@
       "title": "Household Expenses",
       "description": "Your typical monthly household expenses. Enter 0 for any items that do not apply.",
       "fields": [
-        { "key": "accommodation_rent", "label": "Accommodation / Rent", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "transport", "label": "Transport", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "food_groceries", "label": "Food & Groceries", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
+        { "key": "accommodation_rent", "label": "Accommodation / Rent", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
+        { "key": "transport", "label": "Transport", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
+        { "key": "food_groceries", "label": "Food & Groceries", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
         { "key": "education", "label": "Education", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
         { "key": "medical_expenses", "label": "Medical Expenses", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
         { "key": "water_and_electricity", "label": "Water & Electricity", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
@@ -148,7 +148,7 @@
         { "key": "account_number", "label": "Account Number", "type": "alphanumeric", "required": true, "userside": true },
         { "key": "account_description", "label": "Account Description", "type": "text", "required": false, "userside": true },
         { "key": "existing_nedbank_loan", "label": "Existing Nedbank Loan", "type": "boolean", "required": false, "userside": true },
-        { "key": "existing_nedbank_loan_account_number", "label": "Existing Nedbank Loan Acc No.", "type": "alphanumeric", "required": false, "visibleWhen": { "field": "existing_nedbank_loan", "equals": true }, "userside": true },
+        { "key": "existing_nedbank_loan_account_number", "label": "Existing Nedbank Loan Acc No.", "type": "alphanumeric", "required": false, "requiredWhen": { "field": "bank.existing_nedbank_loan", "equals": true }, "visibleWhen": { "field": "existing_nedbank_loan", "equals": true }, "userside": true },
         { "key": "existing_nedbank_current_account_number", "label": "Existing Nedbank Current Acc No.", "type": "alphanumeric", "required": false, "userside": true },
         { "key": "balance", "label": "Current Balance", "type": "numeric", "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } }
       ]

@@ -5,6 +5,7 @@ import { requireAgentOrOwner } from '../middleware/agent';
 import { AgentKycService, KycDocument } from '../services/agentKycService';
 import { audit } from '../services/audit';
 import { AppDataSource } from '../config/typeorm.ops';
+import { validateCountry } from '../services/dropdownValidation';
 
 const router = Router();
 
@@ -28,26 +29,38 @@ const runKycSchema = z.object({
     middleName: z.string().optional(),
     dateOfBirth: z.string(), // ISO date format YYYY-MM-DD
     sex: z.enum(['M', 'F', 'Other']),
-    nationality: z.string(),
+    nationality: z.string().min(1).refine(
+      async (val) => await validateCountry(val),
+      { message: 'invalid_country_code_for_nationality' }
+    ),
     idType: z.string().optional(),
     idNumber: z.string().min(1),
     // Extended identity fields
     maritalStatus: z.string().optional(),
     placeOfBirth: z.string().optional(),
-    countryOfBirth: z.string().optional(),
+    countryOfBirth: z.string().optional().refine(
+      async (val) => !val || await validateCountry(val),
+      { message: 'invalid_country_code_for_country_of_birth' }
+    ),
     residenceStatus: z.string().optional(),
     // Passport fields (conditional)
     passportIssueDate: z.string().optional(),
     passportExpiryDate: z.string().optional(),
     passportIssuePlace: z.string().optional(),
-    passportIssueCountry: z.string().optional(),
+    passportIssueCountry: z.string().optional().refine(
+      async (val) => !val || await validateCountry(val),
+      { message: 'invalid_country_code_for_passport_issue_country' }
+    ),
     // Address (backward compatibility - will be moved to addressData)
     address: z.string().optional(),
     addressLine2: z.string().optional(),
     suburb: z.string().optional(),
     city: z.string().optional(),
     region: z.string().optional(),
-    country: z.string().optional(),
+    country: z.string().optional().refine(
+      async (val) => !val || await validateCountry(val),
+      { message: 'invalid_country_code_for_country' }
+    ),
     postalCode: z.string().optional()
   }),
   // Contact details (optional)
@@ -73,7 +86,10 @@ const runKycSchema = z.object({
     city: z.string().min(1),
     region: z.string().min(1),
     postalCode: z.string().optional(),
-    country: z.string().min(1),
+    country: z.string().min(1).refine(
+      async (val) => await validateCountry(val),
+      { message: 'invalid_country_code_for_address_country' }
+    ),
     isPrimary: z.boolean().optional()
   }).optional(),
   // Employment details (optional)
@@ -91,6 +107,20 @@ const runKycSchema = z.object({
     srcfundsOther: z.boolean().optional(),
     srcfundsOtherDescription: z.string().optional()
   }).optional()
+}).refine((data) => {
+  // Validate passport fields are required when documentType is PASSPORT
+  if (data.documentType === 'PASSPORT') {
+    return !!(
+      data.identity.passportIssueDate &&
+      data.identity.passportExpiryDate &&
+      data.identity.passportIssuePlace &&
+      data.identity.passportIssueCountry
+    );
+  }
+  return true;
+}, {
+  message: 'passport_fields_required_when_document_type_is_passport',
+  path: ['identity']
 });
 
 router.post('/agents/kyc/run', requireAuth, requireAgentOrOwner(), async (req, res) => {

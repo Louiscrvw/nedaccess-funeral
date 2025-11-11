@@ -167,8 +167,8 @@
         { "key": "clearing_code_type", "label": "Clearing Code Type", "type": "dropdown", "required": true, "optionsCategory": "clearing_code_type", "userside": true },
         { "key": "clearing_code", "label": "Clearing Code", "type": "alphanumeric", "required": true, "userside": true },
         { "key": "has_intermediary_bank", "label": "Is there Intermediary / Correspondent Bank?", "type": "boolean", "required": true, "userside": true },
-        { "key": "intermediary_bank_name", "label": "Intermediary / Correspondent Bank", "type": "text", "required": false, "visibleWhen": { "field": "beneficiary_bank.has_intermediary_bank", "equals": true }, "userside": true },
-        { "key": "intermediary_swift_address", "label": "SWIFT Address", "type": "text", "required": false, "visibleWhen": { "field": "beneficiary_bank.has_intermediary_bank", "equals": true }, "userside": true },
+        { "key": "intermediary_bank_name", "label": "Intermediary / Correspondent Bank", "type": "text", "required": false, "requiredWhen": { "field": "beneficiary_bank.has_intermediary_bank", "equals": true }, "visibleWhen": { "field": "beneficiary_bank.has_intermediary_bank", "equals": true }, "userside": true },
+        { "key": "intermediary_swift_address", "label": "SWIFT Address", "type": "text", "required": false, "requiredWhen": { "field": "beneficiary_bank.has_intermediary_bank", "equals": true }, "visibleWhen": { "field": "beneficiary_bank.has_intermediary_bank", "equals": true }, "userside": true },
         { "key": "reason_for_payment", "label": "Reason for Payment", "type": "text", "required": true, "userside": true },
         { "key": "all_charges_ben", "label": "All local and overseas BEN", "type": "boolean", "required": true, "userside": true }
       ]
@@ -219,8 +219,8 @@
         { "key": "original_ref_number", "label": "Original Ref Number", "type": "alphanumeric", "required": false, "userside": true },
         { "key": "import_permit_required", "label": "Import Permit Required", "type": "boolean", "required": true, "userside": true },
         { "key": "import_permit_number", "label": "Import Permit Number", "type": "alphanumeric", "required": false, "visibleWhen": { "field": "bop.import_permit_required", "equals": true }, "userside": true },
-        { "key": "permit_date", "label": "Date", "type": "date", "required": false, "visibleWhen": { "field": "bop.import_permit_required", "equals": true }, "userside": true },
-        { "key": "permit_expiring_date", "label": "Expiring Date", "type": "date", "required": false, "visibleWhen": { "field": "bop.import_permit_required", "equals": true }, "userside": true }
+        { "key": "permit_date", "label": "Date", "type": "date", "required": false, "requiredWhen": { "field": "bop.import_permit_required", "equals": true }, "visibleWhen": { "field": "bop.import_permit_required", "equals": true }, "userside": true },
+        { "key": "permit_expiring_date", "label": "Expiring Date", "type": "date", "required": false, "requiredWhen": { "field": "bop.import_permit_required", "equals": true }, "visibleWhen": { "field": "bop.import_permit_required", "equals": true }, "userside": true }
       ]
     },
     {

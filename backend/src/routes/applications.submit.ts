@@ -7,6 +7,7 @@ import { fetchFormByProductId } from '../services/forms';
 import { collectCurrentAnswers, evaluateRequirements } from '../services/validation';
 import { buildApplicationSummary } from '../services/applicationSummary';
 import { audit } from '../services/audit';
+import { validateBusinessRules } from '../services/businessRules';
 
 const router = Router();
 
@@ -31,8 +32,21 @@ router.post('/:id/submit', requireAuth, requireAgentOrOwner(), skipKycForAgents(
     if (!form) return res.status(400).json({ error: 'form_not_found' });
 
     const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);
-    const failures = evaluateRequirements(form, data, req.user?.roles);
-    if (failures.length) return res.status(422).json({ error: 'validation_failed', failures });
+    
+    // Run form-level validation
+    const formFailures = evaluateRequirements(form, data, req.user?.roles);
+    
+    // Run business rules validation
+    const businessFailures = validateBusinessRules(productKey || '', data);
+    
+    // Combine all validation failures
+    const allFailures = [...formFailures, ...businessFailures];
+    if (allFailures.length) {
+      return res.status(422).json({ 
+        error: 'validation_failed', 
+        failures: allFailures 
+      });
+    }
 
     const snapshot = buildApplicationSummary(form, data);
 

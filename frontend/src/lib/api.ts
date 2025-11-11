@@ -908,6 +908,7 @@ export interface FormPrefillResponse {
 
 export const FormsApi = {
   byApplication: (applicationId: number | string) => api.get(`/forms/by-application/${applicationId}`),
+  byProductKey: (productKey: string) => api.get(`/forms/${productKey}`),
   kycOnboarding: () => api.get('/forms/kyc_onboarding'),
   getPrefill: (productKey: string, clientId?: string | number) => 
     api.get<FormPrefillResponse>(`/forms/${productKey}/prefill`, { 

@@ -957,9 +957,18 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
                 'Processing in background. You can continue using the app or wait here.'
               );
               setState('processing');
+            } else if (response && typeof response === 'object' && 'status' in response) {
+              // Synchronous response - check actual status
+              logger.kyc('Synchronous verification completed', { status: response.status });
+              if (response.status === 'PASSED') {
+                setState('result_success');
+              } else {
+                setState('result_error');
+              }
             } else {
-              // Fallback to sync flow if backend doesn't return async response
-              setState('result_success');
+              // Unexpected response format - assume error
+              logger.error('KYC_SUBMIT', 'Unexpected response format', { response });
+              setState('result_error');
             }
           } catch (error: any) {
             logger.error('KYC_SUBMIT', 'Verification failed', { error });
@@ -1257,9 +1266,9 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     return (
       <Shell 
         title="Verification Failed"
-        description={session.errorDetails?.error === 'document_validation_failed' 
+        description={session.error || (session.errorDetails?.error === 'document_validation_failed' 
           ? "Your documents didn't meet our validation requirements. Please review the issues below and retake your photos."
-          : "We encountered an issue verifying your identity. Please try again with clearer photos."
+          : "We encountered an issue verifying your identity. Please try again with clearer photos.")
         }
         primary="Retry Verification"
         onPrimary={() => { setState('review'); }}

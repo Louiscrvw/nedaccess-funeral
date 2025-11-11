@@ -125,10 +125,10 @@
         { "key": "unique_id_name", "label": "Identification Type", "type": "dropdown", "optionsCategory": "id_type", "required": true, "userside": true },
         { "key": "unique_id_value", "label": "Identification Number", "type": "alphanumeric", "required": true, "userside": true },
 
-        { "key": "ppt_iss_date", "label": "Passport Issue Date", "type": "date", "required": false, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" } },
-        { "key": "ppt_exp_date", "label": "Passport Expiry Date", "type": "date", "required": false, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" } },
-        { "key": "ppt_iss_place", "label": "Passport Issue Place", "type": "text", "required": false, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" } },
-        { "key": "ppt_iss_country", "label": "Passport Issue Country", "type": "dropdown", "optionsCategory": "country", "required": false, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" } },
+        { "key": "ppt_iss_date", "label": "Passport Issue Date", "type": "date", "required": false, "requiredWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" }, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" } },
+        { "key": "ppt_exp_date", "label": "Passport Expiry Date", "type": "date", "required": false, "requiredWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" }, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" } },
+        { "key": "ppt_iss_place", "label": "Passport Issue Place", "type": "text", "required": false, "requiredWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" }, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" } },
+        { "key": "ppt_iss_country", "label": "Passport Issue Country", "type": "dropdown", "optionsCategory": "country", "required": false, "requiredWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" }, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "PASSPORT" } },
 
         { "key": "national_id_place_issue", "label": "National ID Place of Issue", "type": "text", "required": false, "userside": true, "visibleWhen": { "field": "identification.unique_id_name", "equals": "NATIONAL_ID" } }
       ]
@@ -194,7 +194,7 @@
       "description": "Consent to electronic interactions and select your preferred electronic channel (if applicable).",
       "fields": [
         { "key": "indemnity", "label": "I agree to electronic interactions (indemnity)", "type": "boolean", "required": true, "userside": true },
-        { "key": "indemnity_reason", "label": "Preferred Electronic Method", "type": "dropdown", "optionsCategory": "indemnity_reason", "required": true, "userside": true, "visibleWhen": { "field": "indemnity.indemnity", "equals": true } }
+        { "key": "indemnity_reason", "label": "Preferred Electronic Method", "type": "dropdown", "optionsCategory": "indemnity_reason", "required": false, "requiredWhen": { "field": "indemnity.indemnity", "equals": true }, "userside": true, "visibleWhen": { "field": "indemnity.indemnity", "equals": true } }
       ]
     }
   ]

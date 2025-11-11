@@ -311,13 +311,13 @@ router.post('/kyc/sessions', requireAuth, idempotency(), async (req, res) => {
     if (existingSessions.length > 0) {
       console.log(`🧹 Cleaning up ${existingSessions.length} incomplete KYC session(s) for user ${sessionUserId}`);
       
-      // First, cancel ALL old sessions
+      // First, expire ALL old sessions
       for (const oldSession of existingSessions) {
         await AppDataSource.query(
-          `UPDATE kyc_sessions SET status = 'CANCELLED', updated_at = GETUTCDATE() WHERE id = @0`,
+          `UPDATE kyc_sessions SET status = 'EXPIRED', updated_at = GETUTCDATE() WHERE id = @0`,
           [oldSession.id]
         );
-        console.log(`   ✅ Cancelled session ${oldSession.id}`);
+        console.log(`   ✅ Expired session ${oldSession.id}`);
       }
       
       // Then delete ALL kyc_documents for this user (clean slate)

@@ -21,9 +21,10 @@ interface ApplicationData {
   kyc_passed_at: string | null;
   answers: Record<string, any>;
   documents: Array<{
-    filename: string;
-    s3_key: string;
-    document_type: string;
+    doc_key: string;
+    file_path: string | null;
+    mime_type: string;
+    size_bytes: number;
   }>;
 }
 
@@ -168,7 +169,7 @@ export class ApplicationExportService {
 
     // Fetch documents
     const documents = await AppDataSource.query(
-      `SELECT filename, s3_key, document_type FROM application_documents WHERE application_id = @0`,
+      `SELECT doc_key, file_path, mime_type, size_bytes FROM application_documents WHERE application_id = @0`,
       [applicationId]
     );
 
@@ -252,7 +253,7 @@ export class ApplicationExportService {
         // TODO: Download from S3 and add to archive
         // For now, add document list
         const docList = appData.documents.map((d, idx) => 
-          `${idx + 1}. ${d.filename} (${d.document_type}) - S3 Key: ${d.s3_key}`
+          `${idx + 1}. ${d.file_path || d.doc_key} (${d.mime_type}) - Size: ${d.size_bytes} bytes`
         ).join('\n');
         archive.append(`Documents attached to this application:\n\n${docList}\n\nNote: Document files not included in this export yet.`, 
           { name: 'DOCUMENTS.txt' });

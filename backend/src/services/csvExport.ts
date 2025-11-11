@@ -368,7 +368,7 @@ export async function fetchAllApplicationsForExport(
 
   // Fetch documents for all applications
   const docsSql = appIds.length ? `
-    SELECT application_id, doc_key, file_name, size_bytes, created_at 
+    SELECT application_id, doc_key, file_path, size_bytes, created_at 
     FROM application_documents 
     WHERE application_id IN (${placeholders})
   ` : '';
@@ -379,7 +379,7 @@ export async function fetchAllApplicationsForExport(
   for (const doc of docs) {
     if (!documentsByAppId[doc.application_id]) documentsByAppId[doc.application_id] = {};
     documentsByAppId[doc.application_id][doc.doc_key] = {
-      filename: doc.file_name,
+      filename: doc.file_path || doc.doc_key,
       size: doc.size_bytes,
       uploaded: doc.created_at
     };

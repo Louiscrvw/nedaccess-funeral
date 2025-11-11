@@ -190,9 +190,9 @@ async function saveToApplicationDocuments(
 
   // Insert into application_documents table
   await AppDataSource.query(
-    `INSERT INTO application_documents (application_id, doc_key, file_name, file_path, size_bytes, mime_type, file_content)
-     VALUES (@0, @1, @2, @3, @4, @5, @6)`,
-    [applicationId, docKey, fileName, encPath, sizeBytes, mimeType, pdfBuffer]
+    `INSERT INTO application_documents (application_id, doc_key, file_path, size_bytes, mime_type, file_content)
+     VALUES (@0, @1, @2, @3, @4, @5)`,
+    [applicationId, docKey, encPath, sizeBytes, mimeType, pdfBuffer]
   );
 
   console.log(`[SIGNATURE_DOCS] Saved document: ${docKey} for application ${applicationId}`);

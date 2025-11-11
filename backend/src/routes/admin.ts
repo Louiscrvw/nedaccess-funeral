@@ -933,13 +933,13 @@ router.get('/applications/export/csv-zip', requireAuth, requireRole('admin', 'op
           
           // Fetch documents from database with file content
           const docs = await AppDataSource.query(
-            'SELECT doc_key, file_name, file_content, mime_type FROM application_documents WHERE application_id=@0',
+            'SELECT doc_key, file_path, file_content, mime_type FROM application_documents WHERE application_id=@0',
             [app.id]
           );
           
           for (const doc of docs) {
             if (doc.file_content) {
-              const filename = doc.file_name || `${doc.doc_key}.${getExtensionFromMimeType(doc.mime_type)}`;
+              const filename = doc.file_path || `${doc.doc_key}.${getExtensionFromMimeType(doc.mime_type)}`;
               archive.append(doc.file_content, { 
                 name: `${appFolderName}/${filename}` 
               });

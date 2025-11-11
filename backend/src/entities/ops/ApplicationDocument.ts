@@ -1,4 +1,4 @@
-import { Entity, PrimaryGeneratedColumn, Column, Index, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, Index, CreateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
 import { Application } from './Application';
 
 @Entity({ name: 'application_documents' })
@@ -10,29 +10,23 @@ export class ApplicationDocument {
   @Column({ name: 'application_id', type: 'bigint' })
   applicationId!: string;
 
-  @Column({ name: 'document_type', type: 'varchar', length: 50 })
-  documentType!: string;
+  @Column({ name: 'doc_key', type: 'nvarchar', length: 240 })
+  docKey!: string;
 
-  @Column({ name: 'file_name', type: 'varchar', length: 255 })
-  fileName!: string;
+  @Column({ name: 'file_path', type: 'ntext', nullable: true })
+  filePath!: string | null;
 
-  @Column({ name: 'file_path', type: 'varchar', length: 500 })
-  filePath!: string;
-
-  @Column({ name: 'file_size', type: 'bigint' })
-  fileSize!: number;
-
-  @Column({ name: 'mime_type', type: 'varchar', length: 100 })
+  @Column({ name: 'mime_type', type: 'nvarchar', length: 200 })
   mimeType!: string;
 
-  @Column({ name: 'upload_status', type: 'varchar', length: 20, default: 'PENDING' })
-  uploadStatus!: string;
+  @Column({ name: 'size_bytes', type: 'bigint' })
+  sizeBytes!: number;
+
+  @Column({ name: 'file_content', type: 'varbinary', nullable: true })
+  fileContent!: Buffer | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'datetime2', default: () => 'GETUTCDATE()' })
   createdAt!: Date;
-
-  @UpdateDateColumn({ name: 'updated_at', type: 'datetime2', default: () => 'GETUTCDATE()' })
-  updatedAt!: Date;
 
   // Relations
   @ManyToOne(() => Application, application => application.documents)

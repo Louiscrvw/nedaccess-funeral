@@ -18,6 +18,34 @@ import {
   RiskLevel
 } from './reviewsAndRisk';
 
+/**
+ * Validate that critical identity fields were successfully extracted from documents
+ * If critical fields are missing, KYC should be flagged for manual review
+ */
+function validateExtractedIdentityData(parsed: any): { isValid: boolean; missingFields: string[] } {
+  const requiredFields: Array<{ key: string; label: string; path: (obj: any) => any }> = [
+    { key: 'firstName', label: 'First Name', path: (p) => p.firstNames || p.first_name },
+    { key: 'lastName', label: 'Last Name', path: (p) => p.surname || p.last_name },
+    { key: 'dateOfBirth', label: 'Date of Birth', path: (p) => p.dob || p.date_of_birth },
+    { key: 'idNumber', label: 'ID Number', path: (p) => p.idNumber || p.id_number },
+    { key: 'sex', label: 'Sex/Gender', path: (p) => p.gender || p.sex }
+  ];
+
+  const missingFields: string[] = [];
+
+  for (const field of requiredFields) {
+    const value = field.path(parsed);
+    if (!value || (typeof value === 'string' && value.trim() === '')) {
+      missingFields.push(field.label);
+    }
+  }
+
+  return {
+    isValid: missingFields.length === 0,
+    missingFields
+  };
+}
+
 export type IdentityParseInput = {
   applicationId: number | null;
   userId: string | null;
@@ -464,14 +492,38 @@ export async function runKyc(kycSessionId: number) {
       }
     } else {
       // Normal pass/fail flow
+      // If passed, validate that critical identity fields were extracted
+      let finalStatus = passed ? 'PASSED' : 'FAILED';
+      
+      if (passed && result.parsed) {
+        const identityValidation = validateExtractedIdentityData(result.parsed);
+        
+        if (!identityValidation.isValid) {
+          // Critical fields missing - flag for manual review instead of passing
+          finalStatus = 'PENDING_REVIEW';
+          
+          console.warn(`[KYC] Critical identity fields missing for session ${kycSessionId}: ${identityValidation.missingFields.join(', ')}`);
+          
+          // Create review record for incomplete identity data
+          await createKycReview({
+            kycSessionId,
+            reviewType: ReviewType.INCOMPLETE_EXTRACTION,
+            riskLevel: RiskLevel.MEDIUM,
+            notes: `Automated identity extraction incomplete. Missing fields: ${identityValidation.missingFields.join(', ')}. Manual verification required.`
+          });
+        }
+      }
+      
       await AppDataSource.query(
         `UPDATE kyc_sessions SET status=@0, updated_at=GETUTCDATE() WHERE id=@1`,
-        [passed ? 'PASSED' : 'FAILED', kycSessionId]
+        [finalStatus, kycSessionId]
       );
     }
     // Update users table with KYC verification status
     const userId: any = sess.user_id ?? null;
-    if (userId && passed) {
+    const actuallyPassed = passed && finalStatus === 'PASSED'; // Only truly passed if status is PASSED (not PENDING_REVIEW)
+    
+    if (userId && actuallyPassed) {
       const passedAt = new Date();
       const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
       await AppDataSource.query(
@@ -490,7 +542,7 @@ export async function runKyc(kycSessionId: number) {
       );
     }
     // Save extracted data to normalized tables (identities, contact_details, addresses)
-    if (userId && passed) {
+    if (userId && actuallyPassed) {
       try {
         const { createOrUpdateIdentity } = await import('./identityService');
         const { upsertContactDetails } = await import('./contactService');

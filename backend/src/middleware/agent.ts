@@ -93,9 +93,51 @@ export function requireKycOrAgentOverride() {
   };
 }
 
+// KYC requirement middleware with agent bypass
+// Renamed from skipKycForAgents to better reflect functionality
+export function requireKycOrSkipForAgents() {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const user = req.user;
+    if (!user) return res.status(401).json({ error: 'unauthorized' });
+
+    const roles = user.roles || [];
+    const isAgent = roles.includes('agent') || roles.includes('admin') || roles.includes('ops');
+
+    // Agents skip KYC requirement
+    if (isAgent) {
+      return next();
+    }
+
+    // Regular users must have completed KYC
+    // Check latest KYC session status
+    try {
+      if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+      
+      const kycSession = await AppDataSource.query(
+        `SELECT TOP 1 status FROM kyc_sessions 
+         WHERE user_id=@0 
+         ORDER BY created_at DESC`,
+        [user.id]
+      );
+
+      if (!kycSession.length || kycSession[0].status !== 'PASSED') {
+        return res.status(403).json({ 
+          error: 'kyc_required',
+          message: 'You must complete KYC verification before submitting applications'
+        });
+      }
+
+      next();
+    } catch (err) {
+      console.error('KYC check error:', err);
+      return res.status(500).json({ error: 'kyc_check_failed' });
+    }
+  };
+}
+
 // Legacy middleware for backward compatibility
 export function skipKycForAgents() {
-  return requireKycOrAgentOverride();
+  return requireKycOrSkipForAgents();
 }
 
 // Helper function to check if user is an agent

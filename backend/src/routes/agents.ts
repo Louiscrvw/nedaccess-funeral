@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { AppDataSource } from '../config/typeorm.ops';
 import { audit } from '../services/audit';
+import { idempotency } from '../middleware/idempotency';
 
 const router = Router();
 
@@ -161,7 +162,7 @@ router.get('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), a
 });
 
 // POST /agents/applications - Create application on behalf of client
-router.post('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.post('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), idempotency(), async (req, res) => {
   const { productKey, productId, clientUserId } = req.body;
   
   if (!clientUserId) {
