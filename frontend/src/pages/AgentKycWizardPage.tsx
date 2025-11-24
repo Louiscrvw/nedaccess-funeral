@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+﻿import { useState, useEffect, type ChangeEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box,
@@ -35,11 +35,15 @@ import {
   Upload as UploadIcon,
   Info as InfoIcon
 } from '@mui/icons-material';
-import { AgentApi } from '../lib/api';
+import { AgentApi, api } from '../lib/api';
 import logger from '../lib/logger';
 import { CameraCapture } from '../components/CameraCapture';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import StepperHeader from '../components/kyc/StepperHeader';
+import { PhoneInput } from '../components/form/PhoneInput';
+import { FormErrorSummary } from '../components/form/FormErrorSummary';
+import { useFormErrors } from '../hooks/useFormErrors';
+import { validateEmail, validatePhone, validateName } from '../lib/validators';
 
 const steps = [
   'Search or Create Client',
@@ -127,16 +131,23 @@ export default function AgentKycWizardPage() {
   
   // Step 0: Search or Create Client
   const [searchMode, setSearchMode] = useState<'search' | 'create'>('search');
-  const [searchBy, setSearchBy] = useState<'email' | 'phone'>('email');
+  const [searchBy, setSearchBy] = useState<'email' | 'phone' | 'id_number'>('email');
   const [searchValue, setSearchValue] = useState('');
   const [searchResult, setSearchResult] = useState<any>(null);
+  const [idType, setIdType] = useState<'NATIONAL_ID' | 'PASSPORT' | 'DRIVER_LICENSE'>('NATIONAL_ID');
   const [clientData, setClientData] = useState({
     email: '',
     firstName: '',
     lastName: '',
-    mobile: ''
+    mobile: '+264' // Pre-fill with default country code
   });
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
+  
+  // Form error handling
+  const formErrors = useFormErrors();
+  
+  // Country options for dropdowns
+  const [countryOptions, setCountryOptions] = useState<Array<{ value: string; label: string }>>([]);
   
   // Step 1: Document Upload
   const [documentType, setDocumentType] = useState<'ID_CARD' | 'DRIVER_LICENCE' | 'PASSPORT'>('ID_CARD');
@@ -155,12 +166,12 @@ export default function AgentKycWizardPage() {
     middleName: '',
     dateOfBirth: '',
     sex: 'M',
-    nationality: 'Namibian',
+    nationality: 'NA',
     idType: '',
     idNumber: '',
     maritalStatus: '',
     placeOfBirth: '',
-    countryOfBirth: '',
+    countryOfBirth: 'NA',
     residenceStatus: '',
     passportIssueDate: '',
     passportExpiryDate: '',
@@ -171,7 +182,7 @@ export default function AgentKycWizardPage() {
     suburb: '',
     city: '',
     region: '',
-    country: 'Namibia',
+    country: 'NA',
     postalCode: ''
   });
   
@@ -193,6 +204,71 @@ export default function AgentKycWizardPage() {
   
   // Step 4: Result
   const [kycResult, setKycResult] = useState<any>(null);
+
+  // Fetch country options on mount
+  useEffect(() => {
+    const fetchCountryOptions = async () => {
+      try {
+        const response = await api.get('/lookups/country');
+        // Handle different possible response structures
+        const values = response?.data?.values || response?.data || [];
+        setCountryOptions(Array.isArray(values) ? values : []);
+        logger.info('AGENT_KYC', 'Country options loaded', { count: values.length });
+      } catch (error) {
+        logger.error('AGENT_KYC', 'Failed to fetch country options', { error });
+        // Ensure we always have an empty array as fallback
+        setCountryOptions([]);
+      }
+    };
+    fetchCountryOptions();
+  }, []);
+
+  // Load existing KYC documents when client is selected
+  useEffect(() => {
+    const loadExistingDocuments = async () => {
+      if (!selectedClient) return;
+      
+      try {
+        const response = await AgentApi.getKycDocuments(selectedClient.userId);
+        const docs = response.data.documents || [];
+        
+        // Map documents to photos state
+        const photoState: Record<'ID_FRONT' | 'ID_BACK', CapturedPhoto | null> = {
+          ID_FRONT: null,
+          ID_BACK: null
+        };
+        
+        for (const doc of docs) {
+          const role = doc.role as 'ID_FRONT' | 'ID_BACK';
+          if (role === 'ID_FRONT' || role === 'ID_BACK') {
+            photoState[role] = {
+              role: role,
+              file: null as any, // We don't have the actual file, just metadata
+              preview: '', // No preview available
+              tempId: doc.tempId,
+              mimeType: doc.mimeType,
+              sizeBytes: doc.sizeBytes,
+              uploading: false
+            };
+          }
+        }
+        
+        setPhotos(photoState);
+        
+        if (docs.length > 0) {
+          logger.info('AGENT_KYC_WIZARD', 'Loaded existing documents', { 
+            clientId: selectedClient.userId, 
+            count: docs.length 
+          });
+        }
+      } catch (error) {
+        logger.error('AGENT_KYC_WIZARD', 'Failed to load existing documents', { error });
+        // Don't show error to user - just start fresh
+      }
+    };
+    
+    loadExistingDocuments();
+  }, [selectedClient]);
 
   // Handle clientId URL parameter
   useEffect(() => {
@@ -250,7 +326,7 @@ export default function AgentKycWizardPage() {
   // Step 0: Search for existing client
   const handleSearch = async () => {
     if (!searchValue.trim()) {
-      setError('Please enter an email or phone number');
+      setError('Please enter a search value');
       return;
     }
 
@@ -258,7 +334,12 @@ export default function AgentKycWizardPage() {
     setError(null);
     
     try {
-      const params = searchBy === 'email' ? { email: searchValue } : { phone: searchValue };
+      const params = searchBy === 'email' 
+        ? { email: searchValue }
+        : searchBy === 'phone'
+        ? { phone: searchValue }
+        : { id_number: searchValue, id_type: idType };
+      
       const response = await AgentApi.searchClient(params);
       
       setSearchResult(response.data);
@@ -311,23 +392,60 @@ export default function AgentKycWizardPage() {
 
   // Step 0: Create new client
   const handleCreateClient = async () => {
-    if (!clientData.firstName.trim() || !clientData.lastName.trim()) {
-      setError('First name and last name are required');
-      return;
+    // Clear previous errors
+    formErrors.clearAllErrors();
+    setError(null);
+    
+    // Validate client data before submission
+    const validationErrors: Record<string, string> = {};
+    
+    // Validate names
+    const firstNameValidation = validateName(clientData.firstName, 'First name');
+    if (!firstNameValidation.valid) {
+      validationErrors.firstName = firstNameValidation.error || 'Invalid first name';
     }
-
-    if (!clientData.email.trim() && !clientData.mobile.trim()) {
-      setError('Either email or mobile number is required');
+    
+    const lastNameValidation = validateName(clientData.lastName, 'Last name');
+    if (!lastNameValidation.valid) {
+      validationErrors.lastName = lastNameValidation.error || 'Invalid last name';
+    }
+    
+    // Validate email if provided
+    if (clientData.email.trim()) {
+      const emailValidation = validateEmail(clientData.email);
+      if (!emailValidation.valid) {
+        validationErrors.email = emailValidation.error || 'Invalid email';
+      }
+    }
+    
+    // Validate mobile if provided
+    if (clientData.mobile && clientData.mobile !== '+264') {
+      const phoneValidation = validatePhone(clientData.mobile);
+      if (!phoneValidation.valid) {
+        validationErrors.mobile = phoneValidation.error || 'Invalid mobile number';
+      }
+    }
+    
+    // Check that at least one contact method is provided
+    if (!clientData.email.trim() && (!clientData.mobile || clientData.mobile === '+264')) {
+      validationErrors.email = 'Either email or mobile number is required';
+      validationErrors.mobile = 'Either email or mobile number is required';
+    }
+    
+    // If there are validation errors, show them and return
+    if (Object.keys(validationErrors).length > 0) {
+      formErrors.setFieldErrors(validationErrors);
+      setError('Please fix the validation errors below');
+      showError('Validation Failed', 'Please check your input and try again');
       return;
     }
 
     setLoading(true);
-    setError(null);
       
     try {
       const response = await AgentApi.createClient({
         email: clientData.email || undefined,
-        mobile: clientData.mobile || undefined,
+        mobile: (clientData.mobile && clientData.mobile !== '+264') ? clientData.mobile : undefined,
         firstName: clientData.firstName,
         lastName: clientData.lastName
       });
@@ -370,7 +488,9 @@ export default function AgentKycWizardPage() {
         setError('Security token error. Please reload the page and try again.');
         showError('Security Error', 'Please reload the page to continue.');
       } else {
-        const errorMsg = err?.response?.data?.message || err?.response?.data?.error || 'Failed to create client';
+        // Handle API errors (including validation errors)
+        formErrors.handleApiError(err);
+        const errorMsg = formErrors.generalError || 'Failed to create client';
         setError(errorMsg);
         showError('Creation Failed', errorMsg);
       }
@@ -472,7 +592,7 @@ export default function AgentKycWizardPage() {
   };
 
   // Step 1: Handle file input change
-  const handleFileInputChange = (event: React.ChangeEvent<HTMLInputElement>, role: 'ID_FRONT' | 'ID_BACK') => {
+  const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>, role: 'ID_FRONT' | 'ID_BACK') => {
     const file = event.target.files?.[0];
     if (file) {
       handleFileSelect(file, role);
@@ -489,9 +609,12 @@ export default function AgentKycWizardPage() {
 
   // Step 2: Handle identity form change
   const handleIdentityChange = (field: keyof IdentityData, value: any) => {
+    // Trim whitespace for text fields to prevent validation issues
+    const trimmedValue = typeof value === 'string' ? value.trim() : value;
+    
     setIdentityData(prev => ({
       ...prev,
-      [field]: value
+      [field]: trimmedValue
     }));
   };
 
@@ -619,11 +742,21 @@ export default function AgentKycWizardPage() {
       }
       setActiveStep(2);
     } else if (activeStep === 2) {
-      // Validate identity form
-      if (!identityData.firstName || !identityData.lastName || !identityData.dateOfBirth || !identityData.idNumber) {
-        setError('Please fill in all required identity fields');
+      // Validate identity form - check each required field and provide specific error
+      const missingFields: string[] = [];
+      
+      if (!identityData.firstName?.trim()) missingFields.push('First Name');
+      if (!identityData.lastName?.trim()) missingFields.push('Last Name');
+      if (!identityData.dateOfBirth?.trim()) missingFields.push('Date of Birth');
+      if (!identityData.sex) missingFields.push('Sex');
+      if (!identityData.nationality) missingFields.push('Nationality');
+      if (!identityData.idNumber?.trim()) missingFields.push('ID Number');
+      
+      if (missingFields.length > 0) {
+        setError(`Please fill in the following required fields: ${missingFields.join(', ')}`);
         return;
       }
+      
       if (!validateAge(identityData.dateOfBirth)) {
         setError('Client must be at least 18 years old');
         return;
@@ -719,20 +852,36 @@ export default function AgentKycWizardPage() {
                     <InputLabel>Search By</InputLabel>
                     <Select
                       value={searchBy}
-                      onChange={(e) => setSearchBy(e.target.value as 'email' | 'phone')}
+                      onChange={(e) => setSearchBy(e.target.value as 'email' | 'phone' | 'id_number')}
                       label="Search By"
                     >
                       <MenuItem value="email">Email</MenuItem>
                       <MenuItem value="phone">Phone</MenuItem>
+                      <MenuItem value="id_number">ID Number</MenuItem>
                     </Select>
                   </FormControl>
 
+                  {searchBy === 'id_number' && (
+                    <FormControl fullWidth>
+                      <InputLabel>ID Type</InputLabel>
+                      <Select
+                        value={idType}
+                        onChange={(e) => setIdType(e.target.value as 'NATIONAL_ID' | 'PASSPORT' | 'DRIVER_LICENSE')}
+                        label="ID Type"
+                      >
+                        <MenuItem value="NATIONAL_ID">National ID</MenuItem>
+                        <MenuItem value="PASSPORT">Passport</MenuItem>
+                        <MenuItem value="DRIVER_LICENSE">Driver's License</MenuItem>
+                      </Select>
+                    </FormControl>
+                  )}
+
                   <TextField
                     fullWidth
-                    label={searchBy === 'email' ? 'Email Address' : 'Phone Number'}
+                    label={searchBy === 'email' ? 'Email Address' : searchBy === 'phone' ? 'Phone Number' : 'ID Number'}
                     value={searchValue}
                     onChange={(e) => setSearchValue(e.target.value)}
-                    placeholder={searchBy === 'email' ? 'john@example.com' : '+264812345678'}
+                    placeholder={searchBy === 'email' ? 'john@example.com' : searchBy === 'phone' ? '+264812345678' : '12345678'}
                   />
                   
                   <Button
@@ -782,20 +931,37 @@ export default function AgentKycWizardPage() {
                 </Stack>
               ) : (
                 <Stack spacing={2}>
+                  {/* Display validation error summary */}
+                  {formErrors.parsedError && (
+                    <FormErrorSummary errors={formErrors.parsedError} />
+                  )}
+                  
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                   <TextField
                     fullWidth
                     required
                       label="First Name"
                     value={clientData.firstName}
-                      onChange={(e) => setClientData({ ...clientData, firstName: e.target.value })}
+                      onChange={(e) => {
+                        setClientData({ ...clientData, firstName: e.target.value });
+                        formErrors.clearFieldError('firstName');
+                      }}
+                      error={!!formErrors.getFieldError('firstName')}
+                      helperText={formErrors.getFieldError('firstName')}
+                      name="firstName"
                   />
                   <TextField
                     fullWidth
                     required
                       label="Last Name"
                     value={clientData.lastName}
-                      onChange={(e) => setClientData({ ...clientData, lastName: e.target.value })}
+                      onChange={(e) => {
+                        setClientData({ ...clientData, lastName: e.target.value });
+                        formErrors.clearFieldError('lastName');
+                      }}
+                      error={!!formErrors.getFieldError('lastName')}
+                      helperText={formErrors.getFieldError('lastName')}
+                      name="lastName"
                   />
                   </Stack>
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
@@ -804,15 +970,25 @@ export default function AgentKycWizardPage() {
                       label="Email"
                     type="email"
                     value={clientData.email}
-                      onChange={(e) => setClientData({ ...clientData, email: e.target.value })}
+                      onChange={(e) => {
+                        setClientData({ ...clientData, email: e.target.value });
+                        formErrors.clearFieldError('email');
+                      }}
                       placeholder="john@example.com"
+                      error={!!formErrors.getFieldError('email')}
+                      helperText={formErrors.getFieldError('email')}
+                      name="email"
                   />
-                  <TextField
+                  <PhoneInput
                     fullWidth
-                      label="Mobile"
+                      label="Mobile Number"
                       value={clientData.mobile}
-                      onChange={(e) => setClientData({ ...clientData, mobile: e.target.value })}
-                      placeholder="+264812345678"
+                      onChange={(value) => {
+                        setClientData({ ...clientData, mobile: value });
+                        formErrors.clearFieldError('mobile');
+                      }}
+                      error={formErrors.getFieldError('mobile') || undefined}
+                      countryCode="+264"
                     />
                   </Stack>
                   
@@ -918,6 +1094,11 @@ export default function AgentKycWizardPage() {
                               />
                             </Box>
             )}
+            {photos.ID_FRONT && photos.ID_FRONT.tempId && !photos.ID_FRONT.file && (
+              <Alert severity="info" sx={{ mb: 2 }}>
+                Previously uploaded document found. You can continue with this or upload a new one.
+              </Alert>
+            )}
             </Paper>
             
             <Stack direction="row" spacing={2}>
@@ -942,7 +1123,7 @@ export default function AgentKycWizardPage() {
                 <input
                   type="file"
                   hidden
-                  accept="image/*"
+                  accept="image/*,application/pdf"
                   onChange={(e) => handleFileInputChange(e, 'ID_FRONT')}
                 />
               </Button>
@@ -988,6 +1169,11 @@ export default function AgentKycWizardPage() {
                 />
                             </Box>
             )}
+            {photos.ID_BACK && photos.ID_BACK.tempId && !photos.ID_BACK.file && (
+              <Alert severity="info" sx={{ mb: 2 }}>
+                Previously uploaded document found. You can continue with this or upload a new one.
+              </Alert>
+            )}
             </Paper>
             
             <Stack direction="row" spacing={2}>
@@ -1012,7 +1198,7 @@ export default function AgentKycWizardPage() {
                 <input
                   type="file"
                   hidden
-                  accept="image/*"
+                  accept="image/*,application/pdf"
                   onChange={(e) => handleFileInputChange(e, 'ID_BACK')}
                 />
               </Button>
@@ -1118,13 +1304,27 @@ export default function AgentKycWizardPage() {
           </Stack>
           
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField
-              fullWidth
-              required
-              label="Nationality"
-              value={identityData.nationality}
-              onChange={(e) => handleIdentityChange('nationality', e.target.value)}
-            />
+            <FormControl fullWidth required>
+              <InputLabel>Nationality</InputLabel>
+              <Select
+                value={identityData.nationality}
+                onChange={(e) => {
+                  handleIdentityChange('nationality', e.target.value);
+                  formErrors.clearFieldError('nationality');
+                }}
+                label="Nationality"
+              >
+                {countryOptions && countryOptions.length > 0 ? (
+                  countryOptions.map((option) => (
+                    <MenuItem key={option.value} value={option.value}>
+                      {option.label}
+                    </MenuItem>
+                  ))
+                ) : (
+                  <MenuItem value="NA">Namibia</MenuItem>
+                )}
+              </Select>
+            </FormControl>
             
             <TextField
               fullWidth
@@ -1179,12 +1379,25 @@ export default function AgentKycWizardPage() {
               value={identityData.placeOfBirth}
               onChange={(e) => handleIdentityChange('placeOfBirth', e.target.value)}
             />
-            <TextField
-              fullWidth
-              label="Country of Birth"
-              value={identityData.countryOfBirth}
-              onChange={(e) => handleIdentityChange('countryOfBirth', e.target.value)}
-            />
+            <FormControl fullWidth>
+              <InputLabel>Country of Birth</InputLabel>
+              <Select
+                value={identityData.countryOfBirth || ''}
+                onChange={(e) => handleIdentityChange('countryOfBirth', e.target.value)}
+                label="Country of Birth"
+              >
+                <MenuItem value=""><em>Not specified</em></MenuItem>
+                {countryOptions && countryOptions.length > 0 ? (
+                  countryOptions.map((option) => (
+                    <MenuItem key={option.value} value={option.value}>
+                      {option.label}
+                    </MenuItem>
+                  ))
+                ) : (
+                  <MenuItem value="NA">Namibia</MenuItem>
+                )}
+              </Select>
+            </FormControl>
           </Stack>
           
           {documentType === 'PASSPORT' && (
@@ -1217,12 +1430,25 @@ export default function AgentKycWizardPage() {
                   value={identityData.passportIssuePlace}
                   onChange={(e) => handleIdentityChange('passportIssuePlace', e.target.value)}
                 />
-                <TextField
-                  fullWidth
-                  label="Passport Issue Country"
-                  value={identityData.passportIssueCountry}
-                  onChange={(e) => handleIdentityChange('passportIssueCountry', e.target.value)}
-                />
+                <FormControl fullWidth>
+                  <InputLabel>Passport Issue Country</InputLabel>
+                  <Select
+                    value={identityData.passportIssueCountry || ''}
+                    onChange={(e) => handleIdentityChange('passportIssueCountry', e.target.value)}
+                    label="Passport Issue Country"
+                  >
+                    <MenuItem value=""><em>Not specified</em></MenuItem>
+                    {countryOptions && countryOptions.length > 0 ? (
+                      countryOptions.map((option) => (
+                        <MenuItem key={option.value} value={option.value}>
+                          {option.label}
+                        </MenuItem>
+                      ))
+                    ) : (
+                      <MenuItem value="NA">Namibia</MenuItem>
+                    )}
+                  </Select>
+                </FormControl>
               </Stack>
             </>
           )}
@@ -1293,12 +1519,27 @@ export default function AgentKycWizardPage() {
               value={identityData.postalCode}
               onChange={(e) => handleIdentityChange('postalCode', e.target.value)}
             />
-            <TextField
-              fullWidth
-              label="Country"
-              value={identityData.country}
-              onChange={(e) => handleIdentityChange('country', e.target.value)}
-            />
+            <FormControl fullWidth>
+              <InputLabel>Country *</InputLabel>
+              <Select
+                value={identityData.country || ''}
+                onChange={(e) => {
+                  handleIdentityChange('country', e.target.value);
+                  formErrors.clearFieldError('country');
+                }}
+                label="Country *"
+              >
+                {countryOptions && countryOptions.length > 0 ? (
+                  countryOptions.map((option) => (
+                    <MenuItem key={option.value} value={option.value}>
+                      {option.label}
+                    </MenuItem>
+                  ))
+                ) : (
+                  <MenuItem value="NA">Namibia</MenuItem>
+                )}
+              </Select>
+            </FormControl>
           </Stack>
         </Stack>
             </CardContent>
@@ -1563,7 +1804,7 @@ export default function AgentKycWizardPage() {
               
               <Alert severity="success" sx={{ width: '100%' }}>
                 <Typography variant="body2">
-                  ✉️ Confirmation email sent to client
+                  ✓ Confirmation email sent to client
                 </Typography>
                 <Typography variant="body2">
                   📄 Certificate generated
@@ -1612,7 +1853,7 @@ export default function AgentKycWizardPage() {
             
             <Alert severity="warning">
               <Typography variant="body2" fontWeight={600}>
-                ⚠️ Agent Verification Confirmation
+                 Agent Verification Confirmation
               </Typography>
               <Typography variant="body2">
                 By clicking "Verify Client KYC", you confirm that you have physically verified the client's identity and documents in person.
@@ -1696,7 +1937,7 @@ export default function AgentKycWizardPage() {
                 py: 1.5
               }}
             >
-              {loading ? 'Verifying...' : '✅ Verify Client KYC'}
+              {loading ? 'Verifying...' : '✓ Verify Client KYC'}
             </Button>
           </Stack>
         </CardContent>

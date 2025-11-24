@@ -263,7 +263,7 @@ export function AgentClientDetailPage() {
                       <Typography variant="body2" color="text.secondary">
                         Phone
                       </Typography>
-                      <Typography variant="body1">{client.cell_phone || '—'}</Typography>
+                      <Typography variant="body1">{client.cell_phone || '-'}</Typography>
                     </Box>
                   </Box>
                 </Stack>
@@ -456,7 +456,7 @@ export function AgentClientDetailPage() {
                     <TableCell>
                       <Box>
                         <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                          {app.productName || app.product_name || '—'}
+                          {app.productName || app.product_name || '-'}
                         </Typography>
                         {app.product_key && (
                           <Typography variant="caption" color="text.secondary">
@@ -497,7 +497,7 @@ export function AgentClientDetailPage() {
                           </Typography>
                         </>
                       ) : (
-                        <Typography variant="body2" color="text.secondary">—</Typography>
+                        <Typography variant="body2" color="text.secondary">-</Typography>
                       )}
                     </TableCell>
                     <TableCell>

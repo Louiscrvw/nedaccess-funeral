@@ -53,7 +53,11 @@ router.get('/aws-config/:key', requireAuth, requireRole('admin'), async (req, re
 // PUT /admin/aws-config/:key - Update config value
 router.put('/aws-config/:key', requireAuth, requireRole('admin'), async (req, res) => {
   try {
-    const { key } = req.params;
+    const key = String(req.params.key || '');
+    if (!key) {
+      return res.status(400).json({ error: 'invalid_request', message: 'Config key is required' });
+    }
+    
     const schema = z.object({
       value: z.union([z.string(), z.number(), z.boolean(), z.null()])
     });
@@ -113,7 +117,10 @@ router.post('/aws-config/refresh', requireAuth, requireRole('admin'), async (req
 // DELETE /admin/aws-config/:key - Delete config entry
 router.delete('/aws-config/:key', requireAuth, requireRole('admin'), async (req, res) => {
   try {
-    const { key } = req.params;
+    const key = String(req.params.key || '');
+    if (!key) {
+      return res.status(400).json({ error: 'invalid_request', message: 'Config key is required' });
+    }
     
     const { AppDataSource } = await import('../config/typeorm.ops');
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();

@@ -275,7 +275,7 @@ export function AgentDashboardPage() {
                           </TableCell>
                           <TableCell>
                             <Typography variant="body2">
-                              {client.cellPhone || '—'}
+                              {client.cellPhone || '-'}
                             </Typography>
                           </TableCell>
                           <TableCell>

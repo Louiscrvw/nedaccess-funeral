@@ -3,6 +3,7 @@
   "productKey": "funeral_cover",
   "title": "NNLA Funeral Plan Application Form",
   "description": "Application for Funeral Plan coverage with multiple plan options",
+  "userside": false,
   
   "sections": [
     {
@@ -109,6 +110,64 @@
       ]
     },
     {
+      "key": "policy_split_preview",
+      "title": "Policy Generation Preview",
+      "description": "Based on your cover amount selection, the following policies will be generated",
+      "fields": [
+        {
+          "key": "total_policies_count",
+          "label": "Total Policies to Generate",
+          "type": "numeric",
+          "readonly": true,
+          "helperText": "Calculated automatically based on cover amounts selected"
+        },
+        {
+          "key": "policy_breakdown",
+          "label": "Policy Breakdown",
+          "type": "text",
+          "readonly": true,
+          "helperText": "Shows how the total cover will be split across policies"
+        }
+      ]
+    },
+    {
+      "key": "generated_policies",
+      "title": "Generated Policies",
+      "description": "Each policy entry below represents a separate policy submission",
+      "type": "repeater",
+      "itemLabel": "Policy",
+      "fields": [
+        {
+          "key": "policy_number",
+          "label": "Policy Number",
+          "type": "text",
+          "required": true,
+          "helperText": "Unique policy number for this submission"
+        },
+        {
+          "key": "cover_amount",
+          "label": "Cover Amount (N$)",
+          "type": "numeric",
+          "required": true,
+          "readonly": true
+        },
+        {
+          "key": "plan_type",
+          "label": "Plan Type",
+          "type": "text",
+          "required": true,
+          "readonly": true
+        },
+        {
+          "key": "policy_status",
+          "label": "Status",
+          "type": "dropdown",
+          "optionsCategory": "policy_status",
+          "required": true
+        }
+      ]
+    },
+    {
       "key": "financial_needs",
       "title": "Financial Needs Analysis",
       "description": "Please answer these questions to ensure this product meets your needs",
@@ -133,6 +192,55 @@
           "type": "dropdown",
           "required": true,
           "optionsCategory": "yes_no"
+        }
+      ]
+    },
+    {
+      "key": "dependants",
+      "title": "Dependants Details",
+      "description": "Add all dependants you would like to cover under this policy",
+      "type": "repeater",
+      "itemLabel": "Dependant",
+      "visibleWhen": {
+        "all": [
+          { "fieldKey": "declarations.have_dependents", "operator": "eq", "value": "yes" }
+        ]
+      },
+      "fields": [
+        {
+          "key": "first_name",
+          "label": "First Name",
+          "type": "text",
+          "required": true,
+          "maxLength": 50
+        },
+        {
+          "key": "surname",
+          "label": "Surname",
+          "type": "text",
+          "required": true,
+          "maxLength": 50
+        },
+        {
+          "key": "id_number",
+          "label": "ID Number",
+          "type": "text",
+          "required": true,
+          "helperText": "11-digit Namibian ID number"
+        },
+        {
+          "key": "date_of_birth",
+          "label": "Date of Birth",
+          "type": "date",
+          "required": true,
+          "helperText": "Dependant must be under 21 years old or a spouse"
+        },
+        {
+          "key": "relationship",
+          "label": "Relationship to Main Insured",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "dependant_relationships"
         }
       ]
     },
@@ -918,13 +1026,20 @@
       { "value": "10000", "label": "N$ 10,000" },
       { "value": "15000", "label": "N$ 15,000" },
       { "value": "20000", "label": "N$ 20,000" },
-      { "value": "30000", "label": "N$ 30,000" }
+      { "value": "30000", "label": "N$ 30,000" },
+      { "value": "40000", "label": "N$ 40,000 (2 policies)" },
+      { "value": "50000", "label": "N$ 50,000 (2 policies)" },
+      { "value": "60000", "label": "N$ 60,000 (2 policies)" },
+      { "value": "75000", "label": "N$ 75,000 (3 policies)" }
     ],
     "cover_amounts_extended": [
       { "value": "5000", "label": "N$ 5,000" },
       { "value": "10000", "label": "N$ 10,000" },
       { "value": "15000", "label": "N$ 15,000" },
-      { "value": "20000", "label": "N$ 20,000" }
+      { "value": "20000", "label": "N$ 20,000" },
+      { "value": "40000", "label": "N$ 40,000 (2 policies)" },
+      { "value": "60000", "label": "N$ 60,000 (3 policies)" },
+      { "value": "75000", "label": "N$ 75,000 (4 policies)" }
     ],
     "account_types": [
       { "value": "current", "label": "Current" },
@@ -956,6 +1071,25 @@
       { "value": "cousin", "label": "Cousin" },
       { "value": "grandmother", "label": "Grandmother" },
       { "value": "grandfather", "label": "Grandfather" }
+    ],
+    "dependant_relationships": [
+      { "value": "spouse", "label": "Spouse" },
+      { "value": "son", "label": "Son" },
+      { "value": "daughter", "label": "Daughter" },
+      { "value": "stepson", "label": "Stepson" },
+      { "value": "stepdaughter", "label": "Stepdaughter" },
+      { "value": "mother", "label": "Mother" },
+      { "value": "father", "label": "Father" },
+      { "value": "grandmother", "label": "Grandmother" },
+      { "value": "grandfather", "label": "Grandfather" },
+      { "value": "domestic_worker", "label": "Domestic Worker" }
+    ],
+    "policy_status": [
+      { "value": "pending", "label": "Pending Submission" },
+      { "value": "submitted", "label": "Submitted" },
+      { "value": "approved", "label": "Approved" },
+      { "value": "rejected", "label": "Rejected" },
+      { "value": "active", "label": "Active" }
     ]
   },
   

@@ -1,110 +1,1182 @@
 import { useEffect, useState } from 'react';
-import { Box, Card, CardContent, Stack, Typography, TextField, Button, Alert } from '@mui/material';
-import { ProfileApi, type CompleteProfileResponse, type UserProfile } from '../lib/api';
+import {
+  Box,
+  Card,
+  CardContent,
+  Stack,
+  Typography,
+  TextField,
+  Button,
+  Alert,
+  Tabs,
+  Tab,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  FormControlLabel,
+  Checkbox,
+  CircularProgress,
+  Divider,
+  InputAdornment,
+  IconButton
+} from '@mui/material';
+import { Visibility, VisibilityOff, Email as EmailIcon } from '@mui/icons-material';
+import { ProfileApi, type CompleteProfileResponse } from '../lib/api';
+import { EmailChangeDialog } from '../components/profile/EmailChangeDialog';
+import { useAuthStore } from '../app/auth';
+import { PhoneInput } from '../components/form/PhoneInput';
+import { validatePhone } from '../lib/validators';
 
-export default function ProfileSettingsPage() {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-  const [form, setForm] = useState<UserProfile>({
-    marital_status: '',
-    cellphone_number: '',
-    residential: { line1: '', line2: '', city: '', postal_code: '', country: '' },
-    postal: { line1: '', line2: '', city: '', postal_code: '', country: '' },
-  });
+interface TabPanelProps {
+  children?: React.ReactNode;
+  index: number;
+  value: number;
+}
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const { data } = await ProfileApi.getComplete();
-        const resp = data as CompleteProfileResponse;
-        
-        // Extract data from normalized structure
-        const residentialAddr = resp.addresses?.find(a => a.address_type === 'RESIDENTIAL');
-        const postalAddr = resp.addresses?.find(a => a.address_type === 'POSTAL');
-        const employment = resp.employment;
-        
-        setForm({
-          marital_status: employment?.married_in_community_of_property ? 'MARRIED' : '',
-          cellphone_number: resp.contact?.mobile_country_code && resp.contact?.mobile_number 
-            ? `${resp.contact.mobile_country_code}${resp.contact.mobile_number}` 
-            : resp.user?.cellPhone ?? '',
-          residential: {
-            line1: residentialAddr?.address_line_1 ?? '',
-            line2: residentialAddr?.address_line_2 ?? '',
-            city: residentialAddr?.city ?? '',
-            postal_code: residentialAddr?.postal_code ?? '',
-            country: residentialAddr?.country ?? '',
-          },
-          postal: {
-            line1: postalAddr?.address_line_1 ?? '',
-            line2: postalAddr?.address_line_2 ?? '',
-            city: postalAddr?.city ?? '',
-            postal_code: postalAddr?.postal_code ?? '',
-            country: postalAddr?.country ?? '',
-          },
-        });
-      } catch (e: any) {
-        setError('Failed to load profile');
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
-
-  const save = async () => {
-    setError(null);
-    setSuccess(null);
-    try {
-      await ProfileApi.update(form as UserProfile);
-      setSuccess('Profile updated');
-    } catch (e: any) {
-      setError('Failed to update profile');
-    }
-  };
-
+function TabPanel(props: TabPanelProps) {
+  const { children, value, index, ...other } = props;
   return (
-    <Box>
-      <Typography variant="h5" sx={{ fontWeight: 700, mb: 2 }}>Profile Settings</Typography>
-      <Card>
-        <CardContent>
-          {loading ? (
-            <Typography>Loading...</Typography>
-          ) : (
-            <Stack spacing={2}>
-              {error && <Alert severity="error">{error}</Alert>}
-              {success && <Alert severity="success">{success}</Alert>}
-              <TextField label="Marital Status" value={form.marital_status || ''} onChange={(e) => setForm({ ...form, marital_status: e.target.value })} fullWidth />
-              <TextField label="Cellphone Number" value={form.cellphone_number || ''} onChange={(e) => setForm({ ...form, cellphone_number: e.target.value })} fullWidth />
-              <Typography variant="subtitle1" sx={{ fontWeight: 700, mt: 2 }}>Residential Address</Typography>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField label="Line 1" value={form.residential?.line1 || ''} onChange={(e) => setForm({ ...form, residential: { ...form.residential!, line1: e.target.value } })} fullWidth />
-                <TextField label="Line 2" value={form.residential?.line2 || ''} onChange={(e) => setForm({ ...form, residential: { ...form.residential!, line2: e.target.value } })} fullWidth />
-              </Stack>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField label="City" value={form.residential?.city || ''} onChange={(e) => setForm({ ...form, residential: { ...form.residential!, city: e.target.value } })} fullWidth />
-                <TextField label="Postal Code" value={form.residential?.postal_code || ''} onChange={(e) => setForm({ ...form, residential: { ...form.residential!, postal_code: e.target.value } })} fullWidth />
-                <TextField label="Country" value={form.residential?.country || ''} onChange={(e) => setForm({ ...form, residential: { ...form.residential!, country: e.target.value } })} fullWidth />
-              </Stack>
-              <Typography variant="subtitle1" sx={{ fontWeight: 700, mt: 2 }}>Postal Address</Typography>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField label="Line 1" value={form.postal?.line1 || ''} onChange={(e) => setForm({ ...form, postal: { ...form.postal!, line1: e.target.value } })} fullWidth />
-                <TextField label="Line 2" value={form.postal?.line2 || ''} onChange={(e) => setForm({ ...form, postal: { ...form.postal!, line2: e.target.value } })} fullWidth />
-              </Stack>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField label="City" value={form.postal?.city || ''} onChange={(e) => setForm({ ...form, postal: { ...form.postal!, city: e.target.value } })} fullWidth />
-                <TextField label="Postal Code" value={form.postal?.postal_code || ''} onChange={(e) => setForm({ ...form, postal: { ...form.postal!, postal_code: e.target.value } })} fullWidth />
-                <TextField label="Country" value={form.postal?.country || ''} onChange={(e) => setForm({ ...form, postal: { ...form.postal!, country: e.target.value } })} fullWidth />
-              </Stack>
-              <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <Button variant="contained" onClick={save}>Save</Button>
-              </Box>
-            </Stack>
-          )}
-        </CardContent>
-      </Card>
-    </Box>
+    <div
+      role="tabpanel"
+      hidden={value !== index}
+      id={`profile-tabpanel-${index}`}
+      aria-labelledby={`profile-tab-${index}`}
+      {...other}
+    >
+      {value === index && <Box sx={{ py: 3 }}>{children}</Box>}
+    </div>
   );
 }
 
+export default function ProfileSettingsPage() {
+  const user = useAuthStore((s) => s.user);
+  const [activeTab, setActiveTab] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [profileData, setProfileData] = useState<CompleteProfileResponse | null>(null);
+  
+  // Password change state
+  const [canChangePassword, setCanChangePassword] = useState(false);
+  const [isPayTodayUser, setIsPayTodayUser] = useState(false);
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: ''
+  });
 
+  // Email change dialog
+  const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+
+  // Identity form
+  const [identityForm, setIdentityForm] = useState<{
+    title: string;
+    firstName: string;
+    middleName: string;
+    lastName: string;
+    sex: 'M' | 'F' | 'Other' | '';
+    nationality: string;
+    placeOfBirth: string;
+    countryOfBirth: string;
+    residenceStatus: string;
+    passportIssueDate: string;
+    passportExpiryDate: string;
+    passportIssuePlace: string;
+    passportIssueCountry: string;
+  }>({
+    title: '',
+    firstName: '',
+    middleName: '',
+    lastName: '',
+    sex: '',
+    nationality: '',
+    placeOfBirth: '',
+    countryOfBirth: '',
+    residenceStatus: '',
+    passportIssueDate: '',
+    passportExpiryDate: '',
+    passportIssuePlace: '',
+    passportIssueCountry: ''
+  });
+
+  // Contact form
+  const [contactForm, setContactForm] = useState({
+    mobileCountryCode: '+264',
+    mobileNumber: '',
+    email: '',
+    allowEmail: true,
+    allowSms: true,
+    allowPhone: true,
+    allowDirectMail: false
+  });
+  
+  // Contact form validation errors
+  const [contactErrors, setContactErrors] = useState<{ mobile?: string }>({});
+
+  // Address forms
+  const [residentialForm, setResidentialForm] = useState({
+    unitNumber: '',
+    buildingName: '',
+    streetNumber: '',
+    streetName: '',
+    addressLine1: '',
+    addressLine2: '',
+    suburb: '',
+    city: '',
+    region: '',
+    postalCode: '',
+    country: 'Namibia'
+  });
+
+  const [postalForm, setPostalForm] = useState({
+    unitNumber: '',
+    buildingName: '',
+    streetNumber: '',
+    streetName: '',
+    addressLine1: '',
+    addressLine2: '',
+    suburb: '',
+    city: '',
+    region: '',
+    postalCode: '',
+    country: 'Namibia'
+  });
+
+  // Employment form
+  const [employmentForm, setEmploymentForm] = useState({
+    employmentStatus: '',
+    occupation: '',
+    employerName: '',
+    incomeFrequency: '',
+    totalMonthlyIncome: '',
+    marriedInCommunityOfProperty: false,
+    srcfundsSalary: false,
+    srcfundsBusiness: false,
+    srcfundsInvestment: false,
+    srcfundsPension: false,
+    srcfundsOther: false,
+    srcfundsOtherDescription: ''
+  });
+
+  useEffect(() => {
+    loadProfile();
+    checkPasswordCapability();
+  }, []);
+
+  const loadProfile = async () => {
+    try {
+      setLoading(true);
+      const { data } = await ProfileApi.getComplete();
+      setProfileData(data);
+
+      // Populate identity form
+      if (data.identity) {
+        setIdentityForm({
+          title: data.identity.title || '',
+          firstName: data.identity.first_name || '',
+          middleName: data.identity.middle_name || '',
+          lastName: data.identity.last_name || '',
+          sex: data.identity.sex || '',
+          nationality: data.identity.nationality || '',
+          placeOfBirth: data.identity.place_of_birth || '',
+          countryOfBirth: data.identity.country_of_birth || '',
+          residenceStatus: data.identity.residence_status || '',
+          passportIssueDate: data.identity.passport_issue_date || '',
+          passportExpiryDate: data.identity.passport_expiry_date || '',
+          passportIssuePlace: data.identity.passport_issue_place || '',
+          passportIssueCountry: data.identity.passport_issue_country || ''
+        });
+      }
+
+      // Populate contact form
+      if (data.contact) {
+        setContactForm({
+          mobileCountryCode: data.contact.mobile_country_code || '+264',
+          mobileNumber: data.contact.mobile_number || '',
+          email: data.contact.email || '',
+          allowEmail: data.contact.allow_email ?? true,
+          allowSms: data.contact.allow_sms ?? true,
+          allowPhone: data.contact.allow_phone ?? true,
+          allowDirectMail: data.contact.allow_direct_mail ?? false
+        });
+      }
+
+      // Populate address forms
+      const residential = data.addresses?.find(a => a.address_type === 'RESIDENTIAL');
+      if (residential) {
+        setResidentialForm({
+          unitNumber: residential.unit_number || '',
+          buildingName: residential.building_name || '',
+          streetNumber: residential.street_number || '',
+          streetName: residential.street_name || '',
+          addressLine1: residential.address_line_1 || '',
+          addressLine2: residential.address_line_2 || '',
+          suburb: residential.suburb || '',
+          city: residential.city || '',
+          region: residential.region || '',
+          postalCode: residential.postal_code || '',
+          country: residential.country || 'Namibia'
+        });
+      }
+
+      const postal = data.addresses?.find(a => a.address_type === 'POSTAL');
+      if (postal) {
+        setPostalForm({
+          unitNumber: postal.unit_number || '',
+          buildingName: postal.building_name || '',
+          streetNumber: postal.street_number || '',
+          streetName: postal.street_name || '',
+          addressLine1: postal.address_line_1 || '',
+          addressLine2: postal.address_line_2 || '',
+          suburb: postal.suburb || '',
+          city: postal.city || '',
+          region: postal.region || '',
+          postalCode: postal.postal_code || '',
+          country: postal.country || 'Namibia'
+        });
+      }
+
+      // Populate employment form
+      if (data.employment) {
+        setEmploymentForm({
+          employmentStatus: data.employment.employment_status || '',
+          occupation: data.employment.occupation || '',
+          employerName: data.employment.employer_name || '',
+          incomeFrequency: data.employment.income_frequency || '',
+          totalMonthlyIncome: data.employment.total_monthly_income?.toString() || '',
+          marriedInCommunityOfProperty: data.employment.married_in_community_of_property ?? false,
+          srcfundsSalary: data.employment.srcfunds_salary ?? false,
+          srcfundsBusiness: data.employment.srcfunds_business ?? false,
+          srcfundsInvestment: data.employment.srcfunds_investment ?? false,
+          srcfundsPension: data.employment.srcfunds_pension ?? false,
+          srcfundsOther: data.employment.srcfunds_other ?? false,
+          srcfundsOtherDescription: data.employment.srcfunds_other_description || ''
+        });
+      }
+
+    } catch (err) {
+      console.error('Failed to load profile:', err);
+      setError('Failed to load profile data');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const checkPasswordCapability = async () => {
+    try {
+      const { data } = await ProfileApi.canChangePassword();
+      setCanChangePassword(data.canChangePassword);
+      setIsPayTodayUser(data.isPayTodayUser);
+    } catch (err) {
+      console.error('Failed to check password capability:', err);
+    }
+  };
+
+  const handlePasswordChange = async () => {
+    setError(null);
+    setSuccess(null);
+
+    if (!passwordForm.currentPassword || !passwordForm.newPassword || !passwordForm.confirmPassword) {
+      setError('All password fields are required');
+      return;
+    }
+
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setError('New passwords do not match');
+      return;
+    }
+
+    if (passwordForm.newPassword.length < 8) {
+      setError('Password must be at least 8 characters long');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await ProfileApi.changePassword({
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword
+      });
+      setSuccess('Password changed successfully');
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (err: any) {
+      const errorMessage = err?.response?.data?.message || err?.response?.data?.error || 'Failed to change password';
+      setError(errorMessage);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleIdentitySave = async () => {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+
+    try {
+      // Filter out empty strings and prepare data for API
+      const updateData: any = {};
+      Object.entries(identityForm).forEach(([key, value]) => {
+        if (value !== '') {
+          updateData[key] = value;
+        }
+      });
+      
+      await ProfileApi.updateIdentity(updateData);
+      setSuccess('Identity information updated successfully');
+      await loadProfile();
+    } catch (err: any) {
+      const errorMessage = err?.response?.data?.message || err?.response?.data?.error || 'Failed to update identity';
+      setError(errorMessage);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleContactSave = async () => {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    setContactErrors({});
+
+    try {
+      // Validate mobile number before submission
+      const fullMobile = `${contactForm.mobileCountryCode}${contactForm.mobileNumber}`;
+      if (contactForm.mobileNumber) {
+        const validation = validatePhone(fullMobile, contactForm.mobileCountryCode);
+        if (!validation.valid) {
+          setContactErrors({ mobile: validation.error });
+          setError('Please fix the mobile number format');
+          setSaving(false);
+          return;
+        }
+      }
+
+      await ProfileApi.updateContact(contactForm);
+      setSuccess('Contact information updated successfully');
+      await loadProfile();
+    } catch (err: any) {
+      const errorMessage = err?.response?.data?.message || err?.response?.data?.error || 'Failed to update contact';
+      setError(errorMessage);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAddressSave = async (type: 'RESIDENTIAL' | 'POSTAL') => {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+
+    const form = type === 'RESIDENTIAL' ? residentialForm : postalForm;
+
+    try {
+      await ProfileApi.updateAddress({
+        addressType: type,
+        ...form
+      });
+      setSuccess(`${type === 'RESIDENTIAL' ? 'Residential' : 'Postal'} address updated successfully`);
+      await loadProfile();
+    } catch (err: any) {
+      const errorMessage = err?.response?.data?.message || err?.response?.data?.error || 'Failed to update address';
+      setError(errorMessage);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleEmploymentSave = async () => {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+
+    try {
+      await ProfileApi.updateEmployment({
+        ...employmentForm,
+        totalMonthlyIncome: employmentForm.totalMonthlyIncome ? parseFloat(employmentForm.totalMonthlyIncome) : undefined
+      });
+      setSuccess('Employment details updated successfully');
+      await loadProfile();
+    } catch (err: any) {
+      const errorMessage = err?.response?.data?.message || err?.response?.data?.error || 'Failed to update employment';
+      setError(errorMessage);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  return (
+    <Box sx={{ maxWidth: 1200, mx: 'auto', p: { xs: 2, sm: 3 } }}>
+      <Typography variant="h4" sx={{ fontWeight: 700, mb: 3 }}>
+        Profile Settings
+      </Typography>
+
+      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
+      {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess(null)}>{success}</Alert>}
+
+      <Card>
+        <CardContent>
+          <Tabs
+            value={activeTab}
+            onChange={(_, newValue) => {
+              setActiveTab(newValue);
+              setError(null);
+              setSuccess(null);
+            }}
+            variant="scrollable"
+            scrollButtons="auto"
+            sx={{ borderBottom: 1, borderColor: 'divider' }}
+          >
+            <Tab label="Security" />
+            <Tab label="Identity" />
+            <Tab label="Contact" />
+            <Tab label="Addresses" />
+            <Tab label="Employment" />
+          </Tabs>
+
+          {/* Security Tab */}
+          <TabPanel value={activeTab} index={0}>
+            <Stack spacing={3}>
+              <Typography variant="h6" sx={{ fontWeight: 600 }}>Password</Typography>
+
+              {isPayTodayUser ? (
+                <Alert severity="info">
+                  Your password is managed by PayToday. Please use PayToday to change your password.
+                </Alert>
+              ) : canChangePassword ? (
+                <>
+                  <TextField
+                    label="Current Password"
+                    type={showCurrentPassword ? 'text' : 'password'}
+                    value={passwordForm.currentPassword}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })}
+                    fullWidth
+                    InputProps={{
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <IconButton
+                            onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                            edge="end"
+                          >
+                            {showCurrentPassword ? <VisibilityOff /> : <Visibility />}
+                          </IconButton>
+                        </InputAdornment>
+                      )
+                    }}
+                  />
+
+                  <TextField
+                    label="New Password"
+                    type={showNewPassword ? 'text' : 'password'}
+                    value={passwordForm.newPassword}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
+                    fullWidth
+                    helperText="Minimum 8 characters"
+                    InputProps={{
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <IconButton
+                            onClick={() => setShowNewPassword(!showNewPassword)}
+                            edge="end"
+                          >
+                            {showNewPassword ? <VisibilityOff /> : <Visibility />}
+                          </IconButton>
+                        </InputAdornment>
+                      )
+                    }}
+                  />
+
+                  <TextField
+                    label="Confirm New Password"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    value={passwordForm.confirmPassword}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
+                    fullWidth
+                    InputProps={{
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <IconButton
+                            onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                            edge="end"
+                          >
+                            {showConfirmPassword ? <VisibilityOff /> : <Visibility />}
+                          </IconButton>
+                        </InputAdornment>
+                      )
+                    }}
+                  />
+
+                  <Button
+                    variant="contained"
+                    onClick={handlePasswordChange}
+                    disabled={saving}
+                    sx={{ alignSelf: 'flex-start' }}
+                  >
+                    {saving ? <CircularProgress size={24} /> : 'Change Password'}
+                  </Button>
+                </>
+              ) : (
+                <Alert severity="warning">
+                  Password change is not available for your account type.
+                </Alert>
+              )}
+            </Stack>
+          </TabPanel>
+
+          {/* Identity Tab */}
+          <TabPanel value={activeTab} index={1}>
+            <Stack spacing={3}>
+              <Typography variant="h6" sx={{ fontWeight: 600 }}>Personal Information</Typography>
+
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <FormControl fullWidth>
+                  <InputLabel>Title</InputLabel>
+                  <Select
+                    value={identityForm.title}
+                    onChange={(e) => setIdentityForm({ ...identityForm, title: e.target.value })}
+                    label="Title"
+                  >
+                    <MenuItem value="Mr">Mr</MenuItem>
+                    <MenuItem value="Mrs">Mrs</MenuItem>
+                    <MenuItem value="Ms">Ms</MenuItem>
+                    <MenuItem value="Dr">Dr</MenuItem>
+                    <MenuItem value="Prof">Prof</MenuItem>
+                  </Select>
+                </FormControl>
+
+                <TextField
+                  label="First Name"
+                  value={identityForm.firstName}
+                  onChange={(e) => setIdentityForm({ ...identityForm, firstName: e.target.value })}
+                  fullWidth
+                />
+              </Stack>
+
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField
+                  label="Middle Name"
+                  value={identityForm.middleName}
+                  onChange={(e) => setIdentityForm({ ...identityForm, middleName: e.target.value })}
+                  fullWidth
+                />
+
+                <TextField
+                  label="Last Name"
+                  value={identityForm.lastName}
+                  onChange={(e) => setIdentityForm({ ...identityForm, lastName: e.target.value })}
+                  fullWidth
+                />
+              </Stack>
+
+              <Alert severity="info" sx={{ my: 2 }}>
+                <strong>ID Number</strong> and <strong>Date of Birth</strong> cannot be changed after verification. 
+                Please contact support if you need to update these fields.
+              </Alert>
+
+              {profileData?.identity && (
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                  <TextField
+                    label="ID Number"
+                    value={profileData.identity.id_number || 'Not set'}
+                    disabled
+                    fullWidth
+                    helperText="This field is locked after verification"
+                  />
+
+                  <TextField
+                    label="Date of Birth"
+                    value={profileData.identity.date_of_birth || 'Not set'}
+                    disabled
+                    fullWidth
+                    helperText="This field is locked after verification"
+                  />
+                </Stack>
+              )}
+
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <FormControl fullWidth>
+                  <InputLabel>Sex</InputLabel>
+                  <Select
+                    value={identityForm.sex}
+                    onChange={(e) => setIdentityForm({ ...identityForm, sex: e.target.value })}
+                    label="Sex"
+                  >
+                    <MenuItem value="M">Male</MenuItem>
+                    <MenuItem value="F">Female</MenuItem>
+                    <MenuItem value="Other">Other</MenuItem>
+                  </Select>
+                </FormControl>
+
+                <TextField
+                  label="Nationality"
+                  value={identityForm.nationality}
+                  onChange={(e) => setIdentityForm({ ...identityForm, nationality: e.target.value })}
+                  fullWidth
+                />
+              </Stack>
+
+              <Divider sx={{ my: 2 }} />
+              <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Extended Information</Typography>
+
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField
+                  label="Place of Birth"
+                  value={identityForm.placeOfBirth}
+                  onChange={(e) => setIdentityForm({ ...identityForm, placeOfBirth: e.target.value })}
+                  fullWidth
+                />
+
+                <TextField
+                  label="Country of Birth"
+                  value={identityForm.countryOfBirth}
+                  onChange={(e) => setIdentityForm({ ...identityForm, countryOfBirth: e.target.value })}
+                  fullWidth
+                />
+              </Stack>
+
+              <FormControl fullWidth>
+                <InputLabel>Residence Status</InputLabel>
+                <Select
+                  value={identityForm.residenceStatus}
+                  onChange={(e) => setIdentityForm({ ...identityForm, residenceStatus: e.target.value })}
+                  label="Residence Status"
+                >
+                  <MenuItem value="CITIZEN">Citizen</MenuItem>
+                  <MenuItem value="PERMANENT_RESIDENT">Permanent Resident</MenuItem>
+                  <MenuItem value="WORK_PERMIT">Work Permit</MenuItem>
+                  <MenuItem value="VISITOR">Visitor</MenuItem>
+                </Select>
+              </FormControl>
+
+              {profileData?.identity?.id_type === 'PASSPORT' && (
+                <>
+                  <Divider sx={{ my: 2 }} />
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Passport Information</Typography>
+
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <TextField
+                      label="Passport Issue Date"
+                      type="date"
+                      value={identityForm.passportIssueDate}
+                      onChange={(e) => setIdentityForm({ ...identityForm, passportIssueDate: e.target.value })}
+                      fullWidth
+                      InputLabelProps={{ shrink: true }}
+                    />
+
+                    <TextField
+                      label="Passport Expiry Date"
+                      type="date"
+                      value={identityForm.passportExpiryDate}
+                      onChange={(e) => setIdentityForm({ ...identityForm, passportExpiryDate: e.target.value })}
+                      fullWidth
+                      InputLabelProps={{ shrink: true }}
+                    />
+                  </Stack>
+
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <TextField
+                      label="Passport Issue Place"
+                      value={identityForm.passportIssuePlace}
+                      onChange={(e) => setIdentityForm({ ...identityForm, passportIssuePlace: e.target.value })}
+                      fullWidth
+                    />
+
+                    <TextField
+                      label="Passport Issue Country"
+                      value={identityForm.passportIssueCountry}
+                      onChange={(e) => setIdentityForm({ ...identityForm, passportIssueCountry: e.target.value })}
+                      fullWidth
+                    />
+                  </Stack>
+                </>
+              )}
+
+              <Button
+                variant="contained"
+                onClick={handleIdentitySave}
+                disabled={saving}
+                sx={{ alignSelf: 'flex-start' }}
+              >
+                {saving ? <CircularProgress size={24} /> : 'Save Identity Information'}
+              </Button>
+            </Stack>
+          </TabPanel>
+
+          {/* Contact Tab */}
+          <TabPanel value={activeTab} index={2}>
+            <Stack spacing={3}>
+              <Typography variant="h6" sx={{ fontWeight: 600 }}>Contact Information</Typography>
+
+              <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-end' }}>
+                <TextField
+                  label="Email Address"
+                  value={contactForm.email}
+                  disabled
+                  fullWidth
+                  helperText="Use the button to change your email"
+                />
+                <Button
+                  variant="outlined"
+                  startIcon={<EmailIcon />}
+                  onClick={() => setEmailDialogOpen(true)}
+                  sx={{ minWidth: 150, height: 56 }}
+                >
+                  Change Email
+                </Button>
+              </Box>
+
+              <PhoneInput
+                label="Mobile Number"
+                value={`${contactForm.mobileCountryCode}${contactForm.mobileNumber}`}
+                onChange={(value) => {
+                  // Parse country code and number from E.164 format
+                  const countryCode = value.match(/^\+\d{1,3}/)?.[0] || '+264';
+                  const number = value.slice(countryCode.length);
+                  setContactForm({ 
+                    ...contactForm, 
+                    mobileCountryCode: countryCode,
+                    mobileNumber: number
+                  });
+                  setContactErrors({ ...contactErrors, mobile: undefined });
+                }}
+                error={contactErrors.mobile}
+                countryCode={contactForm.mobileCountryCode}
+                fullWidth
+              />
+
+              <Divider sx={{ my: 2 }} />
+              <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Marketing Preferences</Typography>
+
+              <Stack spacing={1}>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={contactForm.allowEmail}
+                      onChange={(e) => setContactForm({ ...contactForm, allowEmail: e.target.checked })}
+                    />
+                  }
+                  label="Allow Email Communications"
+                />
+
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={contactForm.allowSms}
+                      onChange={(e) => setContactForm({ ...contactForm, allowSms: e.target.checked })}
+                    />
+                  }
+                  label="Allow SMS Communications"
+                />
+
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={contactForm.allowPhone}
+                      onChange={(e) => setContactForm({ ...contactForm, allowPhone: e.target.checked })}
+                    />
+                  }
+                  label="Allow Phone Communications"
+                />
+
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={contactForm.allowDirectMail}
+                      onChange={(e) => setContactForm({ ...contactForm, allowDirectMail: e.target.checked })}
+                    />
+                  }
+                  label="Allow Direct Mail"
+                />
+              </Stack>
+
+              <Button
+                variant="contained"
+                onClick={handleContactSave}
+                disabled={saving}
+                sx={{ alignSelf: 'flex-start' }}
+              >
+                {saving ? <CircularProgress size={24} /> : 'Save Contact Information'}
+              </Button>
+            </Stack>
+          </TabPanel>
+
+          {/* Addresses Tab */}
+          <TabPanel value={activeTab} index={3}>
+            <Stack spacing={4}>
+              {/* Residential Address */}
+              <Box>
+                <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Residential Address</Typography>
+
+                <Stack spacing={2}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <TextField
+                      label="Unit Number"
+                      value={residentialForm.unitNumber}
+                      onChange={(e) => setResidentialForm({ ...residentialForm, unitNumber: e.target.value })}
+                      fullWidth
+                    />
+
+                    <TextField
+                      label="Building Name"
+                      value={residentialForm.buildingName}
+                      onChange={(e) => setResidentialForm({ ...residentialForm, buildingName: e.target.value })}
+                      fullWidth
+                    />
+                  </Stack>
+
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <TextField
+                      label="Street Number"
+                      value={residentialForm.streetNumber}
+                      onChange={(e) => setResidentialForm({ ...residentialForm, streetNumber: e.target.value })}
+                      fullWidth
+                    />
+
+                    <TextField
+                      label="Street Name"
+                      value={residentialForm.streetName}
+                      onChange={(e) => setResidentialForm({ ...residentialForm, streetName: e.target.value })}
+                      fullWidth
+                    />
+                  </Stack>
+
+                  <TextField
+                    label="Address Line 1"
+                    value={residentialForm.addressLine1}
+                    onChange={(e) => setResidentialForm({ ...residentialForm, addressLine1: e.target.value })}
+                    fullWidth
+                  />
+
+                  <TextField
+                    label="Address Line 2"
+                    value={residentialForm.addressLine2}
+                    onChange={(e) => setResidentialForm({ ...residentialForm, addressLine2: e.target.value })}
+                    fullWidth
+                  />
+
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <TextField
+                      label="Suburb"
+                      value={residentialForm.suburb}
+                      onChange={(e) => setResidentialForm({ ...residentialForm, suburb: e.target.value })}
+                      fullWidth
+                    />
+
+                    <TextField
+                      label="City"
+                      value={residentialForm.city}
+                      onChange={(e) => setResidentialForm({ ...residentialForm, city: e.target.value })}
+                      fullWidth
+                    />
+                  </Stack>
+
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <TextField
+                      label="Region"
+                      value={residentialForm.region}
+                      onChange={(e) => setResidentialForm({ ...residentialForm, region: e.target.value })}
+                      fullWidth
+                    />
+
+                    <TextField
+                      label="Postal Code"
+                      value={residentialForm.postalCode}
+                      onChange={(e) => setResidentialForm({ ...residentialForm, postalCode: e.target.value })}
+                      fullWidth
+                    />
+                  </Stack>
+
+                  <TextField
+                    label="Country"
+                    value={residentialForm.country}
+                    onChange={(e) => setResidentialForm({ ...residentialForm, country: e.target.value })}
+                    fullWidth
+                  />
+
+                  <Button
+                    variant="contained"
+                    onClick={() => handleAddressSave('RESIDENTIAL')}
+                    disabled={saving}
+                    sx={{ alignSelf: 'flex-start' }}
+                  >
+                    {saving ? <CircularProgress size={24} /> : 'Save Residential Address'}
+                  </Button>
+                </Stack>
+              </Box>
+
+              <Divider />
+
+              {/* Postal Address */}
+              <Box>
+                <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Postal Address</Typography>
+
+                <Stack spacing={2}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <TextField
+                      label="Unit Number"
+                      value={postalForm.unitNumber}
+                      onChange={(e) => setPostalForm({ ...postalForm, unitNumber: e.target.value })}
+                      fullWidth
+                    />
+
+                    <TextField
+                      label="Building Name"
+                      value={postalForm.buildingName}
+                      onChange={(e) => setPostalForm({ ...postalForm, buildingName: e.target.value })}
+                      fullWidth
+                    />
+                  </Stack>
+
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <TextField
+                      label="Street Number"
+                      value={postalForm.streetNumber}
+                      onChange={(e) => setPostalForm({ ...postalForm, streetNumber: e.target.value })}
+                      fullWidth
+                    />
+
+                    <TextField
+                      label="Street Name"
+                      value={postalForm.streetName}
+                      onChange={(e) => setPostalForm({ ...postalForm, streetName: e.target.value })}
+                      fullWidth
+                    />
+                  </Stack>
+
+                  <TextField
+                    label="Address Line 1"
+                    value={postalForm.addressLine1}
+                    onChange={(e) => setPostalForm({ ...postalForm, addressLine1: e.target.value })}
+                    fullWidth
+                  />
+
+                  <TextField
+                    label="Address Line 2"
+                    value={postalForm.addressLine2}
+                    onChange={(e) => setPostalForm({ ...postalForm, addressLine2: e.target.value })}
+                    fullWidth
+                  />
+
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <TextField
+                      label="Suburb"
+                      value={postalForm.suburb}
+                      onChange={(e) => setPostalForm({ ...postalForm, suburb: e.target.value })}
+                      fullWidth
+                    />
+
+                    <TextField
+                      label="City"
+                      value={postalForm.city}
+                      onChange={(e) => setPostalForm({ ...postalForm, city: e.target.value })}
+                      fullWidth
+                    />
+                  </Stack>
+
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <TextField
+                      label="Region"
+                      value={postalForm.region}
+                      onChange={(e) => setPostalForm({ ...postalForm, region: e.target.value })}
+                      fullWidth
+                    />
+
+                    <TextField
+                      label="Postal Code"
+                      value={postalForm.postalCode}
+                      onChange={(e) => setPostalForm({ ...postalForm, postalCode: e.target.value })}
+                      fullWidth
+                    />
+                  </Stack>
+
+                  <TextField
+                    label="Country"
+                    value={postalForm.country}
+                    onChange={(e) => setPostalForm({ ...postalForm, country: e.target.value })}
+                    fullWidth
+                  />
+
+                  <Button
+                    variant="contained"
+                    onClick={() => handleAddressSave('POSTAL')}
+                    disabled={saving}
+                    sx={{ alignSelf: 'flex-start' }}
+                  >
+                    {saving ? <CircularProgress size={24} /> : 'Save Postal Address'}
+                  </Button>
+                </Stack>
+              </Box>
+            </Stack>
+          </TabPanel>
+
+          {/* Employment Tab */}
+          <TabPanel value={activeTab} index={4}>
+            <Stack spacing={3}>
+              <Typography variant="h6" sx={{ fontWeight: 600 }}>Employment Details</Typography>
+
+              <FormControl fullWidth>
+                <InputLabel>Employment Status</InputLabel>
+                <Select
+                  value={employmentForm.employmentStatus}
+                  onChange={(e) => setEmploymentForm({ ...employmentForm, employmentStatus: e.target.value })}
+                  label="Employment Status"
+                >
+                  <MenuItem value="EMPLOYED">Employed</MenuItem>
+                  <MenuItem value="SELF_EMPLOYED">Self-Employed</MenuItem>
+                  <MenuItem value="UNEMPLOYED">Unemployed</MenuItem>
+                  <MenuItem value="RETIRED">Retired</MenuItem>
+                  <MenuItem value="STUDENT">Student</MenuItem>
+                </Select>
+              </FormControl>
+
+              {(employmentForm.employmentStatus === 'EMPLOYED' || employmentForm.employmentStatus === 'SELF_EMPLOYED') && (
+                <>
+                  <TextField
+                    label="Occupation"
+                    value={employmentForm.occupation}
+                    onChange={(e) => setEmploymentForm({ ...employmentForm, occupation: e.target.value })}
+                    fullWidth
+                  />
+
+                  <TextField
+                    label="Employer Name"
+                    value={employmentForm.employerName}
+                    onChange={(e) => setEmploymentForm({ ...employmentForm, employerName: e.target.value })}
+                    fullWidth
+                  />
+
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <FormControl fullWidth>
+                      <InputLabel>Income Frequency</InputLabel>
+                      <Select
+                        value={employmentForm.incomeFrequency}
+                        onChange={(e) => setEmploymentForm({ ...employmentForm, incomeFrequency: e.target.value })}
+                        label="Income Frequency"
+                      >
+                        <MenuItem value="MONTHLY">Monthly</MenuItem>
+                        <MenuItem value="WEEKLY">Weekly</MenuItem>
+                        <MenuItem value="ANNUALLY">Annually</MenuItem>
+                      </Select>
+                    </FormControl>
+
+                    <TextField
+                      label="Total Monthly Income"
+                      type="number"
+                      value={employmentForm.totalMonthlyIncome}
+                      onChange={(e) => setEmploymentForm({ ...employmentForm, totalMonthlyIncome: e.target.value })}
+                      fullWidth
+                      InputProps={{ startAdornment: <InputAdornment position="start">N$</InputAdornment> }}
+                    />
+                  </Stack>
+
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={employmentForm.marriedInCommunityOfProperty}
+                        onChange={(e) => setEmploymentForm({ ...employmentForm, marriedInCommunityOfProperty: e.target.checked })}
+                      />
+                    }
+                    label="Married in Community of Property"
+                  />
+
+                  <Divider sx={{ my: 2 }} />
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Source of Funds</Typography>
+
+                  <Stack spacing={1}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={employmentForm.srcfundsSalary}
+                          onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsSalary: e.target.checked })}
+                        />
+                      }
+                      label="Salary"
+                    />
+
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={employmentForm.srcfundsBusiness}
+                          onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsBusiness: e.target.checked })}
+                        />
+                      }
+                      label="Business Income"
+                    />
+
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={employmentForm.srcfundsInvestment}
+                          onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsInvestment: e.target.checked })}
+                        />
+                      }
+                      label="Investment Income"
+                    />
+
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={employmentForm.srcfundsPension}
+                          onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsPension: e.target.checked })}
+                        />
+                      }
+                      label="Pension"
+                    />
+
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={employmentForm.srcfundsOther}
+                          onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsOther: e.target.checked })}
+                        />
+                      }
+                      label="Other"
+                    />
+
+                    {employmentForm.srcfundsOther && (
+                      <TextField
+                        label="Please specify other source"
+                        value={employmentForm.srcfundsOtherDescription}
+                        onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsOtherDescription: e.target.value })}
+                        fullWidth
+                        multiline
+                        rows={2}
+                      />
+                    )}
+                  </Stack>
+                </>
+              )}
+
+              <Button
+                variant="contained"
+                onClick={handleEmploymentSave}
+                disabled={saving}
+                sx={{ alignSelf: 'flex-start' }}
+              >
+                {saving ? <CircularProgress size={24} /> : 'Save Employment Details'}
+              </Button>
+            </Stack>
+          </TabPanel>
+        </CardContent>
+      </Card>
+
+      <EmailChangeDialog
+        open={emailDialogOpen}
+        onClose={() => setEmailDialogOpen(false)}
+        currentEmail={contactForm.email}
+      />
+    </Box>
+  );
+}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AdminApi, type SftpExport } from '../../lib/api';
 import AdminLayout from '../../components/AdminLayout';
@@ -86,7 +86,7 @@ export function SftpExportsPage() {
     retryMutation.mutate(exportId);
   };
 
-  const handlePageChange = (_event: React.ChangeEvent<unknown>, value: number) => {
+  const handlePageChange = (_event: ChangeEvent<unknown>, value: number) => {
     setFilters({ ...filters, page: value });
   };
 

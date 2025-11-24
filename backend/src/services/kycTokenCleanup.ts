@@ -54,7 +54,8 @@ export async function cleanupOldKycAndTokens(maxKycAgeDays: number = 90): Promis
           AND expires_at IS NOT NULL 
           AND expires_at <= GETUTCDATE()
       `);
-      result.kycSessions.expired = expiredResult.affected || 0;
+      // SQL Server returns rowCount directly as a number
+      result.kycSessions.expired = typeof expiredResult === 'number' ? expiredResult : (expiredResult?.rowsAffected || expiredResult?.affected || 0);
       console.log(`[CLEANUP] Marked ${result.kycSessions.expired} expired KYC sessions as FAILED`);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -85,7 +86,8 @@ export async function cleanupOldKycAndTokens(maxKycAgeDays: number = 90): Promis
             AND updated_at < @0
         `, [oldDate]);
         
-        result.kycSessions.old = deleteResult.affected || 0;
+        // SQL Server returns rowCount directly as a number
+        result.kycSessions.old = typeof deleteResult === 'number' ? deleteResult : (deleteResult?.rowsAffected || deleteResult?.affected || 0);
         console.log(`[CLEANUP] Deleted ${result.kycSessions.old} old KYC sessions (older than ${maxKycAgeDays} days)`);
       }
     } catch (error) {
@@ -105,7 +107,8 @@ export async function cleanupOldKycAndTokens(maxKycAgeDays: number = 90): Promis
           AND email_verification_expires_at < GETUTCDATE()
           AND email_verified_at IS NULL
       `);
-      result.expiredTokens.emailVerification = tokenResult.affected || 0;
+      // SQL Server returns rowCount directly as a number
+      result.expiredTokens.emailVerification = typeof tokenResult === 'number' ? tokenResult : (tokenResult?.rowsAffected || tokenResult?.affected || 0);
       console.log(`[CLEANUP] Cleaned up ${result.expiredTokens.emailVerification} expired email verification tokens`);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -122,7 +125,8 @@ export async function cleanupOldKycAndTokens(maxKycAgeDays: number = 90): Promis
         WHERE status = 'PROCESSING'
           AND updated_at < @0
       `, [oneDayAgo]);
-      result.kycSessions.failed = stuckResult.affected || 0;
+      // SQL Server returns rowCount directly as a number
+      result.kycSessions.failed = typeof stuckResult === 'number' ? stuckResult : (stuckResult?.rowsAffected || stuckResult?.affected || 0);
       if (result.kycSessions.failed > 0) {
         console.log(`[CLEANUP] Marked ${result.kycSessions.failed} stuck KYC sessions as FAILED`);
       }

@@ -241,7 +241,7 @@ export function LandingFooter() {
               fontSize: '0.875rem',
             }}
           >
-            © {new Date().getFullYear()} {branding.brandName}. All rights reserved.
+            (c) {new Date().getFullYear()} {branding.brandName}. All rights reserved.
           </Typography>
           <Box
             component="img"

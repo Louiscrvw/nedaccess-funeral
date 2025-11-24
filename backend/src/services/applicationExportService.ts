@@ -211,16 +211,17 @@ export class ApplicationExportService {
       created_at: appData.created_at,
       kyc_status: appData.kyc_status || '',
       kyc_passed_at: appData.kyc_passed_at || '',
-      document_list: appData.documents.map(d => d.filename).join('|'),
+      document_list: appData.documents.map(d => d.file_path || d.doc_key).join('|'),
       ...flatAnswers
     };
 
-    // Create CSV
+    // Create CSV with UTF-8 BOM for proper encoding in Excel
     const csvStringifier = createObjectCsvStringifier({
       header: Object.keys(row).map(key => ({ id: key, title: key }))
     });
 
-    const csvContent = csvStringifier.getHeaderString() + csvStringifier.stringifyRecords([row]);
+    const BOM = '\ufeff';
+    const csvContent = BOM + csvStringifier.getHeaderString() + csvStringifier.stringifyRecords([row]);
     await fs.writeFile(csvPath, csvContent, 'utf8');
   }
 

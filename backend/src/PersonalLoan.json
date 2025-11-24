@@ -184,22 +184,6 @@
         { "key": "description", "label": "Notes", "type": "text", "required": false, "userside": true }
       ]
     },
-
-    {
-      "key": "insurance",
-      "title": "Insurance Policies",
-      "description": "If you have life or other policies that could support your application, add them here.",
-      "type": "repeater",
-      "itemLabel": "Policy",
-      "fields": [
-        { "key": "type", "label": "Type", "type": "dropdown", "optionsCategory": "insurance_type", "required": true, "userside": true },
-        { "key": "name", "label": "Policy Name", "type": "text", "required": true, "userside": true },
-        { "key": "value", "label": "Cover Value", "type": "numeric", "min": 0, "required": true, "userside": true },
-        { "key": "institution", "label": "Insurer", "type": "text", "required": true, "userside": true },
-        { "key": "description", "label": "Notes", "type": "text", "required": false, "userside": true }
-      ]
-    },
-
     {
       "key": "payslip",
       "title": "Payslip Details",

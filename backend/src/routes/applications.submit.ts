@@ -8,6 +8,7 @@ import { collectCurrentAnswers, evaluateRequirements } from '../services/validat
 import { buildApplicationSummary } from '../services/applicationSummary';
 import { audit } from '../services/audit';
 import { validateBusinessRules } from '../services/businessRules';
+import { applications as QApplications } from '../queries';
 
 const router = Router();
 
@@ -22,10 +23,8 @@ router.post('/:id/submit', requireAuth, requireAgentOrOwner(), skipKycForAgents(
     const tableName = result.isAgentApplication ? 'agent_applications' : 'applications';
     if (app.status === 'SUBMITTED' && !force) return res.status(409).json({ error: 'already_submitted' });
 
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     // Get product key for signature generation
-    const productRows = await AppDataSource.query('SELECT key_slug FROM products WHERE id=@0', [app.product_id]);
+    const productRows = await QApplications.getProductKeyById(app.product_id);
     const productKey = productRows.length > 0 ? productRows[0].key_slug : null;
     
     const form = await fetchFormByProductId(Number(app.product_id));
@@ -56,19 +55,37 @@ router.post('/:id/submit', requireAuth, requireAgentOrOwner(), skipKycForAgents(
     await qr.startTransaction();
     
     try {
-      await qr.query(
-        `UPDATE ${tableName} SET status='SUBMITTED', computed_snapshot = @0, updated_at = GETUTCDATE() WHERE id=@1`,
-        [JSON.stringify(snapshot), applicationId]
+      await QApplications.updateApplicationSubmission(
+        applicationId,
+        JSON.stringify(snapshot),
+        result.isAgentApplication,
+        qr
       );
 
       // Persist app.status as an answer for workflow-aware visibility
-      const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
-      const statusExists = await qr.query(`SELECT TOP 1 1 FROM ${answersTable} WHERE application_id=@0 AND field_key=@1`, [applicationId, 'app.status']);
       const statusVal = JSON.stringify('SUBMITTED');
+      const statusExists = await QApplications.checkApplicationAnswerExists(
+        applicationId,
+        'app.status',
+        result.isAgentApplication,
+        qr
+      );
       if (statusExists && statusExists.length) {
-        await qr.query(`UPDATE ${answersTable} SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1`, [applicationId, 'app.status', statusVal]);
+        await QApplications.updateApplicationAnswer(
+          applicationId,
+          'app.status',
+          statusVal,
+          result.isAgentApplication,
+          qr
+        );
       } else {
-        await qr.query(`INSERT INTO ${answersTable} (application_id, field_key, field_value) VALUES (@0, @1, @2)`, [applicationId, 'app.status', statusVal]);
+        await QApplications.insertApplicationAnswer(
+          applicationId,
+          'app.status',
+          statusVal,
+          result.isAgentApplication,
+          qr
+        );
       }
 
       await qr.commitTransaction();
@@ -86,7 +103,7 @@ router.post('/:id/submit', requireAuth, requireAgentOrOwner(), skipKycForAgents(
 
       // Initialize or transition workflow for this application (after commit)
       try {
-        const prod = await AppDataSource.query('SELECT TOP 1 key_slug FROM products WHERE id=@0', [app.product_id]);
+        const prod = await QApplications.getProductKeyById(app.product_id);
         if (prod.length) {
           const { transitionWorkflow } = await import('../services/workflow');
           await transitionWorkflow({
@@ -140,17 +157,8 @@ export default router;
 // Convenience: drafts for current user (must be defined BEFORE :id route)
 router.get('/drafts', requireAuth, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = req.user!.id;
-    const rows = await AppDataSource.query(
-      `SELECT TOP 1 a.id, a.product_id, a.status, a.created_at, a.updated_at,
-              p.key_slug AS product_key, p.name AS product_name, p.short_description AS product_short_description
-       FROM applications a
-       JOIN products p ON p.id = a.product_id
-       WHERE a.user_id=@0 AND a.status='DRAFT'
-       ORDER BY a.created_at DESC`,
-      [userId]
-    );
+    const rows = await QApplications.getUserDraftApplications(userId);
     return res.json({ items: rows });
   } catch (err) {
     console.error(err);
@@ -162,7 +170,7 @@ router.get('/drafts', requireAuth, async (req, res) => {
 router.get('/:id', requireAuth, requireOwnerOrRole(), async (req, res) => {
   try {
     const { lookupApplication } = await import('../utils/applicationLookup');
-    const result = await lookupApplication(req.params.id, 'id, user_id, product_id, status, created_at, updated_at');
+    const result = await lookupApplication(Number(req.params.id), 'id, user_id, product_id, status, created_at, updated_at');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const r = result.app;
     return res.json({ id: r.id, status: r.status, productId: r.product_id, createdAt: r.created_at, updatedAt: r.updated_at });
@@ -175,29 +183,14 @@ router.get('/:id', requireAuth, requireOwnerOrRole(), async (req, res) => {
 
 router.get('/', requireAuth, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const page = Math.max(1, Number(req.query.page || 1));
     const size = Math.min(100, Math.max(1, Number(req.query.size || 25)));
     const offset = (page - 1) * size;
     const userId = req.user!.id;
     const status = typeof req.query.status === 'string' ? req.query.status.toUpperCase() : undefined;
-    const where = status ? 'a.user_id=@0 AND a.status=@1' : 'a.user_id=@0';
-    const paramsList = status ? [userId, status, offset, size] : [userId, offset, size];
-    const countParams = status ? [userId, status] : [userId];
-    const offsetParamIndex = status ? 2 : 1;
-    const sizeParamIndex = status ? 3 : 2;
     const [items, totalRows] = await Promise.all([
-      AppDataSource.query(
-        `SELECT a.id, a.product_id, a.status, a.created_at, a.updated_at,
-                p.key_slug AS product_key, p.name AS product_name, p.short_description AS product_short_description
-         FROM applications a
-         JOIN products p ON p.id = a.product_id
-         WHERE ${where}
-         ORDER BY a.created_at DESC
-         OFFSET @${offsetParamIndex} ROWS FETCH NEXT @${sizeParamIndex} ROWS ONLY`,
-        paramsList
-      ),
-      AppDataSource.query(`SELECT COUNT(*) as cnt FROM applications a WHERE ${where}`, countParams),
+      QApplications.listUserApplications(userId, status, offset, size),
+      QApplications.countUserApplications(userId, status),
     ]);
     const total = Number(totalRows[0]?.cnt || 0);
     const hasNext = offset + items.length < total;

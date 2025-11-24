@@ -1,4 +1,4 @@
-import { Router, type Router as IRouter } from 'express';
+import { Router, type Router as IRouter, type Request, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { requireAuth, requireOwnerOrRole, requireKycSessionOwner, requireRole, blockAgents } from '../middleware/auth';
@@ -11,26 +11,25 @@ import crypto from 'crypto';
 import { encryptPath, decryptPath } from '../services/paths';
 import fs from 'node:fs';
 import { env } from '../config/env';
+import { documents as QDocuments, kycSessions as QKycSessions, kycDocuments as QKycDocuments, users as QUsers, identities as QIdentities } from '../queries';
 
 const router: IRouter = Router();
 
 // GET /kyc/documents – list current user's KYC documents (encrypted paths) - User only
-router.get('/kyc/documents', requireAuth, blockAgents, async (req, res) => {
+router.get('/kyc/documents', requireAuth, blockAgents, async (req: Request, res: Response) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query(
-      'SELECT id, doc_key, mime_type, size_bytes, created_at, capture_meta FROM kyc_documents WHERE user_id=@0 ORDER BY created_at DESC',
-      [req.user!.id]
-    );
+    const rowsResult: unknown = await QKycDocuments.getUserKycDocuments(req.user!.id);
+    const rows: any[] = Array.isArray(rowsResult) ? rowsResult : [];
     
-    // Parse capture_meta for each document
+    // Parse capture_metadata for each document
     const documents = rows.map((row: any) => ({
       id: row.id,
       docKey: row.doc_key,
       mimeType: row.mime_type,
       sizeBytes: row.size_bytes,
       createdAt: row.created_at,
-      capture: row.capture_meta ? JSON.parse(row.capture_meta) : null
+      capture: row.capture_metadata ? JSON.parse(row.capture_metadata) : null
     }));
     
     return res.json({ 
@@ -44,7 +43,7 @@ router.get('/kyc/documents', requireAuth, blockAgents, async (req, res) => {
 });
 
 // GET /applications/:id/documents – list documents for an application (encrypted paths)
-router.get('/applications/:id/documents', requireAuth, async (req, res) => {
+router.get('/applications/:id/documents', requireAuth, async (req: Request, res: Response) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   
@@ -55,28 +54,22 @@ router.get('/applications/:id/documents', requireAuth, async (req, res) => {
     const userRoles = req.user?.roles || [];
     
     // Check regular applications first
-    let apps = await AppDataSource.query(
-      'SELECT TOP 1 id, user_id FROM applications WHERE id=@0',
-      [applicationId]
-    );
+    let apps = await QDocuments.getApplicationOwnership(applicationId) as any[];
     
     let isAuthorized = false;
     let isAgentApp = false;
     
     if (apps.length > 0) {
       // Regular application - check ownership
-      isAuthorized = (apps[0].user_id === userId) || userRoles.includes('admin') || userRoles.includes('ops');
+      isAuthorized = (String(apps[0].user_id) === String(userId)) || userRoles.includes('admin') || userRoles.includes('ops');
     } else {
       // Check agent_applications
-      apps = await AppDataSource.query(
-        'SELECT TOP 1 id, agent_user_id FROM agent_applications WHERE id=@0',
-        [applicationId]
-      );
+      apps = await QDocuments.getAgentApplicationOwnership(applicationId);
       
-      if (apps.length > 0) {
+      if (apps.length > 0 && apps[0]) {
         isAgentApp = true;
         // Agent application - check if user is the agent or admin/ops
-        isAuthorized = (apps[0].agent_user_id === userId) || userRoles.includes('admin') || userRoles.includes('ops');
+        isAuthorized = (String(apps[0].agent_id) === String(userId)) || userRoles.includes('admin') || userRoles.includes('ops');
       }
     }
     
@@ -91,10 +84,8 @@ router.get('/applications/:id/documents', requireAuth, async (req, res) => {
     }
     
     // Fetch documents
-    const rows = await AppDataSource.query(
-      'SELECT id, doc_key, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0 ORDER BY created_at DESC',
-      [applicationId]
-    );
+    const rowsResult: unknown = await QDocuments.getApplicationDocuments(applicationId);
+    const rows: any[] = Array.isArray(rowsResult) ? rowsResult : [];
     
     console.log('[DOCUMENTS] Found documents for application:', { applicationId, isAgentApp, count: rows.length });
     return res.json({ items: rows });
@@ -105,31 +96,33 @@ router.get('/applications/:id/documents', requireAuth, async (req, res) => {
 });
 
 // GET /kyc/documents/:id/content – serve user KYC document content (from blob or legacy file path)
-router.get('/kyc/documents/:id/content', requireAuth, async (req, res) => {
+router.get('/kyc/documents/:id/content', requireAuth, async (req: Request, res: Response) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query('SELECT TOP 1 id, user_id, file_content, file_path, mime_type FROM kyc_documents WHERE id=@0 ORDER BY id', [params.data.id]);
-    if (!rows.length) return res.status(404).json({ error: 'document_not_found' });
-    if (String(rows[0].user_id) !== String(req.user!.id)) return res.status(403).json({ error: 'forbidden' });
+    const rowsResult: unknown = await QKycDocuments.getKycDocumentContentById(params.data.id);
+    const rows: any[] = Array.isArray(rowsResult) ? rowsResult : [];
+    if (!rows.length || !rows[0]) return res.status(404).json({ error: 'document_not_found' });
+    const row = rows[0];
+    if (String(row.user_id) !== String(req.user!.id)) return res.status(403).json({ error: 'forbidden' });
     
-    res.setHeader('Content-Type', rows[0].mime_type || 'application/octet-stream');
+    res.setHeader('Content-Type', row.mime_type || 'application/octet-stream');
     res.setHeader('Content-Disposition', 'inline');
     
     // New approach: Serve from blob if file_content exists
-    if (rows[0].file_content) {
-      const fileBuffer = Buffer.from(rows[0].file_content);
-      res.setHeader('Content-Length', fileBuffer.length.toString());
+    if (row.file_content) {
+      const fileBuffer = Buffer.from(row.file_content);
+      res.setHeader('Content-Length', String(fileBuffer.length));
       return res.send(fileBuffer);
     }
     
     // Legacy approach: Serve from file path
-    const fp = rows[0].file_path as string;
+    const fp = row.file_path as string;
     if (!fp) return res.status(404).json({ error: 'file_content_missing' });
     
     // If S3 reference, not implemented for streaming here
-    if (fp.startsWith('{')) return res.status(501).json({ error: 'stream_not_supported_for_s3' });
+    if (typeof fp === 'string' && fp.startsWith('{')) return res.status(501).json({ error: 'stream_not_supported_for_s3' });
     
     const localPath = decryptPath(fp);
     const stream = fs.createReadStream(localPath);
@@ -142,7 +135,7 @@ router.get('/kyc/documents/:id/content', requireAuth, async (req, res) => {
 });
 
 // GET /applications/:appId/documents/:docId/content – serve application document content (from blob or legacy file path)
-router.get('/applications/:appId/documents/:docId/content', requireAuth, async (req, res) => {
+router.get('/applications/:appId/documents/:docId/content', requireAuth, async (req: Request, res: Response) => {
   const params = z.object({ appId: z.coerce.number().int().positive(), docId: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   try {
@@ -153,28 +146,24 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, async (
     const userRoles = req.user?.roles || [];
     
     // Check regular applications first
-    let apps = await AppDataSource.query(
-      'SELECT TOP 1 id, user_id FROM applications WHERE id=@0',
-      [applicationId]
-    );
+    let appsResult: unknown = await QDocuments.getApplicationOwnership(applicationId);
+    let apps: any[] = Array.isArray(appsResult) ? appsResult : [];
     
     let isAuthorized = false;
     let isAgentApp = false;
     
-    if (apps.length > 0) {
+    if (apps.length > 0 && apps[0]) {
       // Regular application - check ownership
-      isAuthorized = (apps[0].user_id === userId) || userRoles.includes('admin') || userRoles.includes('ops');
+      isAuthorized = (String(apps[0].user_id) === String(userId)) || userRoles.includes('admin') || userRoles.includes('ops');
     } else {
       // Check agent_applications
-      apps = await AppDataSource.query(
-        'SELECT TOP 1 id, agent_user_id FROM agent_applications WHERE id=@0',
-        [applicationId]
-      );
+      const agentAppsResult: unknown = await QDocuments.getAgentApplicationOwnership(applicationId);
+      apps = Array.isArray(agentAppsResult) ? agentAppsResult : [];
       
-      if (apps.length > 0) {
+      if (apps.length > 0 && apps[0]) {
         isAgentApp = true;
         // Agent application - check if user is the agent or admin/ops
-        isAuthorized = (apps[0].agent_user_id === userId) || userRoles.includes('admin') || userRoles.includes('ops');
+        isAuthorized = (String(apps[0].agent_id) === String(userId)) || userRoles.includes('admin') || userRoles.includes('ops');
       }
     }
     
@@ -189,26 +178,28 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, async (
     }
     
     // Fetch document
-    const rows = await AppDataSource.query('SELECT id, application_id, file_content, file_path, mime_type FROM application_documents WHERE id=@0 ORDER BY id', [params.data.docId]);
-    if (!rows.length) return res.status(404).json({ error: 'document_not_found' });
-    if (Number(rows[0].application_id) !== Number(params.data.appId)) return res.status(400).json({ error: 'document_wrong_application' });
+    const rowsResult: unknown = await QDocuments.getApplicationDocumentContentById(params.data.docId);
+    const rows: any[] = Array.isArray(rowsResult) ? rowsResult : [];
+    if (!rows.length || !rows[0]) return res.status(404).json({ error: 'document_not_found' });
+    const row = rows[0];
+    if (Number(row.application_id) !== Number(params.data.appId)) return res.status(400).json({ error: 'document_wrong_application' });
     
-    res.setHeader('Content-Type', rows[0].mime_type || 'application/octet-stream');
+    res.setHeader('Content-Type', row.mime_type || 'application/octet-stream');
     res.setHeader('Content-Disposition', 'inline');
     
     // New approach: Serve from blob if file_content exists
-    if (rows[0].file_content) {
-      const fileBuffer = Buffer.from(rows[0].file_content);
-      res.setHeader('Content-Length', fileBuffer.length.toString());
+    if (row.file_content) {
+      const fileBuffer = Buffer.from(row.file_content);
+      res.setHeader('Content-Length', String(fileBuffer.length));
       console.log('[DOCUMENT_CONTENT] Serving document from blob:', { applicationId, docId: params.data.docId, isAgentApp });
       return res.send(fileBuffer);
     }
     
     // Legacy approach: Serve from file path
-    const fp = rows[0].file_path as string;
+    const fp = row.file_path as string;
     if (!fp) return res.status(404).json({ error: 'file_content_missing' });
     
-    if (fp.startsWith('{')) return res.status(501).json({ error: 'stream_not_supported_for_s3' });
+    if (typeof fp === 'string' && fp.startsWith('{')) return res.status(501).json({ error: 'stream_not_supported_for_s3' });
     
     const localPath = decryptPath(fp);
     const stream = fs.createReadStream(localPath);
@@ -227,7 +218,7 @@ const runLimiter = rateLimit({ windowMs: 60_000, max: 10 });
 const nowUtc = () => new Date();
 const addMinutes = (d: Date, mins: number) => new Date(d.getTime() + mins * 60_000);
 // POST /kyc/documents — user-scoped document registration
-router.post('/kyc/documents', requireAuth, idempotency(), async (req, res) => {
+router.post('/kyc/documents', requireAuth, idempotency(), async (req: Request, res: Response) => {
   const schema = z.object({
     docKey: z.enum(['kyc_selfie','kyc_id_front','kyc_id_back','kyc_id_hold','kyc_passport']),
     tempId: z.number().int().positive().optional(), // ID from POST /uploads
@@ -254,35 +245,43 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req, res) => {
     // New approach: Use tempId from POST /uploads (file already in DB)
     if (tempId) {
       // Verify temp upload exists in temporary_uploads table and belongs to user
-      const tempDoc = await AppDataSource.query(
-        'SELECT TOP 1 id, user_id, file_content, mime_type, size_bytes FROM temporary_uploads WHERE id=@0 AND user_id=@1',
-        [tempId, req.user!.id]
-      );
+      const tempDocResult: unknown = await QKycDocuments.getTemporaryUpload(tempId, req.user!.id);
+      const tempDoc: any[] = Array.isArray(tempDocResult) ? tempDocResult : [];
       
-      if (!tempDoc.length || !tempDoc[0].file_content) {
+      if (!tempDoc.length || !tempDoc[0] || !tempDoc[0].file_content) {
         return res.status(404).json({ error: 'temp_upload_not_found' });
       }
+      const tempDocRow = tempDoc[0];
       
       // Create a new kyc_documents record with the file content from temp upload
-      const ins = await AppDataSource.query(
-        `INSERT INTO kyc_documents (user_id, doc_key, file_path, file_content, mime_type, size_bytes, capture_meta)
-         OUTPUT INSERTED.id VALUES (@0, @1, @2, @3, @4, @5, @6)`,
-        [req.user!.id, docKey, '', tempDoc[0].file_content, tempDoc[0].mime_type, tempDoc[0].size_bytes, JSON.stringify(capture || null)]
-      );
+      const insResult: unknown = await QKycDocuments.insertKycDocumentWithContent({
+        userId: req.user!.id,
+        docKey,
+        filePath: '',
+        fileContent: tempDocRow.file_content,
+        mimeType: tempDocRow.mime_type,
+        sizeBytes: tempDocRow.size_bytes,
+        captureMetadata: JSON.stringify(capture || null),
+      });
+      const ins: any[] = Array.isArray(insResult) ? insResult : [];
       
       kycDocumentId = Number(ins[0]?.id);
       
       // Delete the temporary upload record (cleanup)
-      await AppDataSource.query('DELETE FROM temporary_uploads WHERE id=@0', [tempId]);
+      await QKycDocuments.deleteTemporaryUpload(tempId);
     } 
     // Legacy approach: filePath or S3 (no file_content, store path)
     else {
-      const storedPath = filePath ? encryptPath(filePath) : JSON.stringify({ kind: 's3', bucket: s3.bucket, key: s3.key });
-      const ins = await AppDataSource.query(
-        `INSERT INTO kyc_documents (user_id, doc_key, file_path, mime_type, size_bytes, capture_meta)
-         OUTPUT INSERTED.id VALUES (@0, @1, @2, @3, @4, @5)`,
-        [req.user!.id, docKey, storedPath, mimeType || 'application/octet-stream', sizeBytes || 0, JSON.stringify(capture || null)]
-      );
+      const storedPath = filePath ? encryptPath(filePath) : JSON.stringify({ kind: 's3', bucket: s3!.bucket, key: s3!.key });
+      const insResult: unknown = await QKycDocuments.insertKycDocumentLegacy({
+        userId: req.user!.id,
+        docKey,
+        filePath: storedPath,
+        mimeType: mimeType || 'application/octet-stream',
+        sizeBytes: sizeBytes || 0,
+        captureMetadata: JSON.stringify(capture || null),
+      });
+      const ins: any[] = Array.isArray(insResult) ? insResult : [];
       kycDocumentId = Number(ins[0]?.id);
     }
     
@@ -294,38 +293,29 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req, res) => {
   }
 });
 
-router.post('/kyc/sessions', requireAuth, idempotency(), async (req, res) => {
+router.post('/kyc/sessions', requireAuth, idempotency(), async (req: Request, res: Response) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const sessionUserId: string = String(req.user!.id);
 
     // Check for existing incomplete KYC sessions and cancel them (force fresh start)
-    const existingSessions = await AppDataSource.query(`
-      SELECT id, session_id, status, created_at
-      FROM kyc_sessions 
-      WHERE user_id = @0 
-        AND status IN ('CREATED', 'PENDING', 'PROCESSING')
-      ORDER BY created_at DESC
-    `, [sessionUserId]);
+    const existingSessionsResult: unknown = await QKycSessions.getIncompleteKycSessions(sessionUserId);
+    const existingSessions: any[] = Array.isArray(existingSessionsResult) ? existingSessionsResult : [];
 
     if (existingSessions.length > 0) {
       console.log(`🧹 Cleaning up ${existingSessions.length} incomplete KYC session(s) for user ${sessionUserId}`);
       
-      // First, expire ALL old sessions
+      // First, NULL out document references to avoid FK constraint violations
       for (const oldSession of existingSessions) {
-        await AppDataSource.query(
-          `UPDATE kyc_sessions SET status = 'EXPIRED', updated_at = GETUTCDATE() WHERE id = @0`,
-          [oldSession.id]
-        );
-        console.log(`   ✅ Expired session ${oldSession.id}`);
+        if (oldSession && oldSession.id) {
+          await QKycSessions.expireKycSession(oldSession.id);
+          console.log(`   ✅ Cleaned references and expired session ${oldSession.id}`);
+        }
       }
       
-      // Then delete ALL kyc_documents for this user (clean slate)
-      const deletedDocs = await AppDataSource.query(
-        `DELETE FROM kyc_documents WHERE user_id = @0`,
-        [sessionUserId]
-      );
-      console.log(`   🧹 Deleted ${deletedDocs.rowsAffected || 0} old KYC document(s) for clean restart`);
+      // Now safe to delete documents (no FK constraints)
+      await QKycDocuments.deleteUserKycDocuments(sessionUserId);
+      console.log(`   🧹 Deleted old KYC document(s) for clean restart`);
       
       await audit({ 
         actorId: req.user!.id, 
@@ -336,7 +326,7 @@ router.post('/kyc/sessions', requireAuth, idempotency(), async (req, res) => {
         ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, 
         meta: { 
           cancelledSessions: existingSessions.length,
-          sessionIds: existingSessions.map((s: any) => s.id)
+          sessionIds: existingSessions.map((s: any) => s?.id).filter((id: any) => id !== undefined)
         } 
       });
     }
@@ -344,18 +334,27 @@ router.post('/kyc/sessions', requireAuth, idempotency(), async (req, res) => {
     // No active session found, create a new one
     const sessionId = `kyc-${crypto.randomUUID()}`;
     const expiresAt = addMinutes(nowUtc(), 30);
-    let resIns: any;
+    let resInsResult: unknown;
     try {
-      resIns = await AppDataSource.query(
-        `INSERT INTO kyc_sessions (user_id, session_id, kind, status, expires_at, document_type) OUTPUT INSERTED.id VALUES (@0, @1, 'KYC', 'CREATED', @2, 'ID_CARD')`,
-        [sessionUserId, sessionId, expiresAt]
-      );
+      resInsResult = await QKycSessions.insertKycSession({
+        userId: sessionUserId,
+        sessionId,
+        kind: 'KYC',
+        status: 'CREATED',
+        expiresAt,
+        documentType: 'ID_CARD',
+      });
     } catch {
-      resIns = await AppDataSource.query(
-        `INSERT INTO kyc_sessions (user_id, session_id, kind, status, expires_at, document_type) OUTPUT INSERTED.id VALUES (@0, @1, 'LIVENESS', 'CREATED', @2, 'ID_CARD')`,
-        [sessionUserId, sessionId, expiresAt]
-      );
+      resInsResult = await QKycSessions.insertKycSession({
+        userId: sessionUserId,
+        sessionId,
+        kind: 'LIVENESS',
+        status: 'CREATED',
+        expiresAt,
+        documentType: 'ID_CARD',
+      });
     }
+    const resIns: any[] = Array.isArray(resInsResult) ? resInsResult : [];
     const newId = Number(resIns[0]?.id);
     
     await audit({ 
@@ -387,28 +386,23 @@ router.post('/kyc/sessions', requireAuth, idempotency(), async (req, res) => {
   }
 });
 
-async function ensureSessionActive(sessionId: number) {
-  const sess = await AppDataSource.query('SELECT TOP 1 id, expires_at, status FROM kyc_sessions WHERE id=@0 ORDER BY id', [sessionId]);
-  if (!sess.length) return { ok: false, code: 'session_not_found' as const };
+async function ensureSessionActive(sessionId: number): Promise<{ ok: boolean; code?: 'session_not_found' | 'expired' }> {
+  const sessResult: unknown = await QKycSessions.getKycSessionById(sessionId);
+  const sess: any[] = Array.isArray(sessResult) ? sessResult : [];
+  if (!sess.length || !sess[0]) return { ok: false, code: 'session_not_found' };
   const s = sess[0];
-  if (s.status === 'FAILED') return { ok: false, code: 'expired' as const };
+  if (s.status === 'FAILED') return { ok: false, code: 'expired' };
   if (s.expires_at && new Date(s.expires_at).getTime() < Date.now()) {
-    await AppDataSource.query(`UPDATE kyc_sessions SET status='FAILED' WHERE id=@0`, [sessionId]);
-    return { ok: false, code: 'expired' as const };
+    await QKycSessions.updateKycSessionStatusToFailed(sessionId);
+    return { ok: false, code: 'expired' };
   }
-  return { ok: true } as const;
+  return { ok: true };
 }
 
 // Clean up expired sessions
 async function cleanupExpiredSessions() {
   try {
-    const result = await AppDataSource.query(`
-      UPDATE kyc_sessions 
-      SET status = 'FAILED' 
-      WHERE status IN ('CREATED', 'PENDING', 'PROCESSING') 
-        AND expires_at IS NOT NULL 
-        AND expires_at <= GETUTCDATE()
-    `);
+    const result = await QKycSessions.updateExpiredKycSessions();
     console.log(`🧹 Cleaned up expired KYC sessions`);
   } catch (error) {
     console.error('Error cleaning up expired sessions:', error);
@@ -416,7 +410,7 @@ async function cleanupExpiredSessions() {
 }
 
 // GET /kyc/sessions/current - Get current active session for user
-router.get('/kyc/sessions/current', requireAuth, async (req, res) => {
+router.get('/kyc/sessions/current', requireAuth, async (req: Request, res: Response) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
@@ -425,17 +419,10 @@ router.get('/kyc/sessions/current', requireAuth, async (req, res) => {
     
     const sessionUserId: string = String(req.user!.id);
     
-    const activeSession = await AppDataSource.query(`
-      SELECT TOP 1 id, session_id, status, expires_at, document_type, created_at, updated_at,
-             selfie_doc_id, id_front_doc_id, id_back_doc_id, id_hold_doc_id
-      FROM kyc_sessions 
-      WHERE user_id = @0 
-        AND status IN ('CREATED', 'PENDING', 'PROCESSING')
-        AND (expires_at IS NULL OR expires_at > GETUTCDATE())
-      ORDER BY created_at DESC
-    `, [sessionUserId]);
+    const activeSessionResult: unknown = await QKycSessions.getActiveKycSession(sessionUserId);
+    const activeSession: any[] = Array.isArray(activeSessionResult) ? activeSessionResult : [];
 
-    if (activeSession.length === 0) {
+    if (activeSession.length === 0 || !activeSession[0]) {
       return res.status(404).json({ error: 'no_active_session' });
     }
 
@@ -462,16 +449,15 @@ router.get('/kyc/sessions/current', requireAuth, async (req, res) => {
 });
 
 // POST /kyc/sessions/cleanup - Clean up expired sessions (admin only)
-router.post('/kyc/sessions/cleanup', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.post('/kyc/sessions/cleanup', requireAuth, requireRole('admin', 'ops'), async (req: Request, res: Response) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     await cleanupExpiredSessions();
     
     // Get count of failed sessions
-    const failedCount = await AppDataSource.query(`
-      SELECT COUNT(*) as count FROM kyc_sessions WHERE status = 'FAILED'
-    `);
+    const failedCountResult: unknown = await QKycSessions.countFailedKycSessions();
+    const failedCount: any[] = Array.isArray(failedCountResult) ? failedCountResult : [];
     
     res.json({ 
       ok: true, 
@@ -484,7 +470,7 @@ router.post('/kyc/sessions/cleanup', requireAuth, requireRole('admin', 'ops'), a
   }
 });
 
-router.post('/kyc/sessions/:id/attach', requireAuth, requireKycSessionOwner(), idempotency(), async (req, res) => {
+router.post('/kyc/sessions/:id/attach', requireAuth, requireKycSessionOwner(), idempotency(), async (req: Request, res: Response) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   const bodyParsed = z.object({ role: z.enum(['selfie', 'id_front', 'id_back', 'id_hold', 'passport', 'drivers_front']), kycDocumentId: z.coerce.number().int().positive() }).safeParse(req.body);
   if (!params.success || !bodyParsed.success) return res.status(400).json({ error: 'invalid_request' });
@@ -492,7 +478,7 @@ router.post('/kyc/sessions/:id/attach', requireAuth, requireKycSessionOwner(), i
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const active = await ensureSessionActive(params.data.id);
     if (!active.ok) return res.status(409).json({ error: active.code });
-    const sess = await AppDataSource.query('SELECT TOP 1 id, user_id FROM kyc_sessions WHERE id=@0 ORDER BY id', [params.data.id]);
+    const sess = await QKycSessions.getKycSessionWithUserId(params.data.id) as any[];
     if (!sess.length) return res.status(404).json({ error: 'session_not_found' });
     
     // Whitelist allowed column names to prevent SQL injection
@@ -512,12 +498,13 @@ router.post('/kyc/sessions/:id/attach', requireAuth, requireKycSessionOwner(), i
     }
     
     const kycDocId = bodyParsed.data.kycDocumentId;
-    const doc = await AppDataSource.query('SELECT TOP 1 id, user_id FROM kyc_documents WHERE id=@0 ORDER BY id', [kycDocId]);
-    if (!doc.length) return res.status(404).json({ error: 'document_not_found' });
+    const docResult: unknown = await QKycDocuments.getKycDocumentById(kycDocId);
+    const doc: any[] = Array.isArray(docResult) ? docResult : [];
+    if (!doc.length || !doc[0] || !sess[0]) return res.status(404).json({ error: 'document_not_found' });
     if (String(doc[0].user_id) !== String(sess[0].user_id)) return res.status(400).json({ error: 'document_wrong_user' });
     
     // Use whitelisted column name - safe from SQL injection
-    await AppDataSource.query(`UPDATE kyc_sessions SET ${col}=@0 WHERE id=@1`, [kycDocId, params.data.id]);
+    await QKycSessions.updateKycSessionAttachDocument(params.data.id, col, kycDocId);
     await audit({ actorId: req.user!.id, action: 'kyc.attach', resourceType: 'user', resourceId: String(sess[0].user_id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { role: bodyParsed.data.role } });
     res.json({ ok: true, role: bodyParsed.data.role });
   } catch (err) {
@@ -526,49 +513,51 @@ router.post('/kyc/sessions/:id/attach', requireAuth, requireKycSessionOwner(), i
   }
 });
 
-router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runLimiter, async (req, res) => {
+router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runLimiter, async (req: Request, res: Response) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const active = await ensureSessionActive(params.data.id);
+    const active: { ok: boolean; code?: string } = await ensureSessionActive(params.data.id);
     if (!active.ok) return res.status(409).json({ error: active.code });
     
     // Determine required documents based on intended document_type (front/back/passport + selfies)
-    const sessRow = await AppDataSource.query('SELECT TOP 1 document_type, selfie_doc_id, id_front_doc_id, id_back_doc_id, id_hold_doc_id, user_id FROM kyc_sessions WHERE id=@0 ORDER BY id', [params.data.id]);
-    const docType = (sessRow[0]?.document_type || 'ID_CARD') as 'ID_CARD'|'DRIVER_LICENCE'|'PASSPORT';
+    const sessRowResult: unknown = await QKycSessions.getKycSessionWithDocuments(params.data.id);
+    const sessRow: any[] = Array.isArray(sessRowResult) ? sessRowResult : [];
+    if (!sessRow.length || !sessRow[0]) {
+      return res.status(404).json({ error: 'session_not_found' });
+    }
+    const sessRowData = sessRow[0];
+    const docType = (sessRowData.document_type || 'ID_CARD') as 'ID_CARD'|'DRIVER_LICENCE'|'PASSPORT';
     const missing: string[] = [];
-    if (!sessRow[0]?.selfie_doc_id) missing.push('selfie');
+    if (!sessRowData.selfie_doc_id) missing.push('selfie');
     if (docType === 'ID_CARD') {
-      if (!sessRow[0]?.id_front_doc_id) missing.push('id_front');
-      if (!sessRow[0]?.id_back_doc_id) missing.push('id_back');
-      if (!sessRow[0]?.id_hold_doc_id) missing.push('id_hold');
+      if (!sessRowData.id_front_doc_id) missing.push('id_front');
+      if (!sessRowData.id_back_doc_id) missing.push('id_back');
+      if (!sessRowData.id_hold_doc_id) missing.push('id_hold');
     } else if (docType === 'DRIVER_LICENCE') {
-      if (!sessRow[0]?.id_front_doc_id) missing.push('drivers_front');
-      if (!sessRow[0]?.id_hold_doc_id) missing.push('id_hold');
+      if (!sessRowData.id_front_doc_id) missing.push('drivers_front');
+      if (!sessRowData.id_hold_doc_id) missing.push('id_hold');
     } else if (docType === 'PASSPORT') {
-      if (!sessRow[0]?.id_front_doc_id) missing.push('passport');
-      if (!sessRow[0]?.id_hold_doc_id) missing.push('id_hold');
+      if (!sessRowData.id_front_doc_id) missing.push('passport');
+      if (!sessRowData.id_hold_doc_id) missing.push('id_hold');
     }
     if (missing.length) return res.status(400).json({ error: 'required_documents_missing', missing });
     
     // Attempt limits (per user per 24h)
-    const attempts = await AppDataSource.query(
-      `SELECT COUNT(1) AS cnt FROM kyc_sessions WHERE user_id=@0 AND created_at >= DATEADD(DAY, -1, GETUTCDATE())`,
-      [req.user!.id]
-    );
-    const cnt = Number(attempts?.[0]?.cnt || 0);
+    const attemptsResult: unknown = await QKycSessions.countKycSessionAttemptsLast24Hours(req.user!.id);
+    const attempts: any[] = Array.isArray(attemptsResult) ? attemptsResult : [];
+    const cnt = Number(attempts[0]?.cnt || 0);
     if (cnt >= env.KYC_MAX_ATTEMPTS_PER_DAY) return res.status(429).json({ error: 'attempt_limit_reached', limit: env.KYC_MAX_ATTEMPTS_PER_DAY });
 
     // Get user email for notifications
-    const userInfo = await AppDataSource.query(
-      'SELECT TOP 1 email FROM users WHERE id=@0',
-      [req.user!.id]
-    );
+    const userInfoResult: unknown = await QUsers.getUserEmailById(req.user!.id);
+    const userInfo: any[] = Array.isArray(userInfoResult) ? userInfoResult : [];
     
-    if (!userInfo.length) {
+    if (!userInfo.length || !userInfo[0]) {
       return res.status(404).json({ error: 'user_not_found' });
     }
+    const userInfoRow = userInfo[0];
     
     // Try to queue job, fallback to synchronous processing if Redis unavailable
     const { getKycQueue, isKycQueueAvailable } = await import('../config/queue');
@@ -579,7 +568,7 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       const job = await kycQueue.add({
         kycSessionId: params.data.id,
         userId: req.user!.id,
-        email: userInfo[0].email
+        email: userInfoRow.email
       }, {
         attempts: 3,
         backoff: {
@@ -602,18 +591,13 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       // Fallback to synchronous processing
       console.warn(`[KYC API] Redis unavailable, processing session ${params.data.id} synchronously`);
       
-      await AppDataSource.query(
-        'UPDATE kyc_sessions SET status=@0, processed_at=@1 WHERE id=@2',
-        ['PROCESSING', new Date(), params.data.id]
-      );
+      await QKycSessions.updateKycSessionStatus(params.data.id, 'PROCESSING', new Date());
       
       try {
         await runKyc(params.data.id);
         
-        const statusResult = await AppDataSource.query(
-          'SELECT TOP 1 status FROM kyc_sessions WHERE id=@0',
-          [params.data.id]
-        );
+        const statusResultData: unknown = await QKycSessions.getKycSessionStatus(params.data.id);
+        const statusResult: any[] = Array.isArray(statusResultData) ? statusResultData : [];
         
         const finalStatus = statusResult[0]?.status || 'UNKNOWN';
         
@@ -621,7 +605,7 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
         try {
           const { sendKycCompletionEmail } = await import('../services/email');
           await sendKycCompletionEmail({
-            email: userInfo[0].email,
+            email: userInfoRow.email,
             kycSessionId: params.data.id,
             status: finalStatus,
             passed: finalStatus === 'PASSED'
@@ -638,10 +622,7 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
         });
       } catch (err: any) {
         console.error(`[KYC API] Synchronous processing failed:`, err);
-        await AppDataSource.query(
-          'UPDATE kyc_sessions SET status=@0, notes=@1 WHERE id=@2',
-          ['FAILED', err.message, params.data.id]
-        );
+        await QKycSessions.updateKycSessionStatusWithNotes(params.data.id, 'FAILED', err.message);
         return res.status(500).json({ error: 'kyc_processing_failed', message: err.message });
       }
     }
@@ -653,27 +634,24 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
 });
 
 // GET /kyc/sessions/:id/status — polling endpoint for async KYC processing
-router.get('/kyc/sessions/:id/status', requireAuth, requireKycSessionOwner(), async (req, res) => {
+router.get('/kyc/sessions/:id/status', requireAuth, requireKycSessionOwner(), async (req: Request, res: Response) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
-    const session = await AppDataSource.query(
-      `SELECT status, processed_at, notes, created_at 
-       FROM kyc_sessions WHERE id=@0`,
-      [params.data.id]
-    );
+    const sessionResult: unknown = await QKycSessions.getKycSessionStatusWithMetadata(params.data.id);
+    const session: any[] = Array.isArray(sessionResult) ? sessionResult : [];
     
-    if (!session.length) {
+    if (!session.length || !session[0]) {
       return res.status(404).json({ error: 'session_not_found' });
     }
     
     const result = session[0];
     
     // If completed, include full result
-    if (['PASSED', 'FAILED', 'PENDING_REVIEW'].includes(result.status)) {
+    if (result.status && ['PASSED', 'FAILED', 'PENDING_REVIEW'].includes(result.status)) {
       const fullResult = await getKycResult(params.data.id);
       return res.json({
         status: result.status,
@@ -698,7 +676,7 @@ router.get('/kyc/sessions/:id/status', requireAuth, requireKycSessionOwner(), as
   }
 });
 
-router.get('/kyc/sessions/:id/result', requireAuth, requireKycSessionOwner(), async (req, res) => {
+router.get('/kyc/sessions/:id/result', requireAuth, requireKycSessionOwner(), async (req: Request, res: Response) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   try {
@@ -714,15 +692,16 @@ router.get('/kyc/sessions/:id/result', requireAuth, requireKycSessionOwner(), as
 });
 
 // POST /kyc/sessions/:id/type — set intended document type for this session
-router.post('/kyc/sessions/:id/type', requireAuth, requireKycSessionOwner(), async (req, res) => {
+router.post('/kyc/sessions/:id/type', requireAuth, requireKycSessionOwner(), async (req: Request, res: Response) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   const body = z.object({ documentType: z.enum(['ID_CARD','DRIVER_LICENCE','PASSPORT']) }).safeParse(req.body);
   if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request' });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const r = await AppDataSource.query('UPDATE kyc_sessions SET document_type=@0 OUTPUT INSERTED.id WHERE id=@1', [body.data.documentType, params.data.id]);
+    const rResult: unknown = await QKycSessions.updateKycSessionDocumentType(params.data.id, body.data.documentType);
+    const r: any[] = Array.isArray(rResult) ? rResult : [];
     // In SQL Server, check if any rows were affected by looking at the result array length
-    if (!r || !Array.isArray(r) || r.length === 0) {
+    if (!r || r.length === 0) {
       return res.status(404).json({ error: 'session_not_found' });
     }
     await audit({ actorId: req.user!.id, action: 'kyc.set_document_type', resourceType: 'kyc_session', resourceId: String(params.data.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { documentType: body.data.documentType } });
@@ -737,30 +716,34 @@ router.post('/kyc/sessions/:id/type', requireAuth, requireKycSessionOwner(), asy
 export default router;
 
 // POST /kyc/sessions/:id/certificate
-router.post('/kyc/sessions/:id/certificate', requireAuth, requireKycSessionOwner(), async (req, res) => {
+router.post('/kyc/sessions/:id/certificate', requireAuth, requireKycSessionOwner(), async (req: Request, res: Response) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const sess = await AppDataSource.query('SELECT TOP 1 id, user_id, status, selfie_doc_id, id_front_doc_id, id_back_doc_id FROM kyc_sessions WHERE id=@0 ORDER BY id', [params.data.id]);
-    if (!sess.length) return res.status(404).json({ error: 'session_not_found' });
-    if (sess[0].status !== 'PASSED') return res.status(409).json({ error: 'kyc_not_passed' });
+    const sessResult: unknown = await QKycSessions.getKycSessionForCertificate(params.data.id);
+    const sess: any[] = Array.isArray(sessResult) ? sessResult : [];
+    if (!sess.length || !sess[0]) return res.status(404).json({ error: 'session_not_found' });
+    const sessData = sess[0];
+    if (sessData.status !== 'PASSED') return res.status(409).json({ error: 'kyc_not_passed' });
 
     const docIds: Array<{ role: string; id: number | null }> = [
-      { role: 'selfie', id: sess[0].selfie_doc_id },
-      { role: 'id_front', id: sess[0].id_front_doc_id },
-      { role: 'id_back', id: sess[0].id_back_doc_id },
-      { role: 'id_hold', id: sess[0].id_hold_doc_id },
+      { role: 'selfie', id: sessData.selfie_doc_id },
+      { role: 'id_front', id: sessData.id_front_doc_id },
+      { role: 'id_back', id: sessData.id_back_doc_id },
+      { role: 'id_hold', id: sessData.id_hold_doc_id },
     ];
     const files: Record<string, string | undefined> = {};
     for (const d of docIds) {
       if (!d.id) continue;
-      const rows = await AppDataSource.query('SELECT TOP 1 file_path FROM kyc_documents WHERE id=@0 ORDER BY id', [d.id]);
-      if (rows.length) files[d.role] = rows[0].file_path as string;
+      const rowsResult: unknown = await QKycDocuments.getKycDocumentFilePath(d.id);
+      const rows: any[] = Array.isArray(rowsResult) ? rowsResult : [];
+      if (rows.length && rows[0]) files[d.role] = rows[0].file_path as string;
     }
 
-    const ident = await AppDataSource.query('SELECT * FROM identities WHERE kyc_session_id=@0 ORDER BY id DESC', [params.data.id]);
-    const details = ident.length ? ident[0] : {};
+    const identResult: unknown = await QIdentities.getIdentityBySessionId(params.data.id);
+    const ident: any[] = Array.isArray(identResult) ? identResult : [];
+    const details = ident.length && ident[0] ? ident[0] : {};
 
     let documentType: 'NATIONAL_ID' | 'PASSPORT' | 'DRIVERS' = 'NATIONAL_ID';
     if (files['passport']) documentType = 'PASSPORT';
@@ -786,22 +769,46 @@ router.post('/kyc/sessions/:id/certificate', requireAuth, requireKycSessionOwner
 });
 
 // GET /kyc/status?days=90 → checks latest PASSED session in last N days for the current user
-router.get('/kyc/status', requireAuth, async (req, res) => {
+router.get('/kyc/status', requireAuth, async (req: Request, res: Response) => {
   const days = Number.isFinite(Number(req.query.days)) ? Number(req.query.days) : 90;
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query(
-      `SELECT TOP 1 ks.updated_at
-       FROM kyc_sessions ks
-       WHERE ks.user_id = @0 AND ks.status='PASSED'
-       ORDER BY ks.updated_at DESC`,
-      [req.user!.id]
-    );
-    if (!rows.length) return res.json({ verified: false, lastPassedAt: null, maxAgeDays: days });
-    const updatedAtIso = new Date(rows[0].updated_at).toISOString();
-    const ageMs = Date.now() - Date.parse(rows[0].updated_at);
-    const within = ageMs <= days * 24 * 60 * 60 * 1000;
-    return res.json({ verified: within, lastPassedAt: updatedAtIso, maxAgeDays: days });
+    
+    // Get user KYC status from users table
+    const uRowsResult: unknown = await QUsers.getUserKycStatus(req.user!.id);
+    const uRows: any[] = Array.isArray(uRowsResult) ? uRowsResult : [];
+    const u = uRows[0];
+    
+    if (!u) return res.status(404).json({ error: 'user_not_found' });
+    
+    const kycStatus = u.kyc_status || 'NONE';
+    const kycPassedAt = u.kyc_passed_at;
+    const kycValidUntil = u.kyc_valid_until;
+    
+    // Check if identity exists
+    const identityRowsResult: unknown = await QIdentities.getIdentityByUserId(req.user!.id);
+    const identityRows: any[] = Array.isArray(identityRowsResult) ? identityRowsResult : [];
+    const identity = identityRows[0];
+    
+    const hasIdentity = !!identity;
+    const isExpired = !kycValidUntil || new Date(kycValidUntil) < new Date();
+    
+    // User is ACTUALLY verified only if:
+    // 1. Status is PASSED
+    // 2. Identity record exists
+    // 3. KYC not expired
+    const isActuallyVerified = kycStatus === 'PASSED' && hasIdentity && !isExpired;
+    
+    return res.json({
+      ok: true,
+      verified: isActuallyVerified,
+      withinWindow: isActuallyVerified,
+      passedAt: kycPassedAt,
+      validUntil: kycValidUntil,
+      hasIdentity: hasIdentity,
+      kycStatus: kycStatus,
+      maxAgeDays: days
+    });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error(err);
@@ -811,27 +818,23 @@ router.get('/kyc/status', requireAuth, async (req, res) => {
 
 
 // GET /kyc/profile → returns Not Verified or the user's KYC details from users table
-router.get('/kyc/profile', requireAuth, async (req, res) => {
+router.get('/kyc/profile', requireAuth, async (req: Request, res: Response) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     // KYC status is now stored in users table directly
-    const prof = await AppDataSource.query(
-      `SELECT kyc_status, kyc_passed_at as verified_at, kyc_valid_until as expires_at, updated_at FROM users WHERE id=@0`,
-      [req.user!.id]
-    );
-    if (!prof.length || !prof[0].verified_at || prof[0].kyc_status === 'NONE') {
+    const profResult: unknown = await QUsers.getUserKycProfile(req.user!.id);
+    const prof: any[] = Array.isArray(profResult) ? profResult : [];
+    if (!prof.length || !prof[0] || !prof[0].verified_at || prof[0].kyc_status === 'NONE') {
       return res.json({ verified: false, status: prof[0]?.kyc_status || 'NONE', profile: null });
     }
+    const profData = prof[0];
     // Find latest identity for the user's latest session
-    const sess = await AppDataSource.query(
-      `SELECT TOP 1 id FROM kyc_sessions WHERE user_id=@0 AND status='PASSED' ORDER BY updated_at DESC`,
-      [req.user!.id]
-    );
-    if (!sess.length) return res.json({ verified: false, status: 'NONE', profile: null });
-    const ident = await AppDataSource.query(
-      `SELECT TOP 1 last_name AS surname, first_name AS first_names, id_type, id_number, date_of_birth AS dob, nationality AS country, sex AS gender FROM identities WHERE kyc_session_id=@0`,
-      [sess[0].id]
-    );
+    const sessResult: unknown = await QKycSessions.getLatestPassedKycSession(req.user!.id);
+    const sess: any[] = Array.isArray(sessResult) ? sessResult : [];
+    if (!sess.length || !sess[0]) return res.json({ verified: false, status: 'NONE', profile: null });
+    const sessData = sess[0];
+    const identResult: unknown = await QIdentities.getIdentityFormattedBySessionId(sessData.id);
+    const ident: any[] = Array.isArray(identResult) ? identResult : [];
     const p = ident[0] || {};
     return res.json({
       verified: true,
@@ -844,9 +847,9 @@ router.get('/kyc/profile', requireAuth, async (req, res) => {
         dob: p.dob || null,
         country: p.country || null,
         gender: p.gender || null,
-        verified_at: prof[0].verified_at,
-        latest_kyc_session_id: sess[0].id,
-        updated_at: prof[0].updated_at,
+        verified_at: profData.verified_at,
+        latest_kyc_session_id: sessData.id,
+        updated_at: profData.updated_at,
       },
     });
   } catch (err) {

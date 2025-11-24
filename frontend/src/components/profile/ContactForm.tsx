@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState, type FC, type ReactNode, type ChangeEvent, type FormEvent, type MouseEvent, type KeyboardEvent, type ChangeEventHandler } from 'react';
 import {
   Box,
   TextField,
@@ -22,7 +22,7 @@ interface ContactFormProps {
   onCancel?: () => void;
 }
 
-export const ContactForm: React.FC<ContactFormProps> = ({ contact, onSubmit, onCancel }) => {
+export const ContactForm: FC<ContactFormProps> = ({ contact, onSubmit, onCancel }) => {
   const [formData, setFormData] = useState<ContactFormData>({
     mobile_country_code: contact?.mobile_country_code || '+264',
     mobile_number: contact?.mobile_number || '',
@@ -36,7 +36,7 @@ export const ContactForm: React.FC<ContactFormProps> = ({ contact, onSubmit, onC
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | { name?: string; value: unknown }>) => {
+  const handleChange = (e: ChangeEvent<HTMLInputElement | { name?: string; value: unknown }>) => {
     const { name, value, type } = e.target as HTMLInputElement;
     const checked = (e.target as HTMLInputElement).checked;
     
@@ -46,7 +46,7 @@ export const ContactForm: React.FC<ContactFormProps> = ({ contact, onSubmit, onC
     }));
   };
   
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);

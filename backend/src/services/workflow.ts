@@ -1,4 +1,4 @@
-import { AppDataSource } from '../config/typeorm.ops.minimal';
+import { AppDataSource } from '../config/typeorm.ops';
 import { workflow as QWorkflow } from '../queries';
 import { readFileSync } from 'fs';
 import path from 'path';

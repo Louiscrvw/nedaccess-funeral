@@ -29,7 +29,7 @@ const formatOptionsSchema = z.object({
 }).optional();
 
 // Field schema
-export const fieldSchema = z.object({
+export const fieldSchema: z.ZodType<any> = z.object({
   key: z.string().min(1),
   label: z.string().min(1),
   type: z.union([

@@ -209,7 +209,7 @@ export class SftpService {
       Buffer.from(encryptionKey, 'utf8').copy(keyBuffer);
       
       const parts = encrypted.split(':');
-      if (parts.length !== 2) {
+      if (parts.length !== 2 || !parts[0] || !parts[1]) {
         logger.warn('Invalid encrypted password format, treating as plain text');
         return encrypted;
       }
@@ -217,7 +217,7 @@ export class SftpService {
       const ivBuffer = Buffer.from(parts[0], 'hex');
       const decipher = createDecipheriv('aes-256-cbc', keyBuffer, ivBuffer);
       
-      let decrypted = decipher.update(parts[1], 'hex', 'utf8');
+      let decrypted: string = decipher.update(parts[1], 'hex', 'utf8');
       decrypted += decipher.final('utf8');
       return decrypted;
     } catch (error) {
@@ -262,7 +262,7 @@ export class SftpService {
       Buffer.from(encryptionKey, 'utf8').copy(keyBuffer);
       
       const parts = encrypted.split(':');
-      if (parts.length !== 2) {
+      if (parts.length !== 2 || !parts[0] || !parts[1]) {
         logger.warn('Invalid encrypted private key format, treating as plain text');
         return encrypted;
       }
@@ -270,7 +270,7 @@ export class SftpService {
       const ivBuffer = Buffer.from(parts[0], 'hex');
       const decipher = createDecipheriv('aes-256-cbc', keyBuffer, ivBuffer);
       
-      let decrypted = decipher.update(parts[1], 'hex', 'utf8');
+      let decrypted: string = decipher.update(parts[1], 'hex', 'utf8');
       decrypted += decipher.final('utf8');
       return decrypted;
     } catch (error) {

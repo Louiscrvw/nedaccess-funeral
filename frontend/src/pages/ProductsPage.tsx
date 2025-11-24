@@ -9,7 +9,7 @@ import { useKycStatus } from '../hooks/useKycStatus';
 import logger from '../lib/logger';
 import { useLoading } from '../contexts/LoadingContext';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
-import React from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 const mockProducts = [
   { key: 'loan_basic', name: 'Basic Loan', description: 'Quick loan application', requiresKyc: true },
@@ -24,8 +24,8 @@ export function ProductsPage() {
   const { showWarning } = useNotificationHelpers();
 
   // Duplicate modal state
-  const [dupOpen, setDupOpen] = React.useState(false);
-  const [dupInfo, setDupInfo] = React.useState<{ applicationId: number; productName: string; status: string } | null>(null);
+  const [dupOpen, setDupOpen] = useState(false);
+  const [dupInfo, setDupInfo] = useState<{ applicationId: number; productName: string; status: string } | null>(null);
 
   // Use the custom KYC status hook
   const { isVerified, kycStatusLoading } = useKycStatus();
@@ -39,10 +39,10 @@ export function ProductsPage() {
 
   // Fetch forms for each product and filter by visibility/targetAudience
   const userRoles = (useAuthStore.getState().user?.roles || ['user']) as string[];
-  const formsCacheRef = React.useRef<Record<string, { v: string; form: any }>>({});
-  const [visibleProducts, setVisibleProducts] = React.useState<any[]>([]);
+  const formsCacheRef = useRef<Record<string, { v: string; form: any }>>({});
+  const [visibleProducts, setVisibleProducts] = useState<any[]>([]);
 
-  React.useEffect(() => {
+  useEffect(() => {
     let cancelled = false;
     async function loadFormsAndFilter() {
       const products = productsQuery.data ?? mockProducts;

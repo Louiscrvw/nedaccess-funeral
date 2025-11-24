@@ -16,9 +16,9 @@ import type {
  * Get field value from form data using dot notation
  * 
  * Supports both direct property access and nested paths:
- * - "field_name" → formData.field_name
- * - "section.field" → formData.section?.field
- * - "parent.child.grandchild" → formData.parent?.child?.grandchild
+ * - "field_name" -> formData.field_name
+ * - "section.field" -> formData.section?.field
+ * - "parent.child.grandchild" -> formData.parent?.child?.grandchild
  * 
  * @param formData - The form data object
  * @param path - Field path (supports dot notation)
@@ -29,13 +29,13 @@ export function getFieldValue(
   path: string
 ): Primitive {
   if (!formData || typeof formData !== 'object') {
-    console.log('❌ getFieldValue: formData is not an object', { formData, path });
+    // console.log('[EMOJI] getFieldValue: formData is not an object', { formData, path });
     return undefined;
   }
   
   // Direct property access (no dots in path)
   if (Object.prototype.hasOwnProperty.call(formData, path)) {
-    console.log('✅ getFieldValue: Direct property found', { path, value: formData[path] });
+    // console.log(' getFieldValue: Direct property found', { path, value: formData[path] });
     return formData[path];
   }
   
@@ -43,21 +43,21 @@ export function getFieldValue(
   const parts = path.split('.');
   let current: any = formData;
   
-  console.log('🔍 getFieldValue: Starting traversal', { path, parts, formDataKeys: Object.keys(formData) });
+  // console.log('[SEARCH][EMOJI] getFieldValue: Starting traversal', { path, parts, formDataKeys: Object.keys(formData) });
   
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
-    console.log(`  Step ${i}: part="${part}", current type=${typeof current}, current keys=`, 
-      typeof current === 'object' && current !== null ? Object.keys(current) : 'N/A');
+    // console.log(`  Step ${i}: part="${part}", current type=${typeof current}, current keys=`, 
+    //   typeof current === 'object' && current !== null ? Object.keys(current) : 'N/A');
     
     if (current == null || typeof current !== 'object') {
-      console.log('❌ getFieldValue: Traversal failed - current is not an object', { path, failedAt: i, part });
+      // console.log('[EMOJI] getFieldValue: Traversal failed - current is not an object', { path, failedAt: i, part });
       return undefined;
     }
     current = current[part];
   }
   
-  console.log('✅ getFieldValue: Traversal complete', { path, finalValue: current });
+  // console.log(' getFieldValue: Traversal complete', { path, finalValue: current });
   return current;
 }
 
@@ -74,13 +74,13 @@ export function evaluateConditionRule(
 ): boolean {
   const fieldValue = getFieldValue(formData, rule.fieldKey);
   
-  console.log('[formConditions] Evaluating rule:', {
-    fieldKey: rule.fieldKey,
-    operator: rule.operator,
-    expectedValue: rule.value,
-    actualValue: fieldValue,
-    formData
-  });
+  // console.log('[formConditions] Evaluating rule:', {
+  //   fieldKey: rule.fieldKey,
+  //   operator: rule.operator,
+  //   expectedValue: rule.value,
+  //   actualValue: fieldValue,
+  //   formData
+  // });
   
   switch (rule.operator) {
     case 'eq':
@@ -175,13 +175,13 @@ export function evaluateSimpleWhen(
 ): boolean {
   const fieldValue = getFieldValue(formData, when.field);
   
-  console.log('[formConditions] Evaluating simple when:', {
-    field: when.field,
-    expectedEquals: when.equals,
-    expectedIn: when.in,
-    actualValue: fieldValue,
-    formData
-  });
+  // console.log('[formConditions] Evaluating simple when:', {
+  //   field: when.field,
+  //   expectedEquals: when.equals,
+  //   expectedIn: when.in,
+  //   actualValue: fieldValue,
+  //   formData
+  // });
   
   if (when.equals !== undefined) {
     return fieldValue === when.equals;
@@ -243,13 +243,14 @@ export function isFieldVisible(
   // Check visibility condition
   const result = evaluateVisibilityCondition(field.visibleWhen, formData);
   
-  console.log('[formConditions] Field visibility:', {
-    fieldKey: field.key,
-    hasVisibleWhen: !!field.visibleWhen,
-    visibleWhen: field.visibleWhen,
-    result,
-    formData
-  });
+  // Debug logging disabled - causes browser crash with excessive logs
+  // console.log('[formConditions] Field visibility:', {
+  //   fieldKey: field.key,
+  //   hasVisibleWhen: !!field.visibleWhen,
+  //   visibleWhen: field.visibleWhen,
+  //   result,
+  //   formData
+  // });
   
   return result;
 }

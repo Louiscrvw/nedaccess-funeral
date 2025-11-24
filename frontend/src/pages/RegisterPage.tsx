@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Box, Button, Container, Link, Stack, TextField, Typography, LinearProgress, Card, CardContent, Divider, Chip, IconButton, InputAdornment } from '@mui/material';
 import { Visibility, VisibilityOff, PersonAdd, Phone, Email, Lock, Security } from '@mui/icons-material';
 import { AuthApi } from '../lib/api';
@@ -13,7 +13,7 @@ export function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [cellPhone, setCellPhone] = useState('');
 
-  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhoneChange = (e: ChangeEvent<HTMLInputElement>) => {
     let value = e.target.value;
     
     // Remove all non-digit characters except +
@@ -114,7 +114,7 @@ export function RegisterPage() {
     return { score, feedback };
   };
 
-  const handlePasswordChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePasswordChange = (e: ChangeEvent<HTMLInputElement>) => {
     const newPassword = e.target.value;
     setPassword(newPassword);
     
@@ -126,7 +126,7 @@ export function RegisterPage() {
     }
   };
 
-  const onSubmit = async (e: React.FormEvent) => {
+  const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     
     // Basic validation
@@ -488,7 +488,7 @@ export function RegisterPage() {
                         color={password === confirmPassword ? 'success.main' : 'error.main'} 
                         sx={{ mt: 0.5, display: 'block' }}
                       >
-                        {password === confirmPassword ? '✓ Passwords match' : '✗ Passwords do not match'}
+                        {password === confirmPassword ? '✓ Passwords match' : '✗ Passwords do not match'}
                       </Typography>
                     )}
                   </Box>

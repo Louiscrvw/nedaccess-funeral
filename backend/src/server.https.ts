@@ -14,7 +14,7 @@ import fs from 'fs';
 import app from './app';
 import { env } from './config/env';
 import { config } from './config/config';
-import { AppDataSource } from './config/typeorm.ops.minimal';
+import { AppDataSource } from './config/typeorm.ops';
 import { LogsDataSource } from './config/typeorm.logs';
 
 const port = config.server.port;

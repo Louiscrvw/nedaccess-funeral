@@ -4,10 +4,10 @@ import { z } from 'zod';
 import { requireAuth, requireOwnerOrRole } from '../middleware/auth';
 import { requireRecentKyc } from '../middleware/kycPolicy';
 import { requireAgentOrOwner, skipKycForAgents } from '../middleware/agent';
-import { AppDataSource } from '../config/typeorm.ops';
 import { fetchFormByProductId } from '../services/forms';
 import type { Field, GroupField } from '../types/form';
 import { audit } from '../services/audit';
+import { applications as QApplications } from '../queries';
 
 const router = Router();
 
@@ -26,9 +26,9 @@ function zodForField(field: Field): z.ZodTypeAny {
       return s;
     }
     case 'numeric': {
-      let n = z.number();
-      if (typeof (field as any).min === 'number') n = n.min((field as any).min);
-      if (typeof (field as any).max === 'number') n = n.max((field as any).max);
+      let n = z.number().nullable();
+      if (typeof (field as any).min === 'number') n = n.refine((v) => v === null || v >= (field as any).min, { message: `Must be at least ${(field as any).min}` });
+      if (typeof (field as any).max === 'number') n = n.refine((v) => v === null || v <= (field as any).max, { message: `Must be at most ${(field as any).max}` });
       return n;
     }
     case 'boolean':
@@ -64,7 +64,18 @@ function zodForSection(section: any): z.ZodTypeAny {
     const itemShape: Record<string, z.ZodTypeAny> = {};
     for (const f of section.fields as Field[]) {
       if (f.type === 'group' || f.type === 'repeater') continue; // keep scalar-only for repeater items for now
-      itemShape[f.key] = zodForField(f);
+      const isRequired = (f as any).required === true;
+      let base = zodForField(f);
+      
+      // For required numeric fields, ensure they're numbers (not null)
+      if (f.type === 'numeric' && isRequired) {
+        let numSchema: z.ZodNumber = z.number();
+        if (typeof (f as any).min === 'number') numSchema = numSchema.min((f as any).min);
+        if (typeof (f as any).max === 'number') numSchema = numSchema.max((f as any).max);
+        base = numSchema;
+      }
+      
+      itemShape[f.key] = isRequired ? base : base.optional();
     }
     return z.array(z.object(itemShape));
   }
@@ -81,7 +92,7 @@ function zodForSection(section: any): z.ZodTypeAny {
 router.put('/:id/section/:sectionKey', requireAuth, limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
   const parsed = bodySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
-  const applicationId = req.params.id;
+  const applicationId = Number(req.params.id);
   const sectionKey = String(req.params.sectionKey || '').trim();
   if (!sectionKey) return res.status(400).json({ error: 'sectionKey_required' });
 
@@ -107,22 +118,37 @@ router.put('/:id/section/:sectionKey', requireAuth, limiter, requireAgentOrOwner
 
     const itemsCount = Array.isArray(result.data) ? result.data.length : 1;
 
-    const exists = await AppDataSource.query('SELECT TOP 1 1 FROM application_section_answers WHERE application_id=@0 AND section_key=@1', [applicationId, sectionKey]);
+    // Check if this is an agent application and use the appropriate table
+    const isAgentApplication = appLookup.isAgentApplication;
     const val = JSON.stringify(result.data);
-    if (exists && exists.length) {
-      await AppDataSource.query('UPDATE application_section_answers SET section_json=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND section_key=@1', [applicationId, sectionKey, val]);
+
+    if (isAgentApplication) {
+      // Use agent_application_section_answers table
+      const queries = await import('../queries');
+      const exists = await queries.agentApplications.getAgentApplicationSectionAnswer(applicationId, sectionKey);
+      if (exists && exists.length) {
+        await queries.agentApplications.updateAgentApplicationSectionAnswer(applicationId, sectionKey, val);
+      } else {
+        await queries.agentApplications.insertAgentApplicationSectionAnswer(applicationId, sectionKey, val);
+      }
     } else {
-      await AppDataSource.query('INSERT INTO application_section_answers (application_id, section_key, section_json) VALUES (@0, @1, @2)', [applicationId, sectionKey, val]);
+      // Use application_section_answers table (regular applications)
+      const exists = await QApplications.getApplicationSectionAnswer(applicationId, sectionKey);
+      if (exists && exists.length) {
+        await QApplications.updateApplicationSectionAnswer(applicationId, sectionKey, val);
+      } else {
+        await QApplications.insertApplicationSectionAnswer(applicationId, sectionKey, val);
+      }
     }
 
     await audit({
       actorId: req.user!.id,
       action: 'section.save',
-      resourceType: 'application',
+      resourceType: isAgentApplication ? 'agent_application' : 'application',
       resourceId: String(applicationId),
       applicationId: String(applicationId),
       ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
-      meta: { sectionKey, itemsCount },
+      meta: { sectionKey, itemsCount, isAgentApplication },
     });
 
     return res.json({ ok: true, itemsCount });

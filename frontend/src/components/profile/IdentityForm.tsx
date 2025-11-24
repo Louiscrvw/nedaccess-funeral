@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState, type FC, type ReactNode, type ChangeEvent, type FormEvent, type MouseEvent, type KeyboardEvent, type ChangeEventHandler } from 'react';
 import {
   Box,
   TextField,
@@ -19,7 +19,7 @@ interface IdentityFormProps {
   onCancel?: () => void;
 }
 
-export const IdentityForm: React.FC<IdentityFormProps> = ({ identity, onSubmit, onCancel }) => {
+export const IdentityForm: FC<IdentityFormProps> = ({ identity, onSubmit, onCancel }) => {
   const [formData, setFormData] = useState<Partial<IdentityFormData>>({
     title: identity?.title || '',
     first_name: identity?.first_name || '',
@@ -43,12 +43,12 @@ export const IdentityForm: React.FC<IdentityFormProps> = ({ identity, onSubmit, 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | { name?: string; value: unknown }>) => {
+  const handleChange = (e: ChangeEvent<HTMLInputElement | { name?: string; value: unknown }>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name as string]: value || null }));
   };
   
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);

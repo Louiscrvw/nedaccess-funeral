@@ -30,15 +30,15 @@ export async function collectCurrentAnswers(applicationId: number, isAgentApplic
   }
 
   const sectionRows = await AppDataSource.query(
-    `SELECT section_key, section_json FROM ${sectionsTable} WHERE application_id=@0`,
+    `SELECT section_key, section_data FROM ${sectionsTable} WHERE application_id=@0`,
     [applicationId]
   );
   const sections: Record<string, unknown> = {};
   for (const r of sectionRows) {
     try {
-      sections[r.section_key] = typeof r.section_json === 'string' ? JSON.parse(r.section_json) : r.section_json;
+      sections[r.section_key] = typeof r.section_data === 'string' ? JSON.parse(r.section_data) : r.section_data;
     } catch {
-      sections[r.section_key] = r.section_json;
+      sections[r.section_key] = r.section_data;
     }
   }
 

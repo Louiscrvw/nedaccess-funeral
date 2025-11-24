@@ -30,6 +30,44 @@ export interface SimpleWhen {
   in?: Primitive[];
 }
 
+// API Configuration for orchestrated external API calls
+export interface FieldApiConfig {
+  // Prefill field value from API
+  prefillApi?: {
+    orchestrator: string;      // e.g., "nedbank_funeral"
+    action: string;            // e.g., "getDemographics"
+    mapping: string;           // e.g., "parsed.firstNames"
+  };
+  
+  // Validate field value via API
+  validateApi?: {
+    orchestrator: string;
+    action: string;            // e.g., "validateCoverAmount"
+    debounceMs?: number;       // Default: 500
+  };
+  
+  // Trigger API call on field change
+  onChangeApi?: {
+    orchestrator: string;
+    action: string;            // e.g., "updateMaxDependants"
+  };
+}
+
+// Section-level API configuration
+export interface SectionApiConfig {
+  // Called when section becomes visible/active
+  onEnter?: {
+    orchestrator: string;
+    action: string;            // e.g., "loadAccounts"
+  };
+  
+  // Called before navigating away from section
+  onExit?: {
+    orchestrator: string;
+    action: string;            // e.g., "acceptQuote"
+  };
+}
+
 export interface FieldBase {
   key: string;
   label: string;
@@ -52,6 +90,7 @@ export interface FieldBase {
   prefillFromKyc?: string | undefined;
   readonly?: boolean;
   userside?: boolean;
+  apiConfig?: FieldApiConfig;
 }
 
 export interface TextField extends FieldBase {
@@ -135,6 +174,7 @@ export interface BaseSection {
   description?: string;
   visibleWhen?: Condition | SimpleWhen;
   fields: Field[];
+  apiConfig?: SectionApiConfig;
 }
 
 export interface RepeaterSection {

@@ -51,6 +51,48 @@ export interface SimpleWhen {
 export type VisibilityCondition = Condition | SimpleWhen;
 
 /**
+ * Field-level API configuration for orchestrated external API calls
+ */
+export interface FieldApiConfig {
+  // Prefill field value from API
+  prefillApi?: {
+    orchestrator: string;      // e.g., "nedbank_funeral"
+    action: string;            // e.g., "getDemographics"
+    mapping: string;           // e.g., "parsed.firstNames"
+  };
+  
+  // Validate field value via API
+  validateApi?: {
+    orchestrator: string;
+    action: string;            // e.g., "validateCoverAmount"
+    debounceMs?: number;       // Default: 500
+  };
+  
+  // Trigger API call on field change
+  onChangeApi?: {
+    orchestrator: string;
+    action: string;            // e.g., "updateMaxDependants"
+  };
+}
+
+/**
+ * Section-level API configuration
+ */
+export interface SectionApiConfig {
+  // Called when section becomes visible/active
+  onEnter?: {
+    orchestrator: string;
+    action: string;            // e.g., "loadAccounts"
+  };
+  
+  // Called before navigating away from section
+  onExit?: {
+    orchestrator: string;
+    action: string;            // e.g., "acceptQuote"
+  };
+}
+
+/**
  * Date format options
  */
 export type DateFormat = 'date-short' | 'date-long' | 'date-numeric';
@@ -70,7 +112,7 @@ export type FieldFormat = DateFormat | NumberFormat;
  */
 export interface FormatOptions {
   // Currency options
-  currencySymbol?: string;                        // e.g., "N$", "$", "€"
+  currencySymbol?: string;                        // e.g., "N$", "$", """
   currencyPosition?: 'prefix' | 'suffix';         // Position of currency symbol
   
   // Number options
@@ -100,6 +142,7 @@ export interface FieldBase {
   fields?: FieldBase[];                           // For group fields (nested fields)
   format?: FieldFormat;                           // Display/input format specification
   formatOptions?: FormatOptions;                  // Configuration for the specified format
+  apiConfig?: FieldApiConfig;                     // API orchestration configuration
 }
 
 /**
@@ -113,6 +156,7 @@ export interface BaseSection {
   itemLabel?: string;                   // Label for repeater items (e.g., "Asset", "Debt Item")
   visibleWhen?: VisibilityCondition;    // Condition for section visibility
   fields: FieldBase[];                  // Fields in this section
+  apiConfig?: SectionApiConfig;         // API orchestration configuration
 }
 
 /**

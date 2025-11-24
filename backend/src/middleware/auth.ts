@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
 import { verifyAccessToken } from '../services/jwt';
+import { logger } from '../utils/logger';
 
 export const requireAuth = (req: Request, res: Response, next: NextFunction) => {
   // Prefer JWT cookie or Authorization: Bearer
@@ -13,13 +14,51 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
   if (token) {
     const claims = verifyAccessToken(token);
     if (claims) {
+      // Check absolute session age (5 days = 432000 seconds)
+      const MAX_SESSION_AGE = 5 * 24 * 60 * 60; // 5 days in seconds
+      const now = Math.floor(Date.now() / 1000);
+      const sessionAge = now - (claims.sessionCreatedAt || now);
+      
+      if (sessionAge > MAX_SESSION_AGE) {
+        logger.warn('Session expired due to absolute timeout', { userId: claims.sub, sessionAge, maxAge: MAX_SESSION_AGE });
+        
+        // SECURITY: Clear cookies when session expires
+        const cookieOptions: {
+          httpOnly: boolean;
+          secure: boolean;
+          sameSite: 'strict' | 'lax';
+          path: string;
+          domain?: string;
+        } = {
+          httpOnly: true,
+          secure: env.NODE_ENV === 'production',
+          sameSite: 'lax', // Lax allows cookies on top-level navigations while blocking cross-site POSTs
+          path: '/',
+          ...(env.NODE_ENV === 'production' && env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+        };
+        
+        res.cookie('accessToken', '', { ...cookieOptions, expires: new Date(0), maxAge: 0 });
+        res.cookie('refreshToken', '', { ...cookieOptions, expires: new Date(0), maxAge: 0 });
+        res.clearCookie('accessToken', cookieOptions);
+        res.clearCookie('refreshToken', cookieOptions);
+        
+        // SECURITY: Add Clear-Site-Data header to clear browser storage on session expiration
+        res.setHeader('Clear-Site-Data', '"cache", "cookies", "storage"');
+        
+        return res.status(401).json({ 
+          error: 'session_expired',
+          message: 'Your session has expired. Please log in again.',
+          reason: 'absolute_timeout'
+        });
+      }
+      
       req.user = { id: claims.sub, roles: claims.roles || [] };
       
-      // Hint to frontend to refresh if token expires soon (< 2 minutes)
+      // Hint to frontend to refresh if token expires soon (< 10 minutes)
       const decoded = jwt.decode(token) as any;
       if (decoded?.exp) {
         const expiresIn = decoded.exp - Math.floor(Date.now() / 1000);
-        if (expiresIn < 120 && expiresIn > 0) {
+        if (expiresIn < 600 && expiresIn > 0) {
           res.setHeader('X-Token-Expiring-Soon', 'true');
         }
       }

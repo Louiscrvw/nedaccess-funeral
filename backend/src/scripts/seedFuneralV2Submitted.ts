@@ -15,7 +15,7 @@ async function getProductIdByKey(productKey: string): Promise<number> {
     'SELECT TOP 1 id FROM products WHERE key_slug=@0',
     [productKey]
   );
-  if (!rows.length) throw new Error(`Product not found: ${productKey}`);
+  if (!rows.length || !rows[0]) throw new Error(`Product not found: ${productKey}`);
   return Number(rows[0].id);
 }
 
@@ -31,6 +31,7 @@ async function createSeedUser(seedIndex: number): Promise<string> {
      VALUES (@0, @1, @2, @3, GETUTCDATE())`,
     [email.toLowerCase(), username, passwordHash, roles]
   );
+  if (!result.length || !result[0]) throw new Error('Failed to create seed user');
   return String(result[0].id);
 }
 
@@ -41,6 +42,7 @@ async function insertApplication(userId: string, productId: number): Promise<num
      VALUES (@0, @1, 'SUBMITTED')`,
     [userId, productId]
   );
+  if (!result.length || !result[0]) throw new Error('Failed to insert application');
   return Number(result[0].id);
 }
 

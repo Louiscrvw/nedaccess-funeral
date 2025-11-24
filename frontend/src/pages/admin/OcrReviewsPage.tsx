@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, type ChangeEvent } from 'react';
 import {
   Box,
   Typography,
@@ -73,7 +73,7 @@ export function OcrReviewsPage() {
     setPage(newPage);
   };
 
-  const handleChangeRowsPerPage = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChangeRowsPerPage = (event: ChangeEvent<HTMLInputElement>) => {
     setRowsPerPage(parseInt(event.target.value, 10));
     setPage(0);
   };

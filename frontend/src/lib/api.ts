@@ -95,6 +95,15 @@ api.interceptors.request.use((config) => {
 let isRedirectingUnauthorized = false;
 api.interceptors.response.use(
   (response) => {
+    // Check for token expiry warning header and refresh proactively
+    const tokenExpiringSoon = response.headers['x-token-expiring-soon'];
+    if (tokenExpiringSoon === 'true') {
+      // Import dynamically to avoid circular dependency
+      import('../lib/authRefresh').then(({ handleTokenExpiringSoon }) => {
+        handleTokenExpiringSoon();
+      });
+    }
+    
     // Log successful API response
     logger.api(`Response: ${response.config.method?.toUpperCase()} ${response.config.url}`, {
       status: response.status,
@@ -109,6 +118,16 @@ api.interceptors.response.use(
     const config = error?.config;
     const errorData = error?.response?.data;
     const url = config?.url || 'unknown';
+    
+    // Maintenance mode handling - 503 with maintenanceMode flag
+    if (status === 503 && errorData?.maintenanceMode === true) {
+      logger.warn('API', 'Maintenance mode detected - redirecting to maintenance page');
+      // Redirect to maintenance page
+      if (typeof window !== 'undefined' && !window.location.pathname.includes('/maintenance')) {
+        window.location.href = '/maintenance';
+      }
+      return Promise.reject(error);
+    }
     
     // OCR-specific error handling - 404 is expected when OCR not available yet
     if (status === 404 && url.includes('/ocr')) {
@@ -135,14 +154,14 @@ api.interceptors.response.use(
     
     // Additional debugging for 403 errors
     if (status === 403) {
-      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-      console.error('🚨 403 FORBIDDEN ERROR - AUTHENTICATION ISSUE');
-      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('============================================');
+      console.error('403 FORBIDDEN ERROR - AUTHENTICATION ISSUE');
+      console.log('============================================');
       console.error('URL:', url);
       console.error('Method:', config?.method?.toUpperCase());
       console.error('Using cookie-based authentication');
       console.error('Error Data:', errorData);
-      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('============================================');
     }
     
     // Persist critical errors for debugging (especially auth errors)
@@ -174,9 +193,9 @@ api.interceptors.response.use(
       if (originalRequest._csrfRetry) {
         // Already tried refreshing CSRF, don't retry again
         logger.error('API', 'CSRF token refresh failed, cannot retry', { url, method: config?.method });
-        console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-        console.error('🛡️ CSRF TOKEN ERROR - REFRESH FAILED');
-        console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+        console.log('============================================');
+        console.error('[SHIELD] CSRF TOKEN ERROR - REFRESH FAILED');
+        console.log('============================================');
         console.error('URL:', url);
         console.error('Method:', config?.method?.toUpperCase());
         console.error('Current CSRF Cookie:', getCsrfTokenFromCookie()?.substring(0, 20) + '...');
@@ -192,7 +211,7 @@ api.interceptors.response.use(
         console.error('  - CSRF cookie must have httpOnly: false');
         console.error('  - Cookie domain must match: ' + window.location.hostname);
         console.error('  - CSRF tokens should not rotate during active sessions');
-        console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+        console.log('============================================');
         
         logger.persistError('CSRF_ERROR', 'CSRF token refresh failed', {
           ...errorContext,
@@ -224,19 +243,19 @@ api.interceptors.response.use(
     }
     
     if (isBusinessLogicError) {
-      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-      console.error('🚫 BUSINESS LOGIC ERROR - APPLICATION STATE');
-      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('============================================');
+      console.error('[BLOCKED] BUSINESS LOGIC ERROR - APPLICATION STATE');
+      console.log('============================================');
       console.error('This application cannot be edited in its current state.');
       console.error('URL:', url);
       console.error('Method:', config?.method?.toUpperCase());
       console.error('Error:', errorData);
-      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('============================================');
       console.error('Possible reasons:');
       console.error('1. Application is already SUBMITTED');
       console.error('2. Application is APPROVED/REJECTED');
       console.error('3. Application is in a locked state');
-      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('============================================');
       
       logger.persistError('BUSINESS_LOGIC_ERROR', 'Application state prevents editing', {
         ...errorContext,
@@ -244,8 +263,27 @@ api.interceptors.response.use(
       });
     }
     
+    // Check if it's an absolute timeout (5-day session expiry)
+    if (status === 401 && errorData?.reason === 'absolute_timeout') {
+      logger.warn('API', 'Session expired due to absolute timeout - redirecting to login');
+      
+      // Clear any local state
+      import('../app/auth').then(({ useAuthStore }) => {
+        useAuthStore.getState().logout();
+      });
+      
+      // Redirect with message
+      if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
+        window.location.href = '/login?reason=session_expired';
+      }
+      return Promise.reject(error);
+    }
+    
     // Handle 401 errors with automatic token refresh
-    if (status === 401 && !url.includes('/auth/refresh') && !url.includes('/auth/login') && !isCsrfError && !isBusinessLogicError) {
+    // Skip refresh endpoint and login endpoint to avoid loops
+    // Also skip if this is a manual refresh attempt (marked in config)
+    const isManualRefresh = (config as any)?._isManualRefresh === true;
+    if (status === 401 && !url.includes('/auth/refresh') && !url.includes('/auth/login') && !isCsrfError && !isBusinessLogicError && !isManualRefresh) {
       const originalRequest = config as any;
       
       // Prevent infinite retry loops
@@ -267,7 +305,7 @@ api.interceptors.response.use(
       originalRequest._retry = true;
       isRefreshing = true;
       
-      logger.auth('🔄 401 Unauthorized - Attempting token refresh', { url, method: config?.method });
+      logger.auth('[SEARCH]" 401 Unauthorized - Attempting token refresh', { url, method: config?.method });
       
       return new Promise((resolve, reject) => {
         // Use the imported AuthApi (will be defined below)
@@ -275,7 +313,7 @@ api.interceptors.response.use(
           .then(() => {
             isRefreshing = false;
             processQueue(null);
-            logger.auth('✓ Token refreshed successfully, retrying original request');
+            logger.auth('[OK] Token refreshed successfully, retrying original request');
             resolve(api(originalRequest));
           })
           .catch(refreshError => {
@@ -287,16 +325,22 @@ api.interceptors.response.use(
             
             if (!isRedirectingUnauthorized && !isOnLoginPage) {
               isRedirectingUnauthorized = true;
-              logger.warn('AUTH', 'Token refresh failed on 401, redirecting to login');
+              logger.warn('AUTH', 'Token refresh failed on 401, redirecting to login', {
+                errorCode: refreshError?.response?.data?.error,
+                errorMessage: refreshError?.response?.data?.message
+              });
               
-              // Clean up auth data
-              try {
-                localStorage.removeItem('user');
-                localStorage.removeItem('currentApplicationId');
-                localStorage.removeItem('currentProductKey');
-              } catch {}
-              
-              window.location.href = '/login?session_expired=true';
+              // Small delay to prevent race conditions
+              setTimeout(() => {
+                // Clean up auth data
+                try {
+                  localStorage.removeItem('user');
+                  localStorage.removeItem('currentApplicationId');
+                  localStorage.removeItem('currentProductKey');
+                } catch {}
+                
+                window.location.href = '/login?session_expired=true';
+              }, 100);
             }
             
             reject(refreshError);
@@ -311,7 +355,7 @@ api.interceptors.response.use(
       if (!isOnLoginPage) {
         isRedirectingUnauthorized = true;
         
-        logger.auth('🚨 FORBIDDEN ACCESS - Redirecting to login', { url, status });
+        logger.auth('[ALERT] FORBIDDEN ACCESS - Redirecting to login', { url, status });
         logger.persistError('AUTH_REDIRECT', 'Forbidden access detected', { status, url, error: errorData });
         
         // Clean up auth data
@@ -535,14 +579,14 @@ export async function refreshCsrfToken(): Promise<void> {
       throw new Error('CSRF token cookie not set after refresh');
     }
     
-    logger.info('API', '✅ CSRF token refreshed successfully', { 
+    logger.info('API', ' CSRF token refreshed successfully', { 
       endpoint: '/auth/csrf-token',
       timestamp: new Date().toISOString(),
       hasToken: !!csrfToken,
       tokenPreview: csrfToken ? csrfToken.substring(0, 10) + '...' : 'N/A'
     });
   } catch (error: any) {
-    logger.error('API', '❌ Failed to fetch CSRF token', { 
+    logger.error('API', ' Failed to fetch CSRF token', { 
       error: error?.message,
       status: error?.response?.status 
     });
@@ -559,7 +603,7 @@ export const AuthApi = {
     headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
   }),
   logout: () => api.post('/auth/logout', {}),
-  refresh: () => api.post('/auth/refresh', {}),
+  refresh: (config?: any) => api.post('/auth/refresh', {}, config),
   verifyEmail: (body: { token: string }) => api.post<{ message: string; email: string }>('/auth/verify-email', body),
   refreshCsrf: refreshCsrfToken,
 };
@@ -699,16 +743,16 @@ export interface UploadResponse {
 export const UploadsApi = {
   // Upload file and get tempId (blob stored in DB)
   uploadLocal: async (file: File): Promise<UploadResponse> => {
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    console.log('📤 STARTING FILE UPLOAD');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('============================================');
+    console.log('[UPLOAD] STARTING FILE UPLOAD');
+    console.log('============================================');
     console.log('File name:', file.name);
     console.log('File size:', file.size, 'bytes');
     console.log('File type:', file.type);
     console.log('Cookies:', document.cookie);
     const csrfToken = getCsrfTokenFromCookie();
     console.log('CSRF Token:', csrfToken ? csrfToken.substring(0, 10) + '...' : 'Not found');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('============================================');
     
     const form = new FormData();
     form.append('file', file);
@@ -717,18 +761,18 @@ export const UploadsApi = {
       // DON'T manually set Content-Type for FormData - browser adds boundary automatically
       const response = await api.post('/uploads', form);
       
-      console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-      console.log('✅ UPLOAD SUCCESS');
-      console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('============================================');
+      console.log(' UPLOAD SUCCESS');
+      console.log('============================================');
       console.log('Response:', response.data);
-      console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('============================================');
       
       // Backend now returns { tempId, mimeType, sizeBytes } instead of { filePath, mimeType, sizeBytes }
       return response.data;
     } catch (error: any) {
-      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-      console.error('❌ UPLOAD FAILED');
-      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('============================================');
+      console.error(' UPLOAD FAILED');
+      console.log('============================================');
       console.error('Status Code:', error.response?.status);
       console.error('Status Text:', error.response?.statusText);
       console.error('Error Response:', JSON.stringify(error.response?.data, null, 2));
@@ -736,7 +780,7 @@ export const UploadsApi = {
       console.error('Request Method:', error.config?.method?.toUpperCase());
       console.error('Request Headers:', error.config?.headers);
       console.error('Error Message:', error.message);
-      console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('============================================');
       
       // Persist error for debugging
       logger.persistError('UPLOAD', `Upload failed: ${error.message}`, {
@@ -897,6 +941,47 @@ export const ProductsApi = {
 
 export const LookupsApi = {
   list: (category: string, q: string = '') => api.get(`/lookups/${category}`, { params: { q } }),
+};
+
+// Orchestration API for form workflows
+export const OrchestrationApi = {
+  /**
+   * Execute an orchestration action
+   * @param orchestratorKey - Orchestrator identifier (e.g., 'nedbank_funeral')
+   * @param action - Action to execute (e.g., 'loadAccounts', 'generateQuote')
+   * @param applicationId - Application ID
+   * @param params - Optional action-specific parameters
+   */
+  execute: (orchestratorKey: string, action: string, applicationId: number, params?: Record<string, any>) =>
+    api.post(`/orchestrate/${orchestratorKey}/${action}`, { applicationId, params }),
+  
+  /**
+   * Get orchestrator information
+   * @param orchestratorKey - Orchestrator identifier
+   */
+  getInfo: (orchestratorKey: string) =>
+    api.get(`/orchestrate/${orchestratorKey}`),
+};
+
+// Metadata API for api_metadata field
+export const MetadataApi = {
+  /**
+   * Get api_metadata for an application
+   */
+  get: (applicationId: number) =>
+    api.get(`/applications/${applicationId}/metadata`),
+  
+  /**
+   * Update (merge) api_metadata for an application
+   */
+  update: (applicationId: number, updates: Record<string, any>) =>
+    api.patch(`/applications/${applicationId}/metadata`, { updates }),
+  
+  /**
+   * Clear api_metadata for an application (admin only)
+   */
+  clear: (applicationId: number) =>
+    api.delete(`/applications/${applicationId}/metadata`),
 };
 
 // Forms by application (filtered)
@@ -1234,12 +1319,18 @@ export const ProfileApi = {
     headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
   }),
   update: (body: Partial<UserProfile> & { kycAnswers?: Record<string, any> }) => api.put('/profile', body),
+  
+  // Profile Security
+  canChangePassword: () => api.get<{ canChangePassword: boolean; isPayTodayUser: boolean }>('/profile/can-change-password'),
+  changePassword: (body: { currentPassword: string; newPassword: string }) => api.post<ApiSuccessResponse>('/profile/change-password', body),
+  changeEmail: (body: { newEmail: string }) => api.post<{ ok: boolean; message: string; pendingEmail: string }>('/profile/change-email', body),
+  verifyEmailChange: (body: { token: string }) => api.post<{ ok: boolean; message: string; newEmail: string }>('/profile/verify-email-change', body),
 };
 
 // Agent APIs
 export const AgentApi = {
   // Client Management
-  searchClient: (params: { email?: string; phone?: string }) =>
+  searchClient: (params: { email?: string; phone?: string; id_number?: string; id_type?: 'NATIONAL_ID' | 'PASSPORT' | 'DRIVER_LICENSE' }) =>
     api.get('/agents/clients/search', { params }),
   createClient: (body: { email?: string; firstName: string; lastName: string; mobile?: string; metadata?: any }) =>
     api.post('/agents/clients', body),
@@ -1273,6 +1364,7 @@ export const AgentApi = {
   }) =>
     api.post('/agents/kyc/run', body),
   getKycStatus: (userId: string) => api.get(`/agents/kyc/status/${userId}`),
+  getKycDocuments: (clientUserId: string) => api.get(`/agents/kyc/documents/${clientUserId}`),
   
   // Agent Application Management
   listApplications: () => api.get('/agents/applications'),

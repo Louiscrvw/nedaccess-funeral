@@ -10,7 +10,7 @@ export class CreateOcrReviewsTable20251025000003 implements MigrationInterface {
         document_ocr_id BIGINT NOT NULL,
         review_status NVARCHAR(20) NOT NULL DEFAULT 'PENDING',
         confidence_score DECIMAL(5,2) NULL,
-        reviewer_id NVARCHAR(255) NULL,
+        reviewer_id BIGINT NULL,
         review_notes NVARCHAR(MAX) NULL,
         original_data NVARCHAR(MAX) NULL,
         corrected_data NVARCHAR(MAX) NULL,

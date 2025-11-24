@@ -8,7 +8,7 @@
  * - Employment Details (occupation, income, source of funds)
  */
 
-import { AppDataSource } from '../config/typeorm.ops.minimal';
+import { AppDataSource } from '../config/typeorm.ops';
 
 export enum ProfileStep {
   IDENTITY_EXTENDED = 'identity_extended',

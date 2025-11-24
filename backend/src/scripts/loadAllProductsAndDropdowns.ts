@@ -148,8 +148,8 @@ async function main(): Promise<void> {
     console.log('\n=== Loading Products ===');
     await loadProduct('PersonalLoan.json');
     await loadProduct('Funeral Cover.json');
+    await loadProduct('Funeral Cover_TCS.json');
     await loadProduct('CASAACCOUNT.json');
-    await loadProduct('OutgoingPaymentOrder.json');
 
     // Load dropdown values
     console.log('\n=== Loading Dropdown Values ===');
@@ -160,9 +160,9 @@ async function main(): Promise<void> {
     const { syncFormDropdownsFromFiles } = await import('./syncFormDropdowns');
     const { totalInserted, totalUpdated } = await syncFormDropdownsFromFiles([
       'Funeral Cover.json',
+      'Funeral Cover_TCS.json',
       'PersonalLoan.json',
-      'CASAACCOUNT.json',
-      'OutgoingPaymentOrder.json'
+      'CASAACCOUNT.json'
     ]);
     console.log(`Form dropdowns synced: ${totalInserted} inserted, ${totalUpdated} updated`);
 

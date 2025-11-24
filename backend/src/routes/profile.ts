@@ -9,6 +9,11 @@ import { upsertEmployment } from '../services/employmentService';
 import { checkProfileCompleteness } from '../services/profileCompletenessService';
 import { normalizeIdentityData } from '../services/normalizeIdentity';
 import { audit } from '../services/audit';
+import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
+import { validatePasswordStrength } from '../services/passwordValidation';
+import { sendMail } from '../services/mailer';
+import { config } from '../config/config';
 
 const router = Router();
 
@@ -21,8 +26,13 @@ router.get('/profile', requireAuth, async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const uid = req.user!.id;
-    const [u] = await AppDataSource.query('SELECT TOP 1 id, email, cell_phone FROM users WHERE id=@0', [uid]);
+    const [u] = await AppDataSource.query('SELECT TOP 1 id, email, cell_phone, roles FROM users WHERE id=@0', [uid]);
     const [p] = await AppDataSource.query('SELECT TOP 1 * FROM user_profiles WHERE user_id=@0', [uid]);
+
+    // Parse roles from JSON string to array (roles are stored as JSON string in database)
+    const roles: string[] = u?.roles 
+      ? (Array.isArray(u.roles) ? u.roles : JSON.parse(u.roles || '[]'))
+      : [];
 
     // KYC data is now in normalized tables (identities, contact_details, addresses, employment_details)
     // Use /profile/complete endpoint for normalized data
@@ -31,6 +41,7 @@ router.get('/profile', requireAuth, async (req, res) => {
       id: u?.id,
       email: u?.email,
       cellPhone: u?.cell_phone || null,
+      roles, // Include roles so user maintains their role after hard refresh
       profile: p || null,
     });
   } catch (err) {
@@ -271,16 +282,16 @@ router.put('/profile/complete/address', requireAuth, async (req, res) => {
     // Update residential address
     await upsertAddress(userId, {
       addressType: 'RESIDENTIAL',
-      unitNumber: residential.unit_number,
-      buildingName: residential.building_name,
-      streetNumber: residential.street_number,
-      streetName: residential.street_name,
-      addressLine1: residential.address_line_1 || `${residential.street_number || ''} ${residential.street_name || ''}`.trim(),
-      addressLine2: residential.address_line_2,
-      suburb: residential.suburb,
+      ...(residential.unit_number && { unitNumber: residential.unit_number }),
+      ...(residential.building_name && { buildingName: residential.building_name }),
+      ...(residential.street_number && { streetNumber: residential.street_number }),
+      ...(residential.street_name && { streetName: residential.street_name }),
+      ...(residential.address_line_1 && { addressLine1: residential.address_line_1 }),
+      ...(residential.address_line_2 && { addressLine2: residential.address_line_2 }),
+      ...(residential.suburb && { suburb: residential.suburb }),
       city: residential.city,
       region: residential.region || 'Unknown',
-      postalCode: residential.postal_code,
+      ...(residential.postal_code && { postalCode: residential.postal_code }),
       country: residential.country,
       isPrimary: true,
     });
@@ -293,16 +304,16 @@ router.put('/profile/complete/address', requireAuth, async (req, res) => {
         // Copy residential address as postal
         await upsertAddress(userId, {
           addressType: 'POSTAL',
-          unitNumber: residential.unit_number,
-          buildingName: residential.building_name,
-          streetNumber: residential.street_number,
-          streetName: residential.street_name,
-          addressLine1: residential.address_line_1 || `${residential.street_number || ''} ${residential.street_name || ''}`.trim(),
-          addressLine2: residential.address_line_2,
-          suburb: residential.suburb,
+          ...(residential.unit_number && { unitNumber: residential.unit_number }),
+          ...(residential.building_name && { buildingName: residential.building_name }),
+          ...(residential.street_number && { streetNumber: residential.street_number }),
+          ...(residential.street_name && { streetName: residential.street_name }),
+          ...(residential.address_line_1 && { addressLine1: residential.address_line_1 }),
+          ...(residential.address_line_2 && { addressLine2: residential.address_line_2 }),
+          ...(residential.suburb && { suburb: residential.suburb }),
           city: residential.city,
           region: residential.region || 'Unknown',
-          postalCode: residential.postal_code,
+          ...(residential.postal_code && { postalCode: residential.postal_code }),
           country: residential.country,
           isPrimary: false,
         });
@@ -310,12 +321,12 @@ router.put('/profile/complete/address', requireAuth, async (req, res) => {
         // Different postal address
         await upsertAddress(userId, {
           addressType: 'POSTAL',
-          addressLine1: postal.address_line_1 || '',
-          addressLine2: postal.address_line_2,
-          suburb: postal.suburb,
+          ...(postal.address_line_1 && { addressLine1: postal.address_line_1 }),
+          ...(postal.address_line_2 && { addressLine2: postal.address_line_2 }),
+          ...(postal.suburb && { suburb: postal.suburb }),
           city: postal.city,
           region: postal.region || 'Unknown',
-          postalCode: postal.postal_code,
+          ...(postal.postal_code && { postalCode: postal.postal_code }),
           country: postal.country,
           isPrimary: false,
         });
@@ -388,9 +399,9 @@ router.put('/profile/complete/employment', requireAuth, async (req, res) => {
 
     await upsertEmployment(userId, {
       employmentStatus: parsed.data.employment_status,
-      occupation: parsed.data.occupation,
-      employerName: parsed.data.employer_name,
-      incomeFrequency: parsed.data.income_frequency,
+      ...(parsed.data.occupation && { occupation: parsed.data.occupation }),
+      ...(parsed.data.employer_name && { employerName: parsed.data.employer_name }),
+      ...(parsed.data.income_frequency && { incomeFrequency: parsed.data.income_frequency }),
       totalMonthlyIncome: parsed.data.total_monthly_income,
       marriedInCommunityOfProperty: parsed.data.married_in_community_of_property,
       srcfundsSalary: parsed.data.srcfunds_salary,
@@ -398,7 +409,7 @@ router.put('/profile/complete/employment', requireAuth, async (req, res) => {
       srcfundsInvestment: parsed.data.srcfunds_investment,
       srcfundsPension: parsed.data.srcfunds_pension,
       srcfundsOther: parsed.data.srcfunds_other,
-      srcfundsOtherDescription: parsed.data.srcfunds_other_description,
+      ...(parsed.data.srcfunds_other_description && { srcfundsOtherDescription: parsed.data.srcfunds_other_description }),
     });
 
     await audit({
@@ -451,7 +462,8 @@ router.get('/profile/complete', requireAuth, async (req, res) => {
               id_type, id_number, passport_issue_date, passport_expiry_date,
               passport_issue_place, passport_issue_country,
               verification_source, verified_at, confidence_score, created_at, updated_at
-       FROM identities WHERE user_id=@0`,
+       FROM identities WHERE user_id=@0 
+       ORDER BY created_at DESC`,
       [userId]
     );
 
@@ -542,9 +554,25 @@ router.put('/profile/identity', requireAuth, async (req, res) => {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
 
+    // Security: Block changes to sensitive fields
+    if (parsed.data.idNumber !== undefined || parsed.data.dateOfBirth !== undefined) {
+      return res.status(403).json({ 
+        error: 'sensitive_fields_locked',
+        message: 'ID number and date of birth cannot be changed after verification. Please contact support if you need to update these fields.'
+      });
+    }
+
+    // Filter out undefined values for exactOptionalPropertyTypes
+    const identityData: any = {};
+    for (const [key, value] of Object.entries(parsed.data)) {
+      if (value !== undefined) {
+        identityData[key] = value;
+      }
+    }
+
     await createOrUpdateIdentity(
       userId,
-      parsed.data,
+      identityData,
       null,
       {
         verificationSource: 'AGENT', // User self-updated
@@ -583,7 +611,15 @@ router.put('/profile/contact', requireAuth, async (req, res) => {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
 
-    await upsertContactDetails(userId, parsed.data);
+    // Filter out undefined values for exactOptionalPropertyTypes
+    const contactData: any = {};
+    for (const [key, value] of Object.entries(parsed.data)) {
+      if (value !== undefined) {
+        contactData[key] = value;
+      }
+    }
+
+    await upsertContactDetails(userId, contactData);
 
     // Also update cell_phone on users table if mobile number provided
     if (parsed.data.mobileNumber) {
@@ -755,6 +791,340 @@ router.put('/profile/employment', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[profile/employment] Error:', err);
     return res.status(500).json({ error: 'employment_update_failed' });
+  }
+});
+
+// ============================================================================
+// PROFILE SECURITY ENDPOINTS
+// ============================================================================
+
+/**
+ * GET /profile/can-change-password
+ * Check if user can change their password (PayToday users cannot)
+ */
+router.get('/profile/can-change-password', requireAuth, async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const userId = String(req.user!.id);
+
+    const [user] = await AppDataSource.query(
+      'SELECT TOP 1 password_hash, paytoday_user_id FROM users WHERE id=@0',
+      [userId]
+    );
+
+    if (!user) {
+      return res.status(404).json({ error: 'user_not_found' });
+    }
+
+    // PayToday users have password_hash = '-' or have paytoday_user_id set
+    const canChange = user.password_hash !== '-' && !user.paytoday_user_id;
+
+    return res.json({ 
+      canChangePassword: canChange,
+      isPayTodayUser: !!user.paytoday_user_id || user.password_hash === '-'
+    });
+  } catch (err) {
+    console.error('[profile/can-change-password] Error:', err);
+    return res.status(500).json({ error: 'check_failed' });
+  }
+});
+
+/**
+ * POST /profile/change-password
+ * Change user password with current password verification
+ */
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(8),
+});
+
+router.post('/profile/change-password', requireAuth, async (req, res) => {
+  const parsed = changePasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
+  }
+
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const userId = String(req.user!.id);
+    const { currentPassword, newPassword } = parsed.data;
+
+    // Get user
+    const [user] = await AppDataSource.query(
+      'SELECT TOP 1 id, email, password_hash, paytoday_user_id FROM users WHERE id=@0',
+      [userId]
+    );
+
+    if (!user) {
+      return res.status(404).json({ error: 'user_not_found' });
+    }
+
+    // Check if PayToday user
+    if (user.password_hash === '-' || user.paytoday_user_id) {
+      return res.status(403).json({ 
+        error: 'paytoday_user_cannot_change_password',
+        message: 'Your password is managed by PayToday. Please use PayToday to change your password.'
+      });
+    }
+
+    // Verify current password
+    const passwordValid = await bcrypt.compare(currentPassword, user.password_hash);
+    if (!passwordValid) {
+      return res.status(401).json({ error: 'invalid_current_password' });
+    }
+
+    // Validate new password
+    const validation = await validatePasswordStrength(newPassword);
+    if (!validation.isValid) {
+      return res.status(400).json({ error: 'weak_password', message: validation.reason });
+    }
+
+    // Hash new password
+    const newPasswordHash = await bcrypt.hash(newPassword, 12);
+
+    // Update password
+    await AppDataSource.query(
+      'UPDATE users SET password_hash=@1, updated_at=GETUTCDATE() WHERE id=@0',
+      [userId, newPasswordHash]
+    );
+
+    // Send confirmation email
+    try {
+      await sendMail({
+        to: user.email,
+        subject: 'Password Changed Successfully',
+        text: `Your password has been changed successfully. If you did not make this change, please contact support immediately.`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+            <h2 style="color: #333;">Password Changed</h2>
+            <p>Your password has been changed successfully.</p>
+            <p>If you did not make this change, please contact support immediately.</p>
+            <p style="margin-top: 30px; color: #666; font-size: 12px;">
+              This is an automated message from NedAccess. Please do not reply to this email.
+            </p>
+          </div>
+        `,
+        from: config.email.sendgrid.fromEmail || config.email.fromAddress,
+      });
+    } catch (emailErr) {
+      console.error('[profile/change-password] Failed to send confirmation email:', emailErr);
+      // Continue even if email fails
+    }
+
+    // Log audit event
+    await audit({
+      actorId: userId,
+      action: 'PASSWORD_CHANGED',
+      resourceType: 'user',
+      resourceId: userId,
+      meta: { method: 'profile_settings' },
+    });
+
+    return res.json({ ok: true, message: 'Password changed successfully' });
+  } catch (err) {
+    console.error('[profile/change-password] Error:', err);
+    return res.status(500).json({ error: 'password_change_failed' });
+  }
+});
+
+/**
+ * POST /profile/change-email
+ * Request email change with verification
+ */
+const changeEmailSchema = z.object({
+  newEmail: z.string().email(),
+});
+
+router.post('/profile/change-email', requireAuth, async (req, res) => {
+  const parsed = changeEmailSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
+  }
+
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const userId = String(req.user!.id);
+    const { newEmail } = parsed.data;
+    const newEmailLower = newEmail.toLowerCase();
+
+    // Get current user
+    const [user] = await AppDataSource.query(
+      'SELECT TOP 1 id, email FROM users WHERE id=@0',
+      [userId]
+    );
+
+    if (!user) {
+      return res.status(404).json({ error: 'user_not_found' });
+    }
+
+    // Check if email is the same
+    if (user.email.toLowerCase() === newEmailLower) {
+      return res.status(400).json({ error: 'same_email', message: 'New email is the same as current email' });
+    }
+
+    // Check if email already exists
+    const [existingUser] = await AppDataSource.query(
+      'SELECT TOP 1 id FROM users WHERE email=@0 AND id!=@1',
+      [newEmailLower, userId]
+    );
+
+    if (existingUser) {
+      return res.status(409).json({ error: 'email_already_exists', message: 'This email is already in use' });
+    }
+
+    // Generate verification token
+    const token = crypto.randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+
+    // Store pending email change
+    await AppDataSource.query(
+      `UPDATE users 
+       SET pending_email=@1, email_change_token=@2, email_change_token_expires_at=@3, updated_at=GETUTCDATE() 
+       WHERE id=@0`,
+      [userId, newEmailLower, token, expiresAt]
+    );
+
+    // Send verification email
+    const frontendUrl = config.urls.frontend || config.urls.nextPublicApi || 'http://localhost:3000';
+    const verificationUrl = `${frontendUrl}/verify-email-change?token=${token}`;
+
+    try {
+      await sendMail({
+        to: newEmailLower,
+        subject: 'Verify Your New Email Address',
+        text: `Please verify your new email address by clicking the following link: ${verificationUrl}\n\nThis link will expire in 24 hours.`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+            <h2 style="color: #333;">Verify Your New Email Address</h2>
+            <p>You requested to change your email address. Please click the button below to verify your new email address.</p>
+            <div style="text-align: center; margin: 30px 0;">
+              <a href="${verificationUrl}" style="background-color: #007bff; color: white; padding: 12px 30px; text-decoration: none; border-radius: 4px; display: inline-block;">
+                Verify Email Address
+              </a>
+            </div>
+            <p>Or copy and paste this link into your browser:</p>
+            <p style="word-break: break-all; color: #666;">${verificationUrl}</p>
+            <p style="color: #999; font-size: 12px; margin-top: 30px;">
+              This link will expire in 24 hours. If you did not request this change, please ignore this email.
+            </p>
+          </div>
+        `,
+        from: config.email.sendgrid.fromEmail || config.email.fromAddress,
+      });
+    } catch (emailErr) {
+      console.error('[profile/change-email] Failed to send verification email:', emailErr);
+      // Rollback pending email change
+      await AppDataSource.query(
+        'UPDATE users SET pending_email=NULL, email_change_token=NULL, email_change_token_expires_at=NULL WHERE id=@0',
+        [userId]
+      );
+      return res.status(500).json({ error: 'email_send_failed', message: 'Failed to send verification email' });
+    }
+
+    return res.json({ 
+      ok: true, 
+      message: 'Verification email sent. Please check your new email address.',
+      pendingEmail: newEmailLower
+    });
+  } catch (err) {
+    console.error('[profile/change-email] Error:', err);
+    return res.status(500).json({ error: 'email_change_request_failed' });
+  }
+});
+
+/**
+ * POST /profile/verify-email-change
+ * Verify email change with token
+ */
+const verifyEmailChangeSchema = z.object({
+  token: z.string().min(1),
+});
+
+router.post('/profile/verify-email-change', async (req, res) => {
+  const parsed = verifyEmailChangeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
+  }
+
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const { token } = parsed.data;
+
+    // Find user with this token
+    const [user] = await AppDataSource.query(
+      `SELECT TOP 1 id, email, pending_email, email_change_token_expires_at 
+       FROM users 
+       WHERE email_change_token=@0`,
+      [token]
+    );
+
+    if (!user) {
+      return res.status(404).json({ error: 'invalid_token', message: 'Invalid or expired verification token' });
+    }
+
+    // Check if token is expired
+    if (new Date() > new Date(user.email_change_token_expires_at)) {
+      return res.status(400).json({ error: 'token_expired', message: 'Verification token has expired' });
+    }
+
+    if (!user.pending_email) {
+      return res.status(400).json({ error: 'no_pending_email', message: 'No pending email change found' });
+    }
+
+    const oldEmail = user.email;
+    const newEmail = user.pending_email;
+
+    // Update email in users table
+    await AppDataSource.query(
+      `UPDATE users 
+       SET email=@1, pending_email=NULL, email_change_token=NULL, email_change_token_expires_at=NULL, 
+           email_verified_at=GETUTCDATE(), updated_at=GETUTCDATE() 
+       WHERE id=@0`,
+      [user.id, newEmail]
+    );
+
+    // Update email in contact_details if exists
+    await AppDataSource.query(
+      'UPDATE contact_details SET email=@1, updated_at=GETUTCDATE() WHERE user_id=@0',
+      [user.id, newEmail]
+    );
+
+    // Send confirmation to old email
+    try {
+      await sendMail({
+        to: oldEmail,
+        subject: 'Email Address Changed',
+        text: `Your email address has been changed to ${newEmail}. If you did not make this change, please contact support immediately.`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+            <h2 style="color: #333;">Email Address Changed</h2>
+            <p>Your email address has been successfully changed to <strong>${newEmail}</strong>.</p>
+            <p>If you did not make this change, please contact support immediately.</p>
+          </div>
+        `,
+        from: config.email.sendgrid.fromEmail || config.email.fromAddress,
+      });
+    } catch (emailErr) {
+      console.error('[profile/verify-email-change] Failed to send confirmation to old email:', emailErr);
+    }
+
+    // Log audit event
+    await audit({
+      actorId: user.id,
+      action: 'EMAIL_CHANGED',
+      resourceType: 'user',
+      resourceId: user.id,
+      meta: { oldEmail, newEmail },
+    });
+
+    return res.json({ 
+      ok: true, 
+      message: 'Email address changed successfully',
+      newEmail
+    });
+  } catch (err) {
+    console.error('[profile/verify-email-change] Error:', err);
+    return res.status(500).json({ error: 'email_verification_failed' });
   }
 });
 

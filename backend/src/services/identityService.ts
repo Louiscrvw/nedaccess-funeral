@@ -48,17 +48,18 @@ export async function createOrUpdateIdentity(
 
     const now = new Date();
 
-    // Check if identity exists
+    // Check if identity exists by id_number (globally unique) or user_id
     const existing = await qr.query(
-      'SELECT TOP 1 id FROM identities WHERE user_id=@0',
-      [userId]
+      'SELECT TOP 1 id, user_id FROM identities WHERE id_number=@0 OR user_id=@1',
+      [identityData.idNumber || null, userId]
     );
 
     if (existing && existing.length > 0) {
-      // Update existing identity
+      // Update existing identity (handles retry KYC or duplicate ID number)
       await qr.query(
         `UPDATE identities 
-         SET title = @1,
+         SET user_id = @0,
+             title = @1,
              first_name = @2,
              middle_name = @3,
              last_name = @4,
@@ -81,7 +82,7 @@ export async function createOrUpdateIdentity(
              confidence_score = @21,
              extracted_data_json = @22,
              updated_at = @23
-         WHERE user_id = @0`,
+         WHERE id = @24`,
         [
           userId,
           identityData.title || null,
@@ -106,7 +107,8 @@ export async function createOrUpdateIdentity(
           verification.verifiedByAgentId || null,
           verification.confidenceScore || null,
           verification.extractedDataJson || null,
-          now
+          now,
+          existing[0].id
         ]
       );
     } else {

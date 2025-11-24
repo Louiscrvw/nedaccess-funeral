@@ -1,4 +1,4 @@
-import { AppDataSource } from '../config/typeorm.ops.minimal';
+import { AppDataSource } from '../config/typeorm.ops';
 import { transitionWorkflow, getWorkflowInstance } from '../services/workflow';
 
 async function main() {

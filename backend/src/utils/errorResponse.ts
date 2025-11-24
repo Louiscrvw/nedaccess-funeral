@@ -85,13 +85,16 @@ export function createErrorResponse(
   const isProduction = env.NODE_ENV === 'production';
   const sanitizedMessage = message ? sanitizeErrorMessage(message, isProduction) : undefined;
   
-  return {
+  const result: any = {
     error: errorCode,
-    message: sanitizedMessage,
-    details: isProduction ? undefined : details, // Hide details in production
     code: errorCode,
     timestamp: new Date().toISOString(),
   };
+  if (sanitizedMessage !== undefined && sanitizedMessage !== null) {
+    result.message = sanitizedMessage;
+  }
+  if (!isProduction && details !== undefined) result.details = details;
+  return result;
 }
 
 /**

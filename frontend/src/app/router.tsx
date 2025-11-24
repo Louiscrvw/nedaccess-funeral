@@ -11,6 +11,7 @@ import { NotificationProvider } from '../contexts/NotificationContext';
 import GlobalLoadingScreen from '../components/GlobalLoadingScreen';
 import { NotificationToast } from '../components/NotificationToast';
 import { DebugPanel } from '../components/DebugPanel';
+import { SessionWarning } from '../components/SessionWarning';
 import { LandingPage } from '../pages/LandingPage.tsx';
 import RouteError from '../components/RouteError';
 import { LoginPage } from '../pages/LoginPage.tsx';
@@ -21,6 +22,7 @@ import SubmittedApplicationsPageUser from '../pages/SubmittedApplicationsPage.ts
 import SubmittedApplicationDetailPage from '../pages/SubmittedApplicationDetailPage.tsx';
 import { ProductsPage } from '../pages/ProductsPage.tsx';
 import { KycPage } from '../pages/KycPage.tsx';
+import { KycVerifyPage } from '../pages/KycVerifyPage.tsx';
 import { VaultPage } from '../pages/VaultPage.tsx';
 import { ApplicationFormPage } from '../pages/ApplicationFormPage.tsx';
 import ProtectedLayout from '../components/ProtectedLayout.tsx';
@@ -45,7 +47,9 @@ import AgentApplicationDetailPage from '../pages/AgentApplicationDetailPage.tsx'
 import AgentApplicationWizardPage from '../pages/AgentApplicationWizardPage.tsx';
 import AgentKycWizardPage from '../pages/AgentKycWizardPage.tsx';
 import ProfileSettingsPage from '../pages/ProfileSettingsPage.tsx';
+import VerifyEmailChangePage from '../pages/VerifyEmailChangePage.tsx';
 import { OpsDashboard } from '../pages/OpsDashboard.tsx';
+import { MaintenancePage } from '../pages/MaintenancePage.tsx';
 import logger from '../lib/logger';
 
 const queryClient = new QueryClient({
@@ -67,6 +71,7 @@ function Providers({ children }: PropsWithChildren) {
             <GlobalLoadingScreen />
             <NotificationToast />
             <DebugPanel />
+            <SessionWarning />
             {children}
           </LoadingProvider>
         </NotificationProvider>
@@ -94,9 +99,12 @@ const router = createBrowserRouter([
   { path: '/login', element: <><RouteLogger /><LoginPage /></> },
   { path: '/register', element: <><RouteLogger /><RegisterPage /></> },
   { path: '/verify-email', element: <><RouteLogger /><VerifyEmailPage /></> },
+  { path: '/verify-email-change', element: <><RouteLogger /><VerifyEmailChangePage /></> },
+  { path: '/maintenance', element: <><RouteLogger /><MaintenancePage /></> },
   { path: '/dashboard', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AgentRedirect /><DashboardPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/products', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProductsPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/kyc', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><KycPage /></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
+  { path: '/kyc-verify', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><KycVerifyPage /></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
   { path: '/vault', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><VaultPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationsPageUser /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/:applicationId/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationDetailPage /></ProtectedLayout></RequireUser></RequireAuth> },

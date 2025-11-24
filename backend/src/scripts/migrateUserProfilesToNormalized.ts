@@ -140,19 +140,21 @@ async function migrateUserProfilesToNormalized() {
         const idNumber = kycData.idNumber || kycData.id_number || null;
 
         if (firstName || lastName || idNumber) {
+          const identityData: any = {};
+          if (kycData.title && kycData.title !== undefined) identityData.title = kycData.title;
+          if (firstName && firstName !== undefined) identityData.firstName = firstName;
+          const middleName = kycData.middleName || kycData.middle_name;
+          if (middleName && middleName !== undefined) identityData.middleName = middleName;
+          if (lastName && lastName !== undefined) identityData.lastName = lastName;
+          if (dateOfBirth && dateOfBirth !== undefined) identityData.dateOfBirth = dateOfBirth;
+          if (sex && sex !== undefined) identityData.sex = sex;
+          if (nationality && nationality !== undefined) identityData.nationality = nationality;
+          if (idType && idType !== undefined) identityData.idType = idType;
+          if (idNumber && idNumber !== undefined) identityData.idNumber = idNumber;
+          
           await createOrUpdateIdentity(
             userId,
-            {
-              title: kycData.title || undefined,
-              firstName: firstName || undefined,
-              middleName: kycData.middleName || kycData.middle_name || undefined,
-              lastName: lastName || undefined,
-              dateOfBirth: dateOfBirth || undefined,
-              sex: sex || undefined,
-              nationality: nationality || undefined,
-              idType: idType || undefined,
-              idNumber: idNumber || undefined,
-            },
+            identityData,
             null,
             {
               verificationSource: 'AGENT', // Migrated data
@@ -168,14 +170,15 @@ async function migrateUserProfilesToNormalized() {
         const email = kycData.email || null;
 
         if (mobileNumber || email) {
-          await upsertContactDetails(userId, {
+          const contactData: any = {
             mobileCountryCode: kycData.mobileCountryCode || kycData.mobile_country_code || '+264',
-            mobileNumber: mobileNumber || undefined,
-            email: email || undefined,
             allowEmail: kycData.allowEmail !== false,
             allowSms: kycData.allowSms !== false,
             allowPhone: kycData.allowPhone !== false,
-          });
+          };
+          if (mobileNumber && mobileNumber !== undefined) contactData.mobileNumber = mobileNumber;
+          if (email && email !== undefined) contactData.email = email;
+          await upsertContactDetails(userId, contactData);
           console.log(`   ✅ Migrated contact data`);
           hasData = true;
         }
@@ -185,17 +188,20 @@ async function migrateUserProfilesToNormalized() {
         const city = kycData.city || null;
 
         if (addressLine1 || city) {
-          await upsertAddress(userId, {
+          const addressData: any = {
             addressType: 'RESIDENTIAL',
-            addressLine1: addressLine1 || undefined,
-            addressLine2: kycData.addressLine2 || kycData.address_line_2 || undefined,
-            suburb: kycData.suburb || undefined,
-            city: city || undefined,
-            region: kycData.region || undefined,
-            postalCode: kycData.postalCode || kycData.postal_code || undefined,
+            city: city || '',
+            region: kycData.region || '',
             country: nationality || 'Namibia',
             isPrimary: true,
-          });
+          };
+          if (addressLine1 && addressLine1 !== undefined) addressData.addressLine1 = addressLine1;
+          const addressLine2 = kycData.addressLine2 || kycData.address_line_2;
+          if (addressLine2 && addressLine2 !== undefined) addressData.addressLine2 = addressLine2;
+          if (kycData.suburb && kycData.suburb !== undefined) addressData.suburb = kycData.suburb;
+          const postalCode = kycData.postalCode || kycData.postal_code;
+          if (postalCode && postalCode !== undefined) addressData.postalCode = postalCode;
+          await upsertAddress(userId, addressData);
           console.log(`   ✅ Migrated address data`);
           hasData = true;
         }

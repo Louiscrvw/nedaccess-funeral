@@ -374,3 +374,53 @@ Security Tip: If this wasn't you, someone may be trying to access your account. 
     text
   };
 }
+
+export interface CreditLifeLeadData {
+  // Customer details
+  firstName: string;
+  surname: string;
+  dateOfBirth: string;
+  email: string;
+  cellPhone: string;
+  
+  // Loan details
+  productName: string;
+  loanValue: number;
+  loanTerm: number;
+  applicationId: number;
+  acceptedAt: Date;
+  
+  // Email branding (optional)
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderCreditLifeLead(data: CreditLifeLeadData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('credit-life-lead-content');
+  
+  // Format loan value as N$ (Namibian Dollar)
+  const formattedLoanValue = `N$${data.loanValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  
+  const html = template({ 
+    firstName: data.firstName,
+    surname: data.surname,
+    dateOfBirth: data.dateOfBirth,
+    email: data.email,
+    cellPhone: data.cellPhone,
+    productName: data.productName,
+    loanValue: formattedLoanValue,
+    loanTerm: data.loanTerm,
+    applicationId: data.applicationId,
+    acceptedAt: data.acceptedAt.toLocaleString('en-NA', { dateStyle: 'medium', timeStyle: 'short' }),
+    emailType: data.emailType || 'CREDIT LIFE LEAD',
+    brandName: data.brandName || 'NedAccess - Credit Life Team',
+    footerText: data.footerText || 'Nedbank Credit Life Insurance Division'
+  });
+  
+  return {
+    subject: `New Credit Life Lead - ${data.firstName} ${data.surname} (Loan: ${formattedLoanValue})`,
+    html,
+    text: `New credit life insurance lead: ${data.firstName} ${data.surname}, DOB: ${data.dateOfBirth}, Loan: ${formattedLoanValue} for ${data.loanTerm} months. Contact: ${data.email}, ${data.cellPhone}`
+  };
+}

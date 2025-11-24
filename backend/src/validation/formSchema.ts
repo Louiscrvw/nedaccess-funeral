@@ -43,6 +43,35 @@ export const simpleWhenSchema = z
     path: ['equals'],
   });
 
+// API Configuration schemas for orchestration
+export const fieldApiConfigSchema = z.object({
+  prefillApi: z.object({
+    orchestrator: z.string().min(1),
+    action: z.string().min(1),
+    mapping: z.string().min(1),
+  }).optional(),
+  validateApi: z.object({
+    orchestrator: z.string().min(1),
+    action: z.string().min(1),
+    debounceMs: z.number().int().positive().optional(),
+  }).optional(),
+  onChangeApi: z.object({
+    orchestrator: z.string().min(1),
+    action: z.string().min(1),
+  }).optional(),
+}).optional();
+
+export const sectionApiConfigSchema = z.object({
+  onEnter: z.object({
+    orchestrator: z.string().min(1),
+    action: z.string().min(1),
+  }).optional(),
+  onExit: z.object({
+    orchestrator: z.string().min(1),
+    action: z.string().min(1),
+  }).optional(),
+}).optional();
+
 const baseField = z.object({
   key: z.string().min(1),
   label: z.string().min(1),
@@ -58,6 +87,8 @@ const baseField = z.object({
   readonly: z.boolean().optional(),
   // Prefill mapping from KYC data
   prefillFromKyc: z.string().optional(),
+  // API orchestration configuration
+  apiConfig: fieldApiConfigSchema,
 });
 
 export const textFieldSchema = baseField.extend({
@@ -146,6 +177,7 @@ export const sectionSchema = z.object({
   description: z.string().optional(),
   visibleWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),
   fields: z.array(fieldSchema).min(1),
+  apiConfig: sectionApiConfigSchema,
 });
 
 export const repeaterSectionSchema = z.object({
@@ -195,3 +227,51 @@ export const formJsonSchema = z.object({
 });
 
 export type FormJson = z.infer<typeof formJsonSchema>;
+
+/**
+ * Validate funeral cover specific rules
+ * @param answers - Form answers to validate
+ * @param productKey - Product key to check if validation should be applied
+ * @returns Array of error messages (empty if valid)
+ */
+export function validateFuneralCover(
+  answers: Record<string, any>,
+  productKey: string
+): string[] {
+  const errors: string[] = [];
+  
+  // Only validate for funeral_cover product
+  if (productKey !== 'funeral_cover') {
+    return errors;
+  }
+  
+  const MAX_TOTAL = 75000;
+  
+  // Check cover amounts for each plan type
+  const coverAmounts = {
+    individual: answers['plan_selection.individual_cover'],
+    family: answers['plan_selection.family_cover'],
+    extended: answers['plan_selection.extended_cover']
+  };
+  
+  for (const [type, amount] of Object.entries(coverAmounts)) {
+    if (amount) {
+      const numAmount = Number(amount);
+      
+      if (isNaN(numAmount)) {
+        errors.push(`${type} cover amount must be a valid number`);
+        continue;
+      }
+      
+      if (numAmount > MAX_TOTAL) {
+        errors.push(`${type} cover cannot exceed N$${MAX_TOTAL.toLocaleString()}`);
+      }
+      
+      if (numAmount <= 0) {
+        errors.push(`${type} cover amount must be positive`);
+      }
+    }
+  }
+  
+  return errors;
+}

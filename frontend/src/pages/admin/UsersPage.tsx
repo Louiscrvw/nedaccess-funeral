@@ -28,7 +28,7 @@ export default function UsersPage() {
   const createUser = useMutation({
     mutationFn: async () => {
       const adminToken = import.meta.env.VITE_ADMIN_REGISTRATION_TOKEN;
-      const adminId = user?.id;
+      const adminId = user?.id ? Number(user.id) : undefined;
       return AuthApi.register({ 
         email, 
         password, 
@@ -100,11 +100,11 @@ export default function UsersPage() {
                   <TableCell>{u.id}</TableCell>
                   <TableCell>{u.email}</TableCell>
 
-                  <TableCell>{u.created_at ? formatDateDMY(u.created_at) : '—'}</TableCell>
+                  <TableCell>{u.created_at ? formatDateDMY(u.created_at) : '-'}</TableCell>
                   <TableCell>
-                    <Chip size="small" label={(u.kycStatus || u.kyc_status || '—')} color={String(u.kycStatus || u.kyc_status).startsWith('ACTIVE') ? 'success' : 'default'} />
+                    <Chip size="small" label={(u.kycStatus || u.kyc_status || '-')} color={String(u.kycStatus || u.kyc_status).startsWith('ACTIVE') ? 'success' : 'default'} />
                   </TableCell>
-                  <TableCell>{u.kycValidUntil || u.kyc_valid_until ? formatDateDMY(u.kycValidUntil || u.kyc_valid_until) : '—'}</TableCell>
+                  <TableCell>{u.kycValidUntil || u.kyc_valid_until ? formatDateDMY(u.kycValidUntil || u.kyc_valid_until) : '-'}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

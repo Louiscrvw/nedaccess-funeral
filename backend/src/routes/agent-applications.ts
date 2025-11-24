@@ -1,12 +1,42 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { AppDataSource } from '../config/typeorm.ops.minimal';
+import { AppDataSource } from '../config/typeorm.ops';
 import { requireAuth } from '../middleware/auth';
 import { requireAgentOrOwner } from '../middleware/agent';
+import { rateLimit } from '../middleware/rateLimit';
 import { audit } from '../services/audit';
 import { validateDropdownValue } from '../utils/validateDropdownValue';
+import { getAllowedFieldKeys, validateFieldKeys, buildFieldValidationError, type FilterContext } from '../services/formFilter';
+import { agentApplications as QAgentApplications } from '../queries';
+import { forms as QForms } from '../queries';
+import { users as QUsers } from '../queries';
+import { applicationSections as QApplicationSections } from '../queries';
 
 const router = Router();
+
+// Rate limiters for agent application endpoints
+// More generous for authenticated agents who need to save frequently during form filling
+const readLimiter = rateLimit({ 
+  windowMs: 60_000, // 1 minute
+  max: 60, // 60 requests per minute (generous for authenticated users)
+  skipAuthenticated: false, // Apply to all, but with burst allowance
+  burstMultiplier: 5, // Authenticated users get 300 requests per minute in bursts
+  message: 'Too many requests. Please wait a moment before trying again.'
+});
+
+const writeLimiter = rateLimit({ 
+  windowMs: 60_000, // 1 minute
+  max: 30, // 30 requests per minute base
+  skipAuthenticated: false,
+  burstMultiplier: 10, // Authenticated users get 300 requests per minute in bursts (for auto-save)
+  message: 'Too many save requests. Please wait a moment before trying again.'
+});
+
+const createLimiter = rateLimit({ 
+  windowMs: 60_000, // 1 minute
+  max: 10, // 10 creates per minute
+  message: 'Too many application creation requests. Please wait before creating another application.'
+});
 
 /**
  * Validate dropdown field values against lookup table
@@ -48,28 +78,10 @@ async function validateDropdownAnswers(
 }
 
 // GET /agent-applications - List agent's applications
-router.get('/agent-applications', requireAuth, requireAgentOrOwner(), async (req, res) => {
+router.get('/agent-applications', requireAuth, readLimiter, requireAgentOrOwner(), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
-    const userId = req.user?.id;
-    const applications = await AppDataSource.query(`
-      SELECT 
-        aa.id,
-        aa.status,
-        aa.submitted_at,
-        aa.created_at,
-        aa.updated_at,
-        u.email as client_email,
-        u.cell_phone as client_phone,
-        p.name as product_name,
-        p.key_slug as product_key
-      FROM agent_applications aa
-      JOIN users u ON u.id = aa.client_id
-      JOIN products p ON p.id = aa.product_id
-      WHERE aa.agent_id = @0 AND u.onboarded_by_agent_id = @0
-      ORDER BY aa.created_at DESC
-    `, [userId]);
+    const userId = req.user!.id;
+    const applications = await QAgentApplications.listAgentApplicationsByAgentId(userId);
 
     return res.json({ applications });
   } catch (error) {
@@ -79,53 +91,25 @@ router.get('/agent-applications', requireAuth, requireAgentOrOwner(), async (req
 });
 
 // GET /agent-applications/:id - Get specific agent application
-router.get('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async (req, res) => {
+router.get('/agent-applications/:id', requireAuth, readLimiter, requireAgentOrOwner(), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
-    const applicationId = req.params.id;
-    const userId = req.user?.id;
+    const applicationId = Number(req.params.id);
+    const userId = req.user!.id;
     const userRoles = req.user?.roles || [];
     const isAdminOrOps = userRoles.includes('admin') || userRoles.includes('ops');
     
-    // Admin/ops users can view any application, agents can only view their own
-    const whereClause = isAdminOrOps 
-      ? 'WHERE aa.id = @0'
-      : 'WHERE aa.id = @0 AND aa.agent_id = @1 AND u.onboarded_by_agent_id = @1';
-    
-    const params = isAdminOrOps ? [applicationId] : [applicationId, userId];
-    
-    const application = await AppDataSource.query(`
-      SELECT 
-        aa.id,
-        aa.status,
-        aa.submitted_at,
-        aa.created_at,
-        aa.updated_at,
-        aa.notes,
-        u.id as client_id,
-        u.email as client_email,
-        u.cell_phone as client_phone,
-        p.id as product_id,
-        p.name as product_name,
-        p.key_slug as product_key
-      FROM agent_applications aa
-      JOIN users u ON u.id = aa.client_id
-      JOIN products p ON p.id = aa.product_id
-      ${whereClause}
-    `, params);
+    const application = await QAgentApplications.getAgentApplicationWithDetails(
+      applicationId,
+      userId,
+      isAdminOrOps
+    );
 
     if (!application.length) {
       return res.status(404).json({ error: 'application_not_found' });
     }
 
     // Get answers for this application
-    const answers = await AppDataSource.query(`
-      SELECT field_key, field_value
-      FROM agent_application_answers
-      WHERE application_id = @0
-      ORDER BY field_key
-    `, [applicationId]);
+    const answers = await QAgentApplications.getAgentApplicationAnswers(applicationId);
 
     // Convert answers to object
     const answersObj: Record<string, any> = {};
@@ -156,7 +140,7 @@ const createApplicationSchema = z.object({
   answers: z.record(z.string(), z.any())
 });
 
-router.post('/agent-applications', requireAuth, requireAgentOrOwner(), async (req, res) => {
+router.post('/agent-applications', requireAuth, createLimiter, requireAgentOrOwner(), async (req, res) => {
   const parse = createApplicationSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -165,13 +149,10 @@ router.post('/agent-applications', requireAuth, requireAgentOrOwner(), async (re
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
-    const userId = req.user?.id;
+    const userId = req.user!.id;
     
     // Verify client belongs to agent
-    const client = await AppDataSource.query(`
-      SELECT TOP 1 id FROM users 
-      WHERE id = @0 AND onboarded_by_agent_id = @1
-    `, [clientId, userId]);
+    const client = await QUsers.verifyClientBelongsToAgent(clientId, userId);
     
     if (!client.length) {
       return res.status(404).json({ error: 'client_not_found' });
@@ -179,19 +160,11 @@ router.post('/agent-applications', requireAuth, requireAgentOrOwner(), async (re
     
     // Get active form definition for product
     // Try agent_form_definitions first, fallback to form_definitions
-    let formDef = await AppDataSource.query(`
-      SELECT TOP 1 id FROM agent_form_definitions 
-      WHERE product_id = @0 AND is_active = 1
-      ORDER BY version DESC
-    `, [productId]);
+    let formDef = await QForms.getActiveAgentFormDefinitionByProductId(productId);
     
     // Fallback to form_definitions if agent_form_definitions doesn't exist or has no results
     if (!formDef.length) {
-      formDef = await AppDataSource.query(`
-        SELECT TOP 1 id FROM form_definitions 
-        WHERE product_id = @0 AND is_active = 1
-        ORDER BY version DESC
-      `, [productId]);
+      formDef = await QForms.getActiveFormDefinitionByProductId(productId);
     }
     
     if (!formDef.length) {
@@ -201,11 +174,12 @@ router.post('/agent-applications', requireAuth, requireAgentOrOwner(), async (re
     const formDefinitionId = formDef[0].id;
     
     // Create application
-    const appResult = await AppDataSource.query(`
-      INSERT INTO agent_applications (agent_id, client_id, product_id, form_definition_id, status)
-      OUTPUT INSERTED.id
-      VALUES (@0, @1, @2, @3, 'DRAFT')
-    `, [userId, clientId, productId, formDefinitionId]);
+    const appResult = await QAgentApplications.createAgentApplication({
+      agentId: userId!,
+      clientId,
+      productId,
+      formDefinitionId
+    });
     
     const applicationId = appResult[0]?.id;
     
@@ -213,19 +187,11 @@ router.post('/agent-applications', requireAuth, requireAgentOrOwner(), async (re
     if (Object.keys(answers).length > 0) {
       // Get form definition for validation
       // Try agent_form_definitions first, fallback to form_definitions
-      let formDefRow = await AppDataSource.query(`
-        SELECT TOP 1 json_schema 
-        FROM agent_form_definitions 
-        WHERE id = @0
-      `, [formDefinitionId]);
+      let formDefRow = await QForms.getAgentFormDefinitionSchema(formDefinitionId);
       
       // Fallback to form_definitions if agent_form_definitions doesn't have it
       if (!formDefRow.length) {
-        formDefRow = await AppDataSource.query(`
-          SELECT TOP 1 json_schema 
-          FROM form_definitions 
-          WHERE id = @0
-        `, [formDefinitionId]);
+        formDefRow = await QForms.getFormDefinitionSchema(formDefinitionId);
       }
       
       if (!formDefRow.length) {
@@ -255,6 +221,36 @@ router.post('/agent-applications', requireAuth, requireAgentOrOwner(), async (re
         throw new Error(`Invalid field keys (must use 'section.field' format): ${invalidKeys.join(', ')}. Valid keys example: ${Array.from(validKeys).slice(0, 5).join(', ')}`);
       }
       
+      // WORKFLOW-BASED FIELD VALIDATION
+      // New applications are always DRAFT, validate fields are allowed in DRAFT state
+      const context: FilterContext = {
+        appStatus: 'DRAFT',
+        appId: applicationId,
+        userRoles: req.user?.roles || [],
+        formData: answers,
+      };
+      
+      // Get allowed field keys based on DRAFT workflow state
+      const allowedKeys = getAllowedFieldKeys(formDef, context);
+      
+      // Validate submitted fields against allowed keys
+      const submittedKeys = Object.keys(answers);
+      const disallowedKeys = validateFieldKeys(submittedKeys, allowedKeys);
+      
+      if (disallowedKeys.length > 0) {
+        // Build detailed error response
+        const errorDetails = buildFieldValidationError(
+          disallowedKeys,
+          'DRAFT',
+          formDef
+        );
+        
+        // Delete the just-created application before returning error
+        await QAgentApplications.deleteAgentApplication(applicationId);
+        
+        return res.status(403).json(errorDetails);
+      }
+      
       // Validate dropdown values
       const dropdownErrors = await validateDropdownAnswers(answers, formDef);
       if (dropdownErrors.length > 0) {
@@ -263,10 +259,11 @@ router.post('/agent-applications', requireAuth, requireAgentOrOwner(), async (re
       
       // Insert answers
       for (const [key, value] of Object.entries(answers)) {
-        await AppDataSource.query(`
-          INSERT INTO agent_application_answers (application_id, field_key, field_value)
-          VALUES (@0, @1, @2)
-        `, [applicationId, key, JSON.stringify(value)]);
+        await QAgentApplications.insertAgentApplicationAnswer(
+          applicationId,
+          key,
+          JSON.stringify(value)
+        );
       }
     }
     
@@ -295,52 +292,27 @@ router.post('/agent-applications', requireAuth, requireAgentOrOwner(), async (re
 // GET /agent-applications/:id - Get application details (DUPLICATE - should be removed)
 // Note: This route is unreachable due to duplicate definition above, but fixing it anyway
 router.get('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async (req, res) => {
-  const applicationId = req.params.id;
+  const applicationId = Number(req.params.id);
   
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
-    const userId = req.user?.id;
+    const userId = req.user!.id;
     const userRoles = req.user?.roles || [];
     const isAdminOrOps = userRoles.includes('admin') || userRoles.includes('ops');
     
     // Admin/ops users can view any application, agents can only view their own
-    const whereClause = isAdminOrOps 
-      ? 'WHERE aa.id = @0'
-      : 'WHERE aa.id = @0 AND aa.agent_id = @1 AND u.onboarded_by_agent_id = @1';
-    
-    const params = isAdminOrOps ? [applicationId] : [applicationId, userId];
-    
     // Get application with client and product details
     // Try to get with agent_form_definitions first
-    let application = await AppDataSource.query(`
-      SELECT 
-        aa.id,
-        aa.status,
-        aa.submitted_at,
-        aa.rejection_reason,
-        aa.notes,
-        aa.created_at,
-        aa.updated_at,
-        u.email as client_email,
-        u.cell_phone as client_phone,
-        p.name as product_name,
-        p.key_slug as product_key,
-        afd.json_schema
-      FROM agent_applications aa
-      JOIN users u ON u.id = aa.client_id
-      JOIN products p ON p.id = aa.product_id
-      LEFT JOIN agent_form_definitions afd ON afd.id = aa.form_definition_id
-      ${whereClause}
-    `, params);
+    let application = await QAgentApplications.getAgentApplicationWithFormDefinition(
+      applicationId,
+      userId,
+      isAdminOrOps
+    );
     
     // If no json_schema from agent_form_definitions, try form_definitions
     if (application.length && !application[0].json_schema) {
-      const formDef = await AppDataSource.query(`
-        SELECT json_schema
-        FROM form_definitions
-        WHERE id = (SELECT form_definition_id FROM agent_applications WHERE id = @0)
-      `, [applicationId]);
+      const formDef = await QForms.getFormDefinitionSchemaByAgentApplicationId(applicationId);
       
       if (formDef.length) {
         application[0].json_schema = formDef[0].json_schema;
@@ -352,11 +324,7 @@ router.get('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async 
     }
     
     // Get answers
-    const answers = await AppDataSource.query(`
-      SELECT field_key, field_value
-      FROM agent_application_answers
-      WHERE application_id = @0
-    `, [applicationId]);
+    const answers = await QAgentApplications.getAgentApplicationAnswers(applicationId);
     
     const answersObj = answers.reduce((acc: Record<string, any>, answer: any) => {
       acc[answer.field_key] = JSON.parse(answer.field_value);
@@ -380,25 +348,20 @@ const updateApplicationSchema = z.object({
   notes: z.string().optional()
 });
 
-router.put('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async (req, res) => {
+router.put('/agent-applications/:id', requireAuth, writeLimiter, requireAgentOrOwner(), async (req, res) => {
   const parse = updateApplicationSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
   const { answers, status, notes } = parse.data;
-  const applicationId = req.params.id;
+  const applicationId = Number(req.params.id);
   
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
-    const userId = req.user?.id;
+    const userId = req.user!.id;
     
     // Verify application belongs to agent
-    const application = await AppDataSource.query(`
-      SELECT TOP 1 aa.id, aa.status, aa.product_id 
-      FROM agent_applications aa
-      JOIN users u ON u.id = aa.client_id
-      WHERE aa.id = @0 AND aa.agent_id = @1 AND u.onboarded_by_agent_id = @1
-    `, [applicationId, userId]);
+    const application = await QAgentApplications.getAgentApplicationForUpdate(applicationId, userId);
     
     if (!application.length) {
       return res.status(404).json({ error: 'application_not_found' });
@@ -418,64 +381,58 @@ router.put('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async 
     
     try {
       // Update application
-      const updateFields = [];
-      const updateValues = [];
-      let paramIndex = 0;
-      
-      if (status) {
-        updateFields.push(`status = @${paramIndex}`);
-        updateValues.push(status);
-        paramIndex++;
-        
-        if (status === 'SUBMITTED') {
-          updateFields.push(`submitted_at = GETUTCDATE()`);
-        }
+      if (status || notes !== undefined) {
+        const updates: { status?: string; notes?: string } = {};
+        if (status !== undefined && status !== null) updates.status = status;
+        if (notes !== undefined && notes !== null) updates.notes = notes;
+        await QAgentApplications.updateAgentApplication(
+          applicationId,
+          userId,
+          updates,
+          qr
+        );
       }
       
-      if (notes !== undefined) {
-        updateFields.push(`notes = @${paramIndex}`);
-        updateValues.push(notes);
-        paramIndex++;
-      }
-      
-      if (updateFields.length > 0) {
-        updateFields.push(`updated_at = GETUTCDATE()`);
-        updateValues.push(applicationId, userId);
-        
-        await qr.query(`
-          UPDATE agent_applications 
-          SET ${updateFields.join(', ')}
-          WHERE id = @${paramIndex} AND agent_id = @${paramIndex + 1}
-        `, updateValues);
-      }
-      
-      // Update answers if provided
-      if (answers) {
+      // Get form definition for validation and policy generation
+      let formDef: any = null;
+      if (answers || status === 'SUBMITTED') {
         // Validate all answer keys against form definition before saving
         const productId = application[0].product_id;
         // Try agent_form_definitions first, fallback to form_definitions
-        let formDefRows = await qr.query(`
-          SELECT TOP 1 json_schema 
-          FROM agent_form_definitions 
-          WHERE product_id = @0 AND is_active = 1
-          ORDER BY version DESC
-        `, [productId]);
+        let formDefRows = await QForms.getActiveAgentFormDefinitionByProductId(productId);
         
         // Fallback to form_definitions if agent_form_definitions doesn't exist or has no results
         if (!formDefRows.length) {
-          formDefRows = await qr.query(`
-            SELECT TOP 1 json_schema 
-            FROM form_definitions 
-            WHERE product_id = @0 AND is_active = 1
-            ORDER BY version DESC
-          `, [productId]);
+          formDefRows = await QForms.getActiveFormDefinitionByProductId(productId);
         }
         
         if (!formDefRows.length) {
           throw new Error('Form definition not found');
         }
         
-        const formDef = JSON.parse(formDefRows[0].json_schema);
+        // Get form definition schema
+        let formDefSchemaRow = await QForms.getAgentFormDefinitionSchema(formDefRows[0].id);
+        if (!formDefSchemaRow.length) {
+          formDefSchemaRow = await QForms.getFormDefinitionSchema(formDefRows[0].id);
+        }
+        
+        if (!formDefSchemaRow.length) {
+          throw new Error('Form definition schema not found');
+        }
+        
+        formDef = JSON.parse(formDefSchemaRow[0].json_schema);
+      }
+      
+      // Update answers if provided
+      if (answers && formDef) {
+        
+        // Validate funeral cover specific rules
+        const { validateFuneralCover } = await import('../validation/formSchema');
+        const funeralErrors = validateFuneralCover(answers, formDef.productKey);
+        if (funeralErrors.length > 0) {
+          throw new Error(`Funeral cover validation failed: ${funeralErrors.join('; ')}`);
+        }
+        
         const validKeys = new Set<string>();
         
         // Build valid field key set from form definition (section.field format)
@@ -498,6 +455,50 @@ router.put('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async 
           throw new Error(`Invalid field keys (must use 'section.field' format): ${invalidKeys.join(', ')}. Valid keys: ${Array.from(validKeys).slice(0, 10).join(', ')}...`);
         }
         
+        // WORKFLOW-BASED FIELD VALIDATION
+        // Validate that submitted fields are allowed in current application state
+        // Fetch current application status (answers are in separate table)
+        const currentAppStatus = await QAgentApplications.getAgentApplicationStatus(applicationId, qr);
+        const currentAnswersRows = await QAgentApplications.getAgentApplicationAnswers(applicationId);
+        
+        // Build current answers object
+        const currentAnswers: Record<string, any> = {};
+        for (const row of currentAnswersRows) {
+          try {
+            currentAnswers[row.field_key] = JSON.parse(row.field_value);
+          } catch {
+            currentAnswers[row.field_key] = row.field_value;
+          }
+        }
+        
+        const mergedAnswers = { ...currentAnswers, ...answers };
+        
+        const context: FilterContext = {
+          appStatus: currentStatus,
+          appId: Number(applicationId),
+          userRoles: req.user?.roles || [],
+          formData: mergedAnswers,
+        };
+        
+        // Get allowed field keys based on current workflow state
+        const allowedKeys = getAllowedFieldKeys(formDef, context);
+        
+        // Validate submitted fields against allowed keys
+        const submittedKeys = Object.keys(answers);
+        const disallowedKeys = validateFieldKeys(submittedKeys, allowedKeys);
+        
+        if (disallowedKeys.length > 0) {
+          // Build detailed error response
+          const errorDetails = buildFieldValidationError(
+            disallowedKeys,
+            currentStatus,
+            formDef
+          );
+          
+          await qr.rollbackTransaction();
+          return res.status(403).json(errorDetails);
+        }
+        
         // Validate dropdown values
         const dropdownErrors = await validateDropdownAnswers(answers, formDef);
         if (dropdownErrors.length > 0) {
@@ -505,19 +506,88 @@ router.put('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async 
         }
         
         // Delete existing answers
-        await qr.query(`
-          DELETE FROM agent_application_answers 
-          WHERE application_id = @0
-        `, [applicationId]);
+        await QAgentApplications.deleteAgentApplicationAnswers(applicationId, qr);
         
         // Insert new answers
         if (Object.keys(answers).length > 0) {
           // Use individual INSERT statements for each answer to avoid parameter indexing issues
           for (const [key, value] of Object.entries(answers)) {
-            await qr.query(`
-              INSERT INTO agent_application_answers (application_id, field_key, field_value)
-              VALUES (@0, @1, @2)
-            `, [applicationId, key, JSON.stringify(value)]);
+            await QAgentApplications.insertAgentApplicationAnswer(
+              applicationId,
+              key,
+              JSON.stringify(value),
+              qr
+            );
+          }
+        }
+      }
+      
+      // Auto-generate policy entries for Funeral Cover if being submitted
+      if (status === 'SUBMITTED' && formDef && formDef.productKey === 'funeral_cover' && answers) {
+        const { calculatePolicySplit, generatePolicyNumbers } = await import('../services/funeralPolicyService');
+        
+        // Determine plan type and total amount from answers
+        let totalAmount = 0;
+        let planType: string | null = null;
+        
+        if (answers['plan_selection.individual_plan'] && answers['plan_selection.individual_cover']) {
+          totalAmount = Number(answers['plan_selection.individual_cover']);
+          planType = 'Individual';
+        } else if (answers['plan_selection.family_plan'] && answers['plan_selection.family_cover']) {
+          totalAmount = Number(answers['plan_selection.family_cover']);
+          planType = 'Family';
+        } else if (answers['plan_selection.extended_plan'] && answers['plan_selection.extended_cover']) {
+          totalAmount = Number(answers['plan_selection.extended_cover']);
+          planType = 'Extended';
+        }
+        
+        if (totalAmount > 0 && planType) {
+          try {
+            const split = calculatePolicySplit(
+              totalAmount, 
+              planType.toLowerCase() as 'individual' | 'family' | 'extended'
+            );
+            
+            const policyNumbers = generatePolicyNumbers(split.totalPolicies);
+            
+            // Auto-populate generated_policies section
+            const generatedPolicies = split.policies.map((p, idx) => ({
+              policy_number: policyNumbers[idx],
+              cover_amount: p.amount,
+              plan_type: planType,
+              policy_status: 'submitted'
+            }));
+            
+            // Save to agent_application_section_answers table
+            const sectionData = JSON.stringify(generatedPolicies);
+            
+            // Check if section already exists
+            const existingSection = await QAgentApplications.getAgentApplicationSectionAnswer(
+              applicationId,
+              'generated_policies',
+              qr
+            );
+            
+            if (existingSection.length > 0) {
+              // Update existing section
+              await QAgentApplications.updateAgentApplicationSectionAnswer(
+                applicationId,
+                'generated_policies',
+                sectionData,
+                qr
+              );
+            } else {
+              // Insert new section
+              await QAgentApplications.insertAgentApplicationSectionAnswer(
+                applicationId,
+                'generated_policies',
+                sectionData,
+                qr
+              );
+            }
+          } catch (policyError: any) {
+            console.error('Failed to generate policies for funeral cover:', policyError);
+            // Don't fail the entire submission - just log the error
           }
         }
       }
@@ -558,6 +628,131 @@ router.put('/agent-applications/:id', requireAuth, requireAgentOrOwner(), async 
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'update_failed' });
+  }
+});
+
+// POST /agent-applications/:id/cancel - Agent cancel application
+router.post('/agent-applications/:id/cancel', requireAuth, writeLimiter, requireAgentOrOwner(), async (req, res) => {
+  const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
+  const body = z.object({ 
+    reason: z.string().max(500).optional(),
+    notes: z.string().max(1000).optional()
+  }).safeParse(req.body);
+  
+  if (!params.success || !body.success) {
+    return res.status(400).json({ error: 'invalid_request', details: body.error?.flatten() });
+  }
+  
+  const applicationId = params.data.id;
+  const userId = req.user!.id;
+  const userRoles = req.user?.roles || [];
+  const isAdminOrOps = userRoles.includes('admin') || userRoles.includes('ops');
+  
+  try {
+    // Get application details
+    const application = await QAgentApplications.getAgentApplicationWithDetails(
+      applicationId,
+      userId,
+      isAdminOrOps
+    );
+
+    if (!application.length) {
+      return res.status(404).json({ error: 'application_not_found' });
+    }
+
+    const app = application[0];
+    
+    // Verify ownership (agent can only cancel their own apps unless admin/ops)
+    if (!isAdminOrOps && String(app.agent_id) !== String(userId)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    
+    // Only allow cancelling DRAFT or SUBMITTED applications
+    if (!['DRAFT', 'SUBMITTED'].includes(app.status)) {
+      return res.status(409).json({ 
+        error: 'cannot_cancel',
+        message: 'You can only cancel applications in DRAFT or SUBMITTED status',
+        currentStatus: app.status
+      });
+    }
+    
+    // Update status to CANCELLED
+    await QAgentApplications.updateAgentApplicationStatus(applicationId, 'CANCELLED');
+    
+    // Update status in answers for visibility
+    const statusValue = JSON.stringify('CANCELLED');
+    const exists = await QAgentApplications.checkAgentApplicationAnswerExists(
+      applicationId,
+      'app.status'
+    );
+    
+    if (exists && exists.length) {
+      await QAgentApplications.updateAgentApplicationAnswer(
+        applicationId,
+        'app.status',
+        statusValue
+      );
+    } else {
+      await QAgentApplications.insertAgentApplicationAnswer(
+        applicationId,
+        'app.status',
+        statusValue
+      );
+    }
+    
+    // Store cancellation metadata
+    const cancellationData = JSON.stringify({ 
+      cancelled_at: new Date().toISOString(), 
+      cancelled_by: userId,
+      cancelled_by_role: isAdminOrOps ? 'admin' : 'agent',
+      old_status: app.status,
+      reason: body.data.reason || null,
+      notes: body.data.notes || null
+    });
+    
+    const cancellationExists = await QAgentApplications.checkAgentApplicationAnswerExists(
+      applicationId,
+      'app.cancellation'
+    );
+    
+    if (cancellationExists && cancellationExists.length) {
+      await QAgentApplications.updateAgentApplicationAnswer(
+        applicationId,
+        'app.cancellation',
+        cancellationData
+      );
+    } else {
+      await QAgentApplications.insertAgentApplicationAnswer(
+        applicationId,
+        'app.cancellation',
+        cancellationData
+      );
+    }
+    
+    // Audit log
+    await audit({
+      actorId: userId,
+      action: 'agent_application.cancel',
+      resourceType: 'agent_application',
+      resourceId: String(applicationId),
+      applicationId: String(applicationId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { 
+        oldStatus: app.status,
+        reason: body.data.reason || null
+      }
+    });
+    
+    return res.json({ 
+      success: true, 
+      applicationId, 
+      status: 'CANCELLED',
+      oldStatus: app.status,
+      message: 'Application cancelled successfully'
+    });
+  } catch (err) {
+    console.error('[AGENT] Cancel application failed:', err);
+    return res.status(500).json({ error: 'cancel_failed' });
   }
 });
 

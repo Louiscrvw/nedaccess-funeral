@@ -102,13 +102,13 @@ function getKeyStatus(key: ApiKey): KeyStatus {
 function getStatusBadge(status: KeyStatus) {
   switch (status) {
     case 'active':
-      return { color: 'success' as const, label: 'Active', icon: '🟢' };
+      return { color: 'success' as const, label: 'Active', icon: '[ACTIVE]' };
     case 'revoked':
-      return { color: 'error' as const, label: 'Revoked', icon: '🔴' };
+      return { color: 'error' as const, label: 'Revoked', icon: '[SEARCH]' };
     case 'expired':
-      return { color: 'warning' as const, label: 'Expired', icon: '🟡' };
+      return { color: 'warning' as const, label: 'Expired', icon: '[EXPIRED]' };
     case 'inactive':
-      return { color: 'default' as const, label: 'Inactive', icon: '⚪' };
+      return { color: 'default' as const, label: 'Inactive', icon: '[INACTIVE]' };
   }
 }
 
@@ -582,7 +582,7 @@ export default function ApiKeysPage() {
         </DialogTitle>
         <DialogContent>
           <Stack spacing={3}>
-            <Alert severity="warning" icon="⚠️">
+            <Alert severity="warning" icon="[WARNING]">
               <Typography variant="body2" sx={{ fontWeight: 600 }}>
                 Save this key now! You won't be able to see it again.
               </Typography>
@@ -674,7 +674,7 @@ export default function ApiKeysPage() {
 
       {/* Revoke Confirmation Modal */}
       <Dialog open={revokeModalOpen} onClose={() => setRevokeModalOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>⚠️ Revoke API Key?</DialogTitle>
+        <DialogTitle>[WARNING] Revoke API Key?</DialogTitle>
         <DialogContent>
           <Stack spacing={2}>
             <Typography variant="body2">

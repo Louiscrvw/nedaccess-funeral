@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { TextField, TextFieldProps } from '@mui/material';
+import { useState, useEffect, type FC, type ReactNode, type ChangeEvent, type FormEvent, type MouseEvent, type KeyboardEvent, type ChangeEventHandler } from 'react';
+import { TextField, type TextFieldProps } from '@mui/material';
 import { formatFieldValue, parseFormattedValue } from '../lib/formatters';
 import type { FieldFormat, FormatOptions } from '../types/form';
 
@@ -73,7 +73,7 @@ export function FormattedTextField({
     }
   };
 
-  const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const newValue = event.target.value;
     
     if (format && isNumericFormat(format)) {

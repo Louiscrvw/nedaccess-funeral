@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { AppDataSource } from '../config/typeorm.ops.minimal';
+import { AppDataSource } from '../config/typeorm.ops';
 import { AgentKycService } from '../services/agentKycService';
 
 // Middleware to allow agents to create applications on behalf of clients

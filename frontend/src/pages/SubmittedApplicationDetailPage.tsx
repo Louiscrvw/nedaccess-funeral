@@ -11,7 +11,7 @@ import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useMemo, useState } from 'react';
 
 function renderValue(val: any) {
-  if (val === null || val === undefined) return '—';
+  if (val === null || val === undefined) return '-';
   if (typeof val === 'boolean') return val ? 'Yes' : 'No';
   if (Array.isArray(val)) return val.join(', ');
   return String(val);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState, useMemo, useCallback, type ChangeEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -163,7 +163,7 @@ export default function AgentApplicationDetailPage() {
   });
 
   // Calculate completion status
-  const completionStatus = React.useMemo(() => {
+  const completionStatus = useMemo(() => {
     if (!formQuery.data?.sections || !appQuery.data?.answers) {
       return { total: 0, completed: 0, missing: [] as string[] };
     }
@@ -218,7 +218,7 @@ export default function AgentApplicationDetailPage() {
   };
 
   const formatValue = (value: any, field: FormField): string => {
-    if (value === undefined || value === null || value === '') return '—';
+    if (value === undefined || value === null || value === '') return '-';
     
     if (field.type === 'boolean') {
       return value ? 'Yes' : 'No';
@@ -294,7 +294,7 @@ export default function AgentApplicationDetailPage() {
   };
 
   // OCR suggestion handlers
-  const handleOcrComplete = React.useCallback((docKey: string, ocrResults: Record<string, { text: string; confidence?: number }>) => {
+  const handleOcrComplete = useCallback((docKey: string, ocrResults: Record<string, { text: string; confidence?: number }>) => {
     if (!isOcrSupported(docKey)) {
       logger.debug('OCR', 'Document type not supported for auto-fill', { docKey });
       return;
@@ -841,7 +841,7 @@ function DocumentRow({ applicationId, docDef, uploadedDoc, onUploadSuccess, onOc
     }
   );
 
-  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFile(e: ChangeEvent<HTMLInputElement>) {
     if (!e.target.files || e.target.files.length === 0) return;
     const file = e.target.files[0];
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback, type ChangeEvent } from 'react';
 import { Box, Dialog, DialogContent, DialogTitle, IconButton, Stack, Typography, Alert } from '@mui/material';
 import { Close, CameraAlt, FlipCameraAndroid, Upload } from '@mui/icons-material';
 
@@ -138,7 +138,7 @@ export function CameraCapture({ open, onClose, onCapture, title = 'Capture Photo
     }, 'image/jpeg', 0.9);
   };
 
-  const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelect = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
       onCapture(file);

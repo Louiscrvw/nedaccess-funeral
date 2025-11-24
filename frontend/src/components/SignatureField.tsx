@@ -1,4 +1,4 @@
-import React, { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback, type PointerEvent, type MouseEvent } from 'react';
 import {
   Box,
   Button,
@@ -67,7 +67,7 @@ export default function SignatureField({
     } catch {}
   }, []);
 
-  const startDrawing = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+  const startDrawing = useCallback((e: PointerEvent<HTMLCanvasElement>) => {
     if (disabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -89,7 +89,7 @@ export default function SignatureField({
   }, [disabled]);
 
   // Mouse fallback (older browsers)
-  const startDrawingMouse = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+  const startDrawingMouse = useCallback((e: MouseEvent<HTMLCanvasElement>) => {
     if (disabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -108,7 +108,7 @@ export default function SignatureField({
     setHasInk(true);
   }, [disabled]);
 
-  const draw = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+  const draw = useCallback((e: PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawing || disabled) return;
     
     const canvas = canvasRef.current;
@@ -127,7 +127,7 @@ export default function SignatureField({
     updateInkStateFromCanvas();
   }, [isDrawing, disabled, updateInkStateFromCanvas]);
 
-  const drawMouse = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+  const drawMouse = useCallback((e: MouseEvent<HTMLCanvasElement>) => {
     if (!isDrawing || disabled) return;
 
     const canvas = canvasRef.current;
@@ -146,7 +146,7 @@ export default function SignatureField({
     updateInkStateFromCanvas();
   }, [isDrawing, disabled, updateInkStateFromCanvas]);
 
-  const stopDrawing = useCallback((e?: React.PointerEvent<HTMLCanvasElement>) => {
+  const stopDrawing = useCallback((e?: PointerEvent<HTMLCanvasElement>) => {
     setIsDrawing(false);
     if (e) {
       (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);

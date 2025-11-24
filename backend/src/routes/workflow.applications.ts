@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
 import { getWorkflowInstance, transitionWorkflow, listWorkflowEvents, getWorkflowDefinition } from '../services/workflow';
-import { AppDataSource } from '../config/typeorm.ops.minimal';
+import { AppDataSource } from '../config/typeorm.ops';
 
 const router = Router();
 

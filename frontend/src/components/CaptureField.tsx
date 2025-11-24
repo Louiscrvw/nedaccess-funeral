@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEventHandler } from 'react';
 import { Box, Button, Stack, Typography, LinearProgress, Paper, FormControl, InputLabel, Select, MenuItem } from '@mui/material';
 import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
 import CameraAltIcon from '@mui/icons-material/CameraAlt';
@@ -27,7 +27,7 @@ export default function CaptureField({ title, hint, captureFacing = 'environment
 
   const openPicker = () => inputRef.current?.click();
 
-  const onChange: React.ChangeEventHandler<HTMLInputElement> = async (e) => {
+  const onChange: ChangeEventHandler<HTMLInputElement> = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const url = URL.createObjectURL(file);

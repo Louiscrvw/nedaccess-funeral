@@ -1,7 +1,7 @@
 import app from './app';
 import { env } from './config/env';
 import { config } from './config/config';
-import { AppDataSource } from './config/typeorm.ops.minimal';
+import { AppDataSource } from './config/typeorm.ops';
 import { LogsDataSource } from './config/typeorm.logs';
 import { scheduleCleanup } from './services/unverifiedUserCleanup';
 import { scheduleKycAndTokenCleanup } from './services/kycTokenCleanup';
@@ -10,6 +10,7 @@ import { validateTextractBucket } from './services/s3Lifecycle';
 import { getSftpRetryWorker } from './workers/sftpRetryWorker';
 import { getSftpExportQueue } from './config/queue';
 import { processSftpExportJob } from './services/sftpExportProcessor';
+import { registerAllOrchestrators } from './orchestrators';
 
 const port = config.server.port;
 // In production, default to 0.0.0.0 to allow external connections
@@ -53,6 +54,9 @@ async function bootstrap(): Promise<void> {
   await LogsDataSource.initialize();
   // eslint-disable-next-line no-console
   console.log('verifytoday_logs connected');
+
+  // Register all orchestrators for API-driven forms
+  registerAllOrchestrators();
 
   // Schedule cleanup of unverified users (runs every hour)
   // Deletes users who haven't verified their email within 24 hours

@@ -49,7 +49,8 @@ function formatDate(date: Date | string | null): string {
   if (!date) return '';
   const d = typeof date === 'string' ? new Date(date) : date;
   if (isNaN(d.getTime())) return '';
-  return d.toISOString().split('T')[0]; // YYYY-MM-DD
+  const parts = d.toISOString().split('T');
+  return parts[0] || ''; // YYYY-MM-DD
 }
 
 /**
@@ -59,7 +60,8 @@ function formatDateTime(date: Date | string | null): string {
   if (!date) return '';
   const d = typeof date === 'string' ? new Date(date) : date;
   if (isNaN(d.getTime())) return '';
-  return d.toISOString().replace('T', ' ').split('.')[0]; // YYYY-MM-DD HH:mm:ss
+  const parts = d.toISOString().replace('T', ' ').split('.');
+  return parts[0] || ''; // YYYY-MM-DD HH:mm:ss
 }
 
 /**
@@ -140,11 +142,14 @@ function getColumnDefinitionsForProduct(productKey: string, jsonSchema: any): CS
             }
           }
           
-          formColumns.push({
+          const column: any = {
             key: fieldKey,
             label: fieldLabel,
-            transformer: transformer
-          });
+          };
+          if (transformer !== undefined && transformer !== null) {
+            column.transformer = transformer;
+          }
+          formColumns.push(column);
         }
       }
     }
@@ -229,8 +234,11 @@ export function applicationsToCSV(
   applications: ApplicationRow[],
   columns: CSVColumn[]
 ): string {
+  // Add UTF-8 BOM for proper encoding in Excel
+  const BOM = '\ufeff';
+  
   if (applications.length === 0) {
-    return columns.map(col => escapeCsvValue(col.label)).join(',') + '\n';
+    return BOM + columns.map(col => escapeCsvValue(col.label)).join(',') + '\n';
   }
 
   // Header row
@@ -259,7 +267,7 @@ export function applicationsToCSV(
     }).join(',');
   });
   
-  return [header, ...rows].join('\n');
+  return BOM + [header, ...rows].join('\n');
 }
 
 /**
@@ -355,11 +363,13 @@ export async function fetchAllApplicationsForExport(
   const answersByAppId: Record<string, Record<string, any>> = {};
   const ingest = (rows: any[]) => {
     for (const r of rows) {
-      if (!answersByAppId[r.application_id]) answersByAppId[r.application_id] = {};
+      const appId = r.application_id;
+      if (!appId) continue;
+      if (!answersByAppId[appId]) answersByAppId[appId] = {};
       try {
-        answersByAppId[r.application_id][r.field_key] = JSON.parse(r.field_value);
+        answersByAppId[appId][r.field_key] = JSON.parse(r.field_value);
       } catch {
-        answersByAppId[r.application_id][r.field_key] = r.field_value;
+        answersByAppId[appId][r.field_key] = r.field_value;
       }
     }
   };
@@ -377,8 +387,10 @@ export async function fetchAllApplicationsForExport(
 
   const documentsByAppId: Record<string, Record<string, any>> = {};
   for (const doc of docs) {
-    if (!documentsByAppId[doc.application_id]) documentsByAppId[doc.application_id] = {};
-    documentsByAppId[doc.application_id][doc.doc_key] = {
+    const appId = doc.application_id;
+    if (!appId) continue;
+    if (!documentsByAppId[appId]) documentsByAppId[appId] = {};
+    documentsByAppId[appId][doc.doc_key] = {
       filename: doc.file_path || doc.doc_key,
       size: doc.size_bytes,
       uploaded: doc.created_at
@@ -489,13 +501,15 @@ export async function fetchAgentApplicationsForExportOld(
   // Group answers by application_id
   const answersByAppId: Record<string, Record<string, any>> = {};
   for (const answer of answersRows) {
-    if (!answersByAppId[answer.application_id]) {
-      answersByAppId[answer.application_id] = {};
+    const appId = answer.application_id;
+    if (!appId) continue;
+    if (!answersByAppId[appId]) {
+      answersByAppId[appId] = {};
     }
     try {
-      answersByAppId[answer.application_id][answer.field_key] = JSON.parse(answer.field_value);
+      answersByAppId[appId][answer.field_key] = JSON.parse(answer.field_value);
     } catch (e) {
-      answersByAppId[answer.application_id][answer.field_key] = answer.field_value;
+      answersByAppId[appId][answer.field_key] = answer.field_value;
     }
   }
 

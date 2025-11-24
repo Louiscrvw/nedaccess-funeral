@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../app/auth';
@@ -44,7 +44,7 @@ import { useNotificationHelpers } from '../../contexts/NotificationContext';
 import { formatValueForDisplay, findFieldInForm } from '../../lib/displayFormatters';
 
 interface TabPanelProps {
-  children?: React.ReactNode;
+  children?: ReactNode;
   index: number;
   value: number;
 }

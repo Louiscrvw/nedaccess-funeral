@@ -1,0 +1,207 @@
+---
+description: SQL Query Function Patterns and Best Practices
+globs: ["**/queries/**/*.ts"]
+alwaysApply: true
+---
+
+# Query Function Patterns
+
+## Standard Query Function Template
+
+```typescript
+import { runQuery, SqlParams } from './base';
+
+/**
+ * Brief description of what this query does
+ * @param paramName - Description of parameter
+ * @returns Description of return value
+ */
+export async function queryFunctionName(
+  param1: string | number,
+  param2?: string | null,
+  runner?: QueryRunner
+): Promise<ResultType[]> {
+  const sql = `
+    SELECT column1, column2
+    FROM table_name
+    WHERE column1 = @0
+      AND (@1 IS NULL OR column2 = @1)
+  `;
+  const params: SqlParams = [param1, param2 ?? null];
+  
+  if (runner) {
+    return runQuery<ResultType[]>(sql, params, runner);
+  }
+  return runQuery<ResultType[]>(sql, params);
+}
+```
+
+## Parameter Types
+
+### ✅ CORRECT: Explicit Types
+```typescript
+export async function getUserByEmail(email: string): Promise<UserRow[]> {
+  return runQuery<UserRow[]>('SELECT * FROM users WHERE email = @0', [email]);
+}
+
+export async function createUser(params: {
+  email: string;
+  username: string;
+  passwordHash: string;
+}): Promise<InsertResult[]> {
+  return runQuery<InsertResult[]>(
+    'INSERT INTO users (email, username, password_hash) OUTPUT INSERTED.id VALUES (@0, @1, @2)',
+    [params.email, params.username, params.passwordHash]
+  );
+}
+```
+
+### ❌ WRONG: Any Types
+```typescript
+// Don't use 'any' for parameters
+export async function getUserByEmail(email: any): Promise<any> {
+  return runQuery('SELECT * FROM users WHERE email = @0', [email]);
+}
+```
+
+## Return Types
+
+### ✅ CORRECT: Specific Return Types
+```typescript
+interface UserRow {
+  id: number;
+  email: string;
+  username: string;
+}
+
+export async function getUserById(id: number): Promise<UserRow[]> {
+  return runQuery<UserRow[]>('SELECT * FROM users WHERE id = @0', [id]);
+}
+```
+
+### ❌ WRONG: Generic Return Types
+```typescript
+// Don't use 'any' for return types
+export async function getUserById(id: number): Promise<any> {
+  return runQuery('SELECT * FROM users WHERE id = @0', [id]);
+}
+```
+
+## Transaction Support
+
+### ✅ CORRECT: Optional QueryRunner Parameter
+```typescript
+export async function updateUserStatus(
+  userId: number,
+  status: string,
+  runner?: QueryRunner
+): Promise<void> {
+  const sql = 'UPDATE users SET status = @0 WHERE id = @1';
+  const params: SqlParams = [status, userId];
+  await runQuery<void>(sql, params, runner);
+}
+```
+
+### Usage in Transaction
+```typescript
+import { withTransaction } from './base';
+
+await withTransaction(async (qr) => {
+  await QUsers.updateUserStatus(userId, 'ACTIVE', qr);
+  await QUsers.logUserAction(userId, 'STATUS_CHANGED', qr);
+});
+```
+
+## Nullable Parameters
+
+### ✅ CORRECT: Handle Null/Undefined
+```typescript
+export async function searchUsers(
+  email?: string | null,
+  username?: string | null
+): Promise<UserRow[]> {
+  const sql = `
+    SELECT * FROM users
+    WHERE (@0 IS NULL OR email = @0)
+      AND (@1 IS NULL OR username = @1)
+  `;
+  const params: SqlParams = [email ?? null, username ?? null];
+  return runQuery<UserRow[]>(sql, params);
+}
+```
+
+## Array Parameters
+
+### ✅ CORRECT: Use Parameterized Queries
+```typescript
+export async function getUsersByIds(userIds: number[]): Promise<UserRow[]> {
+  if (userIds.length === 0) return [];
+  
+  const placeholders = userIds.map((_, i) => `@${i}`).join(',');
+  const sql = `SELECT * FROM users WHERE id IN (${placeholders})`;
+  return runQuery<UserRow[]>(sql, userIds);
+}
+```
+
+## Error Handling
+
+### ✅ CORRECT: Let Errors Bubble Up
+```typescript
+// Query functions should not catch errors - let route handlers handle them
+export async function getUserById(id: number): Promise<UserRow[]> {
+  return runQuery<UserRow[]>('SELECT * FROM users WHERE id = @0', [id]);
+}
+```
+
+### Route Handler Error Handling
+```typescript
+router.get('/user/:id', async (req, res) => {
+  try {
+    const users = await QUsers.getUserById(Number(req.params.id));
+    if (users.length === 0) {
+      return res.status(404).json({ error: 'user_not_found' });
+    }
+    res.json(users[0]);
+  } catch (err) {
+    res.status(500).json({ error: 'database_error' });
+  }
+});
+```
+
+## Common Patterns
+
+### Single Row Query
+```typescript
+export async function getUserById(id: number): Promise<UserRow | null> {
+  const rows = await runQuery<UserRow[]>('SELECT TOP 1 * FROM users WHERE id = @0', [id]);
+  return rows.length > 0 ? rows[0] : null;
+}
+```
+
+### Insert with Return ID
+```typescript
+export async function createUser(email: string, username: string): Promise<number> {
+  const result = await runQuery<{ id: number }[]>(
+    'INSERT INTO users (email, username) OUTPUT INSERTED.id VALUES (@0, @1)',
+    [email, username]
+  );
+  return result[0]?.id ?? 0;
+}
+```
+
+### Update Query
+```typescript
+export async function updateUserEmail(userId: number, email: string): Promise<void> {
+  await runQuery<void>(
+    'UPDATE users SET email = @0 WHERE id = @1',
+    [email, userId]
+  );
+}
+```
+
+### Delete Query
+```typescript
+export async function deleteUser(userId: number): Promise<void> {
+  await runQuery<void>('DELETE FROM users WHERE id = @0', [userId]);
+}
+```

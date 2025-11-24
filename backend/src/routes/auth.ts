@@ -7,13 +7,14 @@ import { env } from '../config/env';
 import { audit } from '../services/audit';
 import { idempotency } from '../middleware/idempotency';
 import { keycloakToken, keycloakUserInfo } from '../services/keycloak';
-import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../services/jwt';
+import { signAccessToken, signRefreshToken, verifyRefreshToken, parseJwtExpirationToMs } from '../services/jwt';
 import { requireAuth } from '../middleware/auth';
 import { sendEmailVerification, generateVerificationToken, generateVerificationUrl, sendPasswordReset, generatePasswordResetUrl } from '../services/email';
 import { validatePassword } from '../services/passwordValidation';
 import { trackFailedLogin, resetFailedLoginAttempts, isAccountLocked } from '../services/accountSecurity';
 import { checkProfileCompleteness } from '../services/profileCompletenessService';
 import jwt, { Secret, SignOptions } from 'jsonwebtoken';
+import { users as QUsers } from '../queries';
 
 const router: RouterType = Router();
 // Rate limiter: 60 requests per minute (relaxed for development/testing)
@@ -52,7 +53,7 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
       });
     }
     
-    const existing = await AppDataSource.query('SELECT TOP 1 id FROM users WHERE email=@0', [email]);
+    const existing = await QUsers.checkEmailExists(email);
     if (existing.length) return res.status(409).json({ error: 'email_in_use' });
 
     // Guard admin/agent/ops registration behind ADMIN_REGISTRATION_TOKEN
@@ -75,15 +76,15 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
     const emailVerifiedAt = (role === 'agent' || role === 'ops' || isCreatedByAdmin) ? new Date() : null; // Auto-verify agents, ops, and admin-created users
     
     // Generate a unique username if none provided
-    let finalUsername = username;
+    let finalUsername: string = username || '';
     if (!finalUsername) {
-      const baseUsername = email.split('@')[0];
+      const baseUsername = email.split('@')[0] || email.substring(0, 20);
       let counter = 1;
       finalUsername = baseUsername;
       
       // Check if username exists and generate a unique one
       while (true) {
-        const existing = await AppDataSource.query('SELECT TOP 1 id FROM users WHERE username=@0', [finalUsername]);
+        const existing = await QUsers.findUserIdByUsername(finalUsername);
         if (!existing.length) break;
         finalUsername = `${baseUsername}${counter}`;
         counter++;
@@ -96,10 +97,18 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
     await qr.startTransaction();
     
     try {
-      const ins = await qr.query(
-        'INSERT INTO users (email, username, password_hash, roles, cell_phone, email_verification_token, email_verification_expires_at, email_verified_at, requires_password_change, created_by_admin_id) OUTPUT INSERTED.id VALUES (@0,@1,@2,@3,@4,@5,@6,@7,@8,@9)',
-        [email.toLowerCase(), finalUsername, passwordHash, roles, cellPhone || null, verificationToken, verificationExpiresAt, emailVerifiedAt, requiresPasswordChange ? 1 : 0, createdByAdminId || null]
-      );
+      const ins = await QUsers.insertUserRegistration({
+        email: email.toLowerCase(),
+        username: finalUsername!,
+        passwordHash,
+        rolesJson: roles,
+        cellPhone: cellPhone || null,
+        verificationToken,
+        verificationExpiresAt,
+        emailVerifiedAt,
+        requiresPasswordChange,
+        createdByAdminId: createdByAdminId || null,
+      }, qr);
       const userId = Number(ins[0]?.id);
       
       // Create audit log within transaction
@@ -168,12 +177,7 @@ router.post('/auth/verify-email', limiter, async (req, res) => {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     // Find user with valid verification token
-    const users = await AppDataSource.query(
-      `SELECT TOP 1 id, email, email_verification_expires_at 
-       FROM users 
-       WHERE email_verification_token = @0 AND email_verified_at IS NULL`,
-      [token]
-    );
+    const users = await QUsers.findUserForVerification(token);
     
     if (!users.length) {
       return res.status(400).json({ error: 'invalid_or_expired_token' });
@@ -187,14 +191,7 @@ router.post('/auth/verify-email', limiter, async (req, res) => {
     }
     
     // Update user to mark email as verified
-    await AppDataSource.query(
-      `UPDATE users 
-       SET email_verified_at = GETUTCDATE(), 
-           email_verification_token = NULL, 
-           email_verification_expires_at = NULL 
-       WHERE id = @0`,
-      [user.id]
-    );
+    await QUsers.markEmailVerified(user.id);
     
     await audit({ 
       actorId: String(user.id), 
@@ -230,12 +227,7 @@ router.post('/auth/resend-verification', limiter, async (req, res) => {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     // Find user with unverified email
-    const users = await AppDataSource.query(
-      `SELECT TOP 1 id, email, email_verified_at 
-       FROM users 
-       WHERE email = @0`,
-      [email.toLowerCase()]
-    );
+    const users = await QUsers.findUserByEmail(email.toLowerCase());
     
     if (!users.length) {
       return res.status(404).json({ error: 'user_not_found' });
@@ -253,13 +245,7 @@ router.post('/auth/resend-verification', limiter, async (req, res) => {
     const verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
     
     // Update user with new token
-    await AppDataSource.query(
-      `UPDATE users 
-       SET email_verification_token = @0, 
-           email_verification_expires_at = @1 
-       WHERE id = @2`,
-      [verificationToken, verificationExpiresAt, user.id]
-    );
+    await QUsers.updateVerificationToken(user.id, verificationToken, verificationExpiresAt);
     
     // Send verification email
     try {
@@ -313,12 +299,16 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
         const sub = info.sub;
         const emailLower = (info.email || email).toLowerCase();
         const verifiedAt = info.email_verified ? new Date() : null;
-        const rows = await AppDataSource.query('SELECT TOP 1 * FROM users WHERE paytoday_user_id=@0 OR email=@1', [sub, emailLower]);
+        const rows = await QUsers.findByPaytodayIdOrEmail(sub, emailLower);
         if (!rows.length) {
-          const ins = await AppDataSource.query(
-            'INSERT INTO users (email, password_hash, roles, paytoday_user_id, paytoday_realm, email_verified_at, cell_phone) OUTPUT INSERTED.id VALUES (@0,@1,@2,@3,@4,@5,@6)',
-            [emailLower, '-', JSON.stringify(['user']), sub, env.KEYCLOAK_REALM || null, verifiedAt, null]
-          );
+          const ins = await QUsers.insertUserFromPaytoday({
+            email: emailLower,
+            rolesJson: JSON.stringify(['user']),
+            paytodayUserId: sub,
+            paytodayRealm: env.KEYCLOAK_REALM || null,
+            emailVerifiedAt: verifiedAt,
+            cellPhone: null,
+          });
           const id = Number(ins[0]?.id);
           user = { id, email: emailLower, roles: ['user'], cell_phone: null };
         } else {
@@ -355,7 +345,7 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
         });
       }
       
-      const rows = await AppDataSource.query('SELECT TOP 1 * FROM users WHERE email=@0', [emailLower]);
+      const rows = await QUsers.getUserByEmailForLogin(emailLower);
       if (!rows.length) {
         console.log(`[login_failed] User not found: ${emailLower}`);
         // Track failed attempt (even for non-existent users to prevent enumeration timing attacks)
@@ -407,26 +397,34 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
     const accessToken = signAccessToken({ sub: String(user.id), roles });
     const refreshToken = signRefreshToken({ sub: String(user.id), roles });
     
-    // Access token cookie - short lived
+    // SECURITY: Parse JWT expiration times to set explicit cookie maxAge
+    const accessTokenMaxAge = parseJwtExpirationToMs(env.JWT_ACCESS_EXPIRES_IN);
+    const refreshTokenMaxAge = parseJwtExpirationToMs(env.JWT_REFRESH_EXPIRES_IN);
+    
+    // Access token cookie - explicit expiration matching JWT
+    // Note: Using 'lax' instead of 'strict' to allow cookies on top-level navigations
+    // 'lax' still provides CSRF protection by blocking cross-site POST requests
     res.cookie('accessToken', accessToken, {
       httpOnly: true,
       secure: env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      sameSite: 'lax', // Lax allows cookies on top-level navigations while blocking cross-site POSTs
       path: '/',
-      maxAge: 15 * 60 * 1000, // 15 minutes in ms
+      maxAge: accessTokenMaxAge, // Explicit expiration matching JWT token
+      ...(env.NODE_ENV === 'production' && env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
     });
     
-    // Refresh token cookie - long lived
+    // Refresh token cookie - explicit expiration matching JWT
     // Note: Cookie path should match where auth routes are mounted
-    // Routes are mounted at '/auth/*' via router, so path should be '/auth' or '/' (root)
-    // If behind reverse proxy with /api prefix, adjust path accordingly
-    const refreshTokenPath = '/auth'; // Matches route mount point
+    // Using '/' path so cookie is sent with all requests (including /api/auth/*)
+    // This is required when behind reverse proxy that adds /api prefix
+    const refreshTokenPath = '/'; // Root path for broader availability
     res.cookie('refreshToken', refreshToken, {
       httpOnly: true,
       secure: env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      sameSite: 'lax', // Lax allows cookies on top-level navigations while blocking cross-site POSTs
       path: refreshTokenPath,
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days in ms
+      maxAge: refreshTokenMaxAge, // Explicit expiration matching JWT token
+      ...(env.NODE_ENV === 'production' && env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
     });
     
     await audit({ actorId: String(user.id), action: 'auth.login', resourceType: 'user', resourceId: String(user.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { authSource } });
@@ -437,7 +435,7 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
     return res.json({ 
       success: true, 
       token: accessToken, // For Bearer auth
-      expiresIn: 900, // 15 minutes in seconds
+      expiresIn: 3600, // 1 hour in seconds
       user: { 
         id: user.id, 
         email: user.email, 
@@ -460,8 +458,19 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
 router.post('/auth/refresh', async (req, res) => {
   try {
     const refreshToken = req.cookies?.refreshToken;
+    const allCookies = req.cookies ? Object.keys(req.cookies) : [];
+    
+    console.log('[REFRESH] Refresh request received', {
+      hasRefreshToken: !!refreshToken,
+      cookiesPresent: allCookies,
+      path: req.path,
+      url: req.url
+    });
     
     if (!refreshToken) {
+      console.log('[REFRESH] No refresh token found in cookies', {
+        availableCookies: allCookies
+      });
       return res.status(401).json({ 
         error: 'no_refresh_token',
         message: 'Refresh token not found. Please login again.' 
@@ -477,12 +486,45 @@ router.post('/auth/refresh', async (req, res) => {
       });
     }
     
+    // Check absolute session age (5 days = 432000 seconds)
+    const MAX_SESSION_AGE = 5 * 24 * 60 * 60; // 5 days in seconds
+    const now = Math.floor(Date.now() / 1000);
+    const sessionAge = now - (claims.sessionCreatedAt || now);
+    
+    if (sessionAge > MAX_SESSION_AGE) {
+      // SECURITY: Clear cookies with explicit expiration and proper options
+      const cookieOptions: {
+        httpOnly: boolean;
+        secure: boolean;
+        sameSite: 'strict' | 'lax';
+        path: string;
+        domain?: string;
+      } = {
+        httpOnly: true,
+        secure: env.NODE_ENV === 'production',
+        sameSite: 'lax', // Lax allows cookies on top-level navigations while blocking cross-site POSTs
+        path: '/',
+        ...(env.NODE_ENV === 'production' && env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+      };
+      
+      res.cookie('accessToken', '', { ...cookieOptions, expires: new Date(0), maxAge: 0 });
+      res.cookie('refreshToken', '', { ...cookieOptions, expires: new Date(0), maxAge: 0 });
+      res.clearCookie('accessToken', cookieOptions);
+      res.clearCookie('refreshToken', cookieOptions);
+      
+      // SECURITY: Add Clear-Site-Data header to clear browser storage on session expiration
+      res.setHeader('Clear-Site-Data', '"cache", "cookies", "storage"');
+      
+      return res.status(401).json({ 
+        error: 'session_expired',
+        message: 'Your session has expired after 5 days. Please log in again.',
+        reason: 'absolute_timeout'
+      });
+    }
+    
     // Verify user still exists and is active
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const [user] = await AppDataSource.query(
-      'SELECT TOP 1 id, email, cell_phone, roles, kyc_status FROM users WHERE id = @0',
-      [claims.sub]
-    );
+    const userRows = await QUsers.getUserByIdForRefresh(claims.sub);
+    const user = userRows[0];
     
     if (!user) {
       return res.status(401).json({ 
@@ -495,15 +537,26 @@ router.post('/auth/refresh', async (req, res) => {
       ? user.roles 
       : JSON.parse(user.roles || '[]');
     
-    // Issue new access token
-    const accessToken = signAccessToken({ sub: claims.sub, roles });
+    // Issue new access token - preserve sessionCreatedAt
+    const tokenClaims: { sub: string; roles: string[]; sessionCreatedAt?: number } = {
+      sub: claims.sub,
+      roles,
+    };
+    if (claims.sessionCreatedAt !== undefined && claims.sessionCreatedAt !== null) {
+      tokenClaims.sessionCreatedAt = claims.sessionCreatedAt;
+    }
+    const accessToken = signAccessToken(tokenClaims);
+    
+    // SECURITY: Parse JWT expiration time to set explicit cookie maxAge
+    const accessTokenMaxAge = parseJwtExpirationToMs(env.JWT_ACCESS_EXPIRES_IN);
     
     res.cookie('accessToken', accessToken, {
       httpOnly: true,
       secure: env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      sameSite: 'lax', // Lax allows cookies on top-level navigations while blocking cross-site POSTs
       path: '/',
-      maxAge: 15 * 60 * 1000,
+      maxAge: accessTokenMaxAge, // Explicit expiration matching JWT token
+      ...(env.NODE_ENV === 'production' && env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
     });
     
     // Check profile completeness
@@ -512,7 +565,7 @@ router.post('/auth/refresh', async (req, res) => {
     return res.json({ 
       success: true, 
       token: accessToken,
-      expiresIn: 900,
+      expiresIn: 3600, // 1 hour in seconds
       user: { 
         id: user.id, 
         email: user.email, 
@@ -533,29 +586,39 @@ router.post('/auth/refresh', async (req, res) => {
 // POST /auth/logout — clears accessToken and refreshToken cookies
 router.post('/auth/logout', requireAuth, async (req, res) => {
   try {
-    const sameSite = 'lax' as const;
-    const secure = env.NODE_ENV === 'production';
-    
-    // Clear access token
-    res.cookie('accessToken', '', {
+    // SECURITY: Use consistent cookie options for clearing cookies
+    const cookieOptions: {
+      httpOnly: boolean;
+      secure: boolean;
+      sameSite: 'strict' | 'lax';
+      path: string;
+      domain?: string;
+    } = {
       httpOnly: true,
-      sameSite,
-      secure,
-      expires: new Date(0),
+      secure: env.NODE_ENV === 'production',
+      sameSite: 'lax', // Lax allows cookies on top-level navigations while blocking cross-site POSTs
       path: '/',
-    });
-    res.clearCookie('accessToken', { httpOnly: true, sameSite, secure, path: '/' });
+      ...(env.NODE_ENV === 'production' && env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+    };
     
-    // Clear refresh token (use same path as login)
-    const refreshTokenPath = '/auth';
-    res.cookie('refreshToken', '', {
-      httpOnly: true,
-      sameSite,
-      secure,
+    // Clear access token with explicit expiration
+    res.cookie('accessToken', '', {
+      ...cookieOptions,
       expires: new Date(0),
-      path: refreshTokenPath,
+      maxAge: 0,
     });
-    res.clearCookie('refreshToken', { httpOnly: true, sameSite, secure, path: refreshTokenPath });
+    res.clearCookie('accessToken', cookieOptions);
+    
+    // Clear refresh token with explicit expiration
+    res.cookie('refreshToken', '', {
+      ...cookieOptions,
+      expires: new Date(0),
+      maxAge: 0,
+    });
+    res.clearCookie('refreshToken', cookieOptions);
+    
+    // SECURITY: Add Clear-Site-Data header to clear browser storage on logout
+    res.setHeader('Clear-Site-Data', '"cache", "cookies", "storage"');
     
     const userId = (req as any).user?.id ? String((req as any).user.id) : null;
     if (userId) {
@@ -580,7 +643,7 @@ router.post('/auth/password/change', requireAuth, idempotency(), limiter, async 
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = (req as any).user?.id as string | number | undefined;
     if (!userId) return res.status(401).json({ error: 'unauthorized' });
-    const rows = await AppDataSource.query('SELECT TOP 1 id, email, password_hash FROM users WHERE id=@0', [userId]);
+    const rows = await QUsers.findUserByIdWithHash(userId);
     if (!rows.length) return res.status(404).json({ error: 'user_not_found' });
     const user = rows[0];
     if (!user.password_hash || user.password_hash === '-') {
@@ -589,7 +652,7 @@ router.post('/auth/password/change', requireAuth, idempotency(), limiter, async 
     const ok = await bcrypt.compare(currentPassword, user.password_hash);
     if (!ok) return res.status(401).json({ error: 'invalid_credentials' });
     const newHash = await bcrypt.hash(newPassword, 12);
-    await AppDataSource.query('UPDATE users SET password_hash=@0 WHERE id=@1', [newHash, user.id]);
+    await QUsers.updatePasswordHash(user.id, newHash);
     await audit({ actorId: String(user.id), action: 'user.password.change', resourceType: 'user', resourceId: String(user.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { } });
     return res.json({ ok: true });
   } catch (err) {
@@ -608,7 +671,7 @@ router.post('/auth/password/reset/request', idempotency(), limiter, async (req, 
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const emailLower = email.toLowerCase();
-    const rows = await AppDataSource.query('SELECT TOP 1 id, email, password_hash FROM users WHERE email=@0', [emailLower]);
+    const rows = await QUsers.findUserForResetByEmail(emailLower);
     if (!rows.length) {
       // Do not reveal whether the email exists (security best practice)
       // Always return success to prevent email enumeration attacks
@@ -711,14 +774,14 @@ router.post('/auth/password/reset/confirm', idempotency(), limiter, async (req, 
     }
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = payload.sub;
-    const rows = await AppDataSource.query('SELECT TOP 1 id, email, password_hash FROM users WHERE id=@0', [userId]);
+    const rows = await QUsers.findUserByIdWithHash(userId);
     if (!rows.length) return res.status(404).json({ error: 'user_not_found' });
     const user = rows[0];
     if (!user.password_hash || user.password_hash === '-') {
       return res.status(400).json({ error: 'password_reset_not_supported_for_external_auth' });
     }
     const newHash = await bcrypt.hash(newPassword, 12);
-    await AppDataSource.query('UPDATE users SET password_hash=@0 WHERE id=@1', [newHash, user.id]);
+    await QUsers.updatePasswordHash(user.id, newHash);
     await audit({ actorId: String(user.id), action: 'user.password.reset.confirm', resourceType: 'user', resourceId: String(user.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { } });
     return res.json({ ok: true });
   } catch (err: any) {

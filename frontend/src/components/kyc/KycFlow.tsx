@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Box, 
@@ -22,6 +22,10 @@ import { useKycStatus } from '../../hooks/useKycStatus';
 import { CameraCapture } from '../CameraCapture';
 import type { KycStatusResponse } from '../../lib/api';
 import { mapKycResultToProfile } from '../../lib/kycResultToProfile';
+import IdentityEntryStep from './IdentityEntryStep';
+import AddressEntryStep from './AddressEntryStep';
+import ContactEntryStep from './ContactEntryStep';
+import EmploymentEntryStep from './EmploymentEntryStep';
 import { 
   Security, 
   CheckCircle, 
@@ -36,8 +40,65 @@ import { useNotificationHelpers } from '../../contexts/NotificationContext';
 import { useAuthStore } from '../../app/auth';
 import logger from '../../lib/logger';
 
-type FlowState = 'consent' | 'doc_type' | 'id_front' | 'id_back' | 'selfie' | 'selfie_with_id' | 'review' | 'submitting' | 'processing' | 'result_success' | 'result_error' | 'exit';
+type FlowState = 'consent' | 'doc_type' | 'id_front' | 'id_back' | 'selfie' | 'selfie_with_id' 
+  | 'identity_entry' | 'address_entry' | 'contact_entry' | 'employment_entry'
+  | 'review' | 'submitting' | 'processing' | 'result_success' | 'result_error' | 'exit';
 type DocType = 'id' | 'licence' | 'passport';
+
+// Data interfaces matching agent KYC flow
+interface IdentityData {
+  title?: string;
+  firstName: string;
+  lastName: string;
+  middleName?: string;
+  dateOfBirth: string;
+  sex: 'M' | 'F' | 'Other';
+  nationality: string;
+  idNumber: string;
+  maritalStatus?: string;
+  placeOfBirth?: string;
+  countryOfBirth?: string;
+  residenceStatus?: string;
+  passportIssueDate?: string;
+  passportExpiryDate?: string;
+  passportIssuePlace?: string;
+  passportIssueCountry?: string;
+}
+
+interface AddressData {
+  address: string;
+  addressLine2?: string;
+  suburb?: string;
+  city: string;
+  region: string;
+  country: string;
+  postalCode?: string;
+}
+
+interface ContactData {
+  mobileCountryCode: string;
+  mobileNumber: string;
+  email: string;
+  allowEmail?: boolean;
+  allowSms?: boolean;
+  allowPhone?: boolean;
+  allowDirectMail?: boolean;
+}
+
+interface EmploymentData {
+  employmentStatus?: string;
+  occupation?: string;
+  employerName?: string;
+  incomeFrequency?: string;
+  totalMonthlyIncome?: number;
+  marriedInCommunityOfProperty?: boolean;
+  srcfundsSalary?: boolean;
+  srcfundsBusiness?: boolean;
+  srcfundsInvestment?: boolean;
+  srcfundsPension?: boolean;
+  srcfundsOther?: boolean;
+  srcfundsOtherDescription?: string;
+}
 
 const KYC_STEPS = [
   { key: 'consent', label: 'Consent', icon: <Security /> },
@@ -46,264 +107,47 @@ const KYC_STEPS = [
   { key: 'id_back', label: 'Back Photo', icon: <CameraAlt /> },
   { key: 'selfie', label: 'Selfie', icon: <Person /> },
   { key: 'selfie_with_id', label: 'Hold ID', icon: <CreditCard /> },
+  { key: 'identity_entry', label: 'Identity Details', icon: <Person /> },
+  { key: 'address_entry', label: 'Address', icon: <Person /> },
+  { key: 'contact_entry', label: 'Contact Info', icon: <Person /> },
+  { key: 'employment_entry', label: 'Employment (Optional)', icon: <Person /> },
   { key: 'review', label: 'Review', icon: <CheckCircle /> },
   { key: 'submitting', label: 'Verifying', icon: <CircularProgress size={16} /> },
   { key: 'result_success', label: 'Complete', icon: <CheckCircle /> },
   { key: 'result_error', label: 'Error', icon: <Error /> }
 ];
 
-export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => void; onCancel?: () => void }) {
-  const navigate = useNavigate();
-  const [state, setState] = useState<FlowState>('consent');
-  const [docType, setDocType] = useState<DocType | null>(null);
-  const [kycResult, setKycResult] = useState<KycStatusResponse['result'] | null>(null);
-  const { showSuccess, showError, showInfo } = useNotificationHelpers();
-  const { isKycValid, daysUntilExpiry } = useKycStatus();
-  const { startPolling } = useKycPolling();
-  const refreshProfile = useAuthStore(s => s.refreshProfile);
-  const setKycPassed = () => {};
-  const session = useKycSession(setKycPassed);
-
-  // Camera capture state
-  const [cameraOpen, setCameraOpen] = useState(false);
-  const [currentCaptureType, setCurrentCaptureType] = useState<'front' | 'back' | 'selfie' | 'hold' | null>(null);
-  const [capturedPhotos, setCapturedPhotos] = useState<{
-    front?: { file: File; preview: string };
-    back?: { file: File; preview: string };
-    selfie?: { file: File; preview: string };
-    hold?: { file: File; preview: string };
-  }>({});
-
-  const getCameraFacing = (): 'user' | 'environment' => {
-    return currentCaptureType === 'selfie' || currentCaptureType === 'hold' ? 'user' : 'environment';
-  };
-
-  // Helper function to wrap any component with camera modal
-  const withCameraModal = (component: React.ReactNode) => (
-    <>
-      {component}
-      <Backdrop open={session.isBusy} sx={{ color: '#fff', zIndex: (t: Theme) => t.zIndex.modal + 1 }}>
-        <Stack spacing={2} alignItems="center">
-          <MuiCircularProgress color="inherit" />
-          <Typography variant="body2" sx={{ fontWeight: 600 }}>{session.busyMessage || 'Please wait...'}</Typography>
-        </Stack>
-      </Backdrop>
-      <CameraCapture
-        open={cameraOpen}
-        onClose={() => {
-          setCameraOpen(false);
-          setCurrentCaptureType(null);
-        }}
-        onCapture={handlePhotoCapture}
-        title={getCameraTitle()}
-        facingMode={getCameraFacing()}
-      />
-    </>
-  );
-
-  // Debug logging
-  useEffect(() => {
-    console.log('KycFlow mounted, state:', state);
-    console.log('KycFlow props:', { onComplete, onCancel });
-  }, []);
-
-  useEffect(() => {
-    console.log('KycFlow state changed to:', state);
-    console.trace('State change stack trace');
-  }, [state]);
-  const createdUrlsRef = useRef<string[]>([]);
-  const [tick, setTick] = useState(0);
-
-  // Get current step for progress tracking
-  const getCurrentStep = () => {
-    const stepIndex = KYC_STEPS.findIndex(step => step.key === state);
-    return Math.max(0, stepIndex);
-  };
-
-  const getProgressPercentage = () => {
-    const currentStep = getCurrentStep();
-    return (currentStep / (KYC_STEPS.length - 3)) * 100; // Exclude submitting, success, error from progress
-  };
-
-  // Cleanup any object URLs created for review thumbnails when leaving review state
-  useEffect(() => {
-    if (state !== 'review' && createdUrlsRef.current.length) {
-      createdUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
-      createdUrlsRef.current = [];
-    }
-  }, [state]);
-
-  // Transition from submitting to success/error based on session results
-  useEffect(() => {
-    if (state === 'submitting') {
-      // Check for validation errors first
-      if (session.error || session.lastErrorCode === 'document_validation_failed') {
-        setState('result_error');
-        return;
-      }
-      
-      if (session.kycPassed) setState('result_success');
-      else if (session.kycFailed) setState('result_error');
-    }
-  }, [state, session.kycPassed, session.kycFailed, session.error, session.lastErrorCode]);
-
-  // Handle exit state
-  useEffect(() => {
-    if (state === 'exit') {
-      onCancel?.();
-    }
-  }, [state, onCancel]);
-
-  // Ticker for animated messages during submitting
-  useEffect(() => {
-    if (state !== 'submitting') return;
-    const id = setInterval(() => setTick((t) => t + 1), 1200);
-    return () => clearInterval(id);
-  }, [state]);
-
-  // Liveliness bypassed
-
-  // draft persistence
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem('kyc_draft');
-      if (raw) {
-        const d = JSON.parse(raw);
-        // Don't restore terminal states (exit, result_success, result_error)
-        if (d?.state && !['exit', 'result_success', 'result_error'].includes(d.state)) {
-          setState(d.state);
-        }
-        if (d?.doc_type) setDocType(d.doc_type);
-      }
-    } catch {}
-  }, []);
-  useEffect(() => {
-    try { 
-      // Clear draft on terminal states
-      if (['exit', 'result_success', 'result_error'].includes(state)) {
-        localStorage.removeItem('kyc_draft');
-      } else {
-        localStorage.setItem('kyc_draft', JSON.stringify({ state, doc_type: docType })); 
-      }
-    } catch {}
-  }, [state, docType]);
-
-  const back = () => {
-    if (state === 'consent') return;
-    if (state === 'doc_type') { setState('consent'); return; }
-    if (state === 'id_front') { setState('doc_type'); session.resetUploads(); return; }
-    if (state === 'id_back') { setState('id_front'); return; }
-    if (state === 'selfie') { 
-      // Go back based on document type
-      if (docType === 'passport') {
-        setState('id_front');
-      } else if (docType === 'id') {
-        setState('id_back');
-      } else {
-        setState('doc_type');
-      }
-      return;
-    }
-    if (state === 'selfie_with_id') { setState('selfie'); return; }
-    if (state === 'review') { 
-      // Passport doesn't have selfie_with_id step
-      if (docType === 'passport') {
-        setState('selfie');
-      } else {
-        setState('selfie_with_id');
-      }
-      return;
-    }
-    if (state === 'submitting' || state === 'result_error') { setState('review'); return; }
-    if (state === 'result_success') { 
-      // Refresh auth store to update KYC status
-      logger.info('KYC_FLOW', 'KYC completed successfully, refreshing auth profile');
-      refreshProfile().then(() => {
-        logger.info('KYC_FLOW', 'Auth profile refreshed after KYC success');
-        onComplete?.();
-      }).catch((err) => {
-        logger.error('KYC_FLOW', 'Failed to refresh auth profile after KYC', { error: err });
-        // Still call onComplete even if refresh fails
-        onComplete?.();
-      });
-      return; 
-    }
-  };
-
-  const handlePhotoCapture = (file: File) => {
-    if (!currentCaptureType) return;
-    
-    const preview = URL.createObjectURL(file);
-    setCapturedPhotos(prev => ({
-      ...prev,
-      [currentCaptureType]: { file, preview }
-    }));
-
-    // Queue the file with the session
-    const capture = { live: true, cameraFacing: currentCaptureType === 'selfie' || currentCaptureType === 'hold' ? 'user' : 'environment' as 'user' | 'environment', device: 'mobile' as 'mobile' };
-    
-    switch (currentCaptureType) {
-      case 'front':
-        session.queueFront(file, capture);
-        break;
-      case 'back':
-        session.queueBack(file, capture);
-        break;
-      case 'selfie':
-        session.queueSelfie(file, capture);
-        break;
-      case 'hold':
-        session.queueHold(file, capture);
-        break;
-    }
-  };
-
-  const handlePhotoRemove = (type: 'front' | 'back' | 'selfie' | 'hold') => {
-    if (capturedPhotos[type]?.preview) {
-      URL.revokeObjectURL(capturedPhotos[type]!.preview);
-    }
-    setCapturedPhotos(prev => {
-      const updated = { ...prev };
-      delete updated[type];
-      return updated;
-    });
-  };
-
-  // Cleanup preview URLs on unmount
-  useEffect(() => {
-    return () => {
-      Object.values(capturedPhotos).forEach(photo => {
-        if (photo?.preview) {
-          URL.revokeObjectURL(photo.preview);
-        }
-      });
-    };
-  }, [capturedPhotos]);
-
-  // Modern card shell with progress indicator
-  const Shell = ({ 
-    title, 
-    children, 
-    primary, 
-    onPrimary, 
-    primaryDisabled, 
-    secondary,
-    onSecondary,
-    showProgress = true,
-    description,
-    showBack = true
-  }: { 
-    title: string; 
-    children: React.ReactNode; 
-    primary?: string; 
-    onPrimary?: () => void; 
-    primaryDisabled?: boolean;
-    secondary?: string;
-    onSecondary?: () => void;
-    showProgress?: boolean;
-    description?: string;
-    showBack?: boolean;
-  }) => (
+// Shell component for KYC flow steps - defined outside to prevent re-mounting
+function Shell({ 
+  title, 
+  children, 
+  primary, 
+  onPrimary, 
+  primaryDisabled, 
+  secondary,
+  onSecondary,
+  showProgress = true,
+  description,
+  showBack = true,
+  back,
+  getCurrentStep,
+  getProgressPercentage
+}: { 
+  title: string; 
+  children: ReactNode; 
+  primary?: string; 
+  onPrimary?: () => void; 
+  primaryDisabled?: boolean;
+  secondary?: string;
+  onSecondary?: () => void;
+  showProgress?: boolean;
+  description?: string;
+  showBack?: boolean;
+  back?: () => void;
+  getCurrentStep?: () => number;
+  getProgressPercentage?: () => number;
+}) {
+  return (
     <Box sx={{ width: '100%' }}>
       <Card elevation={0} sx={{ 
         width: '100%',
@@ -311,7 +155,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         border: 'none'
       }}>
         {/* Progress Bar */}
-        {showProgress && (
+        {showProgress && getCurrentStep && getProgressPercentage && (
           <Box sx={{ px: 3, pt: 3 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
               <Typography variant="body2" color="text.secondary" sx={{ mr: 2 }}>
@@ -338,7 +182,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
           {/* Header */}
           <Box sx={{ mb: 3 }}>
-            {showBack && (
+            {showBack && back && (
               <Button 
                 onClick={back} 
                 variant="text" 
@@ -428,11 +272,346 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
       </Card>
     </Box>
   );
+}
+
+export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => void; onCancel?: () => void }) {
+  const navigate = useNavigate();
+  const [state, setState] = useState<FlowState>('consent');
+  const [docType, setDocType] = useState<DocType | null>(null);
+  const [kycResult, setKycResult] = useState<KycStatusResponse['result'] | null>(null);
+  const [extractedData, setExtractedData] = useState<any>(null); // Store extracted identity data from KYC
+  const { showSuccess, showError, showInfo } = useNotificationHelpers();
+  const { isKycValid, daysUntilExpiry } = useKycStatus();
+  const { startPolling } = useKycPolling();
+  const refreshProfile = useAuthStore(s => s.refreshProfile);
+  const user = useAuthStore(s => s.user);
+  const setKycPassed = () => {};
+  const session = useKycSession(setKycPassed);
+
+  // Camera capture state
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [currentCaptureType, setCurrentCaptureType] = useState<'front' | 'back' | 'selfie' | 'hold' | null>(null);
+  const [capturedPhotos, setCapturedPhotos] = useState<{
+    front?: { file: File; preview: string };
+    back?: { file: File; preview: string };
+    selfie?: { file: File; preview: string };
+    hold?: { file: File; preview: string };
+  }>({});
+
+  // Manual data entry state
+  const [identityData, setIdentityData] = useState<IdentityData>({
+    title: '',
+    firstName: '',
+    lastName: '',
+    middleName: '',
+    dateOfBirth: '',
+    sex: 'M',
+    nationality: '',
+    idNumber: '',
+    maritalStatus: '',
+    placeOfBirth: '',
+    countryOfBirth: '',
+    residenceStatus: '',
+    passportIssueDate: '',
+    passportExpiryDate: '',
+    passportIssuePlace: '',
+    passportIssueCountry: ''
+  });
+
+  const [addressData, setAddressData] = useState<AddressData>({
+    address: '',
+    addressLine2: '',
+    suburb: '',
+    city: '',
+    region: '',
+    country: '',
+    postalCode: ''
+  });
+
+  const [contactData, setContactData] = useState<ContactData>({
+    mobileCountryCode: '+264',
+    mobileNumber: '',
+    email: user?.email || '',
+    allowEmail: true,
+    allowSms: true,
+    allowPhone: false,
+    allowDirectMail: false
+  });
+
+  const [employmentData, setEmploymentData] = useState<EmploymentData>({
+    employmentStatus: '',
+    occupation: '',
+    employerName: '',
+    incomeFrequency: '',
+    totalMonthlyIncome: undefined,
+    marriedInCommunityOfProperty: false,
+    srcfundsSalary: false,
+    srcfundsBusiness: false,
+    srcfundsInvestment: false,
+    srcfundsPension: false,
+    srcfundsOther: false,
+    srcfundsOtherDescription: ''
+  });
+
+  const getCameraFacing = (): 'user' | 'environment' => {
+    return currentCaptureType === 'selfie' || currentCaptureType === 'hold' ? 'user' : 'environment';
+  };
+
+  // Helper function to wrap any component with camera modal
+  const withCameraModal = (component: ReactNode) => (
+    <>
+      {component}
+      <Backdrop open={session.isBusy} sx={{ color: '#fff', zIndex: (t: Theme) => t.zIndex.modal + 1 }}>
+        <Stack spacing={2} alignItems="center">
+          <MuiCircularProgress color="inherit" />
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>{session.busyMessage || 'Please wait...'}</Typography>
+        </Stack>
+      </Backdrop>
+      <CameraCapture
+        open={cameraOpen}
+        onClose={() => {
+          setCameraOpen(false);
+          setCurrentCaptureType(null);
+        }}
+        onCapture={handlePhotoCapture}
+        title={getCameraTitle()}
+        facingMode={getCameraFacing()}
+      />
+    </>
+  );
+
+  // Debug logging
+  useEffect(() => {
+    console.log('KycFlow mounted, state:', state);
+    console.log('KycFlow props:', { onComplete, onCancel });
+  }, []);
+
+  useEffect(() => {
+    console.log('KycFlow state changed to:', state);
+    console.trace('State change stack trace');
+  }, [state]);
+  const createdUrlsRef = useRef<string[]>([]);
+  const [tick, setTick] = useState(0);
+
+  // Get current step for progress tracking
+  const getCurrentStep = () => {
+    const stepIndex = KYC_STEPS.findIndex(step => step.key === state);
+    return Math.max(0, stepIndex);
+  };
+
+  const getProgressPercentage = () => {
+    const currentStep = getCurrentStep();
+    return (currentStep / (KYC_STEPS.length - 3)) * 100; // Exclude submitting, success, error from progress
+  };
+
+  // Cleanup any object URLs created for review thumbnails when leaving review state
+  useEffect(() => {
+    if (state !== 'review' && createdUrlsRef.current.length) {
+      createdUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      createdUrlsRef.current = [];
+    }
+  }, [state]);
+
+  // Transition from submitting to success/error based on session results
+  useEffect(() => {
+    if (state === 'submitting') {
+      // Check for validation errors first
+      if (session.error || session.lastErrorCode === 'document_validation_failed') {
+        setState('result_error');
+        return;
+      }
+      
+      if (session.kycPassed) {
+        // Fetch extracted identity data when KYC passes
+        const fetchExtractedData = async () => {
+          try {
+            if (session.sessionId) {
+              const { KycApi } = await import('../../lib/api');
+              const resultRes = await KycApi.result(session.sessionId);
+              const resultData = resultRes.data;
+              
+              if (resultData.identity) {
+                setExtractedData(resultData.identity);
+                
+                // Auto-prefill identity form with extracted data
+                setIdentityData(prev => ({
+                  ...prev,
+                  firstName: resultData.identity.first_names?.split(' ')[0] || prev.firstName || '',
+                  lastName: resultData.identity.surname || prev.lastName || '',
+                  middleName: resultData.identity.first_names?.split(' ').slice(1).join(' ') || prev.middleName || '',
+                  dateOfBirth: resultData.identity.dob || prev.dateOfBirth || '',
+                  sex: resultData.identity.gender === 'MALE' ? 'M' : resultData.identity.gender === 'FEMALE' ? 'F' : prev.sex || 'M',
+                  nationality: resultData.identity.country || prev.nationality || 'NA',
+                  idNumber: resultData.identity.id_number || prev.idNumber || '',
+                  // Keep other fields that user may have already filled
+                }));
+                
+                showSuccess('Identity Extracted', 'We automatically extracted your details from your ID. Please review and correct if needed.');
+              }
+            }
+          } catch (error) {
+            console.error('Failed to fetch KYC result:', error);
+            // Non-critical error - continue anyway
+          }
+        };
+        
+        fetchExtractedData();
+        setState('result_success');
+      } else if (session.kycFailed) {
+        setState('result_error');
+      }
+    }
+  }, [state, session.kycPassed, session.kycFailed, session.error, session.lastErrorCode, session.sessionId, showSuccess]);
+
+  // Handle exit state
+  useEffect(() => {
+    if (state === 'exit') {
+      onCancel?.();
+    }
+  }, [state, onCancel]);
+
+  // Ticker for animated messages during submitting
+  useEffect(() => {
+    if (state !== 'submitting') return;
+    const id = setInterval(() => setTick((t) => t + 1), 1200);
+    return () => clearInterval(id);
+  }, [state]);
+
+  // Liveliness bypassed
+
+  // draft persistence
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('kyc_draft');
+      if (raw) {
+        const d = JSON.parse(raw);
+        // Don't restore terminal states (exit, result_success, result_error)
+        if (d?.state && !['exit', 'result_success', 'result_error'].includes(d.state)) {
+          setState(d.state);
+        }
+        if (d?.doc_type) setDocType(d.doc_type);
+      }
+    } catch {}
+  }, []);
+  useEffect(() => {
+    try { 
+      // Clear draft on terminal states
+      if (['exit', 'result_success', 'result_error'].includes(state)) {
+        localStorage.removeItem('kyc_draft');
+      } else {
+        localStorage.setItem('kyc_draft', JSON.stringify({ state, doc_type: docType })); 
+      }
+    } catch {}
+  }, [state, docType]);
+
+  const back = () => {
+    if (state === 'consent') return;
+    if (state === 'doc_type') { setState('consent'); return; }
+    if (state === 'id_front') { setState('doc_type'); session.resetUploads(); return; }
+    if (state === 'id_back') { setState('id_front'); return; }
+    if (state === 'selfie') { 
+      // Go back based on document type
+      if (docType === 'passport') {
+        setState('id_front');
+      } else if (docType === 'id') {
+        setState('id_back');
+      } else {
+        setState('doc_type');
+      }
+      return;
+    }
+    if (state === 'selfie_with_id') { setState('selfie'); return; }
+    // NEW: Data entry steps
+    if (state === 'identity_entry') {
+      // Go back from identity entry based on passport type
+      if (docType === 'passport') {
+        setState('selfie');
+      } else {
+        setState('selfie_with_id');
+      }
+      return;
+    }
+    if (state === 'address_entry') { setState('identity_entry'); return; }
+    if (state === 'contact_entry') { setState('address_entry'); return; }
+    if (state === 'employment_entry') { setState('contact_entry'); return; }
+    if (state === 'review') { setState('employment_entry'); return; }
+    if (state === 'submitting' || state === 'result_error') { setState('review'); return; }
+    if (state === 'result_success') { 
+      // Refresh auth store to update KYC status
+      logger.info('KYC_FLOW', 'KYC completed successfully, refreshing auth profile');
+      refreshProfile().then(() => {
+        logger.info('KYC_FLOW', 'Auth profile refreshed after KYC success');
+        onComplete?.();
+      }).catch((err) => {
+        logger.error('KYC_FLOW', 'Failed to refresh auth profile after KYC', { error: err });
+        // Still call onComplete even if refresh fails
+        onComplete?.();
+      });
+      return; 
+    }
+  };
+
+  const handlePhotoCapture = (file: File) => {
+    if (!currentCaptureType) return;
+    
+    const preview = URL.createObjectURL(file);
+    setCapturedPhotos(prev => ({
+      ...prev,
+      [currentCaptureType]: { file, preview }
+    }));
+
+    // Queue the file with the session
+    const capture = { live: true, cameraFacing: currentCaptureType === 'selfie' || currentCaptureType === 'hold' ? 'user' : 'environment' as 'user' | 'environment', device: 'mobile' as 'mobile' };
+    
+    switch (currentCaptureType) {
+      case 'front':
+        session.queueFront(file, capture);
+        break;
+      case 'back':
+        session.queueBack(file, capture);
+        break;
+      case 'selfie':
+        session.queueSelfie(file, capture);
+        break;
+      case 'hold':
+        session.queueHold(file, capture);
+        break;
+    }
+  };
+
+  const handlePhotoRemove = (type: 'front' | 'back' | 'selfie' | 'hold') => {
+    if (capturedPhotos[type]?.preview) {
+      URL.revokeObjectURL(capturedPhotos[type]!.preview);
+    }
+    setCapturedPhotos(prev => {
+      const updated = { ...prev };
+      delete updated[type];
+      return updated;
+    });
+  };
+
+  // Cleanup preview URLs on unmount
+  useEffect(() => {
+    return () => {
+      Object.values(capturedPhotos).forEach(photo => {
+        if (photo?.preview) {
+          URL.revokeObjectURL(photo.preview);
+        }
+      });
+    };
+  }, [capturedPhotos]);
 
   // Expiry gate: Block KYC flow if already verified and not expired
   if (isKycValid && state === 'consent') {
     return (
-      <Shell title="KYC Already Verified" showProgress={false} showBack={false}>
+      <Shell 
+        title="KYC Already Verified" 
+        showProgress={false} 
+        showBack={false}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
+      >
         <Alert severity="success" sx={{ mb: 3 }}>
           <Typography variant="body1" sx={{ mb: 2 }}>
             Your identity verification is still active and valid.
@@ -472,6 +651,9 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         }}
         showProgress={false}
         showBack={false}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
       >
         <Card variant="outlined" sx={{ p: 3, mb: 3, bgcolor: 'background.paper' }}>
           <Stack spacing={2}>
@@ -537,6 +719,9 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
       <Shell 
         title="Select Document Type" 
         description="Choose the type of government-issued ID you'd like to use for verification."
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
       >
         <Stack spacing={2}>
           {documentTypes.map((doc) => (
@@ -612,6 +797,9 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           setState(docType === 'passport' ? 'selfie' : docType === 'id' ? 'id_back' : 'selfie'); 
         }}
         primaryDisabled={!session.staged.frontReady}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
       >
         <Card variant="outlined" sx={{ p: 2, mb: 3, bgcolor: 'info.main' + '08' }}>
           <Stack direction="row" spacing={2} alignItems="center">
@@ -685,6 +873,9 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           setState('selfie'); 
         }}
         primaryDisabled={!session.staged.backReady}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
       >
         <Card variant="outlined" sx={{ p: 2, mb: 3, bgcolor: 'info.main' + '08' }}>
           <Stack direction="row" spacing={2} alignItems="center">
@@ -756,12 +947,15 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           await session.commitSelfie(); 
           // Proceed to next step - passport doesn't need selfie_with_id
           if (docType === 'passport') {
-            setState('review');
+            setState('identity_entry');
           } else {
             setState('selfie_with_id');
           }
         }}
         primaryDisabled={!session.staged.selfieReady}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
       >
         <Card variant="outlined" sx={{ p: 2, mb: 3, bgcolor: 'primary.main' + '08' }}>
           <Stack direction="row" spacing={2} alignItems="center">
@@ -832,9 +1026,12 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         primary="Continue"
         onPrimary={async () => { 
           await session.commitHold(); 
-          setState('review'); 
+          setState('identity_entry'); 
         }}
         primaryDisabled={!session.staged.holdReady}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
       >
         <Card variant="outlined" sx={{ p: 2, mb: 3, bgcolor: 'warning.main' + '08' }}>
           <Stack direction="row" spacing={2} alignItems="center">
@@ -898,6 +1095,131 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
 
   // Liveliness step removed (temporarily bypassed)
 
+  // NEW: Identity Entry Step
+  if (state === 'identity_entry') {
+    const isValid = identityData.firstName && identityData.lastName && identityData.dateOfBirth && 
+      identityData.nationality && identityData.idNumber;
+    
+    const isPassportValid = docType !== 'passport' || (
+      identityData.passportIssueDate && identityData.passportExpiryDate && 
+      identityData.passportIssuePlace && identityData.passportIssueCountry
+    );
+
+    return (
+      <Shell
+        title="Identity Information"
+        description="Step 7 of 10"
+        primary="Continue"
+        onPrimary={() => setState('address_entry')}
+        primaryDisabled={!isValid || !isPassportValid}
+        secondary="Back"
+        onSecondary={back}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
+      >
+        {extractedData && (
+          <Alert severity="success" sx={{ mb: 3 }}>
+            <Typography variant="body2" fontWeight="bold">
+              ✓ Identity details extracted from your ID
+            </Typography>
+            <Typography variant="caption">
+              Please review the information below and make any corrections if needed.
+            </Typography>
+          </Alert>
+        )}
+        
+        <IdentityEntryStep 
+          data={identityData} 
+          onChange={setIdentityData}
+          docType={docType || 'id'}
+        />
+      </Shell>
+    );
+  }
+
+  // NEW: Address Entry Step
+  if (state === 'address_entry') {
+    const isValid = addressData.address && addressData.city && 
+      addressData.region && addressData.country;
+
+    return (
+      <Shell
+        title="Address Information"
+        description="Step 8 of 10"
+        primary="Continue"
+        onPrimary={() => setState('contact_entry')}
+        primaryDisabled={!isValid}
+        secondary="Back"
+        onSecondary={back}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
+      >
+        <AddressEntryStep 
+          data={addressData} 
+          onChange={setAddressData}
+        />
+      </Shell>
+    );
+  }
+
+  // NEW: Contact Entry Step
+  if (state === 'contact_entry') {
+    const isValid = contactData.mobileNumber && contactData.email;
+
+    return (
+      <Shell
+        title="Contact Information"
+        description="Step 9 of 10"
+        primary="Continue"
+        onPrimary={() => setState('employment_entry')}
+        primaryDisabled={!isValid}
+        secondary="Back"
+        onSecondary={back}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
+      >
+        <ContactEntryStep 
+          data={contactData} 
+          onChange={setContactData}
+        />
+      </Shell>
+    );
+  }
+
+  // NEW: Employment Entry Step (Optional)
+  if (state === 'employment_entry') {
+    return (
+      <Shell
+        title="Employment Information"
+        description="Step 10 of 10 (Optional)"
+        primary="Continue to Review"
+        onPrimary={() => setState('review')}
+        secondary="Skip"
+        onSecondary={() => setState('review')}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
+      >
+        <EmploymentEntryStep 
+          data={employmentData} 
+          onChange={setEmploymentData}
+        />
+        <Button 
+          variant="outlined" 
+          color="inherit" 
+          onClick={back}
+          fullWidth
+          sx={{ mt: 2 }}
+        >
+          Back
+        </Button>
+      </Shell>
+    );
+  }
+
   if (state === 'review') {
     const getUrl = (committed?: string, file?: File | null) => {
       if (committed) return committed;
@@ -926,6 +1248,9 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         description="Please review all captured photos before submitting for verification."
         primary="Submit for Verification"
         primaryDisabled={false}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
         onPrimary={async () => {
           setState('submitting');
           try {
@@ -1035,12 +1360,73 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           </Stack>
         </Card>
 
+        {/* Identity Information */}
+        <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
+          <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Identity Information</Typography>
+          <Stack spacing={1}>
+            <Typography variant="body2"><strong>Name:</strong> {identityData.title || ''} {identityData.firstName} {identityData.middleName || ''} {identityData.lastName}</Typography>
+            <Typography variant="body2"><strong>Date of Birth:</strong> {identityData.dateOfBirth}</Typography>
+            <Typography variant="body2"><strong>Sex:</strong> {identityData.sex}</Typography>
+            <Typography variant="body2"><strong>Nationality:</strong> {identityData.nationality}</Typography>
+            <Typography variant="body2"><strong>ID Number:</strong> {identityData.idNumber}</Typography>
+            {identityData.maritalStatus && <Typography variant="body2"><strong>Marital Status:</strong> {identityData.maritalStatus}</Typography>}
+            {identityData.placeOfBirth && <Typography variant="body2"><strong>Place of Birth:</strong> {identityData.placeOfBirth}</Typography>}
+            {identityData.countryOfBirth && <Typography variant="body2"><strong>Country of Birth:</strong> {identityData.countryOfBirth}</Typography>}
+            {identityData.residenceStatus && <Typography variant="body2"><strong>Residence Status:</strong> {identityData.residenceStatus}</Typography>}
+          </Stack>
+        </Card>
+
+        {/* Address Information */}
+        <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
+          <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Address</Typography>
+          <Stack spacing={1}>
+            <Typography variant="body2">{addressData.address}</Typography>
+            {addressData.addressLine2 && <Typography variant="body2">{addressData.addressLine2}</Typography>}
+            {addressData.suburb && <Typography variant="body2">{addressData.suburb}</Typography>}
+            <Typography variant="body2">{addressData.city}, {addressData.region}</Typography>
+            <Typography variant="body2">{addressData.country} {addressData.postalCode || ''}</Typography>
+          </Stack>
+        </Card>
+
+        {/* Contact Information */}
+        <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
+          <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Contact Information</Typography>
+          <Stack spacing={1}>
+            <Typography variant="body2"><strong>Email:</strong> {contactData.email}</Typography>
+            <Typography variant="body2"><strong>Mobile:</strong> {contactData.mobileCountryCode} {contactData.mobileNumber}</Typography>
+          </Stack>
+        </Card>
+
+        {/* Employment Information (if provided) */}
+        {employmentData.employmentStatus && (
+          <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
+            <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Employment Information</Typography>
+            <Stack spacing={1}>
+              <Typography variant="body2"><strong>Employment Status:</strong> {employmentData.employmentStatus}</Typography>
+              {employmentData.occupation && <Typography variant="body2"><strong>Occupation:</strong> {employmentData.occupation}</Typography>}
+              {employmentData.employerName && <Typography variant="body2"><strong>Employer:</strong> {employmentData.employerName}</Typography>}
+              {employmentData.incomeFrequency && <Typography variant="body2"><strong>Income Frequency:</strong> {employmentData.incomeFrequency}</Typography>}
+              {employmentData.totalMonthlyIncome && <Typography variant="body2"><strong>Monthly Income:</strong> N$ {employmentData.totalMonthlyIncome}</Typography>}
+            </Stack>
+          </Card>
+        )}
+
         <Alert severity="info" sx={{ borderRadius: 2 }}>
           <Typography variant="body2">
-            By submitting, you confirm that all photos are clear, accurate, and belong to you. 
+            By submitting, you confirm that all photos and information are clear, accurate, and belong to you. 
             Verification typically takes 1-2 minutes.
           </Typography>
         </Alert>
+
+        <Button 
+          variant="outlined" 
+          color="inherit" 
+          onClick={() => setState('identity_entry')}
+          fullWidth
+          sx={{ mt: 2 }}
+        >
+          Edit Information
+        </Button>
       </Shell>
     );
   }
@@ -1048,27 +1434,54 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   // New processing state for async verification
   if (state === 'processing') {
     return (
-      <Shell title="Verification in Progress" showProgress={false}>
-        <Alert severity="info" sx={{ mb: 3 }}>
-          <Typography variant="body1" sx={{ mb: 2 }}>
-            Your verification is being processed in the background.
+      <Shell title="Verification in Progress" showProgress={false} back={back} getCurrentStep={getCurrentStep} getProgressPercentage={getProgressPercentage}>
+        <Stack spacing={3} alignItems="center">
+          <MuiCircularProgress size={60} />
+          
+          <Typography variant="h6" fontWeight="bold">
+            Analyzing Your Documents
           </Typography>
-          <Typography variant="body2">
-            You'll receive a notification when it's complete. Feel free to navigate away from this page.
-          </Typography>
-        </Alert>
-        
-        <Stack spacing={2}>
+          
+          <Stack spacing={1} sx={{ width: '100%', maxWidth: 400 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <MuiCircularProgress size={20} />
+              <Typography variant="body2">
+                Extracting identity information...
+              </Typography>
+            </Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <MuiCircularProgress size={20} />
+              <Typography variant="body2">
+                Verifying document authenticity...
+              </Typography>
+            </Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <MuiCircularProgress size={20} />
+              <Typography variant="body2">
+                Comparing selfie with ID photo...
+              </Typography>
+            </Box>
+          </Stack>
+          
+          <Alert severity="info" sx={{ width: '100%' }}>
+            This usually takes 30-60 seconds. Please wait...
+          </Alert>
+          
           <Button 
-            variant="contained" 
-            onClick={onComplete} 
+            variant="outlined" 
+            onClick={() => navigate('/dashboard')}
+            sx={{ mt: 2, width: '100%' }}
+          >
+            Continue in Background
+          </Button>
+          
+          <Button 
+            variant="text" 
+            onClick={() => setState('consent')}
             sx={{ width: '100%' }}
           >
-            Continue to Dashboard
+            Start New Verification
           </Button>
-          <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
-            We'll email you when your verification is complete
-          </Typography>
         </Stack>
       </Shell>
     );
@@ -1090,6 +1503,9 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         title="Verifying Your Identity"
         description="Please wait while we process your documents securely."
         showProgress={false}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
       >
         <Card variant="outlined" sx={{ p: 4, textAlign: 'center', mb: 3 }}>
           <Stack alignItems="center" spacing={3}>
@@ -1162,6 +1578,9 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         title="Verification Successful!"
         description="Your identity has been successfully verified. You can now access all banking services."
         showProgress={false}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
       >
         <Card variant="outlined" sx={{ p: 4, textAlign: 'center', mb: 3, bgcolor: 'success.main' + '08' }}>
           <Stack alignItems="center" spacing={3}>
@@ -1273,6 +1692,10 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         primary="Retry Verification"
         onPrimary={() => { setState('review'); }}
         secondary="Start Fresh Session"
+        showProgress={false}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
         onSecondary={async () => { 
           try {
             await session.resetSession();
@@ -1284,7 +1707,6 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             showError('Session Error', 'Failed to create new session. Please try again.');
           }
         }}
-        showProgress={false}
       >
         <Alert severity="info" sx={{ mb: 2 }}>
           <Typography variant="body2">

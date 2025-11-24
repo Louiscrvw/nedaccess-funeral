@@ -1,4 +1,4 @@
-import { AppDataSource } from '../config/typeorm.ops.entity-driven';
+import { AppDataSource } from '../config/typeorm.ops';
 
 async function generateMigration() {
   try {

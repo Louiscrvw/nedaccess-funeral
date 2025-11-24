@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
 import { getAvailableOcrData, mapOcrToFormFields, applyOcrDataToApplication } from '../services/ocrFieldMapper';
 import { audit } from '../services/audit';
 import { z } from 'zod';
+import { documents as QDocuments } from '../queries';
 
 const router = Router();
 
@@ -123,50 +123,39 @@ router.post('/applications/:id/apply-ocr', requireAuth, requireApplicationOwner,
     
     if (needsReview) {
       // Create review record if not exists
-      if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+      const existingReview = await QDocuments.getApplicationOcrReviewByApplicationId(applicationId);
       
-      const existingReview = await AppDataSource.query(
-        'SELECT TOP 1 id FROM application_ocr_reviews WHERE application_id=@0',
-        [applicationId]
-      );
-      
-      if (existingReview.length === 0) {
+      if (existingReview.length === 0 && available.length > 0) {
         // Get document_ocr_id (use first available document)
         const firstDoc = available[0];
-        const doc = await AppDataSource.query(
-          'SELECT TOP 1 id FROM document_ocr WHERE application_document_id=@0',
-          [firstDoc.documentId]
-        );
-        
-        if (doc.length > 0) {
-          // Calculate average confidence
-          const avgConfidence = available.reduce((sum, d) => sum + d.avgConfidence, 0) / available.length;
+        if (firstDoc && firstDoc.documentId) {
+          const doc = await QDocuments.getDocumentOcrByApplicationDocumentId(firstDoc.documentId);
           
-          // Collect all OCR data
-          const originalData: Record<string, any> = {};
-          for (const docData of available) {
-            for (const field of docData.fields) {
-              originalData[field.path] = {
-                value: field.value,
-                confidence: field.confidence
-              };
+          if (doc.length > 0) {
+            // Calculate average confidence
+            const avgConfidence = available.reduce((sum, d) => sum + d.avgConfidence, 0) / available.length;
+            
+            // Collect all OCR data
+            const originalData: Record<string, any> = {};
+            for (const docData of available) {
+              for (const field of docData.fields) {
+                originalData[field.path] = {
+                  value: field.value,
+                  confidence: field.confidence
+                };
+              }
             }
-          }
-          
-          await AppDataSource.query(
-            `INSERT INTO application_ocr_reviews 
-             (application_id, document_ocr_id, review_status, confidence_score, original_data, created_at, updated_at)
-             VALUES (@0, @1, @2, @3, @4, GETUTCDATE(), GETUTCDATE())`,
-            [
+            
+            await QDocuments.insertApplicationOcrReview({
               applicationId,
-              doc[0].id,
-              'PENDING',
-              avgConfidence,
-              JSON.stringify(originalData)
-            ]
-          );
-          
-          console.log(`[OCR] Created review record for application ${applicationId} (low confidence)`);
+              documentOcrId: doc[0].id,
+              reviewStatus: 'PENDING',
+              confidenceScore: avgConfidence,
+              originalData: JSON.stringify(originalData),
+            });
+            
+            console.log(`[OCR] Created review record for application ${applicationId} (low confidence)`);
+          }
         }
       }
       
@@ -213,21 +202,8 @@ router.get('/applications/:id/ocr-status', requireAuth, requireApplicationOwner,
   try {
     const applicationId = Number(req.params.id);
     
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     // Get all document OCR statuses
-    const statuses = await AppDataSource.query(
-      `SELECT 
-         ad.doc_key,
-         ocr.status,
-         ocr.textract_mode,
-         ocr.processed_at,
-         ocr.error_message
-       FROM application_documents ad
-       LEFT JOIN document_ocr ocr ON ocr.application_document_id = ad.id
-       WHERE ad.application_id=@0`,
-      [applicationId]
-    );
+    const statuses = await QDocuments.getOcrStatusForApplication(applicationId);
     
     const processing = statuses.filter((s: any) => s.status === 'PROCESSING' || s.status === 'PENDING').length;
     const completed = statuses.filter((s: any) => s.status === 'COMPLETED').length;

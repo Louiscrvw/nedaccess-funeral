@@ -18,10 +18,12 @@ interface LoginFormData {
 export function LoginPage() {
   const [searchParams] = useSearchParams();
   const sessionExpired = searchParams.get('session_expired') === 'true';
+  const sessionExpiredReason = searchParams.get('reason');
   const [loading, setLoading] = useState(false);
   const [authSource, setAuthSource] = useState<'local' | 'paytoday'>('local');
   const [error, setError] = useState<string | null>(null);
   const setUser = useAuthStore((s) => s.setUser);
+  const setHasAttemptedAuth = useAuthStore((s) => s.setHasAttemptedAuth);
   const navigate = useNavigate();
   const { showLoading, hideLoading } = useLoading();
   
@@ -75,9 +77,17 @@ export function LoginPage() {
         // Overwrite any prior user cache with the fresh login user
         setUser(next);
         
+        // Mark that auth has been attempted so RequireAuth doesn't re-validate immediately
+        // This prevents RequireAuth from calling fetchMe() which might fail if cookies aren't ready
+        setHasAttemptedAuth(true);
+        
         // Start auto-refresh interval
         startAutoRefresh();
       }
+      
+      // Small delay to ensure cookies are fully set before navigation
+      await new Promise(resolve => setTimeout(resolve, 200));
+      
       logger.navigation('Redirecting to dashboard after successful login');
       // Invalidate cached forms on login by bumping a version key
       try { localStorage.setItem('formsCacheVersion', String(Date.now())); } catch {}
@@ -201,7 +211,7 @@ export function LoginPage() {
               </Box>
 
               <CardContent sx={{ p: 4 }}>
-                {sessionExpired && (
+                {(sessionExpired || sessionExpiredReason === 'session_expired') && (
                   <Alert severity="warning" sx={{ mb: 2 }}>
                     Your session has expired. Please log in again.
                   </Alert>

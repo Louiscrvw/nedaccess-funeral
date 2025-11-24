@@ -21,7 +21,7 @@ export function useKycSession(setKycPassed: () => void) {
   const [errorDetails, setErrorDetails] = useState<any>(null);
   const [lastErrorCode, setLastErrorCode] = useState<string | null>(null);
   const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
-  // Staged (queued) files – uploaded on Continue instead of immediately
+  // Staged (queued) files - uploaded on Continue instead of immediately
   const [stagedFront, setStagedFront] = useState<File | null>(null);
   const [stagedBack, setStagedBack] = useState<File | null>(null);
   const [stagedSelfie, setStagedSelfie] = useState<File | null>(null);
@@ -75,9 +75,9 @@ export function useKycSession(setKycPassed: () => void) {
   const uploadKycDocument = async (file: File, role: KycRole, capture?: { live: boolean; cameraFacing: 'user' | 'environment'; device: 'webcam' | 'mobile' | 'upload' }) => {
     setIsBusy(true);
     setBusyMessage('Uploading photo...');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    console.log('🔷 STEP 1: UPLOAD FILE TO GET TEMPID');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('============================================');
+    console.log('[PHOTO] STEP 1: UPLOAD FILE TO GET TEMPID');
+    console.log('============================================');
     console.log('Role:', role);
     console.log('File:', file.name, file.size, 'bytes');
     console.log('Capture metadata:', capture);
@@ -87,43 +87,43 @@ export function useKycSession(setKycPassed: () => void) {
     // Validate file before upload
     const fileValidation = validateFile(file, roleToDocKey[role] as DocKey);
     if (!fileValidation.isValid) {
-      throw new Error(`File validation failed: ${fileValidation.errors.join(', ')}`);
+      throw new Error(`File [X] VALIDATION FAILED: ${fileValidation.errors.join(', ')}`);
     }
 
     const up = await UploadsApi.uploadLocal(file);
     
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    console.log('✅ STEP 1 COMPLETE - GOT TEMPID');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('============================================');
+    console.log('[OK] STEP 1 COMPLETE - GOT TEMPID');
+    console.log('============================================');
     console.log('Upload result:', JSON.stringify(up, null, 2));
     console.log('tempId:', up.tempId);
     
     // Create properly formatted document upload body with capture metadata
     const documentBody = createDocumentUploadBody(roleToDocKey[role] as DocKey, up, capture);
     
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    console.log('🔷 STEP 2: REGISTER DOCUMENT WITH TEMPID');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('============================================');
+    console.log('[PHOTO] STEP 2: REGISTER DOCUMENT WITH TEMPID');
+    console.log('============================================');
     console.log('Document body:', JSON.stringify(documentBody, null, 2));
     console.log('API call: POST /kyc/documents');
     
     // Validate the complete document upload body
     const bodyValidation = validateDocumentUpload(documentBody);
     if (!bodyValidation.isValid) {
-      console.error('❌ VALIDATION FAILED:', bodyValidation.errors);
+      console.error('[X] VALIDATION FAILED:', bodyValidation.errors);
       throw new Error(`Document body validation failed: ${bodyValidation.errors.join(', ')}`);
     }
     
-    console.log('✅ Validation passed, calling API...');
+    console.log('[OK] Validation passed, calling API...');
 
     const { data } = await KycApi.uploadDocument(documentBody);
     
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    console.log('✅ STEP 2 COMPLETE - DOCUMENT REGISTERED');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('============================================');
+    console.log('[OK] STEP 2 COMPLETE - DOCUMENT REGISTERED');
+    console.log('============================================');
     console.log('API Response:', JSON.stringify(data, null, 2));
     console.log('kycDocumentId:', data.kycDocumentId);
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('============================================');
     
     logger.kyc('KYC document uploaded successfully with validation', { 
       role, 
@@ -141,7 +141,7 @@ export function useKycSession(setKycPassed: () => void) {
 
   // Deprecated: direct mutation wrapper not used anymore; we attach explicitly to control 409 recovery
   
-  // Queue APIs – called on file select only (no network)
+  // Queue APIs - called on file select only (no network)
   const queueFront = (file: File, capture?: { live: boolean; cameraFacing: 'user' | 'environment'; device: 'webcam' | 'mobile' | 'upload' }) => {
     logger.kyc('Queuing front document', { fileName: file.name, fileSize: file.size, capture });
     setStagedFront(file);
@@ -172,7 +172,7 @@ export function useKycSession(setKycPassed: () => void) {
     }
   };
 
-  // Commit APIs – upload queued file(s) and persist IDs
+  // Commit APIs - upload queued file(s) and persist IDs
   const commitFront = async () => {
     if (!stagedFront) return;
     setError(null);
@@ -188,9 +188,9 @@ export function useKycSession(setKycPassed: () => void) {
     const reg = await uploadKycDocument(stagedFront, role, stagedFiles?.frontCapture);
     const kycDocId = Number(reg.kycDocumentId);
     
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    console.log('🔷 STEP 3: ATTACH DOCUMENT TO SESSION');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('============================================');
+    console.log('[PHOTO] STEP 3: ATTACH DOCUMENT TO SESSION');
+    console.log('============================================');
     console.log('Session ID:', sid);
     console.log('Role:', role);
     console.log('KYC Document ID:', kycDocId);
@@ -198,8 +198,8 @@ export function useKycSession(setKycPassed: () => void) {
     // Step 3: Attach to session
     await KycApi.attach(sid, role, kycDocId);
     
-    console.log('✅ STEP 3 COMPLETE - DOCUMENT ATTACHED TO SESSION');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('[OK] STEP 3 COMPLETE - DOCUMENT ATTACHED TO SESSION');
+    console.log('============================================');
     
     setUploadedDocs((prev) => ({ ...prev, id_front: kycDocId } as any));
     const imageUrl = URL.createObjectURL(stagedFront);
@@ -223,9 +223,9 @@ export function useKycSession(setKycPassed: () => void) {
     const reg = await uploadKycDocument(stagedBack, 'id_back', stagedFiles?.backCapture);
     const kycDocId = Number(reg.kycDocumentId);
     
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    console.log('🔷 STEP 3: ATTACH DOCUMENT TO SESSION');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('============================================');
+    console.log('[PHOTO] STEP 3: ATTACH DOCUMENT TO SESSION');
+    console.log('============================================');
     console.log('Session ID:', sid);
     console.log('Role: id_back');
     console.log('KYC Document ID:', kycDocId);
@@ -233,8 +233,8 @@ export function useKycSession(setKycPassed: () => void) {
     // Step 3: Attach to session
     await KycApi.attach(sid, 'id_back', kycDocId);
     
-    console.log('✅ STEP 3 COMPLETE - DOCUMENT ATTACHED TO SESSION');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('[OK] STEP 3 COMPLETE - DOCUMENT ATTACHED TO SESSION');
+    console.log('============================================');
     
     setUploadedDocs((prev) => ({ ...prev, id_back: kycDocId } as any));
     const imageUrl = URL.createObjectURL(stagedBack);
@@ -258,9 +258,9 @@ export function useKycSession(setKycPassed: () => void) {
     const reg = await uploadKycDocument(stagedSelfie, 'selfie', stagedFiles?.selfieCapture);
     const kycDocId = Number(reg.kycDocumentId);
     
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    console.log('🔷 STEP 3: ATTACH DOCUMENT TO SESSION');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('============================================');
+    console.log('[PHOTO] STEP 3: ATTACH DOCUMENT TO SESSION');
+    console.log('============================================');
     console.log('Session ID:', sid);
     console.log('Role: selfie');
     console.log('KYC Document ID:', kycDocId);
@@ -268,8 +268,8 @@ export function useKycSession(setKycPassed: () => void) {
     // Step 3: Attach to session
     await KycApi.attach(sid, 'selfie', kycDocId);
     
-    console.log('✅ STEP 3 COMPLETE - DOCUMENT ATTACHED TO SESSION');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('[OK] STEP 3 COMPLETE - DOCUMENT ATTACHED TO SESSION');
+    console.log('============================================');
     
     setUploadedDocs((prev) => ({ ...prev, selfie: kycDocId } as any));
     const imageUrl = URL.createObjectURL(stagedSelfie);
@@ -293,18 +293,18 @@ export function useKycSession(setKycPassed: () => void) {
     const reg = await uploadKycDocument(stagedHold, 'id_hold', stagedFiles?.holdCapture);
     const kycDocId = Number(reg.kycDocumentId);
     
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    console.log('🔷 STEP 3: ATTACH DOCUMENT TO SESSION');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('============================================');
+    console.log('[PHOTO] [PHOTO] STEP 3: ATTACH DOCUMENT TO SESSION');
+    console.log('============================================');
     console.log('Session ID:', sid);
     console.log('Role: id_hold');
     console.log('KYC Document ID:', kycDocId);
     
-    // Step 3: Attach to session
+    // [PHOTO] STEP 3: ATTACH DOCUMENT TO SESSION
     await KycApi.attach(sid, 'id_hold', kycDocId);
     
-    console.log('✅ STEP 3 COMPLETE - DOCUMENT ATTACHED TO SESSION');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('[OK] [PHOTO] STEP 3: ATTACH DOCUMENT TO SESSION');
+    console.log('============================================');
     
     setUploadedDocs((prev) => ({ ...prev, id_hold: kycDocId } as any));
     const imageUrl = URL.createObjectURL(stagedHold);
@@ -328,7 +328,7 @@ export function useKycSession(setKycPassed: () => void) {
       logger.kyc('Starting KYC verification', { sessionId });
       try {
         const { data } = await KycApi.run(sessionId);
-        // Some backends may return 200 with an error payload – normalize as throw
+        // Some backends may return 200 with an error payload - normalize as throw
         if (data && (data as any).error) {
           logger.error('KYC', 'KYC run returned error in response', { sessionId, error: (data as any).error });
           const err: any = new Error((data as any).error);
@@ -353,13 +353,13 @@ export function useKycSession(setKycPassed: () => void) {
         // Handle 422 validation errors specifically
         if (error?.response?.status === 422) {
           const errorData = error.response.data;
-          logger.error('KYC', 'Document validation failed', { sessionId, error: errorData });
+          logger.error('KYC', 'Document [X] VALIDATION FAILED', { sessionId, error: errorData });
           
           // Set detailed error information for display
           setErrorDetails(errorData);
-          setError(`Document validation failed: ${errorData.error || 'Unknown validation error'}`);
+          setError(`Document [X] VALIDATION FAILED: ${errorData.error || 'Unknown validation error'}`);
           
-          // Don't set canFetchResult to true since validation failed
+          // Don't set canFetchResult to true since [X] VALIDATION FAILED
           throw error;
         }
         
@@ -636,8 +636,8 @@ export function useKycSession(setKycPassed: () => void) {
         return;
       }
       if (errCode === 'document_validation_failed') {
-        logger.warn('KYC', 'Document validation failed', { sessionId, details: e?.response?.data?.details });
-        setError('Document validation failed. Please retake the indicated photos.');
+        logger.warn('KYC', 'Document [X] VALIDATION FAILED', { sessionId, details: e?.response?.data?.details });
+        setError('Document [X] VALIDATION FAILED. Please retake the indicated photos.');
         setErrorDetails(e?.response?.data?.details);
         setIsBusy(false);
         setBusyMessage('');
@@ -714,5 +714,8 @@ export function useKycSession(setKycPassed: () => void) {
     resetSession,
   } as const;
 }
+
+
+
 
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState, type FC, type ReactNode, type ChangeEvent, type FormEvent, type MouseEvent, type KeyboardEvent, type ChangeEventHandler } from 'react';
 import { 
   Button, 
   Menu, 
@@ -14,7 +14,7 @@ import { Download, ExpandMore, FolderZip, Description } from '@mui/icons-materia
 import { AdminApi } from '../../lib/api';
 import { useQuery } from '@tanstack/react-query';
 
-export const ExportCSVDropdown: React.FC = () => {
+export const ExportCSVDropdown: FC = () => {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [loading, setLoading] = useState(false);
   const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({

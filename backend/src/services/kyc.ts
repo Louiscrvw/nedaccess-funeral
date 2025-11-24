@@ -267,39 +267,6 @@ export async function processIdentity(input: IdentityParseInput) {
     throw err;
   }
   
-  // Map parsed data (old schema) to new identity structure
-  // surname + firstNames => lastName + firstName
-  const nameParts = (parsed.firstNames || '').trim().split(/\s+/);
-  const firstName = nameParts[0] || null;
-  const middleName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : null;
-  
-  // Use new identityService to upsert identity
-  const { createOrUpdateIdentity } = await import('./identityService');
-  const identityData: Record<string, any> = {
-    idType: idType,
-  };
-  if (firstName) identityData.firstName = firstName;
-  if (middleName) identityData.middleName = middleName;
-  if (parsed.surname) identityData.lastName = parsed.surname;
-  if (parsed.dob) identityData.dateOfBirth = parsed.dob;
-  if (parsed.gender) identityData.sex = parsed.gender;
-  if (parsed.country) identityData.nationality = parsed.country;
-  if (parsed.idNumber) identityData.idNumber = parsed.idNumber;
-  
-  // Apply normalization to ensure consistent data format
-  const normalizedIdentityData = normalizeIdentityData(identityData);
-  
-  await createOrUpdateIdentity(
-    userId,
-    normalizedIdentityData,
-    String(input.kycSessionId),
-    {
-      verificationSource: 'AWS',
-      verifiedAt: new Date(),
-      extractedDataJson: JSON.stringify(parsed),
-    }
-  );
-
   // Enhanced face comparisons: selfie vs id_front, id_back, id_hold
   const comparisons: Array<{ compared_to: 'id_front' | 'id_back' | 'id_hold'; similarity: number; passed: boolean }> = [];
 
@@ -507,7 +474,7 @@ export async function runKyc(kycSessionId: number) {
           // Create review record for incomplete identity data
           await createKycReview({
             kycSessionId,
-            reviewType: ReviewType.INCOMPLETE_EXTRACTION,
+            reviewType: ReviewType.MANUAL_ESCALATION, // Use MANUAL_ESCALATION instead of INCOMPLETE_EXTRACTION
             riskLevel: RiskLevel.MEDIUM,
             notes: `Automated identity extraction incomplete. Missing fields: ${identityValidation.missingFields.join(', ')}. Manual verification required.`
           });
@@ -518,31 +485,32 @@ export async function runKyc(kycSessionId: number) {
         `UPDATE kyc_sessions SET status=@0, updated_at=GETUTCDATE() WHERE id=@1`,
         [finalStatus, kycSessionId]
       );
-    }
-    // Update users table with KYC verification status
-    const userId: any = sess.user_id ?? null;
-    const actuallyPassed = passed && finalStatus === 'PASSED'; // Only truly passed if status is PASSED (not PENDING_REVIEW)
-    
-    if (userId && actuallyPassed) {
-      const passedAt = new Date();
-      const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
-      await AppDataSource.query(
-        `UPDATE users
-         SET kyc_status='PASSED', kyc_passed_at=@1, kyc_valid_until=@2, last_kyc_session_id=@3
-         WHERE id=@0`,
-        [userId, passedAt, validUntil, kycSessionId]
-      );
-    } else if (userId && !passed) {
-      // Set status to FAILED if KYC failed
-      await AppDataSource.query(
-        `UPDATE users
-         SET kyc_status='FAILED', last_kyc_session_id=@1
-         WHERE id=@0`,
-        [userId, kycSessionId]
-      );
-    }
-    // Save extracted data to normalized tables (identities, contact_details, addresses)
-    if (userId && actuallyPassed) {
+      
+      // Update users table with KYC verification status
+      const userId: any = sess.user_id ?? null;
+      const actuallyPassed = passed && finalStatus === 'PASSED'; // Only truly passed if status is PASSED (not PENDING_REVIEW)
+      
+      if (userId && actuallyPassed) {
+        const passedAt = new Date();
+        const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
+        await AppDataSource.query(
+          `UPDATE users
+           SET kyc_status='PASSED', kyc_passed_at=@1, kyc_valid_until=@2, last_kyc_session_id=@3
+           WHERE id=@0`,
+          [userId, passedAt, validUntil, kycSessionId]
+        );
+      } else if (userId && !passed) {
+        // Set status to FAILED if KYC failed
+        await AppDataSource.query(
+          `UPDATE users
+           SET kyc_status='FAILED', last_kyc_session_id=@1
+           WHERE id=@0`,
+          [userId, kycSessionId]
+        );
+      }
+      
+      // Save extracted data to normalized tables (identities, contact_details, addresses)
+      if (userId && actuallyPassed) {
       try {
         const { createOrUpdateIdentity } = await import('./identityService');
         const { upsertContactDetails } = await import('./contactService');
@@ -571,16 +539,18 @@ export async function runKyc(kycSessionId: number) {
         
         // Save identity with AWS verification
         if (Object.keys(identityData).length > 0) {
+          const verification: any = {
+            verificationSource: 'AWS' as const,
+            verifiedAt: new Date(),
+            extractedDataJson: JSON.stringify(result.parsed)
+          };
+          const confidence = result.comparisons?.[0]?.similarity;
+          if (confidence !== undefined) verification.confidenceScore = confidence;
           await createOrUpdateIdentity(
             String(userId),
             identityData,
             String(kycSessionId),
-            {
-              verificationSource: 'AWS',
-              verifiedAt: new Date(),
-              confidenceScore: result.comparisons?.[0]?.similarity || null,
-              extractedDataJson: JSON.stringify(result.parsed)
-            }
+            verification
           );
           console.log(`[KYC_EXTRACT] Saved identity for user ${userId} to normalized tables`);
         }
@@ -618,7 +588,9 @@ export async function runKyc(kycSessionId: number) {
         // eslint-disable-next-line no-console
         console.error('[KYC_EXTRACT_ERROR]', extractErr);
       }
+      }
     }
+    
     // On PASS: generate certificate PDF with thumbnails, delete original images, insert certificate as kyc_document
     if (passed) {
       // Load identity row

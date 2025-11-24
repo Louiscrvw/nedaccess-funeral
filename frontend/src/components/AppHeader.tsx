@@ -3,7 +3,7 @@ import PersonIcon from '@mui/icons-material/Person';
 import MenuIcon from '@mui/icons-material/Menu';
 import LogoutIcon from '@mui/icons-material/Logout';
 import SettingsIcon from '@mui/icons-material/Settings';
-import { useState } from 'react';
+import { useState, useEffect, type MouseEvent } from 'react';
 import { useLocation, useNavigate, Link as RouterLink } from 'react-router-dom';
 import { useAuthStore, isAgent } from '../app/auth';
 import branding from '../branding';
@@ -79,7 +79,7 @@ export function AppHeader() {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const { logout } = useAuthStore();
   
-  const handleAvatarClick = (event: React.MouseEvent<HTMLElement>) => {
+  const handleAvatarClick = (event: MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
   };
 
@@ -109,8 +109,7 @@ export function AppHeader() {
       <Container maxWidth="xl">
         <Toolbar disableGutters sx={{ height: 64 }}>
           <Box
-            component={RouterLink}
-            to={logoHomeLink}
+            onClick={() => navigate(logoHomeLink)}
             sx={{
               display: 'flex',
               flexDirection: 'column',
@@ -118,6 +117,7 @@ export function AppHeader() {
               lineHeight: 1,
               px: { xs: 3, md: 4 },
               textDecoration: 'none',
+              cursor: 'pointer',
               transition: 'opacity 200ms',
               '&:hover': { opacity: 0.8 },
             }}

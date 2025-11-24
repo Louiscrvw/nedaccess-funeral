@@ -345,30 +345,41 @@ export function KycPage() {
                     )}
 
                   {/* Identity Section */}
-                  <Accordion 
-                    expanded={expanded === 'identity'} 
-                    onChange={handleAccordionChange('identity')}
-                    sx={{ border: '1px solid', borderColor: 'divider' }}
-                  >
-                    <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                      <Stack direction="row" spacing={2} alignItems="center" sx={{ width: '100%' }}>
-                        <PersonIcon color={completeness.identity ? 'success' : 'disabled'} />
-                        <Typography sx={{ flexGrow: 1, fontWeight: 600 }}>Personal Identity</Typography>
-                        <Chip 
-                          label={completeness.identity ? 'Complete' : 'Incomplete'} 
-                          size="small" 
-                          color={completeness.identity ? 'success' : 'default'}
+                  {profile?.identity?.verification_source === 'AWS' ? (
+                    <Alert severity="success" icon={<PersonIcon />} sx={{ mb: 2 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                        ✓ Identity Verified via KYC
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        Your identity was automatically verified through our KYC process. No manual entry needed.
+                      </Typography>
+                    </Alert>
+                  ) : (
+                    <Accordion 
+                      expanded={expanded === 'identity'} 
+                      onChange={handleAccordionChange('identity')}
+                      sx={{ border: '1px solid', borderColor: 'divider' }}
+                    >
+                      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                        <Stack direction="row" spacing={2} alignItems="center" sx={{ width: '100%' }}>
+                          <PersonIcon color={completeness.identity ? 'success' : 'disabled'} />
+                          <Typography sx={{ flexGrow: 1, fontWeight: 600 }}>Personal Identity</Typography>
+                          <Chip 
+                            label={completeness.identity ? 'Complete' : 'Incomplete'} 
+                            size="small" 
+                            color={completeness.identity ? 'success' : 'default'}
+                          />
+                        </Stack>
+                      </AccordionSummary>
+                      <AccordionDetails>
+                        <IdentityForm
+                          identity={profile?.identity || null}
+                          onSubmit={handleIdentitySubmit}
+                          onCancel={() => setExpanded(null)}
                         />
-                  </Stack>
-                    </AccordionSummary>
-                    <AccordionDetails>
-                      <IdentityForm
-                        identity={profile?.identity || null}
-                        onSubmit={handleIdentitySubmit}
-                        onCancel={() => setExpanded(null)}
-                      />
-                    </AccordionDetails>
-                  </Accordion>
+                      </AccordionDetails>
+                    </Accordion>
+                  )}
 
                   {/* Contact Section */}
                   <Accordion 

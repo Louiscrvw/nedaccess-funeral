@@ -73,7 +73,7 @@ async function checkAwsCredentials() {
       console.log('⚠️  WARNING: No credentials are marked as active!');
       console.log('   This is why you\'re seeing "No active AWS credentials found" in the logs.\n');
       
-      if (allCreds.length === 1) {
+      if (allCreds.length === 1 && allCreds[0]) {
         console.log(`💡 You have exactly one credential. To activate it, run:`);
         console.log(`   yarn ts-node src/scripts/checkAwsCredentials.ts --activate "${allCreds[0].name || allCreds[0].id}"\n`);
       } else {
@@ -91,9 +91,15 @@ async function checkAwsCredentials() {
       console.log('   Only the most recently rotated one will be used.\n');
     }
 
-    console.log(`✅ Active credential: ${activeCreds[0].name || activeCreds[0].id}`);
-    console.log(`   Region: ${activeCreds[0].region}`);
-    console.log(`   Access Key: ${activeCreds[0].access_key_id.substring(0, 8)}...\n`);
+    const activeCred = activeCreds[0];
+    if (!activeCred) {
+      console.log('❌ No active credential found');
+      await AppDataSource.destroy();
+      process.exit(1);
+    }
+    console.log(`✅ Active credential: ${activeCred.name || activeCred.id}`);
+    console.log(`   Region: ${activeCred.region || 'N/A'}`);
+    console.log(`   Access Key: ${activeCred.access_key_id ? activeCred.access_key_id.substring(0, 8) + '...' : 'N/A'}\n`);
 
     await AppDataSource.destroy();
     process.exit(0);

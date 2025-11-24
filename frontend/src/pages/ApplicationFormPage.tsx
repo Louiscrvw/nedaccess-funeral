@@ -1,5 +1,5 @@
 import { useParams } from 'react-router-dom';
-import React, { useRef, useState, useEffect, forwardRef, useImperativeHandle } from 'react';
+import { useRef, useState, useEffect, forwardRef, useImperativeHandle, useMemo, useCallback, createRef, type RefObject, type Ref, type ChangeEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormsApi } from '../lib/api';
 import { useAuthStore } from '../app/auth';
@@ -50,7 +50,7 @@ export function ApplicationFormPage() {
     refetchOnMount: false,
   });
 
-  React.useEffect(() => {
+  useEffect(() => {
     logger.application('Application form page loaded', { applicationId });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -82,7 +82,7 @@ export function ApplicationFormPage() {
   const savedSections = applicationStateQuery.data?.sections || {};
   
   // Map the saved answers to the form structure
-  const mappedAnswers = React.useMemo(() => {
+  const mappedAnswers = useMemo(() => {
     if (savedAnswers && formQuery.data?.sections) {
       return mapAnswersToFormStructure(savedAnswers, formQuery.data.sections);
     }
@@ -105,8 +105,8 @@ export function ApplicationFormPage() {
   });
 
   // DEBUG: Log visibility state
-  React.useEffect(() => {
-    console.log('🔍 VISIBILITY DEBUG:', {
+  useEffect(() => {
+    console.log('ðŸ” VISIBILITY DEBUG:', {
       formValuesKeys: Object.keys(formValues || {}),
       formValues,
       visibleSectionsCount: visibleSections.length,
@@ -120,7 +120,7 @@ export function ApplicationFormPage() {
   }, [formValues, visibleSections, fieldVisibility, fieldsToClear, formQuery.data?.sections]);
 
   // Clear values for fields that became hidden
-  React.useEffect(() => {
+  useEffect(() => {
     if (fieldsToClear.length > 0) {
       logger.info('FORM_VISIBILITY', `Clearing ${fieldsToClear.length} hidden field(s)`, { fieldsToClear });
 
@@ -168,7 +168,7 @@ export function ApplicationFormPage() {
   }
 
   // Reset form when application answers are loaded
-  React.useEffect(() => {
+  useEffect(() => {
     if (mappedAnswers && Object.keys(mappedAnswers).length > 0) {
       const nested = nestFromDot(mappedAnswers);
       reset(nested);
@@ -176,7 +176,7 @@ export function ApplicationFormPage() {
   }, [mappedAnswers, reset]);
 
   // Also set individual values as a fallback
-  React.useEffect(() => {
+  useEffect(() => {
     if (mappedAnswers && Object.keys(mappedAnswers).length > 0) {
       Object.entries(mappedAnswers).forEach(([key, value]) => {
         setValue(key, value);
@@ -191,11 +191,11 @@ export function ApplicationFormPage() {
 
   // Repeater refs for global draft save
   type RepeaterHandle = { save: () => Promise<void> };
-  const repeaterRefs = useRef<Record<string, React.RefObject<RepeaterHandle>>>({});
+  const repeaterRefs = useRef<Record<string, RefObject<RepeaterHandle>>>({});
   const queryClient = useQueryClient();
   
   // OCR Suggestion Handlers
-  const handleApplySingleSuggestion = React.useCallback((fieldKey: string, value: any) => {
+  const handleApplySingleSuggestion = useCallback((fieldKey: string, value: any) => {
     setValue(fieldKey, value, { shouldValidate: true, shouldDirty: true });
     setOcrSuggestions(prev => {
       const next = { ...prev };
@@ -205,7 +205,7 @@ export function ApplicationFormPage() {
     showSuccess('Field Updated', `Applied suggestion for ${fieldKey.split('.').pop()}`);
   }, [setValue, showSuccess]);
   
-  const handleApplyAllSuggestions = React.useCallback(() => {
+  const handleApplyAllSuggestions = useCallback(() => {
     const count = Object.keys(ocrSuggestions).length;
     Object.entries(ocrSuggestions).forEach(([fieldKey, suggestion]) => {
       setValue(fieldKey, suggestion.value, { shouldValidate: true, shouldDirty: true });
@@ -214,12 +214,12 @@ export function ApplicationFormPage() {
     showSuccess('Fields Updated', `Applied all ${count} suggestions`);
   }, [ocrSuggestions, setValue, showSuccess]);
   
-  const handleDismissAllSuggestions = React.useCallback(() => {
+  const handleDismissAllSuggestions = useCallback(() => {
     setOcrSuggestions({});
   }, []);
   
   // Handler for when OCR completes
-  const handleOcrComplete = React.useCallback((docKey: string, ocrResults: Record<string, { text: string; confidence?: number }>) => {
+  const handleOcrComplete = useCallback((docKey: string, ocrResults: Record<string, { text: string; confidence?: number }>) => {
     if (!isOcrSupported(docKey)) {
       logger.debug('OCR', 'Document type not supported for auto-fill', { docKey });
       return;
@@ -314,7 +314,7 @@ export function ApplicationFormPage() {
   // removed save-all; using Save as Draft instead
 
   // Open preview modal before submission
-  const handleSubmitClick = React.useCallback(async () => {
+  const handleSubmitClick = useCallback(async () => {
     if (!applicationId) return;
     
     // First, save current form data
@@ -334,7 +334,7 @@ export function ApplicationFormPage() {
   }, [applicationId, getValues, formQuery.data?.sections, showError]);
 
   // Actual submission after preview confirmation
-  const submitApplication = React.useCallback(async () => {
+  const submitApplication = useCallback(async () => {
     if (!applicationId) return;
     
     setIsSubmittingAfterPreview(true);
@@ -372,7 +372,7 @@ export function ApplicationFormPage() {
   // No automatic saving - only manual saves
   // Remove noisy per-change handlers; form state only
 
-  const saveDraft = React.useCallback(async () => {
+  const saveDraft = useCallback(async () => {
     if (!applicationId) return;
     try {
       const currentSection = visibleSections[activeSectionIdx];
@@ -496,7 +496,7 @@ export function ApplicationFormPage() {
                     )}
                     {visibleSections[activeSectionIdx].type === 'repeater' ? (
                       <RepeaterSection 
-                        ref={(repeaterRefs.current[visibleSections[activeSectionIdx].key] ||= React.createRef() as React.RefObject<RepeaterHandle>)}
+                        ref={(repeaterRefs.current[visibleSections[activeSectionIdx].key] ||= createRef() as RefObject<RepeaterHandle>)}
                         applicationId={applicationId!} 
                         sectionKey={visibleSections[activeSectionIdx].key} 
                         itemLabel={visibleSections[activeSectionIdx].itemLabel || 'Item'}
@@ -511,7 +511,7 @@ export function ApplicationFormPage() {
                           const fieldPath = `${visibleSections[activeSectionIdx].key}.${field.key}`;
                           const isVisible = fieldVisibility.get(fieldPath);
                           
-                          console.log('🎯 Field render check:', {
+                          console.log('ðŸŽ¯ Field render check:', {
                             fieldPath,
                             fieldKey: field.key,
                             isVisible,
@@ -539,7 +539,7 @@ export function ApplicationFormPage() {
                     )}
                     {!(!currentState?.editableBy || currentState.editableBy.length === 0 || userRoles.some((r) => currentState?.editableBy?.includes(r))) && (
                       <Alert severity="info" sx={{ mt: 2 }}>
-                        Editing is disabled for your role in state {currentStateKey || '—'}.
+                        Editing is disabled for your role in state {currentStateKey || '-'}.
                       </Alert>
                     )}
                   </CardContent>
@@ -641,7 +641,7 @@ export function ApplicationFormPage() {
                 <Stack spacing={0.5}>
                   {workflowHistory.events.map((e) => (
                     <Typography key={e.id} variant="body2">
-                      {new Date(e.created_at).toLocaleString()}: {e.from_state ?? '—'} → {e.to_state} {e.action ? `(${e.action})` : ''}
+                      {new Date(e.created_at).toLocaleString()}: {e.from_state ?? '-'} → {e.to_state} {e.action ? `(${e.action})` : ''}
                     </Typography>
                   ))}
                   {workflowHistory.events.length === 0 && !workflowHistory.loading && (
@@ -712,22 +712,22 @@ const RepeaterSection = forwardRef(function RepeaterSection(
     formData: Record<string, any>;
     userRoles?: string[];
   },
-  ref: React.Ref<{ save: () => Promise<void> }>
+  ref: Ref<{ save: () => Promise<void> }>
 ) {
   const methods = useForm();
 
   const { control, reset, getValues, setValue } = methods as any;
   const { fields: items, append, replace, update } = useFieldArray({ control, name: `${sectionKey}Items` });
-  const [saving, setSaving] = React.useState(false);
-  const [saveError, setSaveError] = React.useState<string | null>(null);
-  const [saveOk, setSaveOk] = React.useState<string | null>(null);
-  const [savedRows, setSavedRows] = React.useState<any[] | null>(Array.isArray(initialItems) ? initialItems : null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveOk, setSaveOk] = useState<string | null>(null);
+  const [savedRows, setSavedRows] = useState<any[] | null>(Array.isArray(initialItems) ? initialItems : null);
   // no per-row refs needed with single editor
-  const editorRef = React.useRef<HTMLDivElement | null>(null);
-  const [editIndex, setEditIndex] = React.useState<number | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const [editIndex, setEditIndex] = useState<number | null>(null);
 
   // Load existing section data from initialItems (supplied by GET /applications/:id/state)
-  React.useEffect(() => {
+  useEffect(() => {
     const existing = Array.isArray(initialItems) ? initialItems : [];
     reset({ [`${sectionKey}Items`]: existing, [`${sectionKey}Editor`]: {} });
     replace(existing.map((row: any, idx: number) => ({ id: `${idx}`, ...row })));
@@ -940,12 +940,12 @@ function DocumentRow({
   });
   
   // Find matching document for this doc key
-  const existingDoc = React.useMemo(() => {
+  const existingDoc = useMemo(() => {
     return existingDocs?.find((d: any) => d.doc_key === doc.key);
   }, [existingDocs, doc.key]);
   
   // Initialize state from existing document
-  React.useEffect(() => {
+  useEffect(() => {
     if (existingDoc && !documentId) {
       setUploadStatus('success');
       setDocumentId(existingDoc.id);
@@ -1013,7 +1013,7 @@ function DocumentRow({
     window.open(url, '_blank');
   };
   
-  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFile(e: ChangeEvent<HTMLInputElement>) {
     if (!e.target.files || e.target.files.length === 0) return;
     const file = e.target.files[0];
     
@@ -1081,8 +1081,8 @@ function DocumentRow({
           </Stack>
           {existingDoc && uploadStatus === 'success' && (
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-              {existingDoc.mime_type} • {(existingDoc.size_bytes / 1024).toFixed(1)} KB
-              {existingDoc.created_at && ` • Uploaded ${new Date(existingDoc.created_at).toLocaleDateString()}`}
+              {existingDoc.mimeType} • {(existingDoc.sizeBytes / 1024).toFixed(1)} KB
+              {existingDoc.createdAt && ` • Uploaded ${new Date(existingDoc.createdAt).toLocaleDateString()}`}
             </Typography>
           )}
         </Box>

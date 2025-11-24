@@ -392,6 +392,10 @@ async function uploadToS3ForProcessing(
   const { env } = await import('../config/env');
   const { PutObjectCommand } = await import('@aws-sdk/client-s3');
 
+  if (!s3) {
+    throw new Error('S3 client not initialized');
+  }
+
   const bucket = env.AWS_TEXTRACT_S3_BUCKET || 'nedaccess-documents';
   const key = `ocr-processing/${Date.now()}-${documentId}`;
 

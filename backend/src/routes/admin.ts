@@ -14,6 +14,7 @@ import { cleanupUnverifiedUsers, getUnverifiedUserStats } from '../services/unve
 import { fetchAllApplicationsForExport, applicationsToCSV, getExtensionFromMimeType } from '../services/csvExport';
 import { audit } from '../services/audit';
 import apiKeysRouter from './admin.apiKeys';
+import { kycSessions as QKycSessions, users as QUsers, kycReviews as QKycReviews, products as QProducts, forms as QForms, dropdownValues as QDropdownValues, signatureTemplates as QSignatureTemplates } from '../queries';
 
 const router = Router();
 
@@ -28,11 +29,9 @@ router.post('/kyc/reviews/:sessionId', requireAuth, requireRole('admin'), idempo
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     // Get session and user info
-    const sessRows = await AppDataSource.query(
-      'SELECT TOP 1 id, user_id FROM kyc_sessions WHERE id=@0',
-      [sessionId]
-    );
-    if (!sessRows.length) return res.status(404).json({ error: 'session_not_found' });
+    const sessRowsResult: unknown = await QKycSessions.getKycSessionWithUserId(sessionId);
+    const sessRows: any[] = Array.isArray(sessRowsResult) ? sessRowsResult : [];
+    if (!sessRows.length || !sessRows[0]) return res.status(404).json({ error: 'session_not_found' });
     const session = sessRows[0];
     const userId = session.user_id;
     
@@ -48,38 +47,23 @@ router.post('/kyc/reviews/:sessionId', requireAuth, requireRole('admin'), idempo
     
     // Update KYC session status based on review decision
     const newStatus = body.data.action === 'APPROVE' ? 'PASSED' : 'FAILED';
-    await AppDataSource.query(
-      `UPDATE kyc_sessions SET status=@1, updated_at=GETUTCDATE() WHERE id=@0`,
-      [sessionId, newStatus]
-    );
+    await QKycSessions.updateKycSessionStatusSimple(sessionId, newStatus);
     
     // Update user KYC status
     if (body.data.action === 'APPROVE' && userId) {
       const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
-      await AppDataSource.query(
-        `UPDATE users 
-         SET kyc_status='PASSED', kyc_passed_at=GETUTCDATE(), kyc_valid_until=@1, last_kyc_session_id=@2 
-         WHERE id=@0`,
-        [userId, validUntil, sessionId]
-      );
-      
-      // Update users table with KYC verification dates (use existing columns)
-      await AppDataSource.query(
-        `UPDATE users SET kyc_passed_at=GETUTCDATE(), kyc_valid_until=@1 WHERE id=@0`,
-        [userId, validUntil]
-      );
+      await QUsers.updateUserKycStatusPassed(userId, validUntil, sessionId);
+      await QUsers.updateUserKycPassedDate(userId, validUntil);
     } else if (body.data.action === 'REJECT' && userId) {
-      await AppDataSource.query(
-        `UPDATE users SET kyc_status='FAILED', last_kyc_session_id=@1 WHERE id=@0`,
-        [userId, sessionId]
-      );
+      await QUsers.updateUserKycStatusFailed(userId, sessionId);
     }
     
     // Send email notification (async, don't wait)
     if (userId && body.data.action === 'APPROVE') {
       // Get user email
-      const userRows = await AppDataSource.query('SELECT TOP 1 email FROM users WHERE id=@0', [userId]);
-      if (userRows.length) {
+      const userRowsResult: unknown = await QUsers.getUserEmailById(userId);
+      const userRows: any[] = Array.isArray(userRowsResult) ? userRowsResult : [];
+      if (userRows.length && userRows[0]) {
         const emailParams: any = {
           email: userRows[0].email,
           kycSessionId: sessionId
@@ -104,15 +88,8 @@ router.get('/kyc/reviews', requireAuth, requireRole('admin'), async (req, res) =
   const status = typeof req.query.status === 'string' ? req.query.status : 'PENDING';
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query(
-      `SELECT kr.*, ks.user_id
-       FROM kyc_reviews kr
-       LEFT JOIN kyc_sessions ks ON ks.id = kr.kyc_session_id
-       WHERE kr.status = @0
-       ORDER BY kr.updated_at DESC
-       OFFSET 0 ROWS FETCH NEXT 200 ROWS ONLY`,
-      [status]
-    );
+    const rowsResult: unknown = await QKycReviews.getKycReviewsByStatus(status, 200, 0);
+    const rows: any[] = Array.isArray(rowsResult) ? rowsResult : [];
     return res.json({ items: rows });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -135,21 +112,17 @@ router.post('/risk/events', requireAuth, requireRole('admin'), idempotency(), as
   if (!body.success) return res.status(400).json({ error: 'invalid_request', details: body.error });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const result = await AppDataSource.query(
-      `INSERT INTO risk_events (kyc_session_id, event_type, risk_level, risk_score, description, source, metadata)
-       OUTPUT INSERTED.id
-       VALUES (@0, @1, @2, @3, @4, @5, @6)`,
-      [
-        body.data.kycSessionId, 
-        body.data.eventType, 
-        body.data.riskLevel, 
-        body.data.riskScore || null,
-        body.data.description,
-        body.data.source,
-        body.data.metadata ? JSON.stringify(body.data.metadata) : null
-      ]
-    );
-    return res.status(201).json({ ok: true, riskEventId: Number(result[0].id) });
+    const resultResult: unknown = await QKycReviews.insertRiskEvent({
+      kycSessionId: body.data.kycSessionId,
+      eventType: body.data.eventType,
+      riskLevel: body.data.riskLevel,
+      riskScore: body.data.riskScore ?? 0,
+      description: body.data.description,
+      source: body.data.source,
+      metadata: body.data.metadata ? JSON.stringify(body.data.metadata) : null,
+    });
+    const result: any[] = Array.isArray(resultResult) ? resultResult : [];
+    return res.status(201).json({ ok: true, riskEventId: Number(result[0]?.id) });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error(err);
@@ -165,13 +138,15 @@ router.post('/forms/:product/activate', requireAuth, requireRole('admin'), idemp
   if (!productKey || !Number.isFinite(version)) return res.status(400).json({ error: 'invalid_request' });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const prod = await AppDataSource.query('SELECT TOP 1 id FROM products WHERE key_slug=@0', [productKey]);
-    if (!prod.length) return res.status(404).json({ error: 'product_not_found' });
+    const prodResult: unknown = await QProducts.getProductIdByKey(productKey);
+    const prod: any[] = Array.isArray(prodResult) ? prodResult : [];
+    if (!prod.length || !prod[0]) return res.status(404).json({ error: 'product_not_found' });
     const productId = Number(prod[0].id);
-    const form = await AppDataSource.query('SELECT TOP 1 id FROM form_definitions WHERE product_id=@0 AND version=@1', [productId, version]);
-    if (!form.length) return res.status(404).json({ error: 'form_version_not_found' });
-    await AppDataSource.query('UPDATE form_definitions SET is_active=0 WHERE product_id=@0', [productId]);
-    await AppDataSource.query('UPDATE form_definitions SET is_active=1 WHERE id=@0', [form[0].id]);
+    const formResult: unknown = await QForms.getFormDefinitionByProductIdAndVersion(productId, version);
+    const form: any[] = Array.isArray(formResult) ? formResult : [];
+    if (!form.length || !form[0]) return res.status(404).json({ error: 'form_version_not_found' });
+    await QForms.deactivateAllFormDefinitionsByProductId(productId);
+    await QForms.activateFormDefinitionById(form[0].id);
     return res.status(204).send();
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -189,11 +164,12 @@ router.post('/lookups/:category', requireAuth, requireRole('admin'), idempotency
   if (!category || !value || !label) return res.status(400).json({ error: 'invalid_request' });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const exists = await AppDataSource.query('SELECT TOP 1 id FROM dropdown_values WHERE category=@0 AND value=@1', [category, value]);
-    if (exists.length) {
-      await AppDataSource.query('UPDATE dropdown_values SET label=@1, sort_order=@2, is_active=@3 WHERE id=@0', [exists[0].id, label, sortOrder, isActive]);
+    const existsResult: unknown = await QDropdownValues.getDropdownValueByCategoryAndValue(category, value);
+    const exists: any[] = Array.isArray(existsResult) ? existsResult : [];
+    if (exists.length && exists[0]) {
+      await QDropdownValues.updateDropdownValue(exists[0].id, label, sortOrder, isActive);
     } else {
-      await AppDataSource.query('INSERT INTO dropdown_values (category, value, label, sort_order, is_active) VALUES (@0, @1, @2, @3, @4)', [category, value, label, sortOrder, isActive]);
+      await QDropdownValues.insertDropdownValue({ category, value, label, sortOrder, isActive });
     }
     return res.status(204).send();
   } catch (err) {
@@ -440,14 +416,13 @@ router.post('/applications/:id/cancel', requireAuth, requireRole('admin', 'ops')
 // GET /admin/signature-templates/:productKey - List templates for product
 router.get('/signature-templates/:productKey', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
-    const { productKey } = req.params;
+    const productKey = String(req.params.productKey || '');
+    if (!productKey) return res.status(400).json({ error: 'invalid_product_key' });
     
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
-    const templates = await AppDataSource.query(
-      'SELECT id, product_key, template_key, doc_key, template_html, required_fields, is_active, created_at, updated_at FROM signature_templates WHERE product_key=@0 ORDER BY created_at DESC',
-      [productKey]
-    );
+    const templatesResult: unknown = await QSignatureTemplates.getSignatureTemplatesByProductKey(productKey);
+    const templates: any[] = Array.isArray(templatesResult) ? templatesResult : [];
     
     res.json({ templates });
   } catch (err) {
@@ -459,16 +434,16 @@ router.get('/signature-templates/:productKey', requireAuth, requireRole('admin',
 // GET /admin/signature-templates/:productKey/:templateKey - Get single template
 router.get('/signature-templates/:productKey/:templateKey', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
-    const { productKey, templateKey } = req.params;
+    const productKey = String(req.params.productKey || '');
+    const templateKey = String(req.params.templateKey || '');
+    if (!productKey || !templateKey) return res.status(400).json({ error: 'invalid_params' });
     
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
-    const templates = await AppDataSource.query(
-      'SELECT TOP 1 id, product_key, template_key, doc_key, template_html, required_fields, is_active, created_at, updated_at FROM signature_templates WHERE product_key=@0 AND template_key=@1',
-      [productKey, templateKey]
-    );
+    const templatesResult: unknown = await QSignatureTemplates.getSignatureTemplateByProductKeyAndTemplateKey(productKey, templateKey);
+    const templates: any[] = Array.isArray(templatesResult) ? templatesResult : [];
     
-    if (templates.length === 0) {
+    if (templates.length === 0 || !templates[0]) {
       return res.status(404).json({ error: 'template_not_found' });
     }
     
@@ -492,28 +467,34 @@ router.post('/signature-templates', requireAuth, requireRole('admin', 'ops'), as
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     // Check if template exists
-    const existing = await AppDataSource.query(
-      'SELECT TOP 1 id FROM signature_templates WHERE product_key=@0 AND template_key=@1',
-      [productKey, templateKey]
-    );
+    const existingResult: unknown = await QSignatureTemplates.getSignatureTemplateByProductKeyAndTemplateKey(productKey, templateKey);
+    const existing: any[] = Array.isArray(existingResult) ? existingResult : [];
     
     const requiredFieldsJson = requiredFields ? JSON.stringify(requiredFields) : null;
     const activeFlag = isActive !== undefined ? isActive : true;
     
-    if (existing.length > 0) {
+    if (existing.length > 0 && existing[0]) {
       // Update
-      await AppDataSource.query(
-        'UPDATE signature_templates SET doc_key=@0, template_html=@1, required_fields=@2, is_active=@3, updated_at=GETUTCDATE() WHERE product_key=@4 AND template_key=@5',
-        [docKey, templateHtml, requiredFieldsJson, activeFlag, productKey, templateKey]
-      );
+      await QSignatureTemplates.updateSignatureTemplate({
+        productKey,
+        templateKey,
+        docKey,
+        templateHtml,
+        requiredFields: requiredFieldsJson,
+        isActive: activeFlag,
+      });
       
       res.json({ message: 'template_updated', productKey, templateKey });
     } else {
       // Insert
-      await AppDataSource.query(
-        'INSERT INTO signature_templates (product_key, template_key, doc_key, template_html, required_fields, is_active) VALUES (@0, @1, @2, @3, @4, @5)',
-        [productKey, templateKey, docKey, templateHtml, requiredFieldsJson, activeFlag]
-      );
+      await QSignatureTemplates.insertSignatureTemplate({
+        productKey,
+        templateKey,
+        docKey,
+        templateHtml,
+        requiredFields: requiredFieldsJson,
+        isActive: activeFlag,
+      });
       
       res.json({ message: 'template_created', productKey, templateKey });
     }
@@ -526,14 +507,13 @@ router.post('/signature-templates', requireAuth, requireRole('admin', 'ops'), as
 // DELETE /admin/signature-templates/:productKey/:templateKey - Delete template
 router.delete('/signature-templates/:productKey/:templateKey', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
-    const { productKey, templateKey } = req.params;
+    const productKey = String(req.params.productKey || '');
+    const templateKey = String(req.params.templateKey || '');
+    if (!productKey || !templateKey) return res.status(400).json({ error: 'invalid_params' });
     
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
-    const result = await AppDataSource.query(
-      'DELETE FROM signature_templates WHERE product_key=@0 AND template_key=@1',
-      [productKey, templateKey]
-    );
+    await QSignatureTemplates.deleteSignatureTemplate(productKey, templateKey);
     
     res.json({ message: 'template_deleted', productKey, templateKey });
   } catch (err) {
@@ -725,10 +705,11 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), a
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const appRows = [result.app];
     const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
+    const sectionsTable = result.isAgentApplication ? 'agent_application_section_answers' : 'application_section_answers';
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const [answers, sections, documents] = await Promise.all([
       AppDataSource.query(`SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`, [id]),
-      AppDataSource.query('SELECT section_key, section_data FROM application_section_answers WHERE application_id=@0', [id]),
+      AppDataSource.query(`SELECT section_key, section_data FROM ${sectionsTable} WHERE application_id=@0`, [id]),
       AppDataSource.query('SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0', [id]),
     ]);
     res.json({ application: appRows[0], answers, sections, documents });

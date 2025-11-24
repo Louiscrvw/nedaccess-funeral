@@ -124,7 +124,7 @@ const runKycSchema = z.object({
 });
 
 router.post('/agents/kyc/run', requireAuth, requireAgentOrOwner(), async (req, res) => {
-  const parse = runKycSchema.safeParse(req.body);
+  const parse = await runKycSchema.safeParseAsync(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
   const { clientUserId, documentType, documents, identity, contact, address, employment } = parse.data;
@@ -160,16 +160,23 @@ router.post('/agents/kyc/run', requireAuth, requireAgentOrOwner(), async (req, r
       sizeBytes: doc.sizeBytes
     }));
     
-    const result = await AgentKycService.runForClient({
+    const runParams: any = {
       agentId: String(agentId),
       clientUserId,
       documentType,
       kycDocuments,
       identityData: identity,
-      contactData: contact,
-      addressData: address,
-      employmentData: employment
-    });
+    };
+    if (contact !== undefined && contact !== null) {
+      runParams.contactData = contact;
+    }
+    if (address !== undefined && address !== null) {
+      runParams.addressData = address;
+    }
+    if (employment !== undefined && employment !== null) {
+      runParams.employmentData = employment;
+    }
+    const result = await AgentKycService.runForClient(runParams);
     
     await audit({
       actorId: String(agentId),
@@ -235,12 +242,42 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
   
   const { clientUserId, role, fileData, fileName, mimeType } = parse.data;
   
+  // Validate mime type - allow images and PDFs
+  const allowedMimeTypes = [
+    'image/jpeg',
+    'image/jpg',
+    'image/png',
+    'image/webp',
+    'image/heic',
+    'image/heif',
+    'application/pdf'
+  ];
+  
+  if (!allowedMimeTypes.includes(mimeType.toLowerCase())) {
+    return res.status(400).json({ 
+      error: 'invalid_file_type', 
+      message: 'Only images (JPEG, PNG, WEBP, HEIC) and PDF files are allowed',
+      allowedTypes: allowedMimeTypes
+    });
+  }
+  
   try {
     const agentId = req.user?.id;
     
     // Decode base64 file data to buffer
     const fileBuffer = Buffer.from(fileData, 'base64');
     const sizeBytes = fileBuffer.length;
+    
+    // Validate file size (10MB max)
+    const maxBytes = 10 * 1024 * 1024; // 10MB
+    if (sizeBytes > maxBytes) {
+      return res.status(400).json({
+        error: 'file_too_large',
+        message: 'File size exceeds 10MB limit',
+        maxSizeMB: 10,
+        actualSizeMB: (sizeBytes / (1024 * 1024)).toFixed(2)
+      });
+    }
     
     // Verify client belongs to agent
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
@@ -254,11 +291,12 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
     
     // Store file content directly in database as blob
     // Use temp_upload as doc_key - will be updated when KYC is run
+    // Store role in capture_metadata for retrieval
     const result = await AppDataSource.query(`
-      INSERT INTO kyc_documents (user_id, doc_key, file_path, file_content, mime_type, size_bytes, created_at)
+      INSERT INTO kyc_documents (user_id, doc_key, file_path, file_content, mime_type, size_bytes, capture_metadata, created_at)
       OUTPUT INSERTED.id
-      VALUES (@0, @1, @2, @3, @4, @5, GETUTCDATE())
-    `, [clientUserId, 'temp_upload', '', fileBuffer, mimeType, sizeBytes]);
+      VALUES (@0, @1, @2, @3, @4, @5, @6, GETUTCDATE())
+    `, [clientUserId, 'temp_upload', '', fileBuffer, mimeType, sizeBytes, JSON.stringify({ role })]);
     
     const tempId = result[0]?.id;
     
@@ -289,6 +327,68 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
     });
   } catch (error) {
     console.error('Error uploading KYC document:', error);
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// GET /agents/kyc/documents/:clientUserId - Get existing temp uploads for a client
+router.get('/agents/kyc/documents/:clientUserId', requireAuth, requireAgentOrOwner(), async (req, res) => {
+  const { clientUserId } = req.params;
+  
+  try {
+    const agentId = req.user?.id;
+    
+    // Verify client belongs to agent
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const clientRows = await AppDataSource.query(
+      'SELECT TOP 1 id FROM users WHERE id=@0 AND onboarded_by_agent_id=@1', 
+      [clientUserId, agentId]
+    );
+    if (!clientRows.length) {
+      return res.status(404).json({ error: 'client_not_found_or_not_yours' });
+    }
+    
+    // Get temp uploads that haven't been used in a KYC session yet
+    // Only return recent uploads (last 24 hours)
+    const documents = await AppDataSource.query(`
+      SELECT 
+        id as tempId,
+        mime_type as mimeType,
+        size_bytes as sizeBytes,
+        capture_metadata as metadata,
+        created_at as createdAt
+      FROM kyc_documents
+      WHERE user_id = @0 
+        AND doc_key = 'temp_upload'
+        AND created_at > DATEADD(hour, -24, GETUTCDATE())
+      ORDER BY created_at DESC
+    `, [clientUserId]);
+    
+    // Parse metadata and extract role
+    const parsedDocs = documents.map((doc: any) => {
+      let role = null;
+      try {
+        const meta = JSON.parse(doc.metadata || '{}');
+        role = meta.role;
+      } catch (e) {
+        // Ignore parse errors
+      }
+      
+      return {
+        tempId: doc.tempId,
+        role,
+        mimeType: doc.mimeType,
+        sizeBytes: doc.sizeBytes,
+        createdAt: doc.createdAt
+      };
+    });
+    
+    return res.json({
+      documents: parsedDocs,
+      clientUserId
+    });
+  } catch (error) {
+    console.error('Error fetching temp uploads:', error);
     return res.status(500).json({ error: 'internal_error' });
   }
 });

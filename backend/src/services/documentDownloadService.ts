@@ -349,16 +349,19 @@ export function verifySignedUrl(token: string): {
       return { valid: false, error: 'invalid_signature' };
     }
 
-    return {
+    const result: any = {
       valid: true,
       kind,
       id,
       exp,
       disposition,
-      filename: filename ? decodeURIComponent(filename) : undefined,
-      requesterId,
-      apiKeyId,
     };
+    if (filename !== undefined && filename !== null) {
+      result.filename = decodeURIComponent(filename);
+    }
+    if (requesterId !== undefined) result.requesterId = requesterId;
+    if (apiKeyId !== undefined) result.apiKeyId = apiKeyId;
+    return result;
   } catch (error) {
     return { valid: false, error: 'parse_error' };
   }

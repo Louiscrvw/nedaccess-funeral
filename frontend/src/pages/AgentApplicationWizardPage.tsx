@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, type ChangeEvent, type ReactNode } from 'react';
 import { useNavigate, useSearchParams, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useForm, useFieldArray, FormProvider, Controller } from 'react-hook-form';
 import {
   Box,
   Typography,
@@ -30,12 +31,19 @@ import {
   Tabs,
   Tab,
   LinearProgress,
-  Chip
+  Chip,
+  Table,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+  IconButton
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveIcon from '@mui/icons-material/Save';
 import SendIcon from '@mui/icons-material/Send';
-import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi } from '../lib/api';
+import EditIcon from '@mui/icons-material/Edit';
+import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, ApplicationsApi } from '../lib/api';
 import logger from '../lib/logger';
 import SignatureField from '../components/SignatureField';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
@@ -45,10 +53,11 @@ import { evaluateCondition } from '../lib/formConditions';
 import type { FormJson } from '../types/form';
 
 // DropdownField component that handles both static options and lookup data
-function DropdownField({ field, value, onChange }: { 
+function DropdownField({ field, value, onChange, disabled }: { 
   field: any; 
   value: any; 
   onChange: (value: any) => void; 
+  disabled?: boolean;
 }) {
   const { data: lookupOptions = [], isLoading: lookupLoading } = useQuery({
     queryKey: ['lookups', field.optionsCategory],
@@ -61,29 +70,817 @@ function DropdownField({ field, value, onChange }: {
   });
 
   // Use lookup data if available, otherwise fall back to static options
-  const options = field.optionsCategory && lookupOptions.length > 0 
+  // Deduplicate options by value to prevent duplicate dropdown entries
+  const rawOptions = field.optionsCategory && lookupOptions.length > 0 
     ? lookupOptions.map((o: any) => ({ 
         value: o.value ?? o.key ?? o.id ?? o.label, 
         label: o.label ?? String(o.value ?? o.key ?? o.id) 
       }))
     : (Array.isArray(field.options) ? field.options : []);
+  
+  // Deduplicate by value (keep first occurrence)
+  const seen = new Set<string | number>();
+  const options = rawOptions.filter((option: any) => {
+    const val = option.value ?? option;
+    if (seen.has(val)) {
+      return false;
+    }
+    seen.add(val);
+    return true;
+  });
+
+  // Ensure value exists in options before using it, otherwise use empty string
+  const valueExists = options.some((opt: any) => (opt.value || opt) === value);
+  const safeValue = (value && valueExists) ? value : '';
 
   return (
     <FormControl fullWidth>
       <InputLabel>{field.label}</InputLabel>
       <Select
-        value={value || ''}
+        value={safeValue}
         onChange={(e) => onChange(e.target.value)}
         label={field.label}
-        disabled={lookupLoading}
+        disabled={lookupLoading || disabled}
+        sx={disabled ? { 
+          bgcolor: 'action.disabledBackground',
+          '& .MuiInputBase-input': { cursor: 'not-allowed' }
+        } : undefined}
       >
-        {options.map((option: any) => (
-          <MenuItem key={option.value || option} value={option.value || option}>
-            {option.label || option}
-          </MenuItem>
-        ))}
+        {options.map((option: any) => {
+          // Safely extract value and label, ensuring they're primitives
+          const optionValue = option?.value ?? option;
+          const optionLabel = option?.label ?? option;
+          
+          // Convert to string to prevent object rendering errors
+          const displayValue = typeof optionValue === 'object' ? JSON.stringify(optionValue) : String(optionValue ?? '');
+          const displayLabel = typeof optionLabel === 'object' ? JSON.stringify(optionLabel) : String(optionLabel ?? '');
+          
+          return (
+            <MenuItem key={displayValue} value={displayValue}>
+              {displayLabel}
+            </MenuItem>
+          );
+        })}
       </Select>
     </FormControl>
+  );
+}
+
+// Helper function to deep compare arrays
+function arraysEqual(a: any[], b: any[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((val, idx) => {
+    const bVal = b[idx];
+    if (typeof val === 'object' && val !== null && typeof bVal === 'object' && bVal !== null) {
+      return JSON.stringify(val) === JSON.stringify(bVal);
+    }
+    return val === bVal;
+  });
+}
+
+// Repeater Editor component for adding multiple rows
+function RepeaterEditor({ 
+  applicationId, 
+  sectionKey, 
+  itemLabel, 
+  fields, 
+  initialItems, 
+  formData,
+  onDataChange
+}: { 
+  applicationId: string | number; 
+  sectionKey: string; 
+  itemLabel?: string;
+  fields: any[]; 
+  initialItems?: any[];
+  formData: Record<string, any>;
+  onDataChange?: (sectionKey: string, data: any[]) => void;
+}) {
+  const methods = useForm();
+  const { control, reset, getValues, setValue } = methods as any;
+  const { fields: items, append, replace, update } = useFieldArray({ control, name: `${sectionKey}Items` });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveOk, setSaveOk] = useState<string | null>(null);
+  const [savedRows, setSavedRows] = useState<any[]>(Array.isArray(initialItems) ? initialItems : []);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const [editIndex, setEditIndex] = useState<number | null>(null);
+  const [editingCell, setEditingCell] = useState<{rowIndex: number, fieldKey: string} | null>(null);
+  const hasLocalEdits = useRef(false);
+  const previousInitialItems = useRef<any[]>(Array.isArray(initialItems) ? initialItems : []);
+  const isSyncingFromProps = useRef(false);
+
+  // Propagate savedRows changes back to parent - but NOT when syncing from props
+  useEffect(() => {
+    // Only propagate if this change came from user action, not from prop sync
+    if (onDataChange && !isSyncingFromProps.current && savedRows.length >= 0) {
+      onDataChange(sectionKey, savedRows);
+    }
+  }, [savedRows, sectionKey, onDataChange]);
+
+  // Load existing section data - only sync if no local edits or content actually changed
+  useEffect(() => {
+    const existing = Array.isArray(initialItems) ? initialItems : [];
+    const prevItems = previousInitialItems.current;
+    
+    // Check if content actually changed (deep comparison)
+    const contentChanged = !arraysEqual(existing, prevItems);
+    
+    // Only sync if:
+    // 1. No local edits have been made, OR
+    // 2. Content actually changed (not just reference)
+    if (!hasLocalEdits.current || contentChanged) {
+      // Mark that we're syncing from props to prevent onDataChange callback
+      isSyncingFromProps.current = true;
+      
+      logger.debug('REPEATER_EDITOR', 'Syncing from initialItems', {
+        sectionKey,
+        itemCount: existing.length,
+        hasLocalEdits: hasLocalEdits.current,
+        contentChanged
+      });
+      
+      reset({ [`${sectionKey}Items`]: existing, [`${sectionKey}Editor`]: {} });
+      replace(existing.map((row: any, idx: number) => ({ id: `${idx}`, ...row })));
+      
+      // Update savedRows to reflect initialItems changes (for auto-generated policies)
+      const newSavedRows = existing.length > 0 ? [...existing] : [];
+      setSavedRows(newSavedRows);
+      
+      // Update previous reference
+      previousInitialItems.current = newSavedRows;
+      
+      // Reset local edits flag if content changed from parent
+      if (contentChanged) {
+        hasLocalEdits.current = false;
+      }
+      
+      // Clear sync flag after state updates complete
+      // Use setTimeout to ensure this happens after React's state update cycle
+      setTimeout(() => {
+        isSyncingFromProps.current = false;
+      }, 0);
+    }
+  }, [initialItems, sectionKey, reset, replace]);
+
+  function coerceRow(row: any): any {
+    const out: any = {};
+    for (const f of fields) {
+      const v = row?.[f.key];
+      if (v === undefined) continue;
+      if (f.type === 'numeric') {
+        if (v === '' || v === null) {
+          // Allow empty optional numeric fields, skip required ones
+          if (!f.required) {
+            out[f.key] = null;
+          }
+          // For required fields, skip (don't include) so validation catches it as missing
+        } else {
+          const n = typeof v === 'number' ? v : Number(v);
+          if (Number.isFinite(n)) {
+            out[f.key] = n;
+          } else if (f.required) {
+            // For required fields with invalid numbers, skip (don't include) so validation catches it
+            // Don't set to undefined as that causes "expected number, received undefined"
+          } else {
+            // For optional fields with invalid numbers, set to null
+            out[f.key] = null;
+          }
+        }
+      } else {
+        out[f.key] = v;
+      }
+    }
+    return out;
+  }
+
+  const saveImpl = async () => {
+    setSaving(true);
+    setSaveError(null);
+    setSaveOk(null);
+    try {
+      // Use savedRows directly since inline edits update savedRows immediately
+      const data = savedRows
+        .map(coerceRow)
+        .filter((r: any) => {
+          return (fields || []).some((f) => {
+            const v = r?.[f.key];
+            return v !== undefined && v !== null && String(v) !== '';
+          });
+        });
+      await ApplicationsApi.updateSection(applicationId, sectionKey, data);
+      setSavedRows(data);
+      setSaveOk(`Saved ${data.length} row${data.length === 1 ? '' : 's'}`);
+      // Reset local edits flag after successful save
+      hasLocalEdits.current = false;
+      previousInitialItems.current = data;
+    } catch (e: any) {
+      const msg = e?.response?.data?.message || e?.response?.data?.error || e?.message || 'Failed to save rows';
+      setSaveError(msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Handle inline cell edit save
+  const handleCellSave = (rowIndex: number, fieldKey: string, value: any) => {
+    const updatedRows = [...savedRows];
+    if (!updatedRows[rowIndex]) {
+      updatedRows[rowIndex] = {};
+    }
+    updatedRows[rowIndex] = { ...updatedRows[rowIndex], [fieldKey]: value };
+    setSavedRows(updatedRows);
+    setEditingCell(null);
+    // Mark that user has made local edits
+    hasLocalEdits.current = true;
+  };
+
+  // Render inline editable cell
+  const renderEditableCell = (rowIndex: number, field: any, value: any) => {
+    const isEditing = editingCell?.rowIndex === rowIndex && editingCell?.fieldKey === field.key;
+    const cellValue = value ?? '';
+
+    if (!isEditing) {
+      return (
+        <TableCell 
+          key={field.key}
+          onClick={() => setEditingCell({ rowIndex, fieldKey: field.key })}
+          sx={{ cursor: 'pointer', '&:hover': { backgroundColor: 'action.hover' } }}
+        >
+          {cellValue}
+        </TableCell>
+      );
+    }
+
+    // Render appropriate input based on field type
+    if (field.type === 'text' || field.type === 'alphanumeric') {
+      return (
+        <TableCell key={field.key} sx={{ p: 0 }}>
+          <TextField
+            size="small"
+            value={cellValue}
+            autoFocus
+            onBlur={(e) => handleCellSave(rowIndex, field.key, e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                setEditingCell(null);
+              }
+            }}
+            onChange={(e) => {
+              const updatedRows = [...savedRows];
+              if (!updatedRows[rowIndex]) {
+                updatedRows[rowIndex] = {};
+              }
+              updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: e.target.value };
+              setSavedRows(updatedRows);
+              hasLocalEdits.current = true;
+            }}
+            inputProps={field.type === 'alphanumeric' ? { pattern: '[a-zA-Z0-9]*' } : undefined}
+            sx={{ '& .MuiInputBase-input': { py: 1 } }}
+          />
+        </TableCell>
+      );
+    }
+
+    if (field.type === 'numeric') {
+      return (
+        <TableCell key={field.key} sx={{ p: 0 }}>
+          <TextField
+            size="small"
+            type="number"
+            value={cellValue}
+            autoFocus
+            onBlur={(e) => handleCellSave(rowIndex, field.key, parseFloat(e.target.value) || 0)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                setEditingCell(null);
+              }
+            }}
+            onChange={(e) => {
+              const updatedRows = [...savedRows];
+              if (!updatedRows[rowIndex]) {
+                updatedRows[rowIndex] = {};
+              }
+              updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: parseFloat(e.target.value) || 0 };
+              setSavedRows(updatedRows);
+              hasLocalEdits.current = true;
+            }}
+            inputProps={{ min: field.min }}
+            sx={{ '& .MuiInputBase-input': { py: 1 } }}
+          />
+        </TableCell>
+      );
+    }
+
+    if (field.type === 'date') {
+      return (
+        <TableCell key={field.key} sx={{ p: 0 }}>
+          <TextField
+            size="small"
+            type="date"
+            value={cellValue}
+            autoFocus
+            onBlur={(e) => handleCellSave(rowIndex, field.key, e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                setEditingCell(null);
+              }
+            }}
+            onChange={(e) => {
+              const updatedRows = [...savedRows];
+              if (!updatedRows[rowIndex]) {
+                updatedRows[rowIndex] = {};
+              }
+              updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: e.target.value };
+              setSavedRows(updatedRows);
+              hasLocalEdits.current = true;
+            }}
+            slotProps={{ inputLabel: { shrink: true } }}
+            InputLabelProps={undefined}
+            sx={{ '& .MuiInputBase-input': { py: 1 } }}
+          />
+        </TableCell>
+      );
+    }
+
+    if (field.type === 'dropdown') {
+      return (
+        <TableCell key={field.key} sx={{ p: 0 }}>
+          <DropdownField
+            field={field}
+            value={cellValue}
+            onChange={(newValue) => handleCellSave(rowIndex, field.key, newValue)}
+          />
+        </TableCell>
+      );
+    }
+
+    // Default: text input
+    return (
+      <TableCell key={field.key} sx={{ p: 0 }}>
+        <TextField
+          size="small"
+          value={cellValue}
+          autoFocus
+          onBlur={(e) => handleCellSave(rowIndex, field.key, e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.currentTarget.blur();
+            } else if (e.key === 'Escape') {
+              setEditingCell(null);
+            }
+          }}
+          onChange={(e) => {
+            const updatedRows = [...savedRows];
+            if (!updatedRows[rowIndex]) {
+              updatedRows[rowIndex] = {};
+            }
+            updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: e.target.value };
+            setSavedRows(updatedRows);
+            hasLocalEdits.current = true;
+          }}
+          sx={{ '& .MuiInputBase-input': { py: 1 } }}
+        />
+      </TableCell>
+    );
+  };
+
+  return (
+    <FormProvider {...methods}>
+      <Stack spacing={2}>
+        {saveError && <Alert severity="error">{saveError}</Alert>}
+        {saveOk && <Alert severity="success">{saveOk}</Alert>}
+        
+        <Card ref={editorRef}>
+          <CardContent>
+            <Stack spacing={2}>
+              <Typography variant="subtitle2" color="text.secondary">
+                {editIndex === null ? `Add ${itemLabel || 'Item'}` : `Edit ${itemLabel || 'Item'} #${(editIndex ?? 0) + 1}`}
+              </Typography>
+              
+              {fields.map((field) => {
+                const fieldPath = `${sectionKey}Editor.${field.key}`;
+                
+                return (
+                  <Box key={field.key}>
+                    {field.type === 'text' && (
+                      <Controller
+                        name={fieldPath}
+                        control={control}
+                        defaultValue=""
+                        render={({ field: controllerField }) => (
+                          <TextField
+                            {...controllerField}
+                            fullWidth
+                            label={field.label}
+                            required={field.required}
+                            disabled={field.readonly === true}
+                            sx={field.readonly ? { 
+                              bgcolor: 'action.disabledBackground',
+                              '& .MuiInputBase-input': { cursor: 'not-allowed' }
+                            } : undefined}
+                          />
+                        )}
+                      />
+                    )}
+                    {field.type === 'numeric' && (
+                      <Controller
+                        name={fieldPath}
+                        control={control}
+                        defaultValue=""
+                        render={({ field: controllerField }) => (
+                          <TextField
+                            {...controllerField}
+                            fullWidth
+                            type="number"
+                            label={field.label}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              controllerField.onChange(val === '' ? '' : parseFloat(val) || 0);
+                            }}
+                            required={field.required}
+                            disabled={field.readonly === true}
+                            sx={field.readonly ? { 
+                              bgcolor: 'action.disabledBackground',
+                              '& .MuiInputBase-input': { cursor: 'not-allowed' }
+                            } : undefined}
+                            inputProps={{ min: field.min }}
+                          />
+                        )}
+                      />
+                    )}
+                    {field.type === 'date' && (
+                      <Controller
+                        name={fieldPath}
+                        control={control}
+                        defaultValue=""
+                        render={({ field: controllerField }) => (
+                          <TextField
+                            {...controllerField}
+                            fullWidth
+                            type="date"
+                            label={field.label}
+                            required={field.required}
+                            disabled={field.readonly === true}
+                            sx={field.readonly ? { 
+                              bgcolor: 'action.disabledBackground',
+                              '& .MuiInputBase-input': { cursor: 'not-allowed' }
+                            } : undefined}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            InputLabelProps={undefined}
+                          />
+                        )}
+                      />
+                    )}
+                    {field.type === 'boolean' && (
+                      <Controller
+                        name={fieldPath}
+                        control={control}
+                        defaultValue={false}
+                        render={({ field: controllerField }) => (
+                          <FormControlLabel
+                            control={
+                              <Switch
+                                checked={controllerField.value || false}
+                                onChange={(e) => controllerField.onChange(e.target.checked)}
+                                disabled={field.readonly === true}
+                              />
+                            }
+                            label={field.label}
+                            disabled={field.readonly === true}
+                          />
+                        )}
+                      />
+                    )}
+                    {field.type === 'dropdown' && (
+                      <Controller
+                        name={fieldPath}
+                        control={control}
+                        defaultValue=""
+                        render={({ field: controllerField }) => (
+                          <DropdownField
+                            field={field}
+                            value={controllerField.value}
+                            onChange={controllerField.onChange}
+                            disabled={field.readonly === true}
+                          />
+                        )}
+                      />
+                    )}
+                    {field.type === 'alphanumeric' && (
+                      <Controller
+                        name={fieldPath}
+                        control={control}
+                        defaultValue=""
+                        render={({ field: controllerField }) => (
+                          <TextField
+                            {...controllerField}
+                            fullWidth
+                            label={field.label}
+                            required={field.required}
+                            disabled={field.readonly === true}
+                            sx={field.readonly ? { 
+                              bgcolor: 'action.disabledBackground',
+                              '& .MuiInputBase-input': { cursor: 'not-allowed' }
+                            } : undefined}
+                            inputProps={{ pattern: '[a-zA-Z0-9]*' }}
+                          />
+                        )}
+                      />
+                    )}
+                  </Box>
+                );
+              })}
+              
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                <Button 
+                  type="button" 
+                  variant="contained" 
+                  onClick={() => {
+                    const draft = getValues(`${sectionKey}Editor`) || {};
+                    const coerced = coerceRow(draft);
+                    const hasAny = (fields || []).some((f) => {
+                      const v = coerced?.[f.key];
+                      return v !== undefined && v !== null && (typeof v === 'number' || typeof v === 'boolean' || String(v).trim() !== '');
+                    });
+                    if (!hasAny) return;
+                    
+                    if (editIndex !== null) {
+                      update(editIndex, coerced);
+                      const next = [...(savedRows || items.map((x: any) => x))];
+                      next[editIndex] = coerced;
+                      setSavedRows(next);
+                      hasLocalEdits.current = true;
+                    } else {
+                      append(coerced);
+                      setSavedRows([...(savedRows || items.map((x: any) => x)), coerced]);
+                      hasLocalEdits.current = true;
+                    }
+                    setValue(`${sectionKey}Editor`, {});
+                    setEditIndex(null);
+                  }}
+                >
+                  {editIndex === null ? `Add ${itemLabel || 'Row'}` : `Update ${itemLabel || 'Row'}`}
+                </Button>
+                <Button type="button" variant="outlined" onClick={saveImpl} disabled={saving}>
+                  {saving ? 'Saving…' : 'Save rows'}
+                </Button>
+                <Button 
+                  type="button" 
+                  variant="outlined" 
+                  color="inherit" 
+                  onClick={() => { 
+                    setValue(`${sectionKey}Editor`, {}); 
+                    setEditIndex(null); 
+                  }}
+                >
+                  Clear
+                </Button>
+              </Stack>
+            </Stack>
+          </CardContent>
+        </Card>
+
+        {savedRows.length > 0 && (
+          <Box sx={{ mt: 2 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
+              Saved items ({savedRows.length})
+            </Typography>
+            
+            {/* Mobile view - cards */}
+            <Stack spacing={1} sx={{ display: { xs: 'flex', sm: 'none' } }}>
+              {savedRows.map((row, idx) => (
+                <Card key={`saved-${idx}`} variant="outlined">
+                  <CardContent>
+                    <Stack spacing={1}>
+                      {(fields || []).map((f) => {
+                        const isEditing = editingCell?.rowIndex === idx && editingCell?.fieldKey === f.key;
+                        const cellValue = row?.[f.key] ?? '';
+
+                        if (!isEditing) {
+                          return (
+                            <Box 
+                              key={f.key} 
+                              sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, cursor: 'pointer', p: 0.5, borderRadius: 1, '&:hover': { bgcolor: 'action.hover' } }}
+                              onClick={() => setEditingCell({ rowIndex: idx, fieldKey: f.key })}
+                            >
+                              <Typography component="span" variant="caption" color="text.secondary">
+                                {f.label}
+                              </Typography>
+                              <Typography component="span" variant="body2">
+                                {cellValue}
+                              </Typography>
+                            </Box>
+                          );
+                        }
+
+                        // Render editable input for mobile
+                        if (f.type === 'text' || f.type === 'alphanumeric') {
+                          return (
+                            <Box key={f.key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                              <Typography variant="caption" color="text.secondary">{f.label}</Typography>
+                              <TextField
+                                size="small"
+                                value={cellValue}
+                                autoFocus
+                                fullWidth
+                                onBlur={(e) => handleCellSave(idx, f.key, e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.currentTarget.blur();
+                                  } else if (e.key === 'Escape') {
+                                    setEditingCell(null);
+                                  }
+                                }}
+                                onChange={(e) => {
+                                  const updatedRows = [...savedRows];
+                                  if (!updatedRows[idx]) {
+                                    updatedRows[idx] = {};
+                                  }
+                                  updatedRows[idx] = { ...updatedRows[idx], [f.key]: e.target.value };
+                                  setSavedRows(updatedRows);
+                                }}
+                                inputProps={f.type === 'alphanumeric' ? { pattern: '[a-zA-Z0-9]*' } : undefined}
+                              />
+                            </Box>
+                          );
+                        }
+
+                        if (f.type === 'numeric') {
+                          return (
+                            <Box key={f.key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                              <Typography variant="caption" color="text.secondary">{f.label}</Typography>
+                              <TextField
+                                size="small"
+                                type="number"
+                                value={cellValue}
+                                autoFocus
+                                fullWidth
+                                onBlur={(e) => handleCellSave(idx, f.key, parseFloat(e.target.value) || 0)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.currentTarget.blur();
+                                  } else if (e.key === 'Escape') {
+                                    setEditingCell(null);
+                                  }
+                                }}
+                                onChange={(e) => {
+                                  const updatedRows = [...savedRows];
+                                  if (!updatedRows[idx]) {
+                                    updatedRows[idx] = {};
+                                  }
+                                  updatedRows[idx] = { ...updatedRows[idx], [f.key]: parseFloat(e.target.value) || 0 };
+                                  setSavedRows(updatedRows);
+                                }}
+                                inputProps={{ min: f.min }}
+                              />
+                            </Box>
+                          );
+                        }
+
+                        if (f.type === 'date') {
+                          return (
+                            <Box key={f.key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                              <Typography variant="caption" color="text.secondary">{f.label}</Typography>
+                              <TextField
+                                size="small"
+                                type="date"
+                                value={cellValue}
+                                autoFocus
+                                fullWidth
+                                onBlur={(e) => handleCellSave(idx, f.key, e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.currentTarget.blur();
+                                  } else if (e.key === 'Escape') {
+                                    setEditingCell(null);
+                                  }
+                                }}
+                                onChange={(e) => {
+                                  const updatedRows = [...savedRows];
+                                  if (!updatedRows[idx]) {
+                                    updatedRows[idx] = {};
+                                  }
+                                  updatedRows[idx] = { ...updatedRows[idx], [f.key]: e.target.value };
+                                  setSavedRows(updatedRows);
+                                }}
+                                slotProps={{ inputLabel: { shrink: true } }}
+                                InputLabelProps={undefined}
+                              />
+                            </Box>
+                          );
+                        }
+
+                        if (f.type === 'dropdown') {
+                          return (
+                            <Box key={f.key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                              <Typography variant="caption" color="text.secondary">{f.label}</Typography>
+                              <DropdownField
+                                field={f}
+                                value={cellValue}
+                                onChange={(newValue) => handleCellSave(idx, f.key, newValue)}
+                              />
+                            </Box>
+                          );
+                        }
+
+                        // Default: text input
+                        return (
+                          <Box key={f.key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                            <Typography variant="caption" color="text.secondary">{f.label}</Typography>
+                            <TextField
+                              size="small"
+                              value={cellValue}
+                              autoFocus
+                              fullWidth
+                              onBlur={(e) => handleCellSave(idx, f.key, e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.currentTarget.blur();
+                                } else if (e.key === 'Escape') {
+                                  setEditingCell(null);
+                                }
+                              }}
+                              onChange={(e) => {
+                                const updatedRows = [...savedRows];
+                                if (!updatedRows[idx]) {
+                                  updatedRows[idx] = {};
+                                }
+                                updatedRows[idx] = { ...updatedRows[idx], [f.key]: e.target.value };
+                                setSavedRows(updatedRows);
+                              }}
+                            />
+                          </Box>
+                        );
+                      })}
+                      <Box sx={{ textAlign: 'right' }}>
+                        <Button 
+                          size="small" 
+                          variant="text" 
+                          startIcon={<EditIcon />} 
+                          onClick={() => {
+                            setEditIndex(idx);
+                            setValue(`${sectionKey}Editor`, savedRows[idx] || {});
+                            const el = editorRef.current;
+                            if (el && typeof el.scrollIntoView === 'function') {
+                              el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }
+                          }}
+                        >
+                          Edit
+                        </Button>
+                      </Box>
+                    </Stack>
+                  </CardContent>
+                </Card>
+              ))}
+            </Stack>
+            
+            {/* Desktop view - table */}
+            <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    {(fields || []).map((f) => (
+                      <TableCell key={f.key}>{f.label}</TableCell>
+                    ))}
+                    <TableCell align="right">Actions</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {savedRows.map((row, idx) => (
+                    <TableRow key={`row-${idx}`}>
+                      {(fields || []).map((f) => renderEditableCell(idx, f, row?.[f.key]))}
+                      <TableCell align="right">
+                        <IconButton 
+                          size="small" 
+                          onClick={() => {
+                            setEditIndex(idx);
+                            setValue(`${sectionKey}Editor`, savedRows[idx] || {});
+                            const el = editorRef.current;
+                            if (el && typeof el.scrollIntoView === 'function') {
+                              el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }
+                          }}
+                        >
+                          <EditIcon fontSize="small" />
+                        </IconButton>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Box>
+          </Box>
+        )}
+      </Stack>
+    </FormProvider>
   );
 }
 
@@ -131,16 +928,19 @@ function AgentDocumentUpload({
   });
   
   // Find matching document for this doc key
-  const existingDoc = React.useMemo(() => {
+  const existingDoc = useMemo(() => {
     return existingDocs?.find((d: any) => d.doc_key === docDef.key);
   }, [existingDocs, docDef.key]);
   
   // Initialize state from existing document
-  React.useEffect(() => {
+  useEffect(() => {
     if (existingDoc && !documentId) {
       setUploadStatus('success');
       setDocumentId(existingDoc.id);
-      console.log(`${docDef.label} already uploaded (ID ${existingDoc.id})`);
+      logger.debug('AGENT_DOC_UPLOAD', 'Document already uploaded', { 
+        label: docDef.label, 
+        documentId: existingDoc.id 
+      });
     }
   }, [existingDoc, documentId, docDef.label]);
   
@@ -153,7 +953,7 @@ function AgentDocumentUpload({
     return false;
   }, [docDef, formData]);
 
-  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -268,14 +1068,14 @@ function AgentDocumentUpload({
             <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap', gap: 0.5 }}>
               {isRequired && <Chip size="small" color="error" label="Required" />}
               {docDef.accept && <Chip size="small" variant="outlined" label={prettyAccept(docDef.accept)} />}
-              {docDef.maxSizeMB && <Chip size="small" variant="outlined" label={`≤ ${docDef.maxSizeMB}MB`} />}
-              {uploadStatus === 'success' && <Chip size="small" color="success" label="Uploaded ✓" />}
+              {docDef.maxSizeMB && <Chip size="small" variant="outlined" label={`<= ${docDef.maxSizeMB}MB`} />}
+              {uploadStatus === 'success' && <Chip size="small" color="success" label="Uploaded [OK]" />}
               {uploadStatus === 'error' && <Chip size="small" color="error" label="Failed" />}
             </Stack>
             {existingDoc && uploadStatus === 'success' && (
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                {existingDoc.mime_type} • {(existingDoc.size_bytes / 1024).toFixed(1)} KB
-                {existingDoc.created_at && ` • Uploaded ${new Date(existingDoc.created_at).toLocaleDateString()}`}
+                {existingDoc.mimeType} * {(existingDoc.sizeBytes / 1024).toFixed(1)} KB
+                {existingDoc.createdAt && ` * Uploaded ${new Date(existingDoc.createdAt).toLocaleDateString()}`}
               </Typography>
             )}
           </Box>
@@ -338,6 +1138,7 @@ export function AgentApplicationWizardPage() {
   const [isDraftSaving, setIsDraftSaving] = useState(false);
   const [currentSectionIndex, setCurrentSectionIndex] = useState(0);
   const [duplicateDraftConfirm, setDuplicateDraftConfirm] = useState<{ open: boolean; productName?: string; existingAppId?: number }>({ open: false });
+  const [sectionDataMap, setSectionDataMap] = useState<Record<string, any[]>>({});
   
   // Prefill state
   const [isPrefilling, setIsPrefilling] = useState(false);
@@ -351,7 +1152,7 @@ export function AgentApplicationWizardPage() {
     const combinedName = `${first} ${last}`.trim();
     const primary = combinedName || c?.name || c?.full_name || c?.email || c?.cell_phone || 'Client';
     const secondaryParts = [c?.email, c?.cell_phone].filter(Boolean);
-    return secondaryParts.length ? `${primary} (${secondaryParts.join(' • ')})` : primary;
+    return secondaryParts.length ? `${primary} (${secondaryParts.join(' * ')})` : primary;
   }, []);
 
   // Fetch existing application if editing
@@ -459,14 +1260,299 @@ export function AgentApplicationWizardPage() {
     enabled: !!selectedProduct?.key,
   });
 
+  // Load section data for repeater sections when editing
+  useEffect(() => {
+    const loadSectionData = async () => {
+      if (!editMode || !applicationId || !formSchema?.schema?.sections) return;
+      
+      const repeaterSections = formSchema.schema.sections.filter((s: any) => s.type === 'repeater');
+      if (repeaterSections.length === 0) return;
+      
+      try {
+        const { data } = await ApplicationsApi.getSections(applicationId);
+        const newSectionData: Record<string, any[]> = {};
+        
+        for (const section of repeaterSections) {
+          if (data[section.key] && Array.isArray(data[section.key]) && data[section.key].length > 0) {
+            newSectionData[section.key] = data[section.key];
+            logger.info('AGENT_WIZARD', 'Loaded repeater section data', {
+              sectionKey: section.key,
+              rowCount: data[section.key].length
+            });
+          }
+          // Don't set empty arrays - let policy generation create them when needed
+          // Only load sections that actually have data from backend
+        }
+        
+        // Merge with existing sectionDataMap instead of replacing
+        // This preserves auto-generated policies that haven't been saved yet
+        if (Object.keys(newSectionData).length > 0) {
+          setSectionDataMap(prev => ({
+            ...prev,
+            ...newSectionData
+          }));
+        } else {
+          logger.debug('AGENT_WIZARD', 'No section data loaded from backend', {
+            sectionKeys: repeaterSections.map((s: any) => s.key)
+          });
+        }
+      } catch (error: any) {
+        logger.warn('AGENT_WIZARD', 'Failed to load section data', { error: error?.message });
+      }
+    };
+    
+    loadSectionData();
+  }, [editMode, applicationId, formSchema?.schema?.sections]);
+
+  // Helper function to calculate policy split (mirrors backend logic)
+  const calculatePolicySplit = useCallback((
+    totalAmount: number,
+    planType: 'individual' | 'family' | 'extended'
+  ): Array<{ amount: number; planType: string }> => {
+    const maxPerPolicy = planType === 'extended' ? 20000 : 30000;
+    const fullPolicies = Math.floor(totalAmount / maxPerPolicy);
+    const remainder = totalAmount % maxPerPolicy;
+    
+    const policies: Array<{ amount: number; planType: string }> = [];
+    
+    // Add full policies (at maximum amount)
+    for (let i = 0; i < fullPolicies; i++) {
+      policies.push({ amount: maxPerPolicy, planType });
+    }
+    
+    // Add remainder policy if exists
+    if (remainder > 0) {
+      policies.push({ amount: remainder, planType });
+    }
+    
+    return policies;
+  }, []);
+
+  // Helper function to generate temporary policy numbers
+  const generateTemporaryPolicyNumbers = useCallback((count: number): string[] => {
+    const timestamp = Date.now();
+    const policyNumbers: string[] = [];
+    
+    for (let i = 0; i < count; i++) {
+      policyNumbers.push(`TEMP-FC-${timestamp}-${i + 1}`);
+    }
+    
+    return policyNumbers;
+  }, []);
+
+  // Memoize plan selection values for stable dependency tracking
+  // Handle both dotted (plan_selection.field) and non-dotted (field) keys for compatibility
+  const planSelection = useMemo(() => ({
+    individual_plan: formData?.['plan_selection.individual_plan'] || formData?.['individual_plan'],
+    individual_cover: formData?.['plan_selection.individual_cover'] || formData?.['individual_cover'],
+    family_plan: formData?.['plan_selection.family_plan'] || formData?.['family_plan'],
+    family_cover: formData?.['plan_selection.family_cover'] || formData?.['family_cover'],
+    extended_plan: formData?.['plan_selection.extended_plan'] || formData?.['extended_plan'],
+    extended_cover: formData?.['plan_selection.extended_cover'] || formData?.['extended_cover']
+  }), [
+    formData?.['plan_selection.individual_plan'],
+    formData?.['individual_plan'],
+    formData?.['plan_selection.individual_cover'],
+    formData?.['individual_cover'],
+    formData?.['plan_selection.family_plan'],
+    formData?.['family_plan'],
+    formData?.['plan_selection.family_cover'],
+    formData?.['family_cover'],
+    formData?.['plan_selection.extended_plan'],
+    formData?.['extended_plan'],
+    formData?.['plan_selection.extended_cover'],
+    formData?.['extended_cover']
+  ]);
+
+  // Calculate and update policy split preview for Funeral Cover
+  useEffect(() => {
+    // Extract values once at the start
+    // Use the correct path: formSchema.product_key or formSchema.schema.productKey
+    const productKey = formSchema?.product_key || formSchema?.schema?.productKey;
+    
+    const individualPlan = planSelection.individual_plan;
+    const individualCover = planSelection.individual_cover;
+    const familyPlan = planSelection.family_plan;
+    const familyCover = planSelection.family_cover;
+    const extendedPlan = planSelection.extended_plan;
+    const extendedCover = planSelection.extended_cover;
+    
+    if (!formData || !formSchema?.schema || productKey !== 'funeral_cover') {
+      // Clear policies if not funeral cover product
+      setSectionDataMap(prev => {
+        if (prev['generated_policies']) {
+          const next = { ...prev };
+          delete next['generated_policies'];
+          return next;
+        }
+        return prev;
+      });
+      return;
+    }
+    
+    let totalAmount = 0;
+    let planType: 'individual' | 'family' | 'extended' | null = null;
+    
+    if (individualPlan && individualCover) {
+      totalAmount = Number(individualCover);
+      planType = 'individual';
+      logger.info('AGENT_WIZARD', 'Individual plan selected', { totalAmount, planType });
+    } else if (familyPlan && familyCover) {
+      totalAmount = Number(familyCover);
+      planType = 'family';
+      logger.info('AGENT_WIZARD', 'Family plan selected', { totalAmount, planType });
+    } else if (extendedPlan && extendedCover) {
+      totalAmount = Number(extendedCover);
+      planType = 'extended';
+      logger.info('AGENT_WIZARD', 'Extended plan selected', { totalAmount, planType });
+    }
+    
+    if (totalAmount > 0 && planType) {
+      // Calculate split
+      const policies = calculatePolicySplit(totalAmount, planType);
+      const totalPolicies = policies.length;
+      
+      const breakdown = policies
+        .map((p, idx) => `Policy ${idx + 1}: N$${p.amount.toLocaleString()}`)
+        .join(', ');
+      
+      // Update form data with preview
+      setFormData(prev => ({
+        ...prev,
+        'policy_split_preview.total_policies_count': totalPolicies,
+        'policy_split_preview.policy_breakdown': breakdown
+      }));
+      
+      // Generate policies for repeater section
+      // Always generate/regenerate policies when cover amount changes, unless:
+      // - In edit mode AND policies already exist from backend (non-TEMP policy numbers)
+      setSectionDataMap(prev => {
+        const existingPolicies = prev['generated_policies'];
+        
+        // Check if we have real backend policies (not TEMP ones)
+        const hasRealBackendPolicies = editMode && 
+          Array.isArray(existingPolicies) && 
+          existingPolicies.length > 0 && 
+          existingPolicies.some((p: any) => p.policy_number && !p.policy_number.startsWith('TEMP-'));
+        
+        if (hasRealBackendPolicies) {
+          logger.debug('AGENT_WIZARD', 'Preserving existing backend policies in edit mode', {
+            existingPolicyCount: existingPolicies.length,
+            policyNumbers: existingPolicies.map((p: any) => p.policy_number)
+          });
+          return prev;
+        }
+        
+        // Generate new policies (for new applications, empty sections, or TEMP policies)
+        const policyNumbers = generateTemporaryPolicyNumbers(policies.length);
+        const planTypeCapitalized = planType.charAt(0).toUpperCase() + planType.slice(1);
+        
+        const generatedPolicies = policies.map((p, idx) => ({
+          policy_number: policyNumbers[idx],
+          cover_amount: p.amount,
+          plan_type: planTypeCapitalized,
+          policy_status: 'submitted'
+        }));
+        
+        logger.info('AGENT_WIZARD', 'Generated policies for repeater', {
+          totalAmount,
+          planType,
+          totalPolicies,
+          policyCount: generatedPolicies.length,
+          isEditMode: editMode,
+          hadExistingPolicies: !!existingPolicies,
+          existingPolicyCount: existingPolicies?.length || 0,
+          existingWereTemp: existingPolicies?.some((p: any) => p.policy_number?.startsWith('TEMP-'))
+        });
+        
+        // Create new object with new array reference to ensure React detects the change
+        const updated = {
+          ...prev,
+          generated_policies: [...generatedPolicies] // Create new array reference
+        };
+        
+        logger.info('AGENT_WIZARD', 'Updated sectionDataMap with generated policies', {
+          sectionKey: 'generated_policies',
+          policyCount: updated.generated_policies.length,
+          previousHadPolicies: !!prev['generated_policies'],
+          policies: updated.generated_policies
+        });
+        
+        return updated;
+      });
+      
+      logger.info('AGENT_WIZARD', 'Policy split calculated', {
+        totalAmount,
+        planType,
+        totalPolicies,
+        breakdown
+      });
+    } else {
+      // Clear preview if no valid selection
+      setFormData(prev => {
+        const next = { ...prev };
+        delete next['policy_split_preview.total_policies_count'];
+        delete next['policy_split_preview.policy_breakdown'];
+        return next;
+      });
+      
+      // Clear generated policies if no valid selection (only for new applications)
+      setSectionDataMap(prev => {
+        // Don't clear if we're in edit mode and policies exist (preserve backend data)
+        if (editMode && prev['generated_policies'] && prev['generated_policies'].length > 0) {
+          return prev;
+        }
+        
+        // Clear for new applications
+        const next = { ...prev };
+        delete next['generated_policies'];
+        return next;
+      });
+    }
+  }, [
+    planSelection, // Use memoized plan selection object for stable dependency tracking
+    formSchema?.product_key,
+    formSchema?.schema?.productKey,
+    calculatePolicySplit,
+    generateTemporaryPolicyNumbers,
+    editMode,
+    formSchema
+    // Note: formData intentionally excluded to avoid infinite loops (effect updates formData)
+    // Note: sectionDataMap intentionally excluded from deps to avoid infinite loops
+    // We check it inside the effect using functional setState
+  ]);
+
+  // Handler to update sectionDataMap when RepeaterEditor data changes
+  const handleSectionDataChange = useCallback((sectionKey: string, data: any[]) => {
+    setSectionDataMap(prev => ({
+      ...prev,
+      [sectionKey]: data
+    }));
+  }, []);
+
   // Get product key and ID from form schema or selected product
   const productKey = selectedProduct?.key || formSchema?.product_key;
   const productId = formSchema?.product_id || selectedProduct?.id;
 
+  // Enhance formData with application metadata for conditional visibility
+  // This allows visibleWhen conditions to reference app.status, app.id, etc.
+  const enhancedFormData = useMemo(() => {
+    const appStatus = existingAppQuery.data?.status || 'DRAFT';
+    return {
+      ...formData,
+      app: {
+        status: appStatus,
+        id: applicationId,
+        productKey: productKey,
+        productId: productId,
+      }
+    };
+  }, [formData, existingAppQuery.data?.status, applicationId, productKey, productId]);
+
   // Conditional visibility logic
   const { visibleSections, fieldVisibility, fieldsToClear } = useFormVisibility({
     form: formSchema?.schema as FormJson | null,
-    formData,
+    formData: enhancedFormData,  // Pass enhanced data with app metadata
     userRoles: ['agent'] // Agent users can see agent-only fields
   });
 
@@ -779,7 +1865,7 @@ export function AgentApplicationWizardPage() {
                   <Box>
                     <Typography variant="subtitle1">{formatClientLabel(option)}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      {[option?.email, option?.cell_phone].filter(Boolean).join(' • ')}
+                      {[option?.email, option?.cell_phone].filter(Boolean).join(' * ')}
                     </Typography>
                   </Box>
                 </Box>
@@ -888,7 +1974,7 @@ export function AgentApplicationWizardPage() {
                 }}
               >
                 <Typography variant="body2" fontWeight={600}>
-                  ⚠️ Auto-fill Unavailable
+                  [WARNING] Auto-fill Unavailable
                 </Typography>
                 <Typography variant="body2" sx={{ mt: 0.5 }}>
                   {prefillError}
@@ -902,7 +1988,7 @@ export function AgentApplicationWizardPage() {
             {!editMode && prefilledFields.length > 0 && !isPrefilling && !prefillError && (
               <Alert severity="success" sx={{ mb: 2, borderLeft: 4, borderColor: 'success.main' }}>
                 <Typography variant="body2" fontWeight={600}>
-                  ✓ {prefilledFields.length} field{prefilledFields.length !== 1 ? 's' : ''} pre-filled from client's verified data
+                  [OK] {prefilledFields.length} field{prefilledFields.length !== 1 ? 's' : ''} pre-filled from client's verified data
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   Data was populated from the client's KYC profile. You can review and edit if needed.
@@ -946,6 +2032,35 @@ export function AgentApplicationWizardPage() {
                   const currentSection = visibleSections[currentSectionIndex];
                   
                   if (!currentSection) return null;
+
+                  // Handle repeater sections
+                  if (currentSection.type === 'repeater') {
+                    // Get section items from sectionDataMap - ensure we get latest data
+                    const sectionItems = sectionDataMap[currentSection.key] || [];
+                    
+                    return (
+                      <Box>
+                        <Typography variant="h6" sx={{ mb: 3 }}>
+                          {currentSection.title}
+                        </Typography>
+                        {currentSection.description && (
+                          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                            {currentSection.description}
+                          </Typography>
+                        )}
+                        <RepeaterEditor
+                          key={`${currentSection.key}-${JSON.stringify(sectionItems)}`}
+                          applicationId={applicationId!}
+                          sectionKey={currentSection.key}
+                          itemLabel={currentSection.itemLabel}
+                          fields={currentSection.fields || []}
+                          initialItems={sectionItems}
+                          formData={formData}
+                          onDataChange={handleSectionDataChange}
+                        />
+                      </Box>
+                    );
+                  }
 
                   return (
                     <Card>
@@ -1213,7 +2328,7 @@ export function AgentApplicationWizardPage() {
             {steps.map((label, index) => {
               const stepProps: { completed?: boolean } = {};
               const labelProps: {
-                optional?: React.ReactNode;
+                optional?: ReactNode;
               } = {};
               if (isStepOptional(index)) {
                 labelProps.optional = (

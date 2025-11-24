@@ -9,6 +9,7 @@ interface KycStatusResponse {
   maxAgeDays: number;
   kycStatus?: 'NONE' | 'PENDING' | 'PASSED' | 'FAILED';
   kycValidUntil?: string;
+  hasIdentity?: boolean;
 }
 
 export function useKycStatus() {
@@ -38,10 +39,10 @@ export function useKycStatus() {
     }
   }, [user, queryClient]);
 
-  const isVerified = kycStatusData?.verified === true;
+  const isVerified = kycStatusData?.verified === true && kycStatusData?.hasIdentity === true;
   const verificationStatus = isVerified ? 'PASSED' : 'NOT_STARTED';
   
-  console.log('[KYC_STATUS] isVerified:', isVerified, 'kycStatusData:', kycStatusData);
+  console.log('[KYC_STATUS] isVerified:', isVerified, 'hasIdentity:', kycStatusData?.hasIdentity, 'kycStatusData:', kycStatusData);
 
   // Check if KYC is still valid (not expired)
   const isKycValid = useMemo(() => {

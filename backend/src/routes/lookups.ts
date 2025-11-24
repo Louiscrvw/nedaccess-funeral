@@ -36,7 +36,17 @@ router.get('/:category', requireAuth, async (req, res) => {
     select: { value: true, label: true },
   });
 
-  const data = rows.map((r) => ({ value: r.value, label: r.label }));
+  // Deduplicate by value (keep first occurrence) to prevent duplicate dropdown options
+  // This handles cases where duplicate entries exist in the database despite unique constraint
+  const seen = new Set<string>();
+  const data: Array<{ value: string; label: string }> = [];
+  for (const row of rows) {
+    if (!seen.has(row.value)) {
+      seen.add(row.value);
+      data.push({ value: row.value, label: row.label });
+    }
+  }
+  
   cache.set(cacheKey, { data, expiresAt: now + TEN_MIN });
 
   const filtered = q ? data.filter((i) => i.label.toLowerCase().includes(q) || i.value.toLowerCase().includes(q)) : data;

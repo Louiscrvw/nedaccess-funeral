@@ -1,0 +1,83 @@
+---
+description: SQL Query Structure Rules - Enforce centralized query management
+globs: ["**/*.ts", "**/*.js"]
+alwaysApply: true
+---
+
+# SQL Query Structure Rules
+
+## Core Principle
+**ALL SQL queries MUST be centralized in `src/queries/` directory. Route files MUST NOT contain inline SQL queries.**
+
+## Rules
+
+### ✅ REQUIRED: Query Location
+- All SQL queries MUST be in `src/queries/` directory
+- Each domain should have its own query file (e.g., `users.ts`, `applications.ts`)
+- Route files MUST import query functions from query modules
+- Query functions MUST be exported from `src/queries/index.ts`
+
+### ✅ REQUIRED: Query Function Structure
+- Use `runQuery<T>()` from `base.ts` for all queries
+- Query functions MUST have explicit parameter types
+- Query functions MUST have return types
+- Parameters MUST be `SqlParams` type (from `base.ts`)
+
+### ❌ FORBIDDEN: Inline SQL in Routes
+- NO `AppDataSource.query()` calls in route files (`src/routes/**`)
+- NO raw SQL strings in route handlers
+- NO direct database access in route files
+
+### ✅ ALLOWED: Exceptions
+- Scripts (`src/scripts/**`) may use `AppDataSource.query()` directly
+- Migrations (`src/migrations/**`) may use raw SQL
+- Query files themselves (`src/queries/**`) may use `AppDataSource.query()` or `runQuery()`
+
+## Query Function Pattern
+
+```typescript
+// ✅ CORRECT: In src/queries/users.ts
+import { runQuery, SqlParams } from './base';
+
+export async function getUserById(userId: number): Promise<UserRow[]> {
+  return runQuery<UserRow[]>('SELECT * FROM users WHERE id = @0', [userId]);
+}
+
+// ❌ WRONG: In src/routes/auth.ts
+router.get('/user/:id', async (req, res) => {
+  const result = await AppDataSource.query('SELECT * FROM users WHERE id = @0', [req.params.id]);
+  // ...
+});
+```
+
+## Import Pattern
+
+```typescript
+// ✅ CORRECT: Import from queries module
+import { users as QUsers } from '../queries';
+const user = await QUsers.getUserById(userId);
+
+// ❌ WRONG: Direct database access
+import { AppDataSource } from '../config/typeorm.ops';
+const user = await AppDataSource.query('SELECT * FROM users WHERE id = @0', [userId]);
+```
+
+## File Organization
+
+```
+src/queries/
+├── index.ts          # Export all query modules
+├── base.ts           # runQuery, withTransaction helpers
+├── users.ts          # User-related queries
+├── applications.ts   # Application-related queries
+├── products.ts       # Product-related queries
+└── ...
+```
+
+## Benefits
+
+1. **Maintainability**: All SQL in one place
+2. **Testability**: Query functions can be unit tested
+3. **Reusability**: Same queries used across multiple routes
+4. **Type Safety**: Centralized type definitions
+5. **Performance**: Easier to optimize and cache queries

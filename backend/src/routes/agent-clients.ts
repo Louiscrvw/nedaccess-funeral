@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { AppDataSource } from '../config/typeorm.ops.minimal';
+import { AppDataSource } from '../config/typeorm.ops';
 import { requireAuth } from '../middleware/auth';
 import { requireAgentOrOwner } from '../middleware/agent';
 import { audit } from '../services/audit';

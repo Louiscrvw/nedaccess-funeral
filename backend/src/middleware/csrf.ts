@@ -64,6 +64,7 @@ export function conditionalCsrfProtection(req: Request, res: Response, next: Nex
     '/auth/verify-email',
     '/auth/resend-verification',
     '/auth/password/reset/',
+    '/profile/verify-email-change', // Allow email change verification without CSRF (uses token-based verification)
     '/cert/',
     '/healthz',
     '/readyz',

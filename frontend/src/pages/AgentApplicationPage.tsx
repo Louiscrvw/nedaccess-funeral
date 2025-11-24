@@ -4,7 +4,7 @@
  * This file is kept temporarily for reference but should be removed after migration is complete.
  */
 
-import React from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { Box, Card, CardContent, Stack, Typography, Button, Divider, Alert } from '@mui/material';
@@ -64,7 +64,7 @@ export default function AgentApplicationPage() {
   const methods = useForm<Record<string, any>>({ defaultValues: {} });
   const { reset, handleSubmit, getValues } = methods;
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (appQuery.data) {
       const answers = appQuery.data.answers || {};
       const nested = nestFromDot(answers);
@@ -94,7 +94,7 @@ export default function AgentApplicationPage() {
     enabled: !!appQuery.data?.product_key,
   });
 
-  const schema = React.useMemo(() => {
+  const schema = useMemo(() => {
     // First try to get schema from application data (if backend includes it)
     let raw = appQuery.data?.json_schema || appQuery.data?.schema;
     
@@ -116,18 +116,18 @@ export default function AgentApplicationPage() {
 
   const fields: FieldBase[] = Array.isArray(schema?.fields) ? schema.fields : [];
   const sections: any[] = Array.isArray(schema?.sections) ? schema.sections : [];
-  const [activeSectionIdx, setActiveSectionIdx] = React.useState(0);
+  const [activeSectionIdx, setActiveSectionIdx] = useState(0);
   
-  React.useEffect(() => {
+  useEffect(() => {
     if (sections.length > 0 && (activeSectionIdx < 0 || activeSectionIdx >= sections.length)) {
       setActiveSectionIdx(0);
     }
   }, [sections.length]);
 
   // Debug logging
-  React.useEffect(() => {
+  useEffect(() => {
     if (appQuery.data) {
-      console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('============================================');
       console.log('Application data:', appQuery.data);
       console.log('Product key:', appQuery.data.product_key);
       console.log('Form data:', formQuery.data);
@@ -135,7 +135,7 @@ export default function AgentApplicationPage() {
       console.log('Sections:', sections);
       console.log('Fields:', fields);
       console.log('Answers:', appQuery.data.answers);
-      console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('============================================');
     }
   }, [appQuery.data, formQuery.data, schema, sections, fields]);
 

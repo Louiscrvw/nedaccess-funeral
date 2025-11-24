@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { AppDataSource } from '../config/typeorm.ops.minimal';
+import { AppDataSource } from '../config/typeorm.ops';
 import { requireAuth } from '../middleware/auth';
 import { requireAgentOrOwner } from '../middleware/agent';
 import { audit } from '../services/audit';
+import { filterFormSchema, type FilterContext } from '../services/formFilter';
 
 const router = Router();
 
@@ -36,9 +37,14 @@ router.get('/agent-forms', requireAuth, requireAgentOrOwner(), async (req, res) 
   }
 });
 
-// GET /agent-forms/:id - Get specific form definition
+// GET /agent-forms/:id - Get specific form definition with optional filtering
+// Query params:
+//   - applicationId: filter form based on application context (optional)
+//   - status: override status for filtering (optional, defaults to application.status or 'DRAFT')
 router.get('/agent-forms/:id', requireAuth, requireAgentOrOwner(), async (req, res) => {
   const formId = req.params.id;
+  const applicationIdParam = req.query.applicationId as string | undefined;
+  const statusParam = req.query.status as string | undefined;
   
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
@@ -65,7 +71,45 @@ router.get('/agent-forms/:id', requireAuth, requireAgentOrOwner(), async (req, r
     }
     
     const formData = form[0];
-    const jsonSchema = JSON.parse(formData.json_schema);
+    let jsonSchema = JSON.parse(formData.json_schema);
+    
+    // Build filter context
+    const context: FilterContext = {
+      userRoles: req.user?.roles || [],
+      formData: {},
+    };
+    
+    // If applicationId is provided, fetch application data for context
+    if (applicationIdParam) {
+      const applicationId = Number(applicationIdParam);
+      
+      // Fetch agent application
+      const agentApps = await AppDataSource.query(`
+        SELECT id, status, answers
+        FROM agent_applications
+        WHERE id = @0
+      `, [applicationId]);
+      
+      if (agentApps.length > 0) {
+        const application = agentApps[0];
+        context.appId = applicationId;
+        context.appStatus = statusParam || application.status;
+        context.formData = application.answers || {};
+      }
+    }
+    
+    // Apply status override if provided without applicationId
+    if (statusParam && !applicationIdParam) {
+      context.appStatus = statusParam;
+    }
+    
+    // If no context provided, default to DRAFT status (backward compatible)
+    if (!context.appStatus) {
+      context.appStatus = 'DRAFT';
+    }
+    
+    // Filter the form schema based on context
+    jsonSchema = filterFormSchema(jsonSchema, context);
     
     return res.json({ 
       id: formData.id,

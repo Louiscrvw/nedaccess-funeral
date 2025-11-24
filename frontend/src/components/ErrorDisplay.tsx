@@ -120,7 +120,7 @@ export function ErrorDisplay({ error, title, showDetails = true }: ErrorDisplayP
           <Accordion sx={{ mt: 2, bgcolor: 'background.paper' }}>
             <AccordionSummary expandIcon={<ExpandMoreIcon />}>
               <Typography variant="subtitle2" color="error">
-                🔍 Debug Information (Image Indexing Issue)
+                ðŸ” Debug Information (Image Indexing Issue)
               </Typography>
             </AccordionSummary>
             <AccordionDetails>

@@ -120,7 +120,9 @@ function formatNumberInternal(
 ): string {
   // Round to specified decimal places
   const rounded = value.toFixed(decimalPlaces);
-  const [integerPart, decimalPart] = rounded.split('.');
+  const parts = rounded.split('.');
+  const integerPart = parts[0] || '';
+  const decimalPart = parts[1];
 
   // Add thousands separator
   const formattedInteger = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, thousandsSeparator);

@@ -75,20 +75,29 @@ router.get('/:token', async (req, res) => {
     }
 
     // Log successful access
-    await logDocumentAccess({
+    const logData: any = {
       documentType,
       documentId,
-      userId: verification.requesterId,
-      apiKeyId: verification.apiKeyId,
       accessMethod: 'signed_url',
-      ipAddress: req.ip || req.socket?.remoteAddress,
-      userAgent: req.headers['user-agent'],
       status: 'success',
       disposition,
-    }).catch(console.error);
+    };
+    if (verification.requesterId !== undefined && verification.requesterId !== null) {
+      logData.userId = verification.requesterId;
+    }
+    if (verification.apiKeyId !== undefined && verification.apiKeyId !== null) {
+      logData.apiKeyId = verification.apiKeyId;
+    }
+    const ipAddr = req.ip || req.socket?.remoteAddress;
+    if (ipAddr) logData.ipAddress = ipAddr;
+    const ua = req.headers['user-agent'];
+    if (ua) logData.userAgent = ua;
+    await logDocumentAccess(logData).catch(console.error);
 
     // Stream document with proper headers
-    await streamDocument(document, res, { disposition, filename });
+    const streamOpts: any = { disposition };
+    if (filename) streamOpts.filename = filename;
+    await streamDocument(document, res, streamOpts);
 
   } catch (error: any) {
     console.error('[Downloads] Error serving document:', error);

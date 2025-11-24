@@ -135,7 +135,7 @@ export function DebugPanel() {
             {/* No Errors Message */}
             {errors.length === 0 && (
               <Alert severity="success">
-                No errors recorded. Everything looks good! 🎉
+                No errors recorded. Everything looks good! ðŸŽ‰
               </Alert>
             )}
 

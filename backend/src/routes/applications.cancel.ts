@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, blockAgents } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
 import { audit } from '../services/audit';
+import { applications as QApplications } from '../queries';
 
 const router = Router();
 
@@ -25,11 +25,6 @@ router.post('/:id/cancel', requireAuth, blockAgents, async (req, res) => {
     }
     
     const app = result.app;
-    const tableName = result.isAgentApplication ? 'agent_applications' : 'applications';
-    const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
-    
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     // Verify ownership
     if (String(app.user_id) !== String(req.user!.id)) {
       return res.status(403).json({ error: 'forbidden' });
@@ -45,27 +40,29 @@ router.post('/:id/cancel', requireAuth, blockAgents, async (req, res) => {
     }
     
     // Update status to CANCELLED
-    await AppDataSource.query(
-      `UPDATE ${tableName} SET status=@1, updated_at=GETUTCDATE() WHERE id=@0`,
-      [applicationId, 'CANCELLED']
-    );
+    await QApplications.updateApplicationStatus(applicationId, 'CANCELLED', result.isAgentApplication);
     
     // Update status in answers for visibility
     const statusValue = JSON.stringify('CANCELLED');
-    const exists = await AppDataSource.query(
-      `SELECT TOP 1 1 FROM ${answersTable} WHERE application_id=@0 AND field_key=@1`,
-      [applicationId, 'app.status']
+    const exists = await QApplications.checkApplicationAnswerExists(
+      applicationId,
+      'app.status',
+      result.isAgentApplication
     );
     
     if (exists && exists.length) {
-      await AppDataSource.query(
-        `UPDATE ${answersTable} SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1`,
-        [applicationId, 'app.status', statusValue]
+      await QApplications.updateApplicationAnswer(
+        applicationId,
+        'app.status',
+        statusValue,
+        result.isAgentApplication
       );
     } else {
-      await AppDataSource.query(
-        `INSERT INTO ${answersTable} (application_id, field_key, field_value) VALUES (@0, @1, @2)`,
-        [applicationId, 'app.status', statusValue]
+      await QApplications.insertApplicationAnswer(
+        applicationId,
+        'app.status',
+        statusValue,
+        result.isAgentApplication
       );
     }
     
@@ -77,20 +74,25 @@ router.post('/:id/cancel', requireAuth, blockAgents, async (req, res) => {
       old_status: app.status
     });
     
-    const cancellationExists = await AppDataSource.query(
-      `SELECT TOP 1 1 FROM ${answersTable} WHERE application_id=@0 AND field_key=@1`,
-      [applicationId, 'app.cancellation']
+    const cancellationExists = await QApplications.checkApplicationAnswerExists(
+      applicationId,
+      'app.cancellation',
+      result.isAgentApplication
     );
     
     if (cancellationExists && cancellationExists.length) {
-      await AppDataSource.query(
-        `UPDATE ${answersTable} SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1`,
-        [applicationId, 'app.cancellation', cancellationData]
+      await QApplications.updateApplicationAnswer(
+        applicationId,
+        'app.cancellation',
+        cancellationData,
+        result.isAgentApplication
       );
     } else {
-      await AppDataSource.query(
-        `INSERT INTO ${answersTable} (application_id, field_key, field_value) VALUES (@0, @1, @2)`,
-        [applicationId, 'app.cancellation', cancellationData]
+      await QApplications.insertApplicationAnswer(
+        applicationId,
+        'app.cancellation',
+        cancellationData,
+        result.isAgentApplication
       );
     }
     

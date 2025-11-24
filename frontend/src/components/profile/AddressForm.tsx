@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState, type FC, type ReactNode, type ChangeEvent, type FormEvent, type MouseEvent, type KeyboardEvent, type ChangeEventHandler } from 'react';
 import {
   Box,
   TextField,
@@ -21,7 +21,7 @@ interface AddressFormProps {
   onCancel?: () => void;
 }
 
-export const AddressForm: React.FC<AddressFormProps> = ({ address, onSubmit, onCancel }) => {
+export const AddressForm: FC<AddressFormProps> = ({ address, onSubmit, onCancel }) => {
   const [formData, setFormData] = useState<AddressFormData>({
     address_type: address?.address_type || 'RESIDENTIAL',
     unit_number: address?.unit_number || '',
@@ -41,7 +41,7 @@ export const AddressForm: React.FC<AddressFormProps> = ({ address, onSubmit, onC
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | { name?: string; value: unknown }>) => {
+  const handleChange = (e: ChangeEvent<HTMLInputElement | { name?: string; value: unknown }>) => {
     const { name, value, type } = e.target as HTMLInputElement;
     const checked = (e.target as HTMLInputElement).checked;
     
@@ -51,7 +51,7 @@ export const AddressForm: React.FC<AddressFormProps> = ({ address, onSubmit, onC
     }));
   };
   
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);

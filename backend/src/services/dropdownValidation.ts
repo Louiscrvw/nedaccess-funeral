@@ -42,7 +42,7 @@ export async function validateDropdownValue(
       [category]
     );
 
-    const validValues = new Set(rows.map((r: any) => r.value));
+    const validValues = new Set<string>(rows.map((r: any) => String(r.value || '')));
 
     // Cache the results
     cache.set(cacheKey, {
@@ -106,7 +106,7 @@ export async function getValidDropdownValues(category: string): Promise<string[]
       [category]
     );
 
-    const validValues = new Set(rows.map((r: any) => r.value));
+    const validValues = new Set<string>(rows.map((r: any) => String(r.value || '')));
 
     cache.set(cacheKey, {
       values: validValues,

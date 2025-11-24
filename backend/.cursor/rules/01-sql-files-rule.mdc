@@ -1,0 +1,124 @@
+---
+description: SQL Query Files Rule - All SQL queries MUST be in centralized query files
+globs: ["**/*.ts", "**/*.js"]
+alwaysApply: true
+---
+
+# SQL Query Files Rule
+
+## Core Principle
+**ALL SQL queries MUST be centralized in `backend/src/queries/` directory. Route files MUST NOT contain inline SQL queries.**
+
+## Rules
+
+### ✅ REQUIRED: Query Location
+- All SQL queries MUST be in `backend/src/queries/` directory
+- Each domain should have its own query file (e.g., `users.ts`, `applications.ts`, `documents.ts`)
+- Route files MUST import query functions from query modules
+- Query functions MUST be exported from `backend/src/queries/index.ts`
+
+### ✅ REQUIRED: Query Function Structure
+- Use `runQuery<T>()` from `base.ts` for all queries
+- Query functions MUST have explicit parameter types
+- Query functions MUST have return types
+- Parameters MUST be `SqlParams` type (from `base.ts`)
+- Use `withTransaction()` for multi-query operations
+
+### ❌ FORBIDDEN: Inline SQL in Routes
+- NO `AppDataSource.query()` calls in route files (`src/routes/**`)
+- NO raw SQL strings in route handlers
+- NO direct database access in route files
+- NO inline SQL queries anywhere except scripts and migrations
+
+### ✅ ALLOWED: Exceptions
+- Scripts (`src/scripts/**`) may use `AppDataSource.query()` directly
+- Migrations (`src/migrations/**`) may use raw SQL
+- Query files themselves (`src/queries/**`) may use `AppDataSource.query()` or `runQuery()`
+
+## Query Function Pattern
+
+```typescript
+// ✅ CORRECT: In backend/src/queries/users.ts
+import { runQuery, SqlParams } from './base';
+
+export async function getUserById(userId: number): Promise<UserRow[]> {
+  return runQuery<UserRow[]>('SELECT * FROM users WHERE id = @0', [userId]);
+}
+
+// ✅ CORRECT: Multiple parameters
+export async function getUserByEmailAndRole(
+  email: string, 
+  role: string
+): Promise<UserRow[]> {
+  return runQuery<UserRow[]>(
+    'SELECT * FROM users WHERE email = @0 AND role = @1', 
+    [email, role]
+  );
+}
+
+// ❌ WRONG: In backend/src/routes/auth.ts
+router.get('/user/:id', async (req, res) => {
+  const result = await AppDataSource.query('SELECT * FROM users WHERE id = @0', [req.params.id]);
+  // ...
+});
+```
+
+## Import Pattern
+
+```typescript
+// ✅ CORRECT: Import from queries module
+import { users as QUsers } from '../queries';
+const user = await QUsers.getUserById(userId);
+
+// ❌ WRONG: Direct database access
+import { AppDataSource } from '../config/typeorm.ops';
+const user = await AppDataSource.query('SELECT * FROM users WHERE id = @0', [userId]);
+```
+
+## File Organization
+
+```
+backend/src/queries/
+├── index.ts          # Exports all query modules
+├── base.ts           # runQuery, withTransaction helpers
+├── users.ts          # User-related queries
+├── applications.ts   # Application-related queries
+├── documents.ts      # Document-related queries
+├── kycSessions.ts    # KYC session queries
+├── kycDocuments.ts   # KYC document queries
+├── identities.ts     # Identity queries
+├── products.ts       # Product queries
+├── forms.ts          # Form definition queries
+├── agentApplications.ts  # Agent application queries
+└── ...               # Other domain-specific query files
+```
+
+## Migration Checklist
+
+When migrating inline queries to centralized files:
+
+1. ✅ Identify the query and its domain
+2. ✅ Create or update the appropriate query file in `src/queries/`
+3. ✅ Create a query function with proper types
+4. ✅ Export the function from the query module
+5. ✅ Update `src/queries/index.ts` to export the module
+6. ✅ Replace inline query in route file with function call
+7. ✅ Remove `AppDataSource` import if no longer needed
+8. ✅ Test the migration
+9. ✅ Run `yarn check:queries` to verify no inline queries remain
+
+## Enforcement
+
+- ESLint rule prevents `AppDataSource.query()` in route files
+- TypeScript script `check-query-structure.ts` scans for violations
+- Run `yarn check:queries` before committing
+- CI/CD should run query structure checks
+
+## Benefits
+
+- ✅ Better maintainability - all SQL in one place
+- ✅ Easier testing - query functions can be unit tested
+- ✅ Type safety - explicit parameter and return types
+- ✅ Reusability - queries can be shared across routes
+- ✅ Performance - easier to optimize and cache queries
+- ✅ Security - centralized SQL injection prevention

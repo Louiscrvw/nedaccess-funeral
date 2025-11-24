@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo, type FC, type ReactNode, type ChangeEvent, type FormEvent, type MouseEvent, type KeyboardEvent, type ChangeEventHandler } from 'react';
 
 interface LoadingState {
   isLoading: boolean;
@@ -25,7 +25,7 @@ export function useLoading() {
 }
 
 interface LoadingProviderProps {
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 export function LoadingProvider({ children }: LoadingProviderProps) {

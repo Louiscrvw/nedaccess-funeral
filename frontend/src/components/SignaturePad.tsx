@@ -1,4 +1,4 @@
-import React, { useRef, useCallback, useState } from 'react';
+import { useRef, useCallback, useState, useEffect, type MouseEvent, type TouchEvent } from 'react';
 import { 
   Box, 
   Typography, 
@@ -75,12 +75,12 @@ export default function SignaturePad({
   }, [width, height, value]);
 
   // Initialize canvas on mount
-  React.useEffect(() => {
+  useEffect(() => {
     initializeCanvas();
   }, [initializeCanvas]);
 
   // Start drawing
-  const startDrawing = useCallback((e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+  const startDrawing = useCallback((e: MouseEvent<HTMLCanvasElement> | TouchEvent<HTMLCanvasElement>) => {
     if (disabled) return;
     
     setIsDrawing(true);
@@ -108,7 +108,7 @@ export default function SignaturePad({
   }, [disabled]);
 
   // Draw line
-  const draw = useCallback((e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+  const draw = useCallback((e: MouseEvent<HTMLCanvasElement> | TouchEvent<HTMLCanvasElement>) => {
     if (!isDrawing || disabled || !lastPoint) return;
 
     const canvas = canvasRef.current;

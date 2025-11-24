@@ -1,3 +1,4 @@
+import { QueryRunner } from 'typeorm';
 import { runQuery } from './base';
 
 export async function findUserIdByEmail(email: string) {
@@ -111,6 +112,188 @@ export async function insertUserFromPaytoday(params: {
 			params.emailVerifiedAt,
 			params.cellPhone ?? null,
 		]
+	);
+}
+
+/**
+ * Verify client belongs to agent
+ * @param clientId - Client user ID
+ * @param agentId - Agent user ID
+ * @returns Client row if found and belongs to agent
+ */
+export async function verifyClientBelongsToAgent(clientId: number | string, agentId: number | string) {
+	return runQuery<any>(
+		'SELECT TOP 1 id FROM users WHERE id = @0 AND onboarded_by_agent_id = @1',
+		[clientId, agentId]
+	);
+}
+
+/**
+ * Check if email exists
+ * @param email - Email address
+ * @returns User row with id if found
+ */
+export async function checkEmailExists(email: string) {
+	return runQuery<any>(
+		'SELECT TOP 1 id FROM users WHERE email=@0',
+		[email]
+	);
+}
+
+/**
+ * Get user by email for login (full user row)
+ * @param email - Email address
+ * @returns Full user row
+ */
+export async function getUserByEmailForLogin(email: string) {
+	return runQuery<any>(
+		'SELECT TOP 1 * FROM users WHERE email=@0',
+		[email]
+	);
+}
+
+/**
+ * Get user by ID with basic fields for token refresh
+ * @param userId - User ID
+ * @returns User row with id, email, cell_phone, roles, kyc_status
+ */
+export async function getUserByIdForRefresh(userId: number | string) {
+	return runQuery<any>(
+		'SELECT TOP 1 id, email, cell_phone, roles, kyc_status FROM users WHERE id = @0',
+		[userId]
+	);
+}
+
+/**
+ * Insert user registration (with transaction support)
+ * @param params - User registration parameters
+ * @param runner - Optional query runner for transactions
+ * @returns Inserted user ID
+ */
+export async function insertUserRegistration(params: {
+	email: string;
+	username: string;
+	passwordHash: string;
+	rolesJson: string;
+	cellPhone?: string | null;
+	verificationToken: string | null;
+	verificationExpiresAt: Date | null;
+	emailVerifiedAt: Date | null;
+	requiresPasswordChange: boolean;
+	createdByAdminId?: number | null;
+}, runner?: QueryRunner) {
+	return runQuery<any>(
+		'INSERT INTO users (email, username, password_hash, roles, cell_phone, email_verification_token, email_verification_expires_at, email_verified_at, requires_password_change, created_by_admin_id) OUTPUT INSERTED.id VALUES (@0,@1,@2,@3,@4,@5,@6,@7,@8,@9)',
+		[
+			params.email.toLowerCase(),
+			params.username,
+			params.passwordHash,
+			params.rolesJson,
+			params.cellPhone ?? null,
+			params.verificationToken,
+			params.verificationExpiresAt,
+			params.emailVerifiedAt,
+			params.requiresPasswordChange ? 1 : 0,
+			params.createdByAdminId ?? null,
+		],
+		runner
+	);
+}
+
+/**
+ * Get user email by ID
+ * @param userId - User ID
+ * @returns User row with email
+ */
+export async function getUserEmailById(userId: string | number) {
+	return runQuery<any>(
+		'SELECT TOP 1 email FROM users WHERE id=@0',
+		[userId]
+	);
+}
+
+/**
+ * Get user KYC status
+ * @param userId - User ID
+ * @returns User row with kyc_status, kyc_passed_at, kyc_valid_until
+ */
+export async function getUserKycStatus(userId: string | number) {
+	return runQuery<any>(
+		'SELECT TOP 1 kyc_status, kyc_passed_at, kyc_valid_until FROM users WHERE id=@0',
+		[userId]
+	);
+}
+
+/**
+ * Get user KYC profile
+ * @param userId - User ID
+ * @returns User row with kyc_status, kyc_passed_at (as verified_at), kyc_valid_until (as expires_at), updated_at
+ */
+export async function getUserKycProfile(userId: string | number) {
+	return runQuery<any>(
+		`SELECT kyc_status, kyc_passed_at as verified_at, kyc_valid_until as expires_at, updated_at FROM users WHERE id=@0`,
+		[userId]
+	);
+}
+
+/**
+ * Update user KYC status to PASSED
+ * @param userId - User ID
+ * @param validUntil - KYC valid until date
+ * @param sessionId - Last KYC session ID
+ * @param runner - Optional query runner for transactions
+ * @returns Update result
+ */
+export async function updateUserKycStatusPassed(
+	userId: string | number,
+	validUntil: Date,
+	sessionId: number | string,
+	runner?: QueryRunner
+) {
+	return runQuery<any>(
+		`UPDATE users 
+		 SET kyc_status='PASSED', kyc_passed_at=GETUTCDATE(), kyc_valid_until=@0, last_kyc_session_id=@1, updated_at=GETUTCDATE()
+		 WHERE id=@2`,
+		[validUntil, sessionId, userId],
+		runner
+	);
+}
+
+/**
+ * Update user KYC passed date and valid until
+ * @param userId - User ID
+ * @param validUntil - KYC valid until date
+ * @param runner - Optional query runner for transactions
+ * @returns Update result
+ */
+export async function updateUserKycPassedDate(
+	userId: string | number,
+	validUntil: Date,
+	runner?: QueryRunner
+) {
+	return runQuery<any>(
+		`UPDATE users SET kyc_passed_at=GETUTCDATE(), kyc_valid_until=@0, updated_at=GETUTCDATE() WHERE id=@1`,
+		[validUntil, userId],
+		runner
+	);
+}
+
+/**
+ * Update user KYC status to FAILED
+ * @param userId - User ID
+ * @param sessionId - Last KYC session ID
+ * @param runner - Optional query runner for transactions
+ * @returns Update result
+ */
+export async function updateUserKycStatusFailed(
+	userId: string | number,
+	sessionId: number | string,
+	runner?: QueryRunner
+) {
+	return runQuery<any>(
+		`UPDATE users SET kyc_status='FAILED', last_kyc_session_id=@0, updated_at=GETUTCDATE() WHERE id=@1`,
+		[sessionId, userId],
+		runner
 	);
 }
 

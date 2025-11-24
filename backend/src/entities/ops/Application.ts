@@ -27,6 +27,9 @@ export class Application {
   @Column({ name: 'computed_snapshot', type: 'text', nullable: true })
   computedSnapshot!: string | null;
 
+  @Column({ name: 'api_metadata', type: 'text', nullable: true })
+  apiMetadata!: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'datetime2', default: () => 'GETUTCDATE()' })
   createdAt!: Date;
 

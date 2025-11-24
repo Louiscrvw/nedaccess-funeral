@@ -36,6 +36,9 @@ export class AgentApplication {
   @Column('nvarchar', { length: 500, nullable: true })
   notes?: string;
 
+  @Column('text', { nullable: true })
+  apiMetadata?: string | null;
+
   @CreateDateColumn()
   createdAt!: Date;
 

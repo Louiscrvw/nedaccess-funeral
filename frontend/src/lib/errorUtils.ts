@@ -101,6 +101,37 @@ export function parseKycError(error: any): ParsedKycError | null {
  * Format error messages for display in UI components
  */
 export function formatErrorMessage(error: any): string {
+  // Handle validation errors (from Zod validation)
+  if (error?.response?.data?.error === 'invalid_body') {
+    const details = error.response.data.details;
+    if (details && typeof details === 'object') {
+      const fieldErrors: string[] = [];
+      
+      // Extract field-specific errors
+      Object.keys(details).forEach(key => {
+        if (key === '_errors') return;
+        
+        const fieldData = details[key];
+        if (fieldData && typeof fieldData === 'object' && Array.isArray(fieldData._errors)) {
+          const fieldName = key.replace(/_/g, ' ').replace(/([A-Z])/g, ' $1').trim();
+          const capitalizedFieldName = fieldName.charAt(0).toUpperCase() + fieldName.slice(1);
+          fieldErrors.push(`${capitalizedFieldName}: ${fieldData._errors[0]}`);
+        }
+      });
+      
+      if (fieldErrors.length > 0) {
+        return `Validation failed:\n${fieldErrors.map(err => `• ${err}`).join('\n')}`;
+      }
+      
+      // If there are general errors
+      if (Array.isArray(details._errors) && details._errors.length > 0) {
+        return details._errors.join(', ');
+      }
+    }
+    
+    return 'Please check your input and try again';
+  }
+  
   // Handle KYC validation errors
   const kycError = parseKycError(error);
   if (kycError) {
@@ -110,7 +141,7 @@ export function formatErrorMessage(error: any): string {
     if (kycError.documentRole) {
       const roleGuidance = getDocumentRoleGuidance(kycError.documentRole, kycError.details.errors || []);
       if (roleGuidance) {
-        message += `\n\n💡 ${roleGuidance}`;
+        message += `\n\n[TIP] ${roleGuidance}`;
       }
     }
     

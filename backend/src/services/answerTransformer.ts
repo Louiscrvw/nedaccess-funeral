@@ -46,7 +46,7 @@ function detectRepeatingSections(answers: RawAnswer[]): Set<string> {
   // Count occurrences of each base section
   for (const answer of answers) {
     const parts = answer.field_key.split('.');
-    if (parts.length > 1) {
+    if (parts.length > 1 && parts[0]) {
       const baseKey = parts[0];
       sectionCounts.set(baseKey, (sectionCounts.get(baseKey) || 0) + 1);
     }
@@ -58,7 +58,7 @@ function detectRepeatingSections(answers: RawAnswer[]): Set<string> {
   
   for (const answer of answers) {
     const parts = answer.field_key.split('.');
-    if (parts.length > 1) {
+    if (parts.length > 1 && parts[0]) {
       const baseKey = parts[0];
       const fieldKey = parts.slice(1).join('.');
       
@@ -78,7 +78,7 @@ function detectRepeatingSections(answers: RawAnswer[]): Set<string> {
   // If a section has any field that appears more than once, it's repeating
   for (const answer of answers) {
     const parts = answer.field_key.split('.');
-    if (parts.length > 1) {
+    if (parts.length > 1 && parts[0]) {
       const baseKey = parts[0];
       if ((fieldOccurrences.get(answer.field_key) || 0) > 1) {
         repeatingSections.add(baseKey);
@@ -101,9 +101,11 @@ function groupRepeatingSections(answers: RawAnswer[], repeatingSections: Set<str
   // First pass: handle repeating sections
   for (let i = 0; i < answers.length; i++) {
     const answer = answers[i];
+    if (!answer) continue;
+    
     const parts = answer.field_key.split('.');
     
-    if (parts.length > 1) {
+    if (parts.length > 1 && parts[0]) {
       const baseKey = parts[0];
       const fieldKey = parts.slice(1).join('.');
       
@@ -136,10 +138,12 @@ function groupRepeatingSections(answers: RawAnswer[], repeatingSections: Set<str
   
   // Finalize repeating sections - add last items
   for (const [baseKey, currentItem] of sectionCurrentItem.entries()) {
-    if (Object.keys(currentItem).length > 0) {
+    if (baseKey && Object.keys(currentItem).length > 0) {
       sectionArrays.get(baseKey)!.push(currentItem);
     }
-    result[baseKey] = sectionArrays.get(baseKey);
+    if (baseKey) {
+      result[baseKey] = sectionArrays.get(baseKey);
+    }
   }
   
   // Second pass: handle non-repeating fields
@@ -147,6 +151,8 @@ function groupRepeatingSections(answers: RawAnswer[], repeatingSections: Set<str
     if (processedAnswers.has(i)) continue;
     
     const answer = answers[i];
+    if (!answer) continue;
+    
     const flatKey = answer.field_key.replace(/\./g, '_');
     const parsedValue = parseFieldValue(answer.field_value);
     result[flatKey] = parsedValue;

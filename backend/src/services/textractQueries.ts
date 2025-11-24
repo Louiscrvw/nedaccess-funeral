@@ -6,6 +6,9 @@ export async function startQueriesAnalysis(
   s3Key: string,
   queries: Array<{ text: string; alias: string }>
 ): Promise<string> {
+  if (!textract) {
+    throw new Error('Textract client not initialized');
+  }
   const q = queries.map((qq) => ({ Text: qq.text, Alias: qq.alias.slice(0, 32), Pages: ['1'] }));
   const out = await textract.send(new StartDocumentAnalysisCommand({
     DocumentLocation: { S3Object: { Bucket: s3Bucket, Name: s3Key } },
@@ -16,6 +19,9 @@ export async function startQueriesAnalysis(
 }
 
 export async function pollQueriesResult(jobId: string, timeoutMs = 120_000): Promise<any> {
+  if (!textract) {
+    throw new Error('Textract client not initialized');
+  }
   const t0 = Date.now();
   let nextToken: string | undefined;
   const pages: any[] = [];

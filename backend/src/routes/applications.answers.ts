@@ -199,7 +199,7 @@ router.get('/:id/answers', requireAuth, blockAgents, limiter, requireOwnerOrRole
 });
 
 // GET /applications/:id/sections — owner read of section/group/repeater data
-router.get('/:id/sections', requireAuth, blockAgents, limiter, requireOwnerOrRole(), async (req, res) => {
+router.get('/:id/sections', requireAuth, limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
@@ -216,7 +216,7 @@ router.get('/:id/sections', requireAuth, blockAgents, limiter, requireOwnerOrRol
 });
 
 // GET /applications/:id/state — combined scalars and sections for editing
-router.get('/:id/state', requireAuth, blockAgents, limiter, requireOwnerOrRole(), async (req, res) => {
+router.get('/:id/state', requireAuth, limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);

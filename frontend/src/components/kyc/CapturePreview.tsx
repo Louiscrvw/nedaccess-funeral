@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEventHandler } from 'react';
 import { 
   Box, 
   Button, 
@@ -129,7 +129,7 @@ export default function CapturePreview({
     onValid(file, captureMetadata);
   };
 
-  const onChange: React.ChangeEventHandler<HTMLInputElement> = async (e) => {
+  const onChange: ChangeEventHandler<HTMLInputElement> = async (e) => {
     const f = e.target.files?.[0];
     if (f) validateAndSet(f, {
       live: false,

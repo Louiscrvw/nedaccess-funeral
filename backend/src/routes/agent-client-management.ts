@@ -1,6 +1,6 @@
 import { Router, type Request, type Router as ExpressRouter } from 'express';
 import { z } from 'zod';
-import { AppDataSource } from '../config/typeorm.ops.minimal';
+import { AppDataSource } from '../config/typeorm.ops';
 import { requireAuth } from '../middleware/auth';
 import { requireAgentOrOwner } from '../middleware/agent';
 import { audit } from '../services/audit';
@@ -254,7 +254,7 @@ router.post('/agents/clients', requireAuth, requireAgentOrOwner(), async (req: A
   }
 });
 
-// GET /agents/clients/search?email=xxx or ?phone=xxx or ?id_number=xxx - Check if user exists
+// GET /agents/clients/search?email=xxx or ?phone=xxx or ?id_number=xxx&id_type=xxx - Check if user exists
 // IMPORTANT: This route MUST come BEFORE /agents/clients/:userId to avoid "search" being treated as :userId
 router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (req: AuthenticatedRequest, res) => {
   try {
@@ -263,6 +263,7 @@ router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (
     const email = req.query.email as string | undefined;
     const phone = req.query.phone as string | undefined;
     const idNumber = req.query.id_number as string | undefined;
+    const idType = req.query.id_type as string | undefined;
     
     if (!email && !phone && !idNumber) {
       return res.status(400).json({ error: 'email_phone_or_id_number_required' });
@@ -295,19 +296,36 @@ router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (
         WHERE cell_phone = @0
       `, [phone]);
     } else if (idNumber) {
-      // Search by ID number (national ID, passport, or driver's license) in identities table
-      user = await AppDataSource.query(`
-        SELECT TOP 1 
-          u.id,
-          u.email,
-          u.cell_phone,
-          u.username,
-          u.onboarded_by_agent_id,
-          u.created_at
-        FROM users u
-        INNER JOIN identities i ON i.user_id = u.id
-        WHERE i.id_number = @0
-      `, [idNumber]);
+      // Search by ID number with optional ID type filter
+      if (idType) {
+        // Search with specific ID type
+        user = await AppDataSource.query(`
+          SELECT TOP 1 
+            u.id,
+            u.email,
+            u.cell_phone,
+            u.username,
+            u.onboarded_by_agent_id,
+            u.created_at
+          FROM users u
+          INNER JOIN identities i ON i.user_id = u.id
+          WHERE i.id_number = @0 AND i.id_type = @1
+        `, [idNumber, idType]);
+      } else {
+        // Search across all ID types (backward compatibility)
+        user = await AppDataSource.query(`
+          SELECT TOP 1 
+            u.id,
+            u.email,
+            u.cell_phone,
+            u.username,
+            u.onboarded_by_agent_id,
+            u.created_at
+          FROM users u
+          INNER JOIN identities i ON i.user_id = u.id
+          WHERE i.id_number = @0
+        `, [idNumber]);
+      }
     }
     
     if (!user || !user.length) {

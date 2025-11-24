@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { AuthApi, KycApi, refreshCsrfToken } from '../lib/api';
 import logger from '../lib/logger';
 import { startAutoRefresh, stopAutoRefresh, isAutoRefreshActive } from '../lib/authRefresh';
+import { useActivityRefresh } from '../hooks/useActivityRefresh';
 
 
 type User = { 
@@ -57,16 +58,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   currentProductKey: null,
   setUser: (user) => {
     logger.auth('Setting user in store', { userId: user?.id, email: user?.email, cellPhone: user?.cellPhone, roles: user?.roles });
-    if (user) {
-      try { localStorage.setItem('user', JSON.stringify(user)); } catch {}
-    }
+    // SECURITY: Do not persist user data to localStorage - rely on server-side session validation
     set({ user });
   },
   setKycPassed: () => set((state) => {
     const nowIso = new Date().toISOString();
     const nextUser = state.user ? { ...state.user, kycStatus: 'PASSED', kycPassedAt: nowIso } : state.user;
     logger.auth('KYC status updated to PASSED', { userId: nextUser?.id, kycPassedAt: nowIso });
-    try { if (nextUser) localStorage.setItem('user', JSON.stringify(nextUser)); } catch {}
+    // SECURITY: Do not persist user data to localStorage - rely on server-side session validation
     return { user: nextUser } as Partial<AuthState> as AuthState;
   }),
   setCurrentApplication: (id) => {
@@ -83,34 +82,49 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   hydrate: () => {
     logger.auth('Hydrating auth state from localStorage');
     try {
-      // One-time migration from VerifyToday* to NedAccess*
+      // SECURITY: Clear any legacy user data from localStorage
+      // User authentication state should only come from server-side session validation
       try {
-        const legacyUser = localStorage.getItem('VerifyToday:user');
-        if (legacyUser && !localStorage.getItem('user')) {
-          localStorage.setItem('user', legacyUser);
-          localStorage.removeItem('VerifyToday:user');
-        }
-        // Clean up legacy tokens (no longer used)
+        localStorage.removeItem('VerifyToday:user');
+        localStorage.removeItem('user');
         localStorage.removeItem('VerifyToday:accessToken');
         localStorage.removeItem('accessToken');
       } catch {}
 
-      const raw = localStorage.getItem('user');
-      if (raw) {
-        const u = JSON.parse(raw);
-        const appIdStored = localStorage.getItem('currentApplicationId');
-        const prodKeyStored = localStorage.getItem('currentProductKey');
-        logger.auth('Restored user from localStorage', { userId: u?.id, email: u?.email, cellPhone: u?.cellPhone, appId: appIdStored, productKey: prodKeyStored });
-        set({ user: u, currentApplicationId: appIdStored ? Number(appIdStored) : null, currentProductKey: prodKeyStored || null, initialized: true, hasAttemptedAuth: false });
-        return;
-      }
+      // Only restore non-sensitive application state (currentApplicationId, currentProductKey)
+      const appIdStored = localStorage.getItem('currentApplicationId');
+      const prodKeyStored = localStorage.getItem('currentProductKey');
+      
+      // Get current state to preserve user if already set (e.g., after login)
+      const currentState = get();
+      const hasExistingUser = !!currentState.user;
+      
+      logger.auth('Hydrating non-sensitive state', { 
+        appId: appIdStored, 
+        productKey: prodKeyStored,
+        hasExistingUser,
+        preserveUser: hasExistingUser
+      });
+      
+      // Only clear user state if store is truly uninitialized (first page load/hard refresh)
+      // Preserve user state if it exists (e.g., after successful login before navigation)
+      set({ 
+        user: hasExistingUser ? currentState.user : null, // Preserve existing user, or null if uninitialized
+        currentApplicationId: appIdStored ? Number(appIdStored) : null, 
+        currentProductKey: prodKeyStored || null, 
+        initialized: true, 
+        hasAttemptedAuth: hasExistingUser ? currentState.hasAttemptedAuth : false // Preserve hasAttemptedAuth if user exists
+      });
     } catch (error) {
-      logger.warn('AUTH', 'Failed to parse user from localStorage', { error });
+      logger.warn('AUTH', 'Failed to hydrate auth state', { error });
+      const currentState = get();
+      const hasExistingUser = !!currentState.user;
+      set({ 
+        initialized: true, 
+        hasAttemptedAuth: hasExistingUser ? currentState.hasAttemptedAuth : false,
+        user: hasExistingUser ? currentState.user : null
+      });
     }
-    const appIdStored = localStorage.getItem('currentApplicationId');
-    const prodKeyStored = localStorage.getItem('currentProductKey');
-    logger.auth('No user found in localStorage, setting defaults', { appId: appIdStored, productKey: prodKeyStored });
-    set({ currentApplicationId: appIdStored ? Number(appIdStored) : null, currentProductKey: prodKeyStored || null, initialized: true, hasAttemptedAuth: false });
   },
   fetchMe: async () => {
     set({ hasAttemptedAuth: true });
@@ -152,7 +166,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       
       set({ user });
-      try { localStorage.setItem('user', JSON.stringify(data)); } catch {}
+      // SECURITY: Do not persist user data to localStorage - rely on server-side session validation
       
       // Start auto-refresh if user is authenticated
       if (user) {
@@ -161,6 +175,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (e) {
       logger.error('AUTH', 'Failed to fetch current user', { error: e });
       set({ user: null });
+      // SECURITY: Ensure no user data remains in localStorage
       try { 
         localStorage.removeItem('user');
       } catch {}
@@ -199,6 +214,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       logger.auth('Clearing auth state and localStorage');
       set({ user: null, hasAttemptedAuth: true, currentApplicationId: null, currentProductKey: null });
       try {
+        // SECURITY: Clear all auth-related data from localStorage
         localStorage.removeItem('user');
         localStorage.removeItem('currentApplicationId');
         localStorage.removeItem('currentProductKey');
@@ -208,20 +224,66 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 }));
 
 export function RequireAuth({ children }: PropsWithChildren) {
-  const { user, fetchMe, hydrate, initialized, hasAttemptedAuth } = useAuthStore();
+  const { user, fetchMe, hydrate, initialized, hasAttemptedAuth, setHasAttemptedAuth } = useAuthStore();
   const navigate = useNavigate();
+  const [isLoading, setIsLoading] = useState(true);
+  // Initialize activity tracking hook (tracks user activity for smart refresh)
+  useActivityRefresh();
+
+  // SECURITY: Clear localStorage user data on page load (handles hard refresh)
+  useEffect(() => {
+    logger.auth('RequireAuth: clearing localStorage user data on page load');
+    try {
+      localStorage.removeItem('user');
+    } catch {}
+  }, []);
+
+  // SECURITY: Clear sensitive auth state before page unload
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      logger.auth('RequireAuth: clearing auth state on page unload');
+      try {
+        localStorage.removeItem('user');
+      } catch {}
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, []);
 
   useEffect(() => {
-    logger.auth('RequireAuth: hydrating auth state');
-    hydrate();
-  }, [hydrate]);
-
-  useEffect(() => {
-    if (initialized && !user && !hasAttemptedAuth) {
-      logger.auth('RequireAuth: attempting to fetch user');
-      fetchMe();
+    // Only hydrate if not already initialized
+    // Skip hydration if user is already set (e.g., after successful login) to prevent clearing state
+    if (!initialized) {
+      logger.auth('RequireAuth: hydrating auth state (not initialized)');
+      hydrate();
+    } else if (user) {
+      logger.auth('RequireAuth: skipping hydration - user already set', { userId: user.id });
+    } else {
+      logger.auth('RequireAuth: hydrating auth state (initialized but no user)');
+      hydrate();
     }
-  }, [initialized, user, hasAttemptedAuth, fetchMe]);
+  }, [hydrate, initialized, user]);
+
+  // SECURITY: Always validate with server on mount, regardless of localStorage state
+  // BUT: Skip validation if user is already set (e.g., after successful login)
+  useEffect(() => {
+    if (initialized && !hasAttemptedAuth && !user) {
+      logger.auth('RequireAuth: validating session with server (no user found)');
+      setIsLoading(true);
+      fetchMe().finally(() => {
+        setIsLoading(false);
+      });
+    } else if (initialized) {
+      setIsLoading(false);
+      // If user is already set, mark as attempted to prevent unnecessary re-validation
+      if (user && !hasAttemptedAuth) {
+        logger.auth('RequireAuth: user already set, skipping server validation');
+        setHasAttemptedAuth(true);
+      }
+    }
+  }, [initialized, hasAttemptedAuth, user, fetchMe, setHasAttemptedAuth]);
 
   useEffect(() => {
     // Start auto-refresh if user exists and auto-refresh is not already active
@@ -232,20 +294,33 @@ export function RequireAuth({ children }: PropsWithChildren) {
   }, [user]);
 
   useEffect(() => {
-    if (initialized && user === null && hasAttemptedAuth) {
+    if (initialized && !isLoading && user === null && hasAttemptedAuth) {
       logger.auth('RequireAuth: redirecting to login - no authenticated user');
       navigate('/login');
     }
-  }, [initialized, user, hasAttemptedAuth, navigate]);
+  }, [initialized, isLoading, user, hasAttemptedAuth, navigate]);
 
-  if (!initialized) {
-    logger.debug('AUTH', 'RequireAuth: not initialized yet');
-    return null;
+  // Show loading state while validating session
+  if (!initialized || isLoading) {
+    logger.debug('AUTH', 'RequireAuth: validating session', { initialized, isLoading });
+    return (
+      <div style={{ 
+        display: 'flex', 
+        alignItems: 'center', 
+        justifyContent: 'center', 
+        minHeight: '50vh' 
+      }}>
+        <div>Loading...</div>
+      </div>
+    );
   }
+  
+  // Only render children after successful server validation
   if (!user) {
-    logger.debug('AUTH', 'RequireAuth: no user, not rendering children');
+    logger.debug('AUTH', 'RequireAuth: no user after validation, not rendering children');
     return null;
   }
+  
   logger.debug('AUTH', 'RequireAuth: rendering protected content', { userId: user.id });
   return children;
 }
@@ -384,6 +459,7 @@ export function RequireAgent({ children }: PropsWithChildren) {
     initCsrf();
   }, [retryCount]);
   
+  // Redirect non-agents to home (only check on user change, not navigate changes)
   useEffect(() => {
     const roles = user?.roles || [];
     const isAgent = roles.includes('agent') || roles.includes('ops');
@@ -391,7 +467,8 @@ export function RequireAgent({ children }: PropsWithChildren) {
       logger.auth('RequireAgent: redirecting to home - user not agent', { userId: user?.id, roles: user?.roles });
       navigate('/');
     }
-  }, [user, navigate]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]); // Only depend on user, not navigate
   
   if (!user || !((user.roles || []).includes('agent') || (user.roles || []).includes('ops'))) {
     logger.debug('AUTH', 'RequireAgent: not rendering children - not agent', { userId: user?.id, roles: user?.roles });

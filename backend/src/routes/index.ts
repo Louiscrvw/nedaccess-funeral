@@ -8,6 +8,7 @@ import appAnswers from './applications.answers';
 import appSection from './applications.section';
 import appSubmit from './applications.submit';
 import appCancel from './applications.cancel';
+import appMetadata from './applications.metadata';
 import documents from './documents';
 import kycLiveness from './kyc.liveness';
 import kycIdentity from './kyc.identity';
@@ -42,6 +43,7 @@ import agentClientManagement from './agent-client-management';
 import agentKyc from './agent-kyc';
 import profile from './profile';
 import workflowApplications from './workflow.applications';
+import orchestration from './orchestration';
 
 const router = Router();
 
@@ -57,6 +59,7 @@ router.use('/applications', appAnswers);
 router.use('/applications', appSection);
 router.use('/applications', appSubmit);
 router.use('/applications', appCancel);
+router.use('/applications', appMetadata);
 router.use('/', documents);
 router.use('/', kycLiveness);
 router.use('/', kycIdentity);
@@ -91,6 +94,7 @@ router.use('/', agentForms);
 router.use('/', agentClientManagement);
 router.use('/', agentKyc);
 router.use('/', workflowApplications);
+router.use('/orchestrate', orchestration);
 
 // Debug helper to list registered routes (temporary diagnostic)
 router.get('/__routes', (_req, res) => {

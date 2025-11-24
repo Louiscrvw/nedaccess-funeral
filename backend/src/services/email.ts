@@ -114,7 +114,7 @@ export async function sendKycCompletionEmail(data: {
     const template = await renderKycFailed({
       email: data.email,
       kycSessionId: data.kycSessionId,
-      reason: data.reason,
+      ...(data.reason && { reason: data.reason }),
       frontendUrl: config.urls.frontend,
       canRetry: true
     });

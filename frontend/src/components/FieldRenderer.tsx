@@ -1,4 +1,5 @@
 import { Controller, useFormContext } from 'react-hook-form';
+import type { ReactNode } from 'react';
 import { TextField, MenuItem, Switch, FormControlLabel, Stack, Typography, Box, Tooltip } from '@mui/material';
 import { LookupsApi } from '../lib/api';
 import { useQuery } from '@tanstack/react-query';
@@ -42,7 +43,7 @@ export default function FieldRenderer({
   const name = pathPrefix ? `${pathPrefix}.${field.key}` : field.key;
 
   // Wrapper component for pre-filled fields
-  const FieldWrapper = ({ children }: { children: React.ReactNode }) => {
+  const FieldWrapper = ({ children }: { children: ReactNode }) => {
     if (!ocrMetadata?.isPreFilled) return <>{children}</>;
     
     return (
@@ -170,7 +171,17 @@ export default function FieldRenderer({
       queryKey: ['lookups', field.optionsCategory],
       queryFn: async () => (await LookupsApi.list(field.optionsCategory as string)).data as any[],
     });
-    const options = (q.data || []).map((o: any) => ({ value: o.value ?? o.key ?? o.id ?? o.label, label: o.label ?? String(o.value ?? o.key ?? o.id) }));
+    // Map and deduplicate options by value to prevent duplicate dropdown entries
+    const rawOptions = (q.data || []).map((o: any) => ({ value: o.value ?? o.key ?? o.id ?? o.label, label: o.label ?? String(o.value ?? o.key ?? o.id) }));
+    const seen = new Set<string | number>();
+    const options = rawOptions.filter((opt: any) => {
+      const val = opt.value;
+      if (seen.has(val)) {
+        return false;
+      }
+      seen.add(val);
+      return true;
+    });
     return (
       <FieldWrapper>
         <Box>

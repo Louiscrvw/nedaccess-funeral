@@ -100,14 +100,17 @@ export async function getDocumentTextDetection(
               NextToken: nextToken,
             }));
 
-            return {
+            const result: any = {
               jobId,
               status: response.JobStatus as any,
-              statusMessage: response.StatusMessage,
               blocks: response.Blocks,
               nextToken: response.NextToken,
               warnings: response.Warnings,
             };
+            if (response.StatusMessage !== undefined) {
+              result.statusMessage = response.StatusMessage;
+            }
+            return result;
           },
           options
         )
@@ -118,14 +121,17 @@ export async function getDocumentTextDetection(
               JobId: jobId,
             }));
 
-            return {
+            const result: any = {
               jobId,
               status: response.JobStatus as any,
-              statusMessage: response.StatusMessage,
-              blocks: response.Blocks,
-              nextToken: response.NextToken,
-              warnings: response.Warnings,
             };
+            if (response.StatusMessage !== undefined) {
+              result.statusMessage = response.StatusMessage;
+            }
+            if (response.Blocks) result.blocks = response.Blocks;
+            if (response.NextToken) result.nextToken = response.NextToken;
+            if (response.Warnings) result.warnings = response.Warnings;
+            return result;
           },
           options
         );
@@ -230,14 +236,17 @@ export async function getDocumentAnalysis(
               NextToken: nextToken,
             }));
 
-            return {
+            const result: any = {
               jobId,
               status: response.JobStatus as any,
-              statusMessage: response.StatusMessage,
-              blocks: response.Blocks,
-              nextToken: response.NextToken,
-              warnings: response.Warnings,
             };
+            if (response.StatusMessage !== undefined) {
+              result.statusMessage = response.StatusMessage;
+            }
+            if (response.Blocks) result.blocks = response.Blocks;
+            if (response.NextToken) result.nextToken = response.NextToken;
+            if (response.Warnings) result.warnings = response.Warnings;
+            return result;
           },
           options
         )
@@ -248,14 +257,17 @@ export async function getDocumentAnalysis(
               JobId: jobId,
             }));
 
-            return {
+            const result: any = {
               jobId,
               status: response.JobStatus as any,
-              statusMessage: response.StatusMessage,
               blocks: response.Blocks,
               nextToken: response.NextToken,
               warnings: response.Warnings,
             };
+            if (response.StatusMessage !== undefined) {
+              result.statusMessage = response.StatusMessage;
+            }
+            return result;
           },
           options
         );

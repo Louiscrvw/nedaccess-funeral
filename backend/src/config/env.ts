@@ -7,6 +7,7 @@ dotenv.config();
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(0).max(65535).default(3000),
+  MAINTENANCE_MODE: z.coerce.boolean().default(false),
   SESSION_SECRET: z.string().min(10).optional(),
   // OPS DB (verifytoday)
   OPS_DB_HOST: z.string().min(1),
@@ -84,8 +85,8 @@ const EnvSchema = z.object({
     (val) => val.length >= 32,
     { message: 'JWT_SECRET must be at least 32 characters long for security' }
   ),
-  JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
-  JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
+  JWT_ACCESS_EXPIRES_IN: z.string().default('1h'),
+  JWT_REFRESH_EXPIRES_IN: z.string().default('5d'), // Match absolute session limit
   // Email
   EMAIL_API_KEY: z.string().optional(),
   EMAIL_FROM_ADDRESS: z.string().email().default('noreply@verifytoday.com'),
@@ -151,6 +152,13 @@ const EnvSchema = z.object({
   SFTP_MAX_RETRY_ATTEMPTS: z.coerce.number().int().positive().default(6),
   SFTP_FAILURE_NOTIFICATION_EMAIL: z.string().email().optional(),
   SFTP_ENCRYPTION_KEY: z.string().min(32).optional(),
+  // Nedbank API Configuration
+  NEDBANK_API_BASE_URL: z.string().url().optional(),
+  NEDBANK_API_KEY: z.string().optional(),
+  NEDBANK_API_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
+  NEDBANK_API_ENABLED: z.coerce.boolean().default(false),
+  // Cookie Configuration
+  COOKIE_DOMAIN: z.string().optional(), // Domain for cookies in production (e.g., '.example.com')
 });
 
 export type Env = z.infer<typeof EnvSchema>;

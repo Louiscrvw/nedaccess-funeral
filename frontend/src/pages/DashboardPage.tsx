@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState, useEffect, type FC, type ReactNode, type ChangeEvent, type FormEvent, type MouseEvent, type KeyboardEvent, type ChangeEventHandler } from 'react';
 import { 
   Typography, 
   Button, 
@@ -168,7 +168,7 @@ export function DashboardPage() {
   });
 
   // Debug logging for KYC profile query
-  React.useEffect(() => {
+  useEffect(() => {
     logger.debug('DASHBOARD', 'Profile Query State', {
       hasUser: !!user,
       userId: user?.id,
@@ -448,7 +448,7 @@ export function DashboardPage() {
                       Date of Birth
                     </Typography>
                     <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                      {dob ? formatDateDMY(dob) : '—'}
+                      {dob ? formatDateDMY(dob) : '-'}
                     </Typography>
                   </Box>
                   <Box>
@@ -456,7 +456,7 @@ export function DashboardPage() {
                       Country
                     </Typography>
                     <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                      {country || '—'}
+                      {country || '-'}
                     </Typography>
                   </Box>
                   <Box>
@@ -464,7 +464,7 @@ export function DashboardPage() {
                       Gender
                     </Typography>
                     <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                      {gender || '—'}
+                      {gender || '-'}
                     </Typography>
                   </Box>
                   <Box>
@@ -472,7 +472,7 @@ export function DashboardPage() {
                       Verified
                     </Typography>
                     <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                      {verifiedAt ? formatDateDMY(verifiedAt) : '—'}
+                      {verifiedAt ? formatDateDMY(verifiedAt) : '-'}
                     </Typography>
                   </Box>
                 </Box>
@@ -528,16 +528,22 @@ export function DashboardPage() {
                 ? 'Loading verification status...'
                 : isVerified 
                   ? `Your identity has been successfully verified${kycStatusData?.lastPassedAt ? ` on ${formatDateDMY(kycStatusData.lastPassedAt)}` : ''}. You can now apply for Nedbank Namibia banking products.`
-                  : hasFailed
-                    ? 'Verification failed. Please try again with clearer documents.'
-                    : 'Complete your identity verification to access all banking services.'
+                  : (kycStatusData?.kycStatus === 'PASSED' && !kycStatusData?.hasIdentity)
+                    ? 'Your verification status shows as passed, but identity data is missing. Please retry verification.'
+                    : hasFailed
+                      ? 'Verification failed. Please try again with clearer documents.'
+                      : 'Complete your identity verification to access all banking services.'
               }
             </Typography>
             
             <Button
               variant={isVerified ? "outlined" : "contained"}
               fullWidth
-              onClick={() => navigate(isVerified ? '/vault' : '/kyc')}
+              onClick={() => {
+                // Allow retry if PASSED but no identity (orphaned state)
+                const canRetryKyc = kycStatusData?.kycStatus === 'PASSED' && !kycStatusData?.hasIdentity;
+                navigate(isVerified ? '/vault' : canRetryKyc ? '/kyc-verify' : '/kyc');
+              }}
               sx={{
                 ...(isVerified ? {
                   borderColor: 'success.main',
@@ -545,6 +551,11 @@ export function DashboardPage() {
                   '&:hover': {
                     borderColor: 'success.dark',
                     backgroundColor: (t) => t.palette.success.light,
+                  }
+                } : (kycStatusData?.kycStatus === 'PASSED' && !kycStatusData?.hasIdentity) ? {
+                  background: (t) => t.palette.gradients.warning,
+                  '&:hover': {
+                    background: (t) => t.palette.gradients.warning,
                   }
                 } : {
                   background: (t) => t.palette.gradients.warning,
@@ -554,7 +565,12 @@ export function DashboardPage() {
                 })
               }}
             >
-              {isVerified ? 'View Certificate' : 'Complete Verification'}
+              {isVerified 
+                ? 'View Certificate' 
+                : (kycStatusData?.kycStatus === 'PASSED' && !kycStatusData?.hasIdentity)
+                  ? 'Retry Verification'
+                  : 'Complete Verification'
+              }
             </Button>
           </Paper>
 

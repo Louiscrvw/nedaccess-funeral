@@ -129,7 +129,7 @@ export class FaceLivenessService {
     try {
       const rekognition = await getRekognition();
 
-      const result = await retryWithBackoff(
+      const awsResponse = await retryWithBackoff(
         async () => {
           return await rekognition.send(new GetFaceLivenessSessionResultsCommand({
             SessionId: sessionId,
@@ -139,14 +139,14 @@ export class FaceLivenessService {
       );
 
       // Extract results
-      const status = result.Status as 'SUCCEEDED' | 'FAILED' | 'IN_PROGRESS' | undefined;
-      const confidence = result.Confidence ?? null;
-      const statusMessage = result.Status || 'Unknown';
+      const status = awsResponse.Status as 'SUCCEEDED' | 'FAILED' | 'IN_PROGRESS' | undefined;
+      const confidence = awsResponse.Confidence ?? null;
+      const statusMessage = awsResponse.Status || 'Unknown';
 
       // Extract reference image if available
       let referenceImage: Uint8Array | undefined;
-      if (result.ReferenceImage?.Bytes) {
-        const bytes = result.ReferenceImage.Bytes;
+      if (awsResponse.ReferenceImage?.Bytes) {
+        const bytes = awsResponse.ReferenceImage.Bytes;
         if (typeof bytes === 'string') {
           // Base64 encoded
           referenceImage = new Uint8Array(Buffer.from(bytes, 'base64'));
@@ -157,8 +157,8 @@ export class FaceLivenessService {
 
       // Extract audit images if available
       const auditImages: Uint8Array[] = [];
-      if (result.AuditImages) {
-        for (const auditImage of result.AuditImages) {
+      if (awsResponse.AuditImages) {
+        for (const auditImage of awsResponse.AuditImages) {
           if (auditImage.Bytes) {
             const bytes = auditImage.Bytes;
             if (typeof bytes === 'string') {
@@ -172,13 +172,16 @@ export class FaceLivenessService {
 
       console.log(`✅ [Face Liveness] Results retrieved: status=${status}, confidence=${confidence}`);
 
-      return {
+      const result: LivenessResult = {
         status: status || 'FAILED',
         confidence,
         statusMessage,
-        referenceImage,
         auditImages,
       };
+      if (referenceImage !== undefined && referenceImage !== null) {
+        result.referenceImage = referenceImage;
+      }
+      return result;
 
     } catch (error: any) {
       // Check for session not found

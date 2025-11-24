@@ -175,6 +175,7 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const appRows = [result.app];
     const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
+    const sectionsTable = result.isAgentApplication ? 'agent_application_section_answers' : 'application_section_answers';
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
     // Get user_id from application for KYC queries
@@ -182,7 +183,7 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
     
     const [answers, sections, documents, kycSession, identities, comparisons] = await Promise.all([
       AppDataSource.query(`SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`, [id]),
-      AppDataSource.query('SELECT section_key, section_data FROM application_section_answers WHERE application_id=@0', [id]),
+      AppDataSource.query(`SELECT section_key, section_data FROM ${sectionsTable} WHERE application_id=@0`, [id]),
       AppDataSource.query('SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0', [id]),
       userId ? AppDataSource.query('SELECT TOP 1 id, status, notes, created_at FROM kyc_sessions WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
       userId ? AppDataSource.query('SELECT TOP 1 last_name AS surname, first_name AS first_names, id_type, id_number, date_of_birth AS dob, nationality AS country, sex AS gender FROM identities WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE user_id=@0) ORDER BY id DESC', [userId]) : Promise.resolve([]),
@@ -261,22 +262,22 @@ router.post('/applications/:id/edit-section', requireApiKey(['applications:edit'
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_request' });
     const { sectionKey, json, reason } = req.body || {};
     if (!sectionKey || json === undefined) return res.status(400).json({ error: 'invalid_body' });
-    const prev = await AppDataSource.query('SELECT TOP 1 section_json FROM application_section_answers WHERE application_id=@0 AND section_key=@1', [id, sectionKey]);
+    const prev = await AppDataSource.query('SELECT TOP 1 section_data FROM application_section_answers WHERE application_id=@0 AND section_key=@1', [id, sectionKey]);
     await AppDataSource.query(
       `INSERT INTO application_section_edits (application_id, section_key, old_json, new_json, edited_by, reason)
        VALUES (@0, @1, @2, @3, @4, @5)`,
-      [id, sectionKey, JSON.stringify(prev[0]?.section_json ?? null), JSON.stringify(json ?? null), String((req as any).apiKey?.name || 'api'), reason || null]
+      [id, sectionKey, JSON.stringify(prev[0]?.section_data ?? null), JSON.stringify(json ?? null), String((req as any).apiKey?.name || 'api'), reason || null]
     );
     const secExists = await AppDataSource.query('SELECT TOP 1 1 FROM application_section_answers WHERE application_id=@0 AND section_key=@1', [id, sectionKey]);
     const secVal = JSON.stringify(json);
     if (secExists && secExists.length) {
       await AppDataSource.query(
-        'UPDATE application_section_answers SET section_json=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND section_key=@1',
+        'UPDATE application_section_answers SET section_data=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND section_key=@1',
         [id, sectionKey, secVal]
       );
     } else {
       await AppDataSource.query(
-        'INSERT INTO application_section_answers (application_id, section_key, section_json) VALUES (@0, @1, @2)',
+        'INSERT INTO application_section_answers (application_id, section_key, section_data) VALUES (@0, @1, @2)',
         [id, sectionKey, secVal]
       );
     }
@@ -501,7 +502,7 @@ router.post('/applications', requireApiKey(['applications:write']), logApiKeyReq
     if (sections && Object.keys(sections).length > 0) {
       for (const [key, value] of Object.entries(sections)) {
         await AppDataSource.query(
-          'INSERT INTO application_section_answers (application_id, section_key, section_json) VALUES (@0, @1, @2)',
+          'INSERT INTO application_section_answers (application_id, section_key, section_data) VALUES (@0, @1, @2)',
           [applicationId, key, JSON.stringify(value)]
         );
       }
@@ -570,20 +571,24 @@ router.get(
       }
 
       // Log successful access
-      await logDocumentAccess({
+      const logData: any = {
         documentType: 'application_document',
         documentId: docId,
         apiKeyId,
         accessMethod: 'api_key',
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
         status: 'success',
         disposition: 'attachment',
-      }).catch(console.error);
+      };
+      if (req.ip) logData.ipAddress = req.ip;
+      const ua = req.headers['user-agent'];
+      if (ua) logData.userAgent = ua;
+      await logDocumentAccess(logData).catch(console.error);
 
       // Stream with security headers
       const filename = await getDocumentFilename('application_document', docId);
-      await streamDocument(document, res, { disposition: 'attachment', filename: filename || undefined });
+      const streamOpts: any = { disposition: 'attachment' };
+      if (filename) streamOpts.filename = filename;
+      await streamDocument(document, res, streamOpts);
     } catch (error: any) {
       console.error('[INTEGRATION] Document download failed:', error);
       await logDocumentAccessFailure(req, 'application_document', docId, 'api_key', 'error', error.message).catch(console.error);
@@ -630,12 +635,15 @@ router.post(
 
       // Generate signed URL (10 min expiry)
       const filename = await getDocumentFilename('application_document', docId);
-      const { url, expiresAt } = generateSignedUrl('application_document', docId, {
+      const signedUrlOpts: any = {
         ttlSec: 600,
         disposition: 'attachment',
-        filename: filename || undefined,
         apiKeyId,
-      });
+      };
+      if (filename !== undefined && filename !== null) {
+        signedUrlOpts.filename = filename;
+      }
+      const { url, expiresAt } = generateSignedUrl('application_document', docId, signedUrlOpts);
 
       return res.json({
         download_url: url,

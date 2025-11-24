@@ -1,0 +1,334 @@
+---
+alwaysApply: true
+---
+
+# NedAccess Architecture & Deployment
+
+## System Overview
+NedAccess is a customer onboarding, KYC, and application processing platform for Nedbank Namibia built as a Yarn Berry monorepo.
+
+## Architecture
+
+### Monorepo Structure
+```
+nedaccess/
+├── backend/          # Node.js/TypeScript API server
+├── frontend/         # React/TypeScript SPA
+└── package.json      # Root workspace config
+```
+
+### Tech Stack
+
+**Backend:**
+- **Runtime**: Node.js 20+
+- **Language**: TypeScript
+- **Framework**: Express.js
+- **Database**: MS SQL Server (Azure SQL or on-prem)
+- **ORM**: TypeORM with MS SQL driver
+- **Process Manager**: PM2
+- **Package Manager**: Yarn Berry 4.10.3 (node-modules linker)
+
+**Frontend:**
+- **Framework**: React 19 + Vite 7
+- **Language**: TypeScript
+- **UI Library**: Material-UI (MUI) v6
+- **State**: React Query (TanStack Query)
+- **Routing**: React Router v7
+- **Build**: Vite (static assets)
+- **Serving**: `serve` via PM2
+
+### Database
+- **Type**: MS SQL Server
+- **Connection**: mssql driver with TypeORM
+- **Migrations**: TypeORM migrations in `backend/src/migrations/`
+- **Entities**: `backend/src/entities/`
+
+### Workers (Background Processes)
+1. **KYC Worker** (`kyc-worker-staging`) - Processes KYC verification tasks
+2. **Textract Worker** (`textract-worker-staging`) - AWS Textract OCR processing
+
+## Deployment Architecture
+
+### Environment: Staging
+**Server**: Ubuntu server at `102.218.213.61` (WireGuard VPN)
+**Domain**: `nedaccess.today-ww.net`
+**SSH User**: `deployer`
+**SSH Key**: `~/.ssh/id_ed25519`
+
+### Deployed Components
+
+| Component | PM2 App Name | Port | Path | Serving |
+|-----------|-------------|------|------|---------|
+| Backend API | `backend-staging` | 4001 | `/var/www/backend-staging/current` | Node.js |
+| Frontend SPA | `frontend-staging` | 3000 | `/var/www/frontend-staging/current` | serve -s dist |
+| KYC Worker | `kyc-worker-staging` | - | - | Background |
+| Textract Worker | `textract-worker-staging` | - | - | Background |
+
+### Reverse Proxy (nginx)
+- Frontend static files served from `/var/www/frontend-staging-static/`
+- Backend API proxied from `http://127.0.0.1:4001`
+- Public URL: `https://nedaccess.today-ww.net`
+
+## Deployment Process
+
+### PowerShell Deployment Scripts
+
+**Backend**: `backend/deploy-staging.ps1`
+**Frontend**: `frontend/deploy-staging.ps1`
+
+### Deployment Steps
+
+#### Backend Deployment
+1. **Build locally** (on dev machine):
+   ```powershell
+   corepack enable
+   corepack prepare yarn@4.10.3 --activate
+   yarn install
+   yarn build
+   ```
+
+2. **Package**:
+   - Create `ecosystem.config.js` (UTF-8 without BOM)
+   - Create `.yarnrc.yml` with `nodeLinker: node-modules`
+   - Package: `tar -czf build.tgz ecosystem.config.js .yarnrc.yml package.json yarn.lock dist .env`
+
+3. **Upload**: SCP to `/var/www/backend-staging/uploads/build.tgz`
+
+4. **Deploy on server**:
+   ```bash
+   # Create timestamped release dir
+   RELEASE_DIR="/var/www/backend-staging/releases/$(date +%Y%m%d%H%M%S)"
+   
+   # Extract and link
+   tar -xzf build.tgz -C $RELEASE_DIR
+   ln -sfn $RELEASE_DIR /var/www/backend-staging/current
+   
+   # Install deps
+   corepack yarn install --immutable
+   
+   # Run migrations
+   yarn typeorm migration:run
+   
+   # Sync form dropdowns
+   yarn sync:dropdowns
+   
+   # Restart PM2
+   pm2 restart backend-staging
+   pm2 save
+   
+   # Health check
+   curl http://127.0.0.1:4001/healthz
+   ```
+
+#### Frontend Deployment
+1. **Build locally**:
+   ```powershell
+   yarn install
+   yarn build
+   ```
+
+2. **Package**:
+   - Create `ecosystem.config.cjs`
+   - Package: `tar -czf build.tgz ecosystem.config.cjs package.json yarn.lock dist`
+
+3. **Upload and deploy** (similar to backend)
+
+4. **Update nginx static files**:
+   ```bash
+   rsync -a dist/ /var/www/frontend-staging-static/
+   ```
+
+### Critical Deployment Rules
+
+#### ✅ ALWAYS
+- Use `[System.IO.File]::WriteAllText()` with UTF-8 **without BOM** for config files
+- Fix line endings: `sed -i 's/\r$//' script.sh`
+- Set `HOST: '0.0.0.0'` in PM2 configs (not `127.0.0.1`)
+- Use `nodeLinker: node-modules` in `.yarnrc.yml` (no PnP in production)
+- Run database migrations before restarting
+- Run `yarn sync:dropdowns` after migrations
+- Test health endpoint after deployment
+- Keep last 15 releases for rollback
+
+#### ❌ NEVER
+- Use `Out-File -Encoding UTF8` (adds BOM - breaks Yarn)
+- Upload without fixing Windows line endings
+- Skip migrations or dropdown sync
+- Use PnP in production
+- Deploy without health check
+- Force push to main/master
+- Delete .env files from server
+
+## Local Development
+
+### Start Backend
+```bash
+cd backend
+yarn dev              # Starts on http://localhost:4001
+```
+
+### Start Frontend
+```bash
+cd frontend
+yarn dev              # Starts on http://localhost:5173
+```
+
+### Environment Files
+- Backend: `backend/.env` (copy from `backend-prod.env.template`)
+- Frontend: `frontend/.env` (API URL config)
+
+## PM2 Management
+
+### Common Commands
+```bash
+# Status
+pm2 status
+
+# Logs
+pm2 logs backend-staging
+pm2 logs frontend-staging --lines 50
+
+# Restart
+pm2 restart backend-staging
+pm2 restart frontend-staging
+
+# Monitoring
+pm2 monit
+
+# Save config
+pm2 save
+
+# Startup script
+pm2 startup
+```
+
+## Database Migrations
+
+### Create Migration
+```bash
+cd backend
+yarn typeorm migration:create src/migrations/MigrationName
+```
+
+### Run Migrations
+```bash
+yarn typeorm migration:run
+```
+
+### Revert Migration
+```bash
+yarn typeorm migration:revert
+```
+
+## Form Dropdown Sync
+
+After schema changes or new dropdown values:
+```bash
+cd backend
+yarn sync:dropdowns
+```
+
+This updates the `lookups` table from:
+- `backend/src/dropdown_values.json` (global dropdowns)
+- Form JSON files (form-specific dropdowns)
+
+## Health Checks
+
+**Backend**: `GET /healthz` → `{"status":"ok"}`
+**Staging**: `https://nedaccess.today-ww.net/api/healthz`
+
+## Rollback Procedure
+
+```bash
+cd /var/www/backend-staging
+ls -lt releases/      # Find previous release
+rm -f current
+ln -s releases/PREVIOUS_TIMESTAMP current
+pm2 restart backend-staging
+```
+
+## Troubleshooting
+
+### BOM Issues
+```bash
+# Check for BOM
+hexdump -C .yarnrc.yml | head -1
+# Should NOT start with: ef bb bf
+
+# Fix
+dos2unix .yarnrc.yml
+```
+
+### Line Ending Issues
+```bash
+file deploy.sh
+# Should NOT show: "with CRLF line terminators"
+
+# Fix
+sed -i 's/\r$//' deploy.sh
+```
+
+### Port Binding Issues
+```bash
+# Check what interface app is listening on
+ss -tlnp | grep :4001
+# Should show: 0.0.0.0:4001 (NOT 127.0.0.1:4001)
+```
+
+### PM2 Not Starting
+```bash
+# Check logs
+pm2 logs backend-staging --err --lines 50
+
+# Check environment
+pm2 describe backend-staging
+
+# Manually test
+cd /var/www/backend-staging/current
+NODE_ENV=production PORT=4001 node dist/server.js
+```
+
+## Security Notes
+
+- All API requests require authentication (httpOnly cookie or Bearer token)
+- Database credentials stored in `.env` (never commit)
+- AWS credentials managed via IAM roles or env vars
+- SSH access via key authentication only (no passwords)
+- WireGuard VPN required for server access
+
+## Monitoring
+
+- **PM2 Logs**: `/home/deployer/.pm2/logs/`
+- **Application Logs**: Stored in database `logs` table
+- **Error Tracking**: Console errors logged via backend API
+
+## Code Structure
+
+### Backend Key Directories
+- `src/routes/` - API endpoints (NO inline SQL allowed)
+- `src/queries/` - ALL SQL queries (centralized)
+- `src/services/` - Business logic
+- `src/entities/` - TypeORM entities
+- `src/middleware/` - Express middleware
+- `src/workers/` - Background workers
+- `src/migrations/` - Database migrations
+- `src/scripts/` - One-off scripts
+
+### Frontend Key Directories
+- `src/pages/` - Page components
+- `src/components/` - Reusable components
+- `src/lib/` - Utilities and API client
+- `src/hooks/` - Custom React hooks
+- `src/contexts/` - React contexts
+
+## API Base URLs
+
+- **Local**: `http://localhost:4001`
+- **Staging**: `https://nedaccess.today-ww.net/api`
+- **Production**: TBD
+
+## Known Issues
+
+1. **CPU Features Build Warning**: `cpu-features@npm:0.0.10` build fails on server - safe to ignore
+2. **React Peer Dependencies**: AWS Amplify UI has React 18 peer deps but we use React 19 - works fine
+3. **Textract Worker Restarts**: High restart count normal due to AWS rate limiting - monitored

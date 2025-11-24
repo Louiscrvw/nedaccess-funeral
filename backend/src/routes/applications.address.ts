@@ -12,6 +12,9 @@ import { startQueriesAnalysis, pollQueriesResult, extractQueryAnswers } from '..
 import { parseDateToISO } from '../services/normalize';
 import { s3 } from '../config/aws';
 import { DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { documents as QDocuments } from '../queries';
+import { applications as QApplications } from '../queries';
+import { userProfiles as QUserProfiles } from '../queries';
 
 const router = Router();
 
@@ -22,11 +25,7 @@ router.post('/applications/:id/address-proof/analyze', requireAuth, requireOwner
   const body = bodySchema.safeParse(req.body);
   if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request' });
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const doc = await AppDataSource.query(
-      'SELECT TOP 1 id, application_id, file_path FROM application_documents WHERE id=@0',
-      [body.data.applicationDocumentId]
-    );
+    const doc = await QDocuments.getApplicationDocumentById(body.data.applicationDocumentId);
     if (!doc.length) return res.status(404).json({ error: 'document_not_found' });
     if (Number(doc[0].application_id) !== Number(params.data.id)) return res.status(400).json({ error: 'document_wrong_application' });
 
@@ -53,7 +52,7 @@ router.post('/applications/:id/address-proof/analyze', requireAuth, requireOwner
           provider: t('provider') || undefined,
           issueDate: parseDateToISO(t('issueDate')) || undefined,
         } as any;
-        if (env.DELETE_SOURCE_AFTER_ANALYSIS) {
+        if (env.DELETE_SOURCE_AFTER_ANALYSIS && s3) {
           try { await s3.send(new DeleteObjectCommand({ Bucket: ref.bucket, Key: ref.key })); } catch {}
         }
       } else {
@@ -76,12 +75,29 @@ router.post('/applications/:id/address-proof/analyze', requireAuth, requireOwner
       if (fields.issueDate) updates.push({ key: 'address.issue_date', value: fields.issueDate });
       if (fields.type) updates.push({ key: 'address.doc_type', value: fields.type });
       for (const u of updates) {
-        const exists = await qr.query('SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1', [params.data.id, u.key]);
         const val = JSON.stringify(u.value);
+        const exists = await QApplications.checkApplicationAnswerExists(
+          params.data.id,
+          u.key,
+          false,
+          qr
+        );
         if (exists && exists.length) {
-          await qr.query('UPDATE application_answers SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1', [params.data.id, u.key, val]);
+          await QApplications.updateApplicationAnswer(
+            params.data.id,
+            u.key,
+            val,
+            false,
+            qr
+          );
         } else {
-          await qr.query('INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)', [params.data.id, u.key, val]);
+          await QApplications.insertApplicationAnswer(
+            params.data.id,
+            u.key,
+            val,
+            false,
+            qr
+          );
         }
       }
       // Upsert user_addresses (RESIDENTIAL) with extracted address if available
@@ -90,12 +106,12 @@ router.post('/applications/:id/address-proof/analyze', requireAuth, requireOwner
       const app = result ? [result.app] : [];
       if (app.length && (fields.address || fields.name)) {
         const userId = app[0].user_id;
-        const addrLine = fields.address || null;
-        const addrExists = await qr.query('SELECT TOP 1 1 FROM user_addresses WHERE user_id=@0 AND kind=\'RESIDENTIAL\'', [userId]);
+        const addrLine = fields.address || '';
+        const addrExists = await QUserProfiles.getUserAddressExists(userId, 'RESIDENTIAL', qr);
         if (addrExists && addrExists.length) {
-          await qr.query('UPDATE user_addresses SET line1=@1, updated_at=GETUTCDATE() WHERE user_id=@0 AND kind=\'RESIDENTIAL\'', [userId, addrLine]);
+          await QUserProfiles.updateUserAddress(userId, 'RESIDENTIAL', addrLine, qr);
         } else {
-          await qr.query('INSERT INTO user_addresses (user_id, kind, line1, city, country, is_primary) VALUES (@0, \'RESIDENTIAL\', @1, NULL, NULL, 1)', [userId, addrLine]);
+          await QUserProfiles.insertUserAddress(userId, 'RESIDENTIAL', addrLine, null, null, true, qr);
         }
       }
       await qr.commitTransaction();

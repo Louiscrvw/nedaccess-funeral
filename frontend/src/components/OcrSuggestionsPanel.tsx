@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   Card,
   CardContent,
@@ -50,7 +50,7 @@ export function OcrSuggestionsPanel({
   const suggestionKeys = Object.keys(suggestions);
 
   // Handle Escape key to dismiss
-  React.useEffect(() => {
+  useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onDismissAll();
@@ -61,7 +61,7 @@ export function OcrSuggestionsPanel({
     return () => document.removeEventListener('keydown', handleEscape);
   }, [onDismissAll]);
 
-  const handleKeyNavigation = (e: React.KeyboardEvent, index: number) => {
+  const handleKeyNavigation = (e: KeyboardEvent, index: number) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       const nextIndex = Math.min(index + 1, suggestionKeys.length - 1);
@@ -220,7 +220,7 @@ interface SuggestionRowProps {
   currentValue: any;
   onApply: (value: any) => void;
   index: number;
-  onKeyDown: (e: React.KeyboardEvent) => void;
+  onKeyDown: (e: KeyboardEvent) => void;
 }
 
 function SuggestionRow({ 
@@ -234,12 +234,12 @@ function SuggestionRow({
   const hasCurrentValue = currentValue !== undefined && currentValue !== null && currentValue !== '';
   const isDifferent = hasCurrentValue && currentValue !== suggestion.value;
   
-  const handleKeyPress = (e: React.KeyboardEvent) => {
+  const handleKeyPress = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       onApply(suggestion.value);
     } else {
-      onKeyDown(e);
+      onKeyDown(e as any);
     }
   };
   

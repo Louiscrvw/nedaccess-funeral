@@ -467,20 +467,21 @@ export class AgentKycService {
     if (employmentData) {
       const { upsertEmployment } = await import('./employmentService');
       
-      await upsertEmployment(userId, {
-        employmentStatus: employmentData.employmentStatus,
-        occupation: employmentData.occupation,
-        employerName: employmentData.employerName,
-        incomeFrequency: employmentData.incomeFrequency,
-        totalMonthlyIncome: employmentData.totalMonthlyIncome,
+      const empData: any = {
         marriedInCommunityOfProperty: employmentData.marriedInCommunityOfProperty ?? false,
         srcfundsSalary: employmentData.srcfundsSalary ?? false,
         srcfundsBusiness: employmentData.srcfundsBusiness ?? false,
         srcfundsInvestment: employmentData.srcfundsInvestment ?? false,
         srcfundsPension: employmentData.srcfundsPension ?? false,
         srcfundsOther: employmentData.srcfundsOther ?? false,
-        srcfundsOtherDescription: employmentData.srcfundsOtherDescription,
-      });
+      };
+      if (employmentData.employmentStatus !== undefined) empData.employmentStatus = employmentData.employmentStatus;
+      if (employmentData.occupation !== undefined) empData.occupation = employmentData.occupation;
+      if (employmentData.employerName !== undefined) empData.employerName = employmentData.employerName;
+      if (employmentData.incomeFrequency !== undefined) empData.incomeFrequency = employmentData.incomeFrequency;
+      if (employmentData.totalMonthlyIncome !== undefined) empData.totalMonthlyIncome = employmentData.totalMonthlyIncome;
+      if (employmentData.srcfundsOtherDescription !== undefined) empData.srcfundsOtherDescription = employmentData.srcfundsOtherDescription;
+      await upsertEmployment(userId, empData);
     }
   }
 

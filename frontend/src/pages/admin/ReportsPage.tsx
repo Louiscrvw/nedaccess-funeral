@@ -88,7 +88,7 @@ export function ReportsPage() {
               ) : (
                 <>
                   <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                    Range: {byDay.data?.from ? formatDateDMY(byDay.data.from) : '—'} to {byDay.data?.to ? formatDateDMY(byDay.data.to) : '—'}
+                    Range: {byDay.data?.from ? formatDateDMY(byDay.data.from) : '-'} to {byDay.data?.to ? formatDateDMY(byDay.data.to) : '-'}
                   </Typography>
                   <TableContainer sx={{ borderRadius: 1, border: '1px solid', borderColor: 'divider' }}>
                     <Table size="small" stickyHeader>

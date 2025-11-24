@@ -20,7 +20,7 @@ export class ApplicationOcrReview {
   confidence_score!: number | null;
 
   @Index('idx_ocr_reviews_reviewer')
-  @Column({ type: 'nvarchar', length: 255, nullable: true })
+  @Column({ type: 'bigint', nullable: true })
   reviewer_id!: string | null;
 
   @Column({ type: 'nvarchar', length: 'MAX', nullable: true })

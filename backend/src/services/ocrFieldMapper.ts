@@ -31,13 +31,18 @@ function setNestedValue(obj: any, path: string, value: any): void {
   let current = obj;
 
   for (let i = 0; i < keys.length - 1; i++) {
-    if (!current[keys[i]]) {
-      current[keys[i]] = {};
+    const key = keys[i];
+    if (!key) continue;
+    if (!current[key]) {
+      current[key] = {};
     }
-    current = current[keys[i]];
+    current = current[key];
   }
 
-  current[keys[keys.length - 1]] = value;
+  const lastKey = keys[keys.length - 1];
+  if (lastKey) {
+    current[lastKey] = value;
+  }
 }
 
 /**

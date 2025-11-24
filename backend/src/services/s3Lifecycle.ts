@@ -185,7 +185,7 @@ export function buildS3Reference(bucket: string, key: string): S3Reference {
  */
 export function parseS3Uri(uri: string): S3Reference | null {
   const match = uri.match(/^s3:\/\/([^/]+)\/(.+)$/);
-  if (!match) return null;
+  if (!match || !match[1] || !match[2]) return null;
   
   return {
     bucket: match[1],

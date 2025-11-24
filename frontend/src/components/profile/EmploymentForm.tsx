@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState, type FC, type ReactNode, type ChangeEvent, type FormEvent, type MouseEvent, type KeyboardEvent, type ChangeEventHandler } from 'react';
 import {
   Box,
   TextField,
@@ -22,7 +22,7 @@ interface EmploymentFormProps {
   onCancel?: () => void;
 }
 
-export const EmploymentForm: React.FC<EmploymentFormProps> = ({ employment, onSubmit, onCancel }) => {
+export const EmploymentForm: FC<EmploymentFormProps> = ({ employment, onSubmit, onCancel }) => {
   const [formData, setFormData] = useState<EmploymentFormData>({
     employment_status: employment?.employment_status || 'EMPLOYED',
     occupation: employment?.occupation || '',
@@ -41,7 +41,7 @@ export const EmploymentForm: React.FC<EmploymentFormProps> = ({ employment, onSu
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | { name?: string; value: unknown }>) => {
+  const handleChange = (e: ChangeEvent<HTMLInputElement | { name?: string; value: unknown }>) => {
     const { name, value, type } = e.target as HTMLInputElement;
     const checked = (e.target as HTMLInputElement).checked;
     
@@ -54,7 +54,7 @@ export const EmploymentForm: React.FC<EmploymentFormProps> = ({ employment, onSu
     }
   };
   
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);

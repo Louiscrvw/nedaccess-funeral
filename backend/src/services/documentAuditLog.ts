@@ -33,8 +33,10 @@ export interface DocumentAccessLogData {
 function getIpAddress(req: Request): string {
   const forwarded = req.headers['x-forwarded-for'];
   if (forwarded) {
-    const ips = (typeof forwarded === 'string' ? forwarded : forwarded[0]).split(',');
-    return ips[0].trim();
+    const forwardedStr = typeof forwarded === 'string' ? forwarded : (forwarded[0] || '');
+    const ips = forwardedStr.split(',');
+    const firstIp = ips[0];
+    return firstIp ? firstIp.trim() : 'unknown';
   }
   return req.socket?.remoteAddress || 'unknown';
 }
@@ -128,17 +130,22 @@ export async function logDocumentAccessFailure(
   const userId = (req.user as any)?.id;
   const apiKeyId = (req as any).apiKeyId;
 
-  await logDocumentAccess({
+  const logData: any = {
     documentType,
     documentId,
-    userId,
-    apiKeyId,
     accessMethod,
-    ipAddress: getIpAddress(req),
-    userAgent: getUserAgent(req),
     status,
-    errorMessage,
-  });
+  };
+  if (userId !== undefined) logData.userId = userId;
+  if (apiKeyId !== undefined) logData.apiKeyId = apiKeyId;
+  const ipAddr = getIpAddress(req);
+  if (ipAddr) logData.ipAddress = ipAddr;
+  const ua = getUserAgent(req);
+  if (ua) logData.userAgent = ua;
+  if (errorMessage !== undefined && errorMessage !== null) {
+    logData.errorMessage = errorMessage;
+  }
+  await logDocumentAccess(logData);
 }
 
 /**

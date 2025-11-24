@@ -14,6 +14,7 @@ import { requestLogger } from './middleware/logger';
 import { conditionalCsrfProtection, csrfProtection, csrfErrorHandler } from './middleware/csrf';
 import { correlationIdMiddleware } from './middleware/correlationId';
 import { requireAuth } from './middleware/auth';
+import { checkMaintenanceMode } from './middleware/maintenance';
 
 const app: Application = express();
 // Correlation ID middleware (very early in chain, before logging)
@@ -391,6 +392,10 @@ if (config.server.nodeEnv !== 'production') {
   // Swagger UI
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(openapi));
 }
+
+// Maintenance mode check (allows admins to bypass)
+// Placed after health checks but before main routes
+app.use(checkMaintenanceMode({ allowAdmins: true }));
 
 app.use('/', routes);
 

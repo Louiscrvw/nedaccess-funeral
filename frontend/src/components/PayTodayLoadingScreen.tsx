@@ -1,4 +1,4 @@
-import React from 'react';
+import { useState } from 'react';
 import { Box, Typography, Fade, Backdrop } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 
@@ -176,8 +176,8 @@ export default function PayTodayLoadingScreen({
 
 // Hook for easy loading state management
 export function useLoadingScreen() {
-  const [isLoading, setIsLoading] = React.useState(false);
-  const [loadingMessage, setLoadingMessage] = React.useState('Loading...');
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadingMessage, setLoadingMessage] = useState('Loading...');
 
   const showLoading = (message?: string) => {
     if (message) setLoadingMessage(message);
