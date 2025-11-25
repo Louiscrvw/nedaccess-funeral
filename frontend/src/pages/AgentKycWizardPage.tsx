@@ -38,6 +38,7 @@ import {
 import { AgentApi, api } from '../lib/api';
 import logger from '../lib/logger';
 import { CameraCapture } from '../components/CameraCapture';
+import { DocumentPreview } from '../components/DocumentPreview';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import StepperHeader from '../components/kyc/StepperHeader';
 import { PhoneInput } from '../components/form/PhoneInput';
@@ -1076,23 +1077,12 @@ export default function AgentKycWizardPage() {
               }}
             >
             {photos.ID_FRONT?.preview && (
-                <Box sx={{ 
-                  mb: 2,
-                  borderRadius: 2,
-                  overflow: 'hidden',
-                  boxShadow: 2
-                }}>
-                <img
-                  src={photos.ID_FRONT.preview}
-                  alt="ID Front"
-                    style={{ 
-                      width: '100%', 
-                      maxHeight: 300, 
-                      objectFit: 'contain',
-                      display: 'block'
-                    }}
-                              />
-                            </Box>
+              <DocumentPreview
+                preview={photos.ID_FRONT.preview}
+                mimeType={photos.ID_FRONT.mimeType}
+                alt="ID Front"
+                maxHeight={300}
+              />
             )}
             {photos.ID_FRONT && photos.ID_FRONT.tempId && !photos.ID_FRONT.file && (
               <Alert severity="info" sx={{ mb: 2 }}>
@@ -1151,23 +1141,12 @@ export default function AgentKycWizardPage() {
               }}
             >
             {photos.ID_BACK?.preview && (
-                <Box sx={{ 
-                  mb: 2,
-                  borderRadius: 2,
-                  overflow: 'hidden',
-                  boxShadow: 2
-                }}>
-                <img
-                  src={photos.ID_BACK.preview}
-                  alt="ID Back"
-                    style={{ 
-                      width: '100%', 
-                      maxHeight: 300, 
-                      objectFit: 'contain',
-                      display: 'block'
-                    }}
-                />
-                            </Box>
+              <DocumentPreview
+                preview={photos.ID_BACK.preview}
+                mimeType={photos.ID_BACK.mimeType}
+                alt="ID Back"
+                maxHeight={300}
+              />
             )}
             {photos.ID_BACK && photos.ID_BACK.tempId && !photos.ID_BACK.file && (
               <Alert severity="info" sx={{ mb: 2 }}>

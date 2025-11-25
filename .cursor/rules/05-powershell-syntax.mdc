@@ -1,0 +1,160 @@
+# PowerShell Command Syntax Rules
+
+## CRITICAL: Windows PowerShell Environment
+
+**This project runs on Windows with PowerShell as the default shell.**
+
+**ALL commands must use PowerShell syntax, NOT bash/Linux syntax.**
+
+## Forbidden Bash Syntax
+
+**NEVER use these bash operators in commands:**
+
+- ❌ `&&` (bash AND operator)
+- ❌ `||` (bash OR operator)
+- ❌ `command1 && command2`
+- ❌ `command1 || command2`
+- ❌ `export VAR=value` (bash environment variables)
+- ❌ `$VAR` without proper PowerShell syntax
+
+## Required PowerShell Syntax
+
+**ALWAYS use these PowerShell alternatives:**
+
+### Command Chaining
+
+**WRONG (bash):**
+```bash
+cd backend && yarn build
+npm install && npm test
+```
+
+**CORRECT (PowerShell):**
+```powershell
+cd backend; yarn build
+npm install; npm test
+```
+
+**BETTER (with error handling):**
+```powershell
+cd backend
+if ($?) { yarn build }
+```
+
+### Logical Operators
+
+**WRONG (bash):**
+```bash
+test -f file.txt && echo "exists"
+command1 || command2
+```
+
+**CORRECT (PowerShell):**
+```powershell
+if (Test-Path file.txt) { Write-Output "exists" }
+if (-not $?) { command2 }
+```
+
+### Environment Variables
+
+**WRONG (bash):**
+```bash
+export NODE_ENV=production
+echo $HOME
+```
+
+**CORRECT (PowerShell):**
+```powershell
+$env:NODE_ENV = "production"
+Write-Output $env:USERPROFILE
+```
+
+### Path Separators
+
+**WRONG (bash/Linux):**
+```bash
+/var/www/app
+./scripts/deploy.sh
+```
+
+**CORRECT (PowerShell/Windows):**
+```powershell
+C:\var\www\app
+.\scripts\deploy.ps1
+```
+
+Or use forward slashes (PowerShell accepts both):
+```powershell
+C:/var/www/app
+./scripts/deploy.ps1
+```
+
+## Common Scenarios
+
+### Building Multiple Projects
+
+**WRONG:**
+```bash
+cd frontend && yarn build && cd ../backend && yarn build
+```
+
+**CORRECT:**
+```powershell
+cd frontend; yarn build; cd ../backend; yarn build
+```
+
+**BEST:**
+```powershell
+Push-Location frontend
+yarn build
+Pop-Location
+Push-Location backend
+yarn build
+Pop-Location
+```
+
+### Conditional Execution
+
+**WRONG:**
+```bash
+yarn test || exit 1
+```
+
+**CORRECT:**
+```powershell
+yarn test
+if (-not $?) { exit 1 }
+```
+
+### Multiple Commands in One Line
+
+**WRONG:**
+```bash
+mkdir dist && cp -r src/* dist/
+```
+
+**CORRECT:**
+```powershell
+New-Item -ItemType Directory -Force -Path dist; Copy-Item -Recurse src/* dist/
+```
+
+## SSH Commands to Remote Linux Servers
+
+When SSHing to remote Linux servers (like the staging server), the commands inside the SSH session CAN use bash syntax because they run on the remote Linux machine:
+
+**CORRECT:**
+```powershell
+ssh deployer@nedaccess.today-ww.net "cd /var/www && ls -la"
+```
+
+The outer command uses PowerShell, but the string passed to SSH uses bash because it executes on Linux.
+
+## Tool-Specific Rules
+
+### run_terminal_cmd Tool
+
+When using the `run_terminal_cmd` tool, ALWAYS assume PowerShell syntax:
+
+**WRONG:**
+```xml
+<parameter name="command">cd backend && yarn build

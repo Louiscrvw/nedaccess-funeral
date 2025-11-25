@@ -353,12 +353,30 @@ export function ApplicationFormPage() {
         // Handle validation failures
         const failures = err.response.data.failures || [];
         logger.warn('APP', 'Application validation failures', { applicationId, failures });
+        
+        // Set errors on individual fields
         failures.forEach((failure: any) => {
           methods.setError(failure.path as any, { 
             type: 'server', 
             message: failure.message 
           });
         });
+        
+        // Show summary error message
+        const errorMessage = failures.length > 0
+          ? `Please fill in all required fields:\n${failures.map((f: any) => `• ${f.path}: ${f.message}`).join('\n')}`
+          : 'Please fill in all required fields';
+        
+        showError('Validation Failed', errorMessage);
+        
+        // Scroll to first error
+        const firstErrorPath = failures[0]?.path;
+        if (firstErrorPath) {
+          const firstErrorElement = document.querySelector(`[name="${firstErrorPath}"]`);
+          if (firstErrorElement) {
+            firstErrorElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }
       } else {
         const { formatErrorMessage } = await import('../lib/errorUtils');
         const msg = formatErrorMessage(err);
@@ -444,6 +462,18 @@ export function ApplicationFormPage() {
     }
   }, [applicationId, getValues, formQuery.data?.sections, visibleSections, activeSectionIdx]);
 
+  const handleNext = useCallback(async () => {
+    // Auto-save current section before navigating
+    await saveDraft();
+    setActiveSectionIdx((i) => Math.min(visibleSections.length - 1, i + 1));
+  }, [saveDraft, visibleSections.length]);
+
+  const handleBack = useCallback(async () => {
+    // Auto-save current section before navigating
+    await saveDraft();
+    setActiveSectionIdx((i) => Math.max(0, i - 1));
+  }, [saveDraft]);
+
   return (
     <Container maxWidth="md" sx={{ px: { xs: 2, sm: 3 }, py: { xs: 2, sm: 3 } }}>
       <Stack spacing={2}>
@@ -467,7 +497,10 @@ export function ApplicationFormPage() {
           <StepProgress
             steps={visibleSections.map((s) => s.title as string)}
             activeIndex={activeSectionIdx}
-            onStepClick={(idx) => setActiveSectionIdx(idx)}
+            onStepClick={async (idx) => {
+              await saveDraft();
+              setActiveSectionIdx(idx);
+            }}
           />
         )}
 
@@ -571,8 +604,8 @@ export function ApplicationFormPage() {
               {/* Navigation buttons */}
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between">
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                  <Button variant="outlined" disabled={isFirst} onClick={() => setActiveSectionIdx((i) => Math.max(0, i - 1))}>Back</Button>
-                  <Button variant="outlined" disabled={isLast} onClick={() => setActiveSectionIdx((i) => Math.min(visibleSections.length - 1, i + 1))}>Next</Button>
+                  <Button variant="outlined" disabled={isFirst} onClick={handleBack}>Back</Button>
+                  <Button variant="outlined" disabled={isLast} onClick={handleNext}>Next</Button>
                 </Stack>
                 <Stack direction="row" spacing={1}>
                   <Button 

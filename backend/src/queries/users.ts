@@ -297,4 +297,75 @@ export async function updateUserKycStatusFailed(
 	);
 }
 
+/**
+ * Set password reset required flag for a user
+ * @param userId - User ID
+ * @param required - Whether password reset is required
+ * @param runner - Optional query runner for transactions
+ * @returns Update result
+ */
+export async function setPasswordResetRequired(
+	userId: number | string,
+	required: boolean,
+	runner?: QueryRunner
+): Promise<void> {
+	const sql = `
+		UPDATE users 
+		SET password_reset_required = @0,
+		    password_reset_at = ${required ? 'GETUTCDATE()' : 'NULL'},
+		    updated_at = GETUTCDATE()
+		WHERE id = @1
+	`;
+	await runQuery<void>(sql, [required ? 1 : 0, userId], runner);
+}
+
+/**
+ * Check if password reset is required for a user
+ * @param userId - User ID
+ * @returns True if password reset is required
+ */
+export async function isPasswordResetRequired(userId: number | string): Promise<boolean> {
+	const sql = `SELECT password_reset_required FROM users WHERE id = @0`;
+	const result = await runQuery<{ password_reset_required: number }[]>(sql, [userId]);
+	return result.length > 0 && result[0]?.password_reset_required === 1;
+}
+
+/**
+ * Get user by ID with agent number details
+ * @param userId - User ID
+ * @returns User row with id, email, roles, agent_number
+ */
+export async function getUserWithAgentNumber(userId: string) {
+	return runQuery<any>(
+		'SELECT TOP 1 id, email, roles, agent_number FROM users WHERE id=@0',
+		[userId]
+	);
+}
+
+/**
+ * Check if agent number is already assigned to another user
+ * @param agentNumber - Agent number to check
+ * @param excludeUserId - User ID to exclude from check
+ * @returns User rows with matching agent number (excluding the specified user)
+ */
+export async function checkDuplicateAgentNumber(agentNumber: string, excludeUserId: string) {
+	return runQuery<any>(
+		'SELECT TOP 1 id, email FROM users WHERE agent_number=@0 AND id<>@1',
+		[agentNumber, excludeUserId]
+	);
+}
+
+/**
+ * Update user's agent number
+ * @param userId - User ID
+ * @param agentNumber - New agent number
+ * @returns Update result
+ */
+export async function updateUserAgentNumber(userId: string, agentNumber: string) {
+	return runQuery<any>(
+		'UPDATE users SET agent_number=@1, updated_at=GETUTCDATE() WHERE id=@0',
+		[userId, agentNumber]
+	);
+}
+
 

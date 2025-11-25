@@ -1,15 +1,5 @@
 import { env } from './env';
 
-function parseIntFromEnv(value: string | undefined, fallback: number): number {
-  const parsed = Number.parseInt(value ?? '', 10);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function parseBoolFromEnv(value: string | undefined, fallback = false): boolean {
-  if (value === undefined) return fallback;
-  return value.toLowerCase() === 'true';
-}
-
 function csvToArray(value: string | undefined): string[] {
   if (!value) return [];
   return value

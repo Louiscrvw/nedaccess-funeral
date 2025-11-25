@@ -48,6 +48,7 @@ import AgentApplicationWizardPage from '../pages/AgentApplicationWizardPage.tsx'
 import AgentKycWizardPage from '../pages/AgentKycWizardPage.tsx';
 import ProfileSettingsPage from '../pages/ProfileSettingsPage.tsx';
 import VerifyEmailChangePage from '../pages/VerifyEmailChangePage.tsx';
+import ChangePasswordPage from '../pages/ChangePasswordPage.tsx';
 import { OpsDashboard } from '../pages/OpsDashboard.tsx';
 import { MaintenancePage } from '../pages/MaintenancePage.tsx';
 import logger from '../lib/logger';
@@ -100,6 +101,7 @@ const router = createBrowserRouter([
   { path: '/register', element: <><RouteLogger /><RegisterPage /></> },
   { path: '/verify-email', element: <><RouteLogger /><VerifyEmailPage /></> },
   { path: '/verify-email-change', element: <><RouteLogger /><VerifyEmailChangePage /></> },
+  { path: '/change-password', element: <RequireAuth><RouteLogger /><ChangePasswordPage /></RequireAuth> },
   { path: '/maintenance', element: <><RouteLogger /><MaintenancePage /></> },
   { path: '/dashboard', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AgentRedirect /><DashboardPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/products', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProductsPage /></ProtectedLayout></RequireUser></RequireAuth> },

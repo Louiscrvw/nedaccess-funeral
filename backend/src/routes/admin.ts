@@ -14,7 +14,19 @@ import { cleanupUnverifiedUsers, getUnverifiedUserStats } from '../services/unve
 import { fetchAllApplicationsForExport, applicationsToCSV, getExtensionFromMimeType } from '../services/csvExport';
 import { audit } from '../services/audit';
 import apiKeysRouter from './admin.apiKeys';
-import { kycSessions as QKycSessions, users as QUsers, kycReviews as QKycReviews, products as QProducts, forms as QForms, dropdownValues as QDropdownValues, signatureTemplates as QSignatureTemplates } from '../queries';
+import { 
+	kycSessions as QKycSessions, 
+	users as QUsers, 
+	kycReviews as QKycReviews, 
+	products as QProducts, 
+	forms as QForms, 
+	dropdownValues as QDropdownValues, 
+	signatureTemplates as QSignatureTemplates,
+	applications as QApplications,
+	applicationAnswers as QApplicationAnswers,
+	documents as QDocuments,
+	kycDocuments as QKycDocuments
+} from '../queries';
 
 const router = Router();
 
@@ -217,10 +229,115 @@ router.post('/users/:email/unlock', requireAuth, requireRole('admin', 'ops'), id
   }
 });
 
+// POST /admin/users/:userId/reset-password - Admin reset user password
+router.post('/users/:userId/reset-password', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
+  try {
+    const userId = String(req.params.userId || '');
+    if (!userId) {
+      return res.status(400).json({ error: 'invalid_user_id' });
+    }
+
+    const body = z.object({
+      sendEmail: z.boolean().optional().default(true),
+      temporaryPassword: z.string().min(8).optional()
+    }).safeParse(req.body);
+
+    if (!body.success) {
+      return res.status(400).json({ 
+        error: 'invalid_request', 
+        details: body.error.format() 
+      });
+    }
+
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+    // Get user
+    const { users: QUsers } = await import('../queries');
+    const userRows = await QUsers.findUserByIdWithHash(userId);
+    
+    if (!userRows.length) {
+      return res.status(404).json({ error: 'user_not_found' });
+    }
+
+    const user = userRows[0];
+
+    // Generate temporary password if not provided
+    const generateRandomPassword = (length: number): string => {
+      const charset = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*';
+      let password = '';
+      for (let i = 0; i < length; i++) {
+        password += charset.charAt(Math.floor(Math.random() * charset.length));
+      }
+      return password;
+    };
+
+    const tempPassword = body.data.temporaryPassword || generateRandomPassword(12);
+    
+    // Hash and update password
+    const bcrypt = await import('bcryptjs');
+    const newHash = await bcrypt.hash(tempPassword, 12);
+    await QUsers.updatePasswordHash(user.id, newHash);
+
+    // Set password reset required flag
+    await QUsers.setPasswordResetRequired(user.id, true);
+
+    // Audit log
+    await audit({ 
+      actorId: String(req.user!.id), 
+      action: 'admin.user.password.reset', 
+      resourceType: 'user', 
+      resourceId: String(user.id), 
+      applicationId: null, 
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { 
+        resetBy: req.user!.email,
+        emailSent: body.data.sendEmail 
+      } 
+    });
+
+    // Send email if requested
+    if (body.data.sendEmail) {
+      try {
+        const jwt = await import('jsonwebtoken');
+        const { sendPasswordReset } = await import('../services/email');
+        
+        const token = jwt.sign(
+          { sub: String(user.id), purpose: 'password_reset' },
+          env.JWT_SECRET,
+          { expiresIn: '24h' }
+        );
+        const resetUrl = `${env.FRONTEND_URL}/reset-password?token=${token}`;
+        await sendPasswordReset({ 
+          email: user.email, 
+          resetUrl,
+          temporaryPassword: tempPassword 
+        });
+      } catch (emailError) {
+        console.error('[ADMIN] Failed to send password reset email:', emailError);
+        // Continue even if email fails - admin still has temp password
+      }
+    }
+
+    return res.json({ 
+      ok: true, 
+      message: 'Password reset successful',
+      temporaryPassword: tempPassword,
+      userId: user.id
+    });
+  } catch (err) {
+    console.error('[ADMIN] Reset password failed:', err);
+    return res.status(500).json({ error: 'reset_password_failed' });
+  }
+});
+
 // PUT /admin/users/:userId/agent-number - Assign or update agent number
 router.put('/users/:userId/agent-number', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
   try {
     const userId = req.params.userId;
+    if (!userId) {
+      return res.status(400).json({ error: 'user_id_required' });
+    }
+
     const body = z.object({
       agentNumber: z.string().min(1).max(50).regex(/^[a-zA-Z0-9]+$/, 'Agent number must be alphanumeric')
     }).safeParse(req.body);
@@ -235,10 +352,7 @@ router.put('/users/:userId/agent-number', requireAuth, requireRole('admin', 'ops
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
     // Check if user exists
-    const userRows = await AppDataSource.query(
-      'SELECT TOP 1 id, email, roles, agent_number FROM users WHERE id=@0',
-      [userId]
-    );
+    const userRows = await QUsers.getUserWithAgentNumber(userId);
 
     if (!userRows.length) {
       return res.status(404).json({ error: 'user_not_found' });
@@ -248,10 +362,7 @@ router.put('/users/:userId/agent-number', requireAuth, requireRole('admin', 'ops
     const { agentNumber } = body.data;
 
     // Check if agent number is already assigned to another user
-    const duplicateCheck = await AppDataSource.query(
-      'SELECT TOP 1 id, email FROM users WHERE agent_number=@0 AND id<>@1',
-      [agentNumber, userId]
-    );
+    const duplicateCheck = await QUsers.checkDuplicateAgentNumber(agentNumber, userId);
 
     if (duplicateCheck.length) {
       return res.status(409).json({ 
@@ -263,10 +374,7 @@ router.put('/users/:userId/agent-number', requireAuth, requireRole('admin', 'ops
     }
 
     // Update agent number
-    await AppDataSource.query(
-      'UPDATE users SET agent_number=@1, updated_at=GETUTCDATE() WHERE id=@0',
-      [userId, agentNumber]
-    );
+    await QUsers.updateUserAgentNumber(userId, agentNumber);
 
     // Audit log
     await audit({
@@ -334,29 +442,11 @@ router.post('/applications/:id/cancel', requireAuth, requireRole('admin', 'ops')
     }
     
     // Update status to CANCELLED
-    await AppDataSource.query(
-      `UPDATE ${tableName} SET status=@1, updated_at=GETUTCDATE() WHERE id=@0`,
-      [applicationId, 'CANCELLED']
-    );
+    await QApplications.updateApplicationStatusByTable(tableName, applicationId, 'CANCELLED');
     
     // Update status in answers for visibility
     const statusValue = JSON.stringify('CANCELLED');
-    const exists = await AppDataSource.query(
-      'SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1',
-      [applicationId, 'app.status']
-    );
-    
-    if (exists && exists.length) {
-      await AppDataSource.query(
-        'UPDATE application_answers SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1',
-        [applicationId, 'app.status', statusValue]
-      );
-    } else {
-      await AppDataSource.query(
-        'INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)',
-        [applicationId, 'app.status', statusValue]
-      );
-    }
+    await QApplicationAnswers.upsertApplicationAnswer(applicationId, 'app.status', statusValue);
     
     // Store cancellation reason
     const reasonValue = JSON.stringify({ 
@@ -367,22 +457,7 @@ router.post('/applications/:id/cancel', requireAuth, requireRole('admin', 'ops')
       cancelled_by_role: 'admin',
       old_status: app.status
     });
-    const reasonExists = await AppDataSource.query(
-      'SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1',
-      [applicationId, 'app.cancellation']
-    );
-    
-    if (reasonExists && reasonExists.length) {
-      await AppDataSource.query(
-        'UPDATE application_answers SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1',
-        [applicationId, 'app.cancellation', reasonValue]
-      );
-    } else {
-      await AppDataSource.query(
-        'INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)',
-        [applicationId, 'app.cancellation', reasonValue]
-      );
-    }
+    await QApplicationAnswers.upsertApplicationAnswer(applicationId, 'app.cancellation', reasonValue);
     
     // Audit log
     await audit({
@@ -568,7 +643,7 @@ router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops')
 
     // Try workflow transition first
     try {
-      const prod = await AppDataSource.query('SELECT TOP 1 key_slug FROM products WHERE id=@0', [appRows[0].product_id]);
+      const prod = await QApplications.getProductKeySlugById(appRows[0].product_id);
       if (prod.length) {
         const { transitionWorkflow } = await import('../services/workflow');
         await transitionWorkflow({
@@ -579,13 +654,8 @@ router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops')
           to: body.data.status,
         });
         // Mirror status into answers for visibility
-        const exists = await AppDataSource.query('SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1', [params.data.id, 'app.status']);
         const val = JSON.stringify(body.data.status);
-        if (exists && exists.length) {
-          await AppDataSource.query('UPDATE application_answers SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1', [params.data.id, 'app.status', val]);
-        } else {
-          await AppDataSource.query('INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)', [params.data.id, 'app.status', val]);
-        }
+        await QApplicationAnswers.upsertApplicationAnswer(params.data.id, 'app.status', val);
         return res.json({ ok: true, status: body.data.status, via: 'workflow' });
       }
     } catch (wfErr: any) {
@@ -597,14 +667,9 @@ router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops')
     }
 
     // Fallback: direct status update
-    await AppDataSource.query('UPDATE applications SET status=@1, updated_at=GETUTCDATE() WHERE id=@0', [params.data.id, body.data.status]);
-    const exists = await AppDataSource.query('SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1', [params.data.id, 'app.status']);
+    await QApplications.updateApplicationStatusByTable('applications', params.data.id, body.data.status);
     const val = JSON.stringify(body.data.status);
-    if (exists && exists.length) {
-      await AppDataSource.query('UPDATE application_answers SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1', [params.data.id, 'app.status', val]);
-    } else {
-      await AppDataSource.query('INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)', [params.data.id, 'app.status', val]);
-    }
+    await QApplicationAnswers.upsertApplicationAnswer(params.data.id, 'app.status', val);
     return res.json({ ok: true, status: body.data.status, via: 'direct' });
   } catch (err) {
     console.error(err);
@@ -619,72 +684,11 @@ router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), 
     const page = Math.max(1, Number(req.query.page || 1));
     const size = Math.min(100, Math.max(1, Number(req.query.size || 25)));
     const offset = (page - 1) * size;
-    const q = typeof req.query.q === 'string' ? `%${req.query.q}%` : null;
-
-    // Build parameterized WHERE with MS SQL style indices
-    const params: any[] = [];
-    const statusIdx = params.length; params.push('SUBMITTED');
-    let whereSql = `WHERE a.status = @${statusIdx}`;
-    if (q) {
-      const emailIdx = params.length; params.push(q);
-      const nameIdx = params.length; params.push(q);
-      const keyIdx = params.length; params.push(q);
-      whereSql += ` AND (u.email LIKE @${emailIdx} OR p.name LIKE @${nameIdx} OR p.key_slug LIKE @${keyIdx})`;
-    }
-
-    const offsetIdx = params.length; params.push(offset);
-    const sizeIdx = params.length; params.push(size);
-
-    // Query both user applications and agent applications
-    const userAppsQuery = `
-      SELECT a.id, a.user_id, a.product_id, a.status, a.created_at, a.updated_at,
-             u.email AS user_email,
-             p.key_slug AS product_key, p.name AS product_name,
-             'user' as source
-      FROM applications a
-      JOIN users u ON u.id = a.user_id
-      JOIN products p ON p.id = a.product_id
-      ${whereSql}
-    `;
-    
-    const agentAppsQuery = `
-      SELECT aa.id, aa.client_id as user_id, aa.product_id, aa.status, aa.created_at, aa.updated_at,
-             u.email AS user_email,
-             p.key_slug AS product_key, p.name AS product_name,
-             'agent' as source
-      FROM agent_applications aa
-      JOIN users u ON u.id = aa.client_id
-      JOIN products p ON p.id = aa.product_id
-      ${whereSql.replace(/a\.status/g, 'aa.status')}
-    `;
-    
-    const combinedQuery = `
-      SELECT * FROM (
-        ${userAppsQuery}
-        UNION ALL
-        ${agentAppsQuery}
-      ) combined
-      ORDER BY updated_at DESC
-      OFFSET @${offsetIdx} ROWS FETCH NEXT @${sizeIdx} ROWS ONLY
-    `;
-    
-    const countQuery = `
-      SELECT COUNT(*) AS cnt FROM (
-        SELECT a.id FROM applications a
-        JOIN users u ON u.id = a.user_id
-        JOIN products p ON p.id = a.product_id
-        ${whereSql}
-        UNION ALL
-        SELECT aa.id FROM agent_applications aa
-        JOIN users u ON u.id = aa.client_id
-        JOIN products p ON p.id = aa.product_id
-        ${whereSql.replace(/a\.status/g, 'aa.status')}
-      ) combined
-    `;
+    const searchQuery = typeof req.query.q === 'string' ? `%${req.query.q}%` : null;
 
     const [items, totalRows] = await Promise.all([
-      AppDataSource.query(combinedQuery, params),
-      AppDataSource.query(countQuery, params.slice(0, q ? 4 : 1)),
+      QApplications.getSubmittedApplicationsWithPagination(searchQuery, offset, size),
+      QApplications.countSubmittedApplications(searchQuery),
     ]);
     const total = Number(totalRows[0]?.cnt || 0);
     const hasNext = offset + items.length < total;
@@ -707,16 +711,100 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), a
     const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
     const sectionsTable = result.isAgentApplication ? 'agent_application_section_answers' : 'application_section_answers';
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const [answers, sections, documents] = await Promise.all([
-      AppDataSource.query(`SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`, [id]),
-      AppDataSource.query(`SELECT section_key, section_data FROM ${sectionsTable} WHERE application_id=@0`, [id]),
-      AppDataSource.query('SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0', [id]),
-    ]);
+    const { answers, sections, documents } = await QApplications.getApplicationFullData(answersTable, sectionsTable, id);
     res.json({ application: appRows[0], answers, sections, documents });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error(err);
     res.status(500).json({ error: 'admin_application_full_failed' });
+  }
+});
+
+// GET /admin/applications/:id/export/funeral-cover-csv - Export funeral cover application as CSV
+router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  try {
+    const applicationId = Number(req.params.id);
+    if (!Number.isFinite(applicationId)) {
+      return res.status(400).json({ error: 'invalid_application_id' });
+    }
+
+    // Fetch full application data
+    const { lookupApplication } = await import('../utils/applicationLookup');
+    const result = await lookupApplication(applicationId, '*');
+    
+    if (!result) {
+      return res.status(404).json({ error: 'application_not_found' });
+    }
+
+    // Check if it's a funeral cover application
+    if (result.app.product_key !== 'funeral_cover') {
+      return res.status(400).json({ 
+        error: 'invalid_product', 
+        message: 'This endpoint only supports funeral cover applications',
+        productKey: result.app.product_key
+      });
+    }
+
+    // Fetch scalar answers
+    const answersTable = result.isAgentApplication 
+      ? 'agent_application_answers' 
+      : 'application_answers';
+      
+    const sectionsTable = result.isAgentApplication
+      ? 'agent_application_section_answers'
+      : 'application_section_answers';
+    
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    const { answers: answerRows, sections: sectionRows, documents } = await QApplications.getApplicationFullData(answersTable, sectionsTable, applicationId);
+    // Note: Transform from array format expected by getApplicationFullData
+    const answers = answerRows;
+    const sections = sectionRows;
+    
+    // Build answers object
+    const answersMap: Record<string, any> = {};
+    for (const ans of answers) {
+      try {
+        answersMap[ans.field_key] = JSON.parse(ans.field_value);
+      } catch {
+        answersMap[ans.field_key] = ans.field_value;
+      }
+    }
+    
+    // Add sections to answers
+    for (const sec of sections) {
+      try {
+        answersMap[sec.section_key] = JSON.parse(sec.section_data);
+      } catch {
+        answersMap[sec.section_key] = sec.section_data;
+      }
+    }
+    
+    const appData = {
+      application_id: result.app.id,
+      user_id: result.app.client_id || result.app.user_id,
+      product_key: result.app.product_key,
+      status: result.app.status,
+      submitted_at: result.app.submitted_at,
+      created_at: result.app.created_at,
+      answers: answersMap,
+      documents: documents || []
+    };
+
+    // Transform to CSV
+    const { transformFuneralCoverToCSV } = await import('../services/funeralCoverExportTransformer');
+    const { csvContent, filename } = await transformFuneralCoverToCSV(appData);
+    
+    // Set headers for CSV download
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    
+    // Return CSV
+    res.send(csvContent);
+  } catch (err: any) {
+    // eslint-disable-next-line no-console
+    console.error('Funeral cover CSV export failed:', err);
+    res.status(500).json({ error: 'export_failed', message: err.message });
   }
 });
 
@@ -728,37 +816,27 @@ router.post('/forms/:product/upsert', requireAuth, requireRole('admin'), idempot
   if (!parsed.success || !productKey) return res.status(400).json({ error: 'invalid_request', details: parsed.error?.format?.() });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const prod = await AppDataSource.query('SELECT TOP 1 id FROM products WHERE key_slug=@0', [productKey]);
+    const prod = await QProducts.getProductIdByKey(productKey);
     if (!prod.length) return res.status(404).json({ error: 'product_not_found' });
     const productId = Number(prod[0].id);
     let version = parsed.data.version;
     if (!version) {
-      const v = await AppDataSource.query('SELECT COALESCE(MAX(version),0)+1 AS next FROM form_definitions WHERE product_id=@0', [productId]);
-      version = Number(v[0]?.next || 1);
+      version = await QForms.getNextFormVersion(productId);
     }
     const isActive = parsed.data.activate ? 1 : 0;
     // Check if form definition already exists
-    const existing = await AppDataSource.query(
-      'SELECT TOP 1 id FROM form_definitions WHERE product_id=@0 AND version=@1',
-      [productId, version]
-    );
+    const existing = await QForms.checkFormDefinitionExists(productId, version);
     
     if (existing.length > 0) {
       // Update existing
-      await AppDataSource.query(
-        'UPDATE form_definitions SET json_schema=@0, updated_at=GETUTCDATE() WHERE product_id=@1 AND version=@2',
-        [JSON.stringify(parsed.data.jsonSchema), productId, version]
-      );
+      await QForms.updateFormDefinition(productId, version, JSON.stringify(parsed.data.jsonSchema));
     } else {
       // Insert new
-      await AppDataSource.query(
-        'INSERT INTO form_definitions (product_id, version, json_schema, is_active) VALUES (@0, @1, @2, @3)',
-        [productId, version, JSON.stringify(parsed.data.jsonSchema), isActive]
-      );
+      await QForms.insertFormDefinition(productId, version, JSON.stringify(parsed.data.jsonSchema), isActive);
     }
     if (isActive) {
-      await AppDataSource.query('UPDATE form_definitions SET is_active=0 WHERE product_id=@0 AND version<>@1', [productId, version]);
-      await AppDataSource.query('UPDATE form_definitions SET is_active=1 WHERE product_id=@0 AND version=@1', [productId, version]);
+      await QForms.toggleFormDefinitionActive(productId, version, false); // Deactivate others
+      await QForms.toggleFormDefinitionActive(productId, version, true); // Activate this one
     }
     return res.status(201).json({ productKey, version, active: !!isActive });
   } catch (err) {
@@ -774,7 +852,7 @@ router.post('/downloads/application-document', requireAuth, requireRole('admin',
   if (!body.success) return res.status(400).json({ error: 'invalid_request' });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const doc = await AppDataSource.query('SELECT TOP 1 id FROM application_documents WHERE id=@0', [body.data.applicationDocumentId]);
+    const doc = await QDocuments.checkApplicationDocumentExists(body.data.applicationDocumentId);
     if (!doc.length) return res.status(404).json({ error: 'document_not_found' });
     const exp = Math.floor(Date.now() / 1000) + body.data.ttlSec;
     const payload = `kind=appdoc&id=${body.data.applicationDocumentId}&exp=${exp}`;
@@ -796,7 +874,7 @@ router.post('/downloads/kyc-document', requireAuth, requireRole('admin', 'ops'),
   if (!body.success) return res.status(400).json({ error: 'invalid_request' });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const doc = await AppDataSource.query('SELECT TOP 1 id FROM kyc_documents WHERE id=@0', [body.data.kycDocumentId]);
+    const doc = await QKycDocuments.checkKycDocumentExists(body.data.kycDocumentId);
     if (!doc.length) return res.status(404).json({ error: 'document_not_found' });
     const exp = Math.floor(Date.now() / 1000) + body.data.ttlSec;
     const payload = `kind=kycdoc&id=${body.data.kycDocumentId}&exp=${exp}`;
@@ -846,20 +924,7 @@ router.get('/applications/products', requireAuth, requireRole('admin', 'ops'), a
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
-    const query = `
-      SELECT DISTINCT 
-        p.id,
-        p.key_slug,
-        p.name,
-        COUNT(DISTINCT a.id) + COUNT(DISTINCT aa.id) as application_count
-      FROM products p
-      LEFT JOIN applications a ON a.product_id = p.id AND a.status != 'DRAFT'
-      LEFT JOIN agent_applications aa ON aa.product_id = p.id AND aa.status != 'DRAFT'
-      GROUP BY p.id, p.key_slug, p.name
-      HAVING COUNT(DISTINCT a.id) + COUNT(DISTINCT aa.id) > 0
-      ORDER BY p.name
-    `;
-    const products = await AppDataSource.query(query);
+    const products = await QProducts.getProductsWithSubmittedApplications();
     res.json({ products });
   } catch (err) {
     console.error('[ADMIN] Get products for export failed:', err);
@@ -875,15 +940,7 @@ router.get('/applications/export/csv-zip', requireAuth, requireRole('admin', 'op
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     // Get all products with applications
-    const productsQuery = `
-      SELECT DISTINCT p.key_slug, p.name
-      FROM products p
-      LEFT JOIN applications a ON a.product_id = p.id AND a.status != 'DRAFT'
-      LEFT JOIN agent_applications aa ON aa.product_id = p.id AND aa.status != 'DRAFT'
-      WHERE (a.id IS NOT NULL OR aa.id IS NOT NULL)
-      ORDER BY p.name
-    `;
-    const products = await AppDataSource.query(productsQuery);
+    const products = await QProducts.getProductsWithApplicationsForExport();
     
     if (products.length === 0) {
       return res.status(404).json({ error: 'no_applications_found' });
@@ -910,13 +967,13 @@ router.get('/applications/export/csv-zip', requireAuth, requireRole('admin', 'op
         
         // Add documents for each application
         for (const app of applications) {
-          const appFolderName = `${product.key_slug}/${app.id}`;
+          const appId = Number(app.id);
+          if (!appId || isNaN(appId)) continue; // Skip invalid IDs
+          
+          const appFolderName = `${product.key_slug}/${appId}`;
           
           // Fetch documents from database with file content
-          const docs = await AppDataSource.query(
-            'SELECT doc_key, file_path, file_content, mime_type FROM application_documents WHERE application_id=@0',
-            [app.id]
-          );
+          const docs = await QDocuments.getApplicationDocumentsWithContent(appId);
           
           for (const doc of docs) {
             if (doc.file_content) {
@@ -930,15 +987,12 @@ router.get('/applications/export/csv-zip', requireAuth, requireRole('admin', 'op
           // Also include KYC certificate if available (need to get user_id from app)
           const userIdQuery = (app as any).user_id || (app as any).client_id ? 
             [(app as any).user_id || (app as any).client_id] : 
-            await AppDataSource.query('SELECT user_id FROM applications WHERE id=@0 UNION SELECT client_id FROM agent_applications WHERE id=@0', [app.id]);
+            await QApplications.getUserIdFromApplication(appId);
           
           if (userIdQuery && userIdQuery.length > 0) {
             const userId = (app as any).user_id || (app as any).client_id || userIdQuery[0].user_id || userIdQuery[0].client_id;
             
-            const kycDocs = await AppDataSource.query(
-              'SELECT file_name, file_content FROM kyc_documents WHERE user_id=@0 AND doc_key=@1',
-              [userId, 'kyc_certificate']
-            );
+            const kycDocs = await QKycDocuments.getKycDocumentsWithContent(userId, 'kyc_certificate');
             
             for (const kycDoc of kycDocs) {
               if (kycDoc.file_content) {

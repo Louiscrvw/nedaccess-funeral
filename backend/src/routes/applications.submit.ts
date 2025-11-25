@@ -30,22 +30,67 @@ router.post('/:id/submit', requireAuth, requireAgentOrOwner(), skipKycForAgents(
     const form = await fetchFormByProductId(Number(app.product_id));
     if (!form) return res.status(400).json({ error: 'form_not_found' });
 
+    // Check form has sections
+    if (!form.sections || form.sections.length === 0) {
+      console.error(`[SUBMIT_VALIDATION] App ${applicationId} has form with no sections`);
+      return res.status(500).json({ error: 'invalid_form_definition' });
+    }
+
     const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);
+    
+    // LOG DATA COLLECTION
+    console.log(`[SUBMIT_VALIDATION] App ${applicationId} collected data:`, {
+      scalarCount: Object.keys(data.scalars).length,
+      sectionCount: Object.keys(data.sections).length,
+      documentCount: data.documents.length,
+      isAgentApp: result.isAgentApplication,
+      productKey,
+      scalarKeys: Object.keys(data.scalars).slice(0, 10), // Show first 10 for debugging
+      sectionKeys: Object.keys(data.sections)
+    });
+
+    // Prevent submission of completely empty applications
+    if (Object.keys(data.scalars).length === 0 && Object.keys(data.sections).length === 0) {
+      console.warn(`[SUBMIT_VALIDATION] App ${applicationId} has NO data - blocking submission`);
+      return res.status(422).json({
+        error: 'no_data',
+        message: 'Cannot submit application with no data. Please fill in required fields.',
+        failures: [{ path: 'application', message: 'no_data_provided' }]
+      });
+    }
     
     // Run form-level validation
     const formFailures = evaluateRequirements(form, data, req.user?.roles);
     
+    // LOG VALIDATION RESULTS
+    console.log(`[SUBMIT_VALIDATION] App ${applicationId} form validation:`, {
+      failureCount: formFailures.length,
+      failures: formFailures
+    });
+    
     // Run business rules validation
     const businessFailures = validateBusinessRules(productKey || '', data);
+    
+    // LOG BUSINESS RULES
+    console.log(`[SUBMIT_VALIDATION] App ${applicationId} business rules:`, {
+      failureCount: businessFailures.length,
+      failures: businessFailures
+    });
     
     // Combine all validation failures
     const allFailures = [...formFailures, ...businessFailures];
     if (allFailures.length) {
+      console.warn(`[SUBMIT_VALIDATION] App ${applicationId} FAILED validation:`, {
+        totalFailures: allFailures.length,
+        failures: allFailures
+      });
       return res.status(422).json({ 
         error: 'validation_failed', 
         failures: allFailures 
       });
     }
+
+    console.log(`[SUBMIT_VALIDATION] App ${applicationId} PASSED all validation - proceeding with submission`);
 
     const snapshot = buildApplicationSummary(form, data);
 
@@ -86,6 +131,41 @@ router.post('/:id/submit', requireAuth, requireAgentOrOwner(), skipKycForAgents(
           result.isAgentApplication,
           qr
         );
+      }
+
+      // Update generated_policies section: change all policies from 'draft' to 'submitted'
+      if (productKey === 'funeral_cover' && data.sections['generated_policies']) {
+        console.log(`[SUBMIT] Updating generated_policies status to 'submitted' for app ${applicationId}`);
+        
+        const policies = data.sections['generated_policies'];
+        if (Array.isArray(policies) && policies.length > 0) {
+          const updatedPolicies = policies.map(policy => ({
+            ...policy,
+            policy_status: 'submitted'
+          }));
+          
+          console.log(`[SUBMIT] Updated ${updatedPolicies.length} policies to submitted status`);
+          
+          // Save updated section
+          if (result.isAgentApplication) {
+            const { agentApplications: QAgentApplications } = await import('../queries');
+            await QAgentApplications.updateAgentApplicationSectionAnswer(
+              applicationId,
+              'generated_policies',
+              JSON.stringify(updatedPolicies),
+              qr
+            );
+          } else {
+            await QApplications.updateApplicationSectionAnswer(
+              applicationId,
+              'generated_policies',
+              JSON.stringify(updatedPolicies),
+              qr
+            );
+          }
+          
+          console.log(`[SUBMIT] Successfully saved updated policies for app ${applicationId}`);
+        }
       }
 
       await qr.commitTransaction();
@@ -146,8 +226,20 @@ router.post('/:id/submit', requireAuth, requireAgentOrOwner(), skipKycForAgents(
       await qr.release();
     }
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    console.error('[SUBMIT] Submission failed:', {
+      applicationId,
+      error: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : undefined
+    });
+    
+    // Check if this is a validation error that should be surfaced
+    if (err instanceof Error && err.message.includes('validation')) {
+      return res.status(422).json({ 
+        error: 'validation_failed', 
+        message: err.message 
+      });
+    }
+    
     return res.status(500).json({ error: 'submit_failed' });
   }
 });

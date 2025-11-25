@@ -1,5 +1,6 @@
 export * as base from './base';
 export * as applications from './applications';
+export * as applicationAnswers from './applicationAnswers';
 export * as workflow from './workflow';
 export * as agentKyc from './agentKyc';
 export * as users from './users';

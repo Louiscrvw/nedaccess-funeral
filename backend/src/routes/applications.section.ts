@@ -127,17 +127,25 @@ router.put('/:id/section/:sectionKey', requireAuth, limiter, requireAgentOrOwner
       const queries = await import('../queries');
       const exists = await queries.agentApplications.getAgentApplicationSectionAnswer(applicationId, sectionKey);
       if (exists && exists.length) {
+        console.log(`[SECTION_SAVE] Updating agent section: app=${applicationId}, section=${sectionKey}, items=${itemsCount}`);
         await queries.agentApplications.updateAgentApplicationSectionAnswer(applicationId, sectionKey, val);
+        console.log(`[SECTION_SAVE] Agent section updated successfully`);
       } else {
+        console.log(`[SECTION_SAVE] Inserting agent section: app=${applicationId}, section=${sectionKey}, items=${itemsCount}`);
         await queries.agentApplications.insertAgentApplicationSectionAnswer(applicationId, sectionKey, val);
+        console.log(`[SECTION_SAVE] Agent section inserted successfully`);
       }
     } else {
       // Use application_section_answers table (regular applications)
       const exists = await QApplications.getApplicationSectionAnswer(applicationId, sectionKey);
       if (exists && exists.length) {
+        console.log(`[SECTION_SAVE] Updating regular section: app=${applicationId}, section=${sectionKey}, items=${itemsCount}`);
         await QApplications.updateApplicationSectionAnswer(applicationId, sectionKey, val);
+        console.log(`[SECTION_SAVE] Regular section updated successfully`);
       } else {
+        console.log(`[SECTION_SAVE] Inserting regular section: app=${applicationId}, section=${sectionKey}, items=${itemsCount}`);
         await QApplications.insertApplicationSectionAnswer(applicationId, sectionKey, val);
+        console.log(`[SECTION_SAVE] Regular section inserted successfully`);
       }
     }
 

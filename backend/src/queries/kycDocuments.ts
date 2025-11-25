@@ -150,3 +150,28 @@ export async function getKycDocumentFilePath(documentId: number | string) {
   );
 }
 
+/**
+ * Check if KYC document exists by ID
+ * @param documentId - Document ID
+ * @returns Document row if exists
+ */
+export async function checkKycDocumentExists(documentId: number) {
+	return runQuery<any>(
+		'SELECT TOP 1 id FROM kyc_documents WHERE id=@0',
+		[documentId]
+	);
+}
+
+/**
+ * Get KYC documents with content for user and doc_key
+ * @param userId - User ID
+ * @param docKey - Document key
+ * @returns Array of document rows with doc_key, file_path, file_content, mime_type
+ */
+export async function getKycDocumentsWithContent(userId: string, docKey: string) {
+	return runQuery<any>(
+		'SELECT doc_key, file_path, file_content, mime_type FROM kyc_documents WHERE user_id=@0 AND doc_key=@1',
+		[userId, docKey]
+	);
+}
+

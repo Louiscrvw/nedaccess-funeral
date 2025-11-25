@@ -2,12 +2,16 @@ import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AdminApi } from '../../lib/api';
 import AdminLayout from '../../components/AdminLayout';
-import { Box, Typography, Paper, Skeleton, Divider, Stack, Button, Chip } from '@mui/material';
+import { Box, Typography, Paper, Skeleton, Divider, Stack, Button, Chip, CircularProgress } from '@mui/material';
+import DownloadIcon from '@mui/icons-material/Download';
+import { useState } from 'react';
 
 export function ApplicationFullPage() {
   const { applicationId } = useParams();
   const { data, isLoading, error } = useQuery({ queryKey: ['adminFull', applicationId], queryFn: () => AdminApi.getApplicationFull(applicationId!).then(r => r.data), enabled: !!applicationId });
   const app = data || {};
+  const [exporting, setExporting] = useState(false);
+  
   async function setStatus(next: string) {
     if (!applicationId) return;
     try {
@@ -15,6 +19,41 @@ export function ApplicationFullPage() {
       window.location.reload();
     } catch {}
   }
+
+  async function handleExportFuneralCoverCSV() {
+    if (!applicationId) return;
+    setExporting(true);
+    try {
+      const response = await fetch(`/api/admin/applications/${applicationId}/export/funeral-cover-csv`, {
+        method: 'GET',
+        credentials: 'include',
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || 'Export failed');
+      }
+
+      // Download the CSV file
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `funeral_cover_${applicationId}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch (error: any) {
+      console.error('Failed to export CSV:', error);
+      alert('Failed to export CSV: ' + (error.message || 'Unknown error'));
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const isFuneralCover = app?.application?.product_key === 'funeral_cover';
+
   return (
     <AdminLayout>
       <Box>
@@ -26,10 +65,24 @@ export function ApplicationFullPage() {
             <Typography color="error">Failed to load application.</Typography>
           ) : (
             <Stack spacing={2}>
-              <Stack direction="row" justifyContent="space-between" alignItems="center">
-                <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Status</Typography>
-                <Chip label={app?.application?.status || 'SUBMITTED'} color="info" />
-                <Stack direction="row" spacing={1}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
+                <Box display="flex" alignItems="center" gap={2}>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Status</Typography>
+                  <Chip label={app?.application?.status || 'SUBMITTED'} color="info" />
+                </Box>
+                <Stack direction="row" spacing={1} flexWrap="wrap">
+                  {isFuneralCover && (
+                    <Button 
+                      size="small" 
+                      variant="outlined" 
+                      color="primary"
+                      startIcon={exporting ? <CircularProgress size={16} /> : <DownloadIcon />}
+                      onClick={handleExportFuneralCoverCSV}
+                      disabled={exporting}
+                    >
+                      {exporting ? 'Exporting...' : 'Export Funeral Cover CSV'}
+                    </Button>
+                  )}
                   <Button size="small" variant="outlined" onClick={() => setStatus('REVIEW')}>Move to Review</Button>
                   <Button size="small" variant="outlined" color="success" onClick={() => setStatus('APPROVED')}>Approve</Button>
                   <Button size="small" variant="outlined" color="error" onClick={() => setStatus('REJECTED')}>Reject</Button>

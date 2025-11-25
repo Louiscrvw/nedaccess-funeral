@@ -553,6 +553,51 @@
           "type": "text",
           "required": true,
           "prefillFromKyc": "addresses.postal.city"
+        },
+        {
+          "key": "suburb",
+          "label": "Suburb",
+          "type": "text",
+          "prefillFromKyc": "addresses.residential.suburb"
+        },
+        {
+          "key": "postal_code",
+          "label": "Postal Code",
+          "type": "text",
+          "prefillFromKyc": "addresses.postal.postal_code"
+        },
+        {
+          "key": "employer",
+          "label": "Employer",
+          "type": "text",
+          "required": true,
+          "prefillFromKyc": "employment.employer_name"
+        },
+        {
+          "key": "occupation",
+          "label": "Occupation",
+          "type": "text",
+          "required": true,
+          "prefillFromKyc": "employment.occupation"
+        },
+        {
+          "key": "language",
+          "label": "Preferred Language",
+          "type": "dropdown",
+          "optionsCategory": "languages",
+          "required": true
+        },
+        {
+          "key": "tel_work",
+          "label": "Work Phone",
+          "type": "text",
+          "prefillFromKyc": "contact_details.work_phone"
+        },
+        {
+          "key": "tel_home",
+          "label": "Home Phone",
+          "type": "text",
+          "prefillFromKyc": "contact_details.home_phone"
         }
       ]
     },
@@ -822,6 +867,69 @@
       "description": "Banking details for debit order",
       "fields": [
         {
+          "key": "premium",
+          "label": "Monthly Premium (N$)",
+          "type": "numeric",
+          "required": true,
+          "helperText": "Total monthly premium amount"
+        },
+        {
+          "key": "payer_different",
+          "label": "Is Premium Payer different from Account Holder?",
+          "type": "dropdown",
+          "optionsCategory": "yes_no",
+          "required": true
+        },
+        {
+          "key": "payer_surname",
+          "label": "Premium Payer Surname",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "payment.payer_different", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "payment.payer_different", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "payer_first_name",
+          "label": "Premium Payer First Name",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "payment.payer_different", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "payment.payer_different", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "payer_id",
+          "label": "Premium Payer ID Number",
+          "type": "text",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "payment.payer_different", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "payment.payer_different", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          }
+        },
+        {
           "key": "account_holder",
           "label": "Account Holder Name",
           "type": "text",
@@ -925,18 +1033,24 @@
           "key": "surname",
           "label": "Consultant Surname",
           "type": "text",
-          "required": true
+          "required": true,
+          "userside": false,
+          "prefillFromKyc": "identities.surname"
         },
         {
           "key": "first_names",
           "label": "Consultant First Name(s)",
           "type": "text",
-          "required": true
+          "required": true,
+          "userside": false,
+          "prefillFromKyc": "identities.first_names"
         },
         {
           "key": "staff_code",
           "label": "Staff Code",
-          "type": "text"
+          "type": "text",
+          "userside": false,
+          "prefillFromKyc": "user.agent_number"
         },
         {
           "key": "namfisa_registered",
@@ -983,6 +1097,14 @@
     "yes_no": [
       { "value": "yes", "label": "Yes" },
       { "value": "no", "label": "No" }
+    ],
+    "languages": [
+      { "value": "english", "label": "English" },
+      { "value": "afrikaans", "label": "Afrikaans" },
+      { "value": "oshiwambo", "label": "Oshiwambo" },
+      { "value": "otjiherero", "label": "Otjiherero" },
+      { "value": "damara_nama", "label": "Damara/Nama" },
+      { "value": "rukavango", "label": "Rukavango" }
     ],
     "children_count": [
       { "value": "0", "label": "0" },

@@ -388,4 +388,172 @@ export async function updateApplicationStatus(
 	);
 }
 
+/**
+ * Update application status with dynamic table name
+ * @param tableName - Table name (applications or agent_applications)
+ * @param applicationId - Application ID
+ * @param status - New status
+ * @returns Updated row count
+ */
+export async function updateApplicationStatusByTable(
+	tableName: string,
+	applicationId: number,
+	status: string
+) {
+	return runQuery<any>(
+		`UPDATE ${tableName} SET status=@1, updated_at=GETUTCDATE() WHERE id=@0`,
+		[applicationId, status]
+	);
+}
+
+/**
+ * Get submitted applications with pagination and search
+ * @param searchQuery - Optional search query (LIKE pattern)
+ * @param offset - Pagination offset
+ * @param size - Page size
+ * @returns Array of submitted application rows
+ */
+export async function getSubmittedApplicationsWithPagination(
+	searchQuery: string | null,
+	offset: number,
+	size: number
+) {
+	const params: any[] = [];
+	const statusIdx = params.length;
+	params.push('SUBMITTED');
+	let whereSql = `WHERE a.status = @${statusIdx}`;
+	
+	if (searchQuery) {
+		const emailIdx = params.length;
+		params.push(searchQuery);
+		const nameIdx = params.length;
+		params.push(searchQuery);
+		const keyIdx = params.length;
+		params.push(searchQuery);
+		whereSql += ` AND (u.email LIKE @${emailIdx} OR p.name LIKE @${nameIdx} OR p.key_slug LIKE @${keyIdx})`;
+	}
+	
+	const offsetIdx = params.length;
+	params.push(offset);
+	const sizeIdx = params.length;
+	params.push(size);
+	
+	const userAppsQuery = `
+		SELECT a.id, a.user_id, a.product_id, a.status, a.created_at, a.updated_at,
+		       u.email AS user_email,
+		       p.key_slug AS product_key, p.name AS product_name,
+		       'user' as source
+		FROM applications a
+		JOIN users u ON u.id = a.user_id
+		JOIN products p ON p.id = a.product_id
+		${whereSql}
+	`;
+	
+	const agentAppsQuery = `
+		SELECT aa.id, aa.client_id as user_id, aa.product_id, aa.status, aa.created_at, aa.updated_at,
+		       u.email AS user_email,
+		       p.key_slug AS product_key, p.name AS product_name,
+		       'agent' as source
+		FROM agent_applications aa
+		JOIN users u ON u.id = aa.client_id
+		JOIN products p ON p.id = aa.product_id
+		${whereSql.replace(/a\.status/g, 'aa.status')}
+	`;
+	
+	const combinedQuery = `
+		SELECT * FROM (
+			${userAppsQuery}
+			UNION ALL
+			${agentAppsQuery}
+		) combined
+		ORDER BY updated_at DESC
+		OFFSET @${offsetIdx} ROWS FETCH NEXT @${sizeIdx} ROWS ONLY
+	`;
+	
+	return runQuery<any>(combinedQuery, params);
+}
+
+/**
+ * Count submitted applications with search
+ * @param searchQuery - Optional search query (LIKE pattern)
+ * @returns Count of submitted applications
+ */
+export async function countSubmittedApplications(searchQuery: string | null) {
+	const params: any[] = [];
+	const statusIdx = params.length;
+	params.push('SUBMITTED');
+	let whereSql = `WHERE a.status = @${statusIdx}`;
+	
+	if (searchQuery) {
+		const emailIdx = params.length;
+		params.push(searchQuery);
+		const nameIdx = params.length;
+		params.push(searchQuery);
+		const keyIdx = params.length;
+		params.push(searchQuery);
+		whereSql += ` AND (u.email LIKE @${emailIdx} OR p.name LIKE @${nameIdx} OR p.key_slug LIKE @${keyIdx})`;
+	}
+	
+	const countQuery = `
+		SELECT COUNT(*) AS cnt FROM (
+			SELECT a.id FROM applications a
+			JOIN users u ON u.id = a.user_id
+			JOIN products p ON p.id = a.product_id
+			${whereSql}
+			UNION ALL
+			SELECT aa.id FROM agent_applications aa
+			JOIN users u ON u.id = aa.client_id
+			JOIN products p ON p.id = aa.product_id
+			${whereSql.replace(/a\.status/g, 'aa.status')}
+		) combined
+	`;
+	
+	return runQuery<any>(countQuery, searchQuery ? params : [params[0]]);
+}
+
+/**
+ * Get full application data (answers, sections, documents)
+ * @param answersTable - Answers table name
+ * @param sectionsTable - Sections table name
+ * @param applicationId - Application ID
+ * @returns Object with answers, sections, and documents arrays
+ */
+export async function getApplicationFullData(
+	answersTable: string,
+	sectionsTable: string,
+	applicationId: number
+) {
+	const [answers, sections, documents] = await Promise.all([
+		runQuery<any>(`SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`, [applicationId]),
+		runQuery<any>(`SELECT section_key, section_data FROM ${sectionsTable} WHERE application_id=@0`, [applicationId]),
+		runQuery<any>('SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0', [applicationId])
+	]);
+	
+	return { answers, sections, documents };
+}
+
+/**
+ * Get product key_slug by product ID
+ * @param productId - Product ID
+ * @returns Product row with key_slug
+ */
+export async function getProductKeySlugById(productId: number) {
+	return runQuery<any>(
+		'SELECT TOP 1 key_slug FROM products WHERE id=@0',
+		[productId]
+	);
+}
+
+/**
+ * Get user_id or client_id from an application
+ * @param applicationId - Application ID
+ * @returns Array with user_id or client_id field
+ */
+export async function getUserIdFromApplication(applicationId: number) {
+	return runQuery<any>(
+		'SELECT user_id FROM applications WHERE id=@0 UNION SELECT client_id FROM agent_applications WHERE id=@0',
+		[applicationId]
+	);
+}
+
 

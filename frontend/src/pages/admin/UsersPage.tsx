@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import AdminLayout from '../../components/AdminLayout';
 import { AdminApi, AuthApi } from '../../lib/api';
-import { Box, Typography, Paper, Stack, TextField, Button, MenuItem, Table, TableHead, TableRow, TableCell, TableBody, Pagination, Dialog, DialogTitle, DialogContent, DialogActions, Alert, TableContainer, Chip } from '@mui/material';
+import { Box, Typography, Paper, Stack, TextField, Button, MenuItem, Table, TableHead, TableRow, TableCell, TableBody, Pagination, Dialog, DialogTitle, DialogContent, DialogActions, Alert, TableContainer, Chip, FormControlLabel, Checkbox } from '@mui/material';
 import { formatDateDMY } from '../../lib/date';
 import { useAuthStore } from '../../app/auth';
 
 export default function UsersPage() {
   const [q, setQ] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
   const [kycStatus, setKycStatus] = useState('');
   const [role, setRole] = useState('');
   const [page, setPage] = useState(1);
@@ -19,10 +20,27 @@ export default function UsersPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const { user } = useAuthStore();
+  const [resetPasswordOpen, setResetPasswordOpen] = useState(false);
+  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
+  const [sendEmail, setSendEmail] = useState(true);
+  const [resetResult, setResetResult] = useState<string | null>(null);
+
+  // Debounce search query
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedQ(q);
+    }, 300);
+    return () => clearTimeout(handler);
+  }, [q]);
+
+  // Reset page to 1 when filters change
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedQ, kycStatus, role]);
 
   const query = useQuery({
-    queryKey: ['adminUsers', { q, kycStatus, role, page, limit }],
-    queryFn: async () => (await AdminApi.listUsersReport({ q, kycStatus, role, offset: (page - 1) * limit, limit })).data as any,
+    queryKey: ['adminUsers', { q: debouncedQ, kycStatus, role, page, limit }],
+    queryFn: async () => (await AdminApi.listUsersReport({ q: debouncedQ, kycStatus, role, offset: (page - 1) * limit, limit })).data as any,
   });
 
   const createUser = useMutation({
@@ -49,6 +67,22 @@ export default function UsersPage() {
     },
     onError: () => {
       setError('Failed to create user');
+      setSuccess(null);
+    }
+  });
+
+  const resetPassword = useMutation({
+    mutationFn: async (userId: number) => {
+      return AdminApi.resetUserPassword(userId, { sendEmail });
+    },
+    onSuccess: (response) => {
+      setSuccess(`Password reset successful. Temporary password: ${response.data.temporaryPassword}`);
+      setResetResult(response.data.temporaryPassword);
+      setError(null);
+      query.refetch();
+    },
+    onError: () => {
+      setError('Failed to reset password');
       setSuccess(null);
     }
   });
@@ -92,6 +126,7 @@ export default function UsersPage() {
                 <TableCell>Created</TableCell>
                 <TableCell>KYC Status</TableCell>
                 <TableCell>KYC Valid Until</TableCell>
+                <TableCell>Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -105,6 +140,19 @@ export default function UsersPage() {
                     <Chip size="small" label={(u.kycStatus || u.kyc_status || '-')} color={String(u.kycStatus || u.kyc_status).startsWith('ACTIVE') ? 'success' : 'default'} />
                   </TableCell>
                   <TableCell>{u.kycValidUntil || u.kyc_valid_until ? formatDateDMY(u.kycValidUntil || u.kyc_valid_until) : '-'}</TableCell>
+                  <TableCell>
+                    <Button 
+                      size="small" 
+                      variant="outlined" 
+                      onClick={() => {
+                        setSelectedUserId(u.id);
+                        setResetPasswordOpen(true);
+                        setResetResult(null);
+                      }}
+                    >
+                      Reset Password
+                    </Button>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -135,6 +183,53 @@ export default function UsersPage() {
           <DialogActions>
             <Button onClick={() => setCreateOpen(false)}>Cancel</Button>
             <Button variant="contained" onClick={() => createUser.mutate()} disabled={!email || !password}>Create</Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog open={resetPasswordOpen} onClose={() => {
+          setResetPasswordOpen(false);
+          setResetResult(null);
+        }} fullWidth maxWidth="xs">
+          <DialogTitle>Reset User Password</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              {error && <Alert severity="error">{error}</Alert>}
+              {success && <Alert severity="success">{success}</Alert>}
+              {resetResult && (
+                <Alert severity="info">
+                  <Typography variant="body2">
+                    Temporary Password: <strong>{resetResult}</strong>
+                  </Typography>
+                  <Typography variant="caption">
+                    Save this password - it will not be shown again.
+                  </Typography>
+                </Alert>
+              )}
+              <FormControlLabel
+                control={
+                  <Checkbox 
+                    checked={sendEmail} 
+                    onChange={(e) => setSendEmail(e.target.checked)} 
+                  />
+                }
+                label="Send password reset email to user"
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => {
+              setResetPasswordOpen(false);
+              setResetResult(null);
+            }}>Close</Button>
+            {!resetResult && (
+              <Button 
+                variant="contained" 
+                onClick={() => selectedUserId && resetPassword.mutate(selectedUserId)} 
+                disabled={!selectedUserId || resetPassword.isPending}
+              >
+                Reset Password
+              </Button>
+            )}
           </DialogActions>
         </Dialog>
       </Box>

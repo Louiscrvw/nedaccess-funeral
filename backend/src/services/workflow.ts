@@ -103,6 +103,16 @@ export async function transitionWorkflow(params: {
   to?: string;
   payload?: any;
 }) {
+  console.log('[WORKFLOW_START]', {
+    productKey: params.productKey,
+    applicationId: params.applicationId,
+    userId: params.userId,
+    action: params.action,
+    to: params.to,
+    actorId: params.actorId,
+    actorRoles: params.actorRoles
+  });
+
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
   const qr = AppDataSource.createQueryRunner();
   await qr.connect();
@@ -118,20 +128,62 @@ export async function transitionWorkflow(params: {
     const def = await getWorkflowDefinition(params.productKey);
     const state = findState(def, instance.current_state);
 
+    console.log('[WORKFLOW_CURRENT_STATE]', {
+      currentState: instance.current_state,
+      stateLabel: state.label,
+      editableBy: state.editableBy || [],
+      availableTransitions: (state.transitions || []).map(t => ({
+        to: t.to,
+        action: t.action,
+        hasCondition: !!t.when
+      }))
+    });
+
     // role guard
     const editableBy = state.editableBy ?? [];
     const roleAllowed = editableBy.length === 0 || params.actorRoles.some((r) => editableBy.includes(r));
-    if (!roleAllowed) throw new Error('forbidden');
+    
+    console.log('[WORKFLOW_ROLE_CHECK]', {
+      editableBy,
+      actorRoles: params.actorRoles,
+      roleAllowed
+    });
+    
+    if (!roleAllowed) {
+      console.log('[WORKFLOW_ERROR] Role not allowed for this state');
+      throw new Error('forbidden');
+    }
 
     // pick transition
     const candidates = state.transitions || [];
     const t = candidates.find((tr) => (params.action && tr.action === params.action) || (params.to && tr.to === params.to));
-    if (!t) throw new Error('invalid_transition');
+    
+    console.log('[WORKFLOW_TRANSITION_SEARCH]', {
+      searchingFor: params.action ? `action=${params.action}` : `to=${params.to}`,
+      found: !!t,
+      candidateCount: candidates.length
+    });
+    
+    if (!t) {
+      console.log('[WORKFLOW_ERROR] No valid transition found');
+      throw new Error('invalid_transition');
+    }
 
     // condition
     if (t.when) {
+      console.log('[WORKFLOW_CONDITION_CHECK]', {
+        condition: t.when,
+        applicationId: params.applicationId
+      });
+      
       const ok = await evaluateSimpleWhen(t.when, params.applicationId);
-      if (!ok) throw new Error('precondition_failed');
+      
+      console.log('[WORKFLOW_CONDITION_RESULT]', { passed: ok });
+      
+      if (!ok) {
+        console.log('[WORKFLOW_ERROR] Transition condition not met');
+        throw new Error('precondition_failed');
+      }
     }
 
     await QWorkflow.updateWorkflowInstanceState(instance.id, t.to, qr);
@@ -155,6 +207,13 @@ export async function transitionWorkflow(params: {
 
     await qr.commitTransaction();
 
+    console.log('[WORKFLOW_SUCCESS]', {
+      from: state.key,
+      to: t.to,
+      applicationId: params.applicationId,
+      instanceId: instance.id
+    });
+
     // Trigger document OCR processing if configured (after commit, non-blocking)
     if (params.applicationId) {
       const { triggerDocumentOcr } = await import('./documentOcrTrigger');
@@ -170,6 +229,12 @@ export async function transitionWorkflow(params: {
 
     return { from: state.key, to: t.to };
   } catch (e) {
+    console.log('[WORKFLOW_ERROR]', {
+      error: e instanceof Error ? e.message : String(e),
+      productKey: params.productKey,
+      applicationId: params.applicationId
+    });
+    
     await qr.rollbackTransaction();
     throw e;
   } finally {

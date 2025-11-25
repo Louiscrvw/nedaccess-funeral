@@ -86,6 +86,7 @@ export interface EmailVerificationData {
 export interface PasswordResetData {
   email: string;
   resetUrl: string;
+  temporaryPassword?: string;
   emailType?: string;
   brandName?: string;
   footerText?: string;
@@ -177,16 +178,22 @@ export async function renderPasswordReset(data: PasswordResetData): Promise<{ su
   const template = loadTemplate('password-reset-content');
   const html = template({ 
     resetUrl: data.resetUrl,
+    temporaryPassword: data.temporaryPassword,
+    hasTemporaryPassword: !!data.temporaryPassword,
     frontendUrl: config.urls.frontend || config.urls.nextPublicApi,
     emailType: data.emailType || 'SECURITY NOTIFICATION',
     brandName: data.brandName || 'NedAccess',
     footerText: data.footerText || 'Powered by Nedbank Namibia'
   });
   
+  const textMessage = data.temporaryPassword
+    ? `Your password has been reset by an administrator.\n\nTemporary Password: ${data.temporaryPassword}\n\n⚠️ You will be required to change this password when you log in.\n\nTo log in:\n1. Go to the login page\n2. Enter your email and the temporary password above\n3. You will be prompted to create a new password\n\nAlternatively, you can click this link to reset your password directly: ${data.resetUrl}`
+    : `Reset your password by clicking this link: ${data.resetUrl}`;
+  
   return {
-    subject: 'Reset Your Password - NedAccess',
+    subject: data.temporaryPassword ? 'Your Password Has Been Reset - NedAccess' : 'Reset Your Password - NedAccess',
     html,
-    text: `Reset your password by clicking this link: ${data.resetUrl}`
+    text: textMessage
   };
 }
 

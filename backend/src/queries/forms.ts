@@ -111,3 +111,73 @@ export async function getFormDefinitionSchemaByAgentApplicationId(applicationId:
   );
 }
 
+/**
+ * Get next form version for a product
+ * @param productId - Product ID
+ * @returns Next version number
+ */
+export async function getNextFormVersion(productId: number) {
+	const result = await runQuery<any>(
+		'SELECT COALESCE(MAX(version),0)+1 AS next FROM form_definitions WHERE product_id=@0',
+		[productId]
+	);
+	return Number(result[0]?.next || 1);
+}
+
+/**
+ * Check if form definition exists for product and version
+ * @param productId - Product ID
+ * @param version - Version number
+ * @returns Form definition row if exists
+ */
+export async function checkFormDefinitionExists(productId: number, version: number) {
+	return runQuery<any>(
+		'SELECT TOP 1 id FROM form_definitions WHERE product_id=@0 AND version=@1',
+		[productId, version]
+	);
+}
+
+/**
+ * Update form definition
+ * @param productId - Product ID
+ * @param version - Version number
+ * @param jsonSchema - JSON schema string
+ * @returns Update result
+ */
+export async function updateFormDefinition(productId: number, version: number, jsonSchema: string) {
+	return runQuery<any>(
+		'UPDATE form_definitions SET json_schema=@0, updated_at=GETUTCDATE() WHERE product_id=@1 AND version=@2',
+		[jsonSchema, productId, version]
+	);
+}
+
+/**
+ * Insert form definition
+ * @param productId - Product ID
+ * @param version - Version number
+ * @param jsonSchema - JSON schema string
+ * @param isActive - Whether form is active (1 or 0)
+ * @returns Insert result
+ */
+export async function insertFormDefinition(productId: number, version: number, jsonSchema: string, isActive: number) {
+	return runQuery<any>(
+		'INSERT INTO form_definitions (product_id, version, json_schema, is_active) VALUES (@0, @1, @2, @3)',
+		[productId, version, jsonSchema, isActive]
+	);
+}
+
+/**
+ * Toggle form definition active status
+ * @param productId - Product ID
+ * @param version - Version number
+ * @param isActive - Whether form should be active
+ * @returns Update result
+ */
+export async function toggleFormDefinitionActive(productId: number, version: number, isActive: boolean) {
+	const activeValue = isActive ? 1 : 0;
+	return runQuery<any>(
+		'UPDATE form_definitions SET is_active=@0 WHERE product_id=@1 AND version=@2',
+		[activeValue, productId, version]
+	);
+}
+

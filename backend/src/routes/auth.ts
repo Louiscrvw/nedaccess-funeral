@@ -432,6 +432,9 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
     // Check profile completeness
     const profileCheck = await checkProfileCompleteness(String(user.id));
     
+    // Check if password reset is required
+    const passwordResetRequired = await QUsers.isPasswordResetRequired(user.id);
+    
     return res.json({ 
       success: true, 
       token: accessToken, // For Bearer auth
@@ -444,7 +447,8 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
         kycStatus: user.kyc_status || 'NONE',
         profileComplete: profileCheck.isComplete,
         profileCompletionPercentage: profileCheck.completionPercentage,
-        requiredSteps: profileCheck.requiredSteps
+        requiredSteps: profileCheck.requiredSteps,
+        passwordResetRequired
       } 
     });
   } catch (err) {
@@ -653,7 +657,11 @@ router.post('/auth/password/change', requireAuth, idempotency(), limiter, async 
     if (!ok) return res.status(401).json({ error: 'invalid_credentials' });
     const newHash = await bcrypt.hash(newPassword, 12);
     await QUsers.updatePasswordHash(user.id, newHash);
-    await audit({ actorId: String(user.id), action: 'user.password.change', resourceType: 'user', resourceId: String(user.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { } });
+    
+    // Clear password reset required flag
+    await QUsers.setPasswordResetRequired(user.id, false);
+    
+    await audit({ actorId: String(user.id), action: 'user.password.change', resourceType: 'user', resourceId: String(user.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { resetRequiredCleared: true } });
     return res.json({ ok: true });
   } catch (err) {
     // eslint-disable-next-line no-console

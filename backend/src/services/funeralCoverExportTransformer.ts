@@ -1,0 +1,875 @@
+import { createObjectCsvStringifier } from 'csv-writer';
+import { logger } from '../utils/logger';
+
+/**
+ * Funeral Cover CSV Export Transformer
+ * 
+ * Transforms funeral cover application data into CSV format.
+ * Supports two formats:
+ * 1. Standard (Individual/Family/Parent plans)
+ * 2. Extended (Extended family plan)
+ * 
+ * Key feature: ONE ROW PER POLICY (not per application)
+ */
+
+// ========================================
+// TYPE DEFINITIONS
+// ========================================
+
+interface ApplicationData {
+  application_id: number;
+  user_id: number | string;
+  product_key: string;
+  status: string;
+  submitted_at: string | null;
+  created_at: string;
+  answers: Record<string, any>;
+  documents: Array<{
+    doc_key: string;
+    file_path: string | null;
+    mime_type: string;
+    size_bytes: number;
+  }>;
+}
+
+interface StandardFuneralCoverRow {
+  // Core fields
+  language: string;
+  surname: string;
+  gender: string;
+  firstname: string;
+  initials: string;
+  id_number: string;
+  date_of_birth: string;
+  tel_w: string;
+  cell: string;
+  tel_h: string;
+  email: string;
+  postal_address1: string;
+  postal2: string;
+  suburb: string;
+  town: string;
+  code: string;
+  employer: string;
+  occupation: string;
+  cover_amount: number;
+  
+  // Members 1-4 (from dependants repeater)
+  member_1_relation: string;
+  member_1_surname: string;
+  member_1_first: string;
+  member_1_id: string;
+  member_1_dob: string;
+  member_2_relation: string;
+  member_2_surname: string;
+  member_2_first: string;
+  member_2_id: string;
+  member_2_dob: string;
+  member_3_relation: string;
+  member_3_surname: string;
+  member_3_first: string;
+  member_3_id: string;
+  member_3_dob: string;
+  member_4_relation: string;
+  member_4_surname: string;
+  member_4_first: string;
+  member_4_id: string;
+  member_4_dob: string;
+  
+  // Banking
+  bank: string;
+  branch: string;
+  branch_code: string;
+  account_number: string;
+  type_of_account: string;
+  debit_date: string;
+  
+  // Consultant
+  consultant_surname: string;
+  consultant_name: string;
+  staff_number: string;
+  
+  // Premium and payer
+  premium: number;
+  ppayer_surname: string;
+  ppayer_name: string;
+  ppayer_id: string;
+  
+  // Meta
+  date_captured: string;
+  unique_code: string;
+}
+
+interface ExtendedFuneralCoverRow {
+  // Core fields
+  title: string;
+  language: string;
+  surname: string;
+  gender: string;
+  firstname: string;
+  initials: string;
+  id_number: string;
+  date_of_birth: string;
+  tel_w: string;
+  cell: string;
+  tel_h: string;
+  email: string;
+  postal_address1: string;
+  postal2: string;
+  suburb: string;
+  town: string;
+  code: string;
+  employer: string;
+  occupation: string;
+  
+  // Plan and cover amounts
+  plan: string;
+  cover_amount_a: number;
+  cover_amount_b: number;
+  cover_amount_c: number;
+  
+  // Spouse (from family_members)
+  spouse_surname: string;
+  spouse_first_name: string;
+  spouse_id: string;
+  spouse_dob: string;
+  
+  // Children 1-9
+  child_surname: string;
+  child_first_name: string;
+  child_id: string;
+  child_dob: string;
+  child_2_surname: string;
+  child_2_first_name: string;
+  child_2_id: string;
+  child_2_dob: string;
+  child_3_surname: string;
+  child_3_first_name: string;
+  child_3_id: string;
+  child_3_dob: string;
+  child_4_surname: string;
+  child_4_first_name: string;
+  child_4_id: string;
+  child_4_dob: string;
+  child_5_surname: string;
+  child_5_first_name: string;
+  child_5_id: string;
+  child_5_dob: string;
+  child_6_surname: string;
+  child_6_first_name: string;
+  child_6_id: string;
+  child_6_dob: string;
+  child_7_surname: string;
+  child_7_first_name: string;
+  child_7_id: string;
+  child_7_dob: string;
+  child_8_surname: string;
+  child_8_first_name: string;
+  child_8_id: string;
+  child_8_dob: string;
+  child_9_surname: string;
+  child_9_first_name: string;
+  child_9_id: string;
+  child_9_dob: string;
+  
+  // Parents (from parents_details)
+  father_surname: string;
+  father_first_name: string;
+  father_id: string;
+  father_dob: string;
+  mother_surname: string;
+  mother_first_name: string;
+  mother_id: string;
+  mother_dob: string;
+  father_inlaw_surname: string;
+  father_inlaw_first_name: string;
+  father_inlaw_id: string;
+  father_inlaw_dob: string;
+  mother_inlaw_surname: string;
+  mother_inlaw_first_name: string;
+  mother_inlaw_id: string;
+  mother_inlaw_dob: string;
+  
+  // Beneficiary
+  beneficiary_relation: string;
+  beneficiary_surname: string;
+  beneficiary_first_name: string;
+  beneficiary_id: string;
+  beneficiary_dob: string;
+  
+  // Banking
+  bank: string;
+  branch: string;
+  branch_code: string;
+  account_number: string;
+  type_of_account: string;
+  debit_date: string;
+  
+  // Consultant
+  consultant_surname: string;
+  consultant_name: string;
+  staff_number: string;
+  
+  // Premium and payer
+  premium: number;
+  ppayer_surname: string;
+  ppayer_name: string;
+  ppayer_id: string;
+  
+  // Documents
+  bank_confirmation_attachment_url: string;
+  passport_id_attachment_url: string;
+  
+  // Meta
+  date_captured: string;
+  unique_code: string;
+}
+
+// ========================================
+// HELPER FUNCTIONS
+// ========================================
+
+/**
+ * Determine plan type based on answers
+ */
+function determinePlanType(answers: Record<string, any>): 'extended' | 'standard' {
+  const planSelection = answers.plan_selection || {};
+  return planSelection.extended_plan === true ? 'extended' : 'standard';
+}
+
+/**
+ * Extract generated policies from answers
+ */
+function extractPolicies(answers: Record<string, any>): Array<{
+  policy_number: string;
+  cover_amount: number;
+  plan_type: string;
+  policy_status: string;
+}> {
+  const policies = answers.generated_policies || [];
+  if (!Array.isArray(policies)) {
+    return [];
+  }
+  return policies;
+}
+
+/**
+ * Map dependants to Members 1-4 columns
+ */
+type MembersData = {
+  member_1_relation: string;
+  member_1_surname: string;
+  member_1_first: string;
+  member_1_id: string;
+  member_1_dob: string;
+  member_2_relation: string;
+  member_2_surname: string;
+  member_2_first: string;
+  member_2_id: string;
+  member_2_dob: string;
+  member_3_relation: string;
+  member_3_surname: string;
+  member_3_first: string;
+  member_3_id: string;
+  member_3_dob: string;
+  member_4_relation: string;
+  member_4_surname: string;
+  member_4_first: string;
+  member_4_id: string;
+  member_4_dob: string;
+};
+
+function mapDependantsToMembers(dependants: any[]): MembersData {
+  const members: Record<string, string> = {};
+  
+  for (let i = 0; i < 4; i++) {
+    const idx = i + 1;
+    const dep = dependants[i];
+    
+    if (dep) {
+      members[`member_${idx}_relation`] = String(dep.relationship || '');
+      members[`member_${idx}_surname`] = String(dep.surname || '');
+      members[`member_${idx}_first`] = String(dep.first_name || '');
+      members[`member_${idx}_id`] = String(dep.id_number || '');
+      members[`member_${idx}_dob`] = String(dep.date_of_birth || '');
+    } else {
+      members[`member_${idx}_relation`] = '';
+      members[`member_${idx}_surname`] = '';
+      members[`member_${idx}_first`] = '';
+      members[`member_${idx}_id`] = '';
+      members[`member_${idx}_dob`] = '';
+    }
+  }
+  
+  return members as MembersData;
+}
+
+/**
+ * Parse children details from family_members.children_details
+ * Expected format: "Name, ID, DOB; Name, ID, DOB; ..."
+ */
+function parseChildrenDetails(childrenDetails: string | null | undefined): Array<{
+  surname: string;
+  first_name: string;
+  id: string;
+  dob: string;
+}> {
+  if (!childrenDetails || typeof childrenDetails !== 'string') {
+    return [];
+  }
+  
+  const children: Array<{ surname: string; first_name: string; id: string; dob: string }> = [];
+  const entries = childrenDetails.split(';').map(e => e.trim()).filter(Boolean);
+  
+  for (const entry of entries) {
+    const parts = entry.split(',').map(p => p.trim());
+    if (parts.length >= 3) {
+      const fullName = parts[0] || '';
+      const nameParts = fullName.split(' ');
+      const firstName = nameParts[0] || '';
+      const surname = nameParts.slice(1).join(' ') || '';
+      
+      children.push({
+        surname,
+        first_name: firstName,
+        id: parts[1] || '',
+        dob: parts[2] || ''
+      });
+    }
+  }
+  
+  return children;
+}
+
+/**
+ * Map children to Children 1-9 columns
+ */
+type ChildrenData = {
+  child_surname: string;
+  child_first_name: string;
+  child_id: string;
+  child_dob: string;
+  child_2_surname: string;
+  child_2_first_name: string;
+  child_2_id: string;
+  child_2_dob: string;
+  child_3_surname: string;
+  child_3_first_name: string;
+  child_3_id: string;
+  child_3_dob: string;
+  child_4_surname: string;
+  child_4_first_name: string;
+  child_4_id: string;
+  child_4_dob: string;
+  child_5_surname: string;
+  child_5_first_name: string;
+  child_5_id: string;
+  child_5_dob: string;
+  child_6_surname: string;
+  child_6_first_name: string;
+  child_6_id: string;
+  child_6_dob: string;
+  child_7_surname: string;
+  child_7_first_name: string;
+  child_7_id: string;
+  child_7_dob: string;
+  child_8_surname: string;
+  child_8_first_name: string;
+  child_8_id: string;
+  child_8_dob: string;
+  child_9_surname: string;
+  child_9_first_name: string;
+  child_9_id: string;
+  child_9_dob: string;
+};
+
+function mapChildrenToColumns(children: Array<{
+  surname: string;
+  first_name: string;
+  id: string;
+  dob: string;
+}>): ChildrenData {
+  const cols: Record<string, string> = {};
+  
+  for (let i = 0; i < 9; i++) {
+    const idx = i === 0 ? '' : `_${i + 1}`;
+    const child = children[i];
+    
+    if (child) {
+      cols[`child${idx}_surname`] = child.surname;
+      cols[`child${idx}_first_name`] = child.first_name;
+      cols[`child${idx}_id`] = child.id;
+      cols[`child${idx}_dob`] = child.dob;
+    } else {
+      cols[`child${idx}_surname`] = '';
+      cols[`child${idx}_first_name`] = '';
+      cols[`child${idx}_id`] = '';
+      cols[`child${idx}_dob`] = '';
+    }
+  }
+  
+  return cols as ChildrenData;
+}
+
+/**
+ * Parse parent details from text field
+ * Expected format: "Name, ID, Age Band, Cover Amount"
+ */
+function parseParentDetails(details: string | null | undefined): {
+  surname: string;
+  first_name: string;
+  id: string;
+  dob: string;
+} {
+  if (!details || typeof details !== 'string') {
+    return { surname: '', first_name: '', id: '', dob: '' };
+  }
+  
+  const parts = details.split(',').map(p => p.trim());
+  const fullName = parts[0] || '';
+  const nameParts = fullName.split(' ');
+  const firstName = nameParts[0] || '';
+  const surname = nameParts.slice(1).join(' ') || '';
+  const id = parts[1] || '';
+  // DOB not provided in parent details, leave empty
+  
+  return { surname, first_name: firstName, id, dob: '' };
+}
+
+/**
+ * Extract document URLs from documents array
+ */
+function getDocumentUrls(documents: ApplicationData['documents']): {
+  bank_confirmation: string;
+  id_document: string;
+} {
+  const bankDoc = documents.find(d => d.doc_key === 'banking_details');
+  const idDoc = documents.find(d => d.doc_key === 'id_document');
+  
+  return {
+    bank_confirmation: bankDoc?.file_path || '',
+    id_document: idDoc?.file_path || ''
+  };
+}
+
+/**
+ * Format date as YYYY-MM-DD
+ */
+function formatDate(date: Date | string | null | undefined): string {
+  if (!date) return '';
+  try {
+    const d = new Date(date);
+    const parts = d.toISOString().split('T');
+    return parts[0] || '';
+  } catch {
+    return '';
+  }
+}
+
+// ========================================
+// TRANSFORMER FUNCTIONS
+// ========================================
+
+/**
+ * Transform for Individual/Family/Parent plans (Standard format)
+ */
+function transformForIndividualFamilyParent(
+  appData: ApplicationData,
+  policies: Array<{ policy_number: string; cover_amount: number; plan_type: string; policy_status: string }>
+): StandardFuneralCoverRow[] {
+  const { answers, documents, created_at } = appData;
+  const mainInsured = answers.main_insured || {};
+  const payment = answers.payment || {};
+  const consultant = answers.consultant || {};
+  const dependants = answers.dependants || [];
+  
+  // Map dependants to members
+  const members = mapDependantsToMembers(Array.isArray(dependants) ? dependants : []);
+  
+  // Determine premium payer
+  const payerDifferent = payment.payer_different === 'yes';
+  const ppayerSurname = payerDifferent ? String(payment.payer_surname || '') : String(payment.account_holder || '').split(' ').pop() || '';
+  const ppayerName = payerDifferent ? String(payment.payer_first_name || '') : String(payment.account_holder || '').split(' ')[0] || '';
+  const ppayerId = payerDifferent ? String(payment.payer_id || '') : String(mainInsured.id_passport || '');
+  
+  // Create one row per policy
+  const rows: StandardFuneralCoverRow[] = [];
+  
+  for (const policy of policies) {
+    const row: StandardFuneralCoverRow = {
+      // Core fields
+      language: String(mainInsured.language || ''),
+      surname: String(mainInsured.surname || ''),
+      gender: String(mainInsured.gender || ''),
+      firstname: String(mainInsured.first_name || ''),
+      initials: String(mainInsured.initials || ''),
+      id_number: String(mainInsured.id_passport || ''),
+      date_of_birth: formatDate(mainInsured.date_of_birth),
+      tel_w: String(mainInsured.tel_work || ''),
+      cell: String(mainInsured.cell || ''),
+      tel_h: String(mainInsured.tel_home || ''),
+      email: String(mainInsured.email || ''),
+      postal_address1: String(mainInsured.postal_address_line1 || ''),
+      postal2: String(mainInsured.postal_address_line2 || ''),
+      suburb: String(mainInsured.suburb || ''),
+      town: String(mainInsured.town || ''),
+      code: String(mainInsured.postal_code || ''),
+      employer: String(mainInsured.employer || ''),
+      occupation: String(mainInsured.occupation || ''),
+      cover_amount: Number(policy.cover_amount) || 0,
+      
+      // Members 1-4
+      ...members,
+      
+      // Banking
+      bank: String(payment.bank || ''),
+      branch: String(payment.branch || ''),
+      branch_code: String(payment.branch_code || ''),
+      account_number: String(payment.account_number || ''),
+      type_of_account: String(payment.account_type || ''),
+      debit_date: String(payment.deduction_date || ''),
+      
+      // Consultant
+      consultant_surname: String(consultant.surname || ''),
+      consultant_name: String(consultant.first_names || ''),
+      staff_number: String(consultant.staff_code || ''),
+      
+      // Premium and payer
+      premium: Number(payment.premium) || 0,
+      ppayer_surname: ppayerSurname,
+      ppayer_name: ppayerName,
+      ppayer_id: ppayerId,
+      
+      // Meta
+      date_captured: formatDate(created_at),
+      unique_code: String(policy.policy_number)
+    };
+    
+    rows.push(row);
+  }
+  
+  return rows;
+}
+
+/**
+ * Transform for Extended plans
+ */
+function transformForExtended(
+  appData: ApplicationData,
+  policies: Array<{ policy_number: string; cover_amount: number; plan_type: string; policy_status: string }>
+): ExtendedFuneralCoverRow[] {
+  const { answers, documents, created_at } = appData;
+  const mainInsured = answers.main_insured || {};
+  const payment = answers.payment || {};
+  const consultant = answers.consultant || {};
+  const familyMembers = answers.family_members || {};
+  const parentsDetails = answers.parents_details || {};
+  const beneficiary = answers.beneficiary || {};
+  
+  // Parse children
+  const children = parseChildrenDetails(familyMembers.children_details);
+  const childrenCols = mapChildrenToColumns(children);
+  
+  // Parse parents
+  const father = parseParentDetails(parentsDetails.father_details);
+  const mother = parseParentDetails(parentsDetails.mother_details);
+  const fatherInLaw = parseParentDetails(parentsDetails.father_in_law_details);
+  const motherInLaw = parseParentDetails(parentsDetails.mother_in_law_details);
+  
+  // Get document URLs
+  const docUrls = getDocumentUrls(documents);
+  
+  // Determine premium payer
+  const payerDifferent = payment.payer_different === 'yes';
+  const ppayerSurname = payerDifferent ? String(payment.payer_surname || '') : String(payment.account_holder || '').split(' ').pop() || '';
+  const ppayerName = payerDifferent ? String(payment.payer_first_name || '') : String(payment.account_holder || '').split(' ')[0] || '';
+  const ppayerId = payerDifferent ? String(payment.payer_id || '') : String(mainInsured.id_passport || '');
+  
+  // Determine plan type for extended
+  const planSelection = answers.plan_selection || {};
+  const extendedPlanType = String(planSelection.extended_cover || 'Extended');
+  
+  // Create one row per policy
+  const rows: ExtendedFuneralCoverRow[] = [];
+  
+  for (const policy of policies) {
+    const row: ExtendedFuneralCoverRow = {
+      // Core fields
+      title: String(mainInsured.title || ''),
+      language: String(mainInsured.language || ''),
+      surname: String(mainInsured.surname || ''),
+      gender: String(mainInsured.gender || ''),
+      firstname: String(mainInsured.first_name || ''),
+      initials: String(mainInsured.initials || ''),
+      id_number: String(mainInsured.id_passport || ''),
+      date_of_birth: formatDate(mainInsured.date_of_birth),
+      tel_w: String(mainInsured.tel_work || ''),
+      cell: String(mainInsured.cell || ''),
+      tel_h: String(mainInsured.tel_home || ''),
+      email: String(mainInsured.email || ''),
+      postal_address1: String(mainInsured.postal_address_line1 || ''),
+      postal2: String(mainInsured.postal_address_line2 || ''),
+      suburb: String(mainInsured.suburb || ''),
+      town: String(mainInsured.town || ''),
+      code: String(mainInsured.postal_code || ''),
+      employer: String(mainInsured.employer || ''),
+      occupation: String(mainInsured.occupation || ''),
+      
+      // Plan and cover amounts
+      plan: extendedPlanType,
+      cover_amount_a: Number(policy.cover_amount) || 0,
+      cover_amount_b: 0, // TODO: Determine logic for split cover amounts
+      cover_amount_c: 0,
+      
+      // Spouse
+      spouse_surname: String(familyMembers.spouse_surname || ''),
+      spouse_first_name: String(familyMembers.spouse_first_name || ''),
+      spouse_id: String(familyMembers.spouse_id_passport || ''),
+      spouse_dob: formatDate(familyMembers.spouse_date_of_birth),
+      
+      // Children 1-9
+      ...childrenCols,
+      
+      // Parents
+      father_surname: father.surname,
+      father_first_name: father.first_name,
+      father_id: father.id,
+      father_dob: father.dob,
+      mother_surname: mother.surname,
+      mother_first_name: mother.first_name,
+      mother_id: mother.id,
+      mother_dob: mother.dob,
+      father_inlaw_surname: fatherInLaw.surname,
+      father_inlaw_first_name: fatherInLaw.first_name,
+      father_inlaw_id: fatherInLaw.id,
+      father_inlaw_dob: fatherInLaw.dob,
+      mother_inlaw_surname: motherInLaw.surname,
+      mother_inlaw_first_name: motherInLaw.first_name,
+      mother_inlaw_id: motherInLaw.id,
+      mother_inlaw_dob: motherInLaw.dob,
+      
+      // Beneficiary
+      beneficiary_relation: String(beneficiary.relationship || ''),
+      beneficiary_surname: String(beneficiary.surname || ''),
+      beneficiary_first_name: String(beneficiary.first_name || ''),
+      beneficiary_id: String(beneficiary.id_number || ''),
+      beneficiary_dob: '', // Not collected in form
+      
+      // Banking
+      bank: String(payment.bank || ''),
+      branch: String(payment.branch || ''),
+      branch_code: String(payment.branch_code || ''),
+      account_number: String(payment.account_number || ''),
+      type_of_account: String(payment.account_type || ''),
+      debit_date: String(payment.deduction_date || ''),
+      
+      // Consultant
+      consultant_surname: String(consultant.surname || ''),
+      consultant_name: String(consultant.first_names || ''),
+      staff_number: String(consultant.staff_code || ''),
+      
+      // Premium and payer
+      premium: Number(payment.premium) || 0,
+      ppayer_surname: ppayerSurname,
+      ppayer_name: ppayerName,
+      ppayer_id: ppayerId,
+      
+      // Documents
+      bank_confirmation_attachment_url: docUrls.bank_confirmation,
+      passport_id_attachment_url: docUrls.id_document,
+      
+      // Meta
+      date_captured: formatDate(created_at),
+      unique_code: String(policy.policy_number)
+    };
+    
+    rows.push(row);
+  }
+  
+  return rows;
+}
+
+// ========================================
+// MAIN EXPORT FUNCTION
+// ========================================
+
+/**
+ * Transform funeral cover application to CSV
+ * 
+ * @param appData - Application data with answers and documents
+ * @returns CSV content and suggested filename
+ */
+export async function transformFuneralCoverToCSV(appData: ApplicationData): Promise<{
+  csvContent: string;
+  filename: string;
+}> {
+  logger.info('Transforming funeral cover application to CSV', {
+    module: 'EXPORT',
+    applicationId: appData.application_id
+  });
+  
+  const planType = determinePlanType(appData.answers);
+  const policies = extractPolicies(appData.answers);
+  
+  if (policies.length === 0) {
+    throw new Error('No generated policies found in application');
+  }
+  
+  logger.info(`Detected plan type: ${planType}, policies: ${policies.length}`, {
+    module: 'EXPORT'
+  });
+  
+  let rows: any[];
+  let headers: any[];
+  
+  if (planType === 'extended') {
+    rows = transformForExtended(appData, policies);
+    headers = [
+      { id: 'title', title: 'Title' },
+      { id: 'language', title: 'Language' },
+      { id: 'surname', title: 'Surname' },
+      { id: 'gender', title: 'Gender' },
+      { id: 'firstname', title: 'First Name' },
+      { id: 'initials', title: 'Initials' },
+      { id: 'id_number', title: 'ID Number' },
+      { id: 'date_of_birth', title: 'Date of Birth' },
+      { id: 'tel_w', title: 'Work Phone' },
+      { id: 'cell', title: 'Cell' },
+      { id: 'tel_h', title: 'Home Phone' },
+      { id: 'email', title: 'Email' },
+      { id: 'postal_address1', title: 'Postal Address 1' },
+      { id: 'postal2', title: 'Postal Address 2' },
+      { id: 'suburb', title: 'Suburb' },
+      { id: 'town', title: 'Town' },
+      { id: 'code', title: 'Postal Code' },
+      { id: 'employer', title: 'Employer' },
+      { id: 'occupation', title: 'Occupation' },
+      { id: 'plan', title: 'Plan' },
+      { id: 'cover_amount_a', title: 'Cover Amount A' },
+      { id: 'cover_amount_b', title: 'Cover Amount B' },
+      { id: 'cover_amount_c', title: 'Cover Amount C' },
+      { id: 'spouse_surname', title: 'Spouse Surname' },
+      { id: 'spouse_first_name', title: 'Spouse First Name' },
+      { id: 'spouse_id', title: 'Spouse ID' },
+      { id: 'spouse_dob', title: 'Spouse DOB' },
+      ...Array.from({ length: 9 }, (_, i) => {
+        const idx = i === 0 ? '' : `_${i + 1}`;
+        return [
+          { id: `child${idx}_surname`, title: `Child ${i + 1} Surname` },
+          { id: `child${idx}_first_name`, title: `Child ${i + 1} First Name` },
+          { id: `child${idx}_id`, title: `Child ${i + 1} ID` },
+          { id: `child${idx}_dob`, title: `Child ${i + 1} DOB` }
+        ];
+      }).flat(),
+      { id: 'father_surname', title: 'Father Surname' },
+      { id: 'father_first_name', title: 'Father First Name' },
+      { id: 'father_id', title: 'Father ID' },
+      { id: 'father_dob', title: 'Father DOB' },
+      { id: 'mother_surname', title: 'Mother Surname' },
+      { id: 'mother_first_name', title: 'Mother First Name' },
+      { id: 'mother_id', title: 'Mother ID' },
+      { id: 'mother_dob', title: 'Mother DOB' },
+      { id: 'father_inlaw_surname', title: 'Father-in-Law Surname' },
+      { id: 'father_inlaw_first_name', title: 'Father-in-Law First Name' },
+      { id: 'father_inlaw_id', title: 'Father-in-Law ID' },
+      { id: 'father_inlaw_dob', title: 'Father-in-Law DOB' },
+      { id: 'mother_inlaw_surname', title: 'Mother-in-Law Surname' },
+      { id: 'mother_inlaw_first_name', title: 'Mother-in-Law First Name' },
+      { id: 'mother_inlaw_id', title: 'Mother-in-Law ID' },
+      { id: 'mother_inlaw_dob', title: 'Mother-in-Law DOB' },
+      { id: 'beneficiary_relation', title: 'Beneficiary Relation' },
+      { id: 'beneficiary_surname', title: 'Beneficiary Surname' },
+      { id: 'beneficiary_first_name', title: 'Beneficiary First Name' },
+      { id: 'beneficiary_id', title: 'Beneficiary ID' },
+      { id: 'beneficiary_dob', title: 'Beneficiary DOB' },
+      { id: 'bank', title: 'Bank' },
+      { id: 'branch', title: 'Branch' },
+      { id: 'branch_code', title: 'Branch Code' },
+      { id: 'account_number', title: 'Account Number' },
+      { id: 'type_of_account', title: 'Account Type' },
+      { id: 'debit_date', title: 'Debit Date' },
+      { id: 'consultant_surname', title: 'Consultant Surname' },
+      { id: 'consultant_name', title: 'Consultant Name' },
+      { id: 'staff_number', title: 'Staff Number' },
+      { id: 'premium', title: 'Premium' },
+      { id: 'ppayer_surname', title: 'Premium Payer Surname' },
+      { id: 'ppayer_name', title: 'Premium Payer Name' },
+      { id: 'ppayer_id', title: 'Premium Payer ID' },
+      { id: 'bank_confirmation_attachment_url', title: 'Bank Confirmation URL' },
+      { id: 'passport_id_attachment_url', title: 'ID Document URL' },
+      { id: 'date_captured', title: 'Date Captured' },
+      { id: 'unique_code', title: 'Unique Code' }
+    ];
+  } else {
+    rows = transformForIndividualFamilyParent(appData, policies);
+    headers = [
+      { id: 'language', title: 'Language' },
+      { id: 'surname', title: 'Surname' },
+      { id: 'gender', title: 'Gender' },
+      { id: 'firstname', title: 'First Name' },
+      { id: 'initials', title: 'Initials' },
+      { id: 'id_number', title: 'ID Number' },
+      { id: 'date_of_birth', title: 'Date of Birth' },
+      { id: 'tel_w', title: 'Work Phone' },
+      { id: 'cell', title: 'Cell' },
+      { id: 'tel_h', title: 'Home Phone' },
+      { id: 'email', title: 'Email' },
+      { id: 'postal_address1', title: 'Postal Address 1' },
+      { id: 'postal2', title: 'Postal Address 2' },
+      { id: 'suburb', title: 'Suburb' },
+      { id: 'town', title: 'Town' },
+      { id: 'code', title: 'Postal Code' },
+      { id: 'employer', title: 'Employer' },
+      { id: 'occupation', title: 'Occupation' },
+      { id: 'cover_amount', title: 'Cover Amount' },
+      ...Array.from({ length: 4 }, (_, i) => {
+        const idx = i + 1;
+        return [
+          { id: `member_${idx}_relation`, title: `Member ${idx} Relation` },
+          { id: `member_${idx}_surname`, title: `Member ${idx} Surname` },
+          { id: `member_${idx}_first`, title: `Member ${idx} First Name` },
+          { id: `member_${idx}_id`, title: `Member ${idx} ID` },
+          { id: `member_${idx}_dob`, title: `Member ${idx} DOB` }
+        ];
+      }).flat(),
+      { id: 'bank', title: 'Bank' },
+      { id: 'branch', title: 'Branch' },
+      { id: 'branch_code', title: 'Branch Code' },
+      { id: 'account_number', title: 'Account Number' },
+      { id: 'type_of_account', title: 'Account Type' },
+      { id: 'debit_date', title: 'Debit Date' },
+      { id: 'consultant_surname', title: 'Consultant Surname' },
+      { id: 'consultant_name', title: 'Consultant Name' },
+      { id: 'staff_number', title: 'Staff Number' },
+      { id: 'premium', title: 'Premium' },
+      { id: 'ppayer_surname', title: 'Premium Payer Surname' },
+      { id: 'ppayer_name', title: 'Premium Payer Name' },
+      { id: 'ppayer_id', title: 'Premium Payer ID' },
+      { id: 'date_captured', title: 'Date Captured' },
+      { id: 'unique_code', title: 'Unique Code' }
+    ];
+  }
+  
+  // Create CSV stringifier
+  const csvStringifier = createObjectCsvStringifier({
+    header: headers
+  });
+  
+  // Generate CSV content
+  const csvContent = '\uFEFF' + // UTF-8 BOM for Excel compatibility
+    csvStringifier.getHeaderString() +
+    csvStringifier.stringifyRecords(rows);
+  
+  const filename = `funeral_cover_${appData.application_id}_${planType}_${new Date().toISOString().split('T')[0]}.csv`;
+  
+  logger.info('CSV generation complete', {
+    module: 'EXPORT',
+    applicationId: appData.application_id,
+    planType,
+    rows: rows.length,
+    filename
+  });
+  
+  return { csvContent, filename };
+}
+

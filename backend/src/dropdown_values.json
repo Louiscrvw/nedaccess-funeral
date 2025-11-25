@@ -10398,5 +10398,53 @@
     "label": "Requires Clarification",
     "is_active": 1,
     "sort_order": 4
+  },
+  {
+    "id": null,
+    "category": "languages",
+    "value": "english",
+    "label": "English",
+    "is_active": 1,
+    "sort_order": 1
+  },
+  {
+    "id": null,
+    "category": "languages",
+    "value": "afrikaans",
+    "label": "Afrikaans",
+    "is_active": 1,
+    "sort_order": 2
+  },
+  {
+    "id": null,
+    "category": "languages",
+    "value": "oshiwambo",
+    "label": "Oshiwambo",
+    "is_active": 1,
+    "sort_order": 3
+  },
+  {
+    "id": null,
+    "category": "languages",
+    "value": "otjiherero",
+    "label": "Otjiherero",
+    "is_active": 1,
+    "sort_order": 4
+  },
+  {
+    "id": null,
+    "category": "languages",
+    "value": "damara_nama",
+    "label": "Damara/Nama",
+    "is_active": 1,
+    "sort_order": 5
+  },
+  {
+    "id": null,
+    "category": "languages",
+    "value": "rukavango",
+    "label": "Rukavango",
+    "is_active": 1,
+    "sort_order": 6
   }
 ]

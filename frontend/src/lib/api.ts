@@ -177,8 +177,19 @@ api.interceptors.response.use(
       errorData?.message?.toLowerCase().includes('csrf')
     );
     
-    // Check if it's a business logic error (403 with forbidden_state_edit)
-    const isBusinessLogicError = status === 403 && errorData?.error === 'forbidden_state_edit';
+    // Check if it's a business logic error (403 with specific error codes)
+    const isBusinessLogicError = status === 403 && (
+      errorData?.error === 'forbidden_state_edit' ||
+      errorData?.error === 'forbidden_fields'  // Fields not visible in current state
+    );
+    
+    // Check if it's an agent-related 403 error (permission errors, not auth failures)
+    // These endpoints can return 403 for resource access issues, not authentication issues
+    const isAgentPermissionError = status === 403 && (
+      url?.includes('/forms/') && url?.includes('/prefill') ||  // Prefill endpoint
+      url?.includes('/agent-applications') ||                     // Agent application CRUD
+      url?.includes('/agents/')                                   // Agent client management
+    );
     
     // Handle CSRF errors by refreshing CSRF token and retrying request
     if (isCsrfError) {
@@ -348,8 +359,9 @@ api.interceptors.response.use(
       });
     }
     
-    // Handle 403 errors (not CSRF or business logic errors)
-    if (status === 403 && !isRedirectingUnauthorized && !isCsrfError && !isBusinessLogicError) {
+    // Handle 403 errors (not CSRF, business logic, or agent permission errors)
+    // Agent-related 403s are permission errors for specific resources, not auth failures
+    if (status === 403 && !isRedirectingUnauthorized && !isCsrfError && !isBusinessLogicError && !isAgentPermissionError) {
       const isOnLoginPage = typeof window !== 'undefined' && window.location.pathname === '/login';
       
       if (!isOnLoginPage) {
@@ -605,6 +617,7 @@ export const AuthApi = {
   logout: () => api.post('/auth/logout', {}),
   refresh: (config?: any) => api.post('/auth/refresh', {}, config),
   verifyEmail: (body: { token: string }) => api.post<{ message: string; email: string }>('/auth/verify-email', body),
+  changePassword: (body: { currentPassword: string; newPassword: string }) => api.post<{ ok: boolean }>('/auth/password/change', body),
   refreshCsrf: refreshCsrfToken,
 };
 
@@ -1473,6 +1486,8 @@ export const AdminApi = {
   updateUser: (userId: number | string, body: { roles?: string[]; kyc_status?: string; notes?: string }) => 
     api.put(`/admin/users/${userId}`, body),
   deleteUser: (userId: number | string) => api.delete(`/admin/users/${userId}`),
+  resetUserPassword: (userId: number | string, body?: { sendEmail?: boolean; temporaryPassword?: string }) => 
+    api.post(`/admin/users/${userId}/reset-password`, body || {}),
 
   // Risk
   createRiskEvent: (body: any) => api.post('/admin/risk/events', body),

@@ -5,13 +5,25 @@ import { AgentKycService } from '../services/agentKycService';
 // Middleware to allow agents to create applications on behalf of clients
 export function requireAgentOrOwner() {
   return async (req: Request, res: Response, next: NextFunction) => {
-    if (!req.user) return res.status(401).json({ error: 'unauthorized' });
+    if (!req.user) {
+      console.log('[requireAgentOrOwner] DENIED: No user in request');
+      return res.status(401).json({ error: 'unauthorized' });
+    }
     
     const userRoles = req.user.roles || [];
     const isAgent = userRoles.includes('agent') || userRoles.includes('admin') || userRoles.includes('ops');
     
+    console.log('[requireAgentOrOwner] Check:', {
+      userId: req.user.id,
+      userRoles,
+      isAgent,
+      path: req.path,
+      method: req.method
+    });
+    
     if (isAgent) {
       // Agents and ops can act on behalf of any user
+      console.log('[requireAgentOrOwner] ALLOWED: User is agent');
       return next();
     }
     

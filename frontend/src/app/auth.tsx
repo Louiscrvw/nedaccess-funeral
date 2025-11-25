@@ -15,6 +15,7 @@ type User = {
   roles?: string[]; 
   kycStatus?: 'NOT_STARTED' | 'ATTACHED' | 'PASSED' | 'FAILED'; 
   kycPassedAt?: string | null;
+  passwordResetRequired?: boolean;
   profile?: {
     user_id: string;
     created_at: string;

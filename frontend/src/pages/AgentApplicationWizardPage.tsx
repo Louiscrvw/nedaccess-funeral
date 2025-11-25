@@ -1270,14 +1270,15 @@ export function AgentApplicationWizardPage() {
       
       try {
         const { data } = await ApplicationsApi.getSections(applicationId);
+        const sections = data.sections || {};  // Extract sections object from response
         const newSectionData: Record<string, any[]> = {};
         
         for (const section of repeaterSections) {
-          if (data[section.key] && Array.isArray(data[section.key]) && data[section.key].length > 0) {
-            newSectionData[section.key] = data[section.key];
+          if (sections[section.key] && Array.isArray(sections[section.key]) && sections[section.key].length > 0) {
+            newSectionData[section.key] = sections[section.key];
             logger.info('AGENT_WIZARD', 'Loaded repeater section data', {
               sectionKey: section.key,
-              rowCount: data[section.key].length
+              rowCount: sections[section.key].length
             });
           }
           // Don't set empty arrays - let policy generation create them when needed
@@ -1451,7 +1452,7 @@ export function AgentApplicationWizardPage() {
           policy_number: policyNumbers[idx],
           cover_amount: p.amount,
           plan_type: planTypeCapitalized,
-          policy_status: 'submitted'
+          policy_status: 'draft'
         }));
         
         logger.info('AGENT_WIZARD', 'Generated policies for repeater', {
@@ -1556,24 +1557,46 @@ export function AgentApplicationWizardPage() {
     userRoles: ['agent'] // Agent users can see agent-only fields
   });
 
+  // Track which fields have already been cleared to prevent re-processing
+  const clearedFieldsRef = useRef<Set<string>>(new Set());
+  
+  // Reset cleared fields tracking when application changes
+  useEffect(() => {
+    clearedFieldsRef.current.clear();
+  }, [applicationId]);
+  
   // Clear values for fields that became hidden
   useEffect(() => {
-    if (fieldsToClear.length > 0 && applicationId) {
-      logger.info('FORM_VISIBILITY', `Clearing ${fieldsToClear.length} hidden field(s) from agent wizard`, { fieldsToClear });
+    if (fieldsToClear.length === 0 || !applicationId) return;
+    
+    // Filter out:
+    // 1. Fields we've already cleared (prevent infinite loop)
+    // 2. Prefilled fields (don't clear data that came from KYC/prefill)
+    const newFieldsToClear = fieldsToClear.filter(key => 
+      !clearedFieldsRef.current.has(key) && 
+      !prefilledFields.includes(key)
+    );
+    if (newFieldsToClear.length === 0) return;
+    
+    logger.info('FORM_VISIBILITY', `Clearing ${newFieldsToClear.length} hidden field(s) from agent wizard`, { 
+      fieldsToClear: newFieldsToClear,
+      skippedPrefilled: fieldsToClear.filter(k => prefilledFields.includes(k)).length
+    });
 
-      // Clear from form state
-      setFormData(prev => {
-        const updated = { ...prev };
-        for (const fieldKey of fieldsToClear) {
-          // Extract just the field name (after the last dot)
-          const parts = fieldKey.split('.');
-          const fieldName = parts[parts.length - 1];
-          delete updated[fieldName];
-        }
-        return updated;
-      });
+    // Mark these fields as cleared to prevent infinite loop
+    for (const key of newFieldsToClear) {
+      clearedFieldsRef.current.add(key);
     }
-  }, [fieldsToClear, applicationId]);
+
+    // Clear from form state - use the full fieldKey, not just the field name
+    setFormData(prev => {
+      const updated = { ...prev };
+      for (const fieldKey of newFieldsToClear) {
+        delete updated[fieldKey];
+      }
+      return updated;
+    });
+  }, [fieldsToClear, applicationId, prefilledFields]);
 
   // Create application draft
   const createDraftMutation = useMutation({
@@ -1619,17 +1642,16 @@ export function AgentApplicationWizardPage() {
             appliedFields 
           });
           
-          // Save prefilled data to the agent application
+          // Set prefilled data to local state - don't save to backend yet
+          // The form will save visible fields as the user progresses through sections
+          // This avoids the "forbidden_fields" error from trying to save fields
+          // that aren't visible in DRAFT state
           if (Object.keys(prefilledData).length > 0) {
-            // Use AgentApi.updateApplication which sends PUT /agent-applications/:id
-            // with { answers: {...} } format
-            await AgentApi.updateApplication(String(appId), { answers: prefilledData });
-            
             // Update local form data with prefilled values
             setFormData(prefilledData);
             setPrefilledFields(appliedFields);
             
-            logger.info('AGENT_PREFILL', 'Prefilled data saved to agent application', { 
+            logger.info('AGENT_PREFILL', 'Prefilled data loaded into form (local state)', { 
               applicationId: appId,
               fieldsCount: Object.keys(prefilledData).length 
             });
@@ -1639,26 +1661,49 @@ export function AgentApplicationWizardPage() {
             logger.info('AGENT_PREFILL', 'No prefill data available for client');
           }
         } catch (prefillError: any) {
+          // Handle prefill errors gracefully - don't let 403 cause logout
+          // The global 403 handler should NOT trigger for prefill errors
           const prefillStatus = prefillError?.response?.status;
           const prefillErrorMsg = prefillError?.response?.data?.message || prefillError?.message;
+          const prefillErrorCode = prefillError?.response?.data?.error;
           
-          logger.warn('AGENT_PREFILL', 'Prefill failed, continuing with empty form', { 
-            clientId: selectedClient.id,
-            productKey,
-            status: prefillStatus,
-            error: prefillErrorMsg 
-          });
-          
-          // Don't block the flow if prefill fails
-          if (prefillStatus === 403 || prefillStatus === 404) {
-            setPrefillError(`Unable to prefill: ${prefillErrorMsg}`);
+          // Log with specific context for debugging
+          if (prefillStatus === 403) {
+            logger.warn('AGENT_PREFILL', 'Permission denied for client prefill - check agent roles and onboarding relationship', { 
+              clientId: selectedClient.id,
+              productKey,
+              status: prefillStatus,
+              errorCode: prefillErrorCode,
+              error: prefillErrorMsg 
+            });
+            setPrefillError('Client data prefill not available. You may not have permission to access this client\'s data.');
+          } else if (prefillStatus === 404) {
+            logger.warn('AGENT_PREFILL', 'Client prefill data not found', { 
+              clientId: selectedClient.id,
+              productKey,
+              status: prefillStatus,
+              error: prefillErrorMsg 
+            });
+            setPrefillError('No prefill data available for this client. Please fill the form manually.');
           } else {
+            logger.warn('AGENT_PREFILL', 'Prefill failed, continuing with empty form', { 
+              clientId: selectedClient.id,
+              productKey,
+              status: prefillStatus,
+              error: prefillErrorMsg 
+            });
             setPrefillError('Could not load client data automatically. Please fill manually.');
           }
+          
+          // Continue with application - prefill failure should not block the flow
         } finally {
           setIsPrefilling(false);
         }
       }
+      
+      // Advance to the form step now that draft is created
+      logger.info('AGENT_WIZARD', 'Draft created successfully, advancing to form step', { applicationId: appId });
+      setActiveStep(2);
     },
     onError: (error: any) => {
       logger.error('AGENT_WIZARD', 'Failed to create application draft', { error });
@@ -1684,10 +1729,42 @@ export function AgentApplicationWizardPage() {
   const saveDraftMutation = useMutation({
     mutationFn: async () => {
       if (!applicationId) throw new Error('No application ID');
+      
+      // 1. Save scalar answers
       await AgentApi.updateApplication(String(applicationId), { answers: formData });
+      
+      // 2. Save all repeater sections
+      const sectionSavePromises = Object.entries(sectionDataMap)
+        .filter(([_, data]) => Array.isArray(data) && data.length > 0)
+        .map(([sectionKey, data]) => 
+          ApplicationsApi.updateSection(applicationId, sectionKey, data)
+        );
+      
+      if (sectionSavePromises.length > 0) {
+        await Promise.all(sectionSavePromises);
+        logger.info('AGENT_WIZARD', 'Saved repeater sections', {
+          sectionKeys: Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k]) && sectionDataMap[k].length > 0),
+          sectionCounts: Object.fromEntries(
+            Object.entries(sectionDataMap)
+              .filter(([_, data]) => Array.isArray(data) && data.length > 0)
+              .map(([k, v]) => [k, Array.isArray(v) ? v.length : 0])
+          )
+        });
+      }
     },
     onSuccess: () => {
-      logger.info('AGENT_WIZARD', 'Draft saved successfully', { applicationId });
+      const sectionCount = Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k]) && sectionDataMap[k].length > 0).length;
+      const message = sectionCount > 0
+        ? `Draft saved with ${sectionCount} section(s)`
+        : 'Draft saved';
+      
+      logger.info('AGENT_WIZARD', 'Draft and sections saved successfully', { 
+        applicationId,
+        sectionCount,
+        sections: Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k]) && sectionDataMap[k].length > 0)
+      });
+      
+      showSuccess('Draft Saved', message);
     },
     onError: (error: any) => {
       logger.error('AGENT_WIZARD', 'Failed to save draft', { error });
@@ -1710,11 +1787,28 @@ export function AgentApplicationWizardPage() {
     },
     onError: (error: any) => {
       logger.error('AGENT_WIZARD', 'Failed to submit application', { error });
-      showError('Submission Failed', error?.response?.data?.message || error.message);
+      
+      // Handle validation errors specifically
+      if (error?.response?.status === 422) {
+        const failures = error.response.data.failures || [];
+        logger.warn('AGENT_WIZARD', 'Application validation failures', { applicationId, failures });
+        
+        // Show detailed error message
+        const errorMessage = failures.length > 0
+          ? `Please fill in all required fields:\n${failures.map((f: any) => `• ${f.path}: ${f.message}`).join('\n')}`
+          : 'Please fill in all required fields';
+        
+        showError('Validation Failed', errorMessage);
+        
+        // Log failures to console for debugging
+        console.error('[AGENT_WIZARD] Validation failures:', failures);
+      } else {
+        showError('Submission Failed', error?.response?.data?.message || error.message);
+      }
     },
   });
 
-  const handleNext = () => {
+  const handleNext = async () => {
     // In edit mode, skip validation for client/product steps
     if (!editMode) {
       if (activeStep === 0 && !selectedClient) {
@@ -1730,16 +1824,54 @@ export function AgentApplicationWizardPage() {
         createDraftMutation.mutate({
           clientId: selectedClient.id
         });
+        // Navigation will happen after draft is created
+        return;
       }
     }
+    
+    // Auto-save current draft before moving to next step (if we have data)
+    if (applicationId && (Object.keys(formData).length > 0 || Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k]) && sectionDataMap[k].length > 0).length > 0)) {
+      setIsDraftSaving(true);
+      try {
+        await saveDraftMutation.mutateAsync();
+        logger.info('AGENT_WIZARD', 'Auto-saved on step navigation', { 
+          fromStep: activeStep, 
+          toStep: activeStep + 1 
+        });
+      } catch (error) {
+        logger.warn('AGENT_WIZARD', 'Failed to auto-save on step change', { error });
+        // Continue anyway - don't block navigation
+      } finally {
+        setIsDraftSaving(false);
+      }
+    }
+    
     setActiveStep((prevStep) => prevStep + 1);
   };
 
-  const handleBack = () => {
+  const handleBack = async () => {
     // In edit mode, don't allow going back past the form step
     if (editMode && activeStep <= 2) {
       return;
     }
+    
+    // Auto-save current draft before going back (if we have data)
+    if (applicationId && (Object.keys(formData).length > 0 || Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k]) && sectionDataMap[k].length > 0).length > 0)) {
+      setIsDraftSaving(true);
+      try {
+        await saveDraftMutation.mutateAsync();
+        logger.info('AGENT_WIZARD', 'Auto-saved on step navigation', { 
+          fromStep: activeStep, 
+          toStep: activeStep - 1 
+        });
+      } catch (error) {
+        logger.warn('AGENT_WIZARD', 'Failed to auto-save on step change', { error });
+        // Continue anyway - don't block navigation
+      } finally {
+        setIsDraftSaving(false);
+      }
+    }
+    
     setActiveStep((prevStep) => prevStep - 1);
   };
 

@@ -88,6 +88,13 @@ export function LoginPage() {
       // Small delay to ensure cookies are fully set before navigation
       await new Promise(resolve => setTimeout(resolve, 200));
       
+      // Check if password reset is required
+      if (responseData?.user?.passwordResetRequired) {
+        logger.navigation('Password reset required, redirecting to change password page');
+        navigate('/change-password?required=true');
+        return;
+      }
+      
       logger.navigation('Redirecting to dashboard after successful login');
       // Invalidate cached forms on login by bumping a version key
       try { localStorage.setItem('formsCacheVersion', String(Date.now())); } catch {}

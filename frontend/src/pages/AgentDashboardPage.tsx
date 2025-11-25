@@ -101,7 +101,7 @@ export function AgentDashboardPage() {
         ...app,
         productName: app.product_name || app.productName,
         productId: app.product_id || app.productId,
-        clientId: app.client_id || app.clientId,
+        clientId: app.client_id || app.clientId || app.clientUserId || app.user_id,
         createdAt: app.created_at || app.createdAt,
         updatedAt: app.updated_at || app.updatedAt,
         submittedAt: app.submitted_at || app.submittedAt,
@@ -357,7 +357,7 @@ export function AgentDashboardPage() {
                       <TableRow>
                         <TableCell>Application ID</TableCell>
                         <TableCell>Product</TableCell>
-                        <TableCell>Client ID</TableCell>
+                        <TableCell>Client</TableCell>
                         <TableCell>Status</TableCell>
                         <TableCell>Created</TableCell>
                         <TableCell align="center">Actions</TableCell>
@@ -378,7 +378,15 @@ export function AgentDashboardPage() {
                           </TableCell>
                           <TableCell>
                             <Typography variant="body2" color="text.secondary">
-                              {app.clientId}
+                              {(() => {
+                                const client = clients.find(c => String(c.id) === String(app.clientId));
+                                if (client) {
+                                  return client.firstName && client.lastName 
+                                    ? `${client.firstName} ${client.lastName}` 
+                                    : client.email || `#${app.clientId}`;
+                                }
+                                return app.clientId ? `#${app.clientId}` : '-';
+                              })()}
                             </Typography>
                           </TableCell>
                           <TableCell>

@@ -20,6 +20,17 @@ router.get('/forms/:productKey/prefill', requireAuth, async (req, res) => {
   const loggedInUserId = req.user!.id;
   const userRoles = req.user?.roles || [];
   
+  // Diagnostic logging for debugging role check issues
+  console.log('[PREFILL] Request received:', { 
+    productKey,
+    clientId,
+    userId: loggedInUserId, 
+    userRoles,
+    hasAgentRole: userRoles.includes('agent'),
+    hasAdminRole: userRoles.includes('admin'),
+    hasOpsRole: userRoles.includes('ops')
+  });
+  
   // Determine which user's data to fetch
   let targetUserId = loggedInUserId;
   
@@ -27,7 +38,18 @@ router.get('/forms/:productKey/prefill', requireAuth, async (req, res) => {
   if (clientId) {
     const isAgent = userRoles.includes('agent') || userRoles.includes('admin') || userRoles.includes('ops');
     
+    console.log('[PREFILL] Agent check:', { 
+      clientId, 
+      loggedInUserId, 
+      isAgent,
+      rolesFromToken: userRoles
+    });
+    
     if (!isAgent) {
+      console.log('[PREFILL] DENIED - User is not an agent:', { 
+        userId: loggedInUserId, 
+        roles: userRoles 
+      });
       return res.status(403).json({ 
         error: 'forbidden', 
         message: 'Only agents can fetch client prefill data' 
@@ -44,7 +66,18 @@ router.get('/forms/:productKey/prefill', requireAuth, async (req, res) => {
       [clientId, loggedInUserId]
     );
     
+    console.log('[PREFILL] Client access check:', {
+      clientId,
+      agentId: loggedInUserId,
+      clientFound: clientCheck.length > 0,
+      clientOnboardedByAgent: clientCheck.length > 0 ? clientCheck[0].onboarded_by_agent_id : null
+    });
+    
     if (clientCheck.length === 0) {
+      console.log('[PREFILL] DENIED - Client not found or not onboarded by this agent:', {
+        clientId,
+        agentId: loggedInUserId
+      });
       return res.status(404).json({ 
         error: 'client_not_found', 
         message: 'Client not found or you do not have access to this client' 

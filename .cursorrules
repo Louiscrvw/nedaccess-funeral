@@ -1,0 +1,62 @@
+# NedAccess Project Rules
+
+## Shell Environment
+
+**CRITICAL: This is a Windows environment using PowerShell.**
+
+### Command Syntax Rules
+
+**NEVER use bash syntax (`&&`, `||`) in commands.**
+
+**ALWAYS use PowerShell syntax:**
+- Use semicolon (`;`) to chain commands: `cd backend; yarn build`
+- Use PowerShell conditionals: `if ($?) { command }`
+- Use PowerShell operators: `-and`, `-or`, `-not`
+
+See `.cursor/rules/05-powershell-syntax.mdc` for complete PowerShell syntax guidelines.
+
+## Architecture
+
+See `.cursor/rules/02-architecture-and-deployment.mdc` for:
+- Monorepo structure
+- Deployment process
+- Database architecture
+- PM2 management
+
+## Code Style
+
+See individual rule files in `.cursor/rules/`:
+- `01-sql-files-rule.mdc` - SQL query organization
+- `02-architecture-and-deployment.mdc` - System architecture
+- `03-no-unnecessary-docs.mdc` - Documentation policy
+- `04-debugging-and-troubleshooting.mdc` - Remote debugging
+- `05-powershell-syntax.mdc` - PowerShell command syntax (CRITICAL)
+
+## Quick Reference
+
+### Running Commands
+```powershell
+# WRONG (bash)
+cd backend && yarn build
+
+# CORRECT (PowerShell)
+cd backend; yarn build
+```
+
+### SSH to Remote Server
+```powershell
+# Outer command is PowerShell, inner command (on remote Linux) can use bash
+ssh deployer@nedaccess.today-ww.net "cd /var/www && ls -la"
+```
+
+### Deployment
+```powershell
+# Backend
+cd C:\devs\NedAccess\NedAccess\backend
+.\deploy-staging.ps1
+
+# Frontend
+cd C:\devs\NedAccess\NedAccess\frontend
+.\deploy-staging.ps1
+```
+

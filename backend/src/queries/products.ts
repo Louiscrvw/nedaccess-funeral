@@ -48,3 +48,40 @@ export async function getProductKeyById(productId: number | string) {
 	);
 }
 
+/**
+ * Get products that have submitted applications (for export list)
+ * @returns Array of product rows with id, name, key_slug, and application_count
+ */
+export async function getProductsWithSubmittedApplications() {
+	return runQuery<any>(
+		`SELECT p.id, p.name, p.key_slug,
+		 (
+			 SELECT COUNT(*) FROM applications a WHERE a.product_id = p.id AND a.status='SUBMITTED'
+		 ) +
+		 (
+			 SELECT COUNT(*) FROM agent_applications aa WHERE aa.product_id = p.id AND aa.status='SUBMITTED'
+		 ) AS application_count
+		 FROM products p
+		 ORDER BY p.name`,
+		[]
+	);
+}
+
+/**
+ * Get products with applications for CSV ZIP export
+ * @returns Array of product rows with id, key_slug, name
+ */
+export async function getProductsWithApplicationsForExport() {
+	return runQuery<any>(
+		`SELECT DISTINCT p.id, p.key_slug, p.name
+		 FROM products p
+		 WHERE EXISTS (
+			 SELECT 1 FROM applications a WHERE a.product_id = p.id
+		 ) OR EXISTS (
+			 SELECT 1 FROM agent_applications aa WHERE aa.product_id = p.id
+		 )
+		 ORDER BY p.name`,
+		[]
+	);
+}
+

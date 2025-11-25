@@ -133,3 +133,27 @@ export async function getApplicationDocumentContentById(documentId: number | str
   );
 }
 
+/**
+ * Check if application document exists by ID
+ * @param documentId - Document ID
+ * @returns Document row if exists
+ */
+export async function checkApplicationDocumentExists(documentId: number) {
+	return runQuery<any>(
+		'SELECT TOP 1 id FROM application_documents WHERE id=@0',
+		[documentId]
+	);
+}
+
+/**
+ * Get application documents with content
+ * @param applicationId - Application ID
+ * @returns Array of document rows with doc_key, file_path, file_content, mime_type
+ */
+export async function getApplicationDocumentsWithContent(applicationId: number) {
+	return runQuery<any>(
+		'SELECT doc_key, file_path, file_content, mime_type FROM application_documents WHERE application_id=@0',
+		[applicationId]
+	);
+}
+
