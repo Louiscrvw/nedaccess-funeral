@@ -23,10 +23,10 @@ export async function ensureNoDraftForProduct(userId: string, productId: number)
 	);
 }
 
-export async function insertDraftApplication(userId: string, productId: number) {
+export async function insertDraftApplication(userId: string, productId: number, formDefinitionId: number) {
 	return runQuery<any>(
-		"INSERT INTO applications (user_id, product_id, status) OUTPUT INSERTED.id VALUES (@0,@1,'DRAFT')",
-		[userId, productId]
+		"INSERT INTO applications (user_id, product_id, form_definition_id, status) OUTPUT INSERTED.id VALUES (@0,@1,@2,'DRAFT')",
+		[userId, productId, formDefinitionId]
 	);
 }
 
@@ -516,17 +516,20 @@ export async function countSubmittedApplications(searchQuery: string | null) {
  * @param answersTable - Answers table name
  * @param sectionsTable - Sections table name
  * @param applicationId - Application ID
+ * @param isAgentApplication - Whether this is an agent application
  * @returns Object with answers, sections, and documents arrays
  */
 export async function getApplicationFullData(
 	answersTable: string,
 	sectionsTable: string,
-	applicationId: number
+	applicationId: number,
+	isAgentApplication: boolean = false
 ) {
+	const docsTable = isAgentApplication ? 'agent_application_documents' : 'application_documents';
 	const [answers, sections, documents] = await Promise.all([
 		runQuery<any>(`SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`, [applicationId]),
 		runQuery<any>(`SELECT section_key, section_data FROM ${sectionsTable} WHERE application_id=@0`, [applicationId]),
-		runQuery<any>('SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0', [applicationId])
+		runQuery<any>(`SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM ${docsTable} WHERE application_id=@0`, [applicationId])
 	]);
 	
 	return { answers, sections, documents };

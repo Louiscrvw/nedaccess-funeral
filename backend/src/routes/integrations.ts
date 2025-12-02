@@ -87,6 +87,7 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
     
     // Query both applications and agent_applications tables
     // Note: agent_clients doesn't have user_id - clients are not system users
+    // Note: MS SQL Server reuses the same @N parameter values, so no need to duplicate params for UNION
     const countQuery = `
       SELECT COUNT(*) as total FROM (
         SELECT a.id
@@ -101,14 +102,14 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
       ) combined
     `;
     
-    // Build separate parameter arrays for each query if userEmail filter is used
-    const params1 = userEmail ? [...params] : params;
-    const params2 = userEmail ? [...params] : params;
-    
-    const [countResult] = await AppDataSource.query(countQuery, [...params1, ...params2]);
+    const [countResult] = await AppDataSource.query(countQuery, params);
     const total = Number(countResult.total);
     
     // Get paginated results from both tables
+    // Add offset and limit to params for the pagination clause
+    const offsetParamIdx = paramIndex;
+    const limitParamIdx = paramIndex + 1;
+    
     const dataQuery = `
       SELECT * FROM (
         SELECT 
@@ -144,11 +145,11 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
         ${whereClause.replace(/u\.email/g, 'ac.client_email')}
       ) combined
       ORDER BY created_at DESC
-      OFFSET @${paramIndex} ROWS
-      FETCH NEXT @${paramIndex + 1} ROWS ONLY
+      OFFSET @${offsetParamIdx} ROWS
+      FETCH NEXT @${limitParamIdx} ROWS ONLY
     `;
     
-    const items = await AppDataSource.query(dataQuery, [...params1, ...params2, offset, limit]);
+    const items = await AppDataSource.query(dataQuery, [...params, offset, limit]);
     
     return res.json({
       items,
@@ -327,7 +328,9 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
     const result = await lookupApplication(id, 'id, status, product_id');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const app = result.app;
-    const tableName = result.isAgentApplication ? 'agent_applications' : 'applications';
+    const isAgentApp = result.isAgentApplication;
+    const tableName = isAgentApp ? 'agent_applications' : 'applications';
+    const answersTable = isAgentApp ? 'agent_application_answers' : 'application_answers';
     
     const oldStatus = app.status;
     
@@ -337,38 +340,40 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
       [id, status]
     );
     
-    // Update status in answers for visibility
+    // Update status in answers for visibility (use correct table based on application type)
     const statusValue = JSON.stringify(status);
     const existingAnswer = await AppDataSource.query(
-      'SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1',
+      `SELECT TOP 1 1 FROM ${answersTable} WHERE application_id=@0 AND field_key=@1`,
       [id, 'app.status']
     );
     
     if (existingAnswer && existingAnswer.length) {
       await AppDataSource.query(
-        'UPDATE application_answers SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1',
+        `UPDATE ${answersTable} SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1`,
         [id, 'app.status', statusValue]
       );
     } else {
       await AppDataSource.query(
-        'INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)',
+        `INSERT INTO ${answersTable} (application_id, field_key, field_value) VALUES (@0, @1, @2)`,
         [id, 'app.status', statusValue]
       );
     }
     
-    // Log the status change in audit trail
-    await AppDataSource.query(
-      `INSERT INTO application_answer_edits (application_id, field_key, old_value, new_value, edited_by, reason)
-       VALUES (@0, @1, @2, @3, @4, @5)`,
-      [
-        id, 
-        'app.status', 
-        JSON.stringify(oldStatus), 
-        JSON.stringify(status), 
-        String((req as any).apiKey?.name || 'integration_api'), 
-        reason || notes || `Status changed from ${oldStatus} to ${status} via API`
-      ]
-    );
+    // Log the status change in audit trail (note: audit table may not have agent variant, so we skip for agent apps)
+    if (!isAgentApp) {
+      await AppDataSource.query(
+        `INSERT INTO application_answer_edits (application_id, field_key, old_value, new_value, edited_by, reason)
+         VALUES (@0, @1, @2, @3, @4, @5)`,
+        [
+          id, 
+          'app.status', 
+          JSON.stringify(oldStatus), 
+          JSON.stringify(status), 
+          String((req as any).apiKey?.name || 'integration_api'), 
+          reason || notes || `Status changed from ${oldStatus} to ${status} via API`
+        ]
+      );
+    }
     
     return res.json({ 
       ok: true, 
@@ -527,12 +532,25 @@ router.get('/applications/:id/documents', requireApiKey(['documents:read']), log
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const id = Number(req.params.id);
     
+    // Check if this application exists (in either applications or agent_applications)
+    const { lookupApplication } = await import('../utils/applicationLookup');
+    const result = await lookupApplication(id, 'id');
+    
+    if (!result) {
+      return res.status(404).json({ error: 'application_not_found' });
+    }
+    
+    // Use correct documents table based on application type
+    const docsTable = result.isAgentApplication ? 'agent_application_documents' : 'application_documents';
     const documents = await AppDataSource.query(
-      'SELECT id, doc_key, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0 ORDER BY created_at DESC',
+      `SELECT id, doc_key, mime_type, size_bytes, created_at FROM ${docsTable} WHERE application_id=@0 ORDER BY created_at DESC`,
       [id]
     );
     
-    return res.json({ documents });
+    return res.json({ 
+      documents,
+      application_type: result.isAgentApplication ? 'agent' : 'regular'
+    });
   } catch (err) {
     console.error('[INTEGRATION] List documents failed:', err);
     return res.status(500).json({ error: 'list_documents_failed' });
@@ -556,23 +574,34 @@ router.get(
         return res.status(400).json({ error: 'invalid_parameters' });
       }
 
-      // Use the new centralized service
-      const document = await getDocument('application_document', docId, undefined, true);
+      if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+      // Check if application exists (in either applications or agent_applications)
+      const { lookupApplication } = await import('../utils/applicationLookup');
+      const result = await lookupApplication(appId, 'id');
+      
+      if (!result) {
+        return res.status(404).json({ error: 'application_not_found' });
+      }
+
+      // Use correct document type based on application type
+      const documentType = result.isAgentApplication ? 'agent_application_document' : 'application_document';
+      const document = await getDocument(documentType, docId, undefined, true);
       
       if (!document) {
-        await logDocumentAccessFailure(req, 'application_document', docId, 'api_key', 'not_found');
+        await logDocumentAccessFailure(req, documentType, docId, 'api_key', 'not_found');
         return res.status(404).json({ error: 'document_not_found' });
       }
 
       // Verify document belongs to application
-      if (Number((document as any).application_id) !== appId) {
-        await logDocumentAccessFailure(req, 'application_document', docId, 'api_key', 'forbidden');
+      if (Number((document as any).applicationId) !== appId) {
+        await logDocumentAccessFailure(req, documentType, docId, 'api_key', 'forbidden');
         return res.status(403).json({ error: 'document_wrong_application' });
       }
 
       // Log successful access
       const logData: any = {
-        documentType: 'application_document',
+        documentType,
         documentId: docId,
         apiKeyId,
         accessMethod: 'api_key',
@@ -585,7 +614,7 @@ router.get(
       await logDocumentAccess(logData).catch(console.error);
 
       // Stream with security headers
-      const filename = await getDocumentFilename('application_document', docId);
+      const filename = await getDocumentFilename(documentType, docId);
       const streamOpts: any = { disposition: 'attachment' };
       if (filename) streamOpts.filename = filename;
       await streamDocument(document, res, streamOpts);
@@ -619,9 +648,21 @@ router.post(
 
       if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
+      // Check if application exists (in either applications or agent_applications)
+      const { lookupApplication } = await import('../utils/applicationLookup');
+      const result = await lookupApplication(appId, 'id');
+      
+      if (!result) {
+        return res.status(404).json({ error: 'application_not_found' });
+      }
+
+      // Use correct documents table based on application type
+      const docsTable = result.isAgentApplication ? 'agent_application_documents' : 'application_documents';
+      const documentType = result.isAgentApplication ? 'agent_application_document' : 'application_document';
+      
       // Verify document exists and belongs to application
       const doc = await AppDataSource.query(
-        'SELECT id, application_id FROM application_documents WHERE id=@0',
+        `SELECT id, application_id FROM ${docsTable} WHERE id=@0`,
         [docId]
       );
 
@@ -634,7 +675,7 @@ router.post(
       }
 
       // Generate signed URL (10 min expiry)
-      const filename = await getDocumentFilename('application_document', docId);
+      const filename = await getDocumentFilename(documentType, docId);
       const signedUrlOpts: any = {
         ttlSec: 600,
         disposition: 'attachment',
@@ -643,7 +684,7 @@ router.post(
       if (filename !== undefined && filename !== null) {
         signedUrlOpts.filename = filename;
       }
-      const { url, expiresAt } = generateSignedUrl('application_document', docId, signedUrlOpts);
+      const { url, expiresAt } = generateSignedUrl(documentType, docId, signedUrlOpts);
 
       return res.json({
         download_url: url,

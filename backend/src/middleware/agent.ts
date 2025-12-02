@@ -53,10 +53,13 @@ export function requireAgentOrOwner() {
         if (!agentRows.length) return res.status(404).json({ error: 'application_not_found' });
         
         // User is owner if they're either the agent who created it or the client
-        isOwner = String(agentRows[0].agent_id) === req.user.id || String(agentRows[0].client_id) === req.user.id;
+        // Convert all to strings to handle type mismatches
+        const userId = String(req.user.id);
+        isOwner = String(agentRows[0].agent_id) === userId || String(agentRows[0].client_id) === userId;
       } else {
         // Regular application - check if user_id matches
-        isOwner = String(appRows[0].user_id) === req.user.id;
+        // Convert both to strings to handle type mismatches
+        isOwner = String(appRows[0].user_id) === String(req.user.id);
       }
       
       if (!isOwner) {
@@ -121,25 +124,36 @@ export function requireKycOrSkipForAgents() {
     }
 
     // Regular users must have completed KYC
-    // Check latest KYC session status
     try {
       if (!AppDataSource.isInitialized) await AppDataSource.initialize();
       
+      // First check the user's kyc_status column (authoritative status)
+      const userRows = await AppDataSource.query(
+        `SELECT kyc_status FROM users WHERE id=@0`,
+        [user.id]
+      );
+      
+      if (userRows.length && userRows[0].kyc_status === 'PASSED') {
+        return next();
+      }
+      
+      // Fallback: Check if user has ANY passed KYC session (not just the most recent)
+      // This handles cases where a retry failed but an earlier session passed
       const kycSession = await AppDataSource.query(
         `SELECT TOP 1 status FROM kyc_sessions 
-         WHERE user_id=@0 
+         WHERE user_id=@0 AND status='PASSED'
          ORDER BY created_at DESC`,
         [user.id]
       );
 
-      if (!kycSession.length || kycSession[0].status !== 'PASSED') {
-        return res.status(403).json({ 
-          error: 'kyc_required',
-          message: 'You must complete KYC verification before submitting applications'
-        });
+      if (kycSession.length) {
+        return next();
       }
-
-      next();
+      
+      return res.status(403).json({ 
+        error: 'kyc_required',
+        message: 'You must complete KYC verification before submitting applications'
+      });
     } catch (err) {
       console.error('KYC check error:', err);
       return res.status(500).json({ error: 'kyc_check_failed' });

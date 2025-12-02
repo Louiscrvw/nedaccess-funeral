@@ -322,12 +322,32 @@ export function useKycSession(setKycPassed: () => void) {
     if (stagedHold) await commitHold();
   };
 
+  // State to hold manual identity data for verification
+  const [pendingManualData, setPendingManualData] = useState<{
+    firstName?: string;
+    lastName?: string;
+    middleName?: string;
+    dateOfBirth?: string;
+    sex?: string;
+    nationality?: string;
+    idNumber?: string;
+    maritalStatus?: string;
+    placeOfBirth?: string;
+    countryOfBirth?: string;
+    residenceStatus?: string;
+    title?: string;
+    passportIssueDate?: string;
+    passportExpiryDate?: string;
+    passportIssuePlace?: string;
+    passportIssueCountry?: string;
+  } | null>(null);
+
   const runKyc = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (manualIdentityData?: typeof pendingManualData) => {
       if (!sessionId) throw new Error('No session');
-      logger.kyc('Starting KYC verification', { sessionId });
+      logger.kyc('Starting KYC verification', { sessionId, hasManualData: !!manualIdentityData });
       try {
-        const { data } = await KycApi.run(sessionId);
+        const { data } = await KycApi.run(sessionId, manualIdentityData || undefined);
         // Some backends may return 200 with an error payload - normalize as throw
         if (data && (data as any).error) {
           logger.error('KYC', 'KYC run returned error in response', { sessionId, error: (data as any).error });
@@ -533,8 +553,8 @@ export function useKycSession(setKycPassed: () => void) {
     }
   };
 
-  const startVerification = async () => {
-    logger.kyc('Starting verification process', { documentType, uploadedDocs });
+  const startVerification = async (manualIdentityData?: typeof pendingManualData) => {
+    logger.kyc('Starting verification process', { documentType, uploadedDocs, hasManualData: !!manualIdentityData });
     setError(null);
     setErrorDetails(null);
     setLastErrorCode(null);
@@ -612,7 +632,7 @@ export function useKycSession(setKycPassed: () => void) {
 
     try {
       setBusyMessage('Starting verification...');
-      const result = await runKyc.mutateAsync();
+      const result = await runKyc.mutateAsync(manualIdentityData || undefined);
       setBusyMessage('Waiting for results...');
       return result; // Return the response for async flow detection
     } catch (e: any) {

@@ -1,6 +1,42 @@
 import { AppDataSource } from '../config/typeorm.ops';
 import { QueryRunner } from 'typeorm';
 
+/**
+ * Normalize sex/gender value to match database constraint: 'M', 'F', 'Other', or null
+ * Handles various inputs from AWS Textract and manual entry
+ */
+export function normalizeSex(value: string | null | undefined): string | null {
+  if (!value || typeof value !== 'string') {
+    return null;
+  }
+  
+  const upper = value.trim().toUpperCase();
+  
+  // Handle full words
+  if (upper === 'MALE' || upper === 'MAN' || upper === 'M') {
+    return 'M';
+  }
+  if (upper === 'FEMALE' || upper === 'WOMAN' || upper === 'F') {
+    return 'F';
+  }
+  
+  // Handle if it starts with M or F
+  if (upper.startsWith('M')) {
+    return 'M';
+  }
+  if (upper.startsWith('F')) {
+    return 'F';
+  }
+  
+  // Handle 'Other' or unknown values
+  if (upper === 'OTHER' || upper === 'O' || upper === 'X' || upper === 'NON-BINARY' || upper === 'NONBINARY') {
+    return 'Other';
+  }
+  
+  // Return null for unrecognized values (constraint allows null)
+  return null;
+}
+
 export interface IdentityData {
   title?: string;
   firstName?: string;
@@ -54,6 +90,9 @@ export async function createOrUpdateIdentity(
       [identityData.idNumber || null, userId]
     );
 
+    // Normalize sex value to match database constraint ('M', 'F', 'Other', or null)
+    const normalizedSex = normalizeSex(identityData.sex);
+
     if (existing && existing.length > 0) {
       // Update existing identity (handles retry KYC or duplicate ID number)
       await qr.query(
@@ -90,7 +129,7 @@ export async function createOrUpdateIdentity(
           identityData.middleName || null,
           identityData.lastName || null,
           identityData.dateOfBirth || null,
-          identityData.sex || null,
+          normalizedSex,
           identityData.nationality || null,
           identityData.placeOfBirth || null,
           identityData.countryOfBirth || null,
@@ -132,7 +171,7 @@ export async function createOrUpdateIdentity(
           identityData.middleName || null,
           identityData.lastName || null,
           identityData.dateOfBirth || null,
-          identityData.sex || null,
+          normalizedSex,
           identityData.nationality || null,
           identityData.placeOfBirth || null,
           identityData.countryOfBirth || null,

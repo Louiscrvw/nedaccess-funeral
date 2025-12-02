@@ -6,6 +6,7 @@ import puppeteer from 'puppeteer';
 import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
 import { encryptPath } from '../services/paths';
+import { escapeHtml } from '../utils/sanitize';
 
 type DocType = 'NATIONAL_ID' | 'PASSPORT' | 'DRIVERS';
 
@@ -34,20 +35,32 @@ export async function generateCertificate(input: Inputs): Promise<{ filePath: st
   const filePath = path.join(certDir, `kyc_cert_${input.kycSessionId}_${Date.now()}.pdf`);
 
   // Build Mustache payload expected by templates/kyc-certificate.html
+  // SECURITY: Escape all user-provided data to prevent XSS in PDF
   const issuedAt = new Date();
   const issuedAtPretty = issuedAt.toISOString().slice(0,16).replace('T',' ');
   const templatePath = path.join(process.cwd(), 'templates', 'kyc-certificate.html');
   const template = await fsp.readFile(templatePath, 'utf8');
+  
+  // Extract and escape user-provided values
+  const firstName = escapeHtml((input.details as any)?.first_names ?? '');
+  const surname = escapeHtml((input.details as any)?.surname ?? '');
+  const fullName = `${firstName} ${surname}`.trim() || '—';
+  const idType = escapeHtml((input.details as any)?.id_type ?? input.documentType ?? 'ID_CARD');
+  const dateOfBirth = escapeHtml((input.details as any)?.dob ?? '');
+  const nationality = escapeHtml((input.details as any)?.country ?? '');
+  const rawIdNumber = ((input.details as any)?.id_number ?? '').toString();
+  const maskedIdNumber = rawIdNumber.replace(/.(?=.{4})/g, '•');
+  
   const payload = {
     certificateId: `KYC-${input.kycSessionId}-${Date.now()}`,
     issuedAtPretty,
     applicant: {
-      fullName: `${(input.details as any)?.first_names ?? ''} ${(input.details as any)?.surname ?? ''}`.trim() || '—',
-      idType: (input.details as any)?.id_type ?? input.documentType ?? 'ID_CARD',
-      dateOfBirth: (input.details as any)?.dob ?? '',
-      nationality: (input.details as any)?.country ?? '',
+      fullName,
+      idType,
+      dateOfBirth,
+      nationality,
     },
-    maskedIdNumber: ((input.details as any)?.id_number ?? '').toString().replace(/.(?=.{4})/g, '•'),
+    maskedIdNumber,
     kyc: {
       sessionId: input.kycSessionId,
       notes: '',

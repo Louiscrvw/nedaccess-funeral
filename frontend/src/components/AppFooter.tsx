@@ -144,20 +144,6 @@ export function AppFooter() {
                 Identity Verification
               </Link>
               <Link
-                href="/applications"
-                sx={{
-                  color: (theme) => theme.palette.footer.muted,
-                  textDecoration: 'none',
-                  fontSize: { xs: '0.875rem', md: '1rem' },
-                  transition: 'color 0.2s ease-in-out',
-                  '&:hover': {
-                    color: (theme) => theme.palette.paytoday.accent,
-                  },
-                }}
-              >
-                Application Processing
-              </Link>
-              <Link
                 href="/admin"
                 sx={{
                   color: (theme) => theme.palette.footer.muted,
@@ -170,20 +156,6 @@ export function AppFooter() {
                 }}
               >
                 Admin Portal
-              </Link>
-              <Link
-                href="/reports"
-                sx={{
-                  color: (theme) => theme.palette.footer.muted,
-                  textDecoration: 'none',
-                  fontSize: { xs: '0.875rem', md: '1rem' },
-                  transition: 'color 0.2s ease-in-out',
-                  '&:hover': {
-                    color: (theme) => theme.palette.paytoday.accent,
-                  },
-                }}
-              >
-                Analytics & Reports
               </Link>
             </Stack>
           </Box>

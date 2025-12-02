@@ -187,7 +187,7 @@ export async function renderPasswordReset(data: PasswordResetData): Promise<{ su
   });
   
   const textMessage = data.temporaryPassword
-    ? `Your password has been reset by an administrator.\n\nTemporary Password: ${data.temporaryPassword}\n\n⚠️ You will be required to change this password when you log in.\n\nTo log in:\n1. Go to the login page\n2. Enter your email and the temporary password above\n3. You will be prompted to create a new password\n\nAlternatively, you can click this link to reset your password directly: ${data.resetUrl}`
+    ? `Your password has been reset by an administrator.\n\nTemporary Password: ${data.temporaryPassword}\n\n⚠️ You will be required to change this password when you log in.\n\nTo log in:\n1. Go to the login page\n2. Enter your email and the temporary password above\n3. You will be prompted to create a new password\n\nIf you did not expect this password reset, please contact support immediately.`
     : `Reset your password by clicking this link: ${data.resetUrl}`;
   
   return {
@@ -377,6 +377,86 @@ Security Tip: If this wasn't you, someone may be trying to access your account. 
   
   return {
     subject: '⚠️ Account Temporarily Locked - Security Alert',
+    html,
+    text
+  };
+}
+
+export interface AccountExistsData {
+  email: string;
+  loginUrl: string;
+  resetPasswordUrl: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+/**
+ * Email sent when someone tries to register with an email that already exists.
+ * SECURITY: This email is sent privately to the existing user to prevent enumeration.
+ */
+export async function renderAccountExists(data: AccountExistsData): Promise<{ subject: string; html: string; text: string }> {
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Account Registration Attempt</title>
+    </head>
+    <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
+      <div style="background-color: #d1ecf1; border-left: 4px solid #17a2b8; padding: 15px; margin-bottom: 20px;">
+        <h2 style="color: #0c5460; margin: 0 0 10px 0;">Account Registration Attempt</h2>
+      </div>
+      
+      <p>Hello,</p>
+      
+      <p>Someone tried to create a new account using your email address (<strong>${data.email}</strong>), but you already have an account with us.</p>
+      
+      <h3 style="color: #17a2b8;">Was this you?</h3>
+      
+      <p>If you were trying to register:</p>
+      <ul>
+        <li>You don't need to create a new account</li>
+        <li><a href="${data.loginUrl}" style="color: #0d6efd;">Log in to your existing account</a></li>
+        <li>If you forgot your password, <a href="${data.resetPasswordUrl}" style="color: #0d6efd;">reset it here</a></li>
+      </ul>
+      
+      <div style="background-color: #f8d7da; border-left: 4px solid #dc3545; padding: 15px; margin: 20px 0;">
+        <p style="margin: 0;"><strong>🔒 Wasn't you?</strong><br>
+        No need to worry - your account remains secure. The person who attempted this registration <strong>cannot access your account</strong>. However, if you're concerned, you can change your password as a precaution.</p>
+      </div>
+      
+      <p style="color: #6c757d; font-size: 12px; margin-top: 30px; padding-top: 20px; border-top: 1px solid #dee2e6;">
+        This is an automated security notification from ${data.brandName || 'NedAccess'}.<br>
+        ${data.footerText || 'Powered by Nedbank Namibia'}
+      </p>
+    </body>
+    </html>
+  `;
+  
+  const text = `
+Account Registration Attempt
+
+Hello,
+
+Someone tried to create a new account using your email address (${data.email}), but you already have an account with us.
+
+Was this you?
+
+If you were trying to register:
+- You don't need to create a new account
+- Log in to your existing account at: ${data.loginUrl}
+- If you forgot your password, reset it at: ${data.resetPasswordUrl}
+
+Wasn't you?
+No need to worry - your account remains secure. The person who attempted this registration cannot access your account.
+
+This is an automated security notification from ${data.brandName || 'NedAccess'}.
+  `;
+  
+  return {
+    subject: 'Account Registration Attempt - Action May Be Required',
     html,
     text
   };

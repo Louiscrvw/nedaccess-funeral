@@ -6,6 +6,7 @@ import puppeteer from 'puppeteer';
 import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
 import { encryptPath } from './paths';
+import { escapeHtml } from '../utils/sanitize';
 import type { CollectedData } from './validation';
 
 interface TemplateData {
@@ -77,28 +78,54 @@ function checkRequiredFields(requiredFields: string | null, data: CollectedData)
 }
 
 /**
+ * Escape a value for safe HTML rendering
+ * Skip base64 data URLs (signatures/images)
+ */
+function escapeValue(value: any): any {
+  if (typeof value === 'string') {
+    // Don't escape base64 data URLs (signatures, images)
+    if (value.startsWith('data:image/') || value.startsWith('data:application/')) {
+      return value;
+    }
+    return escapeHtml(value);
+  }
+  return value;
+}
+
+/**
  * Flatten form data for template rendering
  * Converts dot notation (section.field) to underscore notation (section_field)
+ * SECURITY: Escapes HTML in user-provided values to prevent XSS in PDFs
  */
 function flattenFormData(data: CollectedData): Record<string, any> {
   const flattened: Record<string, any> = {};
 
-  // Flatten scalar fields
+  // Flatten scalar fields with HTML escaping
   for (const [key, value] of Object.entries(data.scalars)) {
     const flatKey = key.replace(/\./g, '_');
-    flattened[flatKey] = value;
+    flattened[flatKey] = escapeValue(value);
   }
 
-  // Flatten section data
+  // Flatten section data with HTML escaping
   for (const [sectionKey, sectionData] of Object.entries(data.sections)) {
     if (Array.isArray(sectionData)) {
-      // Repeater sections: store as JSON string
-      flattened[`${sectionKey}_json`] = JSON.stringify(sectionData);
+      // Repeater sections: escape each item and store as JSON string
+      const escapedArray = sectionData.map(item => {
+        if (typeof item === 'object' && item !== null) {
+          const escaped: Record<string, any> = {};
+          for (const [k, v] of Object.entries(item)) {
+            escaped[k] = escapeValue(v);
+          }
+          return escaped;
+        }
+        return escapeValue(item);
+      });
+      flattened[`${sectionKey}_json`] = JSON.stringify(escapedArray);
     } else if (typeof sectionData === 'object' && sectionData !== null) {
-      // Regular sections: flatten fields
+      // Regular sections: flatten fields with HTML escaping
       for (const [fieldKey, fieldValue] of Object.entries(sectionData)) {
         const flatKey = `${sectionKey}_${fieldKey}`;
-        flattened[flatKey] = fieldValue;
+        flattened[flatKey] = escapeValue(fieldValue);
       }
     }
   }

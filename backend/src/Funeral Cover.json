@@ -68,39 +68,6 @@
           "optionsCategory": "cover_amounts"
         },
         {
-          "key": "extended_cover",
-          "label": "Extended Family - Cover Amount",
-          "type": "dropdown",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
-            ]
-          },
-          "optionsCategory": "cover_amounts_extended",
-          "helperText": "All extended family members must have the same cover amount"
-        },
-        {
-          "key": "extended_count",
-          "label": "Number of Extended Family Members",
-          "type": "dropdown",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
-            ]
-          },
-          "optionsCategory": "extended_count"
-        },
-        {
           "key": "staff_application",
           "label": "Is this a Staff Application?",
           "type": "dropdown",
@@ -696,16 +663,66 @@
           }
         },
         {
-          "key": "children_count",
-          "label": "Number of Children to Cover (Under 21)",
-          "type": "dropdown",
-          "optionsCategory": "children_count"
+          "key": "has_children",
+          "label": "Do you want to add children to this policy?",
+          "type": "boolean",
+          "helperText": "Up to 9 children under 21 can be covered"
+        }
+      ]
+    },
+    {
+      "key": "children",
+      "title": "Children Details",
+      "description": "Add children to be covered under the Family Plan (under 21 years old)",
+      "type": "repeater",
+      "itemLabel": "Child",
+      "minItems": 0,
+      "maxItems": 9,
+      "visibleWhen": {
+        "all": [
+          { "fieldKey": "plan_selection.family_plan", "operator": "eq", "value": true },
+          { "fieldKey": "family_members.has_children", "operator": "eq", "value": true }
+        ]
+      },
+      "fields": [
+        {
+          "key": "first_name",
+          "label": "First Name",
+          "type": "text",
+          "required": true,
+          "maxLength": 50
         },
         {
-          "key": "children_details",
-          "label": "Children Details (Name, ID, DOB for each child - separated by semicolons)",
+          "key": "surname",
+          "label": "Surname",
           "type": "text",
-          "helperText": "Example: John Doe, 12345678901, 2010-05-15; Jane Doe, 12345678902, 2012-08-20"
+          "required": true,
+          "maxLength": 50
+        },
+        {
+          "key": "id_number",
+          "label": "ID Number",
+          "type": "text",
+          "required": true,
+          "helperText": "11-digit Namibian ID number",
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          }
+        },
+        {
+          "key": "date_of_birth",
+          "label": "Date of Birth",
+          "type": "date",
+          "required": true,
+          "helperText": "Child must be under 21 years old"
+        },
+        {
+          "key": "gender",
+          "label": "Gender",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "gender"
         }
       ]
     },
@@ -725,11 +742,99 @@
           "type": "boolean"
         },
         {
-          "key": "father_details",
-          "label": "Father Details (Name, ID, Age Band, Cover Amount)",
+          "key": "father_first_name",
+          "label": "Father's First Name",
           "type": "text",
-          "helperText": "Example: John Doe Sr, 12345678901, Under 64 years, N$ 10,000",
+          "maxLength": 50,
           "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "father_surname",
+          "label": "Father's Surname",
+          "type": "text",
+          "maxLength": 50,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "father_id_number",
+          "label": "Father's ID Number",
+          "type": "text",
+          "helperText": "11-digit Namibian ID number",
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "father_date_of_birth",
+          "label": "Father's Date of Birth",
+          "type": "date",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "father_age_band",
+          "label": "Father's Age Band",
+          "type": "dropdown",
+          "optionsCategory": "parent_age_bands",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "father_cover_amount",
+          "label": "Father's Cover Amount",
+          "type": "dropdown",
+          "optionsCategory": "cover_amounts",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
             "all": [
               { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
             ]
@@ -741,11 +846,99 @@
           "type": "boolean"
         },
         {
-          "key": "mother_details",
-          "label": "Mother Details (Name, ID, Age Band, Cover Amount)",
+          "key": "mother_first_name",
+          "label": "Mother's First Name",
           "type": "text",
-          "helperText": "Example: Jane Doe Sr, 12345678902, Under 64 years, N$ 10,000",
+          "maxLength": 50,
           "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "mother_surname",
+          "label": "Mother's Surname",
+          "type": "text",
+          "maxLength": 50,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "mother_id_number",
+          "label": "Mother's ID Number",
+          "type": "text",
+          "helperText": "11-digit Namibian ID number",
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "mother_date_of_birth",
+          "label": "Mother's Date of Birth",
+          "type": "date",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "mother_age_band",
+          "label": "Mother's Age Band",
+          "type": "dropdown",
+          "optionsCategory": "parent_age_bands",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "mother_cover_amount",
+          "label": "Mother's Cover Amount",
+          "type": "dropdown",
+          "optionsCategory": "cover_amounts",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
             "all": [
               { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
             ]
@@ -757,10 +950,99 @@
           "type": "boolean"
         },
         {
-          "key": "father_in_law_details",
-          "label": "Father-in-Law Details (Name, ID, Age Band, Cover Amount)",
+          "key": "father_in_law_first_name",
+          "label": "Father-in-Law's First Name",
           "type": "text",
+          "maxLength": 50,
           "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "father_in_law_surname",
+          "label": "Father-in-Law's Surname",
+          "type": "text",
+          "maxLength": 50,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "father_in_law_id_number",
+          "label": "Father-in-Law's ID Number",
+          "type": "text",
+          "helperText": "11-digit Namibian ID number",
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "father_in_law_date_of_birth",
+          "label": "Father-in-Law's Date of Birth",
+          "type": "date",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "father_in_law_age_band",
+          "label": "Father-in-Law's Age Band",
+          "type": "dropdown",
+          "optionsCategory": "parent_age_bands",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "father_in_law_cover_amount",
+          "label": "Father-in-Law's Cover Amount",
+          "type": "dropdown",
+          "optionsCategory": "cover_amounts",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
             "all": [
               { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
             ]
@@ -772,10 +1054,99 @@
           "type": "boolean"
         },
         {
-          "key": "mother_in_law_details",
-          "label": "Mother-in-Law Details (Name, ID, Age Band, Cover Amount)",
+          "key": "mother_in_law_first_name",
+          "label": "Mother-in-Law's First Name",
           "type": "text",
+          "maxLength": 50,
           "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "mother_in_law_surname",
+          "label": "Mother-in-Law's Surname",
+          "type": "text",
+          "maxLength": 50,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "mother_in_law_id_number",
+          "label": "Mother-in-Law's ID Number",
+          "type": "text",
+          "helperText": "11-digit Namibian ID number",
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "mother_in_law_date_of_birth",
+          "label": "Mother-in-Law's Date of Birth",
+          "type": "date",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "mother_in_law_age_band",
+          "label": "Mother-in-Law's Age Band",
+          "type": "dropdown",
+          "optionsCategory": "parent_age_bands",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "mother_in_law_cover_amount",
+          "label": "Mother-in-Law's Cover Amount",
+          "type": "dropdown",
+          "optionsCategory": "cover_amounts",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
             "all": [
               { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
             ]
@@ -784,9 +1155,13 @@
       ]
     },
     {
-      "key": "extended_details",
-      "title": "Extended Family Details",
-      "description": "Details of extended family members",
+      "key": "extended_members",
+      "title": "Extended Family Members",
+      "description": "Add extended family members to be covered (up to 4 members)",
+      "type": "repeater",
+      "itemLabel": "Extended Family Member",
+      "minItems": 1,
+      "maxItems": 4,
       "visibleWhen": {
         "all": [
           { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
@@ -794,28 +1169,57 @@
       },
       "fields": [
         {
-          "key": "member_1_details",
-          "label": "Extended Family Member 1 Details",
+          "key": "first_name",
+          "label": "First Name",
           "type": "text",
-          "helperText": "Name, ID, Relationship, Date of Birth"
+          "required": true,
+          "maxLength": 50
         },
         {
-          "key": "member_2_details",
-          "label": "Extended Family Member 2 Details",
+          "key": "surname",
+          "label": "Surname",
           "type": "text",
-          "helperText": "Name, ID, Relationship, Date of Birth"
+          "required": true,
+          "maxLength": 50
         },
         {
-          "key": "member_3_details",
-          "label": "Extended Family Member 3 Details",
+          "key": "id_number",
+          "label": "ID Number",
           "type": "text",
-          "helperText": "Name, ID, Relationship, Date of Birth"
+          "required": true,
+          "helperText": "11-digit Namibian ID number",
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          }
         },
         {
-          "key": "member_4_details",
-          "label": "Extended Family Member 4 Details",
-          "type": "text",
-          "helperText": "Name, ID, Relationship, Date of Birth"
+          "key": "date_of_birth",
+          "label": "Date of Birth",
+          "type": "date",
+          "required": true
+        },
+        {
+          "key": "relationship",
+          "label": "Relationship to Main Insured",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "extended_family_relationships"
+        },
+        {
+          "key": "gender",
+          "label": "Gender",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "gender"
+        },
+        {
+          "key": "cover_amount",
+          "label": "Cover Amount",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "cover_amounts_extended",
+          "helperText": "Select cover amount for this extended family member"
         }
       ]
     },
@@ -982,6 +1386,93 @@
       ]
     },
     {
+      "key": "premium_summary",
+      "title": "Premium Summary",
+      "description": "Monthly premium breakdown based on your selections",
+      "fields": [
+        {
+          "key": "individual_premium",
+          "label": "Individual Plan Premium (N$)",
+          "type": "numeric",
+          "readonly": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.individual_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "helperText": "Based on selected cover amount"
+        },
+        {
+          "key": "family_premium",
+          "label": "Family Plan Premium (N$)",
+          "type": "numeric",
+          "readonly": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.family_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "helperText": "Includes spouse and up to 9 children"
+        },
+        {
+          "key": "parents_premium",
+          "label": "Parents Plan Premium (N$)",
+          "type": "numeric",
+          "readonly": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.parents_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "helperText": "Combined premium for all parents included"
+        },
+        {
+          "key": "parents_premium_breakdown",
+          "label": "Parents Premium Breakdown",
+          "type": "text",
+          "readonly": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.parents_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "helperText": "Individual premium for each parent"
+        },
+        {
+          "key": "extended_premium",
+          "label": "Extended Family Premium (N$)",
+          "type": "numeric",
+          "readonly": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "helperText": "Combined premium for all extended family members"
+        },
+        {
+          "key": "extended_premium_breakdown",
+          "label": "Extended Family Breakdown",
+          "type": "text",
+          "readonly": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
+            ]
+          },
+          "helperText": "Individual premium for each member"
+        },
+        {
+          "key": "total_monthly_premium",
+          "label": "Total Monthly Premium (N$)",
+          "type": "numeric",
+          "readonly": true,
+          "required": true,
+          "helperText": "Total of all selected plans"
+        }
+      ]
+    },
+    {
       "key": "declaration",
       "title": "Declaration",
       "description": "Please read and confirm",
@@ -1053,16 +1544,32 @@
           "prefillFromKyc": "user.agent_number"
         },
         {
+          "key": "phone",
+          "label": "Consultant Phone",
+          "type": "text",
+          "userside": false,
+          "prefillFrom": "agent_profile.consultant_phone"
+        },
+        {
+          "key": "email",
+          "label": "Consultant Email",
+          "type": "text",
+          "userside": false,
+          "prefillFrom": "agent_profile.consultant_email"
+        },
+        {
           "key": "namfisa_registered",
           "label": "Namfisa Registered?",
           "type": "dropdown",
           "optionsCategory": "yes_no",
-          "required": true
+          "required": true,
+          "prefillFrom": "agent_profile.namfisa_registered"
         },
         {
           "key": "namfisa_license",
           "label": "Namfisa License Number",
           "type": "text",
+          "prefillFrom": "agent_profile.namfisa_license",
           "visibleWhen": {
             "all": [
               { "fieldKey": "consultant.namfisa_registered", "operator": "eq", "value": "yes" }
@@ -1205,6 +1712,27 @@
       { "value": "grandmother", "label": "Grandmother" },
       { "value": "grandfather", "label": "Grandfather" },
       { "value": "domestic_worker", "label": "Domestic Worker" }
+    ],
+    "parent_age_bands": [
+      { "value": "under_64", "label": "Under 64 years (N$27.50-165 per parent)" },
+      { "value": "64_to_74", "label": "64-74 years (N$63.50-381 per parent)" }
+    ],
+    "extended_family_relationships": [
+      { "value": "brother", "label": "Brother" },
+      { "value": "sister", "label": "Sister" },
+      { "value": "aunt", "label": "Aunt" },
+      { "value": "uncle", "label": "Uncle" },
+      { "value": "niece", "label": "Niece" },
+      { "value": "nephew", "label": "Nephew" },
+      { "value": "cousin", "label": "Cousin" },
+      { "value": "grandmother", "label": "Grandmother" },
+      { "value": "grandfather", "label": "Grandfather" },
+      { "value": "grandchild", "label": "Grandchild" },
+      { "value": "stepmother", "label": "Stepmother" },
+      { "value": "stepfather", "label": "Stepfather" },
+      { "value": "stepbrother", "label": "Stepbrother" },
+      { "value": "stepsister", "label": "Stepsister" },
+      { "value": "other", "label": "Other" }
     ],
     "policy_status": [
       { "value": "pending", "label": "Pending Submission" },

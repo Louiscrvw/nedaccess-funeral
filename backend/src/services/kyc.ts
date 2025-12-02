@@ -49,7 +49,7 @@ function validateExtractedIdentityData(parsed: any): { isValid: boolean; missing
 export type IdentityParseInput = {
   applicationId: number | null;
   userId: string | null;
-  docSource: 'application' | 'kyc';
+  docSource: 'application' | 'agent_application' | 'kyc';
   kycSessionId: number;
   idFrontDocId?: number | undefined;
   idBackDocId?: number | undefined;
@@ -104,8 +104,15 @@ export async function processIdentity(input: IdentityParseInput) {
   ];
   
   // Whitelist allowed table names to prevent SQL injection
-  const allowedTables = ['application_documents', 'kyc_documents'];
-  const table = input.docSource === 'application' ? 'application_documents' : 'kyc_documents';
+  const allowedTables = ['application_documents', 'agent_application_documents', 'kyc_documents'];
+  let table: string;
+  if (input.docSource === 'application') {
+    table = 'application_documents';
+  } else if (input.docSource === 'agent_application') {
+    table = 'agent_application_documents';
+  } else {
+    table = 'kyc_documents';
+  }
   
   if (!allowedTables.includes(table)) {
     throw new Error(`Invalid table name: ${table}. Allowed: ${allowedTables.join(', ')}`);
@@ -345,7 +352,27 @@ function validateComparisonConsistency(comparisons: Array<{ compared_to: string;
   return { isConsistent: true };
 }
 
-export async function runKyc(kycSessionId: number) {
+// Type for manual identity data submitted from frontend
+export interface ManualIdentityData {
+  firstName?: string;
+  lastName?: string;
+  middleName?: string;
+  dateOfBirth?: string;
+  sex?: string;
+  nationality?: string;
+  idNumber?: string;
+  maritalStatus?: string;
+  placeOfBirth?: string;
+  countryOfBirth?: string;
+  residenceStatus?: string;
+  title?: string;
+  passportIssueDate?: string;
+  passportExpiryDate?: string;
+  passportIssuePlace?: string;
+  passportIssueCountry?: string;
+}
+
+export async function runKyc(kycSessionId: number, manualIdentityData?: ManualIdentityData) {
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
   const sessRows = await AppDataSource.query(
     `SELECT TOP 1 id, user_id, selfie_doc_id, id_front_doc_id, id_back_doc_id, id_hold_doc_id, document_type
@@ -354,6 +381,16 @@ export async function runKyc(kycSessionId: number) {
   );
   if (!sessRows.length) throw new Error('session_not_found');
   const sess = sessRows[0];
+  
+  // Log if manual data was provided
+  if (manualIdentityData) {
+    console.log('[KYC_MANUAL_DATA] Manual identity data provided', {
+      kycSessionId,
+      hasFirstName: !!manualIdentityData.firstName,
+      hasLastName: !!manualIdentityData.lastName,
+      hasIdNumber: !!manualIdentityData.idNumber
+    });
+  }
 
   await AppDataSource.query(`UPDATE kyc_sessions SET status='PROCESSING' WHERE id=@0`, [kycSessionId]);
   try {
@@ -515,34 +552,130 @@ export async function runKyc(kycSessionId: number) {
         const { createOrUpdateIdentity } = await import('./identityService');
         const { upsertContactDetails } = await import('./contactService');
         
-        // Parse names
-        let firstName: string | undefined;
-        let middleName: string | undefined;
+        // Parse names from Textract data
+        let extractedFirstName: string | undefined;
+        let extractedMiddleName: string | undefined;
         if (result.parsed.firstNames) {
           const names = String(result.parsed.firstNames).trim().split(/\s+/);
-          firstName = names[0] || undefined;
+          extractedFirstName = names[0] || undefined;
           if (names.length > 1) {
-            middleName = names.slice(1).join(' ');
+            extractedMiddleName = names.slice(1).join(' ');
           }
         }
         
-        // Prepare identity data
-        const identityData: any = {};
-        if (firstName) identityData.firstName = firstName;
-        if (middleName) identityData.middleName = middleName;
-        if (result.parsed.surname) identityData.lastName = String(result.parsed.surname);
-        if (result.parsed.dob) identityData.dateOfBirth = String(result.parsed.dob);
-        if (result.parsed.gender) identityData.sex = String(result.parsed.gender);
-        if (result.parsed.country) identityData.nationality = String(result.parsed.country);
-        if (sess.document_type) identityData.idType = sess.document_type;
-        if (result.parsed.idNumber) identityData.idNumber = String(result.parsed.idNumber);
+        // Build Textract-extracted identity data
+        const extractedIdentityData: any = {};
+        if (extractedFirstName) extractedIdentityData.firstName = extractedFirstName;
+        if (extractedMiddleName) extractedIdentityData.middleName = extractedMiddleName;
+        if (result.parsed.surname) extractedIdentityData.lastName = String(result.parsed.surname);
+        if (result.parsed.dob) extractedIdentityData.dateOfBirth = String(result.parsed.dob);
+        if (result.parsed.gender) extractedIdentityData.sex = String(result.parsed.gender);
+        if (result.parsed.country) extractedIdentityData.nationality = String(result.parsed.country);
+        if (sess.document_type) extractedIdentityData.idType = sess.document_type;
+        if (result.parsed.idNumber) extractedIdentityData.idNumber = String(result.parsed.idNumber);
         
-        // Save identity with AWS verification
+        // Compare manual data with Textract data if manual data was provided
+        let discrepancies: Array<{ field: string; manual: string | undefined; extracted: string | undefined }> = [];
+        let useManualData = false;
+        
+        if (manualIdentityData && Object.keys(manualIdentityData).length > 0) {
+          console.log(`[KYC_COMPARE] Comparing manual data with Textract extraction for session ${kycSessionId}`);
+          
+          // Fields to compare
+          const fieldsToCompare: Array<{ key: keyof ManualIdentityData; extractedKey: string }> = [
+            { key: 'firstName', extractedKey: 'firstName' },
+            { key: 'lastName', extractedKey: 'lastName' },
+            { key: 'middleName', extractedKey: 'middleName' },
+            { key: 'dateOfBirth', extractedKey: 'dateOfBirth' },
+            { key: 'sex', extractedKey: 'sex' },
+            { key: 'nationality', extractedKey: 'nationality' },
+            { key: 'idNumber', extractedKey: 'idNumber' }
+          ];
+          
+          let matchCount = 0;
+          let totalFields = 0;
+          
+          for (const { key, extractedKey } of fieldsToCompare) {
+            const manualValue = manualIdentityData[key]?.toString().trim().toUpperCase();
+            const extractedValue = extractedIdentityData[extractedKey]?.toString().trim().toUpperCase();
+            
+            // Only count fields where at least one has a value
+            if (manualValue || extractedValue) {
+              totalFields++;
+              
+              // Normalize ID number comparison (remove spaces)
+              const normalizedManual = key === 'idNumber' ? manualValue?.replace(/\s+/g, '') : manualValue;
+              const normalizedExtracted = extractedKey === 'idNumber' ? extractedValue?.replace(/\s+/g, '') : extractedValue;
+              
+              if (normalizedManual === normalizedExtracted || 
+                  (normalizedManual && normalizedExtracted && normalizedExtracted.includes(normalizedManual))) {
+                matchCount++;
+              } else if (manualValue && extractedValue && manualValue !== extractedValue) {
+                discrepancies.push({
+                  field: key,
+                  manual: manualIdentityData[key]?.toString(),
+                  extracted: extractedIdentityData[extractedKey]?.toString()
+                });
+              }
+            }
+          }
+          
+          const matchPercentage = totalFields > 0 ? (matchCount / totalFields) * 100 : 0;
+          console.log(`[KYC_COMPARE] Match result: ${matchPercentage.toFixed(1)}% (${matchCount}/${totalFields} fields match)`);
+          
+          if (discrepancies.length > 0) {
+            console.log(`[KYC_COMPARE] Discrepancies found:`, discrepancies);
+            // Store discrepancies in notes for review
+            await AppDataSource.query(
+              `UPDATE kyc_sessions SET notes=@1 WHERE id=@0`,
+              [kycSessionId, `Data discrepancies found: ${JSON.stringify(discrepancies)}`]
+            );
+          }
+          
+          // Use manual data as primary source (per user preference)
+          useManualData = true;
+          console.log(`[KYC_COMPARE] Using manual data as primary source (user preference)`);
+        }
+        
+        // Build final identity data - prioritize manual data if provided
+        const identityData: any = {};
+        if (useManualData && manualIdentityData) {
+          // Use manual data as primary, fall back to extracted
+          identityData.firstName = manualIdentityData.firstName || extractedIdentityData.firstName;
+          identityData.middleName = manualIdentityData.middleName || extractedIdentityData.middleName;
+          identityData.lastName = manualIdentityData.lastName || extractedIdentityData.lastName;
+          identityData.dateOfBirth = manualIdentityData.dateOfBirth || extractedIdentityData.dateOfBirth;
+          identityData.sex = manualIdentityData.sex || extractedIdentityData.sex;
+          identityData.nationality = manualIdentityData.nationality || extractedIdentityData.nationality;
+          identityData.idNumber = manualIdentityData.idNumber || extractedIdentityData.idNumber;
+          // Additional manual fields
+          if (manualIdentityData.title) identityData.title = manualIdentityData.title;
+          if (manualIdentityData.maritalStatus) identityData.maritalStatus = manualIdentityData.maritalStatus;
+          if (manualIdentityData.placeOfBirth) identityData.placeOfBirth = manualIdentityData.placeOfBirth;
+          if (manualIdentityData.countryOfBirth) identityData.countryOfBirth = manualIdentityData.countryOfBirth;
+          if (manualIdentityData.residenceStatus) identityData.residenceStatus = manualIdentityData.residenceStatus;
+          if (manualIdentityData.passportIssueDate) identityData.passportIssueDate = manualIdentityData.passportIssueDate;
+          if (manualIdentityData.passportExpiryDate) identityData.passportExpiryDate = manualIdentityData.passportExpiryDate;
+          if (manualIdentityData.passportIssuePlace) identityData.passportIssuePlace = manualIdentityData.passportIssuePlace;
+          if (manualIdentityData.passportIssueCountry) identityData.passportIssueCountry = manualIdentityData.passportIssueCountry;
+        } else {
+          // Use Textract data
+          Object.assign(identityData, extractedIdentityData);
+        }
+        
+        // Always include document type
+        if (sess.document_type) identityData.idType = sess.document_type;
+        
+        // Save identity with AWS verification (store both manual and extracted data)
         if (Object.keys(identityData).length > 0) {
           const verification: any = {
             verificationSource: 'AWS' as const,
             verifiedAt: new Date(),
-            extractedDataJson: JSON.stringify(result.parsed)
+            extractedDataJson: JSON.stringify({
+              textract: result.parsed,
+              manual: manualIdentityData || null,
+              discrepancies: discrepancies.length > 0 ? discrepancies : null
+            })
           };
           const confidence = result.comparisons?.[0]?.similarity;
           if (confidence !== undefined) verification.confidenceScore = confidence;
@@ -552,7 +685,7 @@ export async function runKyc(kycSessionId: number) {
             String(kycSessionId),
             verification
           );
-          console.log(`[KYC_EXTRACT] Saved identity for user ${userId} to normalized tables`);
+          console.log(`[KYC_EXTRACT] Saved identity for user ${userId} to normalized tables (source: ${useManualData ? 'manual+textract' : 'textract'})`);
         }
         
         // Save contact details (email and mobile from user record)
@@ -584,9 +717,27 @@ export async function runKyc(kycSessionId: number) {
           });
           console.log(`[KYC_EXTRACT] Saved contact details for user ${userId} to normalized tables`);
         }
-      } catch (extractErr) {
+      } catch (extractErr: any) {
         // eslint-disable-next-line no-console
         console.error('[KYC_EXTRACT_ERROR]', extractErr);
+        
+        // CRITICAL: If identity save fails, we must update the KYC session to FAILED
+        // and propagate the error to prevent false success emails
+        await AppDataSource.query(
+          `UPDATE kyc_sessions SET status='FAILED', notes=@1, updated_at=GETUTCDATE() WHERE id=@0`,
+          [kycSessionId, 'Identity save failed: ' + (extractErr?.message || 'Unknown error')]
+        );
+        
+        // Also update user KYC status to FAILED
+        if (userId) {
+          await AppDataSource.query(
+            `UPDATE users SET kyc_status='FAILED', last_kyc_session_id=@1 WHERE id=@0`,
+            [userId, kycSessionId]
+          );
+        }
+        
+        // Re-throw to prevent success email from being sent
+        throw extractErr;
       }
       }
     }
@@ -682,17 +833,28 @@ export async function runKyc(kycSessionId: number) {
         }
       }
       if (toDeleteIds.length) {
-        // NULL out document references in kyc_sessions before deleting to avoid FK constraint violations
-        await AppDataSource.query(
-          `UPDATE kyc_sessions 
-           SET id_front_doc_id = NULL, 
-               id_back_doc_id = NULL, 
-               selfie_doc_id = NULL,
-               id_hold_doc_id = NULL
-           WHERE id = @0`,
-          [kycSessionId]
-        );
-        await AppDataSource.query(`DELETE FROM kyc_documents WHERE id IN (${toDeleteIds.map((_, i) => `@${i}`).join(',')})`, toDeleteIds);
+        // NULL out document references in ALL kyc_sessions that reference these documents to avoid FK constraint violations
+        // We need to clear references one column at a time to avoid complex parameter indexing
+        for (const docId of toDeleteIds) {
+          await AppDataSource.query(
+            `UPDATE kyc_sessions SET id_front_doc_id = NULL WHERE id_front_doc_id = @0`,
+            [docId]
+          );
+          await AppDataSource.query(
+            `UPDATE kyc_sessions SET id_back_doc_id = NULL WHERE id_back_doc_id = @0`,
+            [docId]
+          );
+          await AppDataSource.query(
+            `UPDATE kyc_sessions SET selfie_doc_id = NULL WHERE selfie_doc_id = @0`,
+            [docId]
+          );
+          await AppDataSource.query(
+            `UPDATE kyc_sessions SET id_hold_doc_id = NULL WHERE id_hold_doc_id = @0`,
+            [docId]
+          );
+        }
+        const docIdPlaceholders = toDeleteIds.map((_, i) => `@${i}`).join(',');
+        await AppDataSource.query(`DELETE FROM kyc_documents WHERE id IN (${docIdPlaceholders})`, toDeleteIds);
       }
     }
 

@@ -6,7 +6,7 @@ import { idempotency } from '../middleware/idempotency';
 import { requireRecentKyc } from '../middleware/kycPolicy';
 import { requireAgentOrOwner, skipKycForAgents } from '../middleware/agent';
 import { AppDataSource } from '../config/typeorm.ops';
-import { applications as QApplications } from '../queries';
+import { applications as QApplications, forms as QForms } from '../queries';
 import { fetchFormByProductId, flattenScalarFieldMap } from '../services/forms';
 import { audit } from '../services/audit';
 import { collectCurrentAnswers } from '../services/validation';
@@ -109,7 +109,8 @@ router.patch('/:id/answers', requireAuth, limiter, requireAgentOrOwner(), skipKy
       }
       
       const validator = zodForField(field);
-      const r = validator.safeParse(value);
+      // Use safeParseAsync because dropdown validators may have async refinements
+      const r = await validator.safeParseAsync(value);
       if (!r.success) {
         errors[key] = r.error.format();
         continue;
@@ -266,7 +267,14 @@ router.post('/', requireAuth, blockAgents, idempotency(), createLimiter, async (
       });
     }
 
-    const result = await QApplications.insertDraftApplication(req.user!.id, pid);
+    // Get the active form definition for this product
+    const formDefRows = await QForms.getActiveFormDefinitionByProductId(pid);
+    if (!formDefRows.length) {
+      return res.status(400).json({ error: 'no_active_form_definition', message: 'No active form found for this product' });
+    }
+    const formDefinitionId = Number(formDefRows[0].id);
+
+    const result = await QApplications.insertDraftApplication(req.user!.id, pid, formDefinitionId);
     const newId = Number(result[0]?.id);
 
     await audit({

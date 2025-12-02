@@ -11,7 +11,7 @@ const router = Router();
  * List all SFTP exports with optional filters
  * GET /admin/sftp-exports
  */
-router.get('/sftp-exports', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/sftp-exports', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const page = Math.max(1, Number(req.query.page || 1));
     const size = Math.min(100, Math.max(1, Number(req.query.size || 25)));
@@ -68,7 +68,7 @@ router.get('/sftp-exports', requireAuth, requireRole('admin', 'ops'), async (req
  * Get single export details
  * GET /admin/sftp-exports/:id
  */
-router.get('/sftp-exports/:id', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/sftp-exports/:id', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const exportId = req.params.id;
     
@@ -97,7 +97,7 @@ router.get('/sftp-exports/:id', requireAuth, requireRole('admin', 'ops'), async 
  * Manually retry a failed export
  * POST /admin/sftp-exports/:id/retry
  */
-router.post('/sftp-exports/:id/retry', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.post('/sftp-exports/:id/retry', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const exportId = String(req.params.id);
     const exportService = new ApplicationExportService();
@@ -115,7 +115,7 @@ router.post('/sftp-exports/:id/retry', requireAuth, requireRole('admin', 'ops'),
  * Manually trigger SFTP export for an application
  * POST /admin/applications/:id/export-sftp
  */
-router.post('/applications/:id/export-sftp', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.post('/applications/:id/export-sftp', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const applicationId = String(req.params.id);
     

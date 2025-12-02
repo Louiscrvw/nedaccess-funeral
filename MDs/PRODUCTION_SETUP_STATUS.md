@@ -32,12 +32,29 @@ All automated scripts, templates, and documentation have been created and are re
    - **Status:** Ready to upload and run on server
 
 4. **`deploy-production.sh`** ✅
-   - Main deployment automation script
+   - Main deployment automation script (server-side, git-based)
    - Handles Git checkout, build, and deployment
    - Runs migrations
    - Restarts services
    - Verifies health
    - **Status:** Ready to upload to server
+
+5. **`backend/deploy-production.ps1`** ✅ (NEW)
+   - PowerShell deployment script for backend
+   - Builds locally, uploads tarball, deploys via releases pattern
+   - Similar to staging workflow
+   - **Status:** Ready to use
+
+6. **`frontend/deploy-production.ps1`** ✅ (NEW)
+   - PowerShell deployment script for frontend
+   - Builds locally, uploads tarball, deploys via releases pattern
+   - Similar to staging workflow
+   - **Status:** Ready to use
+
+7. **`frontend/deploy-remote-production.sh`** ✅ (NEW)
+   - Remote execution script for frontend deployment
+   - Updates nginx static files
+   - **Status:** Ready to use
 
 ### Templates Created
 
@@ -114,6 +131,28 @@ sudo bash /tmp/prod-server-setup.sh
 - Prompts for Git repository URL
 - Sets up PM2 auto-start
 
+### 2b. Create Release Directories for PowerShell Deployments
+
+**What You Need to Do (on production server):**
+
+```bash
+# SSH into server
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
+
+# Create backend release directories
+sudo mkdir -p /var/www/backend-production/{releases,uploads,shared}
+sudo chown -R nedaccessprodww1:nedaccessprodww1 /var/www/backend-production
+
+# Create frontend release directories
+sudo mkdir -p /var/www/frontend-production/{releases,uploads}
+sudo chown -R nedaccessprodww1:nedaccessprodww1 /var/www/frontend-production
+```
+
+**What This Does:**
+- Creates release-based deployment structure (same pattern as staging)
+- Enables rollback capability via symlinks
+- Used by `deploy-production.ps1` scripts
+
 ---
 
 ### 3. Upload Deployment Script
@@ -167,9 +206,19 @@ openssl rand -base64 48
 
 #### B. Create Backend .env
 
+**For PowerShell Deployments (Recommended):**
+```bash
+ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
+mkdir -p /var/www/backend-production/shared
+nano /var/www/backend-production/shared/.env
+chmod 600 /var/www/backend-production/shared/.env
+```
+
+**For Git-Based Deployments:**
 ```bash
 ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 nano /var/www/nedaccess.today.com.na/backend/.env
+chmod 600 /var/www/nedaccess.today.com.na/backend/.env
 ```
 
 Copy from `backend-prod.env.template` and fill in:
@@ -177,10 +226,6 @@ Copy from `backend-prod.env.template` and fill in:
 - Generated secrets
 - AWS credentials (if needed)
 - SMTP settings (if needed)
-
-```bash
-chmod 600 /var/www/nedaccess.today.com.na/backend/.env
-```
 
 #### C. Create Frontend .env
 
@@ -252,7 +297,28 @@ cd C:\devs\NedAccess\NedAccess
 
 ### 9. Deploy to Production
 
-**What You Need to Do:**
+**Option A: PowerShell Scripts (Recommended - Same as Staging)**
+
+```powershell
+# Deploy backend from Windows
+cd C:\devs\NedAccess\NedAccess\backend
+.\deploy-production.ps1
+
+# Deploy frontend from Windows
+cd C:\devs\NedAccess\NedAccess\frontend
+.\deploy-production.ps1
+```
+
+This will automatically:
+- Build locally on your machine
+- Upload tarball to production server
+- Extract and deploy with release pattern (rollback capable)
+- Run migrations (backend only)
+- Sync dropdowns (backend only)
+- Restart PM2 services
+- Verify health
+
+**Option B: Server-Side Git-Based Deployment**
 
 ```bash
 ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
@@ -260,8 +326,8 @@ ssh -i $HOME\.ssh\id_ed25519_prod nedaccessprodww1@102.218.213.62
 ```
 
 This will automatically:
-- Checkout the tag
-- Build backend and frontend
+- Checkout the git tag on server
+- Build backend and frontend on server
 - Run migrations
 - Start services
 - Verify health
@@ -298,21 +364,22 @@ Use this checklist to track your progress:
 - [ ] 3. Upload `prod-server-setup.sh` to server
 - [ ] 4. Run `prod-server-setup.sh` with sudo
 - [ ] 5. Provide Git repository URL when prompted
-- [ ] 6. Upload `deploy-production.sh` to server
-- [ ] 7. Make `deploy-production.sh` executable
-- [ ] 8. Create production databases (nedaccess, nedaccess_logs)
-- [ ] 9. Generate secrets for JWT, refresh token, session
-- [ ] 10. Create backend `.env` file on server
-- [ ] 11. Create frontend `.env` file on server
-- [ ] 12. Configure DNS A record for nedaccess.today.com.na
-- [ ] 13. Wait for DNS propagation (test with nslookup)
-- [ ] 14. Generate SSL certificates with certbot
-- [ ] 15. Create first release tag: `v1.0.0`
-- [ ] 16. Deploy to production with deployment script
-- [ ] 17. Verify PM2 status
-- [ ] 18. Test API health endpoint
-- [ ] 19. Test application in browser
-- [ ] 20. Configure PM2 log rotation
+- [ ] 6. Create release directories for PowerShell deployments (see step 2b)
+- [ ] 7. Upload `deploy-production.sh` to server (optional, for git-based deploys)
+- [ ] 8. Make `deploy-production.sh` executable (optional)
+- [ ] 9. Create production databases (nedaccess, nedaccess_logs)
+- [ ] 10. Generate secrets for JWT, refresh token, session
+- [ ] 11. Create backend `.env` file on server (in `/var/www/backend-production/shared/`)
+- [ ] 12. Create frontend `.env` file on server
+- [ ] 13. Configure DNS A record for nedaccess.today.com.na
+- [ ] 14. Wait for DNS propagation (test with nslookup)
+- [ ] 15. Generate SSL certificates with certbot
+- [ ] 16. Deploy backend: `cd backend; .\deploy-production.ps1`
+- [ ] 17. Deploy frontend: `cd frontend; .\deploy-production.ps1`
+- [ ] 18. Verify PM2 status
+- [ ] 19. Test API health endpoint
+- [ ] 20. Test application in browser
+- [ ] 21. Configure PM2 log rotation
 
 ---
 
@@ -342,6 +409,8 @@ All documentation is ready:
 - ✅ All documentation written
 - ✅ SSH key generated
 - ✅ Deployment workflow defined
+- ✅ PowerShell deploy scripts (`backend/deploy-production.ps1`, `frontend/deploy-production.ps1`)
+- ✅ Same deployment pattern as staging (releases with symlinks)
 
 **What You Need to Do:**
 - ⚠️ Complete manual steps 1-20 from checklist above
@@ -350,10 +419,12 @@ All documentation is ready:
 
 **After Setup:**
 - ✅ Future deployments take ~5 minutes
-- ✅ Simple 3-step process:
-  1. Create release tag
-  2. Run deployment script
-  3. Verify health
+- ✅ Simple deployment process from Windows:
+  ```powershell
+  cd backend; .\deploy-production.ps1
+  cd ..\frontend; .\deploy-production.ps1
+  ```
+- ✅ Rollback: deploy previous release via symlink
 
 **Production Workflow Ensures:**
 - ✅ Production never ahead of staging (tag-based)

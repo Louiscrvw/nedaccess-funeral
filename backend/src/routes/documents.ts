@@ -109,20 +109,24 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
     // No content validation at upload time; defer to KYC run
 
     const storedPath = filePath ? encryptPath(filePath) : (s3ref ? JSON.stringify({ kind: 's3', bucket: s3ref.bucket, key: s3ref.key }) : null);
+    
+    // Use correct documents table based on application type
+    const docsTable = isAgentApplication ? 'agent_application_documents' : 'application_documents';
+    
     // Insert always; if doc for same key exists, update instead and return its id
-    const existing = await AppDataSource.query('SELECT TOP 1 id FROM application_documents WHERE application_id=@0 AND doc_key=@1', [applicationId, docKey]);
+    const existing = await AppDataSource.query(`SELECT TOP 1 id FROM ${docsTable} WHERE application_id=@0 AND doc_key=@1`, [applicationId, docKey]);
     let applicationDocumentId: number;
     if (existing && existing.length) {
       if (fileContent) {
         // Update with file content (blob)
         await AppDataSource.query(
-          'UPDATE application_documents SET file_path=@1, file_content=@2, mime_type=@3, size_bytes=@4 WHERE id=@0',
+          `UPDATE ${docsTable} SET file_path=@1, file_content=@2, mime_type=@3, size_bytes=@4 WHERE id=@0`,
           [existing[0].id, storedPath, fileContent, actualMimeType, actualSizeBytes]
         );
       } else {
         // Update with file path reference only
         await AppDataSource.query(
-          'UPDATE application_documents SET file_path=@1, mime_type=@2, size_bytes=@3 WHERE id=@0',
+          `UPDATE ${docsTable} SET file_path=@1, mime_type=@2, size_bytes=@3 WHERE id=@0`,
           [existing[0].id, storedPath, actualMimeType, actualSizeBytes]
         );
       }
@@ -131,7 +135,7 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
       if (fileContent) {
         // Insert with file content (blob)
         const ins = await AppDataSource.query(
-          `INSERT INTO application_documents (application_id, doc_key, file_path, file_content, mime_type, size_bytes) OUTPUT INSERTED.id
+          `INSERT INTO ${docsTable} (application_id, doc_key, file_path, file_content, mime_type, size_bytes) OUTPUT INSERTED.id
            VALUES (@0, @1, @2, @3, @4, @5)`,
           [applicationId, docKey, storedPath, fileContent, actualMimeType, actualSizeBytes]
         );
@@ -139,7 +143,7 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
       } else {
         // Insert with file path reference only
         const ins = await AppDataSource.query(
-          `INSERT INTO application_documents (application_id, doc_key, file_path, mime_type, size_bytes) OUTPUT INSERTED.id
+          `INSERT INTO ${docsTable} (application_id, doc_key, file_path, mime_type, size_bytes) OUTPUT INSERTED.id
            VALUES (@0, @1, @2, @3, @4)`,
           [applicationId, docKey, storedPath, actualMimeType, actualSizeBytes]
         );

@@ -2,7 +2,7 @@ import type { PropsWithChildren } from 'react';
 import { Box, Paper, List, ListItemButton, ListItemText, Typography } from '@mui/material';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../app/auth';
-import { canManageAWS, canManageAPIKeys } from '../lib/permissions';
+import { canManageAWS, canManageAPIKeys, canManageUsers, canViewReports, canViewSftpExports } from '../lib/permissions';
 
 export function AdminLayout({ children }: PropsWithChildren) {
   const navigate = useNavigate();
@@ -12,14 +12,16 @@ export function AdminLayout({ children }: PropsWithChildren) {
   // Determine which items to show based on permissions
   const showAWSConfig = canManageAWS(user);
   const showAPIKeys = canManageAPIKeys(user);
+  const showUsers = canManageUsers(user);
+  const showReports = canViewReports(user);
+  const showSftpExports = canViewSftpExports(user);
 
   const adminNav = [
     { label: 'Submitted Apps', path: '/admin/applications/submitted' },
-    { label: 'Reports', path: '/admin/reports' },
-    { label: 'Users', path: '/admin/users' },
+    ...(showReports ? [{ label: 'Reports', path: '/admin/reports' }] : []),
+    ...(showUsers ? [{ label: 'Users', path: '/admin/users' }] : []),
     { label: 'Notifications', path: '/admin/notifications' },
-    { label: 'OCR Reviews', path: '/admin/ocr-reviews' },
-    { label: 'SFTP Exports', path: '/admin/sftp-exports' },
+    ...(showSftpExports ? [{ label: 'SFTP Exports', path: '/admin/sftp-exports' }] : []),
     ...(showAWSConfig ? [{ label: 'SFTP Config', path: '/admin/sftp-configurations' }] : []),
     ...(showAWSConfig ? [{ label: 'AWS Credentials', path: '/admin/aws-credentials' }] : []),
     ...(showAWSConfig ? [{ label: 'AWS Configuration', path: '/admin/aws-config' }] : []),

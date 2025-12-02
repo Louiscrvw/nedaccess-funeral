@@ -1256,9 +1256,10 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           try {
             await session.commitAllStaged?.();
             
-            // Start async verification
-            const response = await session.startVerification();
-            logger.kyc('Verification submitted', { sessionId: session.sessionId });
+            // Start async verification with manual identity data
+            // This allows comparison between manual entry and Textract extraction
+            const response = await session.startVerification(identityData);
+            logger.kyc('Verification submitted', { sessionId: session.sessionId, hasManualData: !!identityData });
             
             // Check if response indicates async processing (202)
             if (response && typeof response === 'object' && 'status' in response && response.status === 'PROCESSING') {

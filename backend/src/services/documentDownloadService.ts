@@ -20,6 +20,7 @@ export interface Document {
   mimeType: string;
   originalFilename?: string;
   sizeBytes?: number;
+  applicationId?: number;
 }
 
 export interface StreamOptions {
@@ -133,6 +134,48 @@ export async function getDocument(
       fileContent: doc.file_content,
       mimeType: doc.mime_type,
       sizeBytes: doc.size_bytes,
+      applicationId: doc.application_id,
+    };
+  } else if (type === 'agent_application_document') {
+    query = `
+      SELECT 
+        ad.id,
+        ad.file_path,
+        ad.file_content,
+        ad.mime_type,
+        ad.doc_key,
+        ad.size_bytes,
+        ad.application_id
+      FROM agent_application_documents ad
+      WHERE ad.id = @0
+    `;
+    params = [id];
+
+    const rows = await AppDataSource.query(query, params);
+    if (!rows.length) return null;
+
+    const doc = rows[0];
+
+    // Authorization check (unless admin)
+    if (!isAdmin && userId) {
+      // Check if user is the agent who owns this application
+      const agentAppCheck = await AppDataSource.query(
+        'SELECT TOP 1 agent_id FROM agent_applications WHERE id = @0',
+        [doc.application_id]
+      );
+
+      if (agentAppCheck.length && Number(agentAppCheck[0].agent_id) !== Number(userId)) {
+        return null; // Not authorized
+      }
+    }
+
+    return {
+      id: doc.id,
+      filePath: doc.file_path,
+      fileContent: doc.file_content,
+      mimeType: doc.mime_type,
+      sizeBytes: doc.size_bytes,
+      applicationId: doc.application_id,
     };
   } else if (type === 'kyc_document') {
     query = `
@@ -269,8 +312,16 @@ export function generateSignedUrl(
 
   const exp = Math.floor(Date.now() / 1000) + ttlSec;
   
-  // Build payload
-  let payload = `kind=${type === 'application_document' ? 'appdoc' : 'kycdoc'}&id=${id}&exp=${exp}`;
+  // Build payload - map document type to kind
+  let kind: string;
+  if (type === 'application_document') {
+    kind = 'appdoc';
+  } else if (type === 'agent_application_document') {
+    kind = 'agentdoc';
+  } else {
+    kind = 'kycdoc';
+  }
+  let payload = `kind=${kind}&id=${id}&exp=${exp}`;
   
   if (disposition) {
     payload += `&disp=${disposition}`;
@@ -305,7 +356,7 @@ export function generateSignedUrl(
  */
 export function verifySignedUrl(token: string): {
   valid: boolean;
-  kind?: 'appdoc' | 'kycdoc';
+  kind?: 'appdoc' | 'kycdoc' | 'agentdoc';
   id?: number;
   exp?: number;
   disposition?: Disposition;
@@ -316,7 +367,7 @@ export function verifySignedUrl(token: string): {
 } {
   try {
     const parts = new URLSearchParams(token.replace(/&/g, '&'));
-    const kind = parts.get('kind') as 'appdoc' | 'kycdoc' | null;
+    const kind = parts.get('kind') as 'appdoc' | 'kycdoc' | 'agentdoc' | null;
     const id = Number(parts.get('id'));
     const exp = Number(parts.get('exp'));
     const sig = parts.get('sig') || '';
@@ -378,6 +429,8 @@ export async function getDocumentFilename(type: DocumentType, id: number): Promi
   let query: string;
   if (type === 'application_document') {
     query = 'SELECT TOP 1 doc_key FROM application_documents WHERE id = @0';
+  } else if (type === 'agent_application_document') {
+    query = 'SELECT TOP 1 doc_key FROM agent_application_documents WHERE id = @0';
   } else {
     query = 'SELECT TOP 1 doc_key FROM kyc_documents WHERE id = @0';
   }

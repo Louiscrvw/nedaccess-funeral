@@ -172,7 +172,7 @@ export function OcrReviewsPage() {
                   <Assessment color="info" sx={{ fontSize: 40 }} />
                   <Box>
                     <Typography variant="h4" fontWeight={600}>
-                      {stats.avgConfidence.toFixed(0)}%
+                      {stats.avgConfidence != null ? stats.avgConfidence.toFixed(0) : '0'}%
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
                       Avg Confidence
@@ -243,9 +243,9 @@ export function OcrReviewsPage() {
                         </TableCell>
                         <TableCell align="center">
                           <Chip
-                            label={`${review.confidence_score.toFixed(0)}%`}
+                            label={`${review.confidence_score != null ? review.confidence_score.toFixed(0) : '0'}%`}
                             size="small"
-                            color={getConfidenceColor(review.confidence_score)}
+                            color={getConfidenceColor(review.confidence_score || 0)}
                           />
                         </TableCell>
                         <TableCell align="center">

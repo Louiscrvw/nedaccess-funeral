@@ -4,11 +4,13 @@ import { runQuery } from './base';
 /**
  * Get application document by ID
  * @param documentId - Document ID
+ * @param isAgentApplication - Whether this is an agent application document
  * @returns Document row with id, application_id, file_path
  */
-export async function getApplicationDocumentById(documentId: number | string) {
+export async function getApplicationDocumentById(documentId: number | string, isAgentApplication: boolean = false) {
+  const table = isAgentApplication ? 'agent_application_documents' : 'application_documents';
   return runQuery<any>(
-    'SELECT TOP 1 id, application_id, file_path FROM application_documents WHERE id=@0',
+    `SELECT TOP 1 id, application_id, file_path FROM ${table} WHERE id=@0`,
     [documentId]
   );
 }
@@ -68,9 +70,11 @@ export async function insertApplicationOcrReview(params: {
 /**
  * Get OCR status for application documents
  * @param applicationId - Application ID
+ * @param isAgentApplication - Whether this is an agent application
  * @returns Array of document status rows with doc_key, status, textract_mode, processed_at, error_message
  */
-export async function getOcrStatusForApplication(applicationId: number | string) {
+export async function getOcrStatusForApplication(applicationId: number | string, isAgentApplication: boolean = false) {
+  const table = isAgentApplication ? 'agent_application_documents' : 'application_documents';
   return runQuery<any>(
     `SELECT 
        ad.doc_key,
@@ -78,7 +82,7 @@ export async function getOcrStatusForApplication(applicationId: number | string)
        ocr.textract_mode,
        ocr.processed_at,
        ocr.error_message
-     FROM application_documents ad
+     FROM ${table} ad
      LEFT JOIN document_ocr ocr ON ocr.application_document_id = ad.id
      WHERE ad.application_id = @0`,
     [applicationId]
@@ -88,11 +92,13 @@ export async function getOcrStatusForApplication(applicationId: number | string)
 /**
  * Get application documents list
  * @param applicationId - Application ID
+ * @param isAgentApplication - Whether this is an agent application
  * @returns Array of document rows with id, doc_key, mime_type, size_bytes, created_at
  */
-export async function getApplicationDocuments(applicationId: number | string) {
+export async function getApplicationDocuments(applicationId: number | string, isAgentApplication: boolean = false) {
+  const table = isAgentApplication ? 'agent_application_documents' : 'application_documents';
   return runQuery<any>(
-    'SELECT id, doc_key, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0 ORDER BY created_at DESC',
+    `SELECT id, doc_key, mime_type, size_bytes, created_at FROM ${table} WHERE application_id=@0 ORDER BY created_at DESC`,
     [applicationId]
   );
 }
@@ -124,11 +130,13 @@ export async function getAgentApplicationOwnership(applicationId: number | strin
 /**
  * Get application document by ID for content serving
  * @param documentId - Document ID
+ * @param isAgentApplication - Whether this is an agent application document
  * @returns Document row with id, application_id, file_content, file_path, mime_type
  */
-export async function getApplicationDocumentContentById(documentId: number | string) {
+export async function getApplicationDocumentContentById(documentId: number | string, isAgentApplication: boolean = false) {
+  const table = isAgentApplication ? 'agent_application_documents' : 'application_documents';
   return runQuery<any>(
-    'SELECT id, application_id, file_content, file_path, mime_type FROM application_documents WHERE id=@0 ORDER BY id',
+    `SELECT id, application_id, file_content, file_path, mime_type FROM ${table} WHERE id=@0 ORDER BY id`,
     [documentId]
   );
 }
@@ -136,11 +144,13 @@ export async function getApplicationDocumentContentById(documentId: number | str
 /**
  * Check if application document exists by ID
  * @param documentId - Document ID
+ * @param isAgentApplication - Whether this is an agent application document
  * @returns Document row if exists
  */
-export async function checkApplicationDocumentExists(documentId: number) {
+export async function checkApplicationDocumentExists(documentId: number, isAgentApplication: boolean = false) {
+	const table = isAgentApplication ? 'agent_application_documents' : 'application_documents';
 	return runQuery<any>(
-		'SELECT TOP 1 id FROM application_documents WHERE id=@0',
+		`SELECT TOP 1 id FROM ${table} WHERE id=@0`,
 		[documentId]
 	);
 }
@@ -148,11 +158,13 @@ export async function checkApplicationDocumentExists(documentId: number) {
 /**
  * Get application documents with content
  * @param applicationId - Application ID
+ * @param isAgentApplication - Whether this is an agent application
  * @returns Array of document rows with doc_key, file_path, file_content, mime_type
  */
-export async function getApplicationDocumentsWithContent(applicationId: number) {
+export async function getApplicationDocumentsWithContent(applicationId: number, isAgentApplication: boolean = false) {
+	const table = isAgentApplication ? 'agent_application_documents' : 'application_documents';
 	return runQuery<any>(
-		'SELECT doc_key, file_path, file_content, mime_type FROM application_documents WHERE application_id=@0',
+		`SELECT doc_key, file_path, file_content, mime_type FROM ${table} WHERE application_id=@0`,
 		[applicationId]
 	);
 }

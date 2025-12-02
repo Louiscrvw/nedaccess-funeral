@@ -61,9 +61,12 @@ export function conditionalCsrfProtection(req: Request, res: Response, next: Nex
     '/auth/login',          // Allow login without CSRF (user doesn't have JWT yet)
     '/auth/register',       // Allow registration without CSRF
     '/auth/refresh',        // Allow refresh without CSRF (uses httpOnly refreshToken cookie)
+    '/auth/logout',         // Allow logout without CSRF (protected by JWT auth, cookies may be cleared)
     '/auth/verify-email',
     '/auth/resend-verification',
     '/auth/password/reset/',
+    '/auth/otp/verify',     // Allow OTP verification without CSRF (user not fully authenticated)
+    '/auth/otp/resend',     // Allow OTP resend without CSRF (user not fully authenticated)
     '/profile/verify-email-change', // Allow email change verification without CSRF (uses token-based verification)
     '/cert/',
     '/healthz',

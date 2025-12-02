@@ -9,10 +9,12 @@ import { idempotency } from '../middleware/idempotency';
 import { keycloakToken, keycloakUserInfo } from '../services/keycloak';
 import { signAccessToken, signRefreshToken, verifyRefreshToken, parseJwtExpirationToMs } from '../services/jwt';
 import { requireAuth } from '../middleware/auth';
-import { sendEmailVerification, generateVerificationToken, generateVerificationUrl, sendPasswordReset, generatePasswordResetUrl } from '../services/email';
+import { sendEmailVerification, generateVerificationToken, generateVerificationUrl, sendPasswordReset, generatePasswordResetUrl, sendAccountExistsEmail } from '../services/email';
 import { validatePassword } from '../services/passwordValidation';
 import { trackFailedLogin, resetFailedLoginAttempts, isAccountLocked } from '../services/accountSecurity';
 import { checkProfileCompleteness } from '../services/profileCompletenessService';
+import { revokeToken } from '../services/tokenRevocation';
+import { isUserInactiveByEmail, generateAndStoreOtp, sendOtpEmail, verifyOtp, updateLastLogin, clearOtp } from '../services/otpService';
 import jwt, { Secret, SignOptions } from 'jsonwebtoken';
 import { users as QUsers } from '../queries';
 
@@ -54,20 +56,114 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
     }
     
     const existing = await QUsers.checkEmailExists(email);
-    if (existing.length) return res.status(409).json({ error: 'email_in_use' });
+    if (existing.length) {
+      // SECURITY: Don't reveal that email exists - prevent enumeration attacks
+      // Send notification to existing account owner instead
+      const baseUrl = env.FRONTEND_ORIGIN || 'http://localhost:3000';
+      try {
+        await sendAccountExistsEmail({
+          email: email.toLowerCase(),
+          loginUrl: `${baseUrl}/login`,
+          resetPasswordUrl: `${baseUrl}/forgot-password`,
+        });
+      } catch (emailErr) {
+        // Log but don't fail - we still return success message
+        console.error('[AUTH] Failed to send account exists email:', emailErr);
+      }
+      
+      // Return same success message as normal registration
+      // This prevents attackers from knowing if an email is registered
+      return res.status(200).json({ 
+        success: true,
+        message: 'Registration initiated. Please check your email to continue.' 
+      });
+    }
 
-    // Guard admin/agent/ops registration behind ADMIN_REGISTRATION_TOKEN
+    // Guard admin/agent/ops registration - allow if:
+    // 1. Valid ADMIN_REGISTRATION_TOKEN is provided, OR
+    // 2. Request comes from an authenticated admin user (creating users via admin panel)
     if ((role === 'admin' || role === 'agent' || role === 'ops')) {
-      if (!env.ADMIN_REGISTRATION_TOKEN || adminToken !== env.ADMIN_REGISTRATION_TOKEN) {
+      const hasValidAdminToken = env.ADMIN_REGISTRATION_TOKEN && adminToken === env.ADMIN_REGISTRATION_TOKEN;
+      
+      // Check if request is from an authenticated admin
+      let isAuthenticatedAdmin = false;
+      // Check for token in Authorization header OR accessToken cookie (for admin panel)
+      const authHeader = req.headers.authorization;
+      const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : null;
+      const cookieToken = req.cookies?.accessToken as string | undefined;
+      const token = bearerToken || cookieToken;
+
+      if (token) {
+        try {
+          const decoded = jwt.verify(token, env.JWT_SECRET as Secret) as any;
+          const userRoles = decoded.roles || [];
+          isAuthenticatedAdmin = userRoles.includes('admin');
+          if (isAuthenticatedAdmin) {
+            // Store the admin ID for audit trail
+            (req as any).creatingAdminId = decoded.sub || decoded.id;
+          }
+        } catch {
+          // Token verification failed - not authenticated
+        }
+      }
+      // Also check for cookie-based auth
+      if (!isAuthenticatedAdmin && (req as any).user?.roles?.includes('admin')) {
+        isAuthenticatedAdmin = true;
+        (req as any).creatingAdminId = (req as any).user.id;
+      }
+      
+      if (!hasValidAdminToken && !isAuthenticatedAdmin) {
+        // SECURITY: Log privilege escalation attempt
+        const clientIp = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
+        console.error('[SECURITY_ALERT] Privilege escalation attempt:', {
+          attemptedRole: role,
+          email: email.toLowerCase(),
+          ip: clientIp,
+          userAgent: req.headers['user-agent'],
+          timestamp: new Date().toISOString(),
+          adminTokenProvided: !!adminToken,
+        });
+        
+        // Log to audit trail for security review
+        try {
+          await audit({
+            actorId: 'anonymous',
+            action: 'security.privilege_escalation_attempt',
+            resourceType: 'registration',
+            resourceId: email.toLowerCase(),
+            applicationId: null,
+            ip: clientIp,
+            meta: {
+              attemptedRole: role,
+              email: email.toLowerCase(),
+              userAgent: req.headers['user-agent'],
+              adminTokenProvided: !!adminToken,
+            }
+          });
+        } catch (auditErr) {
+          console.error('[AUDIT] Failed to log privilege escalation attempt:', auditErr);
+        }
+        
         return res.status(403).json({ error: 'admin_registration_forbidden' });
+      }
+      
+      // Log successful admin user creation
+      if (isAuthenticatedAdmin) {
+        console.log('[AUTH] Admin creating elevated role user:', {
+          creatingAdminId: (req as any).creatingAdminId,
+          newUserEmail: email.toLowerCase(),
+          newUserRole: role,
+          timestamp: new Date().toISOString(),
+        });
       }
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
     const roles = JSON.stringify([role]);
     
-    // Check if user is created by admin
-    const isCreatedByAdmin = !!createdByAdminId;
+    // Check if user is created by admin (either via createdByAdminId in body or authenticated admin)
+    const creatingAdminId = (req as any).creatingAdminId || createdByAdminId;
+    const isCreatedByAdmin = !!creatingAdminId;
     const requiresPasswordChange = isCreatedByAdmin;
     
     // Generate email verification token (auto-verify admin-created users, agents, and ops)
@@ -126,9 +222,20 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
       
       // Send appropriate email based on user creation method
       if (isCreatedByAdmin) {
-        // TODO: Implement sendAdminCreatedUserEmail
-        console.log('[AUTH] Admin-created user - email will be sent with auto-login link');
-        // Will be implemented in next step
+        // Send welcome email with the temporary password to admin-created users
+        try {
+          const baseUrl = env.FRONTEND_ORIGIN || 'http://localhost:3000';
+          const resetUrl = `${baseUrl}/login`;
+          await sendPasswordReset({
+            email: email.toLowerCase(),
+            resetUrl,
+            temporaryPassword: password, // Send the password that was provided
+          });
+          console.log('[AUTH] Admin-created user - welcome email sent with temp password');
+        } catch (emailError) {
+          console.error('[AUTH] Failed to send welcome email:', emailError);
+          // Don't fail registration if email fails
+        }
       } else if (role !== 'agent' && role !== 'ops' && verificationToken) {
         // Send verification email for self-signup users
         try {
@@ -143,12 +250,22 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
         }
       }
       
-      return res.status(201).json({ 
-        id: userId, 
-        email, 
-        cellPhone: cellPhone || null,
-        roles: [role], 
-        message: 'Registration successful. Please check your email to verify your account.' 
+      // SECURITY: Return same structure as "email exists" case for consistency
+      // Note: For admin/agent/ops users, we still return details for immediate login
+      if (role === 'admin' || role === 'agent' || role === 'ops' || isCreatedByAdmin) {
+        return res.status(201).json({ 
+          id: userId, 
+          email, 
+          cellPhone: cellPhone || null,
+          roles: [role], 
+          message: 'Registration successful.' 
+        });
+      }
+      
+      // For normal user self-registration, return minimal info to prevent enumeration
+      return res.status(200).json({ 
+        success: true,
+        message: 'Registration initiated. Please check your email to continue.' 
       });
     } catch (err) {
       await qr.rollbackTransaction();
@@ -383,6 +500,29 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       
       // Reset failed login attempts on successful login
       await resetFailedLoginAttempts(emailLower);
+      
+      // SECURITY: Check if user has been inactive for 30+ days - require OTP verification
+      const inactivityCheck = await isUserInactiveByEmail(emailLower);
+      if (inactivityCheck.inactive && inactivityCheck.userId) {
+        console.log(`[login_otp_required] User inactive for 30+ days: ${emailLower}`);
+        
+        // Generate and send OTP
+        try {
+          const otp = await generateAndStoreOtp(inactivityCheck.userId);
+          await sendOtpEmail(emailLower, otp);
+        } catch (otpErr) {
+          console.error('[OTP] Failed to generate/send OTP:', otpErr);
+          return res.status(500).json({ error: 'otp_generation_failed' });
+        }
+        
+        // Return response indicating OTP is required
+        return res.status(200).json({
+          requiresOtp: true,
+          userId: inactivityCheck.userId,
+          email: emailLower,
+          message: 'For your security, please enter the verification code sent to your email.'
+        });
+      }
     }
 
     // Check email verification for local users
@@ -428,6 +568,14 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
     });
     
     await audit({ actorId: String(user.id), action: 'auth.login', resourceType: 'user', resourceId: String(user.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { authSource } });
+    
+    // Update last login timestamp
+    try {
+      await updateLastLogin(String(user.id));
+    } catch (updateErr) {
+      console.error('[AUTH] Failed to update last login:', updateErr);
+      // Don't fail login if this fails
+    }
     
     // Check profile completeness
     const profileCheck = await checkProfileCompleteness(String(user.id));
@@ -587,9 +735,47 @@ router.post('/auth/refresh', async (req, res) => {
   }
 });
 
-// POST /auth/logout — clears accessToken and refreshToken cookies
+// POST /auth/logout — clears accessToken and refreshToken cookies and revokes tokens server-side
 router.post('/auth/logout', requireAuth, async (req, res) => {
   try {
+    const userId = (req as any).user?.id ? String((req as any).user.id) : null;
+    const clientIp = (req.headers['x-forwarded-for'] as string) || req.ip || null;
+    
+    // SECURITY: Revoke tokens server-side before clearing cookies
+    // This prevents captured tokens from being reused after logout
+    const accessToken = req.cookies?.accessToken;
+    const refreshToken = req.cookies?.refreshToken;
+    
+    if (accessToken && userId) {
+      try {
+        await revokeToken(accessToken, {
+          userId,
+          tokenType: 'access',
+          reason: 'logout',
+          revokedBy: userId,
+          ipAddress: clientIp || undefined,
+        });
+      } catch (revokeErr) {
+        console.error('[LOGOUT] Failed to revoke access token:', revokeErr);
+        // Continue with logout even if revocation fails
+      }
+    }
+    
+    if (refreshToken && userId) {
+      try {
+        await revokeToken(refreshToken, {
+          userId,
+          tokenType: 'refresh',
+          reason: 'logout',
+          revokedBy: userId,
+          ipAddress: clientIp || undefined,
+        });
+      } catch (revokeErr) {
+        console.error('[LOGOUT] Failed to revoke refresh token:', revokeErr);
+        // Continue with logout even if revocation fails
+      }
+    }
+    
     // SECURITY: Use consistent cookie options for clearing cookies
     const cookieOptions: {
       httpOnly: boolean;
@@ -624,9 +810,8 @@ router.post('/auth/logout', requireAuth, async (req, res) => {
     // SECURITY: Add Clear-Site-Data header to clear browser storage on logout
     res.setHeader('Clear-Site-Data', '"cache", "cookies", "storage"');
     
-    const userId = (req as any).user?.id ? String((req as any).user.id) : null;
     if (userId) {
-      await audit({ actorId: userId, action: 'auth.logout', resourceType: 'user', resourceId: userId, applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: {} });
+      await audit({ actorId: userId, action: 'auth.logout', resourceType: 'user', resourceId: userId, applicationId: null, ip: clientIp, meta: { tokensRevoked: true } });
     }
     return res.status(204).send();
   } catch (err) {
@@ -796,6 +981,158 @@ router.post('/auth/password/reset/confirm', idempotency(), limiter, async (req, 
     // eslint-disable-next-line no-console
     console.error(err);
     return res.status(400).json({ error: 'invalid_or_expired_token' });
+  }
+});
+
+// POST /auth/otp/verify - Verify OTP code for inactive user login
+const otpVerifySchema = z.object({ 
+  userId: z.string().min(1),
+  otp: z.string().length(6).regex(/^\d+$/, 'OTP must be 6 digits')
+});
+router.post('/auth/otp/verify', limiter, async (req, res) => {
+  const parsed = otpVerifySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
+  const { userId, otp } = parsed.data;
+  
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // Verify OTP
+    const result = await verifyOtp(userId, otp);
+    
+    if (!result.valid) {
+      const errorMessages: Record<string, string> = {
+        'user_not_found': 'User not found',
+        'no_otp_pending': 'No OTP verification pending. Please log in again.',
+        'max_attempts_exceeded': 'Too many failed attempts. Please log in again to get a new code.',
+        'otp_expired': 'OTP has expired. Please log in again to get a new code.',
+        'invalid_otp': 'Invalid OTP. Please try again.',
+      };
+      
+      return res.status(400).json({ 
+        error: result.reason || 'invalid_otp',
+        message: errorMessages[result.reason || 'invalid_otp'] || 'OTP verification failed'
+      });
+    }
+    
+    // OTP verified - get user and issue tokens
+    const userRows = await QUsers.getUserByIdForRefresh(userId);
+    if (!userRows.length) {
+      return res.status(404).json({ error: 'user_not_found' });
+    }
+    
+    const user = userRows[0];
+    const roles: string[] = Array.isArray(user.roles) ? user.roles : JSON.parse(user.roles || '[]');
+    
+    const accessToken = signAccessToken({ sub: String(user.id), roles });
+    const refreshToken = signRefreshToken({ sub: String(user.id), roles });
+    
+    // Parse JWT expiration times
+    const accessTokenMaxAge = parseJwtExpirationToMs(env.JWT_ACCESS_EXPIRES_IN);
+    const refreshTokenMaxAge = parseJwtExpirationToMs(env.JWT_REFRESH_EXPIRES_IN);
+    
+    // Set cookies
+    res.cookie('accessToken', accessToken, {
+      httpOnly: true,
+      secure: env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: accessTokenMaxAge,
+      ...(env.NODE_ENV === 'production' && env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+    });
+    
+    res.cookie('refreshToken', refreshToken, {
+      httpOnly: true,
+      secure: env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: refreshTokenMaxAge,
+      ...(env.NODE_ENV === 'production' && env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+    });
+    
+    // Update last login
+    await updateLastLogin(userId);
+    
+    await audit({ 
+      actorId: userId, 
+      action: 'auth.otp_login', 
+      resourceType: 'user', 
+      resourceId: userId, 
+      applicationId: null, 
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, 
+      meta: { method: 'otp' } 
+    });
+    
+    // Check profile completeness
+    const profileCheck = await checkProfileCompleteness(userId);
+    
+    return res.json({
+      success: true,
+      token: accessToken,
+      expiresIn: 3600,
+      user: {
+        id: user.id,
+        email: user.email,
+        cellPhone: user.cell_phone,
+        roles,
+        kycStatus: user.kyc_status || 'NONE',
+        profileComplete: profileCheck.isComplete,
+        profileCompletionPercentage: profileCheck.completionPercentage,
+        requiredSteps: profileCheck.requiredSteps,
+      }
+    });
+  } catch (err) {
+    console.error('[OTP] Verification error:', err);
+    return res.status(500).json({ error: 'otp_verification_failed' });
+  }
+});
+
+// POST /auth/otp/resend - Resend OTP code
+const otpResendSchema = z.object({ 
+  userId: z.string().min(1),
+  email: z.string().email()
+});
+router.post('/auth/otp/resend', limiter, async (req, res) => {
+  const parsed = otpResendSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
+  const { userId, email } = parsed.data;
+  
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // Verify user exists and email matches
+    const userRows = await QUsers.findUserByEmail(email.toLowerCase());
+    if (!userRows.length || String(userRows[0].id) !== userId) {
+      // Don't reveal if user exists
+      return res.json({ success: true, message: 'If the email is valid, a new code has been sent.' });
+    }
+    
+    // Generate and send new OTP
+    try {
+      const otp = await generateAndStoreOtp(userId);
+      await sendOtpEmail(email.toLowerCase(), otp);
+    } catch (otpErr) {
+      console.error('[OTP] Failed to generate/send OTP:', otpErr);
+      return res.status(500).json({ error: 'otp_send_failed' });
+    }
+    
+    await audit({ 
+      actorId: userId, 
+      action: 'auth.otp_resend', 
+      resourceType: 'user', 
+      resourceId: userId, 
+      applicationId: null, 
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, 
+      meta: { email: email.toLowerCase() } 
+    });
+    
+    return res.json({ 
+      success: true, 
+      message: 'A new verification code has been sent to your email.' 
+    });
+  } catch (err) {
+    console.error('[OTP] Resend error:', err);
+    return res.status(500).json({ error: 'otp_resend_failed' });
   }
 });
 

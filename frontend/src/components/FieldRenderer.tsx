@@ -63,7 +63,7 @@ export default function FieldRenderer({
       <Typography component="span">{label}</Typography>
       {ocrMetadata?.isPreFilled && (
         <Tooltip title="This field was automatically filled from your uploaded document">
-          <Box component="span" aria-label={`Auto-filled with ${ocrMetadata.confidence ? ocrMetadata.confidence.toFixed(0) + '% confidence' : 'high confidence'}`}>
+          <Box component="span" aria-label={`Auto-filled with ${ocrMetadata.confidence != null ? ocrMetadata.confidence.toFixed(0) + '% confidence' : 'high confidence'}`}>
             <PreFilledFieldBadge 
               confidence={ocrMetadata.confidence}
               source={ocrMetadata.source}

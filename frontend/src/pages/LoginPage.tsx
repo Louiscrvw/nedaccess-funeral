@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Box, Button, Container, Link, Stack, TextField, Typography, Card, CardContent, InputAdornment, Divider, Switch, Alert } from '@mui/material';
-import { Email, Lock, PersonAdd, VpnKey, AccountBalanceWallet } from '@mui/icons-material';
+import { useState, useRef } from 'react';
+import { Box, Button, Container, Link, Stack, TextField, Typography, Card, CardContent, InputAdornment, Divider, Switch, Alert, CircularProgress } from '@mui/material';
+import { Email, Lock, PersonAdd, VpnKey, AccountBalanceWallet, Security, Refresh } from '@mui/icons-material';
 import { AuthApi, KycApi } from '../lib/api';
 import { useAuthStore } from '../app/auth';
 import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
@@ -15,6 +15,12 @@ interface LoginFormData {
   password: string;
 }
 
+interface OtpState {
+  required: boolean;
+  userId: string;
+  email: string;
+}
+
 export function LoginPage() {
   const [searchParams] = useSearchParams();
   const sessionExpired = searchParams.get('session_expired') === 'true';
@@ -27,12 +33,164 @@ export function LoginPage() {
   const navigate = useNavigate();
   const { showLoading, hideLoading } = useLoading();
   
-  const { control, handleSubmit } = useForm<LoginFormData>({
+  // OTP state
+  const [otpState, setOtpState] = useState<OtpState | null>(null);
+  const [otp, setOtp] = useState(['', '', '', '', '', '']);
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  
+  const { control, handleSubmit, getValues } = useForm<LoginFormData>({
     defaultValues: {
       email: '',
       password: ''
     }
   });
+
+  // Handle OTP input change
+  const handleOtpChange = (index: number, value: string) => {
+    if (!/^\d*$/.test(value)) return; // Only allow digits
+    
+    const newOtp = [...otp];
+    newOtp[index] = value.slice(-1); // Only keep last digit
+    setOtp(newOtp);
+    
+    // Auto-focus next input
+    if (value && index < 5) {
+      otpInputRefs.current[index + 1]?.focus();
+    }
+    
+    // Auto-submit when all digits are entered
+    if (newOtp.every(d => d !== '') && newOtp.join('').length === 6) {
+      setTimeout(() => verifyOtp(newOtp.join('')), 100);
+    }
+  };
+  
+  // Handle OTP paste
+  const handleOtpPaste = (e: React.ClipboardEvent) => {
+    e.preventDefault();
+    const pastedData = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (pastedData.length === 6) {
+      const newOtp = pastedData.split('');
+      setOtp(newOtp);
+      setTimeout(() => verifyOtp(pastedData), 100);
+    }
+  };
+  
+  // Handle OTP keydown for backspace
+  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent) => {
+    if (e.key === 'Backspace' && !otp[index] && index > 0) {
+      otpInputRefs.current[index - 1]?.focus();
+    }
+  };
+  
+  // Complete login after successful OTP or normal login
+  const completeLogin = async (userData: any) => {
+    let next = userData;
+    try {
+      const status = await KycApi.status(90);
+      if (status?.data?.verified || status?.data?.ok || status?.data?.withinWindow) {
+        next = { ...next, kycStatus: 'PASSED', kycPassedAt: status?.data?.passedAt ?? new Date().toISOString() };
+        logger.auth('KYC status verified during login', { userId: next.id, kycPassedAt: next.kycPassedAt });
+      }
+    } catch (kycError) {
+      logger.debug('AUTH', 'KYC status check failed during login', { error: kycError });
+    }
+    
+    setUser(next);
+    setHasAttemptedAuth(true);
+    startAutoRefresh();
+    
+    await new Promise(resolve => setTimeout(resolve, 200));
+    
+    if (userData.passwordResetRequired) {
+      logger.navigation('Password reset required, redirecting to change password page');
+      navigate('/change-password?required=true');
+      return;
+    }
+    
+    logger.navigation('Redirecting to dashboard after successful login');
+    try { localStorage.setItem('formsCacheVersion', String(Date.now())); } catch {}
+    navigate('/dashboard');
+  };
+  
+  // Verify OTP
+  const verifyOtp = async (otpCode: string) => {
+    if (!otpState) return;
+    
+    setOtpLoading(true);
+    setError(null);
+    showLoading('Verifying code...', 'overlay', 'medium');
+    
+    try {
+      const res = await AuthApi.verifyOtp({ userId: otpState.userId, otp: otpCode });
+      const responseData: any = res?.data;
+      
+      if (responseData?.success && responseData?.user) {
+        logger.auth('OTP verified successfully', { userId: responseData.user.id });
+        await completeLogin(responseData.user);
+      } else {
+        setError('Verification failed. Please try again.');
+        setOtp(['', '', '', '', '', '']);
+        otpInputRefs.current[0]?.focus();
+      }
+    } catch (err: any) {
+      logger.error('AUTH', 'OTP verification failed', { error: err?.response?.data || err?.message });
+      const errorCode = err?.response?.data?.error;
+      if (errorCode === 'invalid_or_expired_otp') {
+        setError('Invalid or expired code. Please try again or request a new code.');
+      } else if (errorCode === 'too_many_attempts') {
+        setError('Too many failed attempts. Please request a new code.');
+      } else {
+        setError('Verification failed. Please try again.');
+      }
+      setOtp(['', '', '', '', '', '']);
+      otpInputRefs.current[0]?.focus();
+    } finally {
+      setOtpLoading(false);
+      hideLoading();
+    }
+  };
+  
+  // Resend OTP
+  const resendOtp = async () => {
+    if (!otpState || resendCooldown > 0) return;
+    
+    setResendLoading(true);
+    setError(null);
+    
+    try {
+      await AuthApi.resendOtp({ userId: otpState.userId, email: otpState.email });
+      logger.auth('OTP resent successfully');
+      setOtp(['', '', '', '', '', '']);
+      otpInputRefs.current[0]?.focus();
+      
+      // Start cooldown timer (60 seconds)
+      setResendCooldown(60);
+      const interval = setInterval(() => {
+        setResendCooldown(prev => {
+          if (prev <= 1) {
+            clearInterval(interval);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    } catch (err: any) {
+      logger.error('AUTH', 'Failed to resend OTP', { error: err?.response?.data || err?.message });
+      setError('Failed to send new code. Please try again.');
+    } finally {
+      setResendLoading(false);
+    }
+  };
+  
+  // Go back to login form
+  const backToLogin = () => {
+    setOtpState(null);
+    setOtp(['', '', '', '', '', '']);
+    setError(null);
+  };
 
   const onSubmit = async (data: LoginFormData) => {
     logger.auth('Login attempt started', { email: data.email, authSource });
@@ -61,44 +219,27 @@ export function LoginPage() {
         authSource 
       });
       const responseData: any = res?.data;
-      logger.auth('Login successful', { userId: responseData?.user?.id, email: responseData?.user?.email, cellPhone: responseData?.user?.cellPhone });
       
-      if (responseData?.user) {
-        let next = responseData.user;
-        try {
-          const status = await KycApi.status(90);
-          if (status?.data?.verified || status?.data?.ok || status?.data?.withinWindow) {
-            next = { ...next, kycStatus: 'PASSED', kycPassedAt: status?.data?.passedAt ?? new Date().toISOString() };
-            logger.auth('KYC status verified during login', { userId: next.id, kycPassedAt: next.kycPassedAt });
-          }
-        } catch (kycError) {
-          logger.debug('AUTH', 'KYC status check failed during login', { error: kycError });
-        }
-        // Overwrite any prior user cache with the fresh login user
-        setUser(next);
-        
-        // Mark that auth has been attempted so RequireAuth doesn't re-validate immediately
-        // This prevents RequireAuth from calling fetchMe() which might fail if cookies aren't ready
-        setHasAttemptedAuth(true);
-        
-        // Start auto-refresh interval
-        startAutoRefresh();
-      }
-      
-      // Small delay to ensure cookies are fully set before navigation
-      await new Promise(resolve => setTimeout(resolve, 200));
-      
-      // Check if password reset is required
-      if (responseData?.user?.passwordResetRequired) {
-        logger.navigation('Password reset required, redirecting to change password page');
-        navigate('/change-password?required=true');
+      // Check if OTP is required (inactive user)
+      if (responseData?.requiresOtp) {
+        logger.auth('OTP required for inactive user', { userId: responseData.userId, email: responseData.email });
+        setOtpState({
+          required: true,
+          userId: responseData.userId,
+          email: responseData.email
+        });
+        setLoading(false);
+        hideLoading();
+        // Focus first OTP input after state update
+        setTimeout(() => otpInputRefs.current[0]?.focus(), 100);
         return;
       }
       
-      logger.navigation('Redirecting to dashboard after successful login');
-      // Invalidate cached forms on login by bumping a version key
-      try { localStorage.setItem('formsCacheVersion', String(Date.now())); } catch {}
-      navigate('/dashboard');
+      logger.auth('Login successful', { userId: responseData?.user?.id, email: responseData?.user?.email, cellPhone: responseData?.user?.cellPhone });
+      
+      if (responseData?.user) {
+        await completeLogin(responseData.user);
+      }
     } catch (err: any) {
       logger.error('AUTH', 'Login failed', { email: data.email, authSource, error: err?.response?.data || err?.message });
       
@@ -218,12 +359,109 @@ export function LoginPage() {
               </Box>
 
               <CardContent sx={{ p: 4 }}>
-                {(sessionExpired || sessionExpiredReason === 'session_expired') && (
+                {(sessionExpired || sessionExpiredReason === 'session_expired') && !otpState && (
                   <Alert severity="warning" sx={{ mb: 2 }}>
                     Your session has expired. Please log in again.
                   </Alert>
                 )}
                 
+                {/* OTP Verification Form */}
+                {otpState ? (
+                  <Box>
+                    <Box sx={{ mb: 3, textAlign: 'center' }}>
+                      <Security sx={{ fontSize: 48, color: 'primary.main', mb: 2 }} />
+                      <Typography variant="h6" sx={{ fontWeight: 600, color: 'text.primary', mb: 1 }}>
+                        Verify Your Identity
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        For your security, we've sent a verification code to
+                      </Typography>
+                      <Typography variant="body2" sx={{ fontWeight: 600, color: 'primary.main', mt: 0.5 }}>
+                        {otpState.email}
+                      </Typography>
+                    </Box>
+                    
+                    {/* OTP Input */}
+                    <Box sx={{ display: 'flex', justifyContent: 'center', gap: 1, mb: 3 }}>
+                      {otp.map((digit, index) => (
+                        <TextField
+                          key={index}
+                          inputRef={(el) => (otpInputRefs.current[index] = el)}
+                          value={digit}
+                          onChange={(e) => handleOtpChange(index, e.target.value)}
+                          onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                          onPaste={index === 0 ? handleOtpPaste : undefined}
+                          disabled={otpLoading}
+                          slotProps={{
+                            input: {
+                              style: { textAlign: 'center', fontSize: '1.5rem', fontWeight: 600 }
+                            },
+                            htmlInput: {
+                              maxLength: 1,
+                              inputMode: 'numeric',
+                              pattern: '[0-9]*',
+                              autoComplete: 'one-time-code'
+                            }
+                          }}
+                          sx={{
+                            width: 48,
+                            '& .MuiOutlinedInput-root': {
+                              borderRadius: 2,
+                            }
+                          }}
+                        />
+                      ))}
+                    </Box>
+                    
+                    {/* Error Message */}
+                    {error && (
+                      <Alert severity="error" sx={{ mb: 2 }}>
+                        {error}
+                      </Alert>
+                    )}
+                    
+                    {/* Verify Button */}
+                    <Button
+                      fullWidth
+                      variant="contained"
+                      size="large"
+                      disabled={otpLoading || otp.some(d => !d)}
+                      onClick={() => verifyOtp(otp.join(''))}
+                      sx={{
+                        py: 1.5,
+                        borderRadius: 2,
+                        background: (theme) => theme.palette.gradients.primary,
+                        mb: 2
+                      }}
+                    >
+                      {otpLoading ? <CircularProgress size={24} color="inherit" /> : 'Verify Code'}
+                    </Button>
+                    
+                    {/* Resend and Back */}
+                    <Stack direction="row" spacing={2} justifyContent="center" alignItems="center">
+                      <Button
+                        variant="text"
+                        size="small"
+                        onClick={resendOtp}
+                        disabled={resendLoading || resendCooldown > 0}
+                        startIcon={resendLoading ? <CircularProgress size={16} /> : <Refresh />}
+                      >
+                        {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}
+                      </Button>
+                      <Divider orientation="vertical" flexItem />
+                      <Button
+                        variant="text"
+                        size="small"
+                        onClick={backToLogin}
+                        disabled={otpLoading}
+                      >
+                        Back to Login
+                      </Button>
+                    </Stack>
+                  </Box>
+                ) : (
+                  /* Regular Login Form */
+                  <>
                 <Box sx={{ mb: 3, textAlign: 'center' }}>
                   <Typography variant="h6" sx={{ fontWeight: 600, color: 'text.primary', mb: 1 }}>
                     Sign In
@@ -444,6 +682,8 @@ export function LoginPage() {
                     </Box>
                   </Stack>
                 </Box>
+                  </>
+                )}
               </CardContent>
             </Card>
           </Box>

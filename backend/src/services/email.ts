@@ -1,7 +1,7 @@
 import { env } from '../config/env';
 import crypto from 'crypto';
 import { sendMail } from './mailer';
-import { renderEmailVerification, renderPasswordReset, renderApplicationApproved, renderApplicationRejected, renderKycPassed, renderKycFailed, renderNewApplicationAdmin, renderAccountLockout, type EmailVerificationData, type PasswordResetData, type ApplicationApprovedData, type ApplicationRejectedData, type KycPassedData, type KycFailedData, type NewApplicationAdminData, type AccountLockoutData } from './emailTemplates';
+import { renderEmailVerification, renderPasswordReset, renderApplicationApproved, renderApplicationRejected, renderKycPassed, renderKycFailed, renderNewApplicationAdmin, renderAccountLockout, renderAccountExists, type EmailVerificationData, type PasswordResetData, type ApplicationApprovedData, type ApplicationRejectedData, type KycPassedData, type KycFailedData, type NewApplicationAdminData, type AccountLockoutData, type AccountExistsData } from './emailTemplates';
 import { config } from '../config/config';
 
 export interface EmailTemplate {
@@ -175,6 +175,23 @@ export function generatePasswordResetUrl(token: string, baseUrl?: string): strin
  */
 export async function sendAccountLockoutEmail(data: AccountLockoutData): Promise<void> {
   const template = await renderAccountLockout(data);
+  
+  await sendMail({
+    to: data.email,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
+  });
+}
+
+/**
+ * Send notification when someone tries to register with an email that already exists.
+ * SECURITY: This prevents email enumeration by returning the same response to the registrant
+ * while privately notifying the account owner.
+ */
+export async function sendAccountExistsEmail(data: AccountExistsData): Promise<void> {
+  const template = await renderAccountExists(data);
   
   await sendMail({
     to: data.email,

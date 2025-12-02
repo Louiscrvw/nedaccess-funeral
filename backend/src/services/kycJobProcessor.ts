@@ -1,6 +1,6 @@
 import { Job } from 'bull';
 import { AppDataSource } from '../config/typeorm.ops';
-import { runKyc } from './kyc';
+import { runKyc, type ManualIdentityData } from './kyc';
 import { sendKycCompletionEmail } from './email';
 import { KycSystemException, KycBusinessException, isSystemError } from './kycErrors';
 
@@ -8,6 +8,7 @@ export interface KycJobData {
   kycSessionId: number;
   userId: string;
   email: string;
+  manualIdentityData?: ManualIdentityData;
 }
 
 /**
@@ -20,9 +21,11 @@ export interface KycJobData {
  * 4. Handles errors appropriately (retry vs fail immediately)
  */
 export async function processKycJob(job: Job<KycJobData>) {
-  const { kycSessionId, userId, email } = job.data;
+  const { kycSessionId, userId, email, manualIdentityData } = job.data;
   
-  console.log(`[KYC Job] Processing session ${kycSessionId} for user ${userId}`);
+  console.log(`[KYC Job] Processing session ${kycSessionId} for user ${userId}`, {
+    hasManualData: !!manualIdentityData
+  });
   
   try {
     // Update to PROCESSING
@@ -33,8 +36,8 @@ export async function processKycJob(job: Job<KycJobData>) {
     
     console.log(`[KYC Job] Session ${kycSessionId} marked as PROCESSING`);
     
-    // Run KYC verification
-    await runKyc(kycSessionId);
+    // Run KYC verification with optional manual identity data
+    await runKyc(kycSessionId, manualIdentityData);
     
     // Get the final status from database
     const statusResult = await AppDataSource.query(

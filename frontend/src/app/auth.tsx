@@ -6,6 +6,7 @@ import { AuthApi, KycApi, refreshCsrfToken } from '../lib/api';
 import logger from '../lib/logger';
 import { startAutoRefresh, stopAutoRefresh, isAutoRefreshActive } from '../lib/authRefresh';
 import { useActivityRefresh } from '../hooks/useActivityRefresh';
+import { NedAccessSpinner } from '../components/NedAccessLoadingScreen';
 
 
 type User = { 
@@ -301,6 +302,18 @@ export function RequireAuth({ children }: PropsWithChildren) {
     }
   }, [initialized, isLoading, user, hasAttemptedAuth, navigate]);
 
+  // Check if password reset is required and redirect to change password page
+  useEffect(() => {
+    if (initialized && !isLoading && user && user.passwordResetRequired) {
+      const currentPath = window.location.pathname;
+      // Only redirect if not already on change-password page
+      if (currentPath !== '/change-password') {
+        logger.auth('RequireAuth: redirecting to change password - password reset required', { userId: user.id });
+        navigate('/change-password?required=true');
+      }
+    }
+  }, [initialized, isLoading, user, navigate]);
+
   // Show loading state while validating session
   if (!initialized || isLoading) {
     logger.debug('AUTH', 'RequireAuth: validating session', { initialized, isLoading });
@@ -309,9 +322,11 @@ export function RequireAuth({ children }: PropsWithChildren) {
         display: 'flex', 
         alignItems: 'center', 
         justifyContent: 'center', 
-        minHeight: '50vh' 
+        minHeight: '50vh',
+        flexDirection: 'column',
+        gap: '1rem'
       }}>
-        <div>Loading...</div>
+        <NedAccessSpinner size="medium" />
       </div>
     );
   }
@@ -513,9 +528,11 @@ export function RequireAgent({ children }: PropsWithChildren) {
         display: 'flex', 
         alignItems: 'center', 
         justifyContent: 'center', 
-        minHeight: '50vh' 
+        minHeight: '50vh',
+        flexDirection: 'column',
+        gap: '1rem'
       }}>
-        <div>Loading...</div>
+        <NedAccessSpinner size="medium" />
       </div>
     );
   }

@@ -7,6 +7,69 @@
  */
 
 /**
+ * HTML entity map for escaping
+ */
+const HTML_ENTITIES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+  '/': '&#x2F;',
+  '`': '&#x60;',
+  '=': '&#x3D;',
+};
+
+/**
+ * Escape HTML special characters to prevent XSS
+ * Use this when rendering user content in HTML templates (emails, PDFs, etc.)
+ */
+export function escapeHtml(input: string | null | undefined): string {
+  if (!input || typeof input !== 'string') {
+    return '';
+  }
+  
+  return input.replace(/[&<>"'`=/]/g, (char) => HTML_ENTITIES[char] || char);
+}
+
+/**
+ * Escape HTML in an object recursively
+ * Useful for sanitizing entire form data objects before template rendering
+ */
+export function escapeHtmlInObject(obj: Record<string, any>, maxDepth = 5, currentDepth = 0): Record<string, any> {
+  if (currentDepth >= maxDepth) {
+    return {};
+  }
+  
+  const escaped: Record<string, any> = {};
+  
+  for (const [key, value] of Object.entries(obj)) {
+    if (typeof value === 'string') {
+      // Skip base64 data URLs (signatures, images) - they should not be escaped
+      if (value.startsWith('data:image/')) {
+        escaped[key] = value;
+      } else {
+        escaped[key] = escapeHtml(value);
+      }
+    } else if (Array.isArray(value)) {
+      escaped[key] = value.map(item => 
+        typeof item === 'string' 
+          ? (item.startsWith('data:image/') ? item : escapeHtml(item))
+          : typeof item === 'object' && item !== null 
+            ? escapeHtmlInObject(item, maxDepth, currentDepth + 1)
+            : item
+      );
+    } else if (typeof value === 'object' && value !== null) {
+      escaped[key] = escapeHtmlInObject(value, maxDepth, currentDepth + 1);
+    } else {
+      escaped[key] = value;
+    }
+  }
+  
+  return escaped;
+}
+
+/**
  * Remove HTML tags and script content from a string
  * Simple implementation for server-side sanitization
  */
@@ -64,8 +127,29 @@ export function sanitizeEmail(email: string | null | undefined): string {
 }
 
 /**
+ * Check if a value looks like a URL
+ */
+export function isLikelyUrl(value: string): boolean {
+  if (!value || typeof value !== 'string') {
+    return false;
+  }
+  
+  // Check for URL-like patterns
+  const urlPatterns = [
+    /^https?:\/\//i,
+    /^ftp:\/\//i,
+    /^\/\//,
+    /^www\./i,
+    /\.(com|org|net|edu|gov|io|co)\//i,
+  ];
+  
+  return urlPatterns.some(pattern => pattern.test(value.trim()));
+}
+
+/**
  * Sanitize a URL
  * Validates and sanitizes URL input
+ * Use this for any user-provided URL fields
  */
 export function sanitizeUrl(url: string | null | undefined): string {
   if (!url || typeof url !== 'string') {
@@ -84,6 +168,44 @@ export function sanitizeUrl(url: string | null | undefined): string {
     .replace(/javascript:/gi, '')
     .replace(/vbscript:/gi, '')
     .replace(/data:text\/html/gi, '');
+  
+  return sanitized;
+}
+
+/**
+ * Validate and sanitize URLs in an object
+ * Scans all string values and sanitizes any that look like URLs
+ */
+export function sanitizeUrlsInObject(obj: Record<string, any>, maxDepth = 5, currentDepth = 0): Record<string, any> {
+  if (currentDepth >= maxDepth) {
+    return {};
+  }
+  
+  const sanitized: Record<string, any> = {};
+  
+  for (const [key, value] of Object.entries(obj)) {
+    if (typeof value === 'string') {
+      // Check if it looks like a URL and sanitize if so
+      if (isLikelyUrl(value)) {
+        sanitized[key] = sanitizeUrl(value);
+      } else {
+        sanitized[key] = value;
+      }
+    } else if (Array.isArray(value)) {
+      sanitized[key] = value.map(item => {
+        if (typeof item === 'string') {
+          return isLikelyUrl(item) ? sanitizeUrl(item) : item;
+        } else if (typeof item === 'object' && item !== null) {
+          return sanitizeUrlsInObject(item, maxDepth, currentDepth + 1);
+        }
+        return item;
+      });
+    } else if (typeof value === 'object' && value !== null) {
+      sanitized[key] = sanitizeUrlsInObject(value, maxDepth, currentDepth + 1);
+    } else {
+      sanitized[key] = value;
+    }
+  }
   
   return sanitized;
 }

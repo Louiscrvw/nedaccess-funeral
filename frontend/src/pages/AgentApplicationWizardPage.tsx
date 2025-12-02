@@ -43,13 +43,14 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveIcon from '@mui/icons-material/Save';
 import SendIcon from '@mui/icons-material/Send';
 import EditIcon from '@mui/icons-material/Edit';
-import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, ApplicationsApi } from '../lib/api';
+import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, ApplicationsApi, AgentProfileApi } from '../lib/api';
 import logger from '../lib/logger';
 import SignatureField from '../components/SignatureField';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useFormVisibility } from '../hooks/useFormVisibility';
 import { validateAnswerKeys } from '../lib/formValidation';
 import { evaluateCondition } from '../lib/formConditions';
+import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
 import type { FormJson } from '../types/form';
 
 // DropdownField component that handles both static options and lookup data
@@ -1523,6 +1524,110 @@ export function AgentApplicationWizardPage() {
     // We check it inside the effect using functional setState
   ]);
 
+  // Calculate and update premium summary for Funeral Cover
+  useEffect(() => {
+    const productKey = formSchema?.product_key || formSchema?.schema?.productKey;
+    
+    if (!formSchema?.schema || productKey !== 'funeral_cover') {
+      return;
+    }
+    
+    // Build section data map for premium calculation
+    // Need to include: plan_selection, parents_details, extended_members
+    const calcData: Record<string, Record<string, unknown> | unknown[]> = {
+      plan_selection: {
+        individual_plan: planSelection.individual_plan,
+        individual_cover: planSelection.individual_cover,
+        family_plan: planSelection.family_plan,
+        family_cover: planSelection.family_cover,
+        parents_plan: formData?.['plan_selection.parents_plan'],
+        extended_plan: planSelection.extended_plan,
+      },
+      parents_details: {},
+      extended_members: sectionDataMap['extended_members'] || [],
+    };
+    
+    // Populate parents_details from formData
+    const parentsFields = [
+      'include_father', 'father_first_name', 'father_date_of_birth', 'father_cover_amount',
+      'include_mother', 'mother_first_name', 'mother_date_of_birth', 'mother_cover_amount',
+      'include_father_in_law', 'father_in_law_first_name', 'father_in_law_date_of_birth', 'father_in_law_cover_amount',
+      'include_mother_in_law', 'mother_in_law_first_name', 'mother_in_law_date_of_birth', 'mother_in_law_cover_amount',
+    ];
+    
+    for (const field of parentsFields) {
+      const value = formData?.[`parents_details.${field}`];
+      if (value !== undefined) {
+        (calcData.parents_details as Record<string, unknown>)[field] = value;
+      }
+    }
+    
+    // Calculate premiums
+    const premiumBreakdown = calculateTotalPremium(calcData);
+    
+    // Update form data with premium values
+    setFormData(prev => {
+      const updated = { ...prev };
+      
+      // Only set premium values if they're non-zero or the plan is selected
+      if (planSelection.individual_plan) {
+        updated['premium_summary.individual_premium'] = premiumBreakdown.individualPremium;
+      }
+      if (planSelection.family_plan) {
+        updated['premium_summary.family_premium'] = premiumBreakdown.familyPremium;
+      }
+      if (formData?.['plan_selection.parents_plan']) {
+        updated['premium_summary.parents_premium'] = premiumBreakdown.parentsPremium;
+        updated['premium_summary.parents_premium_breakdown'] = premiumBreakdown.parentsBreakdownText;
+      }
+      if (planSelection.extended_plan) {
+        updated['premium_summary.extended_premium'] = premiumBreakdown.extendedPremium;
+        updated['premium_summary.extended_premium_breakdown'] = premiumBreakdown.extendedBreakdownText;
+      }
+      
+      updated['premium_summary.total_monthly_premium'] = premiumBreakdown.totalMonthlyPremium;
+      
+      // Also update the payment.premium field for backward compatibility
+      updated['payment.premium'] = premiumBreakdown.totalMonthlyPremium;
+      
+      return updated;
+    });
+    
+    // Log any errors
+    if (premiumBreakdown.errors.length > 0) {
+      logger.warn('AGENT_WIZARD', 'Premium calculation had errors', {
+        errors: premiumBreakdown.errors
+      });
+    }
+    
+    logger.debug('AGENT_WIZARD', 'Premium calculated', {
+      individualPremium: premiumBreakdown.individualPremium,
+      familyPremium: premiumBreakdown.familyPremium,
+      parentsPremium: premiumBreakdown.parentsPremium,
+      extendedPremium: premiumBreakdown.extendedPremium,
+      totalMonthlyPremium: premiumBreakdown.totalMonthlyPremium,
+    });
+  }, [
+    planSelection,
+    formData?.['plan_selection.parents_plan'],
+    formData?.['parents_details.include_father'],
+    formData?.['parents_details.father_date_of_birth'],
+    formData?.['parents_details.father_cover_amount'],
+    formData?.['parents_details.include_mother'],
+    formData?.['parents_details.mother_date_of_birth'],
+    formData?.['parents_details.mother_cover_amount'],
+    formData?.['parents_details.include_father_in_law'],
+    formData?.['parents_details.father_in_law_date_of_birth'],
+    formData?.['parents_details.father_in_law_cover_amount'],
+    formData?.['parents_details.include_mother_in_law'],
+    formData?.['parents_details.mother_in_law_date_of_birth'],
+    formData?.['parents_details.mother_in_law_cover_amount'],
+    sectionDataMap['extended_members'],
+    formSchema?.product_key,
+    formSchema?.schema?.productKey,
+    formSchema?.schema,
+  ]);
+
   // Handler to update sectionDataMap when RepeaterEditor data changes
   const handleSectionDataChange = useCallback((sectionKey: string, data: any[]) => {
     setSectionDataMap(prev => ({
@@ -1598,6 +1703,69 @@ export function AgentApplicationWizardPage() {
     });
   }, [fieldsToClear, applicationId, prefilledFields]);
 
+  // Function to prefill form fields from agent profile data
+  const prefillFromAgentProfile = useCallback(async (schema: any, existingData: Record<string, any>) => {
+    if (!schema?.schema?.sections) return;
+    
+    try {
+      logger.info('AGENT_PROFILE_PREFILL', 'Fetching agent profile for prefill');
+      const profileResponse = await AgentProfileApi.getPrefill();
+      const agentProfileValues = profileResponse.data.values || {};
+      
+      if (Object.keys(agentProfileValues).length === 0) {
+        logger.info('AGENT_PROFILE_PREFILL', 'No agent profile values to prefill');
+        return;
+      }
+      
+      logger.info('AGENT_PROFILE_PREFILL', 'Agent profile data fetched', {
+        profileFieldCount: Object.keys(agentProfileValues).length,
+      });
+      
+      // Find all fields with prefillFrom property that references agent_profile
+      const agentProfilePrefills: Record<string, string | null> = {};
+      const appliedProfileFields: string[] = [];
+      
+      for (const section of schema.schema.sections) {
+        const sectionKey = section.key;
+        const fields = section.fields || [];
+        
+        for (const field of fields) {
+          const prefillFrom = field.prefillFrom;
+          if (prefillFrom && typeof prefillFrom === 'string' && prefillFrom.startsWith('agent_profile.')) {
+            const profileKey = prefillFrom.replace('agent_profile.', '');
+            const value = agentProfileValues[profileKey];
+            const fullFieldKey = `${sectionKey}.${field.key}`;
+            
+            // Only prefill if:
+            // 1. Value exists in agent profile
+            // 2. The field doesn't already have a value from client prefill
+            if (value !== undefined && value !== null && !existingData[fullFieldKey]) {
+              agentProfilePrefills[fullFieldKey] = value;
+              appliedProfileFields.push(fullFieldKey);
+            }
+          }
+        }
+      }
+      
+      if (Object.keys(agentProfilePrefills).length > 0) {
+        setFormData(prev => ({
+          ...prev,
+          ...agentProfilePrefills,
+        }));
+        setPrefilledFields(prev => [...prev, ...appliedProfileFields]);
+        
+        logger.info('AGENT_PROFILE_PREFILL', 'Applied agent profile prefill', {
+          fieldsApplied: appliedProfileFields,
+        });
+      }
+    } catch (error: any) {
+      // Don't fail silently - log but don't block flow
+      logger.warn('AGENT_PROFILE_PREFILL', 'Failed to prefill from agent profile', {
+        error: error?.message || error,
+      });
+    }
+  }, []);
+
   // Create application draft
   const createDraftMutation = useMutation({
     mutationFn: async ({ clientId }: { clientId: number }) => {
@@ -1660,6 +1828,9 @@ export function AgentApplicationWizardPage() {
           } else {
             logger.info('AGENT_PREFILL', 'No prefill data available for client');
           }
+          
+          // Also prefill agent profile data for fields marked with prefillFrom: "agent_profile.*"
+          await prefillFromAgentProfile(formSchema, prefilledData);
         } catch (prefillError: any) {
           // Handle prefill errors gracefully - don't let 403 cause logout
           // The global 403 handler should NOT trigger for prefill errors

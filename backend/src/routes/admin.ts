@@ -201,8 +201,71 @@ router.get('/config', requireAuth, requireRole('admin'), (_req, res) => {
   });
 });
 
+// PUT /admin/users/:userId/roles - Update user roles
+router.put('/users/:userId/roles', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
+  try {
+    const userId = req.params.userId;
+    if (!userId) {
+      return res.status(400).json({ error: 'user_id_required' });
+    }
+
+    const body = z.object({
+      roles: z.array(z.enum(['admin', 'agent', 'user', 'ops'])).min(1),
+    }).safeParse(req.body);
+
+    if (!body.success) {
+      return res.status(400).json({ 
+        error: 'invalid_request', 
+        details: body.error.format() 
+      });
+    }
+
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+    // Check if user exists
+    const userRows = await QUsers.getUserById(userId);
+    if (!userRows.length) {
+      return res.status(404).json({ error: 'user_not_found' });
+    }
+
+    const user = userRows[0];
+    const oldRoles = JSON.parse(user.roles || '["user"]');
+    const newRoles = body.data.roles;
+    const rolesJson = JSON.stringify(newRoles);
+
+    // Update user roles
+    await QUsers.updateUserRoles(userId, rolesJson);
+
+    // Audit log
+    await audit({
+      actorId: req.user!.id,
+      action: 'user.roles_updated',
+      resourceType: 'user',
+      resourceId: String(userId),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { 
+        oldRoles,
+        newRoles,
+        userEmail: user.email 
+      }
+    });
+
+    return res.json({
+      success: true,
+      userId: Number(userId),
+      roles: newRoles,
+      previousRoles: oldRoles,
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[ADMIN] Update user roles failed:', err);
+    return res.status(500).json({ error: 'update_roles_failed' });
+  }
+});
+
 // POST /admin/users/:email/unlock - Manually unlock a locked user account
-router.post('/users/:email/unlock', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
+router.post('/users/:email/unlock', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   try {
     const email = req.params.email;
     const adminUserId = String(req.user!.id);
@@ -230,7 +293,7 @@ router.post('/users/:email/unlock', requireAuth, requireRole('admin', 'ops'), id
 });
 
 // POST /admin/users/:userId/reset-password - Admin reset user password
-router.post('/users/:userId/reset-password', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
+router.post('/users/:userId/reset-password', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   try {
     const userId = String(req.params.userId || '');
     if (!userId) {
@@ -298,18 +361,14 @@ router.post('/users/:userId/reset-password', requireAuth, requireRole('admin', '
     // Send email if requested
     if (body.data.sendEmail) {
       try {
-        const jwt = await import('jsonwebtoken');
         const { sendPasswordReset } = await import('../services/email');
         
-        const token = jwt.sign(
-          { sub: String(user.id), purpose: 'password_reset' },
-          env.JWT_SECRET,
-          { expiresIn: '24h' }
-        );
-        const resetUrl = `${env.FRONTEND_URL}/reset-password?token=${token}`;
+        // Note: For admin-initiated password resets, the reset link is not shown in the email
+        // The user is expected to use the temporary password and change it on login
+        const frontendUrl = env.FRONTEND_URL || config.urls.frontend || 'https://nedaccess.today-ww.net';
         await sendPasswordReset({ 
           email: user.email, 
-          resetUrl,
+          resetUrl: frontendUrl, // Not used in email when temporaryPassword is set
           temporaryPassword: tempPassword 
         });
       } catch (emailError) {
@@ -331,7 +390,7 @@ router.post('/users/:userId/reset-password', requireAuth, requireRole('admin', '
 });
 
 // PUT /admin/users/:userId/agent-number - Assign or update agent number
-router.put('/users/:userId/agent-number', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
+router.put('/users/:userId/agent-number', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   try {
     const userId = req.params.userId;
     if (!userId) {
@@ -972,8 +1031,11 @@ router.get('/applications/export/csv-zip', requireAuth, requireRole('admin', 'op
           
           const appFolderName = `${product.key_slug}/${appId}`;
           
-          // Fetch documents from database with file content
-          const docs = await QDocuments.getApplicationDocumentsWithContent(appId);
+          // Determine if this is an agent application (has client_id but no user_id)
+          const isAgentApplication = !!(app as any).client_id && !(app as any).user_id;
+          
+          // Fetch documents from database with file content (use correct table)
+          const docs = await QDocuments.getApplicationDocumentsWithContent(appId, isAgentApplication);
           
           for (const doc of docs) {
             if (doc.file_content) {

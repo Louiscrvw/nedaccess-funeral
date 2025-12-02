@@ -244,20 +244,32 @@ router.get('/reports/applications', requireAuth, requireRole('admin'), async (re
 router.get('/reports/users', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // Pre-process query params - convert empty strings to undefined for proper Zod validation
+    const rawQuery = req.query as Record<string, string | undefined>;
+    const cleanQuery = {
+      kycStatus: rawQuery.kycStatus || undefined,
+      role: rawQuery.role || undefined,
+      q: rawQuery.q || undefined,
+      offset: rawQuery.offset || undefined,
+      limit: rawQuery.limit || undefined,
+    };
+    
     const qs = z.object({
       kycStatus: z.enum(['ACTIVE','EXPIRED','FAILED','NONE']).optional(),
       role: z.string().optional(),
       q: z.string().optional(),
       offset: z.coerce.number().int().nonnegative().optional(),
       limit: z.coerce.number().int().positive().max(100).optional(),
-    }).safeParse(req.query);
+    }).safeParse(cleanQuery);
+    
     const { kycStatus, role, q } = qs.success ? qs.data : ({} as any);
     const offset = qs.success && qs.data.offset !== undefined ? qs.data.offset : 0;
     const limit = qs.success && qs.data.limit !== undefined ? qs.data.limit : 25;
 
     const params: any[] = [];
     const where: string[] = [];
-    if (role) { where.push("(',' + COALESCE(u.roles, '') + ',') LIKE @" + params.length); params.push(`%,${role},%`); }
+    if (role) { where.push("u.roles LIKE @" + params.length); params.push(`%"${role}"%`); }
     if (q) { where.push('(u.email LIKE @' + params.length + ' OR u.cell_phone LIKE @' + (params.length + 1) + ')'); params.push(`%${q}%`, `%${q}%`); }
 
     // Computed KYC status expression based on users table and latest kyc_sessions
@@ -285,7 +297,7 @@ router.get('/reports/users', requireAuth, requireRole('admin'), async (req, res)
       ) ks ON ks.user_id = u.id`;
 
     const items = await AppDataSource.query(
-      `SELECT u.id, u.email, u.cell_phone, u.created_at,
+      `SELECT u.id, u.email, u.cell_phone, u.roles, u.created_at,
               ${kycStatusExpr} AS kyc_status,
               u.kyc_valid_until
        ${baseFrom}

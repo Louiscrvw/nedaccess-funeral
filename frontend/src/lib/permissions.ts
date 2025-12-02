@@ -87,10 +87,26 @@ export function canViewApplications(user: User): boolean {
 
 /**
  * Check if user can manage users
- * Allowed: admin, ops
+ * Allowed: admin only
  */
 export function canManageUsers(user: User): boolean {
-  return hasRole(user, 'admin') || hasRole(user, 'ops');
+  return hasRole(user, 'admin');
+}
+
+/**
+ * Check if user can view reports
+ * Allowed: admin only
+ */
+export function canViewReports(user: User): boolean {
+  return hasRole(user, 'admin');
+}
+
+/**
+ * Check if user can view SFTP exports
+ * Allowed: admin only
+ */
+export function canViewSftpExports(user: User): boolean {
+  return hasRole(user, 'admin');
 }
 
 /**

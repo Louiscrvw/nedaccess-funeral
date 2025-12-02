@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { calculateTotalPremium, validatePremium as validatePremiumCalc } from '../services/funeralPremiumService';
 
 export const primitiveSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
@@ -229,13 +230,44 @@ export const formJsonSchema = z.object({
 export type FormJson = z.infer<typeof formJsonSchema>;
 
 /**
+ * Convert flat dot-notation answers to nested form data structure
+ * @param answers - Flat answers object with dot notation keys
+ * @returns Nested object structure for premium calculation
+ */
+function convertAnswersToFormData(answers: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  
+  for (const [key, value] of Object.entries(answers)) {
+    const parts = key.split('.');
+    let current = result;
+    
+    for (let i = 0; i < parts.length - 1; i++) {
+      const part = parts[i];
+      if (part && !current[part]) {
+        current[part] = {};
+      }
+      if (part) {
+        current = current[part] as Record<string, unknown>;
+      }
+    }
+    
+    const lastPart = parts[parts.length - 1];
+    if (lastPart) {
+      current[lastPart] = value;
+    }
+  }
+  
+  return result;
+}
+
+/**
  * Validate funeral cover specific rules
  * @param answers - Form answers to validate
  * @param productKey - Product key to check if validation should be applied
  * @returns Array of error messages (empty if valid)
  */
 export function validateFuneralCover(
-  answers: Record<string, any>,
+  answers: Record<string, unknown>,
   productKey: string
 ): string[] {
   const errors: string[] = [];
@@ -246,32 +278,147 @@ export function validateFuneralCover(
   }
   
   const MAX_TOTAL = 75000;
+  const MAX_PER_POLICY_STANDARD = 30000;
+  const MAX_PER_POLICY_EXTENDED = 20000;
+  const VALID_STANDARD_AMOUNTS = [5000, 10000, 15000, 20000, 30000];
+  const VALID_EXTENDED_AMOUNTS = [5000, 10000, 15000, 20000];
   
-  // Check cover amounts for each plan type
-  const coverAmounts = {
-    individual: answers['plan_selection.individual_cover'],
-    family: answers['plan_selection.family_cover'],
-    extended: answers['plan_selection.extended_cover']
-  };
+  // Check individual plan cover amount
+  const individualPlan = answers['plan_selection.individual_plan'];
+  const individualCover = answers['plan_selection.individual_cover'];
+  if (individualPlan === true && individualCover) {
+    const amount = Number(individualCover);
+    if (!VALID_STANDARD_AMOUNTS.includes(amount)) {
+      errors.push(`Individual plan cover amount must be one of: ${VALID_STANDARD_AMOUNTS.map(a => `N$${a}`).join(', ')}`);
+    }
+  }
   
-  for (const [type, amount] of Object.entries(coverAmounts)) {
-    if (amount) {
-      const numAmount = Number(amount);
-      
-      if (isNaN(numAmount)) {
-        errors.push(`${type} cover amount must be a valid number`);
-        continue;
+  // Check family plan cover amount
+  const familyPlan = answers['plan_selection.family_plan'];
+  const familyCover = answers['plan_selection.family_cover'];
+  if (familyPlan === true && familyCover) {
+    const amount = Number(familyCover);
+    if (!VALID_STANDARD_AMOUNTS.includes(amount)) {
+      errors.push(`Family plan cover amount must be one of: ${VALID_STANDARD_AMOUNTS.map(a => `N$${a}`).join(', ')}`);
+    }
+  }
+  
+  // Check parents plan cover amounts
+  const parentsPlan = answers['plan_selection.parents_plan'];
+  if (parentsPlan === true) {
+    const parentTypes = ['father', 'mother', 'father_in_law', 'mother_in_law'];
+    const parentLabels: Record<string, string> = {
+      father: 'Father',
+      mother: 'Mother',
+      father_in_law: 'Father-in-Law',
+      mother_in_law: 'Mother-in-Law',
+    };
+    
+    for (const parent of parentTypes) {
+      const include = answers[`parents_details.include_${parent}`];
+      if (include === true) {
+        const cover = answers[`parents_details.${parent}_cover_amount`];
+        if (cover) {
+          const amount = Number(cover);
+          if (!VALID_STANDARD_AMOUNTS.includes(amount)) {
+            errors.push(`${parentLabels[parent]} cover amount must be one of: ${VALID_STANDARD_AMOUNTS.map(a => `N$${a}`).join(', ')}`);
+          }
+        }
+        
+        // Check age limit (max 74)
+        const dob = answers[`parents_details.${parent}_date_of_birth`];
+        if (dob && typeof dob === 'string') {
+          const birthDate = new Date(dob);
+          const today = new Date();
+          let age = today.getFullYear() - birthDate.getFullYear();
+          const monthDiff = today.getMonth() - birthDate.getMonth();
+          if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+            age--;
+          }
+          if (age > 74) {
+            errors.push(`${parentLabels[parent]} age (${age}) exceeds maximum of 74 years for Parents plan`);
+          }
+        }
       }
-      
-      if (numAmount > MAX_TOTAL) {
-        errors.push(`${type} cover cannot exceed N$${MAX_TOTAL.toLocaleString()}`);
-      }
-      
-      if (numAmount <= 0) {
-        errors.push(`${type} cover amount must be positive`);
+    }
+  }
+  
+  // Check extended members cover amounts and ages
+  const extendedPlan = answers['plan_selection.extended_plan'];
+  if (extendedPlan === true) {
+    const extendedMembers = answers['extended_members'] as Array<Record<string, unknown>> | undefined;
+    if (extendedMembers && Array.isArray(extendedMembers)) {
+      for (let i = 0; i < extendedMembers.length; i++) {
+        const member = extendedMembers[i];
+        if (!member) continue;
+        
+        const cover = member.cover_amount;
+        if (cover) {
+          const amount = Number(cover);
+          if (!VALID_EXTENDED_AMOUNTS.includes(amount)) {
+            errors.push(`Extended member ${i + 1} cover amount must be one of: ${VALID_EXTENDED_AMOUNTS.map(a => `N$${a}`).join(', ')}`);
+          }
+        }
+        
+        const dob = member.date_of_birth;
+        if (dob && typeof dob === 'string') {
+          const birthDate = new Date(dob);
+          const today = new Date();
+          let age = today.getFullYear() - birthDate.getFullYear();
+          const monthDiff = today.getMonth() - birthDate.getMonth();
+          if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+            age--;
+          }
+          if (age > 74) {
+            const memberName = member.first_name || `Member ${i + 1}`;
+            errors.push(`Extended family member ${memberName} age (${age}) exceeds maximum of 74 years`);
+          }
+        }
       }
     }
   }
   
   return errors;
+}
+
+/**
+ * Validate funeral cover premium calculation
+ * @param answers - Form answers with premium values
+ * @param productKey - Product key to check if validation should be applied
+ * @returns Validation result with calculated premium and errors
+ */
+export function validateFuneralPremium(
+  answers: Record<string, unknown>,
+  productKey: string
+): { valid: boolean; calculatedPremium: number; providedPremium: number; errors: string[] } {
+  // Only validate for funeral_cover product
+  if (productKey !== 'funeral_cover') {
+    return { valid: true, calculatedPremium: 0, providedPremium: 0, errors: [] };
+  }
+  
+  // Convert flat answers to nested structure
+  const formData = convertAnswersToFormData(answers);
+  
+  // Get provided premium from form
+  const providedPremium = Number(answers['payment.premium'] || answers['premium_summary.total_monthly_premium'] || 0);
+  
+  // Calculate expected premium
+  const breakdown = calculateTotalPremium(formData);
+  
+  const errors = [...breakdown.errors];
+  
+  // Allow small tolerance for rounding
+  const diff = Math.abs(breakdown.totalMonthlyPremium - providedPremium);
+  if (providedPremium > 0 && diff > 0.10) {
+    errors.push(
+      `Premium mismatch: form shows N$${providedPremium.toFixed(2)}, calculated N$${breakdown.totalMonthlyPremium.toFixed(2)}`
+    );
+  }
+  
+  return {
+    valid: errors.length === 0,
+    calculatedPremium: breakdown.totalMonthlyPremium,
+    providedPremium,
+    errors,
+  };
 }

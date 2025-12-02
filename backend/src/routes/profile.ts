@@ -26,7 +26,7 @@ router.get('/profile', requireAuth, async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const uid = req.user!.id;
-    const [u] = await AppDataSource.query('SELECT TOP 1 id, email, cell_phone, roles FROM users WHERE id=@0', [uid]);
+    const [u] = await AppDataSource.query('SELECT TOP 1 id, email, cell_phone, roles, password_reset_required FROM users WHERE id=@0', [uid]);
     const [p] = await AppDataSource.query('SELECT TOP 1 * FROM user_profiles WHERE user_id=@0', [uid]);
 
     // Parse roles from JSON string to array (roles are stored as JSON string in database)
@@ -37,12 +37,16 @@ router.get('/profile', requireAuth, async (req, res) => {
     // KYC data is now in normalized tables (identities, contact_details, addresses, employment_details)
     // Use /profile/complete endpoint for normalized data
 
+    // SQL Server BIT type can return either number (1/0) or boolean (true/false) depending on driver
+    const passwordResetRequired = u?.password_reset_required === 1 || u?.password_reset_required === true;
+    
     return res.json({
       id: u?.id,
       email: u?.email,
       cellPhone: u?.cell_phone || null,
       roles, // Include roles so user maintains their role after hard refresh
       profile: p || null,
+      passwordResetRequired,
     });
   } catch (err) {
     console.error(err);

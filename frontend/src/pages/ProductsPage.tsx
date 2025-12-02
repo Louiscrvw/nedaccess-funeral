@@ -222,39 +222,6 @@ export function ProductsPage() {
               onApply={async () => {
                 logger.application('Product application started', { productKey: p.key, productName: p.name });
                 
-                // Preflight: check profile completeness
-                try {
-                  const { data: prof } = await ProfileApi.getComplete();
-                  
-                  const missing: string[] = [];
-                  if (!prof.identity?.first_name) missing.push('First Name');
-                  if (!prof.identity?.last_name) missing.push('Last Name');
-                  if (!prof.identity?.date_of_birth) missing.push('Date of Birth');
-                  if (!prof.identity?.id_number) missing.push('ID Number');
-                  if (!prof.contact?.mobile_number && !prof.contact?.email) missing.push('Contact Info');
-                  if (prof.addresses.length === 0) missing.push('Address');
-                  
-                  if (missing.length > 0) {
-                    const hasPassedKyc = prof.user?.kycStatus === 'PASSED';
-                    
-                    if (hasPassedKyc) {
-                      // User has PASSED KYC but profile is incomplete - direct to profile settings
-                      showWarning('Profile Incomplete', `Please complete your profile: ${missing.join(', ')}`);
-                      navigate('/profile-settings');
-                    } else {
-                      // User hasn't passed KYC - direct to KYC flow
-                      showWarning('KYC Required', `Please complete KYC verification first`);
-                      navigate('/kyc');
-                    }
-                    return;
-                  }
-                } catch (err) {
-                  logger.error('PRODUCTS_PAGE', 'Failed to check profile completeness', { error: err });
-                  showWarning('Profile Check Failed', 'Please complete your profile');
-                  navigate('/profile-settings');
-                  return;
-                }
-                
                 // Show loading screen
                 showLoading(`Checking existing applications...`, 'overlay', 'medium');
                 setCurrentProductKey(p.key);

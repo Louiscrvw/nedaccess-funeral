@@ -326,8 +326,10 @@ export async function setPasswordResetRequired(
  */
 export async function isPasswordResetRequired(userId: number | string): Promise<boolean> {
 	const sql = `SELECT password_reset_required FROM users WHERE id = @0`;
-	const result = await runQuery<{ password_reset_required: number }[]>(sql, [userId]);
-	return result.length > 0 && result[0]?.password_reset_required === 1;
+	const result = await runQuery<{ password_reset_required: number | boolean }[]>(sql, [userId]);
+	// SQL Server BIT type can return either number (1/0) or boolean (true/false) depending on driver
+	const value = result[0]?.password_reset_required;
+	return result.length > 0 && (value === 1 || value === true);
 }
 
 /**
@@ -365,6 +367,49 @@ export async function updateUserAgentNumber(userId: string, agentNumber: string)
 	return runQuery<any>(
 		'UPDATE users SET agent_number=@1, updated_at=GETUTCDATE() WHERE id=@0',
 		[userId, agentNumber]
+	);
+}
+
+/**
+ * Update user roles
+ * @param userId - User ID
+ * @param rolesJson - JSON string array of roles (e.g., '["admin","agent"]')
+ * @param runner - Optional query runner for transactions
+ * @returns Update result
+ */
+export async function updateUserRoles(
+	userId: string | number,
+	rolesJson: string,
+	runner?: QueryRunner
+) {
+	return runQuery<any>(
+		'UPDATE users SET roles=@1, updated_at=GETUTCDATE() WHERE id=@0',
+		[userId, rolesJson],
+		runner
+	);
+}
+
+/**
+ * Get user by ID with roles
+ * @param userId - User ID
+ * @returns User row with id, email, roles
+ */
+export async function getUserById(userId: string | number) {
+	return runQuery<any>(
+		'SELECT TOP 1 id, email, username, roles FROM users WHERE id=@0',
+		[userId]
+	);
+}
+
+/**
+ * Get all users by role
+ * @param role - Role to filter by (e.g., 'agent', 'admin', 'ops')
+ * @returns Array of user rows
+ */
+export async function getUsersByRole(role: string) {
+	return runQuery<any>(
+		'SELECT id, email, username, roles, created_at FROM users WHERE roles LIKE @0 ORDER BY email',
+		[`%"${role}"%`]
 	);
 }
 

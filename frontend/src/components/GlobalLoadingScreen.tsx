@@ -1,11 +1,11 @@
-import PayTodayLoadingScreen from './PayTodayLoadingScreen';
+import NedAccessLoadingScreen from './NedAccessLoadingScreen';
 import { useLoading } from '../contexts/LoadingContext';
 
 export default function GlobalLoadingScreen() {
   const { loadingState } = useLoading();
 
   return (
-    <PayTodayLoadingScreen
+    <NedAccessLoadingScreen
       open={loadingState.isLoading}
       message={loadingState.message}
       variant={loadingState.variant}

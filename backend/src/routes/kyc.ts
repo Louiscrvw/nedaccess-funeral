@@ -516,6 +516,32 @@ router.post('/kyc/sessions/:id/attach', requireAuth, requireKycSessionOwner(), i
 router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runLimiter, async (req: Request, res: Response) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
+  
+  // Optional manual identity data from frontend
+  const bodySchema = z.object({
+    manualIdentityData: z.object({
+      firstName: z.string().optional(),
+      lastName: z.string().optional(),
+      middleName: z.string().optional(),
+      dateOfBirth: z.string().optional(),
+      sex: z.string().optional(),
+      nationality: z.string().optional(),
+      idNumber: z.string().optional(),
+      maritalStatus: z.string().optional(),
+      placeOfBirth: z.string().optional(),
+      countryOfBirth: z.string().optional(),
+      residenceStatus: z.string().optional(),
+      title: z.string().optional(),
+      passportIssueDate: z.string().optional(),
+      passportExpiryDate: z.string().optional(),
+      passportIssuePlace: z.string().optional(),
+      passportIssueCountry: z.string().optional()
+    }).optional()
+  }).optional();
+  
+  const bodyResult = bodySchema.safeParse(req.body);
+  const manualIdentityData = bodyResult.success ? bodyResult.data?.manualIdentityData : undefined;
+  
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const active: { ok: boolean; code?: string } = await ensureSessionActive(params.data.id);
@@ -568,7 +594,8 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       const job = await kycQueue.add({
         kycSessionId: params.data.id,
         userId: req.user!.id,
-        email: userInfoRow.email
+        email: userInfoRow.email,
+        manualIdentityData
       }, {
         attempts: 3,
         backoff: {
@@ -594,7 +621,7 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       await QKycSessions.updateKycSessionStatus(params.data.id, 'PROCESSING', new Date());
       
       try {
-        await runKyc(params.data.id);
+        await runKyc(params.data.id, manualIdentityData);
         
         const statusResultData: unknown = await QKycSessions.getKycSessionStatus(params.data.id);
         const statusResult: any[] = Array.isArray(statusResultData) ? statusResultData : [];

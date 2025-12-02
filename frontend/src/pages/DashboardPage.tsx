@@ -859,7 +859,7 @@ export function DashboardPage() {
                   boxShadow: 3,
                 }
               }}
-              onClick={() => navigate('/dashboard')}
+              onClick={() => navigate('/profile')}
             >
               <PersonIcon sx={{ fontSize: 40, color: 'error.main', mb: 1 }} />
               <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>

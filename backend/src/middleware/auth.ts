@@ -4,8 +4,9 @@ import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
 import { verifyAccessToken } from '../services/jwt';
 import { logger } from '../utils/logger';
+import { isTokenRevoked } from '../services/tokenRevocation';
 
-export const requireAuth = (req: Request, res: Response, next: NextFunction) => {
+export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
   // Prefer JWT cookie or Authorization: Bearer
   const bearer = ((req.headers['authorization'] as string) || '').startsWith('Bearer ')
     ? (req.headers['authorization'] as string).slice(7)
@@ -14,6 +15,21 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
   if (token) {
     const claims = verifyAccessToken(token);
     if (claims) {
+      // SECURITY: Check if token has been revoked (server-side invalidation)
+      try {
+        const revoked = await isTokenRevoked(token);
+        if (revoked) {
+          logger.warn('Attempt to use revoked token', { userId: claims.sub });
+          return res.status(401).json({ 
+            error: 'token_revoked',
+            message: 'This session has been terminated. Please log in again.'
+          });
+        }
+      } catch (err) {
+        // Log but don't block - fail open for availability
+        logger.error('Error checking token revocation', { error: err });
+      }
+      
       // Check absolute session age (5 days = 432000 seconds)
       const MAX_SESSION_AGE = 5 * 24 * 60 * 60; // 5 days in seconds
       const now = Math.floor(Date.now() / 1000);
@@ -130,7 +146,8 @@ export function requireOwnerOrRole(role?: string) {
         // User is owner if they're either the agent who created it or the client
         const agentId = String(agentRows[0].agent_id);
         const clientId = String(agentRows[0].client_id);
-        isOwner = agentId === req.user.id || clientId === req.user.id;
+        const userId = String(req.user.id);
+        isOwner = agentId === userId || clientId === userId;
         console.log('[AUTH] Agent application ownership check:', { 
           agentId, 
           clientId, 
@@ -139,9 +156,11 @@ export function requireOwnerOrRole(role?: string) {
         });
       } else {
         // Regular application - check if user_id matches
-        const ownerId = rows[0].user_id as string;
-        isOwner = ownerId === req.user.id;
-        console.log('[AUTH] Regular application ownership check:', { ownerId, userId: req.user.id, isOwner });
+        // Convert both to strings to handle type mismatches (DB might return number or string)
+        const ownerId = String(rows[0].user_id);
+        const userId = String(req.user.id);
+        isOwner = ownerId === userId;
+        console.log('[AUTH] Regular application ownership check:', { ownerId, userId, isOwner, ownerType: typeof rows[0].user_id, userIdType: typeof req.user.id });
       }
 
       // Check if user has the specified role, or is admin/ops (who can access all applications)

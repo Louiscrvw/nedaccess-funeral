@@ -51,6 +51,7 @@ import VerifyEmailChangePage from '../pages/VerifyEmailChangePage.tsx';
 import ChangePasswordPage from '../pages/ChangePasswordPage.tsx';
 import { OpsDashboard } from '../pages/OpsDashboard.tsx';
 import { MaintenancePage } from '../pages/MaintenancePage.tsx';
+import { PrivacyPolicyPage } from '../pages/PrivacyPolicyPage.tsx';
 import logger from '../lib/logger';
 
 const queryClient = new QueryClient({
@@ -103,6 +104,7 @@ const router = createBrowserRouter([
   { path: '/verify-email-change', element: <><RouteLogger /><VerifyEmailChangePage /></> },
   { path: '/change-password', element: <RequireAuth><RouteLogger /><ChangePasswordPage /></RequireAuth> },
   { path: '/maintenance', element: <><RouteLogger /><MaintenancePage /></> },
+  { path: '/privacy', element: <><RouteLogger /><PrivacyPolicyPage /></> },
   { path: '/dashboard', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AgentRedirect /><DashboardPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/products', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProductsPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/kyc', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><KycPage /></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
@@ -126,8 +128,8 @@ const router = createBrowserRouter([
   { path: '/admin/applications/submitted', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SubmittedApplicationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/applications/:applicationId/review', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ApplicationReviewPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/applications/:applicationId', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ApplicationReviewPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
-  { path: '/admin/reports', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ReportsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
-  { path: '/admin/users', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><UsersPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/reports', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ReportsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/users', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><UsersPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/notifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><NotificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/aws-credentials', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsCredentialsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/aws-config', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsConfigPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
@@ -135,8 +137,8 @@ const router = createBrowserRouter([
   { path: '/admin/api-keys/:id', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ApiKeyDetailsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/ocr-reviews', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><OcrReviewsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/ocr-reviews/:applicationId', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><OcrReviewDetailPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
-  { path: '/admin/sftp-exports', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SftpExportsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
-  { path: '/admin/sftp-exports/:id', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SftpExportDetailsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/sftp-exports', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpExportsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/sftp-exports/:id', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpExportDetailsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/sftp-configurations', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpConfigurationsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
 ]);
 

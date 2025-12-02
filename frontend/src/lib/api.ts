@@ -183,12 +183,14 @@ api.interceptors.response.use(
       errorData?.error === 'forbidden_fields'  // Fields not visible in current state
     );
     
-    // Check if it's an agent-related 403 error (permission errors, not auth failures)
-    // These endpoints can return 403 for resource access issues, not authentication issues
-    const isAgentPermissionError = status === 403 && (
+    // Check if it's a permission 403 error (resource access issues, not auth failures)
+    // These endpoints can return 403 for ownership/permission issues, not authentication issues
+    const isPermissionError = status === 403 && (
       url?.includes('/forms/') && url?.includes('/prefill') ||  // Prefill endpoint
       url?.includes('/agent-applications') ||                     // Agent application CRUD
-      url?.includes('/agents/')                                   // Agent client management
+      url?.includes('/agents/') ||                                // Agent client management
+      url?.includes('/applications/') ||                          // Application resources (ownership check)
+      errorData?.error === 'forbidden'                            // Generic permission denied
     );
     
     // Handle CSRF errors by refreshing CSRF token and retrying request
@@ -291,10 +293,11 @@ api.interceptors.response.use(
     }
     
     // Handle 401 errors with automatic token refresh
-    // Skip refresh endpoint and login endpoint to avoid loops
+    // Skip refresh endpoint, login endpoint, and logout endpoint to avoid loops
     // Also skip if this is a manual refresh attempt (marked in config)
     const isManualRefresh = (config as any)?._isManualRefresh === true;
-    if (status === 401 && !url.includes('/auth/refresh') && !url.includes('/auth/login') && !isCsrfError && !isBusinessLogicError && !isManualRefresh) {
+    const isLogoutEndpoint = url.includes('/auth/logout');
+    if (status === 401 && !url.includes('/auth/refresh') && !url.includes('/auth/login') && !isLogoutEndpoint && !isCsrfError && !isBusinessLogicError && !isManualRefresh) {
       const originalRequest = config as any;
       
       // Prevent infinite retry loops
@@ -359,9 +362,9 @@ api.interceptors.response.use(
       });
     }
     
-    // Handle 403 errors (not CSRF, business logic, or agent permission errors)
-    // Agent-related 403s are permission errors for specific resources, not auth failures
-    if (status === 403 && !isRedirectingUnauthorized && !isCsrfError && !isBusinessLogicError && !isAgentPermissionError) {
+    // Handle 403 errors (not CSRF, business logic, or permission errors)
+    // Permission 403s are for specific resources, not authentication failures
+    if (status === 403 && !isRedirectingUnauthorized && !isCsrfError && !isBusinessLogicError && !isPermissionError) {
       const isOnLoginPage = typeof window !== 'undefined' && window.location.pathname === '/login';
       
       if (!isOnLoginPage) {
@@ -619,6 +622,9 @@ export const AuthApi = {
   verifyEmail: (body: { token: string }) => api.post<{ message: string; email: string }>('/auth/verify-email', body),
   changePassword: (body: { currentPassword: string; newPassword: string }) => api.post<{ ok: boolean }>('/auth/password/change', body),
   refreshCsrf: refreshCsrfToken,
+  // OTP verification for inactive users
+  verifyOtp: (body: { userId: string; otp: string }) => api.post('/auth/otp/verify', body),
+  resendOtp: (body: { userId: string; email: string }) => api.post('/auth/otp/resend', body),
 };
 
 // OCR Result Interfaces
@@ -837,7 +843,25 @@ export const KycApi = {
     api.post(`/kyc/sessions/${sessionId}/attach`, { role, kycDocumentId }),
   
   // Execute KYC (now returns 202 for async processing)
-  run: (sessionId: number | string) => api.post(`/kyc/sessions/${sessionId}/run`),
+  // manualIdentityData is optional - if provided, it will be compared with Textract extraction
+  run: (sessionId: number | string, manualIdentityData?: {
+    firstName?: string;
+    lastName?: string;
+    middleName?: string;
+    dateOfBirth?: string;
+    sex?: string;
+    nationality?: string;
+    idNumber?: string;
+    maritalStatus?: string;
+    placeOfBirth?: string;
+    countryOfBirth?: string;
+    residenceStatus?: string;
+    title?: string;
+    passportIssueDate?: string;
+    passportExpiryDate?: string;
+    passportIssuePlace?: string;
+    passportIssueCountry?: string;
+  }) => api.post(`/kyc/sessions/${sessionId}/run`, manualIdentityData ? { manualIdentityData } : {}),
   
   // NEW: Check KYC session status (async polling)
   getStatus: (sessionId: number | string) => api.get(`/kyc/sessions/${sessionId}/status`),
@@ -1485,6 +1509,8 @@ export const AdminApi = {
     api.get('/admin/users', { params }),
   updateUser: (userId: number | string, body: { roles?: string[]; kyc_status?: string; notes?: string }) => 
     api.put(`/admin/users/${userId}`, body),
+  updateUserRoles: (userId: number | string, roles: string[]) => 
+    api.put(`/admin/users/${userId}/roles`, { roles }),
   deleteUser: (userId: number | string) => api.delete(`/admin/users/${userId}`),
   resetUserPassword: (userId: number | string, body?: { sendEmail?: boolean; temporaryPassword?: string }) => 
     api.post(`/admin/users/${userId}/reset-password`, body || {}),
@@ -1612,4 +1638,123 @@ export const OcrApi = {
     api.get<OcrStatusResponse>(`/applications/${applicationId}/ocr-status`),
 };
 
+// ============================================
+// Agent Profile API
+// ============================================
+
+export interface AgentProfileFieldDefinition {
+  id: number;
+  field_key: string;
+  field_label: string;
+  field_type: 'text' | 'dropdown' | 'boolean' | 'date' | 'numeric';
+  options_category: string | null;
+  required: boolean;
+  helper_text: string | null;
+  display_order: number;
+  active: boolean;
+}
+
+export interface AgentProfileResponse {
+  definitions: AgentProfileFieldDefinition[];
+  values: Record<string, string | null>;
+}
+
+export interface AgentProfilePrefillResponse {
+  values: Record<string, string | null>;
+}
+
+export const AgentProfileApi = {
+  // Get agent's profile (field definitions + values)
+  getProfile: () =>
+    api.get<AgentProfileResponse>('/agent/profile'),
+  
+  // Update agent's profile values
+  updateProfile: (values: Record<string, string | null>) =>
+    api.patch<{ ok: boolean; updated: string[] }>('/agent/profile', { values }),
+  
+  // Get profile values for prefill (simple key-value map)
+  getPrefill: () =>
+    api.get<AgentProfilePrefillResponse>('/agent/profile/prefill'),
+};
+
+// ============================================
+// Admin Agent Profile API
+// ============================================
+
+export interface AdminAgentProfileFieldsResponse {
+  definitions: AgentProfileFieldDefinition[];
+}
+
+export interface AdminAgentProfileResponse {
+  user: {
+    id: number;
+    email: string;
+    username: string;
+    role: string;
+  };
+  definitions: AgentProfileFieldDefinition[];
+  values: Record<string, string | null>;
+}
+
+export interface AdminAgentsWithProfilesResponse {
+  agents: Array<{
+    id: number;
+    email: string;
+    username: string;
+    profileCompletion: {
+      total: number;
+      filled: number;
+      percentage: number;
+      missingRequired: string[];
+    };
+  }>;
+}
+
+export const AdminAgentProfileApi = {
+  // List all field definitions
+  listFieldDefinitions: (activeOnly: boolean = true) =>
+    api.get<AdminAgentProfileFieldsResponse>('/admin/agent-profile-fields', { 
+      params: { activeOnly: activeOnly ? 'true' : 'false' } 
+    }),
+  
+  // Create a new field definition
+  createFieldDefinition: (data: {
+    field_key: string;
+    field_label: string;
+    field_type?: string;
+    options_category?: string | null;
+    required?: boolean;
+    helper_text?: string | null;
+    display_order?: number;
+  }) =>
+    api.post<{ ok: boolean; id: number }>('/admin/agent-profile-fields', data),
+  
+  // Update a field definition
+  updateFieldDefinition: (id: number, data: {
+    field_label?: string;
+    field_type?: string;
+    options_category?: string | null;
+    required?: boolean;
+    helper_text?: string | null;
+    display_order?: number;
+    active?: boolean;
+  }) =>
+    api.patch<{ ok: boolean }>(`/admin/agent-profile-fields/${id}`, data),
+  
+  // Delete (soft) a field definition
+  deleteFieldDefinition: (id: number) =>
+    api.delete<{ ok: boolean }>(`/admin/agent-profile-fields/${id}`),
+  
+  // Get a specific agent's profile
+  getAgentProfile: (userId: number) =>
+    api.get<AdminAgentProfileResponse>(`/admin/agents/${userId}/profile`),
+  
+  // Update a specific agent's profile
+  updateAgentProfile: (userId: number, values: Record<string, string | null>) =>
+    api.patch<{ ok: boolean; updated: string[] }>(`/admin/agents/${userId}/profile`, { values }),
+  
+  // List all agents with their profile completion status
+  listAgentsWithProfiles: () =>
+    api.get<AdminAgentsWithProfilesResponse>('/admin/agents/with-profiles'),
+};
 

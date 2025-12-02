@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Box, Typography, Fade, Backdrop } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 
-export interface PayTodayLoadingScreenProps {
+export interface NedAccessLoadingScreenProps {
   open: boolean;
   message?: string;
   variant?: 'fullscreen' | 'overlay' | 'inline';
@@ -10,23 +10,23 @@ export interface PayTodayLoadingScreenProps {
   showBackdrop?: boolean;
 }
 
-export default function PayTodayLoadingScreen({
+export default function NedAccessLoadingScreen({
   open,
   message = 'Loading...',
   variant = 'fullscreen',
   size = 'medium',
   showBackdrop = true
-}: PayTodayLoadingScreenProps) {
+}: NedAccessLoadingScreenProps) {
   const theme = useTheme();
 
   const getSizeStyles = () => {
     switch (size) {
       case 'small':
-        return { width: 80, height: 80 };
+        return { width: 60, height: 60 };
       case 'large':
-        return { width: 200, height: 200 };
+        return { width: 160, height: 160 };
       default: // medium
-        return { width: 120, height: 120 };
+        return { width: 100, height: 100 };
     }
   };
 
@@ -43,7 +43,7 @@ export default function PayTodayLoadingScreen({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: 'rgba(255, 255, 255, 0.8)',
+          backgroundColor: 'rgba(255, 255, 255, 0.9)',
           backdropFilter: 'blur(4px)',
         };
       case 'inline':
@@ -87,7 +87,7 @@ export default function PayTodayLoadingScreen({
           gap: 2,
         }}
       >
-        {/* PayToday Animation GIF */}
+        {/* Nedbank Pulse Animation GIF */}
         <Box
           sx={{
             position: 'relative',
@@ -100,8 +100,8 @@ export default function PayTodayLoadingScreen({
           }}
         >
           <img
-            src="/paytoday_animation.gif"
-            alt="PayToday Loading Animation"
+            src="/nedbank_pulse.gif"
+            alt="Loading..."
             style={{
               width: '100%',
               height: '100%',
@@ -125,7 +125,7 @@ export default function PayTodayLoadingScreen({
           </Typography>
         )}
 
-        {/* Optional Progress Indicator */}
+        {/* Progress bar - uses primary Nedbank green */}
         <Box
           sx={{
             width: 200,
@@ -140,9 +140,14 @@ export default function PayTodayLoadingScreen({
             sx={{
               width: '100%',
               height: '100%',
-              background: `linear-gradient(90deg, ${theme.palette.paytoday?.primary || theme.palette.primary.main} 0%, ${theme.palette.paytoday?.secondary || theme.palette.secondary.main} 100%)`,
+              background: theme.palette.gradients.primary,
               borderRadius: 2,
               animation: 'loadingProgress 2s ease-in-out infinite',
+              '@keyframes loadingProgress': {
+                '0%': { transform: 'translateX(-100%)' },
+                '50%': { transform: 'translateX(0%)' },
+                '100%': { transform: 'translateX(100%)' },
+              },
             }}
           />
         </Box>
@@ -156,7 +161,7 @@ export default function PayTodayLoadingScreen({
         open={open}
         sx={{
           zIndex: 9999,
-          backgroundColor: 'rgba(255, 255, 255, 0.9)',
+          backgroundColor: 'rgba(255, 255, 255, 0.95)',
           backdropFilter: 'blur(4px)',
         }}
       >
@@ -188,8 +193,8 @@ export function useLoadingScreen() {
     setIsLoading(false);
   };
 
-  const LoadingScreen = (props: Omit<PayTodayLoadingScreenProps, 'open' | 'message'>) => (
-    <PayTodayLoadingScreen
+  const LoadingScreen = (props: Omit<NedAccessLoadingScreenProps, 'open' | 'message'>) => (
+    <NedAccessLoadingScreen
       open={isLoading}
       message={loadingMessage}
       {...props}
@@ -204,3 +209,34 @@ export function useLoadingScreen() {
     LoadingScreen,
   };
 }
+
+// Standalone inline spinner component for use in buttons, tables, etc.
+export function NedAccessSpinner({ size = 'small' }: { size?: 'small' | 'medium' | 'large' }) {
+  const getSizeStyles = () => {
+    switch (size) {
+      case 'small':
+        return { width: 24, height: 24 };
+      case 'large':
+        return { width: 64, height: 64 };
+      default: // medium
+        return { width: 40, height: 40 };
+    }
+  };
+
+  const sizeStyles = getSizeStyles();
+
+  return (
+    <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', ...sizeStyles }}>
+      <img
+        src="/nedbank_pulse.gif"
+        alt="Loading..."
+        style={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'contain',
+        }}
+      />
+    </Box>
+  );
+}
+

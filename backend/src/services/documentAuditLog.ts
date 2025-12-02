@@ -8,7 +8,7 @@
 import { AppDataSource } from '../config/typeorm.ops';
 import type { Request } from 'express';
 
-export type DocumentType = 'application_document' | 'kyc_document';
+export type DocumentType = 'application_document' | 'kyc_document' | 'agent_application_document';
 export type AccessMethod = 'direct' | 'signed_url' | 'api_key';
 export type AccessStatus = 'success' | 'forbidden' | 'not_found' | 'error' | 'expired';
 export type Disposition = 'inline' | 'attachment';
