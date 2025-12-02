@@ -1271,13 +1271,6 @@
       "description": "Banking details for debit order",
       "fields": [
         {
-          "key": "premium",
-          "label": "Monthly Premium (N$)",
-          "type": "numeric",
-          "required": true,
-          "helperText": "Total monthly premium amount"
-        },
-        {
           "key": "payer_different",
           "label": "Is Premium Payer different from Account Holder?",
           "type": "dropdown",

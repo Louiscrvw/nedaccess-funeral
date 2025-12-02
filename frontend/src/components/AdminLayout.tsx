@@ -20,6 +20,7 @@ export function AdminLayout({ children }: PropsWithChildren) {
     { label: 'Submitted Apps', path: '/admin/applications/submitted' },
     ...(showReports ? [{ label: 'Reports', path: '/admin/reports' }] : []),
     ...(showUsers ? [{ label: 'Users', path: '/admin/users' }] : []),
+    ...(showUsers ? [{ label: 'Agent Profile Fields', path: '/admin/agent-profile-fields' }] : []),
     { label: 'Notifications', path: '/admin/notifications' },
     ...(showSftpExports ? [{ label: 'SFTP Exports', path: '/admin/sftp-exports' }] : []),
     ...(showAWSConfig ? [{ label: 'SFTP Config', path: '/admin/sftp-configurations' }] : []),

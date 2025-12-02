@@ -54,6 +54,10 @@ interface AgentApplication {
   status: string;
   createdAt: string;
   updatedAt: string;
+  clientEmail?: string;
+  clientPhone?: string;
+  clientFirstName?: string;
+  clientLastName?: string;
 }
 
 export function AgentDashboardPage() {
@@ -102,6 +106,10 @@ export function AgentDashboardPage() {
         productName: app.product_name || app.productName,
         productId: app.product_id || app.productId,
         clientId: app.client_id || app.clientId || app.clientUserId || app.user_id,
+        clientEmail: app.client_email || app.clientEmail,
+        clientPhone: app.client_phone || app.clientPhone,
+        clientFirstName: app.client_first_name || app.clientFirstName,
+        clientLastName: app.client_last_name || app.clientLastName,
         createdAt: app.created_at || app.createdAt,
         updatedAt: app.updated_at || app.updatedAt,
         submittedAt: app.submitted_at || app.submittedAt,
@@ -377,17 +385,18 @@ export function AgentDashboardPage() {
                             </Typography>
                           </TableCell>
                           <TableCell>
-                            <Typography variant="body2" color="text.secondary">
-                              {(() => {
-                                const client = clients.find(c => String(c.id) === String(app.clientId));
-                                if (client) {
-                                  return client.firstName && client.lastName 
-                                    ? `${client.firstName} ${client.lastName}` 
-                                    : client.email || `#${app.clientId}`;
-                                }
-                                return app.clientId ? `#${app.clientId}` : '-';
-                              })()}
-                            </Typography>
+                            <Box>
+                              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                                {app.clientFirstName || app.clientLastName
+                                  ? `${app.clientFirstName || ''} ${app.clientLastName || ''}`.trim()
+                                  : app.clientEmail || '-'}
+                              </Typography>
+                              {(app.clientFirstName || app.clientLastName) && app.clientEmail && (
+                                <Typography variant="body2" color="text.secondary">
+                                  {app.clientEmail}
+                                </Typography>
+                              )}
+                            </Box>
                           </TableCell>
                           <TableCell>
                             <Chip 

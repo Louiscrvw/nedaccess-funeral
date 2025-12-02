@@ -80,12 +80,15 @@ export async function listAgentApplicationsByAgentId(agentId: number | string) {
        aa.updated_at,
        u.email as client_email,
        u.cell_phone as client_phone,
+       i.first_name as client_first_name,
+       i.last_name as client_last_name,
        p.name as product_name,
        p.key_slug as product_key
      FROM agent_applications aa
      JOIN users u ON u.id = aa.client_id
+     LEFT JOIN identities i ON i.user_id = aa.client_id
      JOIN products p ON p.id = aa.product_id
-     WHERE aa.agent_id = @0 AND u.onboarded_by_agent_id = @0
+     WHERE aa.agent_id = @0
      ORDER BY aa.created_at DESC`,
     [agentId]
   );

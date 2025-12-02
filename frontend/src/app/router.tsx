@@ -40,12 +40,14 @@ import { OcrReviewDetailPage } from '../pages/admin/OcrReviewDetailPage.tsx';
 import SftpExportsPage from '../pages/admin/SftpExportsPage.tsx';
 import SftpExportDetailsPage from '../pages/admin/SftpExportDetailsPage.tsx';
 import SftpConfigurationsPage from '../pages/admin/SftpConfigurationsPage.tsx';
+import AgentProfileFieldsPage from '../pages/admin/AgentProfileFieldsPage.tsx';
 import { AgentDashboardPage } from '../pages/AgentDashboardPage.tsx';
 import { AgentClientDetailPage } from '../pages/AgentClientDetailPage.tsx';
 import { AgentRedirect } from '../components/AgentRedirect.tsx';
 import AgentApplicationDetailPage from '../pages/AgentApplicationDetailPage.tsx';
 import AgentApplicationWizardPage from '../pages/AgentApplicationWizardPage.tsx';
 import AgentKycWizardPage from '../pages/AgentKycWizardPage.tsx';
+import { AgentProfilePage } from '../pages/AgentProfilePage.tsx';
 import ProfileSettingsPage from '../pages/ProfileSettingsPage.tsx';
 import VerifyEmailChangePage from '../pages/VerifyEmailChangePage.tsx';
 import ChangePasswordPage from '../pages/ChangePasswordPage.tsx';
@@ -123,6 +125,7 @@ const router = createBrowserRouter([
   { path: '/agent/kyc-wizard', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentKycWizardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/applications/:id', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentApplicationDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/applications/:id/edit', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentApplicationWizardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/profile', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentProfilePage /></ProtectedLayout></RequireAgent></RequireAuth> },
   // Admin routes
   { path: '/admin', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SubmittedApplicationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/applications/submitted', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SubmittedApplicationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
@@ -130,6 +133,7 @@ const router = createBrowserRouter([
   { path: '/admin/applications/:applicationId', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ApplicationReviewPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/reports', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ReportsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/users', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><UsersPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/agent-profile-fields', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AgentProfileFieldsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/notifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><NotificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/aws-credentials', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsCredentialsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/aws-config', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsConfigPage /></ProtectedLayout></RequireAdmin></RequireAuth> },

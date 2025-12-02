@@ -3,6 +3,7 @@ import PersonIcon from '@mui/icons-material/Person';
 import MenuIcon from '@mui/icons-material/Menu';
 import LogoutIcon from '@mui/icons-material/Logout';
 import SettingsIcon from '@mui/icons-material/Settings';
+import BadgeIcon from '@mui/icons-material/Badge';
 import { useState, useEffect, type MouseEvent } from 'react';
 import { useLocation, useNavigate, Link as RouterLink } from 'react-router-dom';
 import { useAuthStore, isAgent } from '../app/auth';
@@ -100,6 +101,11 @@ export function AppHeader() {
   const handleProfileSettings = () => {
     handleMenuClose();
     navigate('/profile');
+  };
+
+  const handleAgentProfile = () => {
+    handleMenuClose();
+    navigate('/agent/profile');
   };
 
   return (
@@ -257,6 +263,14 @@ export function AppHeader() {
           },
         }}
       >
+        {isAgentUser && (
+          <MenuItem onClick={handleAgentProfile}>
+            <ListItemIcon>
+              <BadgeIcon fontSize="small" />
+            </ListItemIcon>
+            Agent Profile
+          </MenuItem>
+        )}
         <MenuItem onClick={handleProfileSettings}>
           <ListItemIcon>
             <SettingsIcon fontSize="small" />

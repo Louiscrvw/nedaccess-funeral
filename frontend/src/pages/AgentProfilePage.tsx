@@ -57,14 +57,14 @@ export function AgentProfilePage() {
       return res.data;
     },
     onSuccess: () => {
-      showSuccess('Profile updated successfully');
+      showSuccess('Success', 'Profile updated successfully');
       setHasChanges(false);
       queryClient.invalidateQueries({ queryKey: ['agent-profile'] });
     },
     onError: (err: any) => {
       logger.error('AGENT_PROFILE', 'Failed to update profile', { error: err });
       const message = err.response?.data?.message || err.response?.data?.error || 'Failed to update profile';
-      showError(message);
+      showError('Error', message);
     },
   });
 
@@ -197,7 +197,7 @@ function ProfileField({ definition, value, onChange }: ProfileFieldProps) {
     queryKey: ['lookups', definition.options_category],
     queryFn: async () => {
       if (!definition.options_category) return [];
-      const res = await LookupsApi.getByCategory(definition.options_category);
+      const res = await LookupsApi.list(definition.options_category);
       return res.data;
     },
     enabled: definition.field_type === 'dropdown' && !!definition.options_category,

@@ -7,7 +7,7 @@ dotenv.config();
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(0).max(65535).default(3000),
-  MAINTENANCE_MODE: z.coerce.boolean().default(false),
+  MAINTENANCE_MODE: z.string().default('false').transform((val) => val.toLowerCase() === 'true'),
   SESSION_SECRET: z.string().min(10).optional(),
   // OPS DB (verifytoday)
   OPS_DB_HOST: z.string().min(1),

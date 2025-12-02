@@ -3,6 +3,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { AppDataSource } from '../config/typeorm.ops';
 import { audit } from '../services/audit';
 import { idempotency } from '../middleware/idempotency';
+import { agentApplications as QAgentApplications } from '../queries';
 
 const router = Router();
 
@@ -134,26 +135,7 @@ router.get('/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async 
 // GET /agents/applications - List applications created by agent
 router.get('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
-    const applications = await AppDataSource.query(`
-      SELECT 
-        aa.id,
-        aa.status,
-        aa.submitted_at,
-        aa.created_at,
-        aa.updated_at,
-        u.email as client_email,
-        u.cell_phone as client_phone,
-        p.name as product_name,
-        p.key_slug as product_key
-      FROM agent_applications aa
-      JOIN users u ON u.id = aa.client_id
-      JOIN products p ON p.id = aa.product_id
-      WHERE aa.agent_id = @0
-      ORDER BY aa.created_at DESC
-    `, [req.user!.id]);
-    
+    const applications = await QAgentApplications.listAgentApplicationsByAgentId(req.user!.id);
     return res.json({ applications });
   } catch (err) {
     console.error(err);

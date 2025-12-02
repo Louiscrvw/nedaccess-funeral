@@ -1526,7 +1526,7 @@ export function AgentApplicationWizardPage() {
 
   // Calculate and update premium summary for Funeral Cover
   useEffect(() => {
-    const productKey = formSchema?.product_key || formSchema?.schema?.productKey;
+    const productKey = formSchema?.productKey || formSchema?.schema?.productKey;
     
     if (!formSchema?.schema || productKey !== 'funeral_cover') {
       return;
@@ -1563,7 +1563,7 @@ export function AgentApplicationWizardPage() {
     }
     
     // Calculate premiums
-    const premiumBreakdown = calculateTotalPremium(calcData);
+    const premiumBreakdown = calculateTotalPremium(calcData as Record<string, Record<string, unknown>>);
     
     // Update form data with premium values
     setFormData(prev => {
@@ -1586,9 +1586,6 @@ export function AgentApplicationWizardPage() {
       }
       
       updated['premium_summary.total_monthly_premium'] = premiumBreakdown.totalMonthlyPremium;
-      
-      // Also update the payment.premium field for backward compatibility
-      updated['payment.premium'] = premiumBreakdown.totalMonthlyPremium;
       
       return updated;
     });
