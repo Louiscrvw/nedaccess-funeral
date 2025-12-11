@@ -874,11 +874,15 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 		const { calculateMonthlyPayment } = await import('../services/loanCalculations');
 		const monthly_payment = calculateMonthlyPayment(approved_amount, interest_rate, loan_term_months);
 		
-		// Check application exists
-		const app = await QApplications.getApplicationById(applicationId);
-		if (!app || app.length === 0) {
+		// Check application exists and determine table type
+		const { lookupApplication } = await import('../utils/applicationLookup');
+		const result = await lookupApplication(applicationId, 'id, user_id, product_id, status, created_at, updated_at');
+		if (!result) {
 			return res.status(404).json({ error: 'application_not_found' });
 		}
+		
+		const app = result.app;
+		const isAgentApplication = result.isAgentApplication;
 		
 		// Save offer to application_answers
 		await QApplications.saveOfferToApplication(applicationId, {
@@ -889,13 +893,27 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 			expires_at,
 		});
 		
-		// Update application status to OFFERED (assuming regular application, not agent)
-		await QApplications.updateApplicationStatus(applicationId, 'OFFERED', false);
+		// Update application status to OFFERED (use correct table based on application type)
+		await QApplications.updateApplicationStatus(applicationId, 'OFFERED', isAgentApplication);
 		
 		// Get user email and product for notification
-		const appDetails = app[0];
-		const userEmail = appDetails.email || appDetails.client_email;
-		const productName = appDetails.product_name || 'Your Application';
+		// Need to fetch full app details for email
+		let userEmail: string | undefined;
+		let productName = 'Your Application';
+		
+		if (isAgentApplication) {
+			const agentAppRows = await QApplications.getAgentApplicationFullWithIdentity(applicationId);
+			if (agentAppRows.length > 0) {
+				userEmail = agentAppRows[0].user_email || agentAppRows[0].email;
+				productName = agentAppRows[0].product_name || 'Your Application';
+			}
+		} else {
+			const regAppRows = await QApplications.getApplicationFullWithIdentity(applicationId);
+			if (regAppRows.length > 0) {
+				userEmail = regAppRows[0].user_email || regAppRows[0].email;
+				productName = regAppRows[0].product_name || 'Your Application';
+			}
+		}
 		
 		if (userEmail) {
 			// Send offer notification email

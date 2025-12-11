@@ -31,9 +31,9 @@ export async function requireProfileComplete(req: Request, res: Response, next: 
     );
     
     if (!appWithProduct.length) {
-      // Try agent_applications table
+      // Try agent_applications table (use client_id mapped as user_id for consistency)
       appWithProduct = await AppDataSource.query(
-        `SELECT TOP 1 a.user_id, p.key_slug as product_key 
+        `SELECT TOP 1 a.client_id as user_id, p.key_slug as product_key 
          FROM agent_applications a 
          LEFT JOIN products p ON p.id = a.product_id 
          WHERE a.id = @0`,
