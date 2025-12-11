@@ -542,7 +542,7 @@ export function DashboardPage() {
               onClick={() => {
                 // Allow retry if PASSED but no identity (orphaned state)
                 const canRetryKyc = kycStatusData?.kycStatus === 'PASSED' && !kycStatusData?.hasIdentity;
-                navigate(isVerified ? '/vault' : canRetryKyc ? '/kyc-verify' : '/kyc');
+                navigate(isVerified ? '/vault' : '/kyc-verify');
               }}
               sx={{
                 ...(isVerified ? {
@@ -813,7 +813,7 @@ export function DashboardPage() {
                   boxShadow: 3,
               }
             }}
-            onClick={() => navigate('/kyc')}
+            onClick={() => navigate('/kyc-verify')}
           >
               <SecurityIcon sx={{ fontSize: 40, color: isVerified ? 'success.main' : 'warning.main', mb: 1 }} />
               <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>

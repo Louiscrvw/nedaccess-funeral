@@ -32,9 +32,10 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CancelIcon from '@mui/icons-material/Cancel';
 import DownloadIcon from '@mui/icons-material/Download';
 import VisibilityIcon from '@mui/icons-material/Visibility';
+import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import AdminLayout from '../../components/AdminLayout';
 import { AdminApi, FormsApi } from '../../lib/api';
-import type { ApplicationOcrSummary } from '../../lib/api';
+import type { ApplicationOcrSummary, WorkflowActionsResponse } from '../../lib/api';
 import type { FormJson } from '../../types/form';
 import { formatDateTimeDMY } from '../../lib/date';
 import logger from '../../lib/logger';
@@ -69,6 +70,9 @@ export function ApplicationReviewPage() {
   const [approveNotes, setApproveNotes] = useState('');
   const [rejectReason, setRejectReason] = useState('');
   const [rejectNotes, setRejectNotes] = useState('');
+  const [transitionDialogOpen, setTransitionDialogOpen] = useState(false);
+  const [selectedTransition, setSelectedTransition] = useState<{ action?: string; to: string; label?: string } | null>(null);
+  const [transitionNotes, setTransitionNotes] = useState('');
 
   // Check OCR permissions
   const canAccessOcr = canViewOcr(user);
@@ -77,7 +81,15 @@ export function ApplicationReviewPage() {
   const { data, isLoading, error } = useQuery({
     queryKey: ['adminApplicationDetails', applicationId],
     queryFn: async () => {
+      console.log('[ApplicationReview] Fetching application:', applicationId);
       const response = await AdminApi.getApplicationFull(applicationId!);
+      console.log('[ApplicationReview] Response:', response.data);
+      console.log('[ApplicationReview] Application object:', response.data.application);
+      console.log('[ApplicationReview] User email:', response.data.application?.user_email);
+      console.log('[ApplicationReview] User phone:', response.data.application?.user_cell_phone);
+      console.log('[ApplicationReview] Agent email:', response.data.application?.agent_email);
+      console.log('[ApplicationReview] Created at:', response.data.application?.created_at);
+      console.log('[ApplicationReview] Updated at:', response.data.application?.updated_at);
       return response.data;
     },
     enabled: !!applicationId,
@@ -101,6 +113,42 @@ export function ApplicationReviewPage() {
       return response.data;
     },
     enabled: !!applicationId && canAccessOcr,
+  });
+
+  // Fetch workflow actions - what transitions are available for this application
+  const { data: workflowActions, refetch: refetchWorkflow } = useQuery<WorkflowActionsResponse>({
+    queryKey: ['workflowActions', applicationId],
+    queryFn: async () => {
+      const response = await AdminApi.getWorkflowActions(applicationId!);
+      return response.data;
+    },
+    enabled: !!applicationId,
+  });
+
+  // Generic transition mutation - handles all workflow actions
+  const transitionMutation = useMutation({
+    mutationFn: async ({ action, notes }: { action: string; notes?: string }) => {
+      const response = await AdminApi.transitionApplication(applicationId!, { action, notes });
+      return response.data;
+    },
+    onSuccess: (result) => {
+      logger.info('ADMIN', 'Application transitioned', { applicationId, from: result.from, to: result.to });
+      queryClient.invalidateQueries({ queryKey: ['adminApplicationDetails', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['workflowActions', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['adminApplications'] });
+      setTransitionDialogOpen(false);
+      setSelectedTransition(null);
+      setTransitionNotes('');
+      setApproveDialogOpen(false);
+      setRejectDialogOpen(false);
+      setApproveNotes('');
+      setRejectReason('');
+      setRejectNotes('');
+    },
+    onError: (error: any) => {
+      logger.error('ADMIN', 'Failed to transition application', { applicationId, error });
+      showError('Action Failed', error?.response?.data?.message || error.message);
+    },
   });
 
   // Approve mutation
@@ -156,7 +204,8 @@ export function ApplicationReviewPage() {
   });
 
   const handleApprove = () => {
-    approveMutation.mutate(approveNotes);
+    // Use the transition mutation instead of the legacy approve mutation
+    transitionMutation.mutate({ action: 'approve', notes: approveNotes || undefined });
   };
 
   const handleReject = () => {
@@ -164,7 +213,17 @@ export function ApplicationReviewPage() {
       showWarning('Missing Reason', 'Please provide a reason for rejection');
       return;
     }
-    rejectMutation.mutate({ reason: rejectReason, notes: rejectNotes });
+    // Use the transition mutation instead of the legacy reject mutation
+    transitionMutation.mutate({ 
+      action: 'reject', 
+      notes: `${rejectReason}${rejectNotes ? ` - ${rejectNotes}` : ''}` 
+    });
+  };
+
+  const handleTransition = () => {
+    if (!selectedTransition) return;
+    const action = selectedTransition.action || selectedTransition.to.toLowerCase();
+    transitionMutation.mutate({ action, notes: transitionNotes || undefined });
   };
 
   if (isLoading) {
@@ -191,7 +250,21 @@ export function ApplicationReviewPage() {
   const documents = data.documents || [];
   const kyc = data.kyc || {};
   const status = application?.status || 'UNKNOWN';
-  const canApproveReject = status === 'SUBMITTED' || status === 'UNDER_REVIEW';
+  
+  // Use workflow actions to determine available transitions
+  const availableTransitions = workflowActions?.availableTransitions || [];
+  const hasWorkflow = workflowActions && !workflowActions.noWorkflow;
+  const isTerminal = workflowActions?.isTerminal || false;
+  
+  // Check if approve/reject are available (for backwards compatibility with existing UI)
+  const canApprove = availableTransitions.some(t => t.action === 'approve' || t.to === 'APPROVED');
+  const canReject = availableTransitions.some(t => t.action === 'reject' || t.to === 'REJECTED');
+  const canComplete = availableTransitions.some(t => t.action === 'complete' || t.to === 'COMPLETED' || t.to === 'ONBOARDED');
+  
+  // Fallback: if no workflow, show approve/reject for SUBMITTED/UNDER_REVIEW
+  const canApproveReject = hasWorkflow 
+    ? (canApprove || canReject)
+    : (status === 'SUBMITTED' || status === 'UNDER_REVIEW');
 
   // Parse answers into key-value pairs
   const answersMap = answers.reduce((acc: any, answer: any) => {
@@ -257,34 +330,94 @@ export function ApplicationReviewPage() {
             <Box>
               <Typography variant="caption" color="text.secondary">Submitted</Typography>
               <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                {application?.submitted_at ? formatDateTimeDMY(application.submitted_at) : 'Not submitted'}
+                {application?.submitted_at 
+                  ? formatDateTimeDMY(application.submitted_at)
+                  : (application?.status && !['DRAFT', 'IN_PROGRESS'].includes(application.status))
+                    ? 'Yes (date unknown)'
+                    : 'Not submitted'}
               </Typography>
             </Box>
           </Box>
 
-          {canApproveReject && (
+          {/* Workflow-aware action buttons */}
+          {availableTransitions.length > 0 && !isTerminal && (
             <>
               <Divider sx={{ my: 2 }} />
-              <Stack direction="row" spacing={2}>
-                <Button
-                  variant="contained"
-                  color="success"
-                  startIcon={<CheckCircleIcon />}
-                  onClick={() => setApproveDialogOpen(true)}
-                  disabled={approveMutation.isPending || rejectMutation.isPending}
-                >
-                  Approve Application
-                </Button>
-                <Button
-                  variant="contained"
-                  color="error"
-                  startIcon={<CancelIcon />}
-                  onClick={() => setRejectDialogOpen(true)}
-                  disabled={approveMutation.isPending || rejectMutation.isPending}
-                >
-                  Reject Application
-                </Button>
+              <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
+                {/* Show specific buttons for known actions */}
+                {canApprove && (
+                  <Button
+                    variant="contained"
+                    color="success"
+                    startIcon={<CheckCircleIcon />}
+                    onClick={() => setApproveDialogOpen(true)}
+                    disabled={transitionMutation.isPending}
+                  >
+                    Approve Application
+                  </Button>
+                )}
+                {canReject && (
+                  <Button
+                    variant="contained"
+                    color="error"
+                    startIcon={<CancelIcon />}
+                    onClick={() => setRejectDialogOpen(true)}
+                    disabled={transitionMutation.isPending}
+                  >
+                    Reject Application
+                  </Button>
+                )}
+                {canComplete && !canApprove && !canReject && (
+                  <Button
+                    variant="contained"
+                    color="primary"
+                    startIcon={<CheckCircleIcon />}
+                    onClick={() => {
+                      const completeTransition = availableTransitions.find(t => 
+                        t.action === 'complete' || t.to === 'COMPLETED' || t.to === 'ONBOARDED'
+                      );
+                      if (completeTransition) {
+                        setSelectedTransition(completeTransition);
+                        setTransitionDialogOpen(true);
+                      }
+                    }}
+                    disabled={transitionMutation.isPending}
+                  >
+                    Complete Application
+                  </Button>
+                )}
+                {/* Show other transitions that aren't approve/reject/complete */}
+                {availableTransitions
+                  .filter(t => 
+                    !['approve', 'reject', 'complete'].includes(t.action || '') &&
+                    !['APPROVED', 'REJECTED', 'COMPLETED', 'ONBOARDED'].includes(t.to)
+                  )
+                  .map((transition, idx) => (
+                    <Button
+                      key={idx}
+                      variant="outlined"
+                      startIcon={<PlayArrowIcon />}
+                      onClick={() => {
+                        setSelectedTransition(transition);
+                        setTransitionDialogOpen(true);
+                      }}
+                      disabled={transitionMutation.isPending}
+                    >
+                      {transition.label || transition.action || `Move to ${transition.to}`}
+                    </Button>
+                  ))
+                }
               </Stack>
+            </>
+          )}
+          
+          {/* Show terminal state indicator */}
+          {isTerminal && (
+            <>
+              <Divider sx={{ my: 2 }} />
+              <Alert severity="info">
+                This application is in a terminal state ({status}). No further actions are available.
+              </Alert>
             </>
           )}
         </Paper>
@@ -321,9 +454,33 @@ export function ApplicationReviewPage() {
                         <TableCell>{application?.user_cell_phone || 'N/A'}</TableCell>
                       </TableRow>
                       <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>First Name</TableCell>
+                        <TableCell>{application?.first_name || 'N/A'}</TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>Last Name</TableCell>
+                        <TableCell>{application?.last_name || 'N/A'}</TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>ID Number</TableCell>
+                        <TableCell>{application?.id_number || 'N/A'}</TableCell>
+                      </TableRow>
+                      <TableRow>
                         <TableCell sx={{ fontWeight: 600 }}>KYC Status</TableCell>
                         <TableCell>
-                          {kyc?.session?.status ? (
+                          {application?.kyc_session_status ? (
+                            <Chip
+                              label={application.kyc_session_status}
+                              size="small"
+                              color={application.kyc_session_status === 'PASSED' ? 'success' : 'default'}
+                            />
+                          ) : application?.kyc_status ? (
+                            <Chip
+                              label={application.kyc_status}
+                              size="small"
+                              color={application.kyc_status === 'VERIFIED' || application.kyc_status === 'PASSED' ? 'success' : 'default'}
+                            />
+                          ) : kyc?.session?.status ? (
                             <Chip
                               label={kyc.session.status}
                               size="small"
@@ -422,22 +579,59 @@ export function ApplicationReviewPage() {
                 <Card variant="outlined">
                   <CardContent>
                     <Typography variant="h6" sx={{ mb: 2 }}>Sections Data</Typography>
-                    {sections.map((section: any, index: number) => (
-                      <Box key={index} sx={{ mb: 2 }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
-                          {section.section_key}
-                        </Typography>
-                        <pre style={{ 
-                          fontSize: '0.75rem', 
-                          backgroundColor: '#f5f5f5', 
-                          padding: '8px', 
-                          borderRadius: '4px',
-                          overflow: 'auto'
-                        }}>
-                          {JSON.stringify(JSON.parse(section.section_json || '{}'), null, 2)}
-                        </pre>
-                      </Box>
-                    ))}
+                    {sections.map((section: any, index: number) => {
+                      let sectionData: any[] = [];
+                      try {
+                        const parsed = JSON.parse(section.section_data || section.section_json || '[]');
+                        sectionData = Array.isArray(parsed) ? parsed : [parsed];
+                      } catch {
+                        sectionData = [];
+                      }
+
+                      return (
+                        <Box key={index} sx={{ mb: 3 }}>
+                          <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 2, textTransform: 'capitalize' }}>
+                            {section.section_key.replace(/_/g, ' ')}
+                          </Typography>
+                          
+                          {sectionData.length === 0 ? (
+                            <Typography variant="body2" color="text.secondary">No data</Typography>
+                          ) : (
+                            <Stack spacing={2}>
+                              {sectionData.map((item: any, itemIndex: number) => (
+                                <Card key={itemIndex} variant="outlined" sx={{ backgroundColor: '#f9f9f9' }}>
+                                  <CardContent>
+                                    <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>
+                                      {section.section_key === 'debt_obligations' 
+                                        ? `Debt Obligation ${itemIndex + 1}` 
+                                        : section.section_key === 'assets'
+                                        ? `Asset ${itemIndex + 1}`
+                                        : `Item ${itemIndex + 1}`}
+                                    </Typography>
+                                    <Table size="small">
+                                      <TableBody>
+                                        {Object.entries(item).map(([key, value]) => (
+                                          <TableRow key={key}>
+                                            <TableCell sx={{ fontWeight: 600, textTransform: 'capitalize', width: '40%' }}>
+                                              {key.replace(/_/g, ' ')}
+                                            </TableCell>
+                                            <TableCell>
+                                              {typeof value === 'number' && (key.includes('amount') || key.includes('value') || key.includes('installment') || key.includes('outstanding'))
+                                                ? `N$ ${value.toLocaleString()}`
+                                                : String(value || 'N/A')}
+                                            </TableCell>
+                                          </TableRow>
+                                        ))}
+                                      </TableBody>
+                                    </Table>
+                                  </CardContent>
+                                </Card>
+                              ))}
+                            </Stack>
+                          )}
+                        </Box>
+                      );
+                    })}
                   </CardContent>
                 </Card>
               )}
@@ -534,6 +728,32 @@ export function ApplicationReviewPage() {
                           )}
                         </TableCell>
                       </TableRow>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>Verification Type</TableCell>
+                        <TableCell>
+                          {application?.onboarded_by_agent_id ? (
+                            <Chip label="Agent Verified" size="small" color="primary" />
+                          ) : (
+                            <Chip label="Self-Service" size="small" color="default" />
+                          )}
+                        </TableCell>
+                      </TableRow>
+                      {application?.agent_email && (
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Verified By Agent</TableCell>
+                          <TableCell>{application.agent_email}</TableCell>
+                        </TableRow>
+                      )}
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>KYC Session ID</TableCell>
+                        <TableCell>{application?.kyc_session_id || 'N/A'}</TableCell>
+                      </TableRow>
+                      {application?.kyc_session_created_at && (
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>KYC Verified Date</TableCell>
+                          <TableCell>{formatDateTimeDMY(application.kyc_session_created_at)}</TableCell>
+                        </TableRow>
+                      )}
                       {kyc?.session?.id && (
                         <TableRow>
                           <TableCell sx={{ fontWeight: 600 }}>Session ID</TableCell>
@@ -611,6 +831,55 @@ export function ApplicationReviewPage() {
                 </Card>
               )}
 
+              {/* Complete Identity Details from Database */}
+              {(application?.first_name || application?.last_name || application?.id_number) && (
+                <Card variant="outlined">
+                  <CardContent>
+                    <Typography variant="h6" sx={{ mb: 2 }}>Complete Identity Record</Typography>
+                    <Table size="small">
+                      <TableBody>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Full Name</TableCell>
+                          <TableCell>
+                            {[application?.title, application?.first_name, application?.middle_name, application?.last_name]
+                              .filter(Boolean)
+                              .join(' ') || 'N/A'}
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>ID Number</TableCell>
+                          <TableCell>{application?.id_number || 'N/A'}</TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>ID Type</TableCell>
+                          <TableCell>{application?.id_type?.replace(/_/g, ' ') || 'N/A'}</TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Date of Birth</TableCell>
+                          <TableCell>
+                            {application?.date_of_birth ? formatDateTimeDMY(application.date_of_birth) : 'N/A'}
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Gender</TableCell>
+                          <TableCell>{application?.sex || 'N/A'}</TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Nationality</TableCell>
+                          <TableCell>{application?.nationality || 'N/A'}</TableCell>
+                        </TableRow>
+                        {application?.identity_created_at && (
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Identity Record Created</TableCell>
+                            <TableCell>{formatDateTimeDMY(application.identity_created_at)}</TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              )}
+
               {/* Face Match Results */}
               {kyc?.comparisons && kyc.comparisons.length > 0 && (
                 <Card variant="outlined">
@@ -651,54 +920,6 @@ export function ApplicationReviewPage() {
                     ))}
                   </CardContent>
                 </Card>
-              )}
-
-              {/* Raw KYC Data (for debugging) */}
-              {(kyc || data?.application?.user?.kyc || data?.application?.user?.profile?.kyc_data) && (
-                <Card variant="outlined">
-                  <CardContent>
-                    <Typography variant="h6" sx={{ mb: 2 }}>Raw KYC Data</Typography>
-                    <Box sx={{ mb: 2 }}>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
-                        KYC Object:
-                      </Typography>
-                      <pre style={{ 
-                        fontSize: '0.75rem', 
-                        backgroundColor: '#f5f5f5', 
-                        padding: '8px', 
-                        borderRadius: '4px',
-                        overflow: 'auto',
-                        maxHeight: '200px'
-                      }}>
-                        {JSON.stringify(kyc || data?.application?.user?.kyc || {}, null, 2)}
-                      </pre>
-                    </Box>
-                    {data?.application?.user?.profile?.kyc_data && (
-                      <Box>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
-                          Profile KYC Data:
-                        </Typography>
-                        <pre style={{ 
-                          fontSize: '0.75rem', 
-                          backgroundColor: '#f5f5f5', 
-                          padding: '8px', 
-                          borderRadius: '4px',
-                          overflow: 'auto',
-                          maxHeight: '200px'
-                        }}>
-                          {data.application.user.profile.kyc_data}
-                        </pre>
-                      </Box>
-                    )}
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* No KYC Data Message */}
-              {!kyc?.session && !kyc?.identity && !data?.application?.user?.kyc && !data?.application?.user?.profile?.kyc_data && (
-                <Alert severity="warning">
-                  No KYC verification data available for this application.
-                </Alert>
               )}
             </Stack>
           </TabPanel>
@@ -817,16 +1038,16 @@ export function ApplicationReviewPage() {
             />
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setApproveDialogOpen(false)} disabled={approveMutation.isPending}>
+            <Button onClick={() => setApproveDialogOpen(false)} disabled={transitionMutation.isPending}>
               Cancel
             </Button>
             <Button
               variant="contained"
               color="success"
               onClick={handleApprove}
-              disabled={approveMutation.isPending}
+              disabled={transitionMutation.isPending}
             >
-              {approveMutation.isPending ? 'Approving...' : 'Approve Application'}
+              {transitionMutation.isPending ? 'Approving...' : 'Approve Application'}
             </Button>
           </DialogActions>
         </Dialog>
@@ -859,16 +1080,66 @@ export function ApplicationReviewPage() {
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setRejectDialogOpen(false)} disabled={rejectMutation.isPending}>
+            <Button onClick={() => setRejectDialogOpen(false)} disabled={transitionMutation.isPending}>
               Cancel
             </Button>
             <Button
               variant="contained"
               color="error"
               onClick={handleReject}
-              disabled={rejectMutation.isPending}
+              disabled={transitionMutation.isPending}
             >
-              {rejectMutation.isPending ? 'Rejecting...' : 'Reject Application'}
+              {transitionMutation.isPending ? 'Rejecting...' : 'Reject Application'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Generic Transition Dialog (for workflow actions like Complete) */}
+        <Dialog 
+          open={transitionDialogOpen} 
+          onClose={() => {
+            setTransitionDialogOpen(false);
+            setSelectedTransition(null);
+            setTransitionNotes('');
+          }} 
+          maxWidth="sm" 
+          fullWidth
+        >
+          <DialogTitle>
+            {selectedTransition?.label || selectedTransition?.action || `Transition to ${selectedTransition?.to}`}
+          </DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" sx={{ mb: 2 }}>
+              Are you sure you want to {selectedTransition?.action || `move this application to ${selectedTransition?.to}`}?
+            </Typography>
+            <TextField
+              fullWidth
+              multiline
+              rows={4}
+              label="Notes (Optional)"
+              value={transitionNotes}
+              onChange={(e) => setTransitionNotes(e.target.value)}
+              placeholder="Add any notes about this action..."
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button 
+              onClick={() => {
+                setTransitionDialogOpen(false);
+                setSelectedTransition(null);
+                setTransitionNotes('');
+              }} 
+              disabled={transitionMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="contained"
+              color="primary"
+              onClick={handleTransition}
+              disabled={transitionMutation.isPending}
+            >
+              {transitionMutation.isPending ? 'Processing...' : 'Confirm'}
             </Button>
           </DialogActions>
         </Dialog>

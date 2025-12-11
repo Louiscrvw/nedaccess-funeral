@@ -684,6 +684,300 @@ router.post('/signature-templates/preview', requireAuth, requireRole('admin', 'o
   }
 });
 
+// ============================================================================
+// WORKFLOW ACTIONS - Get available transitions for an application
+// ============================================================================
+
+// GET /admin/applications/:id/workflow-actions
+router.get('/applications/:id/workflow-actions', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
+  if (!params.success) return res.status(400).json({ error: 'invalid_request' });
+  
+  try {
+    const { lookupApplication } = await import('../utils/applicationLookup');
+    const result = await lookupApplication(params.data.id, 'id, product_id, status');
+    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // Get product key
+    const prod = await QApplications.getProductKeySlugById(result.app.product_id);
+    if (!prod.length) return res.status(404).json({ error: 'product_not_found' });
+    const productKey = String(prod[0].key_slug);
+    
+    // Get workflow definition
+    const { getWorkflowDefinition, getWorkflowInstance } = await import('../services/workflow');
+    
+    let currentState = result.app.status;
+    let availableTransitions: Array<{ action?: string; to: string; label?: string }> = [];
+    
+    try {
+      const def = await getWorkflowDefinition(productKey);
+      const instance = await getWorkflowInstance(productKey, params.data.id, undefined, result.isAgentApplication);
+      
+      if (instance) {
+        currentState = instance.current_state;
+      }
+      
+      // Find current state in workflow
+      const state = def.states.find(s => s.key === currentState);
+      if (state && state.transitions) {
+        // Filter transitions that the current user can perform
+        const userRoles = req.user?.roles || [];
+        const canEdit = !state.editableBy || state.editableBy.length === 0 || 
+          userRoles.some(r => state.editableBy?.includes(r));
+        
+        if (canEdit) {
+          availableTransitions = state.transitions
+            .filter(t => !t.when) // Only show manual transitions (those without conditions)
+            .map(t => ({
+              action: t.action,
+              to: t.to,
+              label: t.action ? t.action.charAt(0).toUpperCase() + t.action.slice(1).replace(/_/g, ' ') : t.to
+            }));
+        }
+      }
+      
+      return res.json({
+        applicationId: params.data.id,
+        productKey,
+        currentState,
+        availableTransitions,
+        isTerminal: def.states.find(s => s.key === currentState)?.terminal || false
+      });
+    } catch (wfErr: any) {
+      // No workflow defined for this product - return empty transitions
+      console.warn(`[WORKFLOW] No workflow for product ${productKey}:`, wfErr.message);
+      return res.json({
+        applicationId: params.data.id,
+        productKey,
+        currentState,
+        availableTransitions: [],
+        isTerminal: ['COMPLETED', 'REJECTED', 'CANCELLED', 'DISBURSEMENT', 'DECLINED'].includes(currentState),
+        noWorkflow: true
+      });
+    }
+  } catch (err) {
+    console.error('[ADMIN] Get workflow actions failed:', err);
+    return res.status(500).json({ error: 'workflow_actions_failed' });
+  }
+});
+
+// POST /admin/applications/:id/transition { action: string }
+// Generic workflow transition endpoint - replaces approve/reject with workflow-aware actions
+router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
+  const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
+  const body = z.object({ 
+    action: z.string().min(1),
+    notes: z.string().optional()
+  }).safeParse(req.body);
+  
+  if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request' });
+  
+  try {
+    const { lookupApplication } = await import('../utils/applicationLookup');
+    const result = await lookupApplication(params.data.id, 'id, product_id, status, user_id');
+    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // Get product key
+    const prod = await QApplications.getProductKeySlugById(result.app.product_id);
+    if (!prod.length) return res.status(404).json({ error: 'product_not_found' });
+    const productKey = String(prod[0].key_slug);
+    
+    // Perform workflow transition
+    const { transitionWorkflow } = await import('../services/workflow');
+    const transition = await transitionWorkflow({
+      productKey,
+      applicationId: params.data.id,
+      actorId: req.user!.id,
+      actorRoles: req.user!.roles || [],
+      action: body.data.action,
+      payload: body.data.notes ? { notes: body.data.notes } : undefined,
+      isAgentApplication: result.isAgentApplication
+    });
+    
+    // Mirror status into answers for visibility (use correct table based on application type)
+    const val = JSON.stringify(transition.to);
+    if (result.isAgentApplication) {
+      await AppDataSource.query(
+        `UPDATE agent_application_answers SET field_value = @0 WHERE application_id = @1 AND field_key = 'app.status'
+         IF @@ROWCOUNT = 0 INSERT INTO agent_application_answers (application_id, field_key, field_value) VALUES (@1, 'app.status', @0)`,
+        [val, params.data.id]
+      );
+    } else {
+      await QApplicationAnswers.upsertApplicationAnswer(params.data.id, 'app.status', val);
+    }
+    
+    // Audit log
+    await audit({
+      actorId: req.user!.id,
+      action: `application.${body.data.action}`,
+      resourceType: 'application',
+      resourceId: String(params.data.id),
+      applicationId: String(params.data.id),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { from: transition.from, to: transition.to, notes: body.data.notes }
+    });
+    
+    return res.json({ 
+      ok: true, 
+      from: transition.from, 
+      to: transition.to,
+      applicationId: params.data.id
+    });
+  } catch (err: any) {
+    console.error('[ADMIN] Workflow transition failed:', err);
+    
+    if (err.message === 'forbidden') {
+      return res.status(403).json({ error: 'forbidden', message: 'You do not have permission to perform this action in the current state' });
+    }
+    if (err.message === 'invalid_transition') {
+      return res.status(400).json({ error: 'invalid_transition', message: 'This action is not available for the current application state' });
+    }
+    if (err.message === 'precondition_failed') {
+      return res.status(422).json({ error: 'precondition_failed', message: 'The conditions for this transition have not been met' });
+    }
+    
+    return res.status(500).json({ error: 'transition_failed' });
+  }
+});
+
+/**
+ * POST /admin/applications/:id/offer
+ * Create or update a loan offer for an application
+ */
+router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async (req, res) => {
+	try {
+		const applicationId = Number(req.params.id);
+		if (isNaN(applicationId) || applicationId <= 0) {
+			return res.status(400).json({ error: 'invalid_id' });
+		}
+		
+		// Validate offer data
+		const offerSchema = z.object({
+			approved_amount: z.number().positive(),
+			interest_rate: z.number().min(0).max(100),
+			loan_term_months: z.number().int().positive(),
+			expires_at: z.string().datetime(),
+		});
+		
+		const parsed = offerSchema.safeParse(req.body);
+		if (!parsed.success) {
+			return res.status(400).json({ error: 'invalid_body', issues: parsed.error.issues });
+		}
+		
+		const { approved_amount, interest_rate, loan_term_months, expires_at } = parsed.data;
+		
+		// Calculate monthly payment
+		const { calculateMonthlyPayment } = await import('../services/loanCalculations');
+		const monthly_payment = calculateMonthlyPayment(approved_amount, interest_rate, loan_term_months);
+		
+		// Check application exists
+		const app = await QApplications.getApplicationById(applicationId);
+		if (!app || app.length === 0) {
+			return res.status(404).json({ error: 'application_not_found' });
+		}
+		
+		// Save offer to application_answers
+		await QApplications.saveOfferToApplication(applicationId, {
+			approved_amount,
+			interest_rate,
+			loan_term_months,
+			monthly_payment,
+			expires_at,
+		});
+		
+		// Update application status to OFFERED (assuming regular application, not agent)
+		await QApplications.updateApplicationStatus(applicationId, 'OFFERED', false);
+		
+		// Get user email and product for notification
+		const appDetails = app[0];
+		const userEmail = appDetails.email || appDetails.client_email;
+		const productName = appDetails.product_name || 'Your Application';
+		
+		if (userEmail) {
+			// Send offer notification email
+			try {
+				const { renderOfferMade } = await import('../services/emailTemplates');
+				const { sendMail } = await import('../services/mailer');
+				const { config } = await import('../config/config');
+				
+				const offerDetails = `Approved Amount: ${approved_amount}\nInterest Rate: ${interest_rate}% per annum\nLoan Term: ${loan_term_months} months\nMonthly Payment: ${monthly_payment}`;
+				
+				const emailContent = await renderOfferMade({
+					email: userEmail,
+					applicationId,
+					productName,
+					offerDetails,
+					frontendUrl: config.urls.frontend || 'https://nedaccess.today-ww.net',
+				});
+				
+				await sendMail({
+					to: userEmail,
+					subject: emailContent.subject,
+					html: emailContent.html,
+					text: emailContent.text,
+				});
+				
+				console.log(`[ADMIN] Offer email sent to ${userEmail} for application ${applicationId}`);
+			} catch (emailErr) {
+				console.error('[ADMIN] Failed to send offer email:', emailErr);
+				// Don't fail the request if email fails
+			}
+		}
+		
+		// Audit log
+		const adminUserId = (req as any).user?.userId;
+		await audit({
+			actorId: String(adminUserId),
+			action: 'application.offer.created',
+			resourceType: 'application',
+			resourceId: String(applicationId),
+			applicationId: String(applicationId),
+			meta: { approved_amount, interest_rate, loan_term_months, monthly_payment },
+		});
+		
+		return res.json({
+			success: true,
+			offer: {
+				approved_amount,
+				interest_rate,
+				loan_term_months,
+				monthly_payment,
+				expires_at,
+			},
+		});
+	} catch (err) {
+		console.error('[ADMIN] Create offer failed:', err);
+		return res.status(500).json({ error: 'create_offer_failed' });
+	}
+});
+
+/**
+ * GET /admin/applications/:id/offer
+ * Get loan offer details for an application
+ */
+router.get('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+	try {
+		const applicationId = Number(req.params.id);
+		if (isNaN(applicationId) || applicationId <= 0) {
+			return res.status(400).json({ error: 'invalid_id' });
+		}
+		
+		const offer = await QApplications.getOfferFromApplication(applicationId);
+		if (!offer || !offer.approved_amount) {
+			return res.status(404).json({ error: 'offer_not_found' });
+		}
+		
+		return res.json({ offer });
+	} catch (err) {
+		console.error('[ADMIN] Get offer failed:', err);
+		return res.status(500).json({ error: 'get_offer_failed' });
+	}
+});
+
 export default router;
 
 
@@ -736,7 +1030,39 @@ router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops')
   }
 });
 
-// GET /admin/applications/submitted?page=&size=&q=
+// GET /admin/applications?page=&size=&q=&status=
+// Supports status filter: status=SUBMITTED,UNDER_REVIEW,APPROVED,REJECTED (comma-separated)
+// If no status specified, returns all non-DRAFT applications
+router.get('/applications', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const page = Math.max(1, Number(req.query.page || 1));
+    const size = Math.min(100, Math.max(1, Number(req.query.size || 25)));
+    const offset = (page - 1) * size;
+    const searchQuery = typeof req.query.q === 'string' ? `%${req.query.q}%` : null;
+    
+    // Parse status filter (comma-separated string or single status)
+    let statuses: string[] | null = null;
+    if (typeof req.query.status === 'string' && req.query.status.trim()) {
+      statuses = req.query.status.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+    }
+
+    const [items, totalRows] = await Promise.all([
+      QApplications.getApplicationsWithStatusFilter(statuses, searchQuery, offset, size),
+      QApplications.countApplicationsWithStatusFilter(statuses, searchQuery),
+    ]);
+    const total = Number(totalRows[0]?.cnt || 0);
+    const hasNext = offset + items.length < total;
+    res.json({ items, page, size, total, hasNext, statuses: statuses || ['all non-DRAFT'] });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    res.status(500).json({ error: 'admin_list_applications_failed' });
+  }
+});
+
+// GET /admin/applications/submitted?page=&size=&q=&status=
+// Returns applications filtered by status (defaults to all post-submission statuses)
 router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
@@ -744,10 +1070,14 @@ router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), 
     const size = Math.min(100, Math.max(1, Number(req.query.size || 25)));
     const offset = (page - 1) * size;
     const searchQuery = typeof req.query.q === 'string' ? `%${req.query.q}%` : null;
+    
+    // Parse status parameter - single status or undefined for all
+    const statusParam = req.query.status as string | undefined;
+    const statuses = statusParam ? [statusParam] : undefined;
 
     const [items, totalRows] = await Promise.all([
-      QApplications.getSubmittedApplicationsWithPagination(searchQuery, offset, size),
-      QApplications.countSubmittedApplications(searchQuery),
+      QApplications.getSubmittedApplicationsWithPagination(searchQuery, offset, size, statuses),
+      QApplications.countSubmittedApplications(searchQuery, statuses),
     ]);
     const total = Number(totalRows[0]?.cnt || 0);
     const hasNext = offset + items.length < total;
@@ -763,18 +1093,56 @@ router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), 
 router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const { lookupApplication } = await import('../utils/applicationLookup');
-    const result = await lookupApplication(id, 'id, user_id, product_id, status, created_at');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
-    const appRows = [result.app];
-    const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
-    const sectionsTable = result.isAgentApplication ? 'agent_application_section_answers' : 'application_section_answers';
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+    // Try regular applications first
+    let appRows = await QApplications.getApplicationFullWithIdentity(id);
+    
+    // eslint-disable-next-line no-console
+    console.log(`[ApplicationFull] App ${id} - Regular query returned ${appRows.length} rows`);
+
+    let isAgentApplication = false;
+    let answersTable = 'application_answers';
+    let sectionsTable = 'application_section_answers';
+
+    if (!appRows.length) {
+      // Try agent applications
+      appRows = await QApplications.getAgentApplicationFullWithIdentity(id);
+      
+      // eslint-disable-next-line no-console
+      console.log(`[ApplicationFull] App ${id} - Agent query returned ${appRows.length} rows`);
+
+      if (appRows.length) {
+        isAgentApplication = true;
+        answersTable = 'agent_application_answers';
+        sectionsTable = 'agent_application_section_answers';
+      }
+    }
+
+    if (!appRows.length) {
+      // eslint-disable-next-line no-console
+      console.log(`[ApplicationFull] App ${id} - Not found in either table`);
+      return res.status(404).json({ error: 'application_not_found' });
+    }
+
+    // eslint-disable-next-line no-console
+    console.log(`[ApplicationFull] App ${id} - Found application:`, {
+      user_email: appRows[0].user_email,
+      user_cell_phone: appRows[0].user_cell_phone,
+      agent_email: appRows[0].agent_email,
+      first_name: appRows[0].first_name,
+      last_name: appRows[0].last_name,
+      id_number: appRows[0].id_number,
+      kyc_session_status: appRows[0].kyc_session_status,
+      created_at: appRows[0].created_at,
+      updated_at: appRows[0].updated_at
+    });
+
     const { answers, sections, documents } = await QApplications.getApplicationFullData(answersTable, sectionsTable, id);
     res.json({ application: appRows[0], answers, sections, documents });
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error(err);
+    console.error('[ApplicationFull] Error:', err);
     res.status(500).json({ error: 'admin_application_full_failed' });
   }
 });
@@ -1078,7 +1446,8 @@ router.get('/applications/export/csv-zip', requireAuth, requireRole('admin', 'op
   }
 });
 
-// GET /admin/applications/export/csv - Export all applications to CSV
+// GET /admin/applications/export/csv - Export submitted applications to CSV
+// Only includes: SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED, PENDING_DOCUMENTS, PENDING_INFORMATION
 router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     // Optional filters

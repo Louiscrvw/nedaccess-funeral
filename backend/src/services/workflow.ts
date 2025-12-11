@@ -39,9 +39,9 @@ export async function getWorkflowDefinition(productKey: string): Promise<Workflo
   return wf;
 }
 
-export async function getOrInitWorkflowInstance(productKey: string, applicationId?: number, userId?: string) {
+export async function getOrInitWorkflowInstance(productKey: string, applicationId?: number, userId?: string, isAgentApplication: boolean = false) {
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  const existing = await QWorkflow.findWorkflowInstance(productKey, applicationId, userId);
+  const existing = await QWorkflow.findWorkflowInstance(productKey, applicationId, userId, isAgentApplication);
   if (existing.length) return existing[0];
   const def = await getWorkflowDefinition(productKey);
   const result = await QWorkflow.insertWorkflowInstance({
@@ -49,6 +49,7 @@ export async function getOrInitWorkflowInstance(productKey: string, applicationI
     ...(applicationId !== undefined ? { applicationId } : {}),
     ...(userId !== undefined ? { userId } : {}),
     currentState: def.initial,
+    isAgentApplication,
   });
   return result[0];
 }
@@ -102,6 +103,7 @@ export async function transitionWorkflow(params: {
   action?: string;
   to?: string;
   payload?: any;
+  isAgentApplication?: boolean;
 }) {
   console.log('[WORKFLOW_START]', {
     productKey: params.productKey,
@@ -110,7 +112,8 @@ export async function transitionWorkflow(params: {
     action: params.action,
     to: params.to,
     actorId: params.actorId,
-    actorRoles: params.actorRoles
+    actorRoles: params.actorRoles,
+    isAgentApplication: params.isAgentApplication
   });
 
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
@@ -118,13 +121,15 @@ export async function transitionWorkflow(params: {
   await qr.connect();
   await qr.startTransaction();
   try {
+    const isAgentApp = params.isAgentApplication || false;
     const rows = await QWorkflow.lockWorkflowInstance(
       params.productKey,
       params.applicationId,
       params.userId,
-      qr
+      qr,
+      isAgentApp
     );
-    const instance = rows[0] ?? (await getOrInitWorkflowInstance(params.productKey, params.applicationId, params.userId));
+    const instance = rows[0] ?? (await getOrInitWorkflowInstance(params.productKey, params.applicationId, params.userId, isAgentApp));
     const def = await getWorkflowDefinition(params.productKey);
     const state = findState(def, instance.current_state);
 
@@ -202,7 +207,7 @@ export async function transitionWorkflow(params: {
 
     // optional mirror applications.status for reporting
     if (params.applicationId) {
-      await QWorkflow.updateApplicationStatus(params.applicationId, t.to, qr);
+      await QWorkflow.updateApplicationStatus(params.applicationId, t.to, qr, isAgentApp);
     }
 
     await qr.commitTransaction();
@@ -227,6 +232,24 @@ export async function transitionWorkflow(params: {
       });
     }
 
+    // Send email notification for state transition (after commit, non-blocking)
+    if (params.applicationId) {
+      setImmediate(async () => {
+        try {
+          await sendWorkflowTransitionEmail({
+            applicationId: params.applicationId!,
+            fromState: state.key,
+            toState: t.to,
+            productKey: params.productKey,
+            notes: params.payload?.notes
+          });
+        } catch (err) {
+          console.error('[WORKFLOW] Email notification failed:', err);
+          // Don't throw - email failures shouldn't affect workflow
+        }
+      });
+    }
+
     return { from: state.key, to: t.to };
   } catch (e) {
     console.log('[WORKFLOW_ERROR]', {
@@ -242,9 +265,9 @@ export async function transitionWorkflow(params: {
   }
 }
 
-export async function getWorkflowInstance(productKey: string, applicationId?: number, userId?: string) {
+export async function getWorkflowInstance(productKey: string, applicationId?: number, userId?: string, isAgentApplication: boolean = false) {
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  const rows = await QWorkflow.findWorkflowInstance(productKey, applicationId, userId);
+  const rows = await QWorkflow.findWorkflowInstance(productKey, applicationId, userId, isAgentApplication);
   return rows[0] ?? null;
 }
 
@@ -280,4 +303,110 @@ export async function attemptAutoTransition(
   return { transitioned: false };
 }
 
-
+/**
+ * Send email notification for workflow state transitions
+ */
+async function sendWorkflowTransitionEmail(params: {
+  applicationId: number;
+  fromState: string;
+  toState: string;
+  productKey: string;
+  notes?: string;
+}): Promise<void> {
+  const { applicationId, toState, productKey, notes } = params;
+  
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // Get application and user details
+    const appRows = await AppDataSource.query(
+      `SELECT a.user_id, u.email, p.name as product_name 
+       FROM applications a 
+       JOIN users u ON u.id = a.user_id 
+       JOIN products p ON p.id = a.product_id 
+       WHERE a.id = @0`,
+      [applicationId]
+    );
+    
+    if (!appRows.length || !appRows[0]?.email) {
+      console.log(`[WORKFLOW_EMAIL] No user email found for application ${applicationId}`);
+      return;
+    }
+    
+    const { email, product_name: productName } = appRows[0];
+    
+    // Import email functions dynamically to avoid circular dependencies
+    const emailModule = await import('./email');
+    
+    // Send appropriate email based on target state
+    switch (toState) {
+      case 'SUBMITTED':
+        await emailModule.sendApplicationSubmitted({
+          email,
+          applicationId,
+          productName: productName || productKey,
+          submittedAt: new Date().toLocaleString('en-NA', { dateStyle: 'medium', timeStyle: 'short' }),
+        });
+        console.log(`[WORKFLOW_EMAIL] Sent SUBMITTED notification to ${email} for app ${applicationId}`);
+        break;
+        
+      case 'UNDER_REVIEW':
+        await emailModule.sendApplicationUnderReview({
+          email,
+          applicationId,
+          productName: productName || productKey,
+        });
+        console.log(`[WORKFLOW_EMAIL] Sent UNDER_REVIEW notification to ${email} for app ${applicationId}`);
+        break;
+        
+      case 'APPROVED':
+        await emailModule.sendApplicationApproved({
+          email,
+          applicationId,
+          productName: productName || productKey,
+          adminNotes: notes,
+        });
+        console.log(`[WORKFLOW_EMAIL] Sent APPROVED notification to ${email} for app ${applicationId}`);
+        break;
+        
+      case 'REJECTED':
+        await emailModule.sendApplicationRejected({
+          email,
+          applicationId,
+          productName: productName || productKey,
+          rejectionReason: notes || 'Your application did not meet our requirements',
+        });
+        console.log(`[WORKFLOW_EMAIL] Sent REJECTED notification to ${email} for app ${applicationId}`);
+        break;
+        
+      case 'COMPLETED':
+      case 'ONBOARDED':
+        await emailModule.sendApplicationCompleted({
+          email,
+          applicationId,
+          productName: productName || productKey,
+          adminNotes: notes,
+        });
+        console.log(`[WORKFLOW_EMAIL] Sent COMPLETED notification to ${email} for app ${applicationId}`);
+        break;
+        
+      case 'OFFERED':
+        await emailModule.sendOfferMade({
+          email,
+          applicationId,
+          productName: productName || productKey,
+          offerDetails: notes,
+        });
+        console.log(`[WORKFLOW_EMAIL] Sent OFFERED notification to ${email} for app ${applicationId}`);
+        break;
+        
+      default:
+        // No email for other states
+        console.log(`[WORKFLOW_EMAIL] No email template for state ${toState}`);
+        break;
+    }
+  } catch (err) {
+    console.error(`[WORKFLOW_EMAIL] Failed to send email for app ${applicationId} to state ${toState}:`, err);
+    // Don't re-throw - email failures shouldn't block workflow
+  }
+}

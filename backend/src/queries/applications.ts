@@ -23,6 +23,21 @@ export async function ensureNoDraftForProduct(userId: string, productId: number)
 	);
 }
 
+/**
+ * Check if user has any active (non-terminal) application for a product
+ * Terminal states: COMPLETED, REJECTED, CANCELLED, DISBURSEMENT, DECLINED, ONBOARDED
+ */
+export async function getActiveApplicationForProduct(userId: string, productId: number) {
+	return runQuery<any>(
+		`SELECT TOP 1 id, status, created_at 
+		 FROM applications 
+		 WHERE user_id=@0 AND product_id=@1 
+		   AND status NOT IN ('COMPLETED', 'REJECTED', 'CANCELLED', 'DISBURSEMENT', 'DECLINED', 'ONBOARDED')
+		 ORDER BY created_at DESC`,
+		[userId, productId]
+	);
+}
+
 export async function insertDraftApplication(userId: string, productId: number, formDefinitionId: number) {
 	return runQuery<any>(
 		"INSERT INTO applications (user_id, product_id, form_definition_id, status) OUTPUT INSERTED.id VALUES (@0,@1,@2,'DRAFT')",
@@ -416,12 +431,19 @@ export async function updateApplicationStatusByTable(
 export async function getSubmittedApplicationsWithPagination(
 	searchQuery: string | null,
 	offset: number,
-	size: number
+	size: number,
+	statuses?: string[]
 ) {
 	const params: any[] = [];
-	const statusIdx = params.length;
-	params.push('SUBMITTED');
-	let whereSql = `WHERE a.status = @${statusIdx}`;
+	
+	// Default to all post-submission statuses if not specified
+	const statusList = statuses || ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION'];
+	
+	// Build status IN clause
+	const statusPlaceholders = statusList.map((_, i) => `@${params.length + i}`).join(',');
+	params.push(...statusList);
+	
+	let whereSql = `WHERE a.status IN (${statusPlaceholders})`;
 	
 	if (searchQuery) {
 		const emailIdx = params.length;
@@ -476,13 +498,20 @@ export async function getSubmittedApplicationsWithPagination(
 /**
  * Count submitted applications with search
  * @param searchQuery - Optional search query (LIKE pattern)
+ * @param statuses - Optional array of statuses to filter by
  * @returns Count of submitted applications
  */
-export async function countSubmittedApplications(searchQuery: string | null) {
+export async function countSubmittedApplications(searchQuery: string | null, statuses?: string[]) {
 	const params: any[] = [];
-	const statusIdx = params.length;
-	params.push('SUBMITTED');
-	let whereSql = `WHERE a.status = @${statusIdx}`;
+	
+	// Default to all post-submission statuses if not specified
+	const statusList = statuses || ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION'];
+	
+	// Build status IN clause
+	const statusPlaceholders = statusList.map((_, i) => `@${params.length + i}`).join(',');
+	params.push(...statusList);
+	
+	let whereSql = `WHERE a.status IN (${statusPlaceholders})`;
 	
 	if (searchQuery) {
 		const emailIdx = params.length;
@@ -508,7 +537,7 @@ export async function countSubmittedApplications(searchQuery: string | null) {
 		) combined
 	`;
 	
-	return runQuery<any>(countQuery, searchQuery ? params : [params[0]]);
+	return runQuery<any>(countQuery, params);
 }
 
 /**
@@ -557,6 +586,353 @@ export async function getUserIdFromApplication(applicationId: number) {
 		'SELECT user_id FROM applications WHERE id=@0 UNION SELECT client_id FROM agent_applications WHERE id=@0',
 		[applicationId]
 	);
+}
+
+/**
+ * Get applications with status filter and pagination
+ * @param statuses - Array of statuses to filter by (null or empty = all non-draft)
+ * @param searchQuery - Optional search query (LIKE pattern)
+ * @param offset - Pagination offset
+ * @param size - Page size
+ * @returns Array of application rows
+ */
+export async function getApplicationsWithStatusFilter(
+	statuses: string[] | null,
+	searchQuery: string | null,
+	offset: number,
+	size: number
+) {
+	const params: any[] = [];
+	
+	// Build status filter
+	let statusFilter: string;
+	if (statuses && statuses.length > 0) {
+		const statusPlaceholders = statuses.map((_, i) => `@${params.length + i}`).join(',');
+		statuses.forEach(s => params.push(s));
+		statusFilter = `a.status IN (${statusPlaceholders})`;
+	} else {
+		// Default: exclude DRAFT
+		params.push('DRAFT');
+		statusFilter = `a.status <> @${params.length - 1}`;
+	}
+	
+	let whereSql = `WHERE ${statusFilter}`;
+	
+	if (searchQuery) {
+		const emailIdx = params.length;
+		params.push(searchQuery);
+		const nameIdx = params.length;
+		params.push(searchQuery);
+		const keyIdx = params.length;
+		params.push(searchQuery);
+		whereSql += ` AND (u.email LIKE @${emailIdx} OR p.name LIKE @${nameIdx} OR p.key_slug LIKE @${keyIdx})`;
+	}
+	
+	const offsetIdx = params.length;
+	params.push(offset);
+	const sizeIdx = params.length;
+	params.push(size);
+	
+	// Build status filter for agent applications
+	let agentStatusFilter: string;
+	if (statuses && statuses.length > 0) {
+		const statusPlaceholders = statuses.map((_, i) => `@${i}`).join(',');
+		agentStatusFilter = `aa.status IN (${statusPlaceholders})`;
+	} else {
+		agentStatusFilter = `aa.status <> @0`;
+	}
+	
+	const userAppsQuery = `
+		SELECT a.id, a.user_id, a.product_id, a.status, a.submitted_at, a.created_at, a.updated_at,
+		       u.email AS user_email,
+		       p.key_slug AS product_key, p.name AS product_name,
+		       'user' as source
+		FROM applications a
+		JOIN users u ON u.id = a.user_id
+		JOIN products p ON p.id = a.product_id
+		${whereSql}
+	`;
+	
+	const agentAppsQuery = `
+		SELECT aa.id, aa.client_id as user_id, aa.product_id, aa.status, aa.submitted_at, aa.created_at, aa.updated_at,
+		       u.email AS user_email,
+		       p.key_slug AS product_key, p.name AS product_name,
+		       'agent' as source
+		FROM agent_applications aa
+		JOIN users u ON u.id = aa.client_id
+		JOIN products p ON p.id = aa.product_id
+		${whereSql.replace(/a\.status/g, 'aa.status')}
+	`;
+	
+	const combinedQuery = `
+		SELECT * FROM (
+			${userAppsQuery}
+			UNION ALL
+			${agentAppsQuery}
+		) combined
+		ORDER BY updated_at DESC
+		OFFSET @${offsetIdx} ROWS FETCH NEXT @${sizeIdx} ROWS ONLY
+	`;
+	
+	return runQuery<any>(combinedQuery, params);
+}
+
+/**
+ * Count applications with status filter
+ * @param statuses - Array of statuses to filter by (null or empty = all non-draft)
+ * @param searchQuery - Optional search query (LIKE pattern)
+ * @returns Count of applications
+ */
+export async function countApplicationsWithStatusFilter(
+	statuses: string[] | null,
+	searchQuery: string | null
+) {
+	const params: any[] = [];
+	
+	// Build status filter
+	let statusFilter: string;
+	if (statuses && statuses.length > 0) {
+		const statusPlaceholders = statuses.map((_, i) => `@${params.length + i}`).join(',');
+		statuses.forEach(s => params.push(s));
+		statusFilter = `a.status IN (${statusPlaceholders})`;
+	} else {
+		// Default: exclude DRAFT
+		params.push('DRAFT');
+		statusFilter = `a.status <> @${params.length - 1}`;
+	}
+	
+	let whereSql = `WHERE ${statusFilter}`;
+	
+	if (searchQuery) {
+		const emailIdx = params.length;
+		params.push(searchQuery);
+		const nameIdx = params.length;
+		params.push(searchQuery);
+		const keyIdx = params.length;
+		params.push(searchQuery);
+		whereSql += ` AND (u.email LIKE @${emailIdx} OR p.name LIKE @${nameIdx} OR p.key_slug LIKE @${keyIdx})`;
+	}
+	
+	const countQuery = `
+		SELECT COUNT(*) AS cnt FROM (
+			SELECT a.id FROM applications a
+			JOIN users u ON u.id = a.user_id
+			JOIN products p ON p.id = a.product_id
+			${whereSql}
+			UNION ALL
+			SELECT aa.id FROM agent_applications aa
+			JOIN users u ON u.id = aa.client_id
+			JOIN products p ON p.id = aa.product_id
+			${whereSql.replace(/a\.status/g, 'aa.status')}
+		) combined
+	`;
+	
+	return runQuery<any>(countQuery, params);
+}
+
+/**
+ * Get application with full details including user, identity, and KYC data
+ * For regular applications
+ * @param applicationId - Application ID
+ * @returns Application row with all related data or empty array
+ */
+export async function getApplicationFullWithIdentity(applicationId: number) {
+	return runQuery<any>(
+		`SELECT TOP 1 
+			a.id, a.user_id, a.product_id, a.status,
+			CONVERT(VARCHAR(33), a.created_at, 127) as created_at,
+			CONVERT(VARCHAR(33), a.updated_at, 127) as updated_at,
+			CONVERT(VARCHAR(33), a.submitted_at, 127) as submitted_at,
+			p.key_slug as product_key, p.name as product_name,
+			u.email as user_email, u.cell_phone as user_cell_phone,
+			u.kyc_status,
+			u.onboarded_by_agent_id,
+			agent.email as agent_email,
+			-- Identity data
+			i.first_name, i.last_name, i.middle_name, i.id_number, i.id_type,
+			i.date_of_birth, i.sex, i.nationality, i.title,
+			CONVERT(VARCHAR(33), i.created_at, 127) as identity_created_at,
+			i.kyc_session_id,
+			-- KYC Session data
+			ks.status as kyc_session_status, 
+			CONVERT(VARCHAR(33), ks.created_at, 127) as kyc_session_created_at,
+			CONVERT(VARCHAR(33), ks.updated_at, 127) as kyc_session_updated_at,
+			'user' as source
+		FROM applications a
+		JOIN users u ON u.id = a.user_id
+		JOIN products p ON p.id = a.product_id
+		LEFT JOIN users agent ON agent.id = u.onboarded_by_agent_id
+		LEFT JOIN identities i ON i.user_id = u.id
+		LEFT JOIN kyc_sessions ks ON ks.id = i.kyc_session_id
+		WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get agent application with full details including client, identity, and KYC data
+ * For agent-created applications
+ * @param applicationId - Application ID
+ * @returns Application row with all related data or empty array
+ */
+export async function getAgentApplicationFullWithIdentity(applicationId: number) {
+	return runQuery<any>(
+		`SELECT TOP 1 
+			aa.id, aa.client_id as user_id, aa.product_id, aa.status,
+			CONVERT(VARCHAR(33), aa.created_at, 127) as created_at,
+			CONVERT(VARCHAR(33), aa.updated_at, 127) as updated_at,
+			CONVERT(VARCHAR(33), aa.submitted_at, 127) as submitted_at,
+			p.key_slug as product_key, p.name as product_name,
+			u.email as user_email, u.cell_phone as user_cell_phone,
+			u.kyc_status,
+			aa.agent_id as onboarded_by_agent_id,
+			agent.email as agent_email,
+			-- Identity data
+			i.first_name, i.last_name, i.middle_name, i.id_number, i.id_type,
+			i.date_of_birth, i.sex, i.nationality, i.title,
+			CONVERT(VARCHAR(33), i.created_at, 127) as identity_created_at,
+			i.kyc_session_id,
+			-- KYC Session data
+			ks.status as kyc_session_status,
+			CONVERT(VARCHAR(33), ks.created_at, 127) as kyc_session_created_at,
+			CONVERT(VARCHAR(33), ks.updated_at, 127) as kyc_session_updated_at,
+			'agent' as source
+		FROM agent_applications aa
+		JOIN users u ON u.id = aa.client_id
+		JOIN products p ON p.id = aa.product_id
+		LEFT JOIN users agent ON agent.id = aa.agent_id
+		LEFT JOIN identities i ON i.user_id = u.id
+		LEFT JOIN kyc_sessions ks ON ks.id = i.kyc_session_id
+		WHERE aa.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Save loan offer to application answers
+ * @param applicationId - Application ID
+ * @param offerData - Offer details to save
+ * @param runner - Optional query runner for transactions
+ */
+export async function saveOfferToApplication(
+	applicationId: number,
+	offerData: {
+		approved_amount: number;
+		interest_rate: number;
+		loan_term_months: number;
+		monthly_payment: number;
+		expires_at: string;
+	},
+	runner?: QueryRunner
+) {
+	const fields = [
+		{ key: 'offer.approved_amount', value: JSON.stringify(offerData.approved_amount) },
+		{ key: 'offer.interest_rate', value: JSON.stringify(offerData.interest_rate) },
+		{ key: 'offer.loan_term_months', value: JSON.stringify(offerData.loan_term_months) },
+		{ key: 'offer.monthly_payment', value: JSON.stringify(offerData.monthly_payment) },
+		{ key: 'offer.expires_at', value: JSON.stringify(offerData.expires_at) },
+	];
+	
+	for (const field of fields) {
+		await runQuery(
+			`MERGE application_answers AS target
+			 USING (SELECT @0 AS application_id, @1 AS field_key) AS source
+			 ON target.application_id = source.application_id AND target.field_key = source.field_key
+			 WHEN MATCHED THEN
+			   UPDATE SET field_value = @2, updated_at = GETUTCDATE()
+			 WHEN NOT MATCHED THEN
+			   INSERT (application_id, field_key, field_value, created_at, updated_at)
+			   VALUES (@0, @1, @2, GETUTCDATE(), GETUTCDATE());`,
+			[applicationId, field.key, field.value],
+			runner
+		);
+	}
+}
+
+/**
+ * Get loan offer details from application answers
+ * @param applicationId - Application ID
+ * @param runner - Optional query runner
+ * @returns Offer data or null if no offer exists
+ */
+export async function getOfferFromApplication(
+	applicationId: number,
+	runner?: QueryRunner
+): Promise<{
+	approved_amount: number | null;
+	interest_rate: number | null;
+	loan_term_months: number | null;
+	monthly_payment: number | null;
+	expires_at: string | null;
+	user_decision: string | null;
+	decided_at: string | null;
+} | null> {
+	const rows = await runQuery<any[]>(
+		`SELECT field_key, field_value
+		 FROM application_answers
+		 WHERE application_id = @0 AND field_key LIKE 'offer.%'`,
+		[applicationId],
+		runner
+	);
+	
+	if (rows.length === 0) {
+		return null;
+	}
+	
+	const offer: any = {
+		approved_amount: null,
+		interest_rate: null,
+		loan_term_months: null,
+		monthly_payment: null,
+		expires_at: null,
+		user_decision: null,
+		decided_at: null,
+	};
+	
+	for (const row of rows) {
+		const key = row.field_key.replace('offer.', '');
+		try {
+			offer[key] = row.field_value ? JSON.parse(row.field_value) : null;
+		} catch {
+			offer[key] = row.field_value;
+		}
+	}
+	
+	return offer;
+}
+
+/**
+ * Save client's offer decision
+ * @param applicationId - Application ID
+ * @param decision - ACCEPT or REJECT
+ * @param runner - Optional query runner
+ */
+export async function saveOfferDecision(
+	applicationId: number,
+	decision: 'ACCEPT' | 'REJECT',
+	runner?: QueryRunner
+) {
+	const decidedAt = new Date().toISOString();
+	
+	const fields = [
+		{ key: 'offer.user_decision', value: JSON.stringify(decision) },
+		{ key: 'offer.decided_at', value: JSON.stringify(decidedAt) },
+	];
+	
+	for (const field of fields) {
+		await runQuery(
+			`MERGE application_answers AS target
+			 USING (SELECT @0 AS application_id, @1 AS field_key) AS source
+			 ON target.application_id = source.application_id AND target.field_key = source.field_key
+			 WHEN MATCHED THEN
+			   UPDATE SET field_value = @2, updated_at = GETUTCDATE()
+			 WHEN NOT MATCHED THEN
+			   INSERT (application_id, field_key, field_value, created_at, updated_at)
+			   VALUES (@0, @1, @2, GETUTCDATE(), GETUTCDATE());`,
+			[applicationId, field.key, field.value],
+			runner
+		);
+	}
 }
 
 

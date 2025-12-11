@@ -1,0 +1,221 @@
+﻿[TAILING] Tailing last 100 lines for [backend-staging] process (change the value with --lines option)
+/home/deployer/.pm2/logs/backend-staging-error.log last 100 lines:
+71|backend |         at readableAddChunkPushObjectMode (node:internal/streams/readable:538:3)
+71|backend |         at Readable.push (node:internal/streams/readable:393:5)
+71|backend |         at nextAsync (node:internal/streams/from:194:22) {
+71|backend |       code: 'EREQUEST',
+71|backend |       originalError: [Error],
+71|backend |       number: 207,
+71|backend |       lineNumber: 5,
+71|backend |       state: 1,
+71|backend |       class: 16,
+71|backend |       serverName: 'WIN-95ADPH7REMS',
+71|backend |       procName: ''
+71|backend |     }
+71|backend |   ]
+71|backend | }
+71|backend | ΓÜá∩╕Å  Nedbank API is disabled (NEDBANK_API_ENABLED=false)
+71|backend | ΓÜá∩╕Å  Nedbank API is disabled (NEDBANK_API_ENABLED=false)
+71|backend | QueryFailedError: Error: The DELETE statement conflicted with the REFERENCE constraint "fk_kyc_sessions_id_front". The conflict occurred in database "nedaccess", table "dbo.kyc_sessions", column 'id_front_doc_id'.
+71|backend |     at /var/www/backend-staging/releases/20251202095259/node_modules/typeorm/driver/sqlserver/SqlServerQueryRunner.js:204:30
+71|backend |     at /var/www/backend-staging/releases/20251202095259/node_modules/mssql/lib/base/request.js:440:25
+71|backend |     at Request.userCallback (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/lib/tedious/request.js:492:15)
+71|backend |     at Request.callback (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/node_modules/tedious/lib/request.js:239:14)
+71|backend |     at Parser.onEndOfMessage (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/node_modules/tedious/lib/connection.js:2653:22)
+71|backend |     at Object.onceWrapper (node:events:638:28)
+71|backend |     at Parser.emit (node:events:524:28)
+71|backend |     at Readable.<anonymous> (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/node_modules/tedious/lib/token/token-stream-parser.js:25:12)
+71|backend |     at Readable.emit (node:events:524:28)
+71|backend |     at endReadableNT (node:internal/streams/readable:1698:12) {
+71|backend |   query: 'DELETE FROM kyc_documents WHERE user_id = @0',
+71|backend |   parameters: [ '45' ],
+71|backend |   driverError: RequestError: The DELETE statement conflicted with the REFERENCE constraint "fk_kyc_sessions_id_front". The conflict occurred in database "nedaccess", table "dbo.kyc_sessions", column 'id_front_doc_id'.
+71|backend |       at handleError (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/lib/tedious/request.js:384:15)
+71|backend |       at Connection.emit (node:events:524:28)
+71|backend |       at Connection.emit (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/node_modules/tedious/lib/connection.js:970:18)
+71|backend |       at RequestTokenHandler.onErrorMessage (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/node_modules/tedious/lib/token/handler.js:284:21)
+71|backend |       at Readable.<anonymous> (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/node_modules/tedious/lib/token/token-stream-parser.js:19:33)
+71|backend |       at Readable.emit (node:events:524:28)
+71|backend |       at addChunk (node:internal/streams/readable:561:12)
+71|backend |       at readableAddChunkPushObjectMode (node:internal/streams/readable:538:3)
+71|backend |       at Readable.push (node:internal/streams/readable:393:5)
+71|backend |       at nextAsync (node:internal/streams/from:194:22) {
+71|backend |     code: 'EREQUEST',
+71|backend |     originalError: Error: The DELETE statement conflicted with the REFERENCE constraint "fk_kyc_sessions_id_front". The conflict occurred in database "nedaccess", table "dbo.kyc_sessions", column 'id_front_doc_id'.
+71|backend |         at handleError (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/lib/tedious/request.js:382:19)
+71|backend |         at Connection.emit (node:events:524:28)
+71|backend |         at Connection.emit (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/node_modules/tedious/lib/connection.js:970:18)
+71|backend |         at RequestTokenHandler.onErrorMessage (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/node_modules/tedious/lib/token/handler.js:284:21)
+71|backend |         at Readable.<anonymous> (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/node_modules/tedious/lib/token/token-stream-parser.js:19:33)
+71|backend |         at Readable.emit (node:events:524:28)
+71|backend |         at addChunk (node:internal/streams/readable:561:12)
+71|backend |         at readableAddChunkPushObjectMode (node:internal/streams/readable:538:3)
+71|backend |         at Readable.push (node:internal/streams/readable:393:5)
+71|backend |         at nextAsync (node:internal/streams/from:194:22) {
+71|backend |       info: [ErrorMessageToken]
+71|backend |     },
+71|backend |     number: 547,
+71|backend |     lineNumber: 1,
+71|backend |     state: undefined,
+71|backend |     class: 16,
+71|backend |     serverName: 'WIN-95ADPH7REMS',
+71|backend |     procName: '',
+71|backend |     precedingErrors: []
+71|backend |   },
+71|backend |   code: 'EREQUEST',
+71|backend |   originalError: Error: The DELETE statement conflicted with the REFERENCE constraint "fk_kyc_sessions_id_front". The conflict occurred in database "nedaccess", table "dbo.kyc_sessions", column 'id_front_doc_id'.
+71|backend |       at handleError (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/lib/tedious/request.js:382:19)
+71|backend |       at Connection.emit (node:events:524:28)
+71|backend |       at Connection.emit (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/node_modules/tedious/lib/connection.js:970:18)
+71|backend |       at RequestTokenHandler.onErrorMessage (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/node_modules/tedious/lib/token/handler.js:284:21)
+71|backend |       at Readable.<anonymous> (/var/www/backend-staging/releases/20251202095259/node_modules/mssql/node_modules/tedious/lib/token/token-stream-parser.js:19:33)
+71|backend |       at Readable.emit (node:events:524:28)
+71|backend |       at addChunk (node:internal/streams/readable:561:12)
+71|backend |       at readableAddChunkPushObjectMode (node:internal/streams/readable:538:3)
+71|backend |       at Readable.push (node:internal/streams/readable:393:5)
+71|backend |       at nextAsync (node:internal/streams/from:194:22) {
+71|backend |     info: ErrorMessageToken {
+71|backend |       name: 'ERROR',
+71|backend |       handlerName: 'onErrorMessage',
+71|backend |       number: 547,
+71|backend |       state: 0,
+71|backend |       class: 16,
+71|backend |       message: `The DELETE statement conflicted with the REFERENCE constraint "fk_kyc_sessions_id_front". The conflict occurred in database "nedaccess", table "dbo.kyc_sessions", column 'id_front_doc_id'.`,
+71|backend |       serverName: 'WIN-95ADPH7REMS',
+71|backend |       procName: '',
+71|backend |       lineNumber: 1
+71|backend |     }
+71|backend |   },
+71|backend |   number: 547,
+71|backend |   lineNumber: 1,
+71|backend |   state: undefined,
+71|backend |   class: 16,
+71|backend |   serverName: 'WIN-95ADPH7REMS',
+71|backend |   procName: '',
+71|backend |   precedingErrors: []
+71|backend | }
+71|backend | ΓÜá∩╕Å  Nedbank API is disabled (NEDBANK_API_ENABLED=false)
+71|backend | ΓÜá∩╕Å  Nedbank API is disabled (NEDBANK_API_ENABLED=false)
+71|backend | [paytoday_login_failed] keycloak_token_failed:401:{"error":"invalid_grant","error_description":"Invalid user credentials"}
+71|backend | ΓÜá∩╕Å  Nedbank API is disabled (NEDBANK_API_ENABLED=false)
+71|backend | ΓÜá∩╕Å  Nedbank API is disabled (NEDBANK_API_ENABLED=false)
+71|backend | ΓÜá∩╕Å  Nedbank API is disabled (NEDBANK_API_ENABLED=false)
+
+/home/deployer/.pm2/logs/backend-staging-out.log last 100 lines:
+71|backend | ΓÜá∩╕Å [2025-12-02T13:12:45.283Z] 304 28ms GET /applications/4/documents uid=45 cookie=y size=0B
+71|backend | {"ts":"2025-12-02T13:12:45.370Z","phase":"start","method":"POST","path":"/auth/refresh","userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend | ≡ƒîÉ [2025-12-02T13:12:45.370Z] CORS Check: origin="https://nedaccess.today-ww.net", NODE_ENV="production", corsAllowedOrigins="https://NedAccess.today-ww.net"
+71|backend | Γ£à [2025-12-02T13:12:45.370Z] CORS: Production origin allowed: https://nedaccess.today-ww.net
+71|backend | ≡ƒôÑ [2025-12-02T13:12:45.372Z] POST /auth/refresh - Origin: https://nedaccess.today-ww.net, IP: 102.208.216.177, User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb...
+71|backend | [REFRESH] Refresh request received {
+71|backend |   hasRefreshToken: true,
+71|backend |   cookiesPresent: [ 'refreshToken', 'accessToken' ],
+71|backend |   path: '/auth/refresh',
+71|backend |   url: '/auth/refresh'
+71|backend | }
+71|backend | {"ts":"2025-12-02T13:12:45.404Z","phase":"end","method":"POST","path":"/auth/refresh","status":200,"durationMs":34.17,"userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend | Γ£à [2025-12-02T13:12:45.372Z] 200 32ms POST /auth/refresh uid=anon cookie=y size=455B
+71|backend | ≡ƒîÉ [2025-12-02T13:12:45.372Z] CORS Response: Access-Control-Allow-Origin=https://nedaccess.today-ww.net
+71|backend | {"ts":"2025-12-02T13:13:17.463Z","phase":"start","method":"POST","path":"/uploads","userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend | ≡ƒîÉ [2025-12-02T13:13:17.463Z] CORS Check: origin="https://nedaccess.today-ww.net", NODE_ENV="production", corsAllowedOrigins="https://NedAccess.today-ww.net"
+71|backend | Γ£à [2025-12-02T13:13:17.463Z] CORS: Production origin allowed: https://nedaccess.today-ww.net
+71|backend | ≡ƒôÑ [2025-12-02T13:13:17.465Z] POST /uploads - Origin: https://nedaccess.today-ww.net, IP: 102.208.216.177, User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb...
+71|backend | {"ts":"2025-12-02T13:13:17.600Z","phase":"end","method":"POST","path":"/uploads","status":201,"durationMs":136.72,"userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend | Γ£à [2025-12-02T13:13:17.465Z] 201 135ms POST /uploads uid=45 cookie=y size=199B
+71|backend | ≡ƒîÉ [2025-12-02T13:13:17.465Z] CORS Response: Access-Control-Allow-Origin=https://nedaccess.today-ww.net
+71|backend | {"ts":"2025-12-02T13:13:17.661Z","phase":"start","method":"POST","path":"/applications/4/documents","userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend | ≡ƒîÉ [2025-12-02T13:13:17.662Z] CORS Check: origin="https://nedaccess.today-ww.net", NODE_ENV="production", corsAllowedOrigins="https://NedAccess.today-ww.net"
+71|backend | Γ£à [2025-12-02T13:13:17.662Z] CORS: Production origin allowed: https://nedaccess.today-ww.net
+71|backend | ≡ƒôÑ [2025-12-02T13:13:17.664Z] POST /applications/4/documents - Origin: https://nedaccess.today-ww.net, IP: 102.208.216.177, User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb...
+71|backend | [AUTH] Checking application ownership { applicationId: '4', userId: '45' }
+71|backend | [AUTH] Regular applications query result: { found: true, rows: [ { user_id: '45' } ] }
+71|backend | [AUTH] Regular application ownership check: {
+71|backend |   ownerId: '45',
+71|backend |   userId: '45',
+71|backend |   isOwner: true,
+71|backend |   ownerType: 'string',
+71|backend |   userIdType: 'string'
+71|backend | }
+71|backend | [AUTH] Final auth check: {
+71|backend |   isOwner: true,
+71|backend |   hasRole: false,
+71|backend |   isAdminOrOps: false,
+71|backend |   role: undefined,
+71|backend |   userRoles: [ 'user' ]
+71|backend | }
+71|backend | [DOCUMENT_REGISTER] Starting registration: {
+71|backend |   applicationId: 4,
+71|backend |   docKey: 'bank_statement',
+71|backend |   tempId: 103,
+71|backend |   userId: '45',
+71|backend |   userRoles: [ 'user' ]
+71|backend | }
+71|backend | [DOCUMENT_REGISTER] Fetching temp upload: { tempId: 103, userId: '45' }
+71|backend | [DOCUMENT_REGISTER] Temp upload query result: { found: true, tempUserId: 45, requestUserId: '45' }
+71|backend | [DOCUMENT_REGISTER] User does not own temp upload: { tempUserId: 45, userId: '45' }
+71|backend | {"ts":"2025-12-02T13:13:17.709Z","phase":"end","method":"POST","path":"/applications/4/documents","status":403,"durationMs":48.17,"userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend | Γ¥î [2025-12-02T13:13:17.664Z] 403 46ms POST /applications/4/documents uid=45 cookie=y size=33B
+71|backend | ≡ƒîÉ [2025-12-02T13:13:17.664Z] CORS Response: Access-Control-Allow-Origin=https://nedaccess.today-ww.net
+71|backend | {"ts":"2025-12-02T13:13:35.689Z","phase":"start","method":"POST","path":"/uploads","userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend | ≡ƒîÉ [2025-12-02T13:13:35.689Z] CORS Check: origin="https://nedaccess.today-ww.net", NODE_ENV="production", corsAllowedOrigins="https://NedAccess.today-ww.net"
+71|backend | Γ£à [2025-12-02T13:13:35.689Z] CORS: Production origin allowed: https://nedaccess.today-ww.net
+71|backend | ≡ƒôÑ [2025-12-02T13:13:35.690Z] POST /uploads - Origin: https://nedaccess.today-ww.net, IP: 102.208.216.177, User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb...
+71|backend | {"ts":"2025-12-02T13:13:35.722Z","phase":"end","method":"POST","path":"/uploads","status":201,"durationMs":32.77,"userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend | Γ£à [2025-12-02T13:13:35.690Z] 201 32ms POST /uploads uid=45 cookie=y size=179B
+71|backend | ≡ƒîÉ [2025-12-02T13:13:35.690Z] CORS Response: Access-Control-Allow-Origin=https://nedaccess.today-ww.net
+71|backend | {"ts":"2025-12-02T13:13:35.795Z","phase":"start","method":"POST","path":"/applications/4/documents","userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend | ≡ƒîÉ [2025-12-02T13:13:35.796Z] CORS Check: origin="https://nedaccess.today-ww.net", NODE_ENV="production", corsAllowedOrigins="https://NedAccess.today-ww.net"
+71|backend | Γ£à [2025-12-02T13:13:35.796Z] CORS: Production origin allowed: https://nedaccess.today-ww.net
+71|backend | ≡ƒôÑ [2025-12-02T13:13:35.798Z] POST /applications/4/documents - Origin: https://nedaccess.today-ww.net, IP: 102.208.216.177, User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb...
+71|backend | [AUTH] Checking application ownership { applicationId: '4', userId: '45' }
+71|backend | [AUTH] Regular applications query result: { found: true, rows: [ { user_id: '45' } ] }
+71|backend | [AUTH] Regular application ownership check: {
+71|backend |   ownerId: '45',
+71|backend |   userId: '45',
+71|backend |   isOwner: true,
+71|backend |   ownerType: 'string',
+71|backend |   userIdType: 'string'
+71|backend | }
+71|backend | [AUTH] Final auth check: {
+71|backend |   isOwner: true,
+71|backend |   hasRole: false,
+71|backend |   isAdminOrOps: false,
+71|backend |   role: undefined,
+71|backend |   userRoles: [ 'user' ]
+71|backend | }
+71|backend | [DOCUMENT_REGISTER] Starting registration: {
+71|backend |   applicationId: 4,
+71|backend |   docKey: 'payslip',
+71|backend |   tempId: 104,
+71|backend |   userId: '45',
+71|backend |   userRoles: [ 'user' ]
+71|backend | }
+71|backend | [DOCUMENT_REGISTER] Fetching temp upload: { tempId: 104, userId: '45' }
+71|backend | [DOCUMENT_REGISTER] Temp upload query result: { found: true, tempUserId: 45, requestUserId: '45' }
+71|backend | [DOCUMENT_REGISTER] User does not own temp upload: { tempUserId: 45, userId: '45' }
+71|backend | {"ts":"2025-12-02T13:13:35.832Z","phase":"end","method":"POST","path":"/applications/4/documents","status":403,"durationMs":36.05,"userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend | Γ¥î [2025-12-02T13:13:35.798Z] 403 34ms POST /applications/4/documents uid=45 cookie=y size=33B
+71|backend | ≡ƒîÉ [2025-12-02T13:13:35.798Z] CORS Response: Access-Control-Allow-Origin=https://nedaccess.today-ww.net
+71|backend | {"ts":"2025-12-02T13:14:09.689Z","phase":"start","method":"GET","path":"/applications/4/documents","userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend | ≡ƒîÉ [2025-12-02T13:14:09.689Z] CORS: No origin header - allowing request
+71|backend | ≡ƒôÑ [2025-12-02T13:14:09.690Z] GET /applications/4/documents - Origin: none, IP: 102.208.216.177, User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb...
+71|backend | [DOCUMENTS] Found documents for application: { applicationId: 4, isAgentApp: false, count: 0 }
+71|backend | {"ts":"2025-12-02T13:14:09.780Z","phase":"end","method":"GET","path":"/applications/4/documents","status":200,"durationMs":90.82,"userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend | Γ£à [2025-12-02T13:14:09.690Z] 200 90ms GET /applications/4/documents uid=45 cookie=y size=12B
+
+71|backend-staging  | {"ts":"2025-12-02T13:15:30.573Z","phase":"start","method":"GET","path":"/applications/4/documents","userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend-staging  | ≡ƒîÉ [2025-12-02T13:15:30.573Z] CORS: No origin header - allowing request
+71|backend-staging  | ≡ƒôÑ [2025-12-02T13:15:30.574Z] GET /applications/4/documents - Origin: none, IP: 102.208.216.177, User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb...
+71|backend-staging  | [DOCUMENTS] Found documents for application: { applicationId: 4, isAgentApp: false, count: 0 }
+71|backend-staging  | {"ts":"2025-12-02T13:15:30.827Z","phase":"end","method":"GET","path":"/applications/4/documents","status":200,"durationMs":254.41,"userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend-staging  | Γ£à [2025-12-02T13:15:30.574Z] 200 253ms GET /applications/4/documents uid=45 cookie=y size=12B
+71|backend-staging  | {"ts":"2025-12-02T13:15:32.292Z","phase":"start","method":"GET","path":"/kyc/status?days=90","userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend-staging  | ≡ƒîÉ [2025-12-02T13:15:32.292Z] CORS: No origin header - allowing request
+71|backend-staging  | ≡ƒôÑ [2025-12-02T13:15:32.293Z] GET /kyc/status - Origin: none, IP: 102.208.216.177, User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb...
+71|backend-staging  | {"ts":"2025-12-02T13:15:32.323Z","phase":"end","method":"GET","path":"/kyc/status?days=90","status":200,"durationMs":31.23,"userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend-staging  | Γ£à [2025-12-02T13:15:32.293Z] 200 30ms GET /kyc/status uid=45 cookie=y size=181B
+71|backend-staging  | {"ts":"2025-12-02T13:15:32.382Z","phase":"start","method":"GET","path":"/profile/complete","userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend-staging  | ≡ƒîÉ [2025-12-02T13:15:32.382Z] CORS: No origin header - allowing request
+71|backend-staging  | ≡ƒôÑ [2025-12-02T13:15:32.383Z] GET /profile/complete - Origin: none, IP: 102.208.216.177, User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb...
+71|backend-staging  | {"ts":"2025-12-02T13:15:32.459Z","phase":"end","method":"GET","path":"/profile/complete","status":200,"durationMs":77.53,"userId":null,"apiKey":null,"ip":"102.208.216.177"}
+71|backend-staging  | Γ£à [2025-12-02T13:15:32.383Z] 200 76ms GET /profile/complete uid=45 cookie=y size=1219B

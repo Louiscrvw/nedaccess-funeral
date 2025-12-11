@@ -8,6 +8,19 @@ import { ApplicationsApi } from '../lib/api';
 import type { WorkflowActionsResponse } from '../lib/api';
 import logger from '../lib/logger';
 
+interface WorkflowState {
+  key: string;
+  label: string;
+  canEdit: boolean;
+  isTerminal: boolean;
+}
+
+interface WorkflowAction {
+  action?: string;
+  to: string;
+  label?: string;
+}
+
 interface UseWorkflowOptions {
   applicationId: number | string;
   autoRefresh?: boolean;
@@ -15,8 +28,8 @@ interface UseWorkflowOptions {
 }
 
 interface UseWorkflowReturn {
-  state: WorkflowActionsResponse['state'];
-  actions: WorkflowActionsResponse['actions'];
+  state: WorkflowState | null;
+  actions: WorkflowAction[];
   loading: boolean;
   error: string | null;
   transition: (request: { action?: string; to?: string; payload?: any }) => Promise<void>;
@@ -28,8 +41,8 @@ export function useWorkflow({
   autoRefresh = false,
   refreshInterval = 5000
 }: UseWorkflowOptions): UseWorkflowReturn {
-  const [state, setState] = useState<WorkflowActionsResponse['state']>(null);
-  const [actions, setActions] = useState<WorkflowActionsResponse['actions']>([]);
+  const [state, setState] = useState<WorkflowState | null>(null);
+  const [actions, setActions] = useState<WorkflowAction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,16 +51,22 @@ export function useWorkflow({
       logger.info('WORKFLOW', 'Fetching workflow actions', { applicationId });
       
       const response = await ApplicationsApi.getWorkflowActions(applicationId);
-      const data = response.data;
+      const data: WorkflowActionsResponse = response.data;
 
-      setState(data.state);
-      setActions(data.actions);
+      // Map new API response to internal state structure
+      setState({
+        key: data.currentState,
+        label: data.currentState,
+        canEdit: data.availableTransitions.length > 0,
+        isTerminal: data.isTerminal
+      });
+      setActions(data.availableTransitions);
       setError(null);
       
       logger.info('WORKFLOW', 'Workflow state fetched successfully', {
         applicationId,
-        currentState: data.state?.key,
-        availableActions: data.actions.length
+        currentState: data.currentState,
+        availableActions: data.availableTransitions.length
       });
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to fetch workflow';

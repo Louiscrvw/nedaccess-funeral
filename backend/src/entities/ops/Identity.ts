@@ -43,6 +43,25 @@ export class Identity {
   @Column({ name: 'residence_status', type: 'nvarchar', length: 50, nullable: true })
   residenceStatus!: string | null;
 
+  @Column({ name: 'marital_status', type: 'nvarchar', length: 50, nullable: true })
+  maritalStatus!: string | null;
+
+  // Spouse details (for married in community of property)
+  @Column({ name: 'married_in_community_of_property', type: 'bit', nullable: true })
+  marriedInCommunityOfProperty!: boolean | null;
+
+  @Column({ name: 'spouse_first_name', type: 'nvarchar', length: 160, nullable: true })
+  spouseFirstName!: string | null;
+
+  @Column({ name: 'spouse_last_name', type: 'nvarchar', length: 160, nullable: true })
+  spouseLastName!: string | null;
+
+  @Column({ name: 'spouse_id_number', type: 'nvarchar', length: 64, nullable: true })
+  spouseIdNumber!: string | null;
+
+  @Column({ name: 'spouse_date_of_birth', type: 'date', nullable: true })
+  spouseDateOfBirth!: string | null;
+
   @Column({ name: 'id_type', type: 'nvarchar', length: 50, nullable: true })
   idType!: string | null;
 

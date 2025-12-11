@@ -279,6 +279,7 @@ router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (
           cell_phone,
           username,
           onboarded_by_agent_id,
+          kyc_status,
           created_at
         FROM users 
         WHERE email = @0
@@ -291,6 +292,7 @@ router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (
           cell_phone,
           username,
           onboarded_by_agent_id,
+          kyc_status,
           created_at
         FROM users 
         WHERE cell_phone = @0
@@ -298,19 +300,38 @@ router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (
     } else if (idNumber) {
       // Search by ID number with optional ID type filter
       if (idType) {
-        // Search with specific ID type
-        user = await AppDataSource.query(`
-          SELECT TOP 1 
-            u.id,
-            u.email,
-            u.cell_phone,
-            u.username,
-            u.onboarded_by_agent_id,
-            u.created_at
-          FROM users u
-          INNER JOIN identities i ON i.user_id = u.id
-          WHERE i.id_number = @0 AND i.id_type = @1
-        `, [idNumber, idType]);
+        // For NATIONAL_ID, also match ID_CARD (both represent Namibian National ID)
+        // Database may have ID_CARD or NATIONAL_ID depending on how identity was created
+        if (idType === 'NATIONAL_ID') {
+          user = await AppDataSource.query(`
+            SELECT TOP 1 
+              u.id,
+              u.email,
+              u.cell_phone,
+              u.username,
+              u.onboarded_by_agent_id,
+              u.kyc_status,
+              u.created_at
+            FROM users u
+            INNER JOIN identities i ON i.user_id = u.id
+            WHERE i.id_number = @0 AND i.id_type IN ('NATIONAL_ID', 'ID_CARD')
+          `, [idNumber]);
+        } else {
+          // Search with specific ID type for other types (PASSPORT, DRIVER_LICENCE)
+          user = await AppDataSource.query(`
+            SELECT TOP 1 
+              u.id,
+              u.email,
+              u.cell_phone,
+              u.username,
+              u.onboarded_by_agent_id,
+              u.kyc_status,
+              u.created_at
+            FROM users u
+            INNER JOIN identities i ON i.user_id = u.id
+            WHERE i.id_number = @0 AND i.id_type = @1
+          `, [idNumber, idType]);
+        }
       } else {
         // Search across all ID types (backward compatibility)
         user = await AppDataSource.query(`
@@ -320,6 +341,7 @@ router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (
             u.cell_phone,
             u.username,
             u.onboarded_by_agent_id,
+            u.kyc_status,
             u.created_at
           FROM users u
           INNER JOIN identities i ON i.user_id = u.id
@@ -329,8 +351,148 @@ router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (
     }
     
     if (!user || !user.length) {
-      return res.json({ exists: false, user: null });
+      return res.json({ exists: false, user: null, identity: null, employment: null, address: null });
     }
+    
+    const userId = user[0].id;
+    
+    // Fetch identity data if exists (including extracted_data_json for any extra fields)
+    const identityRows = await AppDataSource.query(`
+      SELECT TOP 1
+        title,
+        first_name,
+        middle_name,
+        last_name,
+        date_of_birth,
+        sex,
+        nationality,
+        place_of_birth,
+        country_of_birth,
+        residence_status,
+        marital_status,
+        married_in_community_of_property,
+        spouse_first_name,
+        spouse_last_name,
+        spouse_id_number,
+        spouse_date_of_birth,
+        id_type,
+        id_number,
+        verification_source,
+        verified_at,
+        extracted_data_json
+      FROM identities
+      WHERE user_id = @0
+      ORDER BY created_at DESC
+    `, [userId]);
+    
+    // Parse extracted_data_json if exists (for any additional fields not in columns)
+    let extractedData: any = null;
+    if (identityRows.length > 0 && identityRows[0].extracted_data_json) {
+      try {
+        extractedData = typeof identityRows[0].extracted_data_json === 'string' 
+          ? JSON.parse(identityRows[0].extracted_data_json)
+          : identityRows[0].extracted_data_json;
+      } catch (e) {
+        console.error('Failed to parse extracted_data_json:', e);
+      }
+    }
+    
+    const identity = identityRows.length > 0 ? {
+      title: identityRows[0].title,
+      firstName: identityRows[0].first_name,
+      middleName: identityRows[0].middle_name,
+      lastName: identityRows[0].last_name,
+      dateOfBirth: identityRows[0].date_of_birth,
+      sex: identityRows[0].sex,
+      nationality: identityRows[0].nationality,
+      placeOfBirth: identityRows[0].place_of_birth,
+      countryOfBirth: identityRows[0].country_of_birth,
+      residenceStatus: identityRows[0].residence_status,
+      // marital_status is now a proper column (falls back to extractedData for old records)
+      maritalStatus: identityRows[0].marital_status || extractedData?.maritalStatus || null,
+      // Spouse details
+      marriedInCommunityOfProperty: identityRows[0].married_in_community_of_property,
+      spouseFirstName: identityRows[0].spouse_first_name,
+      spouseLastName: identityRows[0].spouse_last_name,
+      spouseIdNumber: identityRows[0].spouse_id_number,
+      spouseDateOfBirth: identityRows[0].spouse_date_of_birth,
+      idType: identityRows[0].id_type,
+      idNumber: identityRows[0].id_number,
+      verificationSource: identityRows[0].verification_source,
+      verifiedAt: identityRows[0].verified_at,
+      // Include full extracted data for any other fields not in columns
+      extractedData
+    } : null;
+    
+    // Fetch employment details if exists
+    const employmentRows = await AppDataSource.query(`
+      SELECT TOP 1
+        employment_status,
+        occupation,
+        employer_name,
+        income_frequency,
+        total_monthly_income,
+        married_in_community_of_property,
+        srcfunds_salary,
+        srcfunds_business,
+        srcfunds_investment,
+        srcfunds_pension,
+        srcfunds_other,
+        srcfunds_other_description
+      FROM employment_details
+      WHERE user_id = @0
+      ORDER BY created_at DESC
+    `, [userId]);
+    
+    const employment = employmentRows.length > 0 ? {
+      employmentStatus: employmentRows[0].employment_status,
+      occupation: employmentRows[0].occupation,
+      employerName: employmentRows[0].employer_name,
+      incomeFrequency: employmentRows[0].income_frequency,
+      totalMonthlyIncome: employmentRows[0].total_monthly_income,
+      marriedInCommunityOfProperty: employmentRows[0].married_in_community_of_property,
+      srcfundsSalary: employmentRows[0].srcfunds_salary,
+      srcfundsBusiness: employmentRows[0].srcfunds_business,
+      srcfundsInvestment: employmentRows[0].srcfunds_investment,
+      srcfundsPension: employmentRows[0].srcfunds_pension,
+      srcfundsOther: employmentRows[0].srcfunds_other,
+      srcfundsOtherDescription: employmentRows[0].srcfunds_other_description
+    } : null;
+    
+    // Fetch primary address if exists
+    const addressRows = await AppDataSource.query(`
+      SELECT TOP 1
+        address_type,
+        unit_number,
+        building_name,
+        street_number,
+        street_name,
+        address_line_1,
+        address_line_2,
+        suburb,
+        city,
+        region,
+        postal_code,
+        country
+      FROM addresses
+      WHERE user_id = @0
+      ORDER BY is_primary DESC, created_at DESC
+    `, [userId]);
+    
+    const address = addressRows.length > 0 ? {
+      addressType: addressRows[0].address_type,
+      unitNumber: addressRows[0].unit_number,
+      buildingName: addressRows[0].building_name,
+      streetNumber: addressRows[0].street_number,
+      streetName: addressRows[0].street_name,
+      addressLine1: addressRows[0].address_line_1,
+      addressLine2: addressRows[0].address_line_2,
+      suburb: addressRows[0].suburb,
+      city: addressRows[0].city,
+      region: addressRows[0].region,
+      postalCode: addressRows[0].postal_code,
+      country: addressRows[0].country
+    } : null;
     
     return res.json({ 
       exists: true, 
@@ -340,8 +502,12 @@ router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (
         cellPhone: user[0].cell_phone,
         username: user[0].username,
         onboardedByAgentId: user[0].onboarded_by_agent_id,
+        kycStatus: user[0].kyc_status,
         createdAt: user[0].created_at
-      }
+      },
+      identity,
+      employment,
+      address
     });
   } catch (error) {
     console.error('Error searching for user:', error);
@@ -355,24 +521,54 @@ router.get('/agents/clients', requireAuth, requireAgentOrOwner(), async (req: Au
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     const agentId = req.user?.id;
+    const isOpsOrAdmin = req.user?.roles?.some(r => r === 'ops' || r === 'admin');
     
-  // Get clients for this agent from users table only (simplified query)
-  const clients = await AppDataSource.query(`
-    SELECT 
-      u.id,
-      u.email,
-      u.cell_phone,
-      u.onboarded_by_agent_id,
-      u.kyc_status,
-      CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
-      CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
-      u.last_kyc_session_id,
-      CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-      CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
-    FROM users u
-    WHERE u.onboarded_by_agent_id = @0
-    ORDER BY u.created_at DESC
-  `, [agentId]);
+    // OPS and ADMIN users see ALL agent-onboarded clients
+    // Regular agents see only their own clients
+    let query: string;
+    let params: any[];
+    
+    if (isOpsOrAdmin) {
+      // Show ALL agent-onboarded clients (no agent filter)
+      query = `
+        SELECT 
+          u.id,
+          u.email,
+          u.cell_phone,
+          u.onboarded_by_agent_id,
+          u.kyc_status,
+          CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
+          CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
+          u.last_kyc_session_id,
+          CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+          CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+        FROM users u
+        WHERE u.onboarded_by_agent_id IS NOT NULL
+        ORDER BY u.created_at DESC
+      `;
+      params = [];
+    } else {
+      // Show only this agent's clients
+      query = `
+        SELECT 
+          u.id,
+          u.email,
+          u.cell_phone,
+          u.onboarded_by_agent_id,
+          u.kyc_status,
+          CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
+          CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
+          u.last_kyc_session_id,
+          CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+          CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+        FROM users u
+        WHERE u.onboarded_by_agent_id = @0
+        ORDER BY u.created_at DESC
+      `;
+      params = [agentId];
+    }
+    
+    const clients = await AppDataSource.query(query, params);
 
     // Map to camelCase for consistency
     const formattedClients = clients.map((c: any) => ({

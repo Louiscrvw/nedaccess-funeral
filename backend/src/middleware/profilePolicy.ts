@@ -10,6 +10,9 @@ import { checkProfileCompleteness } from '../services/profileCompletenessService
  * - Passed KYC verification
  * - Completed all required profile sections (identity, contact, address, employment)
  * - Have a cell phone number
+ * 
+ * NOTE: Test forms (product keys starting with 'test_') are exempt from profile completion
+ * requirements to allow development/testing without full profile setup.
  */
 export async function requireProfileComplete(req: Request, res: Response, next: NextFunction) {
   try {
@@ -17,9 +20,38 @@ export async function requireProfileComplete(req: Request, res: Response, next: 
     if (!applicationId) return res.status(400).json({ error: 'applicationId_required' });
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
-    const app = await AppDataSource.query('SELECT TOP 1 user_id FROM applications WHERE id=@0', [applicationId]);
-    if (!app.length) return res.status(404).json({ error: 'application_not_found' });
-    const userId = String(app[0].user_id);
+    // First, check if this is a test form - exempt from profile requirements
+    // Also get user_id in same query to avoid redundant queries
+    let appWithProduct = await AppDataSource.query(
+      `SELECT TOP 1 a.user_id, p.key_slug as product_key 
+       FROM applications a 
+       LEFT JOIN products p ON p.id = a.product_id 
+       WHERE a.id = @0`,
+      [applicationId]
+    );
+    
+    if (!appWithProduct.length) {
+      // Try agent_applications table
+      appWithProduct = await AppDataSource.query(
+        `SELECT TOP 1 a.user_id, p.key_slug as product_key 
+         FROM agent_applications a 
+         LEFT JOIN products p ON p.id = a.product_id 
+         WHERE a.id = @0`,
+        [applicationId]
+      );
+      if (!appWithProduct.length) {
+        return res.status(404).json({ error: 'application_not_found' });
+      }
+    }
+    
+    // Check if test form - exempt from profile requirements
+    const productKey = appWithProduct[0].product_key || '';
+    if (productKey.startsWith('test_')) {
+      console.log(`[requireProfileComplete] Skipping profile check for test form: ${productKey}`);
+      return next();
+    }
+
+    const userId = String(appWithProduct[0].user_id);
 
     // Get user info
     const [user] = await AppDataSource.query('SELECT TOP 1 cell_phone, kyc_status FROM users WHERE id=@0', [userId]);
@@ -75,5 +107,3 @@ export async function requireProfileComplete(req: Request, res: Response, next: 
     return res.status(500).json({ error: 'profile_policy_failed' });
   }
 }
-
-

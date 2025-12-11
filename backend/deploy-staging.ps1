@@ -32,6 +32,16 @@ module.exports = {
         PORT: process.env.PORT || '4001',
         HOST: '0.0.0.0'
       }
+    },
+    {
+      name: 'ocr-worker-staging',
+      cwd: '/var/www/backend-staging/current',
+      script: 'node dist/workers/textractWorker.js',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production',
+        OCR_QUEUE_CONCURRENCY: 5
+      }
     }
   ]
 }
@@ -49,7 +59,8 @@ tar -czf build.tgz `
   .yarnrc.yml `
   package.json yarn.lock `
   dist `
-  src/*.json
+  src/*.json `
+  dist/*.json
 
 # --- upload over WireGuard ---
 scp -i $SshKeyPath -P $SshPort -o StrictHostKeyChecking=no `
@@ -187,8 +198,9 @@ node dist/scripts/loadAllProductsAndDropdowns.js || {
 }
 echo "[REMOTE] Using pre-configured ecosystem.config.js"
 if command -v pm2 >/dev/null 2>&1; then
-  echo "[REMOTE] Restarting PM2 app backend-staging"
+  echo "[REMOTE] Restarting PM2 apps (backend + ocr-worker)"
   pm2 delete backend-staging >/dev/null 2>&1 || true
+  pm2 delete ocr-worker-staging >/dev/null 2>&1 || true
   pm2 start ecosystem.config.js
   pm2 save
   echo "[REMOTE] Waiting 5 seconds for server to start..."
@@ -202,7 +214,7 @@ if command -v pm2 >/dev/null 2>&1; then
     exit 1
   fi
   echo "[REMOTE] PM2 status:"
-  pm2 status backend-staging || true
+  pm2 status || true
 else
   echo "pm2 not found in PATH" >&2
   exit 1

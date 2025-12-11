@@ -21,7 +21,19 @@ router.post('/:id/submit', requireAuth, requireAgentOrOwner(), skipKycForAgents(
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const app = result.app;
     const tableName = result.isAgentApplication ? 'agent_applications' : 'applications';
-    if (app.status === 'SUBMITTED' && !force) return res.status(409).json({ error: 'already_submitted' });
+    
+    // Prevent submission if not in DRAFT or APPLICATION state
+    if (!['DRAFT', 'APPLICATION'].includes(app.status)) {
+      if (app.status === 'SUBMITTED' && !force) {
+        return res.status(409).json({ error: 'already_submitted' });
+      }
+      // For any other non-draft state, prevent submission
+      return res.status(409).json({ 
+        error: 'invalid_submission_state',
+        currentStatus: app.status,
+        message: `Application cannot be submitted - current status is ${app.status}. Only DRAFT applications can be submitted.`
+      });
+    }
 
     // Get product key for signature generation
     const productRows = await QApplications.getProductKeyById(app.product_id);

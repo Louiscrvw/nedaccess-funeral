@@ -1,5 +1,6 @@
 import { AppDataSource } from '../config/typeorm.ops';
 import { processDocument, createPendingOcrRecord, type OcrConfig } from './documentOcrService';
+import { getOcrQueue, isOcrQueueAvailable } from '../config/queue';
 import { audit } from './audit';
 
 interface DocumentDefinition {
@@ -28,8 +29,13 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
     // 1. Get product form definition for this application
+    // Form definition is stored in form_definitions.json_schema, not products table
     const appRows = await AppDataSource.query(
-      'SELECT TOP 1 p.key_slug, p.form_definition FROM applications a JOIN products p ON p.id = a.product_id WHERE a.id=@0',
+      `SELECT TOP 1 p.key_slug, fd.json_schema as form_definition
+       FROM applications a 
+       JOIN products p ON p.id = a.product_id 
+       LEFT JOIN form_definitions fd ON fd.product_id = p.id AND fd.is_active = 1
+       WHERE a.id=@0`,
       [applicationId]
     );
 
@@ -45,6 +51,11 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
       formDef = JSON.parse(appRows[0].form_definition || '{}');
     } catch (err) {
       console.error(`[OCR_TRIGGER] Failed to parse form definition for product ${productKey}:`, err);
+      return;
+    }
+
+    if (!formDef || Object.keys(formDef).length === 0) {
+      console.log(`[OCR_TRIGGER] No form definition found for product ${productKey}`);
       return;
     }
 
@@ -101,20 +112,39 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
 
       try {
         // Create PENDING record first (idempotent - won't duplicate)
-        await createPendingOcrRecord(uploadedDoc.id, ocrConfig);
+        // Include doc_key and application_id for the textract worker to identify document type
+        await createPendingOcrRecord(uploadedDoc.id, ocrConfig, uploadedDoc.doc_key, applicationId);
 
-        // Process in background without blocking workflow transition
+        // Try to enqueue to Bull queue, fallback to setImmediate if Redis unavailable
+        const ocrQueue = getOcrQueue();
+        if (ocrQueue && isOcrQueueAvailable()) {
+          // Use Bull queue with priority (bank_statement/payslip = high priority)
+          const priority = ['bank_statement', 'payslip'].includes(uploadedDoc.doc_key) ? 1 : 5;
+          await ocrQueue.add({
+            applicationDocumentId: uploadedDoc.id,
+            applicationId: applicationId,
+            docKey: uploadedDoc.doc_key,
+            mode: ocrConfig.mode,
+            queries: ocrConfig.queries,
+            priority: priority === 1 ? 'high' : 'normal',
+          }, {
+            priority,
+            jobId: `ocr-${uploadedDoc.id}`, // Deduplication by document ID
+          });
+          console.log(`[OCR_TRIGGER] Enqueued OCR job for document ${uploadedDoc.id} (${uploadedDoc.doc_key}) priority=${priority}`);
+        } else {
+          // Fallback: process in background without blocking workflow transition
         setImmediate(async () => {
           try {
             await processDocument(uploadedDoc.id, ocrConfig);
           } catch (err) {
             console.error(`[OCR_TRIGGER] Background processing failed for document ${uploadedDoc.id}:`, err);
-            // Error already logged in processDocument
           }
         });
+          console.log(`[OCR_TRIGGER] Queued OCR via setImmediate for document ${uploadedDoc.id} (Redis unavailable)`);
+        }
 
         processedCount++;
-        console.log(`[OCR_TRIGGER] Queued OCR processing for document ${uploadedDoc.id} (${uploadedDoc.doc_key}) with mode ${ocrConfig.mode}`);
 
       } catch (err) {
         console.error(`[OCR_TRIGGER] Failed to queue OCR for document ${uploadedDoc.id}:`, err);

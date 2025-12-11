@@ -150,6 +150,7 @@ async function main(): Promise<void> {
     await loadProduct('Funeral Cover.json');
     await loadProduct('Funeral Cover_TCS.json');
     await loadProduct('CASAACCOUNT.json');
+    await loadProduct('TestIncomeVerification.json');
 
     // Load dropdown values
     console.log('\n=== Loading Dropdown Values ===');

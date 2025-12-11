@@ -198,6 +198,17 @@ export const termsAndConditionsSectionSchema = z.object({
   visibleWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),
 });
 
+// OCR configuration for document analysis
+export const documentOcrConfigSchema = z.object({
+  enabled: z.boolean(),
+  mode: z.enum(['DETECT_TEXT', 'ANALYZE_DOCUMENT', 'ANALYZE_ID', 'QUERIES']).optional(),
+  triggerState: z.string().optional(), // Workflow state that triggers OCR
+  queries: z.array(z.object({
+    alias: z.string().min(1),
+    text: z.string().min(1),
+  })).optional(),
+}).optional();
+
 export const documentRequirementSchema = z.object({
   key: z.string().min(1),
   label: z.string().min(1),
@@ -206,6 +217,9 @@ export const documentRequirementSchema = z.object({
   maxSizeMB: z.number().int().positive().optional(),
   multiple: z.boolean().optional(),
   requiredWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),
+  extractText: z.boolean().optional(), // Enable text extraction for this document
+  help: z.string().optional(), // Help text for document upload
+  ocr: documentOcrConfigSchema, // OCR configuration
 });
 
 export const formJsonSchema = z.object({

@@ -5,7 +5,8 @@ import { AppDataSource } from './config/typeorm.ops';
 import { LogsDataSource } from './config/typeorm.logs';
 import { scheduleCleanup } from './services/unverifiedUserCleanup';
 import { scheduleKycAndTokenCleanup } from './services/kycTokenCleanup';
-import { startTextractWorker } from './workers/textractWorker';
+// OCR processing now handled by separate Bull queue worker (textractWorker.ts)
+// import { startTextractWorker } from './workers/textractWorker';
 import { validateTextractBucket } from './services/s3Lifecycle';
 import { getSftpRetryWorker } from './workers/sftpRetryWorker';
 import { getSftpExportQueue } from './config/queue';
@@ -74,8 +75,10 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  // Start Textract background worker (polls every 30 seconds)
-  startTextractWorker(30000);
+  // OCR processing now handled by separate Bull queue worker
+  // Run as: node dist/workers/textractWorker.js
+  // Or via PM2: pm2 start ecosystem.config.js --only ocr-worker-staging
+  console.log('📄 OCR processing via Bull queue (run textractWorker separately)');
 
   // Start SFTP retry worker (polls every minute for failed exports)
   if (env.SFTP_ENABLED) {

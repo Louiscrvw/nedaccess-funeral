@@ -12,6 +12,8 @@ import { encryptPath, decryptPath } from '../services/paths';
 import fs from 'node:fs';
 import { env } from '../config/env';
 import { documents as QDocuments, kycSessions as QKycSessions, kycDocuments as QKycDocuments, users as QUsers, identities as QIdentities } from '../queries';
+import { validateFileType } from '../utils/fileValidation';
+import { scanFileContent } from '../utils/contentScanner';
 
 const router: IRouter = Router();
 
@@ -252,6 +254,100 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req: Request, r
         return res.status(404).json({ error: 'temp_upload_not_found' });
       }
       const tempDocRow = tempDoc[0];
+      
+      // Re-validate file content for KYC documents (strict - images only)
+      console.log('[KYC_DOCUMENT] Re-validating file content from temp upload');
+      
+      const fileBuffer = Buffer.from(tempDocRow.file_content);
+      const fileName = tempDocRow.original_name || 'kyc_document';
+      const claimedMimeType = tempDocRow.mime_type;
+      
+      // KYC documents should only be images (not PDFs)
+      const allowedKycMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+      
+      if (!allowedKycMimes.includes(claimedMimeType)) {
+        console.warn('[KYC_DOCUMENT] Invalid MIME type for KYC document:', {
+          docKey,
+          claimedMimeType,
+          allowedTypes: allowedKycMimes,
+        });
+        
+        return res.status(400).json({
+          error: 'invalid_kyc_document_type',
+          message: 'KYC documents must be images (JPEG, PNG, WEBP, HEIC)',
+          allowedTypes: allowedKycMimes,
+        });
+      }
+      
+      // Validate file type using magic bytes
+      const fileTypeValidation = await validateFileType(
+        fileBuffer,
+        claimedMimeType,
+        fileName
+      );
+      
+      if (!fileTypeValidation.isValid) {
+        console.warn('[KYC_DOCUMENT] File type validation failed:', {
+          tempId,
+          docKey,
+          fileName,
+          errors: fileTypeValidation.errors,
+        });
+        
+        await audit({
+          actorId: req.user!.id,
+          action: 'kyc.document.validation_failed',
+          resourceType: 'user',
+          resourceId: String(req.user!.id),
+          applicationId: null,
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+          meta: {
+            tempId,
+            docKey,
+            errors: fileTypeValidation.errors,
+          },
+        });
+        
+        return res.status(400).json({
+          error: 'invalid_file_type',
+          message: 'File type validation failed',
+          details: fileTypeValidation.errors,
+        });
+      }
+      
+      // Scan file content for dangerous patterns
+      const contentScan = scanFileContent(fileBuffer, fileTypeValidation.detectedMime!);
+      
+      if (contentScan.isDangerous) {
+        console.warn('[KYC_DOCUMENT] Dangerous content detected:', {
+          tempId,
+          docKey,
+          fileName,
+          threats: contentScan.threats,
+        });
+        
+        await audit({
+          actorId: req.user!.id,
+          action: 'kyc.document.dangerous_content',
+          resourceType: 'user',
+          resourceId: String(req.user!.id),
+          applicationId: null,
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+          meta: {
+            tempId,
+            docKey,
+            threats: contentScan.threats,
+          },
+        });
+        
+        return res.status(400).json({
+          error: 'dangerous_content',
+          message: 'File contains potentially dangerous content',
+          details: contentScan.threats,
+        });
+      }
+      
+      console.log('[KYC_DOCUMENT] File content validation passed');
       
       // Create a new kyc_documents record with the file content from temp upload
       const insResult: unknown = await QKycDocuments.insertKycDocumentWithContent({

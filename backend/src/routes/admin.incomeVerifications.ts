@@ -1,0 +1,351 @@
+/**
+ * Admin Income Verifications Routes
+ * 
+ * Endpoints for ops team to review flagged income verifications.
+ */
+
+import { Router } from 'express';
+import { z } from 'zod';
+import { requireAuth } from '../middleware/auth';
+import { incomeVerifications as QIncomeVerifications } from '../queries';
+import { verifyIncome, getVerificationResult } from '../services/incomeVerification';
+import { audit } from '../services/audit';
+
+const router = Router();
+
+/**
+ * Middleware to require admin or ops role
+ */
+function requireAdminOrOps(req: any, res: any, next: any) {
+  const userRoles = req.user?.roles || [];
+  if (!userRoles.includes('admin') && !userRoles.includes('ops')) {
+    return res.status(403).json({ error: 'forbidden', message: 'Admin or ops role required' });
+  }
+  next();
+}
+
+/**
+ * GET /admin/income-verifications
+ * List income verifications with filters
+ */
+router.get('/admin/income-verifications', requireAuth, requireAdminOrOps, async (req, res) => {
+  try {
+    const querySchema = z.object({
+      status: z.enum(['PENDING', 'PASSED', 'FLAGGED', 'REVIEWED', 'ERROR']).optional(),
+      fromDate: z.string().optional(),
+      toDate: z.string().optional(),
+      limit: z.coerce.number().int().min(1).max(100).default(50),
+      offset: z.coerce.number().int().min(0).default(0),
+    });
+    
+    const parsed = querySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'invalid_query', issues: parsed.error.issues });
+    }
+    
+    const { status, fromDate, toDate, limit, offset } = parsed.data;
+    
+    const filters: { status?: string; fromDate?: Date; toDate?: Date } = {};
+    if (status) filters.status = status;
+    if (fromDate) filters.fromDate = new Date(fromDate);
+    if (toDate) filters.toDate = new Date(toDate);
+    
+    const [rows, countResult] = await Promise.all([
+      QIncomeVerifications.list(filters, limit, offset),
+      QIncomeVerifications.count(filters),
+    ]);
+    
+    const total = countResult[0]?.count ?? 0;
+    
+    // Transform rows
+    const verifications = rows.map((row: any) => ({
+      id: row.id,
+      applicationId: row.application_id,
+      userId: row.user_id,
+      userEmail: row.user_email,
+      incomeType: row.income_type,
+      declaredIncome: row.declared_income ? parseFloat(row.declared_income) : null,
+      extractedAverage: row.extracted_average ? parseFloat(row.extracted_average) : null,
+      variancePercent: row.variance_percent ? parseFloat(row.variance_percent) : null,
+      detectedBank: row.detected_bank,
+      nameMatchStatus: row.name_match_status,
+      status: row.status,
+      flags: row.flags ? JSON.parse(row.flags) : [],
+      reviewNotes: row.review_notes,
+      reviewedBy: row.reviewed_by,
+      reviewedAt: row.reviewed_at,
+      createdAt: row.created_at,
+    }));
+    
+    return res.json({
+      verifications,
+      pagination: {
+        total,
+        limit,
+        offset,
+        hasMore: offset + verifications.length < total,
+      },
+    });
+  } catch (err) {
+    console.error('[ADMIN] List income verifications failed:', err);
+    return res.status(500).json({ error: 'list_failed' });
+  }
+});
+
+/**
+ * GET /admin/income-verifications/stats
+ * Get verification statistics
+ */
+router.get('/admin/income-verifications/stats', requireAuth, requireAdminOrOps, async (req, res) => {
+  try {
+    const [flaggedCount, pendingCount, passedCount, errorCount] = await Promise.all([
+      QIncomeVerifications.count({ status: 'FLAGGED' }),
+      QIncomeVerifications.count({ status: 'PENDING' }),
+      QIncomeVerifications.count({ status: 'PASSED' }),
+      QIncomeVerifications.count({ status: 'ERROR' }),
+    ]);
+    
+    return res.json({
+      stats: {
+        flagged: flaggedCount[0]?.count ?? 0,
+        pending: pendingCount[0]?.count ?? 0,
+        passed: passedCount[0]?.count ?? 0,
+        error: errorCount[0]?.count ?? 0,
+      },
+    });
+  } catch (err) {
+    console.error('[ADMIN] Get verification stats failed:', err);
+    return res.status(500).json({ error: 'stats_failed' });
+  }
+});
+
+/**
+ * GET /admin/income-verifications/:id
+ * Get detailed verification result
+ */
+router.get('/admin/income-verifications/:id', requireAuth, requireAdminOrOps, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (isNaN(id) || id <= 0) {
+      return res.status(400).json({ error: 'invalid_id' });
+    }
+    
+    const rows = await QIncomeVerifications.getById(id);
+    if (!rows || rows.length === 0) {
+      return res.status(404).json({ error: 'not_found' });
+    }
+    
+    const row = rows[0];
+    if (!row) {
+      return res.status(404).json({ error: 'not_found' });
+    }
+    
+    return res.json({
+      verification: {
+        id: row.id,
+        applicationId: row.application_id,
+        documentOcrId: row.document_ocr_id,
+        incomeType: row.income_type,
+        declaredIncome: row.declared_income ? parseFloat(row.declared_income) : null,
+        extractedAverage: row.extracted_average ? parseFloat(row.extracted_average) : null,
+        variancePercent: row.variance_percent ? parseFloat(row.variance_percent) : null,
+        monthlyCredits: row.monthly_credits ? JSON.parse(row.monthly_credits) : [],
+        detectedBank: row.detected_bank,
+        nameMatchStatus: row.name_match_status,
+        declaredName: row.declared_name,
+        extractedName: row.extracted_name,
+        status: row.status,
+        flags: row.flags ? JSON.parse(row.flags) : [],
+        reviewNotes: row.review_notes,
+        reviewedBy: row.reviewed_by,
+        reviewedAt: row.reviewed_at,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      },
+    });
+  } catch (err) {
+    console.error('[ADMIN] Get verification details failed:', err);
+    return res.status(500).json({ error: 'get_failed' });
+  }
+});
+
+/**
+ * GET /admin/applications/:id/income-verification
+ * Get verification for a specific application
+ */
+router.get('/admin/applications/:id/income-verification', requireAuth, requireAdminOrOps, async (req, res) => {
+  try {
+    const applicationId = Number(req.params.id);
+    if (isNaN(applicationId) || applicationId <= 0) {
+      return res.status(400).json({ error: 'invalid_id' });
+    }
+    
+    const result = await getVerificationResult(applicationId);
+    if (!result) {
+      return res.status(404).json({ error: 'not_found', message: 'No verification found for this application' });
+    }
+    
+    return res.json({ verification: result });
+  } catch (err) {
+    console.error('[ADMIN] Get application verification failed:', err);
+    return res.status(500).json({ error: 'get_failed' });
+  }
+});
+
+/**
+ * POST /admin/income-verifications/:id/review
+ * Mark verification as reviewed with notes
+ */
+router.post('/admin/income-verifications/:id/review', requireAuth, requireAdminOrOps, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (isNaN(id) || id <= 0) {
+      return res.status(400).json({ error: 'invalid_id' });
+    }
+    
+    const bodySchema = z.object({
+      status: z.enum(['REVIEWED', 'PASSED', 'FLAGGED']),
+      reviewNotes: z.string().max(2000).optional(),
+    });
+    
+    const parsed = bodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'invalid_body', issues: parsed.error.issues });
+    }
+    
+    const { status, reviewNotes } = parsed.data;
+    const userId = (req as any).user?.userId;
+    
+    // Check verification exists
+    const existing = await QIncomeVerifications.getById(id);
+    if (!existing || existing.length === 0 || !existing[0]) {
+      return res.status(404).json({ error: 'not_found' });
+    }
+    
+    const existingRecord = existing[0];
+    
+    // Update verification
+    await QIncomeVerifications.updateReview(id, userId, status, reviewNotes || null);
+    
+    // Audit log
+    await audit({
+      actorId: String(userId),
+      action: 'income.verification.reviewed',
+      resourceType: 'income_verification',
+      resourceId: String(id),
+      applicationId: String(existingRecord.application_id),
+      meta: { status, hasNotes: !!reviewNotes },
+    });
+    
+    return res.json({ ok: true, message: 'Verification updated' });
+  } catch (err) {
+    console.error('[ADMIN] Review verification failed:', err);
+    return res.status(500).json({ error: 'review_failed' });
+  }
+});
+
+/**
+ * POST /admin/applications/:id/income-verification/retry
+ * Re-run income verification for an application
+ */
+router.post('/admin/applications/:id/income-verification/retry', requireAuth, requireAdminOrOps, async (req, res) => {
+  try {
+    const applicationId = Number(req.params.id);
+    if (isNaN(applicationId) || applicationId <= 0) {
+      return res.status(400).json({ error: 'invalid_id' });
+    }
+    
+    const userId = (req as any).user?.userId;
+    
+    // Run verification
+    const result = await verifyIncome(applicationId);
+    
+    // Audit log
+    await audit({
+      actorId: String(userId),
+      action: 'income.verification.retried',
+      resourceType: 'application',
+      resourceId: String(applicationId),
+      applicationId: String(applicationId),
+      meta: { status: result.status },
+    });
+    
+    return res.json({ ok: true, result });
+  } catch (err) {
+    console.error('[ADMIN] Retry verification failed:', err);
+    return res.status(500).json({ error: 'retry_failed' });
+  }
+});
+
+/**
+ * GET /admin/income-verifications/:id/transactions
+ * Get transaction data for debugging (all banks)
+ * Returns raw AWS Textract blocks and parsed transactions
+ */
+router.get('/admin/income-verifications/:id/transactions', requireAuth, requireAdminOrOps, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!id || isNaN(id)) {
+      return res.status(400).json({ error: 'invalid_id' });
+    }
+    
+    // Get data using query function (NO INLINE SQL)
+    const rows = await QIncomeVerifications.getTransactionData(id);
+    
+    if (!rows || rows.length === 0) {
+      return res.status(404).json({ error: 'not_found' });
+    }
+    
+    const data = rows[0];
+    if (!data) {
+      return res.status(404).json({ error: 'not_found' });
+    }
+    
+    // If allTransactions is empty but we have rawTableData, re-parse it (for existing records)
+    let allTransactions = data.allTransactions || [];
+    if (allTransactions.length === 0 && data.rawTableData && data.rawTableData.length > 0) {
+      console.log(`[ADMIN] Re-parsing transactions for verification ${id} from raw table data`);
+      try {
+        const { parseBankStatementForVerification } = await import('../services/bankStatementParser');
+        const parsed = parseBankStatementForVerification(data.rawTableData, data.detectedBank);
+        allTransactions = parsed.transactions;
+      } catch (err) {
+        console.error('[ADMIN] Failed to re-parse transactions:', err);
+      }
+    }
+    
+    // Build calculation breakdown in route (business logic, not SQL)
+    const monthlyCredits = data.monthlyCredits || [];
+    
+    const credits = allTransactions.filter((t: any) => t.type === 'credit');
+    const debits = allTransactions.filter((t: any) => t.type === 'debit');
+    
+    const calculationBreakdown = {
+      bankDetected: data.detectedBank,
+      totalTransactions: allTransactions.length,
+      totalCredits: credits.length,
+      totalDebits: debits.length,
+      monthsFound: monthlyCredits.length,
+      largestPerMonth: monthlyCredits,
+      averageCalculation: {
+        sum: monthlyCredits.reduce((s: number, c: any) => s + (c.amount || 0), 0),
+        count: monthlyCredits.length,
+        average: data.extractedAverage
+      }
+    };
+    
+    return res.json({
+      rawTableData: data.rawTableData,
+      allTransactions,
+      monthlyCredits: data.monthlyCredits,
+      calculationBreakdown,
+      detectedBank: data.detectedBank
+    });
+  } catch (err) {
+    console.error('[ADMIN] Failed to get transaction data:', err);
+    return res.status(500).json({ error: 'server_error' });
+  }
+});
+
+export default router;
+

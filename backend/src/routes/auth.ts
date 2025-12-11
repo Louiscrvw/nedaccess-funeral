@@ -4,6 +4,7 @@ import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
+import { config } from '../config/config';
 import { audit } from '../services/audit';
 import { idempotency } from '../middleware/idempotency';
 import { keycloakToken, keycloakUserInfo } from '../services/keycloak';
@@ -19,14 +20,35 @@ import jwt, { Secret, SignOptions } from 'jsonwebtoken';
 import { users as QUsers } from '../queries';
 
 const router: RouterType = Router();
-// Rate limiter: 60 requests per minute (relaxed for development/testing)
-// In production, consider using a more sophisticated solution with Redis
+
+// Whitelisted IPs (skip rate limiting entirely)
+const RATE_LIMIT_WHITELIST = [
+  '163.201.226.52', // Nedbank corporate network
+];
+
+// Rate limiter: More permissive for shared corporate IPs
+// Sensitive endpoints like login/register have their own additional protections
+// (account lockout, email verification, etc.)
 const limiter = rateLimit({ 
   windowMs: 60_000, // 1 minute
-  max: 60, // Increased from 20 to 60 requests per minute for testing
+  max: 200, // Increased for corporate networks with shared IPs
   standardHeaders: true, 
   legacyHeaders: false,
-  message: 'Too many requests from this IP, please try again after a minute.'
+  message: 'Too many requests, please try again in a moment.',
+  skip: (req) => {
+    // Skip rate limiting for token refresh (high-frequency legitimate use)
+    if (req.path === '/auth/refresh') return true;
+    // Skip rate limiting for whitelisted IPs
+    const clientIp = req.ip || req.socket.remoteAddress || '';
+    return RATE_LIMIT_WHITELIST.some(ip => clientIp.includes(ip));
+  }
+});
+
+// GET /auth/public-config - Public configuration for frontend (no auth required)
+router.get('/auth/public-config', (_req, res) => {
+  res.json({
+    paytodayForgotPasswordUrl: config.keycloak.forgotPasswordUrl || null,
+  });
 });
 
 const registerSchema = z.object({

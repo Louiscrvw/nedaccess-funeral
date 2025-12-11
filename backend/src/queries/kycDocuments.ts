@@ -26,6 +26,21 @@ export async function getKycDocumentContentById(documentId: number | string) {
 }
 
 /**
+ * Get user's KYC certificate document
+ * @param userId - User ID
+ * @returns Certificate document row or empty array if not found
+ */
+export async function getUserKycCertificate(userId: string | number) {
+  return runQuery<any>(
+    `SELECT TOP 1 id, doc_key, mime_type, size_bytes, created_at, file_name 
+     FROM kyc_documents 
+     WHERE user_id=@0 AND doc_key=@1 
+     ORDER BY created_at DESC`,
+    [userId, 'kyc_certificate']
+  );
+}
+
+/**
  * Get temporary upload by ID and user ID
  * @param tempId - Temporary upload ID
  * @param userId - User ID

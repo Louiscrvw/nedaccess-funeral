@@ -148,6 +148,18 @@ export function ProductsPage() {
         return;
       }
       
+      if (error?.response?.status === 409 && error?.response?.data?.error === 'active_application_exists') {
+        // Handle active application (SUBMITTED, APPROVED, etc.)
+        const existingAppId = Number(error.response.data.details.applicationId);
+        const status = error.response.data.details.status || 'SUBMITTED';
+        
+        logger.info('APPLICATION', 'Active application found', { existingAppId, productKey, status });
+        
+        setDupInfo({ applicationId: existingAppId, productName, status });
+        setDupOpen(true);
+        return;
+      }
+      
       // Re-throw other errors to be caught by the outer try-catch
       throw error;
     }
@@ -196,7 +208,7 @@ export function ProductsPage() {
                   background: 'rgba(255,255,255,0.3)',
                 }
               }}
-              onClick={() => navigate('/kyc')}
+              onClick={() => navigate('/kyc-verify')}
             >
               Go to KYC Profile
             </Button>
@@ -231,7 +243,7 @@ export function ProductsPage() {
                     if (error?.response?.status === 422 && error?.response?.data?.error === 'profile_incomplete') {
                       const missing = error?.response?.data?.missing || [];
                       showWarning('KYC Incomplete', `Please complete KYC fields: ${missing.join(', ')}`);
-                      navigate('/kyc');
+                      navigate('/kyc-verify');
                       return;
                     }
                   logger.error('APP', 'Application creation failed', { productKey: p.key, error: error?.response?.data || error?.message });
@@ -259,17 +271,71 @@ export function ProductsPage() {
           </Box>
         )}
 
-        <Dialog open={dupOpen} onClose={() => setDupOpen(false)} fullWidth maxWidth="xs">
-          <DialogTitle>Existing Application</DialogTitle>
+        <Dialog open={dupOpen} onClose={() => setDupOpen(false)} fullWidth maxWidth="sm">
+          <DialogTitle>
+            {dupInfo?.status === 'DRAFT' ? 'Existing Draft Application' : 'Active Application Exists'}
+          </DialogTitle>
           <DialogContent>
-            <Typography>
-              You already have an application for {dupInfo?.productName}. You cannot apply again while the existing one is {dupInfo?.status || 'in progress'}.
-            </Typography>
+            {dupInfo?.status === 'DRAFT' ? (
+              <Typography>
+                You already have a draft application for <strong>{dupInfo?.productName}</strong>. 
+                Would you like to continue editing it?
+              </Typography>
+            ) : (
+              <Box>
+                <Typography sx={{ mb: 2 }}>
+                  You already have an active application for <strong>{dupInfo?.productName}</strong> with status: 
+                  <Box component="span" sx={{ 
+                    ml: 1, 
+                    px: 1.5, 
+                    py: 0.5, 
+                    borderRadius: 1, 
+                    bgcolor: dupInfo?.status === 'SUBMITTED' ? 'info.light' : 
+                             dupInfo?.status === 'APPROVED' ? 'success.light' : 
+                             dupInfo?.status === 'REJECTED' ? 'error.light' : 'warning.light',
+                    color: dupInfo?.status === 'SUBMITTED' ? 'info.dark' : 
+                           dupInfo?.status === 'APPROVED' ? 'success.dark' : 
+                           dupInfo?.status === 'REJECTED' ? 'error.dark' : 'warning.dark',
+                    fontWeight: 600,
+                    fontSize: '0.875rem'
+                  }}>
+                    {dupInfo?.status}
+                  </Box>
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {dupInfo?.status === 'SUBMITTED' 
+                    ? 'Please wait for your application to be reviewed before starting a new one for the same product.'
+                    : dupInfo?.status === 'APPROVED'
+                    ? 'Your application has been approved. Contact support if you need to apply again.'
+                    : 'You cannot start a new application for this product while there is an active one.'}
+                </Typography>
+              </Box>
+            )}
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setDupOpen(false)}>Close</Button>
-            {dupInfo && (
-              <Button variant="contained" onClick={() => { setDupOpen(false); setCurrentApplication(dupInfo.applicationId); navigate(`/applications/${dupInfo.applicationId}/form`); }}>Open Existing</Button>
+            {dupInfo && dupInfo.status === 'DRAFT' && (
+              <Button 
+                variant="contained" 
+                onClick={() => { 
+                  setDupOpen(false); 
+                  setCurrentApplication(dupInfo.applicationId); 
+                  navigate(`/applications/${dupInfo.applicationId}/form`); 
+                }}
+              >
+                Continue Draft
+              </Button>
+            )}
+            {dupInfo && dupInfo.status === 'SUBMITTED' && (
+              <Button 
+                variant="contained" 
+                onClick={() => { 
+                  setDupOpen(false); 
+                  navigate(`/applications/${dupInfo.applicationId}/submitted`); 
+                }}
+              >
+                View Application
+              </Button>
             )}
           </DialogActions>
         </Dialog>

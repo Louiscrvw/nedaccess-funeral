@@ -8,11 +8,11 @@ export async function getLatestActiveFormSchemaByProductKey(productKey: string) 
 	);
 }
 
-export async function findWorkflowInstance(productKey: string, applicationId?: number, userId?: string) {
+export async function findWorkflowInstance(productKey: string, applicationId?: number, userId?: string, isAgentApplication: boolean = false) {
 	return runQuery<any>(
 		'SELECT TOP 1 * FROM workflow_instances WHERE product_key=@0 AND application_id ' +
-			(applicationId ? '= @1' : 'IS NULL AND user_id=@1'),
-		[productKey, applicationId ?? userId ?? null]
+			(applicationId ? '= @1 AND is_agent_application = @2' : 'IS NULL AND user_id=@1'),
+		applicationId ? [productKey, applicationId, isAgentApplication ? 1 : 0] : [productKey, userId ?? null]
 	);
 }
 
@@ -21,18 +21,19 @@ export async function insertWorkflowInstance(params: {
 	applicationId?: number;
 	userId?: string;
 	currentState: string;
+	isAgentApplication?: boolean;
 }) {
 	return runQuery<any>(
-		'INSERT INTO workflow_instances (product_key, application_id, user_id, current_state) OUTPUT INSERTED.* VALUES (@0,@1,@2,@3)',
-		[params.productKey, params.applicationId ?? null, params.userId ?? null, params.currentState]
+		'INSERT INTO workflow_instances (product_key, application_id, user_id, current_state, is_agent_application) OUTPUT INSERTED.* VALUES (@0,@1,@2,@3,@4)',
+		[params.productKey, params.applicationId ?? null, params.userId ?? null, params.currentState, params.isAgentApplication ? 1 : 0]
 	);
 }
 
-export async function lockWorkflowInstance(productKey: string, applicationId?: number, userId?: string, runner?: QueryRunner) {
+export async function lockWorkflowInstance(productKey: string, applicationId?: number, userId?: string, runner?: QueryRunner, isAgentApplication: boolean = false) {
 	return runQuery<any>(
 		'SELECT TOP 1 * FROM workflow_instances WITH (UPDLOCK, ROWLOCK) WHERE product_key=@0 AND application_id ' +
-			(applicationId ? '= @1' : 'IS NULL AND user_id=@1'),
-		[productKey, applicationId ?? userId ?? null],
+			(applicationId ? '= @1 AND is_agent_application = @2' : 'IS NULL AND user_id=@1'),
+		applicationId ? [productKey, applicationId, isAgentApplication ? 1 : 0] : [productKey, userId ?? null],
 		runner
 	);
 }
@@ -69,9 +70,10 @@ export async function insertWorkflowEvent(params: {
 	);
 }
 
-export async function updateApplicationStatus(applicationId: number, toState: string, runner?: QueryRunner) {
+export async function updateApplicationStatus(applicationId: number, toState: string, runner?: QueryRunner, isAgentApplication: boolean = false) {
+	const tableName = isAgentApplication ? 'agent_applications' : 'applications';
 	return runQuery<any>(
-		'UPDATE applications SET status=@0, updated_at=GETUTCDATE() WHERE id=@1',
+		`UPDATE ${tableName} SET status=@0, updated_at=GETUTCDATE() WHERE id=@1`,
 		[toState, applicationId],
 		runner
 	);

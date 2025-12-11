@@ -43,10 +43,7 @@ import {
 } from '@mui/icons-material';
 import { AgentApi, ApplicationsApi, DocumentsApi, UploadsApi } from '../lib/api';
 import { ErrorDisplay } from '../components/ErrorDisplay';
-import { OcrSuggestionsPanel, type OcrSuggestion } from '../components/OcrSuggestionsPanel';
-import { mapOcrToFormFields, isOcrSupported } from '../lib/ocrFieldMappings';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
-import { useOcrStatus } from '../hooks/useOcrStatus';
 import logger from '../lib/logger';
 
 interface ApplicationDetail {
@@ -128,8 +125,7 @@ export default function AgentApplicationDetailPage() {
     message: '',
     severity: 'success',
   });
-  const [ocrSuggestions, setOcrSuggestions] = useState<Record<string, OcrSuggestion>>({});
-  const { showSuccess, showInfo } = useNotificationHelpers();
+  const { showSuccess } = useNotificationHelpers();
 
   // Fetch application data
   const appQuery = useQuery({
@@ -157,7 +153,10 @@ export default function AgentApplicationDetailPage() {
     queryKey: ['appDocuments', id],
     queryFn: async () => {
       const { data } = await ApplicationsApi.listDocuments(id!);
-      return (Array.isArray(data) ? data : []) as ApplicationDocument[];
+      // API returns { items: [...], count: N } - extract items array
+      // Backend returns snake_case fields matching ApplicationDocument interface
+      const items = data?.items;
+      return (Array.isArray(items) ? items : []) as unknown as ApplicationDocument[];
     },
     enabled: !!id,
   });
@@ -291,81 +290,6 @@ export default function AgentApplicationDetailPage() {
     if (!isCancelling) {
       setCancelDialog({ open: false, reason: '', notes: '' });
     }
-  };
-
-  // OCR suggestion handlers
-  const handleOcrComplete = useCallback((docKey: string, ocrResults: Record<string, { text: string; confidence?: number }>) => {
-    if (!isOcrSupported(docKey)) {
-      logger.debug('OCR', 'Document type not supported for auto-fill', { docKey });
-      return;
-    }
-    const mappedFields = mapOcrToFormFields(docKey, ocrResults);
-    const suggestionCount = Object.keys(mappedFields).length;
-
-    if (suggestionCount > 0) {
-      const suggestions: Record<string, OcrSuggestion> = {};
-      Object.entries(mappedFields).forEach(([formFieldKey, data]) => {
-        suggestions[formFieldKey] = {
-          formFieldKey,
-          value: data.value,
-          confidence: data.confidence,
-          source: data.source
-        };
-      });
-      setOcrSuggestions(prev => ({ ...prev, ...suggestions }));
-      showInfo(
-        'Document Analyzed',
-        `Found ${suggestionCount} field${suggestionCount !== 1 ? 's' : ''} to pre-fill. Review suggestions below.`
-      );
-      logger.application('OCR suggestions available', { docKey, count: suggestionCount });
-    }
-  }, [showInfo]);
-
-  const handleApplySingleSuggestion = async (fieldKey: string) => {
-    const suggestion = ocrSuggestions[fieldKey];
-    if (!suggestion || !id) return;
-
-    try {
-      // Update via API
-      await AgentApi.updateApplication(id, { answers: { [fieldKey]: suggestion.value } });
-      
-      // Invalidate queries to refresh data
-      queryClient.invalidateQueries({ queryKey: ['agentApp', id] });
-      
-      // Remove from suggestions
-      setOcrSuggestions(prev => {
-        const next = { ...prev };
-        delete next[fieldKey];
-        return next;
-      });
-
-      showSuccess('Applied', `Field "${fieldKey}" updated successfully`);
-    } catch (err) {
-      logger.error('OCR', 'Failed to apply suggestion', { fieldKey, error: err });
-    }
-  };
-
-  const handleApplyAllSuggestions = async () => {
-    if (!id || Object.keys(ocrSuggestions).length === 0) return;
-
-    try {
-      const updates: Record<string, any> = {};
-      Object.entries(ocrSuggestions).forEach(([key, suggestion]) => {
-        updates[key] = suggestion.value;
-      });
-
-      await AgentApi.updateApplication(id, { answers: updates });
-      queryClient.invalidateQueries({ queryKey: ['agentApp', id] });
-      
-      setOcrSuggestions({});
-      showSuccess('Applied All', `${Object.keys(updates).length} fields updated successfully`);
-    } catch (err) {
-      logger.error('OCR', 'Failed to apply all suggestions', { error: err });
-    }
-  };
-
-  const handleDismissAllSuggestions = () => {
-    setOcrSuggestions({});
   };
 
   if (appQuery.isLoading || formQuery.isLoading) {
@@ -656,19 +580,6 @@ export default function AgentApplicationDetailPage() {
                 );
               })}
 
-              {/* OCR Suggestions Panel */}
-              {Object.keys(ocrSuggestions).length > 0 && (
-                <Box sx={{ mb: 2 }}>
-                  <OcrSuggestionsPanel
-                    suggestions={ocrSuggestions}
-                    currentValues={answers}
-                    onApplySingle={handleApplySingleSuggestion}
-                    onApplyAll={handleApplyAllSuggestions}
-                    onDismissAll={handleDismissAllSuggestions}
-                  />
-                </Box>
-              )}
-
               {/* Documents Section */}
               {schema.documents && schema.documents.length > 0 && (
                 <Accordion defaultExpanded>
@@ -702,7 +613,6 @@ export default function AgentApplicationDetailPage() {
                             onUploadSuccess={() => {
                               queryClient.invalidateQueries({ queryKey: ['appDocuments', id] });
                             }}
-                            onOcrComplete={handleOcrComplete}
                           />
                         );
                       })}
@@ -807,45 +717,19 @@ interface DocumentRowProps {
   };
   uploadedDoc?: ApplicationDocument;
   onUploadSuccess: () => void;
-  onOcrComplete?: (docKey: string, ocrResults: Record<string, { text: string; confidence?: number }>) => void;
 }
 
-function DocumentRow({ applicationId, docDef, uploadedDoc, onUploadSuccess, onOcrComplete }: DocumentRowProps) {
+function DocumentRow({ applicationId, docDef, uploadedDoc, onUploadSuccess }: DocumentRowProps) {
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'uploading' | 'success' | 'error'>('idle');
   const [errorDetails, setErrorDetails] = useState<any>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [documentId, setDocumentId] = useState<number | null>(uploadedDoc?.id || null);
-  const { showInfo, showError: showNotificationError } = useNotificationHelpers();
 
   const isUploaded = !!uploadedDoc;
-
-  // OCR polling for supported document types
-  useOcrStatus(
-    applicationId,
-    documentId || 0,
-    {
-      autoStart: documentId !== null && isOcrSupported(docDef.key),
-      stopOnComplete: true,
-      onComplete: (result) => {
-        if (result.queryResults && onOcrComplete) {
-          onOcrComplete(docDef.key, result.queryResults);
-        }
-      },
-      onError: (error) => {
-        logger.error('OCR', 'OCR processing failed', { docKey: docDef.key, error: error.message });
-        showNotificationError(
-          'Document Analysis Failed',
-          error.message
-        );
-      }
-    }
-  );
 
   async function handleFile(e: ChangeEvent<HTMLInputElement>) {
     if (!e.target.files || e.target.files.length === 0) return;
     const file = e.target.files[0];
 
-    // Reset status
     setUploadStatus('uploading');
     setErrorDetails(null);
     setUploadProgress(0);
@@ -858,26 +742,21 @@ function DocumentRow({ applicationId, docDef, uploadedDoc, onUploadSuccess, onOc
 
       // Validation: type
       if (Array.isArray(docDef.accept) && docDef.accept.length > 0 && !docDef.accept.includes(file.type)) {
-        // Allow common JPEG aliases
         const ok = docDef.accept.includes('image/jpeg') && (file.type === 'image/jpg' || file.type === 'image/jpeg');
         if (!ok) {
           throw new Error(`Invalid file type. Allowed: ${prettyAccept(docDef.accept)}`);
         }
       }
 
-      // Simulate progress for UX
       setUploadProgress(30);
 
-      // Upload file
       const uploadRes = await UploadsApi.uploadLocal(file);
       const { tempId, mimeType, sizeBytes } = uploadRes;
 
       setUploadProgress(70);
 
-      // Convert tempId to number (backend validation expects number)
       const tempIdNum = typeof tempId === 'string' ? parseInt(tempId, 10) : tempId;
 
-      // Register document
       const reg = await DocumentsApi.register(applicationId, {
         docKey: docDef.key,
         tempId: tempIdNum,
@@ -888,17 +767,9 @@ function DocumentRow({ applicationId, docDef, uploadedDoc, onUploadSuccess, onOc
       setUploadProgress(100);
       setUploadStatus('success');
       
-      // Set document ID for OCR polling
       const id = reg?.data?.applicationDocumentId;
       if (id) {
-        setDocumentId(id);
         console.log(`${docDef.label} uploaded (ID ${id})`);
-        if (isOcrSupported(docDef.key)) {
-          showInfo(
-            'Document Uploaded',
-            'Analyzing document for auto-fill...'
-          );
-        }
       }
       
       onUploadSuccess();

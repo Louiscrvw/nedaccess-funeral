@@ -511,3 +511,195 @@ export async function renderCreditLifeLead(data: CreditLifeLeadData): Promise<{ 
     text: `New credit life insurance lead: ${data.firstName} ${data.surname}, DOB: ${data.dateOfBirth}, Loan: ${formattedLoanValue} for ${data.loanTerm} months. Contact: ${data.email}, ${data.cellPhone}`
   };
 }
+
+// ============================================================================
+// Workflow Transition Email Templates
+// ============================================================================
+
+export interface ApplicationSubmittedData {
+  email: string;
+  applicationId: number;
+  productName: string;
+  submittedAt: string;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderApplicationSubmitted(data: ApplicationSubmittedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('application-submitted-content');
+  
+  const html = template({
+    applicationId: data.applicationId,
+    productName: data.productName,
+    submittedAt: data.submittedAt,
+    frontendUrl: data.frontendUrl || 'https://nedaccess.today-ww.net',
+    emailType: data.emailType || 'APPLICATION STATUS UPDATE',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: `Application Received - ${data.productName} (#${data.applicationId})`,
+    html,
+    text: `Your application for ${data.productName} (ID: ${data.applicationId}) has been submitted successfully and is now being processed.`
+  };
+}
+
+export interface ApplicationUnderReviewData {
+  email: string;
+  applicationId: number;
+  productName: string;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderApplicationUnderReview(data: ApplicationUnderReviewData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('application-under-review-content');
+  
+  const html = template({
+    applicationId: data.applicationId,
+    productName: data.productName,
+    frontendUrl: data.frontendUrl || 'https://nedaccess.today-ww.net',
+    emailType: data.emailType || 'APPLICATION STATUS UPDATE',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: `Application Under Review - ${data.productName} (#${data.applicationId})`,
+    html,
+    text: `Your application for ${data.productName} (ID: ${data.applicationId}) is now under review by our team.`
+  };
+}
+
+export interface ApplicationCompletedData {
+  email: string;
+  applicationId: number;
+  productName: string;
+  adminNotes?: string;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderApplicationCompleted(data: ApplicationCompletedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('application-completed-content');
+  
+  const html = template({
+    applicationId: data.applicationId,
+    productName: data.productName,
+    adminNotes: data.adminNotes,
+    frontendUrl: data.frontendUrl || 'https://nedaccess.today-ww.net',
+    emailType: data.emailType || 'APPLICATION STATUS UPDATE',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: `Application Completed - ${data.productName} (#${data.applicationId})`,
+    html,
+    text: `Your application for ${data.productName} (ID: ${data.applicationId}) has been completed successfully.`
+  };
+}
+
+export interface OfferMadeData {
+  email: string;
+  applicationId: number;
+  productName: string;
+  offerDetails?: string;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export interface OfferAcceptedData {
+  email: string;
+  applicationId: number;
+  productName: string;
+  approvedAmount?: string;
+  interestRate?: string;
+  loanTerm?: string;
+  monthlyPayment?: string;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export interface OfferDeclinedData {
+  email: string;
+  applicationId: number;
+  productName: string;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderOfferMade(data: OfferMadeData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('offer-made-content');
+  
+  const html = template({
+    applicationId: data.applicationId,
+    productName: data.productName,
+    offerDetails: data.offerDetails,
+    frontendUrl: data.frontendUrl || 'https://nedaccess.today-ww.net',
+    emailType: data.emailType || 'APPLICATION STATUS UPDATE',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: `You Have an Offer! - ${data.productName} (#${data.applicationId})`,
+    html,
+    text: `You have received an offer for your ${data.productName} application (ID: ${data.applicationId}). Please log in to review and respond to this offer.`
+  };
+}
+
+export async function renderOfferAccepted(data: OfferAcceptedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('offer-accepted-content');
+  
+  const html = template({
+    applicationId: data.applicationId,
+    productName: data.productName,
+    approvedAmount: data.approvedAmount,
+    interestRate: data.interestRate,
+    loanTerm: data.loanTerm,
+    monthlyPayment: data.monthlyPayment,
+    frontendUrl: data.frontendUrl || 'https://nedaccess.today-ww.net',
+    emailType: data.emailType || 'OFFER ACCEPTED',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: `Offer Accepted - ${data.productName} (#${data.applicationId})`,
+    html,
+    text: `Congratulations! Your offer for ${data.productName} application (ID: ${data.applicationId}) has been accepted. We will contact you with next steps.`
+  };
+}
+
+export async function renderOfferDeclined(data: OfferDeclinedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('offer-declined-content');
+  
+  const html = template({
+    applicationId: data.applicationId,
+    productName: data.productName,
+    frontendUrl: data.frontendUrl || 'https://nedaccess.today-ww.net',
+    emailType: data.emailType || 'OFFER DECLINED',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: `Offer Declined - ${data.productName} (#${data.applicationId})`,
+    html,
+    text: `Thank you for considering our offer for ${data.productName} application (ID: ${data.applicationId}). We value your time and hope to serve you in the future.`
+  };
+}

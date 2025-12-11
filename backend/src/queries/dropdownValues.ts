@@ -60,3 +60,51 @@ export async function insertDropdownValue(params: {
 	);
 }
 
+/**
+ * Get dropdown values by category, optionally filtered by parent value
+ * Used for dependent/cascading dropdowns (e.g., bank branches filtered by bank)
+ * @param category - Dropdown category
+ * @param parentValue - Optional parent value to filter by
+ * @returns Array of dropdown values with value and label
+ */
+export async function getDropdownValuesByCategory(
+	category: string,
+	parentValue?: string | null
+) {
+	if (parentValue) {
+		return runQuery<{ value: string; label: string }[]>(
+			`SELECT value, label FROM dropdown_values 
+			 WHERE category = @0 AND is_active = 1 AND parent_value = @1
+			 ORDER BY sort_order ASC`,
+			[category, parentValue]
+		);
+	}
+	return runQuery<{ value: string; label: string }[]>(
+		`SELECT value, label FROM dropdown_values 
+		 WHERE category = @0 AND is_active = 1
+		 ORDER BY sort_order ASC`,
+		[category]
+	);
+}
+
+/**
+ * Get dropdown values filtered by parent category and parent value
+ * @param category - Dropdown category to fetch
+ * @param parentCategory - Parent category name (e.g., 'bank_name')
+ * @param parentValue - Parent value to filter by (e.g., 'Nedbank')
+ * @returns Array of dropdown values with value and label
+ */
+export async function getDropdownValuesByParent(
+	category: string,
+	parentCategory: string,
+	parentValue: string
+) {
+	return runQuery<{ value: string; label: string }[]>(
+		`SELECT value, label FROM dropdown_values 
+		 WHERE category = @0 AND is_active = 1 
+		   AND parent_category = @1 AND parent_value = @2
+		 ORDER BY sort_order ASC`,
+		[category, parentCategory, parentValue]
+	);
+}
+

@@ -15,8 +15,32 @@ import { validateDropdownValue } from '../utils/validateDropdownValue';
 
 const router = Router();
 
-const limiter = rateLimit({ windowMs: 60_000, max: 20, standardHeaders: true, legacyHeaders: false });
-const createLimiter = rateLimit({ windowMs: 60_000, max: 5, standardHeaders: true, legacyHeaders: false });
+// Whitelisted IPs (skip rate limiting entirely)
+const RATE_LIMIT_WHITELIST = [
+  '163.201.226.52', // Nedbank corporate network
+];
+
+// Rate limiters - more permissive for corporate networks sharing IPs
+const limiter = rateLimit({ 
+  windowMs: 60_000, 
+  max: 100, 
+  standardHeaders: true, 
+  legacyHeaders: false,
+  skip: (req) => {
+    const clientIp = req.ip || req.socket.remoteAddress || '';
+    return RATE_LIMIT_WHITELIST.some(ip => clientIp.includes(ip));
+  }
+});
+const createLimiter = rateLimit({ 
+  windowMs: 60_000, 
+  max: 30, 
+  standardHeaders: true, 
+  legacyHeaders: false,
+  skip: (req) => {
+    const clientIp = req.ip || req.socket.remoteAddress || '';
+    return RATE_LIMIT_WHITELIST.some(ip => clientIp.includes(ip));
+  }
+});
 
 const bodySchema = z.object({
   answers: z.record(z.string(), z.unknown()),
@@ -253,17 +277,22 @@ router.post('/', requireAuth, blockAgents, idempotency(), createLimiter, async (
     }
     if (!pid) return res.status(400).json({ error: 'product_required' });
 
-    // Guard: prevent multiple DRAFTs for the same product per user
-    const existing = await QApplications.ensureNoDraftForProduct(req.user!.id, pid);
+    // Guard: prevent multiple active applications for the same product per user
+    // An active application is any that's not in a terminal state (COMPLETED, REJECTED, CANCELLED, etc.)
+    const existing = await QApplications.getActiveApplicationForProduct(req.user!.id, pid);
     if (existing.length) {
+      const appStatus = existing[0].status;
       return res.status(409).json({
-        error: 'draft_exists_for_product',
+        error: 'active_application_exists',
         details: {
           applicationId: Number(existing[0].id),
           productId: pid,
+          status: appStatus,
           createdAt: existing[0].created_at,
         },
-        message: 'A draft application for this product already exists. Continue the existing draft or submit it before creating another.'
+        message: appStatus === 'DRAFT' 
+          ? 'A draft application for this product already exists. Continue the existing draft or cancel it before creating another.'
+          : `An active application for this product already exists (status: ${appStatus}). Please wait for it to complete or be cancelled before starting a new one.`
       });
     }
 

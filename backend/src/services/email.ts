@@ -1,7 +1,34 @@
 import { env } from '../config/env';
 import crypto from 'crypto';
 import { sendMail } from './mailer';
-import { renderEmailVerification, renderPasswordReset, renderApplicationApproved, renderApplicationRejected, renderKycPassed, renderKycFailed, renderNewApplicationAdmin, renderAccountLockout, renderAccountExists, type EmailVerificationData, type PasswordResetData, type ApplicationApprovedData, type ApplicationRejectedData, type KycPassedData, type KycFailedData, type NewApplicationAdminData, type AccountLockoutData, type AccountExistsData } from './emailTemplates';
+import { 
+  renderEmailVerification, 
+  renderPasswordReset, 
+  renderApplicationApproved, 
+  renderApplicationRejected, 
+  renderKycPassed, 
+  renderKycFailed, 
+  renderNewApplicationAdmin, 
+  renderAccountLockout, 
+  renderAccountExists,
+  renderApplicationSubmitted,
+  renderApplicationUnderReview,
+  renderApplicationCompleted,
+  renderOfferMade,
+  type EmailVerificationData, 
+  type PasswordResetData, 
+  type ApplicationApprovedData, 
+  type ApplicationRejectedData, 
+  type KycPassedData, 
+  type KycFailedData, 
+  type NewApplicationAdminData, 
+  type AccountLockoutData, 
+  type AccountExistsData,
+  type ApplicationSubmittedData,
+  type ApplicationUnderReviewData,
+  type ApplicationCompletedData,
+  type OfferMadeData
+} from './emailTemplates';
 import { config } from '../config/config';
 
 export interface EmailTemplate {
@@ -288,6 +315,70 @@ Please review the failed export and retry manually if needed.
     subject,
     text,
     html,
+    from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
+  });
+}
+
+// ============================================================================
+// Workflow Transition Email Functions
+// ============================================================================
+
+/**
+ * Send application submitted notification
+ */
+export async function sendApplicationSubmitted(data: ApplicationSubmittedData): Promise<void> {
+  const template = await renderApplicationSubmitted(data);
+  
+  await sendMail({
+    to: data.email,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
+  });
+}
+
+/**
+ * Send application under review notification
+ */
+export async function sendApplicationUnderReview(data: ApplicationUnderReviewData): Promise<void> {
+  const template = await renderApplicationUnderReview(data);
+  
+  await sendMail({
+    to: data.email,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
+  });
+}
+
+/**
+ * Send application completed notification
+ */
+export async function sendApplicationCompleted(data: ApplicationCompletedData): Promise<void> {
+  const template = await renderApplicationCompleted(data);
+  
+  await sendMail({
+    to: data.email,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
+  });
+}
+
+/**
+ * Send offer made notification
+ */
+export async function sendOfferMade(data: OfferMadeData): Promise<void> {
+  const template = await renderOfferMade(data);
+  
+  await sendMail({
+    to: data.email,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
     from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
   });
 }

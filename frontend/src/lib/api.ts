@@ -434,6 +434,17 @@ export interface DuplicateDraftError {
   message: string;
 }
 
+export interface ActiveApplicationExistsError {
+  error: 'active_application_exists';
+  details: {
+    applicationId: number;
+    productId: number;
+    status: 'SUBMITTED' | 'APPROVED' | 'REJECTED' | string;
+    createdAt: string;
+  };
+  message: string;
+}
+
 // Document interfaces
 export interface Document {
   id: number;
@@ -551,16 +562,16 @@ export interface WorkflowDefinition {
 
 // Workflow API response types
 export interface WorkflowActionsResponse {
-  state: {
-    key: string;
-    label: string;
-    canEdit: boolean;
-    isTerminal: boolean;
-  } | null;
-  actions: Array<{
-    action: string;
+  applicationId: number;
+  productKey: string;
+  currentState: string;
+  availableTransitions: Array<{
+    action?: string;
     to: string;
+    label?: string;
   }>;
+  isTerminal: boolean;
+  noWorkflow?: boolean;
 }
 
 export interface WorkflowStateResponse {
@@ -625,6 +636,11 @@ export const AuthApi = {
   // OTP verification for inactive users
   verifyOtp: (body: { userId: string; otp: string }) => api.post('/auth/otp/verify', body),
   resendOtp: (body: { userId: string; email: string }) => api.post('/auth/otp/resend', body),
+  // Password reset
+  requestPasswordReset: (email: string) => api.post<{ ok: boolean; message: string }>('/auth/password/reset/request', { email }),
+  confirmPasswordReset: (token: string, newPassword: string) => api.post<{ ok: boolean }>('/auth/password/reset/confirm', { token, newPassword }),
+  // Public config (no auth required)
+  getPublicConfig: () => api.get<{ paytodayForgotPasswordUrl: string | null }>('/auth/public-config'),
 };
 
 // OCR Result Interfaces
@@ -957,6 +973,12 @@ export const ApplicationsApi = {
   // Update application section (for repeater/group data)
   updateSection: (applicationId: number | string, sectionKey: string, data: any) => 
     api.put(`/applications/${applicationId}/section/${sectionKey}`, { data }),
+  
+  // Loan Offers (Client)
+  getOffer: (applicationId: number | string) =>
+    api.get<{ offer: any }>(`/applications/${applicationId}/offer`),
+  respondToOffer: (applicationId: number | string, decision: 'ACCEPT' | 'REJECT') =>
+    api.post<{ success: boolean; decision: string; new_status: string }>(`/applications/${applicationId}/offer/respond`, { decision }),
 };
 
 // Products
@@ -977,7 +999,14 @@ export const ProductsApi = {
 };
 
 export const LookupsApi = {
-  list: (category: string, q: string = '') => api.get(`/lookups/${category}`, { params: { q } }),
+  /**
+   * Fetch dropdown options by category
+   * @param category - Dropdown category (e.g., 'bank_name', 'bank_branch')
+   * @param q - Optional search string
+   * @param parentValue - Optional parent value for dependent dropdowns (e.g., filter branches by bank)
+   */
+  list: (category: string, q: string = '', parentValue?: string) => 
+    api.get(`/lookups/${category}`, { params: { q, parentValue } }),
 };
 
 // Orchestration API for form workflows
@@ -1460,12 +1489,25 @@ export const AdminApi = {
   // Applications
   listApplications: (params?: { status?: string; product_id?: number; agent_id?: number; date_from?: string; date_to?: string; page?: number; limit?: number }) => 
     api.get('/admin/applications', { params }),
-  listSubmittedApplications: () => api.get('/admin/applications/submitted'),
+  listSubmittedApplications: (page = 1, size = 25, status?: string) => {
+    const params: any = { page, size };
+    if (status) {
+      params.status = status;
+    }
+    return api.get('/admin/applications/submitted', { params });
+  },
   getApplicationFull: (applicationId: number | string) => api.get(`/admin/applications/${applicationId}/full`),
   getApplicationDetails: (applicationId: number | string) => api.get(`/integrations/applications/${applicationId}/details`),
   updateApplicationStatus: (applicationId: number | string, body: { status: string }) => api.post(`/admin/applications/${applicationId}/status`, body),
-  approveApplication: (applicationId: number | string, body?: { notes?: string }) => api.post(`/admin/applications/${applicationId}/approve`, body || {}),
-  rejectApplication: (applicationId: number | string, body: { reason: string; notes?: string }) => api.post(`/admin/applications/${applicationId}/reject`, body),
+  // Workflow-aware endpoints
+  getWorkflowActions: (applicationId: number | string) => api.get<WorkflowActionsResponse>(`/admin/applications/${applicationId}/workflow-actions`),
+  transitionApplication: (applicationId: number | string, body: { action: string; notes?: string }) => 
+    api.post<{ ok: boolean; from: string; to: string; applicationId: number }>(`/admin/applications/${applicationId}/transition`, body),
+  // Legacy endpoints - now use transitionApplication instead
+  approveApplication: (applicationId: number | string, body?: { notes?: string }) => 
+    api.post(`/admin/applications/${applicationId}/transition`, { action: 'approve', notes: body?.notes }),
+  rejectApplication: (applicationId: number | string, body: { reason: string; notes?: string }) => 
+    api.post(`/admin/applications/${applicationId}/transition`, { action: 'reject', notes: `${body.reason}${body.notes ? ` - ${body.notes}` : ''}` }),
   cancelApplication: (applicationId: number | string, body: { reason: string; notes?: string }) => api.post<{ success: boolean; applicationId: number; status: string; message: string }>(`/admin/applications/${applicationId}/cancel`, body),
   exportApplicationsCSV: (productKey?: string, agentId?: string) => {
     const params = new URLSearchParams();
@@ -1606,6 +1648,17 @@ export const AdminApi = {
     api.post<SftpTestConnectionResponse>(`/admin/sftp-configurations/${id}/test`, {}),
   deleteSftpConfiguration: (id: string) =>
     api.delete(`/admin/sftp-configurations/${id}`),
+  
+  // Loan Offers
+  createOffer: (applicationId: number | string, data: {
+    approved_amount: number;
+    interest_rate: number;
+    loan_term_months: number;
+    expires_at: string;
+  }) =>
+    api.post<{ success: boolean; offer: any }>(`/admin/applications/${applicationId}/offer`, data),
+  getOffer: (applicationId: number | string) =>
+    api.get<{ offer: any }>(`/admin/applications/${applicationId}/offer`),
 };
 
 // ============================================
@@ -1756,5 +1809,109 @@ export const AdminAgentProfileApi = {
   // List all agents with their profile completion status
   listAgentsWithProfiles: () =>
     api.get<AdminAgentsWithProfilesResponse>('/admin/agents/with-profiles'),
+};
+
+// ============================================================
+// Income Verification API
+// ============================================================
+
+export interface IncomeVerification {
+  id: number;
+  applicationId: number;
+  userId?: number;
+  userEmail?: string;
+  incomeType: 'salary' | 'commission';
+  declaredIncome: number | null;
+  extractedAverage: number | null;
+  variancePercent: number | null;
+  monthlyCredits?: Array<{ month: string; amount: number }>;
+  detectedBank: string;
+  nameMatchStatus: 'MATCH' | 'MISMATCH' | 'UNKNOWN';
+  declaredName?: string;
+  extractedName?: string;
+  status: 'PENDING' | 'PASSED' | 'FLAGGED' | 'REVIEWED' | 'ERROR';
+  flags: string[];
+  reviewNotes?: string;
+  reviewedBy?: number;
+  reviewedAt?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ListIncomeVerificationsResponse {
+  verifications: IncomeVerification[];
+  pagination: {
+    total: number;
+    limit: number;
+    offset: number;
+    hasMore: boolean;
+  };
+}
+
+export interface IncomeVerificationStatsResponse {
+  stats: {
+    flagged: number;
+    pending: number;
+    passed: number;
+    error: number;
+  };
+}
+
+export interface IncomeVerificationDetailResponse {
+  verification: IncomeVerification;
+}
+
+export const AdminIncomeVerificationApi = {
+  // List income verifications with filters
+  list: (params?: {
+    status?: string;
+    fromDate?: string;
+    toDate?: string;
+    limit?: number;
+    offset?: number;
+  }) =>
+    api.get<ListIncomeVerificationsResponse>('/admin/income-verifications', { params }),
+
+  // Get verification statistics
+  getStats: () =>
+    api.get<IncomeVerificationStatsResponse>('/admin/income-verifications/stats'),
+
+  // Get verification details by ID
+  getById: (id: number) =>
+    api.get<IncomeVerificationDetailResponse>(`/admin/income-verifications/${id}`),
+
+  // Get verification for a specific application
+  getByApplicationId: (applicationId: number) =>
+    api.get<IncomeVerificationDetailResponse>(`/admin/applications/${applicationId}/income-verification`),
+
+  // Review a verification
+  review: (id: number, data: { status: 'REVIEWED' | 'PASSED' | 'FLAGGED'; reviewNotes?: string }) =>
+    api.post<{ ok: boolean; message: string }>(`/admin/income-verifications/${id}/review`, data),
+
+  // Retry verification for an application
+  retry: (applicationId: number) =>
+    api.post<{ ok: boolean; result: any }>(`/admin/applications/${applicationId}/income-verification/retry`),
+
+  // Get transaction data for debugging (raw Textract + parsed transactions)
+  getTransactionData: (id: number) =>
+    api.get<{
+      rawTableData: any[] | null;
+      allTransactions: any[];
+      monthlyCredits: any[];
+      calculationBreakdown: {
+        bankDetected: string;
+        totalTransactions: number;
+        totalCredits: number;
+        totalDebits: number;
+        monthsFound: number;
+        largestPerMonth: any[];
+        averageCalculation: {
+          sum: number;
+          count: number;
+          average: number;
+        };
+      };
+      detectedBank: string;
+    }>(`/admin/income-verifications/${id}/transactions`),
 };
 

@@ -27,6 +27,12 @@ interface IdentityData {
   nationality: string;
   idNumber: string;
   maritalStatus?: string;
+  // Spouse details (for married in community of property)
+  marriedInCommunityOfProperty?: boolean;
+  spouseFirstName?: string;
+  spouseLastName?: string;
+  spouseIdNumber?: string;
+  spouseDateOfBirth?: string;
   placeOfBirth?: string;
   countryOfBirth?: string;
   residenceStatus?: string;
@@ -232,7 +238,22 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
           <InputLabel>Marital Status</InputLabel>
           <Select
             value={data.maritalStatus || ''}
-            onChange={(e) => handleChange('maritalStatus', e.target.value)}
+            onChange={(e) => {
+              const newStatus = e.target.value;
+              // Batch all updates into a single onChange call
+              onChange({
+                ...data,
+                maritalStatus: newStatus,
+                // Clear spouse details if not married
+                ...(newStatus !== 'MARRIED' ? {
+                  marriedInCommunityOfProperty: false,
+                  spouseFirstName: '',
+                  spouseLastName: '',
+                  spouseIdNumber: '',
+                  spouseDateOfBirth: ''
+                } : {})
+              });
+            }}
             label="Marital Status"
           >
             <MenuItem value="">Select status</MenuItem>
@@ -243,6 +264,87 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
             <MenuItem value="SEPARATED">Separated</MenuItem>
           </Select>
         </FormControl>
+
+        {/* Show married in community of property question when married */}
+        {data.maritalStatus === 'MARRIED' && (
+          <>
+            <FormControl component="fieldset">
+              <FormLabel component="legend">Married in Community of Property?</FormLabel>
+              <RadioGroup
+                row
+                value={data.marriedInCommunityOfProperty ? 'yes' : 'no'}
+                onChange={(e) => {
+                  const isYes = e.target.value === 'yes';
+                  // Batch all updates into a single onChange call
+                  onChange({
+                    ...data,
+                    marriedInCommunityOfProperty: isYes,
+                    // Clear spouse details if not married in community of property
+                    ...(isYes ? {} : {
+                      spouseFirstName: '',
+                      spouseLastName: '',
+                      spouseIdNumber: '',
+                      spouseDateOfBirth: ''
+                    })
+                  });
+                }}
+              >
+                <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+                <FormControlLabel value="no" control={<Radio />} label="No" />
+              </RadioGroup>
+            </FormControl>
+
+            {/* Show spouse details when married in community of property */}
+            {data.marriedInCommunityOfProperty && (
+              <Box sx={{ pl: 2, borderLeft: 3, borderColor: 'primary.main', ml: 1 }}>
+                <Typography variant="subtitle2" color="primary" sx={{ mb: 2, fontWeight: 600 }}>
+                  Spouse Details
+                </Typography>
+                
+                <Stack spacing={2}>
+                  <TextField
+                    fullWidth
+                    required
+                    label="Spouse First Name"
+                    value={data.spouseFirstName || ''}
+                    onChange={(e) => handleChange('spouseFirstName', e.target.value)}
+                    size="small"
+                  />
+
+                  <TextField
+                    fullWidth
+                    required
+                    label="Spouse Last Name"
+                    value={data.spouseLastName || ''}
+                    onChange={(e) => handleChange('spouseLastName', e.target.value)}
+                    size="small"
+                  />
+
+                  <TextField
+                    fullWidth
+                    required
+                    label="Spouse ID Number"
+                    value={data.spouseIdNumber || ''}
+                    onChange={(e) => handleChange('spouseIdNumber', e.target.value)}
+                    size="small"
+                    helperText="Format: YYMMDD#####"
+                  />
+
+                  <TextField
+                    fullWidth
+                    required
+                    label="Spouse Date of Birth"
+                    type="date"
+                    value={data.spouseDateOfBirth || ''}
+                    onChange={(e) => handleChange('spouseDateOfBirth', e.target.value)}
+                    InputLabelProps={{ shrink: true }}
+                    size="small"
+                  />
+                </Stack>
+              </Box>
+            )}
+          </>
+        )}
 
         <TextField
           fullWidth

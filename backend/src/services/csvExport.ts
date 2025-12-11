@@ -255,7 +255,8 @@ export function applicationsToCSV(
         value = app[col.key as keyof ApplicationRow];
       } else {
         // It's a form field, get from answers
-        value = getNestedValue(app.answers, col.key);
+        // Note: Answers are stored with flat keys like 'employment.employment_type', not nested
+        value = app.answers[col.key];
       }
       
       // Apply transformer if exists
@@ -277,6 +278,8 @@ export async function fetchAllApplicationsForExport(
   productKey?: string,
   agentId?: string
 ): Promise<{ applications: ApplicationRow[]; columns: CSVColumn[]; productName: string }> {
+  console.log('[CSV_EXPORT] Starting export with filters:', { productKey, agentId });
+  
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
   // Agent applications
@@ -297,7 +300,7 @@ export async function fetchAllApplicationsForExport(
     JOIN products p ON p.id = aa.product_id
     LEFT JOIN agent_form_definitions afd ON afd.id = aa.form_definition_id
     LEFT JOIN form_definitions fd ON fd.product_id = aa.product_id AND fd.is_active = 1
-    WHERE 1=1
+    WHERE aa.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')
   `;
   const agentParams: any[] = [];
   let agentIdx = 0;
@@ -323,7 +326,7 @@ export async function fetchAllApplicationsForExport(
     JOIN users u ON u.id = a.user_id
     JOIN products p ON p.id = a.product_id
     LEFT JOIN form_definitions fd ON fd.product_id = a.product_id AND fd.is_active = 1
-    WHERE 1=1
+    WHERE a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')
   `;
   const userParams: any[] = [];
   let userIdx = 0;
@@ -333,14 +336,42 @@ export async function fetchAllApplicationsForExport(
 
   const applications = [...agentApps, ...userApps];
 
+  console.log('[CSV_EXPORT] Applications found:', {
+    agentAppsCount: agentApps.length,
+    userAppsCount: userApps.length,
+    totalCount: applications.length,
+    productKey,
+    agentId,
+    sampleStatuses: applications.slice(0, 3).map((a: any) => ({ id: a.id, status: a.status }))
+  });
+
   if (applications.length === 0) {
+    console.warn('[CSV_EXPORT] No applications found - returning empty result');
     return { applications: [], columns: [], productName: productKey || 'All Products' };
   }
 
   // Determine schema and columns (use first app's schema)
   const jsonSchema = applications[0]?.json_schema ? JSON.parse(applications[0].json_schema) : null;
   const productName = applications[0]?.product_name || productKey || 'All Products';
+  
+  console.log('[CSV_EXPORT] Schema check:', {
+    hasSchema: !!jsonSchema,
+    schemaKeys: jsonSchema ? Object.keys(jsonSchema) : [],
+    hasSections: jsonSchema?.sections ? true : false,
+    sectionsCount: jsonSchema?.sections?.length || 0,
+    firstApp: {
+      id: applications[0]?.id,
+      product: applications[0]?.product_key,
+      hasSchema: !!applications[0]?.json_schema
+    }
+  });
+  
   const columns = getColumnDefinitionsForProduct(productKey || 'all', jsonSchema);
+  
+  console.log('[CSV_EXPORT] Columns generated:', {
+    columnsCount: columns.length,
+    columnKeys: columns.map(c => c.key).slice(0, 10)
+  });
   
   // Validate field coverage
   validateFieldCoverage(jsonSchema, columns);
@@ -354,11 +385,32 @@ export async function fetchAllApplicationsForExport(
   const userAnswersSql = appIds.length ? `
     SELECT application_id, field_key, field_value FROM application_answers WHERE application_id IN (${placeholders})
   ` : '';
+  
+  // Fetch section answers (repeater sections like debt_obligations, assets)
+  const agentSectionAnswersSql = appIds.length ? `
+    SELECT application_id, section_key, section_data FROM agent_application_section_answers WHERE application_id IN (${placeholders})
+  ` : '';
+  const userSectionAnswersSql = appIds.length ? `
+    SELECT application_id, section_key, section_data FROM application_section_answers WHERE application_id IN (${placeholders})
+  ` : '';
 
-  const [agentAnswers, userAnswers] = await Promise.all([
+  console.log('[CSV_EXPORT] Fetching answers for app IDs:', appIds);
+  
+  const [agentAnswers, userAnswers, agentSectionAnswers, userSectionAnswers] = await Promise.all([
     agentAnswersSql ? AppDataSource.query(agentAnswersSql, appIds) : Promise.resolve([]),
     userAnswersSql ? AppDataSource.query(userAnswersSql, appIds) : Promise.resolve([]),
+    agentSectionAnswersSql ? AppDataSource.query(agentSectionAnswersSql, appIds) : Promise.resolve([]),
+    userSectionAnswersSql ? AppDataSource.query(userSectionAnswersSql, appIds) : Promise.resolve([]),
   ]);
+
+  console.log('[CSV_EXPORT] Answers fetched:', {
+    agentAnswersCount: agentAnswers.length,
+    userAnswersCount: userAnswers.length,
+    agentSectionAnswersCount: agentSectionAnswers.length,
+    userSectionAnswersCount: userSectionAnswers.length,
+    sampleAgentAnswer: agentAnswers[0],
+    sampleUserAnswer: userAnswers[0]
+  });
 
   const answersByAppId: Record<string, Record<string, any>> = {};
   const ingest = (rows: any[]) => {
@@ -373,8 +425,38 @@ export async function fetchAllApplicationsForExport(
       }
     }
   };
+  const ingestSections = (rows: any[]) => {
+    for (const r of rows) {
+      const appId = r.application_id;
+      if (!appId) continue;
+      if (!answersByAppId[appId]) answersByAppId[appId] = {};
+      try {
+        // Parse section_data and add it directly under section_key
+        answersByAppId[appId][r.section_key] = JSON.parse(r.section_data);
+      } catch {
+        answersByAppId[appId][r.section_key] = r.section_data;
+      }
+    }
+  };
   ingest(agentAnswers as any);
   ingest(userAnswers as any);
+  ingestSections(agentSectionAnswers as any);
+  ingestSections(userSectionAnswers as any);
+
+  console.log('[CSV_EXPORT] Answers by app ID:', {
+    appIdsWithAnswers: Object.keys(answersByAppId),
+    sampleAnswers: answersByAppId[appIds[0]],
+    totalAnswerKeys: Object.keys(answersByAppId).length
+  });
+
+  console.log('[CSV_EXPORT] Answers ingested:', {
+    agentAnswersCount: (agentAnswers as any).length,
+    userAnswersCount: (userAnswers as any).length,
+    agentSectionAnswersCount: (agentSectionAnswers as any).length,
+    userSectionAnswersCount: (userSectionAnswers as any).length,
+    appIdsWithAnswers: Object.keys(answersByAppId),
+    sampleApp11Answers: answersByAppId['11'] ? Object.keys(answersByAppId['11']).slice(0, 10) : 'no app 11'
+  });
 
   // Fetch documents for all applications
   const docsSql = appIds.length ? `
@@ -418,6 +500,33 @@ export async function fetchAllApplicationsForExport(
       }, {} as any)
     }
   }));
+
+  console.log('[CSV_EXPORT] Final result:', {
+    applicationsCount: applicationsWithAnswers.length,
+    columnsCount: columns.length,
+    sampleAnswersKeys: applicationsWithAnswers[0] ? Object.keys(applicationsWithAnswers[0].answers) : [],
+    sampleApp: applicationsWithAnswers[0] ? {
+      id: applicationsWithAnswers[0].id,
+      answerCount: Object.keys(applicationsWithAnswers[0].answers).length,
+      sampleAnswers: Object.keys(applicationsWithAnswers[0].answers).slice(0, 10)
+    } : null,
+    productName
+  });
+
+  // Debug: Check if answers are matching columns
+  if (applicationsWithAnswers.length > 0 && applicationsWithAnswers[0]) {
+    const app = applicationsWithAnswers[0];
+    const fieldColumns = columns.filter(c => !c.key.startsWith('id') && !c.key.startsWith('status'));
+    const matchedColumns = fieldColumns.filter(c => app.answers[c.key] !== undefined);
+    console.log('[CSV_EXPORT] Column matching:', {
+      totalColumns: columns.length,
+      fieldColumns: fieldColumns.length,
+      answersCount: Object.keys(app.answers).length,
+      matchedColumns: matchedColumns.length,
+      unmatchedSampleColumns: fieldColumns.slice(0, 5).map(c => ({ key: c.key, hasValue: app.answers[c.key] !== undefined })),
+      sampleAnswerKeys: Object.keys(app.answers).slice(0, 5)
+    });
+  }
 
   return { applications: applicationsWithAnswers, columns, productName };
 }

@@ -34,10 +34,9 @@ export function AppHeader() {
   if (isAdmin) {
     navTabs = [];
   } else if (isOpsUser) {
-    // Ops users see unified navigation (no access to Users, Reports, SFTP)
+    // Ops users see unified navigation (no access to Users, Reports, SFTP, or Agent Portal)
     navTabs = [
       { label: 'Ops Dashboard', path: '/ops' },
-      { label: 'Agent Portal', path: '/agent' },
       { label: 'Applications', path: '/admin/applications/submitted' },
     ];
   } else if (isAgentUser) {

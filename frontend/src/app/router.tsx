@@ -21,7 +21,6 @@ import { DashboardPage } from '../pages/DashboardPage.tsx';
 import SubmittedApplicationsPageUser from '../pages/SubmittedApplicationsPage.tsx';
 import SubmittedApplicationDetailPage from '../pages/SubmittedApplicationDetailPage.tsx';
 import { ProductsPage } from '../pages/ProductsPage.tsx';
-import { KycPage } from '../pages/KycPage.tsx';
 import { KycVerifyPage } from '../pages/KycVerifyPage.tsx';
 import { VaultPage } from '../pages/VaultPage.tsx';
 import { ApplicationFormPage } from '../pages/ApplicationFormPage.tsx';
@@ -41,6 +40,7 @@ import SftpExportsPage from '../pages/admin/SftpExportsPage.tsx';
 import SftpExportDetailsPage from '../pages/admin/SftpExportDetailsPage.tsx';
 import SftpConfigurationsPage from '../pages/admin/SftpConfigurationsPage.tsx';
 import AgentProfileFieldsPage from '../pages/admin/AgentProfileFieldsPage.tsx';
+import IncomeVerificationsPage from '../pages/admin/IncomeVerificationsPage.tsx';
 import { AgentDashboardPage } from '../pages/AgentDashboardPage.tsx';
 import { AgentClientDetailPage } from '../pages/AgentClientDetailPage.tsx';
 import { AgentRedirect } from '../components/AgentRedirect.tsx';
@@ -51,6 +51,8 @@ import { AgentProfilePage } from '../pages/AgentProfilePage.tsx';
 import ProfileSettingsPage from '../pages/ProfileSettingsPage.tsx';
 import VerifyEmailChangePage from '../pages/VerifyEmailChangePage.tsx';
 import ChangePasswordPage from '../pages/ChangePasswordPage.tsx';
+import { ForgotPasswordPage } from '../pages/ForgotPasswordPage.tsx';
+import { ResetPasswordPage } from '../pages/ResetPasswordPage.tsx';
 import { OpsDashboard } from '../pages/OpsDashboard.tsx';
 import { MaintenancePage } from '../pages/MaintenancePage.tsx';
 import { PrivacyPolicyPage } from '../pages/PrivacyPolicyPage.tsx';
@@ -104,12 +106,13 @@ const router = createBrowserRouter([
   { path: '/register', element: <><RouteLogger /><RegisterPage /></> },
   { path: '/verify-email', element: <><RouteLogger /><VerifyEmailPage /></> },
   { path: '/verify-email-change', element: <><RouteLogger /><VerifyEmailChangePage /></> },
+  { path: '/forgot-password', element: <><RouteLogger /><ForgotPasswordPage /></> },
+  { path: '/reset-password', element: <><RouteLogger /><ResetPasswordPage /></> },
   { path: '/change-password', element: <RequireAuth><RouteLogger /><ChangePasswordPage /></RequireAuth> },
   { path: '/maintenance', element: <><RouteLogger /><MaintenancePage /></> },
   { path: '/privacy', element: <><RouteLogger /><PrivacyPolicyPage /></> },
   { path: '/dashboard', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AgentRedirect /><DashboardPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/products', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProductsPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/kyc', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><KycPage /></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
   { path: '/kyc-verify', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><KycVerifyPage /></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
   { path: '/vault', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><VaultPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationsPageUser /></ProtectedLayout></RequireUser></RequireAuth> },
@@ -144,6 +147,7 @@ const router = createBrowserRouter([
   { path: '/admin/sftp-exports', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpExportsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/sftp-exports/:id', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpExportDetailsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/sftp-configurations', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpConfigurationsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/income-verifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><IncomeVerificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
 ]);
 
 export function AppRouter() {

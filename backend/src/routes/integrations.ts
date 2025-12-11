@@ -40,6 +40,7 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
     // Parse query parameters
     const status = req.query.status as string | undefined;
     const productId = req.query.product_id ? Number(req.query.product_id) : undefined;
+    const productKey = req.query.product_key as string | undefined;
     const userEmail = req.query.user_email as string | undefined;
     const dateFrom = req.query.date_from as string | undefined;
     const dateTo = req.query.date_to as string | undefined;
@@ -62,6 +63,12 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
     if (productId) {
       whereClauses.push(`a.product_id = @${paramIndex}`);
       params.push(productId);
+      paramIndex++;
+    }
+    
+    if (productKey) {
+      whereClauses.push(`p.key_slug = @${paramIndex}`);
+      params.push(productKey);
       paramIndex++;
     }
     
@@ -93,11 +100,13 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
         SELECT a.id
         FROM applications a
         LEFT JOIN users u ON u.id = a.user_id
+        LEFT JOIN products p ON p.id = a.product_id
         ${whereClause}
         UNION ALL
         SELECT a.id
         FROM agent_applications a
         LEFT JOIN agent_clients ac ON ac.id = a.client_id
+        LEFT JOIN products p ON p.id = a.product_id
         ${whereClause.replace(/u\.email/g, 'ac.client_email')}
       ) combined
     `;
@@ -210,6 +219,165 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
     return res.status(500).json({ error: 'integration_details_failed' });
   }
 });
+
+/**
+ * POST /integrations/applications/:id/offer
+ * Create or update a loan offer (third-party integration)
+ */
+router.post(
+	'/applications/:id/offer',
+	requireApiKey(['applications:write']),
+	logApiKeyRequest,
+	rateLimit({ windowMs: 15 * 60 * 1000, max: 100, message: 'Too many requests, please try again later.' }),
+	async (req: Request, res: Response) => {
+		try {
+			const applicationId = Number(req.params.id);
+			if (isNaN(applicationId) || applicationId <= 0) {
+				return res.status(400).json({ error: 'invalid_id' });
+			}
+			
+			// Validate offer data
+			const offerSchema = z.object({
+				approved_amount: z.number().positive(),
+				interest_rate: z.number().min(0).max(100),
+				loan_term_months: z.number().int().positive(),
+				expires_at: z.string().datetime(),
+			});
+			
+			const parsed = offerSchema.safeParse(req.body);
+			if (!parsed.success) {
+				return res.status(400).json({ error: 'validation_failed', issues: parsed.error.issues });
+			}
+			
+			const { approved_amount, interest_rate, loan_term_months, expires_at } = parsed.data;
+			
+			// Calculate monthly payment
+			const { calculateMonthlyPayment } = await import('../services/loanCalculations');
+			const monthly_payment = calculateMonthlyPayment(approved_amount, interest_rate, loan_term_months);
+			
+			// Check application exists
+			const { applications: QApplications } = await import('../queries');
+			const app = await QApplications.getApplicationById(applicationId);
+			if (!app || app.length === 0) {
+				return res.status(404).json({ error: 'application_not_found' });
+			}
+			
+			// Save offer
+			await QApplications.saveOfferToApplication(applicationId, {
+				approved_amount,
+				interest_rate,
+				loan_term_months,
+				monthly_payment,
+				expires_at,
+			});
+			
+			// Update status to OFFERED (assuming regular application)
+			await QApplications.updateApplicationStatus(applicationId, 'OFFERED', false);
+			
+			return res.json({
+				success: true,
+				application_id: applicationId,
+				offer: {
+					approved_amount,
+					interest_rate,
+					loan_term_months,
+					monthly_payment,
+					expires_at,
+				},
+			});
+		} catch (err: any) {
+			console.error('[INTEGRATION] Create offer failed:', err);
+			return res.status(500).json({ error: 'offer_creation_failed', message: err.message });
+		}
+	}
+);
+
+/**
+ * PUT /integrations/applications/:id/status
+ * Update application status (third-party integration)
+ */
+router.put(
+	'/applications/:id/status',
+	requireApiKey(['applications:write']),
+	logApiKeyRequest,
+	rateLimit({ windowMs: 15 * 60 * 1000, max: 100, message: 'Too many requests, please try again later.' }),
+	async (req: Request, res: Response) => {
+		try {
+			const applicationId = Number(req.params.id);
+			if (isNaN(applicationId) || applicationId <= 0) {
+				return res.status(400).json({ error: 'invalid_id' });
+			}
+			
+			// Validate status
+			const statusSchema = z.object({
+				status: z.enum(['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'OFFERED', 'ACCEPTED', 'DECLINED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION']),
+			});
+			
+			const parsed = statusSchema.safeParse(req.body);
+			if (!parsed.success) {
+				return res.status(400).json({ error: 'validation_failed', issues: parsed.error.issues });
+			}
+			
+			const { status } = parsed.data;
+			
+			// Check application exists
+			const { applications: QApplications } = await import('../queries');
+			const app = await QApplications.getApplicationById(applicationId);
+			if (!app || app.length === 0) {
+				return res.status(404).json({ error: 'application_not_found' });
+			}
+			
+			// Update status (assuming regular application)
+			await QApplications.updateApplicationStatus(applicationId, status, false);
+			
+			return res.json({
+				success: true,
+				application_id: applicationId,
+				status,
+			});
+		} catch (err: any) {
+			console.error('[INTEGRATION] Update status failed:', err);
+			return res.status(500).json({ error: 'status_update_failed', message: err.message });
+		}
+	}
+);
+
+/**
+ * GET /integrations/applications/:id/offer
+ * Get offer details (third-party integration)
+ */
+router.get(
+	'/applications/:id/offer',
+	requireApiKey(['applications:read']),
+	logApiKeyRequest,
+	rateLimit({ windowMs: 15 * 60 * 1000, max: 200, message: 'Too many requests, please try again later.' }),
+	async (req: Request, res: Response) => {
+		try {
+			const applicationId = Number(req.params.id);
+			if (isNaN(applicationId) || applicationId <= 0) {
+				return res.status(400).json({ error: 'invalid_id' });
+			}
+			
+			// Check application exists
+			const { applications: QApplications } = await import('../queries');
+			const app = await QApplications.getApplicationById(applicationId);
+			if (!app || app.length === 0) {
+				return res.status(404).json({ error: 'application_not_found' });
+			}
+			
+			// Get offer
+			const offer = await QApplications.getOfferFromApplication(applicationId);
+			if (!offer || !offer.approved_amount) {
+				return res.status(404).json({ error: 'offer_not_found' });
+			}
+			
+			return res.json({ offer });
+		} catch (err: any) {
+			console.error('[INTEGRATION] Get offer failed:', err);
+			return res.status(500).json({ error: 'get_offer_failed', message: err.message });
+		}
+	}
+);
 
 export default router;
 
@@ -694,6 +862,85 @@ router.post(
     } catch (error: any) {
       console.error('[INTEGRATION] Link generation failed:', error);
       return res.status(500).json({ error: 'link_generation_failed', message: error.message });
+    }
+  }
+);
+
+// POST /integrations/users/:userId/kyc/certificate/link - Generate signed URL for KYC certificate
+router.post(
+  '/users/:userId/kyc/certificate/link',
+  requireApiKey(['users:read']),
+  logApiKeyRequest,
+  documentDownloadLimiter,
+  async (req, res) => {
+    const userId = req.params.userId;
+    const apiKeyId = (req as any).apiKeyId;
+
+    try {
+      if (!userId) {
+        return res.status(400).json({ error: 'invalid_parameters' });
+      }
+
+      if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+      // Import query function
+      const { kycDocuments: QKycDocuments } = await import('../queries');
+
+      // Check if user exists and has a certificate
+      const certificates = await QKycDocuments.getUserKycCertificate(userId);
+      
+      if (!certificates || certificates.length === 0) {
+        return res.status(404).json({ 
+          error: 'certificate_not_found',
+          message: 'User has no KYC certificate. KYC verification may not be complete or certificate not generated.'
+        });
+      }
+
+      const certificate = certificates[0];
+      const certificateId = certificate.id;
+
+      // Generate signed URL (10 min expiry)
+      const filename = certificate.file_name || `KYC_Certificate_User_${userId}.pdf`;
+      const signedUrlOpts: any = {
+        ttlSec: 600,
+        disposition: 'attachment',
+        apiKeyId,
+        filename
+      };
+      
+      const { url, expiresAt } = generateSignedUrl('kyc_document', certificateId, signedUrlOpts);
+
+      // Log access
+      const { logDocumentAccess } = await import('../services/documentAuditLog');
+      await logDocumentAccess({
+        documentType: 'kyc_document',
+        documentId: certificateId,
+        apiKeyId,
+        accessMethod: 'api_key',
+        status: 'success',
+        disposition: 'attachment',
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent']
+      }).catch(console.error);
+
+      return res.json({
+        download_url: url,
+        expires_at: expiresAt.toISOString(),
+        valid_for_seconds: 600,
+        certificate: {
+          id: certificateId,
+          filename: filename,
+          mime_type: certificate.mime_type,
+          size_bytes: certificate.size_bytes,
+          created_at: certificate.created_at
+        }
+      });
+    } catch (error: any) {
+      console.error('[INTEGRATION] KYC certificate link generation failed:', error);
+      return res.status(500).json({ 
+        error: 'link_generation_failed', 
+        message: error.message 
+      });
     }
   }
 );

@@ -53,6 +53,21 @@ export default function SubmittedApplicationDetailPage() {
   const primeRate = 11; // demo prime
   const offerRate = useMemo(() => primeRate + 2, [primeRate]);
 
+  // Fetch real offer data
+  const { data: offerData, isLoading: offerLoading } = useQuery({
+    queryKey: ['applicationOffer', applicationId],
+    queryFn: async () => {
+      try {
+        const { data } = await ApplicationsApi.getOffer(applicationId!);
+        return data.offer;
+      } catch (err: any) {
+        if (err.response?.status === 404) return null; // No offer yet
+        throw err;
+      }
+    },
+    enabled: !!applicationId,
+  });
+
   // Group answers by section prefix
   const sectionToFields: Record<string, Array<{ key: string; value: any }>> = {};
   Object.entries(answers).forEach(([k, v]) => {
@@ -88,32 +103,101 @@ export default function SubmittedApplicationDetailPage() {
         </Card>
 
         <Stack spacing={2}>
-          {/* Offer / Status Card (Demo) */}
+          {/* Offer / Status Card */}
           <Card>
             <CardContent>
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>Offer</Typography>
+                <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>Offer Status</Typography>
                 <Chip size="small" label={effectiveStatus} color={effectiveStatus === 'PROCESSING' ? 'info' : 'success'} variant="outlined" />
               </Stack>
-              {effectiveStatus === 'SUBMITTED' ? (
+              
+              {offerLoading ? (
+                <Typography variant="body2" color="text.secondary">Loading offer...</Typography>
+              ) : offerData && !offerData.user_decision ? (
                 <Stack spacing={1.5}>
-                  <Typography variant="body2" color="text.secondary">Interest Rate</Typography>
-                  <Typography variant="h6" sx={{ fontWeight: 800 }}>{offerRate}% (Prime + 2%)</Typography>
-                  <Typography variant="caption" color="text.secondary">Prime assumed {primeRate}% for demo</Typography>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1 }}>
-                    <Button variant="contained" onClick={() => {
-                      setDemoStatus(numericId, 'PROCESSING');
-                      setLocalStatus('PROCESSING');
-                    }}>Accept Offer</Button>
-                    <Button variant="outlined" color="inherit">Decline</Button>
-                  </Stack>
+                  <Typography variant="body2" color="text.secondary">You have a loan offer!</Typography>
+                  
+                  <Box sx={{ bgcolor: 'primary.light', p: 2, borderRadius: 1, border: '2px solid', borderColor: 'primary.main' }}>
+                    <Stack spacing={1}>
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+                        <Typography variant="body2" color="text.secondary">Approved Amount:</Typography>
+                        <Typography variant="body1" sx={{ fontWeight: 700 }}>
+                          N$ {Number(offerData.approved_amount).toLocaleString('en-NA', { minimumFractionDigits: 2 })}
+                        </Typography>
+                      </Box>
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+                        <Typography variant="body2" color="text.secondary">Interest Rate:</Typography>
+                        <Typography variant="body1" sx={{ fontWeight: 700 }}>{offerData.interest_rate}% per annum</Typography>
+                      </Box>
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+                        <Typography variant="body2" color="text.secondary">Loan Term:</Typography>
+                        <Typography variant="body1" sx={{ fontWeight: 700 }}>{offerData.loan_term_months} months</Typography>
+                      </Box>
+                      <Divider sx={{ my: 1 }} />
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+                        <Typography variant="body2" color="text.secondary">Monthly Payment:</Typography>
+                        <Typography variant="h6" color="primary.main" sx={{ fontWeight: 800 }}>
+                          N$ {Number(offerData.monthly_payment).toLocaleString('en-NA', { minimumFractionDigits: 2 })}
+                        </Typography>
+                      </Box>
+                    </Stack>
+                  </Box>
+                  
+                  {offerData.is_expired ? (
+                    <Typography variant="caption" color="error.main" sx={{ fontWeight: 600 }}>
+                      This offer has expired
+                    </Typography>
+                  ) : (
+                    <>
+                      <Typography variant="caption" color="text.secondary">
+                        Offer expires: {new Date(offerData.expires_at).toLocaleString('en-NA')}
+                      </Typography>
+                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1 }}>
+                        <Button 
+                          variant="contained" 
+                          onClick={async () => {
+                            try {
+                              await ApplicationsApi.respondToOffer(numericId, 'ACCEPT');
+                              window.location.reload();
+                            } catch (err: any) {
+                              showError('Accept Offer Failed', err.response?.data?.message || 'Failed to accept offer');
+                            }
+                          }}
+                        >
+                          Accept Offer
+                        </Button>
+                        <Button 
+                          variant="outlined" 
+                          color="inherit"
+                          onClick={async () => {
+                            if (!confirm('Are you sure you want to decline this offer?')) return;
+                            try {
+                              await ApplicationsApi.respondToOffer(numericId, 'REJECT');
+                              window.location.reload();
+                            } catch (err: any) {
+                              showError('Decline Offer Failed', err.response?.data?.message || 'Failed to decline offer');
+                            }
+                          }}
+                        >
+                          Decline
+                        </Button>
+                      </Stack>
+                    </>
+                  )}
+                </Stack>
+              ) : offerData && offerData.user_decision ? (
+                <Stack spacing={1}>
+                  <Typography variant="body2" color="text.secondary">
+                    You {offerData.user_decision === 'ACCEPT' ? 'accepted' : 'declined'} the offer
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Decision made: {new Date(offerData.decided_at).toLocaleString('en-NA')}
+                  </Typography>
                 </Stack>
               ) : (
-                <Stack spacing={1}>
-                  <Typography variant="body2" color="text.secondary">Status</Typography>
-                  <Typography variant="h6" sx={{ fontWeight: 800 }}>Processing</Typography>
-                  <Typography variant="caption" color="text.secondary">Your application is now being processed.</Typography>
-                </Stack>
+                <Typography variant="body2" color="text.secondary">
+                  No offer available yet. Your application is being reviewed.
+                </Typography>
               )}
             </CardContent>
           </Card>

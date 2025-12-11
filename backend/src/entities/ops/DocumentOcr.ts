@@ -9,6 +9,12 @@ export class DocumentOcr {
   @Column({ type: 'bigint' })
   application_document_id!: string;
 
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  doc_key!: string | null;
+
+  @Column({ type: 'bigint', nullable: true })
+  application_id!: string | null;
+
   @Column({ type: 'varchar', length: 20 })
   textract_mode!: 'DETECT_TEXT' | 'ANALYZE_DOCUMENT' | 'ANALYZE_ID' | 'QUERIES';
 

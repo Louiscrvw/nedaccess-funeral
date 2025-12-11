@@ -115,16 +115,6 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
                 startAdornment: <Typography sx={{ mr: 1 }}>N$</Typography>
               }}
             />
-
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={data.marriedInCommunityOfProperty || false}
-                  onChange={(e) => handleChange('marriedInCommunityOfProperty', e.target.checked)}
-                />
-              }
-              label="Married in community of property"
-            />
           </>
         )}
 

@@ -8,7 +8,7 @@ export function KycVerifyPage() {
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       <KycFlow 
-        onComplete={() => navigate('/kyc')}
+        onComplete={() => navigate('/dashboard')}
         onCancel={() => navigate('/dashboard')}
       />
     </Box>

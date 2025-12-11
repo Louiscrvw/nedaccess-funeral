@@ -41,6 +41,13 @@ const EnvSchema = z.object({
   FILE_MAX_MB: z.coerce.number().int().positive().default(10),
   FILE_PATH_ENC_KEY: z.string().optional(),
   SECRETS_ENC_KEY: z.string().optional(),
+  // File Upload Security
+  ENABLE_STRICT_VALIDATION: z.coerce.boolean().default(true),
+  MAX_FILENAME_LENGTH: z.coerce.number().int().positive().default(255),
+  ENABLE_AV_SCAN: z.coerce.boolean().default(false),
+  CLAMAV_HOST: z.string().default('localhost'),
+  CLAMAV_PORT: z.coerce.number().int().positive().default(3310),
+  CLAMAV_TIMEOUT: z.coerce.number().int().positive().default(60000),
   // Certificates
   PUBLIC_VERIFY_URL: z.url().optional(),
   CERTIFICATE_SIGNING_SECRET: z.string().optional(),
@@ -159,6 +166,14 @@ const EnvSchema = z.object({
   NEDBANK_API_ENABLED: z.coerce.boolean().default(false),
   // Cookie Configuration
   COOKIE_DOMAIN: z.string().optional(), // Domain for cookies in production (e.g., '.example.com')
+  // Income Verification
+  INCOME_VERIFICATION_ENABLED: z.string().default('true').transform((val) => val.toLowerCase() === 'true'),
+  INCOME_VERIFICATION_TOLERANCE_PERCENT: z.coerce.number().min(0).max(100).default(20),
+  // OCR Queue Configuration
+  OCR_QUEUE_CONCURRENCY: z.coerce.number().int().positive().default(5),
+  OCR_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(1),
+  OCR_RATE_LIMIT_DURATION: z.coerce.number().int().positive().default(1000),
+  OCR_JOB_TIMEOUT: z.coerce.number().int().positive().default(300000), // 5 minutes
 });
 
 export type Env = z.infer<typeof EnvSchema>;

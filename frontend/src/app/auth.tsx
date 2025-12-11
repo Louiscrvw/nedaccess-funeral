@@ -347,7 +347,7 @@ export function RequireKyc({ children }: PropsWithChildren) {
   useEffect(() => {
     if (user && user.kycStatus !== 'PASSED') {
       logger.auth('RequireKyc: redirecting to KYC - user not verified', { userId: user.id, kycStatus: user.kycStatus });
-      navigate('/kyc');
+      navigate('/kyc-verify');
     }
   }, [user, navigate]);
   if (!user || user.kycStatus !== 'PASSED') {

@@ -18,6 +18,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TablePagination,
   TextField,
   Typography,
   Alert,
@@ -42,10 +43,15 @@ import {
   Close as CloseIcon,
   Search as SearchIcon,
   Key as KeyIcon,
+  CheckCircle as ActiveIcon,
+  Cancel as RevokedIcon,
+  Schedule as ExpiredIcon,
+  RemoveCircleOutline as InactiveIcon,
 } from '@mui/icons-material';
 import { AdminApi } from '../../lib/api';
 import { formatDistanceToNow } from 'date-fns';
 import AdminLayout from '../../components/AdminLayout';
+import { useNavigate } from 'react-router-dom';
 
 interface ApiKey {
   id: string;
@@ -102,13 +108,13 @@ function getKeyStatus(key: ApiKey): KeyStatus {
 function getStatusBadge(status: KeyStatus) {
   switch (status) {
     case 'active':
-      return { color: 'success' as const, label: 'Active', icon: '[ACTIVE]' };
+      return { color: 'success' as const, label: 'Active', icon: <ActiveIcon fontSize="small" /> };
     case 'revoked':
-      return { color: 'error' as const, label: 'Revoked', icon: '[SEARCH]' };
+      return { color: 'error' as const, label: 'Revoked', icon: <RevokedIcon fontSize="small" /> };
     case 'expired':
-      return { color: 'warning' as const, label: 'Expired', icon: '[EXPIRED]' };
+      return { color: 'warning' as const, label: 'Expired', icon: <ExpiredIcon fontSize="small" /> };
     case 'inactive':
-      return { color: 'default' as const, label: 'Inactive', icon: '[INACTIVE]' };
+      return { color: 'default' as const, label: 'Inactive', icon: <InactiveIcon fontSize="small" /> };
   }
 }
 
@@ -135,11 +141,16 @@ function formatDate(date: string | null): string {
 }
 
 export default function ApiKeysPage() {
+  const navigate = useNavigate();
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [filteredKeys, setFilteredKeys] = useState<ApiKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<KeyStatus | 'all'>('all');
+  
+  // Pagination
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
   
   // Modals
   const [generateModalOpen, setGenerateModalOpen] = useState(false);
@@ -203,6 +214,8 @@ export default function ApiKeysPage() {
     }
 
     setFilteredKeys(filtered);
+    // Reset to first page when filters change
+    setPage(0);
   };
 
   const showToast = (message: string, severity: 'success' | 'error' = 'success') => {
@@ -313,6 +326,18 @@ export default function ApiKeysPage() {
     setActivateModalOpen(true);
   };
 
+  const handleChangePage = (_event: unknown, newPage: number) => {
+    setPage(newPage);
+  };
+
+  const handleChangeRowsPerPage = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setRowsPerPage(parseInt(event.target.value, 10));
+    setPage(0);
+  };
+
+  // Calculate paginated data
+  const paginatedKeys = filteredKeys.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
+
   return (
     <AdminLayout>
       <Box>
@@ -395,7 +420,7 @@ export default function ApiKeysPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredKeys.map((key) => {
+                    paginatedKeys.map((key) => {
                       const status = getKeyStatus(key);
                       const badge = getStatusBadge(status);
                       return (
@@ -419,7 +444,8 @@ export default function ApiKeysPage() {
                           </TableCell>
                           <TableCell>
                             <Chip
-                              label={`${badge.icon} ${badge.label}`}
+                              icon={badge.icon}
+                              label={badge.label}
                               color={badge.color}
                               size="small"
                             />
@@ -437,7 +463,10 @@ export default function ApiKeysPage() {
                           <TableCell align="right">
                             <Stack direction="row" spacing={1} justifyContent="flex-end">
                               <Tooltip title="View Details">
-                                <IconButton size="small" href={`/admin/api-keys/${key.id}`}>
+                                <IconButton 
+                                  size="small" 
+                                  onClick={() => navigate(`/admin/api-keys/${key.id}`)}
+                                >
                                   <ViewIcon fontSize="small" />
                                 </IconButton>
                               </Tooltip>
@@ -484,6 +513,27 @@ export default function ApiKeysPage() {
                 </TableBody>
               </Table>
             </TableContainer>
+
+            {/* Pagination */}
+            {filteredKeys.length > 0 && (
+              <TablePagination
+                rowsPerPageOptions={[5, 10, 25, 50, 100]}
+                component="div"
+                count={filteredKeys.length}
+                rowsPerPage={rowsPerPage}
+                page={page}
+                onPageChange={handleChangePage}
+                onRowsPerPageChange={handleChangeRowsPerPage}
+                sx={{
+                  borderTop: 1,
+                  borderColor: 'divider',
+                  '.MuiTablePagination-toolbar': {
+                    paddingLeft: 2,
+                    paddingRight: 2,
+                  },
+                }}
+              />
+            )}
           </Stack>
         </CardContent>
       </Card>

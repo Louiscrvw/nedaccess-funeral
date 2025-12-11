@@ -95,8 +95,9 @@ export function useFormVisibility({
         continue; // Skip to next section
       }
       
-      // Section is visible - add to visible sections and evaluate fields
-      visibleSections.push(section);
+      // Section passes visibility condition - now evaluate individual fields
+      // We need to check if at least one field is visible before adding the section
+      let hasVisibleField = false;
       
       for (const field of section.fields) {
         const fieldKey = `${section.key}.${field.key}`;
@@ -108,6 +109,10 @@ export function useFormVisibility({
         fieldVisibility.set(fieldKey, visible);
         fieldRequired.set(fieldKey, required);
 
+        if (visible) {
+          hasVisibleField = true;
+        }
+
         // If field became hidden and has a value, add to clear list
         if (!visible) {
           const fieldValue = formData[fieldKey];
@@ -116,6 +121,11 @@ export function useFormVisibility({
             fieldsToClear.push(fieldKey);
           }
         }
+      }
+      
+      // Only add section if it has at least one visible field
+      if (hasVisibleField) {
+        visibleSections.push(section);
       }
     }
     

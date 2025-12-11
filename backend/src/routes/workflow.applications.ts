@@ -67,12 +67,19 @@ router.get('/applications/:id/workflow/actions', requireAuth, async (req, res) =
     const def = await getWorkflowDefinition(productKey);
     const state = (def.states || []).find((s: any) => s.key === instance.current_state) || { key: instance.current_state };
     const roles: string[] = req.user?.roles || [];
-    const canEdit = Array.isArray((state as any).editableBy) && (state as any).editableBy.length > 0
-      ? roles.some(r => (state as any).editableBy.includes(r))
-      : false;
-    const actions = ((state as any).transitions || [])
-      .filter((t: any) => !!t.action)
-      .map((t: any) => ({ action: t.action, to: t.to }));
+    const editableBy: string[] = (state as any).editableBy || [];
+    const canEdit = editableBy.length > 0 && roles.some(r => editableBy.includes(r));
+    
+    // Only show actions to users who have a role in editableBy for this state
+    // If editableBy is empty, no one can take actions (waiting state)
+    const canTakeActions = editableBy.length > 0 && roles.some(r => editableBy.includes(r));
+    
+    const actions = canTakeActions 
+      ? ((state as any).transitions || [])
+          .filter((t: any) => !!t.action)
+          .map((t: any) => ({ action: t.action, to: t.to }))
+      : [];
+    
     return res.json({ state: { key: state.key, label: (state as any).label || state.key, canEdit, isTerminal: !!(state as any).terminal }, actions });
   } catch (err) {
     console.error('[WORKFLOW] actions failed:', err);

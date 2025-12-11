@@ -1138,7 +1138,7 @@ export function AgentApplicationWizardPage() {
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
   const [isDraftSaving, setIsDraftSaving] = useState(false);
   const [currentSectionIndex, setCurrentSectionIndex] = useState(0);
-  const [duplicateDraftConfirm, setDuplicateDraftConfirm] = useState<{ open: boolean; productName?: string; existingAppId?: number }>({ open: false });
+  const [duplicateDraftConfirm, setDuplicateDraftConfirm] = useState<{ open: boolean; productName?: string; existingAppId?: number; status?: string }>({ open: false });
   const [sectionDataMap, setSectionDataMap] = useState<Record<string, any[]>>({});
   
   // Prefill state
@@ -1700,6 +1700,14 @@ export function AgentApplicationWizardPage() {
     });
   }, [fieldsToClear, applicationId, prefilledFields]);
 
+  // Clamp currentSectionIndex when sections become hidden
+  // This prevents the index from pointing beyond visible sections
+  useEffect(() => {
+    if (currentSectionIndex >= visibleSections.length && visibleSections.length > 0) {
+      setCurrentSectionIndex(visibleSections.length - 1);
+    }
+  }, [visibleSections.length, currentSectionIndex]);
+
   // Function to prefill form fields from agent profile data
   const prefillFromAgentProfile = useCallback(async (schema: any, existingData: Record<string, any>) => {
     if (!schema?.schema?.sections) return;
@@ -1885,6 +1893,24 @@ export function AgentApplicationWizardPage() {
           open: true,
           productName,
           existingAppId,
+          status: 'DRAFT',
+        });
+        return;
+      }
+      
+      // Handle active application exists error (SUBMITTED, APPROVED, etc.)
+      if (error?.response?.status === 409 && error?.response?.data?.error === 'active_application_exists') {
+        const existingAppId = error.response.data.details.applicationId;
+        const productName = selectedProduct?.name || 'this product';
+        const status = error.response.data.details.status || 'SUBMITTED';
+        
+        logger.info('AGENT_WIZARD', 'Active application found', { existingAppId, productName, status });
+        
+        setDuplicateDraftConfirm({
+          open: true,
+          productName,
+          existingAppId,
+          status,
         });
         return;
       }
@@ -2490,7 +2516,7 @@ export function AgentApplicationWizardPage() {
                   </Button>
                   
                   <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center' }}>
-                    Section {currentSectionIndex + 1} of {Array.isArray(formSchema.schema?.sections) ? formSchema.schema.sections.length : 0}
+                    Section {currentSectionIndex + 1} of {visibleSections.length}
                   </Typography>
                   
                   <Button
@@ -2503,11 +2529,11 @@ export function AgentApplicationWizardPage() {
                         } catch {}
                       }
                       setCurrentSectionIndex(Math.min(
-                        (Array.isArray(formSchema.schema?.sections) ? formSchema.schema.sections.length : 1) - 1,
+                        visibleSections.length - 1,
                         currentSectionIndex + 1
                       ));
                     }}
-                    disabled={currentSectionIndex >= (Array.isArray(formSchema.schema?.sections) ? formSchema.schema.sections.length : 1) - 1}
+                    disabled={currentSectionIndex >= visibleSections.length - 1}
                   >
                     Next Section
                   </Button>
@@ -2672,7 +2698,7 @@ export function AgentApplicationWizardPage() {
                 </Button>
               )}
               
-              {activeStep === steps.length - 1 ? (
+              {(editMode ? activeStep - 2 : activeStep) === steps.length - 1 ? (
                 <Button
                   onClick={handleSubmit}
                   disabled={submitMutation.isPending}
@@ -2717,46 +2743,94 @@ export function AgentApplicationWizardPage() {
             </Button>
           </DialogActions>
         </Dialog>
-        {/* Duplicate Draft Confirmation Dialog */}
+        {/* Duplicate Draft / Active Application Dialog */}
         <Dialog
           open={duplicateDraftConfirm.open}
           onClose={() => setDuplicateDraftConfirm({ open: false })}
-          maxWidth="xs"
+          maxWidth="sm"
           fullWidth
         >
-          <DialogTitle>Draft Already Exists</DialogTitle>
+          <DialogTitle>
+            {duplicateDraftConfirm.status === 'DRAFT' ? 'Draft Already Exists' : 'Active Application Exists'}
+          </DialogTitle>
           <DialogContent>
-            <Typography variant="body2">
-              A draft application for {duplicateDraftConfirm.productName || 'this product'} already exists for this client.
-              Would you like to continue editing the existing draft?
-            </Typography>
+            {duplicateDraftConfirm.status === 'DRAFT' ? (
+              <Typography variant="body2">
+                A draft application for <strong>{duplicateDraftConfirm.productName || 'this product'}</strong> already exists for this client.
+                Would you like to continue editing the existing draft?
+              </Typography>
+            ) : (
+              <Box>
+                <Typography variant="body2" sx={{ mb: 2 }}>
+                  An active application for <strong>{duplicateDraftConfirm.productName || 'this product'}</strong> already exists for this client with status:
+                  <Box component="span" sx={{ 
+                    ml: 1, 
+                    px: 1.5, 
+                    py: 0.5, 
+                    borderRadius: 1, 
+                    bgcolor: duplicateDraftConfirm.status === 'SUBMITTED' ? 'info.light' : 
+                             duplicateDraftConfirm.status === 'APPROVED' ? 'success.light' : 
+                             duplicateDraftConfirm.status === 'REJECTED' ? 'error.light' : 'warning.light',
+                    color: duplicateDraftConfirm.status === 'SUBMITTED' ? 'info.dark' : 
+                           duplicateDraftConfirm.status === 'APPROVED' ? 'success.dark' : 
+                           duplicateDraftConfirm.status === 'REJECTED' ? 'error.dark' : 'warning.dark',
+                    fontWeight: 600,
+                    fontSize: '0.875rem'
+                  }}>
+                    {duplicateDraftConfirm.status}
+                  </Box>
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {duplicateDraftConfirm.status === 'SUBMITTED' 
+                    ? 'Please wait for this application to be reviewed before starting a new one for the same product.'
+                    : duplicateDraftConfirm.status === 'APPROVED'
+                    ? 'This application has been approved. Contact support if you need to create another application.'
+                    : 'You cannot create a new application for this product while there is an active one.'}
+                </Typography>
+              </Box>
+            )}
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setDuplicateDraftConfirm({ open: false })}>Cancel</Button>
-            <Button
-              variant="contained"
-              onClick={() => {
-                if (duplicateDraftConfirm.existingAppId) {
-                  setApplicationId(duplicateDraftConfirm.existingAppId);
-                  setActiveStep(2);
-                  logger.info('AGENT_WIZARD', 'Redirected to existing draft', { applicationId: duplicateDraftConfirm.existingAppId });
-                  AgentApi.getApplication(String(duplicateDraftConfirm.existingAppId))
-                    .then((resp: any) => {
-                      const answers = resp?.data?.application?.answers ?? resp?.data?.answers ?? {};
-                      if (answers && typeof answers === 'object') {
-                        setFormData(answers);
-                        logger.info('AGENT_WIZARD', 'Prefilled formData from existing draft', { keys: Object.keys(answers || {}) });
-                      }
-                    })
-                    .catch((e: any) => {
-                      logger.error('AGENT_WIZARD', 'Failed to load existing draft answers', { e });
-                    });
-                }
-                setDuplicateDraftConfirm({ open: false });
-              }}
-            >
-              Continue
+            <Button onClick={() => setDuplicateDraftConfirm({ open: false })}>
+              {duplicateDraftConfirm.status === 'DRAFT' ? 'Cancel' : 'Close'}
             </Button>
+            {duplicateDraftConfirm.status === 'DRAFT' && (
+              <Button
+                variant="contained"
+                onClick={() => {
+                  if (duplicateDraftConfirm.existingAppId) {
+                    setApplicationId(duplicateDraftConfirm.existingAppId);
+                    setActiveStep(2);
+                    logger.info('AGENT_WIZARD', 'Redirected to existing draft', { applicationId: duplicateDraftConfirm.existingAppId });
+                    AgentApi.getApplication(String(duplicateDraftConfirm.existingAppId))
+                      .then((resp: any) => {
+                        const answers = resp?.data?.application?.answers ?? resp?.data?.answers ?? {};
+                        if (answers && typeof answers === 'object') {
+                          setFormData(answers);
+                          logger.info('AGENT_WIZARD', 'Prefilled formData from existing draft', { keys: Object.keys(answers || {}) });
+                        }
+                      })
+                      .catch((e: any) => {
+                        logger.error('AGENT_WIZARD', 'Failed to load existing draft answers', { e });
+                      });
+                  }
+                  setDuplicateDraftConfirm({ open: false });
+                }}
+              >
+                Continue Draft
+              </Button>
+            )}
+            {duplicateDraftConfirm.status === 'SUBMITTED' && duplicateDraftConfirm.existingAppId && (
+              <Button
+                variant="contained"
+                onClick={() => {
+                  setDuplicateDraftConfirm({ open: false });
+                  navigate(`/agent/applications/${duplicateDraftConfirm.existingAppId}`);
+                }}
+              >
+                View Application
+              </Button>
+            )}
           </DialogActions>
         </Dialog>
     </Box>

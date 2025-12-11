@@ -53,7 +53,7 @@ export async function processDocument(
 
     // Get document from application_documents
     const docs = await AppDataSource.query(
-      'SELECT id, doc_key, file_path, file_content, mime_type FROM application_documents WHERE id=@0',
+      'SELECT id, doc_key, file_path, file_content, mime_type, application_id FROM application_documents WHERE id=@0',
       [applicationDocumentId]
     );
 
@@ -231,6 +231,9 @@ export async function processDocument(
     }
 
     // Update document_ocr with results
+    // Store raw blocks in features column for table extraction
+    const features = result.raw?.blocks ? { blocks: result.raw.blocks } : null;
+    
     await AppDataSource.query(
       `UPDATE document_ocr 
        SET status=@0, 
@@ -238,15 +241,17 @@ export async function processDocument(
            text=@2, 
            kv_pairs=@3, 
            query_results=@4,
+           features=@5,
            processed_at=GETUTCDATE(),
            updated_at=GETUTCDATE()
-       WHERE application_document_id=@5`,
+       WHERE application_document_id=@6`,
       [
         'COMPLETED',
         result.pages ?? null,
         result.text ?? null,
         JSON.stringify(result.kv || {}),
         queryResults ? JSON.stringify(queryResults) : null,
+        features ? JSON.stringify(features) : null,
         applicationDocumentId
       ]
     );
@@ -270,6 +275,38 @@ export async function processDocument(
           await checkAndCreateOcrReview(applicationDocumentId, queryResults);
         } catch (err) {
           console.error(`[OCR] Failed to create review check for document ${applicationDocumentId}:`, err);
+        }
+      });
+    }
+
+    // Trigger income verification for bank_statement documents (QUERIES mode is synchronous)
+    // OCR results are already stored at this point, so verifyIncome can fetch them
+    if (ocrConfig.mode === 'QUERIES' && doc.doc_key === 'bank_statement' && doc.application_id) {
+      setImmediate(async () => {
+        try {
+          const { verifyIncomeFromOcrResults } = await import('./incomeVerification');
+          
+          // Get the OCR record ID
+          const ocrRecord = await AppDataSource.query(
+            'SELECT id FROM document_ocr WHERE application_document_id=@0',
+            [applicationDocumentId]
+          );
+          
+          if (ocrRecord && ocrRecord.length > 0) {
+            // Pass ALL blocks (TABLE, CELL, WORD) - parser needs them all to extract text
+            // The parser will filter to find TABLE blocks but needs WORD blocks in the map
+            const allBlocks = result.raw?.blocks || [];
+            
+            await verifyIncomeFromOcrResults(
+              doc.application_id,
+              ocrRecord[0].id,
+              queryResults || {},
+              allBlocks
+            );
+            console.log(`[OCR] Income verification triggered for application ${doc.application_id}`);
+          }
+        } catch (err) {
+          console.error(`[OCR] Income verification failed for application ${doc.application_id}:`, err);
         }
       });
     }
@@ -396,7 +433,7 @@ async function uploadToS3ForProcessing(
     throw new Error('S3 client not initialized');
   }
 
-  const bucket = env.AWS_TEXTRACT_S3_BUCKET || 'nedaccess-documents';
+  const bucket = env.AWS_TEXTRACT_S3_BUCKET || 'nedaccess-bucket-v2';
   const key = `ocr-processing/${Date.now()}-${documentId}`;
 
   await s3.send(new PutObjectCommand({
@@ -414,7 +451,9 @@ async function uploadToS3ForProcessing(
  */
 export async function createPendingOcrRecord(
   applicationDocumentId: number,
-  ocrConfig: OcrConfig
+  ocrConfig: OcrConfig,
+  docKey?: string,
+  applicationId?: number
 ): Promise<number> {
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
@@ -428,17 +467,19 @@ export async function createPendingOcrRecord(
     return existing[0].id;
   }
 
-  // Create new record
+  // Create new record with doc_key and application_id for worker reference
   const result = await AppDataSource.query(
     `INSERT INTO document_ocr 
-     (application_document_id, textract_mode, status, queries, created_at, updated_at)
+     (application_document_id, textract_mode, status, queries, doc_key, application_id, created_at, updated_at)
      OUTPUT INSERTED.id
-     VALUES (@0, @1, @2, @3, GETUTCDATE(), GETUTCDATE())`,
+     VALUES (@0, @1, @2, @3, @4, @5, GETUTCDATE(), GETUTCDATE())`,
     [
       applicationDocumentId,
       ocrConfig.mode,
       'PENDING',
-      ocrConfig.queries ? JSON.stringify(ocrConfig.queries) : null
+      ocrConfig.queries ? JSON.stringify(ocrConfig.queries) : null,
+      docKey || null,
+      applicationId || null
     ]
   );
 

@@ -48,6 +48,13 @@ export interface IdentityData {
   placeOfBirth?: string;
   countryOfBirth?: string;
   residenceStatus?: string;
+  maritalStatus?: string;
+  // Spouse details (for married in community of property)
+  marriedInCommunityOfProperty?: boolean;
+  spouseFirstName?: string;
+  spouseLastName?: string;
+  spouseIdNumber?: string;
+  spouseDateOfBirth?: string;
   idType?: string;
   idNumber?: string;
   passportIssueDate?: string;
@@ -108,20 +115,26 @@ export async function createOrUpdateIdentity(
              place_of_birth = @8,
              country_of_birth = @9,
              residence_status = @10,
-             id_type = @11,
-             id_number = @12,
-             passport_issue_date = @13,
-             passport_expiry_date = @14,
-             passport_issue_place = @15,
-             passport_issue_country = @16,
-             kyc_session_id = @17,
-             verification_source = @18,
-             verified_at = @19,
-             verified_by_agent_id = @20,
-             confidence_score = @21,
-             extracted_data_json = @22,
-             updated_at = @23
-         WHERE id = @24`,
+             marital_status = @11,
+             married_in_community_of_property = @12,
+             spouse_first_name = @13,
+             spouse_last_name = @14,
+             spouse_id_number = @15,
+             spouse_date_of_birth = @16,
+             id_type = @17,
+             id_number = @18,
+             passport_issue_date = @19,
+             passport_expiry_date = @20,
+             passport_issue_place = @21,
+             passport_issue_country = @22,
+             kyc_session_id = @23,
+             verification_source = @24,
+             verified_at = @25,
+             verified_by_agent_id = @26,
+             confidence_score = @27,
+             extracted_data_json = @28,
+             updated_at = @29
+         WHERE id = @30`,
         [
           userId,
           identityData.title || null,
@@ -134,6 +147,12 @@ export async function createOrUpdateIdentity(
           identityData.placeOfBirth || null,
           identityData.countryOfBirth || null,
           identityData.residenceStatus || null,
+          identityData.maritalStatus || null,
+          identityData.marriedInCommunityOfProperty ?? null,
+          identityData.spouseFirstName || null,
+          identityData.spouseLastName || null,
+          identityData.spouseIdNumber || null,
+          identityData.spouseDateOfBirth || null,
           identityData.idType || null,
           identityData.idNumber || null,
           identityData.passportIssueDate || null,
@@ -156,12 +175,14 @@ export async function createOrUpdateIdentity(
         `INSERT INTO identities (
           user_id, kyc_session_id, title, first_name, middle_name, last_name,
           date_of_birth, sex, nationality, place_of_birth, country_of_birth, 
-          residence_status, id_type, id_number,
+          residence_status, marital_status, married_in_community_of_property,
+          spouse_first_name, spouse_last_name, spouse_id_number, spouse_date_of_birth,
+          id_type, id_number,
           passport_issue_date, passport_expiry_date, passport_issue_place, passport_issue_country,
           verification_source, verified_at, verified_by_agent_id, confidence_score, 
           extracted_data_json, created_at, updated_at
         ) VALUES (
-          @0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, @14, @15, @16, @17, @18, @19, @20, @21, @22, @23, @24
+          @0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, @14, @15, @16, @17, @18, @19, @20, @21, @22, @23, @24, @25, @26, @27, @28, @29, @30
         )`,
         [
           userId,
@@ -176,6 +197,12 @@ export async function createOrUpdateIdentity(
           identityData.placeOfBirth || null,
           identityData.countryOfBirth || null,
           identityData.residenceStatus || null,
+          identityData.maritalStatus || null,
+          identityData.marriedInCommunityOfProperty ?? null,
+          identityData.spouseFirstName || null,
+          identityData.spouseLastName || null,
+          identityData.spouseIdNumber || null,
+          identityData.spouseDateOfBirth || null,
           identityData.idType || null,
           identityData.idNumber || null,
           identityData.passportIssueDate || null,

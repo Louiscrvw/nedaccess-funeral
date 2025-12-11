@@ -92,18 +92,18 @@ export function WorkflowActions({
           my: 2
         }}
       >
-        {actions.map((action) => (
+        {actions.map((actionItem) => (
           <Button
-            key={action.action}
+            key={actionItem.action || actionItem.to}
             variant="contained"
-            onClick={() => handleTransitionClick(action.action, action.to)}
+            onClick={() => handleTransitionClick(actionItem.action || actionItem.to, actionItem.to)}
             disabled={loading}
             sx={{
               textTransform: 'capitalize',
               minWidth: 120
             }}
           >
-            {action.action.replace(/_/g, ' ')}
+            {actionItem.label || (actionItem.action || actionItem.to).replace(/_/g, ' ')}
           </Button>
         ))}
       </Box>

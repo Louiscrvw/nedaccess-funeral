@@ -87,6 +87,12 @@ interface IdentityData {
   idNumber: string;
   // Extended identity fields
   maritalStatus?: string;
+  // Spouse details (for married in community of property)
+  marriedInCommunityOfProperty?: boolean;
+  spouseFirstName?: string;
+  spouseLastName?: string;
+  spouseIdNumber?: string;
+  spouseDateOfBirth?: string;
   placeOfBirth?: string;
   countryOfBirth?: string;
   residenceStatus?: string;
@@ -135,7 +141,8 @@ export default function AgentKycWizardPage() {
   const [searchBy, setSearchBy] = useState<'email' | 'phone' | 'id_number'>('email');
   const [searchValue, setSearchValue] = useState('');
   const [searchResult, setSearchResult] = useState<any>(null);
-  const [idType, setIdType] = useState<'NATIONAL_ID' | 'PASSPORT' | 'DRIVER_LICENSE'>('NATIONAL_ID');
+  // Track if identity fields came from existing verified record (makes some fields read-only)
+  const [hasExistingIdentity, setHasExistingIdentity] = useState(false);
   const [clientData, setClientData] = useState({
     email: '',
     firstName: '',
@@ -171,6 +178,11 @@ export default function AgentKycWizardPage() {
     idType: '',
     idNumber: '',
     maritalStatus: '',
+    marriedInCommunityOfProperty: false,
+    spouseFirstName: '',
+    spouseLastName: '',
+    spouseIdNumber: '',
+    spouseDateOfBirth: '',
     placeOfBirth: '',
     countryOfBirth: 'NA',
     residenceStatus: '',
@@ -339,7 +351,7 @@ export default function AgentKycWizardPage() {
         ? { email: searchValue }
         : searchBy === 'phone'
         ? { phone: searchValue }
-        : { id_number: searchValue, id_type: idType };
+        : { id_number: searchValue, id_type: 'NATIONAL_ID' as const };
       
       const response = await AgentApi.searchClient(params);
       
@@ -368,26 +380,106 @@ export default function AgentKycWizardPage() {
     if (!searchResult?.user) return;
     
     const user = searchResult.user;
+    const identity = searchResult.identity;
+    const employment = searchResult.employment;
+    const address = searchResult.address;
+    // extractedData contains all original fields including marital status, address, etc.
+    const extractedData = identity?.extractedData;
+    
     const client: Client = {
       userId: user.id,
       id: user.id,
       email: user.email,
-      firstName: user.firstName || user.first_name || '',
-      lastName: user.lastName || user.last_name || '',
+      firstName: identity?.firstName || user.firstName || user.first_name || '',
+      lastName: identity?.lastName || user.lastName || user.last_name || '',
       cellPhone: user.cellPhone || user.cell_phone || user.mobile || '',
-      kycStatus: user.kyc_status || user.kycStatus
+      kycStatus: user.kycStatus || user.kyc_status
     };
     
     setSelectedClient(client);
     
-    // Pre-fill identity data
-    setIdentityData(prev => ({
-      ...prev,
-      firstName: client.firstName,
-      lastName: client.lastName
-    }));
+    // Pre-fill identity data from existing identity record if available
+    if (identity) {
+      setHasExistingIdentity(true);
+      
+      // Format date of birth if present (handle ISO date string)
+      let formattedDob = identity.dateOfBirth || '';
+      if (formattedDob && formattedDob.includes('T')) {
+        formattedDob = formattedDob.split('T')[0] || formattedDob;
+      }
+      
+      // Get address data from address table or extractedData
+      const addressData = address || extractedData;
+      
+      // Format spouse date of birth if present
+      let formattedSpouseDob = identity.spouseDateOfBirth || '';
+      if (formattedSpouseDob && formattedSpouseDob.includes('T')) {
+        formattedSpouseDob = formattedSpouseDob.split('T')[0] || formattedSpouseDob;
+      }
+      
+      setIdentityData(prev => ({
+        ...prev,
+        title: identity.title || prev.title,
+        firstName: identity.firstName || prev.firstName,
+        middleName: identity.middleName || prev.middleName,
+        lastName: identity.lastName || prev.lastName,
+        dateOfBirth: formattedDob,
+        sex: identity.sex || prev.sex,
+        nationality: identity.nationality || prev.nationality,
+        placeOfBirth: identity.placeOfBirth || prev.placeOfBirth,
+        countryOfBirth: identity.countryOfBirth || prev.countryOfBirth,
+        residenceStatus: identity.residenceStatus || prev.residenceStatus,
+        idType: identity.idType || prev.idType,
+        idNumber: identity.idNumber || prev.idNumber,
+        // Marital status from identity.maritalStatus or extractedData
+        maritalStatus: identity.maritalStatus || extractedData?.maritalStatus || prev.maritalStatus,
+        // Spouse details
+        marriedInCommunityOfProperty: identity.marriedInCommunityOfProperty ?? prev.marriedInCommunityOfProperty,
+        spouseFirstName: identity.spouseFirstName || prev.spouseFirstName,
+        spouseLastName: identity.spouseLastName || prev.spouseLastName,
+        spouseIdNumber: identity.spouseIdNumber || prev.spouseIdNumber,
+        spouseDateOfBirth: formattedSpouseDob || prev.spouseDateOfBirth,
+        // Address fields from address table or extractedData
+        address: addressData?.addressLine1 || addressData?.address || prev.address,
+        addressLine2: addressData?.addressLine2 || prev.addressLine2,
+        suburb: addressData?.suburb || prev.suburb,
+        city: addressData?.city || prev.city,
+        region: addressData?.region || prev.region,
+        country: addressData?.country || prev.country,
+        postalCode: addressData?.postalCode || prev.postalCode,
+      }));
+      
+      // Pre-fill employment data if available
+      if (employment) {
+        setEmploymentData(prev => ({
+          ...prev,
+          employmentStatus: employment.employmentStatus || prev.employmentStatus,
+          occupation: employment.occupation || prev.occupation,
+          employerName: employment.employerName || prev.employerName,
+          incomeFrequency: employment.incomeFrequency || prev.incomeFrequency,
+          totalMonthlyIncome: employment.totalMonthlyIncome ?? prev.totalMonthlyIncome,
+          marriedInCommunityOfProperty: employment.marriedInCommunityOfProperty ?? prev.marriedInCommunityOfProperty,
+          srcfundsSalary: employment.srcfundsSalary ?? prev.srcfundsSalary,
+          srcfundsBusiness: employment.srcfundsBusiness ?? prev.srcfundsBusiness,
+          srcfundsInvestment: employment.srcfundsInvestment ?? prev.srcfundsInvestment,
+          srcfundsPension: employment.srcfundsPension ?? prev.srcfundsPension,
+          srcfundsOther: employment.srcfundsOther ?? prev.srcfundsOther,
+          srcfundsOtherDescription: employment.srcfundsOtherDescription || prev.srcfundsOtherDescription,
+        }));
+      }
+      
+      showSuccess('Client Selected', `${client.firstName} ${client.lastName} - All data pre-filled from previous verification`);
+    } else {
+      setHasExistingIdentity(false);
+      // Pre-fill only basic identity data from user record
+      setIdentityData(prev => ({
+        ...prev,
+        firstName: client.firstName,
+        lastName: client.lastName
+      }));
+      showSuccess('Client Selected', `Proceeding with ${client.firstName} ${client.lastName}`);
+    }
     
-    showSuccess('Client Selected', `Proceeding with ${client.firstName} ${client.lastName}`);
     setActiveStep(1);
   };
 
@@ -691,7 +783,8 @@ export default function AgentKycWizardPage() {
             ...(employmentData.employerName && { employerName: employmentData.employerName }),
             ...(employmentData.incomeFrequency && { incomeFrequency: employmentData.incomeFrequency }),
             ...(employmentData.totalMonthlyIncome !== undefined && { totalMonthlyIncome: employmentData.totalMonthlyIncome }),
-            marriedInCommunityOfProperty: employmentData.marriedInCommunityOfProperty || false,
+            // Use value from identityData where spouse details are captured
+            marriedInCommunityOfProperty: identityData.marriedInCommunityOfProperty || false,
             srcfundsSalary: employmentData.srcfundsSalary || false,
             srcfundsBusiness: employmentData.srcfundsBusiness || false,
             srcfundsInvestment: employmentData.srcfundsInvestment || false,
@@ -861,21 +954,6 @@ export default function AgentKycWizardPage() {
                       <MenuItem value="id_number">ID Number</MenuItem>
                     </Select>
                   </FormControl>
-
-                  {searchBy === 'id_number' && (
-                    <FormControl fullWidth>
-                      <InputLabel>ID Type</InputLabel>
-                      <Select
-                        value={idType}
-                        onChange={(e) => setIdType(e.target.value as 'NATIONAL_ID' | 'PASSPORT' | 'DRIVER_LICENSE')}
-                        label="ID Type"
-                      >
-                        <MenuItem value="NATIONAL_ID">National ID</MenuItem>
-                        <MenuItem value="PASSPORT">Passport</MenuItem>
-                        <MenuItem value="DRIVER_LICENSE">Driver's License</MenuItem>
-                      </Select>
-                    </FormControl>
-                  )}
 
                   <TextField
                     fullWidth
@@ -1264,20 +1342,27 @@ export default function AgentKycWizardPage() {
               value={identityData.dateOfBirth}
               onChange={(e) => handleIdentityChange('dateOfBirth', e.target.value)}
               InputLabelProps={{ shrink: true }}
+              disabled={hasExistingIdentity && !!identityData.dateOfBirth}
               error={identityData.dateOfBirth !== '' && !validateAge(identityData.dateOfBirth)}
-              helperText={identityData.dateOfBirth !== '' && !validateAge(identityData.dateOfBirth) ? 'Must be 18 or older' : ''}
+              helperText={
+                hasExistingIdentity && identityData.dateOfBirth 
+                  ? "Date of Birth cannot be changed after verification"
+                  : identityData.dateOfBirth !== '' && !validateAge(identityData.dateOfBirth) 
+                    ? 'Must be 18 or older' 
+                    : ''
+              }
             />
             
-            <FormControl fullWidth required>
-              <FormLabel>Sex</FormLabel>
+            <FormControl fullWidth required disabled={hasExistingIdentity && !!identityData.sex}>
+              <FormLabel>Sex {hasExistingIdentity && identityData.sex ? "(cannot be changed)" : ""}</FormLabel>
               <RadioGroup
                 row
                 value={identityData.sex}
                 onChange={(e) => handleIdentityChange('sex', e.target.value)}
               >
-                <FormControlLabel value="M" control={<Radio />} label="Male" />
-                <FormControlLabel value="F" control={<Radio />} label="Female" />
-                <FormControlLabel value="Other" control={<Radio />} label="Other" />
+                <FormControlLabel value="M" control={<Radio disabled={hasExistingIdentity && !!identityData.sex} />} label="Male" />
+                <FormControlLabel value="F" control={<Radio disabled={hasExistingIdentity && !!identityData.sex} />} label="Female" />
+                <FormControlLabel value="Other" control={<Radio disabled={hasExistingIdentity && !!identityData.sex} />} label="Other" />
               </RadioGroup>
             </FormControl>
           </Stack>
@@ -1310,7 +1395,48 @@ export default function AgentKycWizardPage() {
               required
               label="ID Number"
               value={identityData.idNumber}
-              onChange={(e) => handleIdentityChange('idNumber', e.target.value)}
+              onChange={(e) => {
+                // Only allow numeric input
+                const numericValue = e.target.value.replace(/\D/g, '');
+                // Limit to 11 digits (Namibian ID format)
+                const limitedValue = numericValue.slice(0, 11);
+                handleIdentityChange('idNumber', limitedValue);
+                
+                // Auto-extract DOB from ID number (YYMMDD format)
+                // Only auto-fill if DOB field is empty or not locked
+                if (limitedValue.length >= 6 && !hasExistingIdentity) {
+                  const yy = limitedValue.slice(0, 2);
+                  const mm = limitedValue.slice(2, 4);
+                  const dd = limitedValue.slice(4, 6);
+                  
+                  // Determine century: if YY > current year's last 2 digits, assume 1900s
+                  const currentYearLast2 = new Date().getFullYear() % 100;
+                  const fullYear = parseInt(yy, 10) > currentYearLast2 ? `19${yy}` : `20${yy}`;
+                  
+                  // Validate month and day
+                  const month = parseInt(mm, 10);
+                  const day = parseInt(dd, 10);
+                  if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+                    const extractedDob = `${fullYear}-${mm}-${dd}`;
+                    handleIdentityChange('dateOfBirth', extractedDob);
+                  }
+                }
+              }}
+              disabled={hasExistingIdentity && !!identityData.idNumber}
+              placeholder="92051600163"
+              helperText={
+                hasExistingIdentity && identityData.idNumber 
+                  ? "ID Number cannot be changed after verification" 
+                  : identityData.idNumber && identityData.idNumber.length !== 11
+                    ? `Enter 11 digits (currently ${identityData.idNumber.length})`
+                    : "Namibian ID format: YYMMDD##### (11 digits)"
+              }
+              error={identityData.idNumber !== '' && identityData.idNumber.length !== 11}
+              inputProps={{
+                maxLength: 11,
+                inputMode: 'numeric',
+                pattern: '[0-9]*'
+              }}
             />
                   </Stack>
           
@@ -1323,7 +1449,22 @@ export default function AgentKycWizardPage() {
               <InputLabel>Marital Status</InputLabel>
               <Select
                 value={identityData.maritalStatus || ''}
-                onChange={(e) => handleIdentityChange('maritalStatus', e.target.value)}
+                onChange={(e) => {
+                  const newStatus = e.target.value;
+                  // Batch all updates into a single state update
+                  setIdentityData(prev => ({
+                    ...prev,
+                    maritalStatus: newStatus,
+                    // Clear spouse details if not married
+                    ...(newStatus !== 'MARRIED' ? {
+                      marriedInCommunityOfProperty: false,
+                      spouseFirstName: '',
+                      spouseLastName: '',
+                      spouseIdNumber: '',
+                      spouseDateOfBirth: ''
+                    } : {})
+                  }));
+                }}
                 label="Marital Status"
               >
                 <MenuItem value="">None</MenuItem>
@@ -1351,12 +1492,102 @@ export default function AgentKycWizardPage() {
             </FormControl>
           </Stack>
           
+          {/* Show married in community of property question when married */}
+          {identityData.maritalStatus === 'MARRIED' && (
+            <>
+              <FormControl component="fieldset">
+                <FormLabel component="legend">Married in Community of Property?</FormLabel>
+                <RadioGroup
+                  row
+                  value={identityData.marriedInCommunityOfProperty ? 'yes' : 'no'}
+                  onChange={(e) => {
+                    const isYes = e.target.value === 'yes';
+                    // Batch all updates into a single state update to avoid race conditions
+                    setIdentityData(prev => ({
+                      ...prev,
+                      marriedInCommunityOfProperty: isYes,
+                      // Clear spouse details if not married in community of property
+                      ...(isYes ? {} : {
+                        spouseFirstName: '',
+                        spouseLastName: '',
+                        spouseIdNumber: '',
+                        spouseDateOfBirth: ''
+                      })
+                    }));
+                  }}
+                >
+                  <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+                  <FormControlLabel value="no" control={<Radio />} label="No" />
+                </RadioGroup>
+              </FormControl>
+
+              {/* Show spouse details when married in community of property */}
+              {identityData.marriedInCommunityOfProperty && (
+                <Box sx={{ pl: 2, borderLeft: 3, borderColor: 'primary.main', ml: 1 }}>
+                  <Typography variant="subtitle2" color="primary" sx={{ mb: 2, fontWeight: 600 }}>
+                    Spouse Details
+                  </Typography>
+                  
+                  <Stack spacing={2}>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                      <TextField
+                        fullWidth
+                        required
+                        label="Spouse First Name"
+                        value={identityData.spouseFirstName || ''}
+                        onChange={(e) => handleIdentityChange('spouseFirstName', e.target.value)}
+                        error={identityData.marriedInCommunityOfProperty && !identityData.spouseFirstName}
+                        helperText={identityData.marriedInCommunityOfProperty && !identityData.spouseFirstName ? "Required" : ""}
+                      />
+
+                      <TextField
+                        fullWidth
+                        required
+                        label="Spouse Last Name"
+                        value={identityData.spouseLastName || ''}
+                        onChange={(e) => handleIdentityChange('spouseLastName', e.target.value)}
+                        error={identityData.marriedInCommunityOfProperty && !identityData.spouseLastName}
+                        helperText={identityData.marriedInCommunityOfProperty && !identityData.spouseLastName ? "Required" : ""}
+                      />
+                    </Stack>
+
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                      <TextField
+                        fullWidth
+                        required
+                        label="Spouse ID Number"
+                        value={identityData.spouseIdNumber || ''}
+                        onChange={(e) => handleIdentityChange('spouseIdNumber', e.target.value)}
+                        error={identityData.marriedInCommunityOfProperty && !identityData.spouseIdNumber}
+                        helperText="Format: YYMMDD#####"
+                      />
+
+                      <TextField
+                        fullWidth
+                        required
+                        label="Spouse Date of Birth"
+                        type="date"
+                        value={identityData.spouseDateOfBirth || ''}
+                        onChange={(e) => handleIdentityChange('spouseDateOfBirth', e.target.value)}
+                        InputLabelProps={{ shrink: true }}
+                        error={identityData.marriedInCommunityOfProperty && !identityData.spouseDateOfBirth}
+                        helperText={identityData.marriedInCommunityOfProperty && !identityData.spouseDateOfBirth ? "Required" : ""}
+                      />
+                    </Stack>
+                  </Stack>
+                </Box>
+              )}
+            </>
+          )}
+          
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
               fullWidth
               label="Place of Birth"
               value={identityData.placeOfBirth}
               onChange={(e) => handleIdentityChange('placeOfBirth', e.target.value)}
+              disabled={hasExistingIdentity && !!identityData.placeOfBirth}
+              helperText={hasExistingIdentity && identityData.placeOfBirth ? "Cannot be changed after verification" : ""}
             />
             <FormControl fullWidth>
               <InputLabel>Country of Birth</InputLabel>
@@ -1693,17 +1924,6 @@ export default function AgentKycWizardPage() {
                   />
                 )}
                 
-                <Divider />
-                
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      checked={employmentData.marriedInCommunityOfProperty || false}
-                      onChange={(e) => handleEmploymentChange('marriedInCommunityOfProperty', e.target.checked)}
-                    />
-                  }
-                  label="Married in Community of Property"
-                />
               </>
             )}
             

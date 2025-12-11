@@ -85,7 +85,7 @@ export function AppFooter() {
                 Browse Products
               </Link>
               <Link
-                href="/kyc"
+                href="/kyc-verify"
                 sx={{
                   color: (theme) => theme.palette.footer.muted,
                   textDecoration: 'none',
@@ -130,7 +130,7 @@ export function AppFooter() {
             </Typography>
             <Stack spacing={1}>
               <Link
-                href="/kyc"
+                href="/kyc-verify"
                 sx={{
                   color: (theme) => theme.palette.footer.muted,
                   textDecoration: 'none',

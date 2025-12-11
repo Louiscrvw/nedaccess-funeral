@@ -99,12 +99,24 @@ export function OcrResultsPanel({ ocr, onRetry }: OcrResultsPanelProps) {
             {hasKvPairs && activeTab === (hasQueryResults ? 1 : 0) && (
               <Table size="small">
                 <TableBody>
-                  {Object.entries(ocr.kvPairs!).map(([key, value]) => (
-                    <TableRow key={key}>
-                      <TableCell>{key}</TableCell>
-                      <TableCell>{String(value)}</TableCell>
-                    </TableRow>
-                  ))}
+                  {Object.entries(ocr.kvPairs!).map(([key, value]) => {
+                    // Handle both object format { text, confidence } and plain values
+                    const isObject = typeof value === 'object' && value !== null;
+                    const displayValue: string = isObject && 'text' in value ? String(value.text) : String(value);
+                    const confidence: number | undefined = isObject && 'confidence' in value && typeof value.confidence === 'number' ? value.confidence : undefined;
+                    
+                    return (
+                      <TableRow key={key}>
+                        <TableCell sx={{ fontWeight: 600 }}>{formatLabel(key)}</TableCell>
+                        <TableCell>
+                          <Stack direction="row" alignItems="center" gap={1}>
+                            <Typography variant="body2">{displayValue}</Typography>
+                            {confidence !== undefined && <OcrConfidenceIndicator confidence={confidence} />}
+                          </Stack>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             )}

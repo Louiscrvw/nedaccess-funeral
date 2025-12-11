@@ -39,14 +39,37 @@ export async function pollQueriesResult(jobId: string, timeoutMs = 120_000): Pro
 
 export function extractQueryAnswers(blocks: any[]): Record<string, { text: string; confidence?: number }> {
   const answers: Record<string, { text: string; confidence?: number }> = {};
-  const map = new Map<string, any>();
-  for (const b of blocks) if (b.Id) map.set(b.Id, b);
+  
+  // Build a map of block IDs to blocks for relationship lookups
+  const blockMap = new Map<string, any>();
   for (const b of blocks) {
-    if (b.BlockType === 'QUERY_RESULT') {
-      const qid = b.Query?.Alias || b.Query?.Text || 'query';
-      answers[qid] = { text: (b.Text || '').trim(), confidence: b.Confidence };
+    if (b.Id) blockMap.set(b.Id, b);
+  }
+  
+  // Find QUERY blocks and their linked QUERY_RESULT blocks
+  for (const b of blocks) {
+    if (b.BlockType === 'QUERY') {
+      // Get the alias from the QUERY block
+      const alias = b.Query?.Alias || b.Query?.Text || 'query';
+      
+      // Find the linked QUERY_RESULT via relationships
+      const relationships = b.Relationships || [];
+      for (const rel of relationships) {
+        if (rel.Type === 'ANSWER') {
+          for (const ansId of rel.Ids || []) {
+            const answerBlock = blockMap.get(ansId);
+            if (answerBlock && answerBlock.BlockType === 'QUERY_RESULT') {
+              answers[alias] = { 
+                text: (answerBlock.Text || '').trim(), 
+                confidence: answerBlock.Confidence 
+              };
+            }
+          }
+        }
+      }
     }
   }
+  
   return answers;
 }
 

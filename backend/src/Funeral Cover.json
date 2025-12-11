@@ -5,6 +5,15 @@
   "description": "Application for Funeral Plan coverage with multiple plan options",
   "userside": false,
   
+  "workflow": {
+    "initial": "APPLICATION",
+    "states": [
+      { "key": "APPLICATION", "label": "Application", "editableBy": ["user", "agent"], "transitions": [{ "to": "SUBMITTED", "action": "submit" }] },
+      { "key": "SUBMITTED", "label": "Submitted", "editableBy": ["admin", "ops"], "transitions": [{ "to": "COMPLETED", "action": "complete" }] },
+      { "key": "COMPLETED", "label": "Completed", "terminal": true }
+    ]
+  },
+  
   "sections": [
     {
       "key": "plan_selection",

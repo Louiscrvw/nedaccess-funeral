@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Box, Button, Container, Link, Stack, TextField, Typography, Card, CardContent, InputAdornment, Divider, Switch, Alert, CircularProgress } from '@mui/material';
 import { Email, Lock, PersonAdd, VpnKey, AccountBalanceWallet, Security, Refresh } from '@mui/icons-material';
 import { AuthApi, KycApi } from '../lib/api';
@@ -40,6 +40,24 @@ export function LoginPage() {
   const [resendLoading, setResendLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  
+  // PayToday forgot password URL
+  const [paytodayForgotPasswordUrl, setPaytodayForgotPasswordUrl] = useState<string | null>(null);
+  
+  // Fetch public config on mount
+  useEffect(() => {
+    const fetchConfig = async () => {
+      try {
+        const res = await AuthApi.getPublicConfig();
+        if (res?.data?.paytodayForgotPasswordUrl) {
+          setPaytodayForgotPasswordUrl(res.data.paytodayForgotPasswordUrl);
+        }
+      } catch {
+        // Ignore - PayToday forgot password link will just not show
+      }
+    };
+    fetchConfig();
+  }, []);
   
   const { control, handleSubmit, getValues } = useForm<LoginFormData>({
     defaultValues: {
@@ -661,8 +679,9 @@ export function LoginPage() {
                       </Typography>
                     </Divider>
 
-                    {/* Register Link */}
-                    <Box sx={{ textAlign: 'center' }}>
+                    {/* Account Links */}
+                    <Stack spacing={1.5} alignItems="center">
+                      {/* Register Link */}
                       <Typography variant="body2" color="text.secondary">
                         Don't have an account?{' '}
                         <Link 
@@ -679,7 +698,37 @@ export function LoginPage() {
                           Sign up here
                         </Link>
                       </Typography>
-                    </Box>
+
+                      {/* Forgot Password Link */}
+                      <Typography variant="body2" color="text.secondary">
+                        {authSource === 'paytoday' ? (
+                          <Link 
+                            href={paytodayForgotPasswordUrl || '#'}
+                            target="_blank" 
+                            rel="noopener"
+                            sx={{ 
+                              fontWeight: 600,
+                              textDecoration: 'none',
+                              '&:hover': { textDecoration: 'underline' }
+                            }}
+                          >
+                            Click here if you forgot your PayToday password?
+                          </Link>
+                        ) : (
+                          <Link 
+                            component={RouterLink} 
+                            to="/forgot-password"
+                            sx={{ 
+                              fontWeight: 600,
+                              textDecoration: 'none',
+                              '&:hover': { textDecoration: 'underline' }
+                            }}
+                          >
+                            Forgot your password?
+                          </Link>
+                        )}
+                      </Typography>
+                    </Stack>
                   </Stack>
                 </Box>
                   </>

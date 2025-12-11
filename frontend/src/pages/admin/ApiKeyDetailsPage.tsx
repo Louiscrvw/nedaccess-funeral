@@ -23,6 +23,10 @@ import {
   Block as RevokeIcon,
   PauseCircle as DeactivateIcon,
   PlayCircle as ActivateIcon,
+  CheckCircle as ActiveIcon,
+  Cancel as RevokedIcon,
+  Schedule as ExpiredIcon,
+  RemoveCircleOutline as InactiveIcon,
 } from '@mui/icons-material';
 import { AdminApi } from '../../lib/api';
 import { formatDistanceToNow } from 'date-fns';
@@ -57,13 +61,13 @@ function getKeyStatus(key: ApiKey): KeyStatus {
 function getStatusBadge(status: KeyStatus) {
   switch (status) {
     case 'active':
-      return { color: 'success' as const, label: 'Active', icon: '[ACTIVE]' };
+      return { color: 'success' as const, label: 'Active', icon: <ActiveIcon fontSize="small" /> };
     case 'revoked':
-      return { color: 'error' as const, label: 'Revoked', icon: '[SEARCH]' };
+      return { color: 'error' as const, label: 'Revoked', icon: <RevokedIcon fontSize="small" /> };
     case 'expired':
-      return { color: 'warning' as const, label: 'Expired', icon: '[EXPIRED]' };
+      return { color: 'warning' as const, label: 'Expired', icon: <ExpiredIcon fontSize="small" /> };
     case 'inactive':
-      return { color: 'default' as const, label: 'Inactive', icon: '[INACTIVE]' };
+      return { color: 'default' as const, label: 'Inactive', icon: <InactiveIcon fontSize="small" /> };
   }
 }
 
@@ -248,7 +252,7 @@ export default function ApiKeyDetailsPage() {
                   Status
                 </Typography>
                 <Box sx={{ mt: 0.5 }}>
-                  <Chip label={`${badge.icon} ${badge.label}`} color={badge.color} />
+                  <Chip icon={badge.icon} label={badge.label} color={badge.color} />
                 </Box>
               </Box>
 

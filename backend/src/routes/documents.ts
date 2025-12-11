@@ -9,6 +9,8 @@ import { audit } from '../services/audit';
 import rateLimit from 'express-rate-limit';
 import { encryptPath } from '../services/paths';
 import { config } from '../config/config';
+import { validateFileType } from '../utils/fileValidation';
+import { scanFileContent } from '../utils/contentScanner';
 
 const router = Router();
 
@@ -49,7 +51,7 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
       console.log('[DOCUMENT_REGISTER] Fetching temp upload:', { tempId, userId: req.user!.id });
       
       const tempDoc = await AppDataSource.query(
-        'SELECT file_content, mime_type, size_bytes, user_id FROM temporary_uploads WHERE id = @0',
+        'SELECT file_content, mime_type, size_bytes, user_id, original_name FROM temporary_uploads WHERE id = @0',
         [tempId]
       );
       
@@ -65,19 +67,110 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
       }
       
       // Check ownership - allow if uploaded by current user OR if user is agent/ops/admin
-      const tempUserId = tempDoc[0].user_id;
-      const isOwner = tempUserId === req.user!.id;
+      // Use String comparison to handle BigInt/number type mismatches
+      const tempUserId = String(tempDoc[0].user_id);
+      const currentUserId = String(req.user!.id);
+      const isOwner = tempUserId === currentUserId;
       const userRoles = req.user!.roles || [];
       const isPrivileged = userRoles.includes('agent') || userRoles.includes('admin') || userRoles.includes('ops');
       
+      console.log('[DOCUMENT_REGISTER] Ownership check:', { 
+        tempUserId, 
+        currentUserId, 
+        isOwner, 
+        isPrivileged,
+        userRoles 
+      });
+      
       if (!isOwner && !isPrivileged) {
-        console.log('[DOCUMENT_REGISTER] User does not own temp upload:', { tempUserId, userId: req.user!.id });
+        console.log('[DOCUMENT_REGISTER] User does not own temp upload:', { tempUserId, currentUserId, userRoles });
         return res.status(403).json({ error: 'temp_upload_forbidden' });
       }
       
       fileContent = tempDoc[0].file_content;
       actualMimeType = tempDoc[0].mime_type;
       actualSizeBytes = tempDoc[0].size_bytes;
+      
+      // Re-validate file content (defense in depth - validate at registration too)
+      console.log('[DOCUMENT_REGISTER] Re-validating file content from temp upload');
+      
+      if (!fileContent) {
+        console.log('[DOCUMENT_REGISTER] File content is null');
+        return res.status(404).json({ error: 'temp_upload_missing_content' });
+      }
+      
+      const fileBuffer = Buffer.from(fileContent);
+      const fileName = tempDoc[0].original_name || 'unknown';
+      
+      // Validate file type using magic bytes
+      const fileTypeValidation = await validateFileType(
+        fileBuffer,
+        actualMimeType,
+        fileName
+      );
+      
+      if (!fileTypeValidation.isValid) {
+        console.warn('[DOCUMENT_REGISTER] File type validation failed on registration:', {
+          tempId,
+          fileName,
+          claimedMime: actualMimeType,
+          detectedMime: fileTypeValidation.detectedMime,
+          errors: fileTypeValidation.errors,
+        });
+        
+        await audit({
+          actorId: req.user!.id,
+          action: 'document.register.validation_failed',
+          resourceType: 'application',
+          resourceId: String(applicationId),
+          applicationId: String(applicationId),
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+          meta: {
+            tempId,
+            docKey,
+            errors: fileTypeValidation.errors,
+          },
+        });
+        
+        return res.status(400).json({
+          error: 'invalid_file_type',
+          message: 'File type validation failed',
+          details: fileTypeValidation.errors,
+        });
+      }
+      
+      // Scan file content for dangerous patterns
+      const contentScan = scanFileContent(fileBuffer, fileTypeValidation.detectedMime!);
+      
+      if (contentScan.isDangerous) {
+        console.warn('[DOCUMENT_REGISTER] Dangerous content detected on registration:', {
+          tempId,
+          fileName,
+          threats: contentScan.threats,
+        });
+        
+        await audit({
+          actorId: req.user!.id,
+          action: 'document.register.dangerous_content',
+          resourceType: 'application',
+          resourceId: String(applicationId),
+          applicationId: String(applicationId),
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+          meta: {
+            tempId,
+            docKey,
+            threats: contentScan.threats,
+          },
+        });
+        
+        return res.status(400).json({
+          error: 'dangerous_content',
+          message: 'File contains potentially dangerous content',
+          details: contentScan.threats,
+        });
+      }
+      
+      console.log('[DOCUMENT_REGISTER] File content validation passed');
     }
     
     // Try regular applications first
@@ -116,7 +209,39 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
     // Insert always; if doc for same key exists, update instead and return its id
     const existing = await AppDataSource.query(`SELECT TOP 1 id FROM ${docsTable} WHERE application_id=@0 AND doc_key=@1`, [applicationId, docKey]);
     let applicationDocumentId: number;
+    let isDocumentReplacement = false;
+    
     if (existing && existing.length) {
+      isDocumentReplacement = true;
+      
+      // Delete existing OCR record so fresh OCR can be triggered for the new file
+      // This is necessary because createPendingOcrRecord returns early if a record exists
+      try {
+        // First get the OCR record ID (if exists)
+        const ocrRecord = await AppDataSource.query(
+          'SELECT id FROM document_ocr WHERE application_document_id=@0',
+          [existing[0].id]
+        );
+        
+        if (ocrRecord && ocrRecord.length > 0) {
+          // Delete related income_verifications first (FK constraint)
+          await AppDataSource.query(
+            'DELETE FROM income_verifications WHERE document_ocr_id=@0',
+            [ocrRecord[0].id]
+          );
+          
+          // Now delete the OCR record
+          await AppDataSource.query(
+            'DELETE FROM document_ocr WHERE id=@0',
+            [ocrRecord[0].id]
+          );
+          console.log(`[UPLOAD] Deleted existing OCR record ${ocrRecord[0].id} for document ${existing[0].id} (replacing document)`);
+        }
+      } catch (ocrDeleteErr) {
+        // Log but don't fail - OCR record might not exist
+        console.log(`[UPLOAD] Error deleting OCR record for document ${existing[0].id}:`, ocrDeleteErr);
+      }
+      
       if (fileContent) {
         // Update with file content (blob)
         await AppDataSource.query(
@@ -181,6 +306,69 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
         triggerTextExtraction(applicationDocumentId, fileRef, (req as any).user!.id);
         console.log(`[UPLOAD] Triggered text extraction for document ${applicationDocumentId} (${docKey})`);
       }
+    }
+
+    // Trigger immediate OCR processing if configured for this document type
+    // Only trigger on upload if triggerState is not set or is explicitly 'UPLOAD'
+    // If triggerState is something like 'SUBMITTED', OCR will be triggered by workflow transition instead
+    const ocrDef = (docDef as any).ocr as { 
+      enabled?: boolean; 
+      mode?: string; 
+      triggerState?: string;
+      queries?: Array<{ alias: string; text: string }> 
+    } | undefined;
+    
+    const shouldTriggerOnUpload = ocrDef?.enabled === true && 
+      (!ocrDef.triggerState || ocrDef.triggerState === 'UPLOAD');
+    
+    if (shouldTriggerOnUpload) {
+      const { createPendingOcrRecord, processDocument } = await import('../services/documentOcrService');
+      const { getOcrQueue, isOcrQueueAvailable } = await import('../config/queue');
+      
+      const ocrConfig = {
+        mode: (ocrDef!.mode || 'DETECT_TEXT') as 'DETECT_TEXT' | 'ANALYZE_DOCUMENT' | 'ANALYZE_ID' | 'QUERIES',
+        ...(ocrDef!.queries && { queries: ocrDef!.queries })
+      };
+
+      try {
+        // Create PENDING record first
+        await createPendingOcrRecord(applicationDocumentId, ocrConfig, docKey, applicationId);
+        console.log(`[UPLOAD] Created pending OCR record for document ${applicationDocumentId} (${docKey})`);
+
+        // Try to enqueue to Bull queue, fallback to setImmediate if Redis unavailable
+        const ocrQueue = getOcrQueue();
+        if (ocrQueue && isOcrQueueAvailable()) {
+          // Use Bull queue with priority (bank_statement/payslip = high priority)
+          const priority = ['bank_statement', 'payslip'].includes(docKey) ? 1 : 5;
+          await ocrQueue.add({
+            applicationDocumentId,
+            applicationId,
+            docKey,
+            mode: ocrConfig.mode,
+            queries: ocrConfig.queries,
+            priority: priority === 1 ? 'high' : 'normal',
+          }, {
+            priority,
+            jobId: `ocr-${applicationDocumentId}`, // Deduplication by document ID
+          });
+          console.log(`[UPLOAD] Enqueued OCR job for document ${applicationDocumentId} (${docKey}) priority=${priority}`);
+        } else {
+          // Fallback: process in background without blocking
+          setImmediate(async () => {
+            try {
+              await processDocument(applicationDocumentId, ocrConfig);
+            } catch (err) {
+              console.error(`[UPLOAD] Background OCR processing failed for document ${applicationDocumentId}:`, err);
+            }
+          });
+          console.log(`[UPLOAD] Queued OCR via setImmediate for document ${applicationDocumentId} (Redis unavailable)`);
+        }
+      } catch (ocrErr) {
+        // Log but don't fail the upload if OCR queueing fails
+        console.error(`[UPLOAD] Failed to queue OCR for document ${applicationDocumentId}:`, ocrErr);
+      }
+    } else if (ocrDef?.enabled === true && ocrDef.triggerState) {
+      console.log(`[UPLOAD] OCR for document ${applicationDocumentId} (${docKey}) will be triggered on workflow state: ${ocrDef.triggerState}`);
     }
 
     // Clean up temporary upload if it was used
@@ -271,12 +459,8 @@ router.post('/applications/:id/documents/:docId/link', requireAuth, requireOwner
 });
 
 // GET /applications/:id/documents/:docId/ocr — Get OCR results for a specific document
-router.get('/applications/:id/documents/:docId/ocr', requireAuth, async (req, res) => {
-  // Check if user has admin/ops role
-  const userRoles = (req as any).user?.roles || [];
-  if (!userRoles.includes('admin') && !userRoles.includes('ops')) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
+// Uses requireOwnerOrRole() to allow: application owners, agents, clients, admin/ops
+router.get('/applications/:id/documents/:docId/ocr', requireAuth, requireOwnerOrRole(), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
@@ -322,12 +506,8 @@ router.get('/applications/:id/documents/:docId/ocr', requireAuth, async (req, re
 });
 
 // GET /applications/:id/ocr — Get all OCR results for an application
-router.get('/applications/:id/ocr', requireAuth, async (req, res) => {
-  // Check if user has admin/ops role
-  const userRoles = (req as any).user?.roles || [];
-  if (!userRoles.includes('admin') && !userRoles.includes('ops')) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
+// Uses requireOwnerOrRole() to allow: application owners, agents, clients, admin/ops
+router.get('/applications/:id/ocr', requireAuth, requireOwnerOrRole(), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
@@ -390,12 +570,8 @@ router.get('/applications/:id/ocr', requireAuth, async (req, res) => {
 });
 
 // POST /applications/:id/documents/:docId/ocr/retry — Retry failed OCR
-router.post('/applications/:id/documents/:docId/ocr/retry', requireAuth, async (req, res) => {
-  // Check if user has admin/ops role
-  const userRoles = (req as any).user?.roles || [];
-  if (!userRoles.includes('admin') && !userRoles.includes('ops')) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
+// Uses requireOwnerOrRole() to allow: application owners, agents, clients, admin/ops
+router.post('/applications/:id/documents/:docId/ocr/retry', requireAuth, requireOwnerOrRole(), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);

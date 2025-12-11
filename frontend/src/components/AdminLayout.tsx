@@ -18,6 +18,7 @@ export function AdminLayout({ children }: PropsWithChildren) {
 
   const adminNav = [
     { label: 'Submitted Apps', path: '/admin/applications/submitted' },
+    { label: 'Income Verifications', path: '/admin/income-verifications' },
     ...(showReports ? [{ label: 'Reports', path: '/admin/reports' }] : []),
     ...(showUsers ? [{ label: 'Users', path: '/admin/users' }] : []),
     ...(showUsers ? [{ label: 'Agent Profile Fields', path: '/admin/agent-profile-fields' }] : []),

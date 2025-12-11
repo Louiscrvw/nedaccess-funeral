@@ -34,7 +34,8 @@ import {
   Description,
   Person,
   CreditCard,
-  Delete
+  Delete,
+  HourglassEmpty
 } from '@mui/icons-material';
 import { useNotificationHelpers } from '../../contexts/NotificationContext';
 import { useAuthStore } from '../../app/auth';
@@ -42,7 +43,7 @@ import logger from '../../lib/logger';
 
 type FlowState = 'consent' | 'doc_type' | 'id_front' | 'id_back' | 'selfie' | 'selfie_with_id' 
   | 'identity_entry' | 'address_entry' | 'contact_entry' | 'employment_entry'
-  | 'review' | 'submitting' | 'processing' | 'result_success' | 'result_error' | 'exit';
+  | 'review' | 'submitting' | 'processing' | 'result_success' | 'result_error' | 'result_pending_review' | 'exit';
 type DocType = 'id' | 'licence' | 'passport';
 
 // Data interfaces matching agent KYC flow
@@ -56,6 +57,12 @@ interface IdentityData {
   nationality: string;
   idNumber: string;
   maritalStatus?: string;
+  // Spouse details (for married in community of property)
+  marriedInCommunityOfProperty?: boolean;
+  spouseFirstName?: string;
+  spouseLastName?: string;
+  spouseIdNumber?: string;
+  spouseDateOfBirth?: string;
   placeOfBirth?: string;
   countryOfBirth?: string;
   residenceStatus?: string;
@@ -309,6 +316,11 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     nationality: '',
     idNumber: '',
     maritalStatus: '',
+    marriedInCommunityOfProperty: false,
+    spouseFirstName: '',
+    spouseLastName: '',
+    spouseIdNumber: '',
+    spouseDateOfBirth: '',
     placeOfBirth: '',
     countryOfBirth: '',
     residenceStatus: '',
@@ -485,8 +497,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
       const raw = localStorage.getItem('kyc_draft');
       if (raw) {
         const d = JSON.parse(raw);
-        // Don't restore terminal states (exit, result_success, result_error)
-        if (d?.state && !['exit', 'result_success', 'result_error'].includes(d.state)) {
+        // Don't restore terminal states (exit, result_success, result_error, result_pending_review)
+        if (d?.state && !['exit', 'result_success', 'result_error', 'result_pending_review'].includes(d.state)) {
           setState(d.state);
         }
         if (d?.doc_type) setDocType(d.doc_type);
@@ -496,7 +508,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   useEffect(() => {
     try { 
       // Clear draft on terminal states
-      if (['exit', 'result_success', 'result_error'].includes(state)) {
+      if (['exit', 'result_success', 'result_error', 'result_pending_review'].includes(state)) {
         localStorage.removeItem('kyc_draft');
       } else {
         localStorage.setItem('kyc_draft', JSON.stringify({ state, doc_type: docType })); 
@@ -1272,6 +1284,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
                 
                 if (result.status === 'PASSED') {
                   setState('result_success');
+                } else if (result.status === 'PENDING_REVIEW') {
+                  setState('result_pending_review');
                 } else {
                   setState('result_error');
                 }
@@ -1288,6 +1302,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
               logger.kyc('Synchronous verification completed', { status: response.status });
               if (response.status === 'PASSED') {
                 setState('result_success');
+              } else if (response.status === 'PENDING_REVIEW') {
+                setState('result_pending_review');
               } else {
                 setState('result_error');
               }
@@ -1371,11 +1387,28 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             <Typography variant="body2"><strong>Nationality:</strong> {identityData.nationality}</Typography>
             <Typography variant="body2"><strong>ID Number:</strong> {identityData.idNumber}</Typography>
             {identityData.maritalStatus && <Typography variant="body2"><strong>Marital Status:</strong> {identityData.maritalStatus}</Typography>}
+            {identityData.maritalStatus === 'MARRIED' && (
+              <Typography variant="body2">
+                <strong>Married in Community of Property:</strong> {identityData.marriedInCommunityOfProperty ? 'Yes' : 'No'}
+              </Typography>
+            )}
             {identityData.placeOfBirth && <Typography variant="body2"><strong>Place of Birth:</strong> {identityData.placeOfBirth}</Typography>}
             {identityData.countryOfBirth && <Typography variant="body2"><strong>Country of Birth:</strong> {identityData.countryOfBirth}</Typography>}
             {identityData.residenceStatus && <Typography variant="body2"><strong>Residence Status:</strong> {identityData.residenceStatus}</Typography>}
           </Stack>
         </Card>
+
+        {/* Spouse Information (if married in community of property) */}
+        {identityData.marriedInCommunityOfProperty && identityData.spouseFirstName && (
+          <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
+            <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Spouse Details</Typography>
+            <Stack spacing={1}>
+              <Typography variant="body2"><strong>Name:</strong> {identityData.spouseFirstName} {identityData.spouseLastName}</Typography>
+              <Typography variant="body2"><strong>ID Number:</strong> {identityData.spouseIdNumber}</Typography>
+              <Typography variant="body2"><strong>Date of Birth:</strong> {identityData.spouseDateOfBirth}</Typography>
+            </Stack>
+          </Card>
+        )}
 
         {/* Address Information */}
         <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
@@ -1628,7 +1661,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
                 localStorage.setItem('kyc_extracted_data', JSON.stringify(profileData));
                 logger.kyc('Stored extracted identity data for profile', { fields: Object.keys(profileData) });
               }
-              navigate('/kyc');
+              navigate('/kyc-verify');
             }}
             sx={{ 
               borderRadius: 2,
@@ -1676,6 +1709,78 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             }}
           >
             Do Later
+          </Button>
+        </Stack>
+      </Shell>
+    );
+  }
+
+  if (state === 'result_pending_review') {
+    return (
+      <Shell 
+        title="Manual Review Required"
+        description="Your verification has been submitted and requires manual review by our team."
+        showProgress={false}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
+      >
+        <Card variant="outlined" sx={{ p: 4, textAlign: 'center', mb: 3, bgcolor: 'warning.main' + '08' }}>
+          <Stack alignItems="center" spacing={3}>
+            <Box sx={{
+              width: 80,
+              height: 80,
+              borderRadius: '50%',
+              bgcolor: 'warning.main',
+              color: 'white',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              mb: 2
+            }}>
+              <HourglassEmpty sx={{ fontSize: 40 }} />
+            </Box>
+            
+            <Box>
+              <Typography variant="h5" sx={{ fontWeight: 700, mb: 1, color: 'warning.dark' }}>
+                Pending Review
+              </Typography>
+              <Typography variant="body1" color="text.secondary">
+                Your documents have been submitted successfully. Our team will review your verification
+                and you'll receive an email notification once the review is complete.
+              </Typography>
+            </Box>
+          </Stack>
+        </Card>
+
+        <Alert severity="info" sx={{ mb: 3, borderRadius: 2 }}>
+          <Typography variant="body2">
+            <strong>What happens next?</strong>
+          </Typography>
+          <Typography variant="body2" sx={{ mt: 1 }}>
+            • Our team will review your submitted documents within 1-2 business days
+          </Typography>
+          <Typography variant="body2">
+            • You'll receive an email notification with the outcome
+          </Typography>
+          <Typography variant="body2">
+            • You can continue using the app while waiting for review
+          </Typography>
+        </Alert>
+
+        <Stack spacing={2}>
+          <Button
+            variant="contained"
+            fullWidth
+            onClick={onComplete}
+            sx={{ 
+              borderRadius: 2,
+              py: 1.5,
+              textTransform: 'none',
+              fontWeight: 600
+            }}
+          >
+            Continue to Dashboard
           </Button>
         </Stack>
       </Shell>

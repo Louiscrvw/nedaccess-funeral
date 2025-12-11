@@ -455,99 +455,50 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
 
     const passed = faceMatchPassed && !inconsistent ? 1 : 0;
     
-    // Automated Review Flagging Logic
-    const flagParams: any = {
-      kycSessionId,
-      userId: sess.user_id,
-      passed: passed === 1,
-      inconsistent,
-      parsed: result.parsed,
-      idNumber,
-      comparisons
-    };
-    const shouldFlagForReview = await checkIfShouldFlagForReview(flagParams);
+    // Simple pass/fail flow - no manual review, user must retry if failed
+    let finalStatus = passed ? 'PASSED' : 'FAILED';
     
-    if (shouldFlagForReview.shouldFlag) {
-      // Update status to PENDING_REVIEW instead of FAILED
+    // If passed, validate that critical identity fields were extracted
+    if (passed && result.parsed) {
+      const identityValidation = validateExtractedIdentityData(result.parsed);
+      
+      if (!identityValidation.isValid) {
+        // Critical fields missing - fail so user can retry with clearer photos
+        finalStatus = 'FAILED';
+        console.warn(`[KYC] Critical identity fields missing for session ${kycSessionId}: ${identityValidation.missingFields.join(', ')}. User must retry.`);
+      }
+    }
+    
+    await AppDataSource.query(
+      `UPDATE kyc_sessions SET status=@0, updated_at=GETUTCDATE() WHERE id=@1`,
+      [finalStatus, kycSessionId]
+    );
+    
+    // Update users table with KYC verification status
+    const userId: any = sess.user_id ?? null;
+    const actuallyPassed = finalStatus === 'PASSED';
+    
+    if (userId && actuallyPassed) {
+      const passedAt = new Date();
+      const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
       await AppDataSource.query(
-        `UPDATE kyc_sessions SET status=@0, updated_at=GETUTCDATE() WHERE id=@1`,
-        ['PENDING_REVIEW', kycSessionId]
+        `UPDATE users
+         SET kyc_status='PASSED', kyc_passed_at=@1, kyc_valid_until=@2, last_kyc_session_id=@3
+         WHERE id=@0`,
+        [userId, passedAt, validUntil, kycSessionId]
       );
-      
-      // Create review record
-      await createKycReview({
-        kycSessionId,
-        reviewType: shouldFlagForReview.reviewType,
-        riskLevel: shouldFlagForReview.riskLevel,
-        notes: shouldFlagForReview.notes
-      });
-      
-      // Create risk event if high risk
-      if (shouldFlagForReview.riskLevel === RiskLevel.HIGH || shouldFlagForReview.riskLevel === RiskLevel.CRITICAL) {
-        const riskEventParams: any = {
-          kycSessionId,
-          eventType: shouldFlagForReview.riskEventType || RiskEventType.SUSPICIOUS_PATTERN,
-          riskLevel: shouldFlagForReview.riskLevel,
-          description: shouldFlagForReview.notes || 'KYC session flagged for manual review',
-          source: 'automated_kyc'
-        };
-        if (shouldFlagForReview.metadata) riskEventParams.metadata = shouldFlagForReview.metadata;
-        await createRiskEvent(riskEventParams);
-      }
-    } else {
-      // Normal pass/fail flow
-      // If passed, validate that critical identity fields were extracted
-      let finalStatus = passed ? 'PASSED' : 'FAILED';
-      
-      if (passed && result.parsed) {
-        const identityValidation = validateExtractedIdentityData(result.parsed);
-        
-        if (!identityValidation.isValid) {
-          // Critical fields missing - flag for manual review instead of passing
-          finalStatus = 'PENDING_REVIEW';
-          
-          console.warn(`[KYC] Critical identity fields missing for session ${kycSessionId}: ${identityValidation.missingFields.join(', ')}`);
-          
-          // Create review record for incomplete identity data
-          await createKycReview({
-            kycSessionId,
-            reviewType: ReviewType.MANUAL_ESCALATION, // Use MANUAL_ESCALATION instead of INCOMPLETE_EXTRACTION
-            riskLevel: RiskLevel.MEDIUM,
-            notes: `Automated identity extraction incomplete. Missing fields: ${identityValidation.missingFields.join(', ')}. Manual verification required.`
-          });
-        }
-      }
-      
+    } else if (userId && !actuallyPassed) {
+      // Set status to FAILED if KYC failed
       await AppDataSource.query(
-        `UPDATE kyc_sessions SET status=@0, updated_at=GETUTCDATE() WHERE id=@1`,
-        [finalStatus, kycSessionId]
+        `UPDATE users
+         SET kyc_status='FAILED', last_kyc_session_id=@1
+         WHERE id=@0`,
+        [userId, kycSessionId]
       );
-      
-      // Update users table with KYC verification status
-      const userId: any = sess.user_id ?? null;
-      const actuallyPassed = passed && finalStatus === 'PASSED'; // Only truly passed if status is PASSED (not PENDING_REVIEW)
-      
-      if (userId && actuallyPassed) {
-        const passedAt = new Date();
-        const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
-        await AppDataSource.query(
-          `UPDATE users
-           SET kyc_status='PASSED', kyc_passed_at=@1, kyc_valid_until=@2, last_kyc_session_id=@3
-           WHERE id=@0`,
-          [userId, passedAt, validUntil, kycSessionId]
-        );
-      } else if (userId && !passed) {
-        // Set status to FAILED if KYC failed
-        await AppDataSource.query(
-          `UPDATE users
-           SET kyc_status='FAILED', last_kyc_session_id=@1
-           WHERE id=@0`,
-          [userId, kycSessionId]
-        );
-      }
-      
-      // Save extracted data to normalized tables (identities, contact_details, addresses)
-      if (userId && actuallyPassed) {
+    }
+    
+    // Save extracted data to normalized tables (identities, contact_details, addresses)
+    if (userId && actuallyPassed) {
       try {
         const { createOrUpdateIdentity } = await import('./identityService');
         const { upsertContactDetails } = await import('./contactService');
@@ -738,7 +689,6 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
         
         // Re-throw to prevent success email from being sent
         throw extractErr;
-      }
       }
     }
     

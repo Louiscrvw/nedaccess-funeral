@@ -13,11 +13,7 @@ import { ErrorDisplay } from '../components/ErrorDisplay';
 import logger from '../lib/logger';
 import { convertFormValuesToCorrectTypes, mapAnswersToFormStructure } from '../lib/formSchemaUtils';
 import StepProgress from '../components/StepProgress';
-import { OcrSuggestionsPanel, type OcrSuggestion } from '../components/OcrSuggestionsPanel';
-import { OcrStatusCard } from '../components/OcrStatusCard';
-import { mapOcrToFormFields, isOcrSupported } from '../lib/ocrFieldMappings';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
-import { useOcrStatus } from '../hooks/useOcrStatus';
 import { useFormVisibility } from '../hooks/useFormVisibility';
 import { useWorkflow } from '../hooks/useWorkflow';
 import { useWorkflowHistory } from '../hooks/useWorkflowHistory';
@@ -29,9 +25,6 @@ export function ApplicationFormPage() {
   const user = useAuthStore((s) => s.user);
   const userRoles = (user?.roles || ['user']) as string[];
   const { showSuccess, showInfo, showError } = useNotificationHelpers();
-  
-  // OCR Suggestions state
-  const [ocrSuggestions, setOcrSuggestions] = useState<Record<string, OcrSuggestion>>({});
   
   // Form preview modal state
   const [showPreview, setShowPreview] = useState(false);
@@ -74,7 +67,7 @@ export function ApplicationFormPage() {
     enabled: !!applicationId,
     staleTime: 300000,
     refetchOnWindowFocus: false,
-    refetchOnMount: false,
+    refetchOnMount: true,
   });
 
   // Saved answers from combined state
@@ -83,8 +76,9 @@ export function ApplicationFormPage() {
   
   // Map the saved answers to the form structure
   const mappedAnswers = useMemo(() => {
-    if (savedAnswers && formQuery.data?.sections) {
-      return mapAnswersToFormStructure(savedAnswers, formQuery.data.sections);
+    const sections = formQuery.data?.sections;
+    if (savedAnswers && Array.isArray(sections) && sections.length > 0) {
+      return mapAnswersToFormStructure(savedAnswers, sections);
     }
     return {};
   }, [savedAnswers, formQuery.data?.sections]);
@@ -189,70 +183,24 @@ export function ApplicationFormPage() {
   const isLast = activeSectionIdx === Math.max(0, visibleSections.length - 1);
   const isFirst = activeSectionIdx === 0;
 
+  // Clamp activeSectionIdx when sections become hidden
+  // This prevents the index from pointing beyond visible sections
+  useEffect(() => {
+    if (activeSectionIdx >= visibleSections.length && visibleSections.length > 0) {
+      setActiveSectionIdx(visibleSections.length - 1);
+    }
+  }, [visibleSections.length, activeSectionIdx]);
+
   // Repeater refs for global draft save
   type RepeaterHandle = { save: () => Promise<void> };
   const repeaterRefs = useRef<Record<string, RefObject<RepeaterHandle>>>({});
   const queryClient = useQueryClient();
-  
-  // OCR Suggestion Handlers
-  const handleApplySingleSuggestion = useCallback((fieldKey: string, value: any) => {
-    setValue(fieldKey, value, { shouldValidate: true, shouldDirty: true });
-    setOcrSuggestions(prev => {
-      const next = { ...prev };
-      delete next[fieldKey];
-      return next;
-    });
-    showSuccess('Field Updated', `Applied suggestion for ${fieldKey.split('.').pop()}`);
-  }, [setValue, showSuccess]);
-  
-  const handleApplyAllSuggestions = useCallback(() => {
-    const count = Object.keys(ocrSuggestions).length;
-    Object.entries(ocrSuggestions).forEach(([fieldKey, suggestion]) => {
-      setValue(fieldKey, suggestion.value, { shouldValidate: true, shouldDirty: true });
-    });
-    setOcrSuggestions({});
-    showSuccess('Fields Updated', `Applied all ${count} suggestions`);
-  }, [ocrSuggestions, setValue, showSuccess]);
-  
-  const handleDismissAllSuggestions = useCallback(() => {
-    setOcrSuggestions({});
-  }, []);
-  
-  // Handler for when OCR completes
-  const handleOcrComplete = useCallback((docKey: string, ocrResults: Record<string, { text: string; confidence?: number }>) => {
-    if (!isOcrSupported(docKey)) {
-      logger.debug('OCR', 'Document type not supported for auto-fill', { docKey });
-      return;
-    }
-    
-    const mappedFields = mapOcrToFormFields(docKey, ocrResults);
-    const suggestionCount = Object.keys(mappedFields).length;
-    
-    if (suggestionCount > 0) {
-      // Convert mapped fields to OcrSuggestion format
-      const suggestions: Record<string, OcrSuggestion> = {};
-      Object.entries(mappedFields).forEach(([formFieldKey, data]) => {
-        suggestions[formFieldKey] = {
-          formFieldKey,
-          value: data.value,
-          confidence: data.confidence,
-          source: data.source
-        };
-      });
-      
-      setOcrSuggestions(prev => ({ ...prev, ...suggestions }));
-      showInfo(
-        'Document Analyzed',
-        `Found ${suggestionCount} field${suggestionCount !== 1 ? 's' : ''} to pre-fill. Review suggestions below.`
-      );
-      logger.application('OCR suggestions available', { docKey, count: suggestionCount });
-    }
-  }, [showInfo]);
 
   // Workflow definition and edit guards
   const workflowDef = (formQuery.data?.workflow || { states: [] }) as any;
   const currentStateKey = workflow.state?.key;
-  const currentState = (workflowDef?.states || []).find((s: any) => s.key === currentStateKey) || null;
+  const workflowStates = Array.isArray(workflowDef?.states) ? workflowDef.states : [];
+  const currentState = workflowStates.find((s: any) => s.key === currentStateKey) || null;
   // roleAllowed is computed inline where needed to avoid unused variable
 
   
@@ -504,17 +452,6 @@ export function ApplicationFormPage() {
           />
         )}
 
-        {/* OCR Suggestions Panel */}
-        {Object.keys(ocrSuggestions).length > 0 && (
-          <OcrSuggestionsPanel
-            suggestions={ocrSuggestions}
-            currentValues={getValues()}
-            onApplySingle={handleApplySingleSuggestion}
-            onApplyAll={handleApplyAllSuggestions}
-            onDismissAll={handleDismissAllSuggestions}
-          />
-        )}
-
         <FormProvider {...methods}>
           <form onSubmit={onSubmit}>
             <Stack spacing={2}>
@@ -562,7 +499,6 @@ export function ApplicationFormPage() {
                               field={field} 
                               pathPrefix={visibleSections[activeSectionIdx].key} 
                               readOnly={!(!currentState?.editableBy || currentState.editableBy.length === 0 || userRoles.some((r) => currentState?.editableBy?.includes(r)))} 
-                              ocrMetadata={ocrSuggestions[fieldPath]}
                               formData={formValues || {}}
                               userRoles={userRoles}
                             />
@@ -585,7 +521,7 @@ export function ApplicationFormPage() {
                   <CardContent>
                     <Typography variant="h6" gutterBottom>Required Documents</Typography>
                     <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                      Please upload the following documents. Documents can be analyzed to auto-fill form fields.
+                      Please upload the following documents.
                     </Typography>
                     <Stack spacing={1}>
                       {formQuery.data.documents.map((doc: any) => (
@@ -593,7 +529,6 @@ export function ApplicationFormPage() {
                           key={doc.key} 
                           applicationId={applicationId!} 
                           doc={doc}
-                          onOcrComplete={handleOcrComplete}
                         />
                       ))}
                     </Stack>
@@ -644,14 +579,14 @@ export function ApplicationFormPage() {
               <Box>
                 <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Available actions</Typography>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                  {workflow.actions.map((action) => (
+                  {workflow.actions.map((actionItem) => (
                     <Button 
-                      key={action.action} 
+                      key={actionItem.action || actionItem.to} 
                       variant="contained" 
-                      onClick={() => workflow.transition({ action: action.action, to: action.to })}
+                      onClick={() => workflow.transition({ action: actionItem.action || actionItem.to, to: actionItem.to })}
                       disabled={workflow.loading}
                     >
-                      {action.action?.replace(/_/g, ' ') ?? `Move to ${action.to}`}
+                      {actionItem.label || (actionItem.action || actionItem.to).replace(/_/g, ' ')}
                     </Button>
                   ))}
                   {workflow.actions.length === 0 && !workflow.state?.isTerminal && (
@@ -943,38 +878,32 @@ function prettyAccept(accept?: string[]) {
 
 function DocumentRow({ 
   applicationId, 
-  doc, 
-  onOcrComplete 
+  doc 
 }: { 
   applicationId: string; 
   doc: any;
-  onOcrComplete?: (docKey: string, ocrResults: Record<string, { text: string; confidence?: number }>) => void;
 }) {
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'uploading' | 'success' | 'error'>('idle');
   const [errorDetails, setErrorDetails] = useState<any>(null);
   const [documentId, setDocumentId] = useState<number | null>(null);
-  const { showInfo, showError: showNotificationError, showSuccess } = useNotificationHelpers();
   const queryClient = useQueryClient();
   
-  // OCR status tracking
-  const [ocrPhase, setOcrPhase] = useState<'idle' | 'processing' | 'ready' | 'failed'>('idle');
-  const [extractedFieldCount, setExtractedFieldCount] = useState(0);
-  const [needsReview, setNeedsReview] = useState(false);
-  
   // Query existing documents for this application
-  const { data: existingDocs } = useQuery({
+  const { data: existingDocsData } = useQuery({
     queryKey: ['applicationDocuments', applicationId],
     queryFn: async () => {
       const { data } = await ApplicationsApi.listDocuments(applicationId);
-      return data.items || [];
+      return data;
     },
     enabled: !!applicationId,
-    staleTime: 30000, // 30 seconds
+    staleTime: 30000,
   });
+  const existingDocs = Array.isArray(existingDocsData?.items) ? existingDocsData.items : [];
   
   // Find matching document for this doc key
   const existingDoc = useMemo(() => {
-    return existingDocs?.find((d: any) => d.doc_key === doc.key);
+    if (!Array.isArray(existingDocs)) return null;
+    return existingDocs.find((d: any) => d.doc_key === doc.key);
   }, [existingDocs, doc.key]);
   
   // Initialize state from existing document
@@ -985,62 +914,9 @@ function DocumentRow({
       console.log(`${doc.label} already uploaded (ID ${existingDoc.id})`);
     }
   }, [existingDoc, documentId, doc.label]);
-  
-  // OCR polling - only start if document is uploaded and OCR is supported
-  const ocrEnabled = documentId !== null && isOcrSupported(doc.key);
-  const { retry: retryOcr } = useOcrStatus(
-    applicationId,
-    documentId || 0,
-    {
-      autoStart: ocrEnabled,
-      stopOnComplete: true,
-      onComplete: (result) => {
-        setOcrPhase('ready');
-        const fieldCount = Object.keys(result.queryResults || {}).length;
-        setExtractedFieldCount(fieldCount);
-        
-        // Check if any fields have confidence < 90%
-        const lowConfidence = Object.values(result.queryResults || {})
-          .some((r: any) => r.confidence && r.confidence < 90);
-        setNeedsReview(lowConfidence);
-        
-        logger.info('OCR', 'Document analysis complete', { 
-          docKey: doc.key, 
-          fieldCount,
-          needsReview: lowConfidence 
-        });
-        
-        showSuccess(
-          'Data Extracted Successfully',
-          `Found ${fieldCount} field${fieldCount !== 1 ? 's' : ''} in your document.`
-        );
-        
-        // Trigger parent callback
-        if (result.queryResults && onOcrComplete) {
-          onOcrComplete(doc.key, result.queryResults);
-        }
-      },
-      onError: (error) => {
-        setOcrPhase('failed');
-        logger.error('OCR', 'OCR processing failed', { docKey: doc.key, error: error.message });
-        showNotificationError(
-          'Document Analysis Failed',
-          error.message
-        );
-      }
-    }
-  );
-  
-  // Update OCR phase when polling starts
-  useEffect(() => {
-    if (ocrEnabled && ocrPhase === 'idle') {
-      setOcrPhase('processing');
-    }
-  }, [ocrEnabled, ocrPhase]);
 
   const handleViewDocument = () => {
     if (!documentId) return;
-    // Open document in new tab
     const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
     const url = `${baseUrl}/applications/${applicationId}/documents/${documentId}/content`;
     window.open(url, '_blank');
@@ -1050,18 +926,16 @@ function DocumentRow({
     if (!e.target.files || e.target.files.length === 0) return;
     const file = e.target.files[0];
     
-    // Reset status
     setUploadStatus('uploading');
     setErrorDetails(null);
     setDocumentId(null);
     
     try {
-      // size/type gating (basic)
+      // size/type gating
       if (doc.maxSizeMB && file.size > doc.maxSizeMB * 1024 * 1024) {
         throw new Error(`File too large. Max ${doc.maxSizeMB}MB`);
       }
       if (Array.isArray(doc.accept) && doc.accept.length > 0 && !doc.accept.includes(file.type)) {
-        // allow common JPEG aliases
         const ok = doc.accept.includes('image/jpeg') && (file.type === 'image/jpg' || file.type === 'image/jpeg');
         if (!ok) {
           throw new Error(`Invalid type. Allowed: ${prettyAccept(doc.accept)}`);
@@ -1070,28 +944,16 @@ function DocumentRow({
       
       const up = await UploadsApi.uploadLocal(file);
       const { tempId, mimeType, sizeBytes } = up;
-      // Convert tempId to number (backend validation expects number)
       const tempIdNum = typeof tempId === 'string' ? parseInt(tempId, 10) : tempId;
       const reg = await DocumentsApi.register(applicationId, { docKey: doc.key, tempId: tempIdNum, mimeType, sizeBytes });
       
-      // Get document ID for OCR polling
       const id = reg?.data?.applicationDocumentId;
       setUploadStatus('success');
       
       if (id) {
         setDocumentId(id);
         console.log(`${doc.label} uploaded (ID ${id})`);
-        
-        // Invalidate documents cache to trigger refetch
         queryClient.invalidateQueries({ queryKey: ['applicationDocuments', applicationId] });
-        
-        // Show notification if OCR is supported
-        if (isOcrSupported(doc.key)) {
-          showInfo(
-            'Document Uploaded',
-            'Analyzing document for auto-fill...'
-          );
-        }
       }
     } catch (err: any) {
       setUploadStatus('error');
@@ -1147,20 +1009,6 @@ function DocumentRow({
           </Button>
         </Stack>
       </Stack>
-      
-      {/* OCR Status Card */}
-      {uploadStatus === 'success' && isOcrSupported(doc.key) && ocrPhase !== 'idle' && (
-        <OcrStatusCard
-          status={ocrPhase}
-          fieldCount={extractedFieldCount}
-          needsReview={needsReview}
-          onRetry={ocrPhase === 'failed' ? retryOcr : undefined}
-          onSkip={() => {
-            setOcrPhase('idle');
-            logger.info('OCR', 'User skipped OCR review', { docKey: doc.key });
-          }}
-        />
-      )}
       
       {errorDetails && <ErrorDisplay error={errorDetails} />}
     </Stack>

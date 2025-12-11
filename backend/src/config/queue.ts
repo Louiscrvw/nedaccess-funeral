@@ -176,3 +176,92 @@ export function isSftpExportQueueAvailable(): boolean {
   return sftpExportQueueInstance !== null && sftpQueueInitError === null;
 }
 
+let ocrQueueInstance: Bull.Queue | null = null;
+let ocrQueueInitialized = false;
+let ocrQueueInitError: Error | null = null;
+
+/**
+ * Get or create OCR Processing Queue
+ * Returns null if Redis is not available
+ * 
+ * Features:
+ * - Rate limiting to respect AWS Textract 1 TPS limit
+ * - Priority support (bank_statement/payslip processed first)
+ * - Exponential backoff retry
+ */
+export function getOcrQueue(): Bull.Queue | null {
+  if (ocrQueueInitialized) {
+    return ocrQueueInstance;
+  }
+
+  try {
+    if (!env.REDIS_URL) {
+      console.warn('[OCR Queue] REDIS_URL not configured, OCR async processing disabled');
+      ocrQueueInitialized = true;
+      return null;
+    }
+
+    ocrQueueInstance = new Bull('ocr-processing', {
+      redis: env.REDIS_URL,
+      limiter: {
+        max: env.OCR_RATE_LIMIT_MAX,
+        duration: env.OCR_RATE_LIMIT_DURATION,
+      },
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: {
+          type: 'exponential',
+          delay: 5000, // 5 seconds base delay
+        },
+        timeout: env.OCR_JOB_TIMEOUT,
+        removeOnComplete: 100, // Keep last 100 completed jobs
+        removeOnFail: 500, // Keep last 500 failed jobs for debugging
+      }
+    });
+
+    // Log queue events
+    ocrQueueInstance.on('error', (error: any) => {
+      if (error.code === 'ECONNREFUSED') {
+        if (!ocrQueueInitError) {
+          console.warn('[OCR Queue] Redis connection failed, async processing disabled');
+          ocrQueueInitError = error;
+          ocrQueueInitialized = true;
+        }
+      } else {
+        console.error('[OCR Queue] Error:', error.message || error);
+      }
+    });
+
+    ocrQueueInstance.on('ready', () => {
+      console.log('[OCR Queue] Connected to Redis successfully');
+      ocrQueueInitialized = true;
+      ocrQueueInitError = null;
+    });
+
+    ocrQueueInstance.on('waiting', (jobId) => {
+      console.log(`[OCR Queue] Job ${jobId} is waiting`);
+    });
+
+    ocrQueueInstance.on('active', (job) => {
+      console.log(`[OCR Queue] Job ${job.id} started processing`);
+    });
+
+    console.log('[OCR Queue] Initializing connection to Redis...');
+    
+    return ocrQueueInstance;
+
+  } catch (error) {
+    console.error('[OCR Queue] Failed to initialize:', error);
+    ocrQueueInitError = error as Error;
+    ocrQueueInitialized = true;
+    return null;
+  }
+}
+
+/**
+ * Check if OCR queue is available
+ */
+export function isOcrQueueAvailable(): boolean {
+  return ocrQueueInstance !== null && ocrQueueInitError === null;
+}
+

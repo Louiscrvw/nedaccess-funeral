@@ -141,12 +141,36 @@ if (config.server.nodeEnv === 'development') {
   });
 }
 
+// Whitelisted IPs (skip rate limiting entirely)
+const RATE_LIMIT_WHITELIST = [
+  '163.201.226.52', // Nedbank corporate network
+];
+
+// Global rate limiter - very permissive to handle corporate networks sharing IPs
+// Route-specific limiters handle per-user/per-session limiting
 app.use(
   rateLimit({
-    windowMs: 10 * 60 * 1000,
-    max: 100,
+    windowMs: 60 * 1000, // 1 minute window
+    max: 300, // 300 requests per minute per IP (allows multiple users behind NAT)
     standardHeaders: true,
     legacyHeaders: false,
+    // Use user ID if authenticated, otherwise fall back to IP
+    keyGenerator: (req) => {
+      // If user is authenticated (cookie parsed later), use a combination
+      // For now, just use IP - route-specific limiters will handle per-user
+      return req.ip || req.socket.remoteAddress || 'unknown';
+    },
+    skip: (req) => {
+      // Skip rate limiting for health checks
+      if (req.path === '/healthz' || req.path === '/readyz') return true;
+      // Skip rate limiting for whitelisted IPs (corporate networks)
+      const clientIp = req.ip || req.socket.remoteAddress || '';
+      return RATE_LIMIT_WHITELIST.some(ip => clientIp.includes(ip));
+    },
+    message: {
+      error: 'rate_limit_exceeded',
+      message: 'Too many requests. Please try again in a moment.',
+    }
   })
 );
 // Match reverse proxy body limits (configured on Nginx)

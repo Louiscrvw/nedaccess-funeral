@@ -42,8 +42,10 @@ export async function collectCurrentAnswers(applicationId: number, isAgentApplic
     }
   }
 
+  // IMPORTANT: Use correct documents table based on application type
+  const docsTable = isAgentApplication ? 'agent_application_documents' : 'application_documents';
   const docs = await AppDataSource.query(
-    'SELECT doc_key, mime_type, size_bytes FROM application_documents WHERE application_id=@0',
+    `SELECT doc_key, mime_type, size_bytes FROM ${docsTable} WHERE application_id=@0`,
     [applicationId]
   );
 

@@ -19,14 +19,16 @@ import {
   CircularProgress,
   Divider,
   InputAdornment,
-  IconButton
+  IconButton,
+  Autocomplete
 } from '@mui/material';
 import { Visibility, VisibilityOff, Email as EmailIcon } from '@mui/icons-material';
-import { ProfileApi, type CompleteProfileResponse } from '../lib/api';
+import { ProfileApi, LookupsApi, type CompleteProfileResponse } from '../lib/api';
 import { EmailChangeDialog } from '../components/profile/EmailChangeDialog';
 import { useAuthStore } from '../app/auth';
 import { PhoneInput } from '../components/form/PhoneInput';
 import { validatePhone } from '../lib/validators';
+import { useQuery } from '@tanstack/react-query';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -134,17 +136,9 @@ export default function ProfileSettingsPage() {
   });
 
   const [postalForm, setPostalForm] = useState({
-    unitNumber: '',
-    buildingName: '',
-    streetNumber: '',
-    streetName: '',
-    addressLine1: '',
-    addressLine2: '',
-    suburb: '',
-    city: '',
-    region: '',
-    postalCode: '',
-    country: 'Namibia'
+    postalAddressType: 'PO BOX' as 'PO BOX' | 'PRIVATE BAG',
+    postalNumber: '',
+    addressLine2: ''
   });
 
   // Employment form
@@ -161,6 +155,25 @@ export default function ProfileSettingsPage() {
     srcfundsPension: false,
     srcfundsOther: false,
     srcfundsOtherDescription: ''
+  });
+
+  // Lookup queries for dropdowns
+  const { data: countries = [] } = useQuery({
+    queryKey: ['lookups', 'country'],
+    queryFn: async () => {
+      const res = await LookupsApi.list('country');
+      return res.data as Array<{ value: string; label: string }>;
+    },
+    staleTime: 10 * 60 * 1000 // 10 minutes
+  });
+
+  const { data: regions = [] } = useQuery({
+    queryKey: ['lookups', 'region'],
+    queryFn: async () => {
+      const res = await LookupsApi.list('region');
+      return res.data as Array<{ value: string; label: string }>;
+    },
+    staleTime: 10 * 60 * 1000 // 10 minutes
   });
 
   useEffect(() => {
@@ -226,18 +239,26 @@ export default function ProfileSettingsPage() {
 
       const postal = data.addresses?.find(a => a.address_type === 'POSTAL');
       if (postal) {
+        // Parse address_line_1 to extract postal type and number
+        const addressLine1 = postal.address_line_1 || '';
+        let postalAddressType: 'PO BOX' | 'PRIVATE BAG' = 'PO BOX';
+        let postalNumber = '';
+        
+        if (addressLine1.toUpperCase().startsWith('PRIVATE BAG')) {
+          postalAddressType = 'PRIVATE BAG';
+          postalNumber = addressLine1.replace(/^PRIVATE BAG\s*/i, '').trim();
+        } else if (addressLine1.toUpperCase().startsWith('PO BOX') || addressLine1.toUpperCase().startsWith('P.O. BOX')) {
+          postalAddressType = 'PO BOX';
+          postalNumber = addressLine1.replace(/^P\.?O\.?\s*BOX\s*/i, '').trim();
+        } else {
+          // Fallback: use entire line as number if it doesn't match pattern
+          postalNumber = addressLine1;
+        }
+        
         setPostalForm({
-          unitNumber: postal.unit_number || '',
-          buildingName: postal.building_name || '',
-          streetNumber: postal.street_number || '',
-          streetName: postal.street_name || '',
-          addressLine1: postal.address_line_1 || '',
-          addressLine2: postal.address_line_2 || '',
-          suburb: postal.suburb || '',
-          city: postal.city || '',
-          region: postal.region || '',
-          postalCode: postal.postal_code || '',
-          country: postal.country || 'Namibia'
+          postalAddressType,
+          postalNumber,
+          addressLine2: postal.address_line_2 || ''
         });
       }
 
@@ -372,13 +393,24 @@ export default function ProfileSettingsPage() {
     setError(null);
     setSuccess(null);
 
-    const form = type === 'RESIDENTIAL' ? residentialForm : postalForm;
-
     try {
-      await ProfileApi.updateAddress({
-        addressType: type,
-        ...form
-      });
+      if (type === 'RESIDENTIAL') {
+        await ProfileApi.updateAddress({
+          addressType: type,
+          ...residentialForm
+        });
+      } else {
+        // Postal address - construct addressLine1 from type + number
+        const addressLine1 = postalForm.postalNumber 
+          ? `${postalForm.postalAddressType} ${postalForm.postalNumber}`
+          : '';
+        
+        await ProfileApi.updateAddress({
+          addressType: type,
+          addressLine1,
+          addressLine2: postalForm.addressLine2
+        });
+      }
       setSuccess(`${type === 'RESIDENTIAL' ? 'Residential' : 'Postal'} address updated successfully`);
       await loadProfile();
     } catch (err: any) {
@@ -883,11 +915,29 @@ export default function ProfileSettingsPage() {
                   </Stack>
 
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                    <TextField
-                      label="Region"
-                      value={residentialForm.region}
-                      onChange={(e) => setResidentialForm({ ...residentialForm, region: e.target.value })}
+                    <Autocomplete
+                      options={regions}
+                      getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
+                      value={regions.find(r => r.value === residentialForm.region || r.label === residentialForm.region) || null}
+                      onChange={(_, newValue) => {
+                        if (typeof newValue === 'string') {
+                          setResidentialForm({ ...residentialForm, region: newValue });
+                        } else {
+                          setResidentialForm({ 
+                            ...residentialForm, 
+                            region: newValue ? newValue.label : '' 
+                          });
+                        }
+                      }}
+                      isOptionEqualToValue={(option, value) => option.value === value?.value || option.label === value?.label}
+                      renderInput={(params) => <TextField {...params} label="Region" />}
                       fullWidth
+                      freeSolo
+                      onInputChange={(_, inputValue, reason) => {
+                        if (reason === 'input') {
+                          setResidentialForm({ ...residentialForm, region: inputValue });
+                        }
+                      }}
                     />
 
                     <TextField
@@ -898,11 +948,29 @@ export default function ProfileSettingsPage() {
                     />
                   </Stack>
 
-                  <TextField
-                    label="Country"
-                    value={residentialForm.country}
-                    onChange={(e) => setResidentialForm({ ...residentialForm, country: e.target.value })}
+                  <Autocomplete
+                    options={countries}
+                    getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
+                    value={countries.find(c => c.value === residentialForm.country || c.label === residentialForm.country) || null}
+                    onChange={(_, newValue) => {
+                      if (typeof newValue === 'string') {
+                        setResidentialForm({ ...residentialForm, country: newValue });
+                      } else {
+                        setResidentialForm({ 
+                          ...residentialForm, 
+                          country: newValue ? newValue.label : '' 
+                        });
+                      }
+                    }}
+                    isOptionEqualToValue={(option, value) => option.value === value?.value || option.label === value?.label}
+                    renderInput={(params) => <TextField {...params} label="Country" />}
                     fullWidth
+                    freeSolo
+                    onInputChange={(_, inputValue, reason) => {
+                      if (reason === 'input') {
+                        setResidentialForm({ ...residentialForm, country: inputValue });
+                      }
+                    }}
                   />
 
                   <Button
@@ -923,89 +991,40 @@ export default function ProfileSettingsPage() {
                 <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Postal Address</Typography>
 
                 <Stack spacing={2}>
+                  {/* Address Line 1: Postal Type + Number */}
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                    <TextField
-                      label="Unit Number"
-                      value={postalForm.unitNumber}
-                      onChange={(e) => setPostalForm({ ...postalForm, unitNumber: e.target.value })}
-                      fullWidth
-                    />
+                    <FormControl sx={{ minWidth: { xs: '100%', sm: 180 } }}>
+                      <InputLabel>Address Type</InputLabel>
+                      <Select
+                        value={postalForm.postalAddressType}
+                        onChange={(e) => setPostalForm({ 
+                          ...postalForm, 
+                          postalAddressType: e.target.value as 'PO BOX' | 'PRIVATE BAG' 
+                        })}
+                        label="Address Type"
+                      >
+                        <MenuItem value="PO BOX">PO BOX</MenuItem>
+                        <MenuItem value="PRIVATE BAG">PRIVATE BAG</MenuItem>
+                      </Select>
+                    </FormControl>
 
                     <TextField
-                      label="Building Name"
-                      value={postalForm.buildingName}
-                      onChange={(e) => setPostalForm({ ...postalForm, buildingName: e.target.value })}
+                      label="Number"
+                      value={postalForm.postalNumber}
+                      onChange={(e) => setPostalForm({ ...postalForm, postalNumber: e.target.value })}
                       fullWidth
+                      placeholder="e.g., 12345"
+                      helperText={`Will be saved as: ${postalForm.postalAddressType} ${postalForm.postalNumber || '...'}`}
                     />
                   </Stack>
 
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                    <TextField
-                      label="Street Number"
-                      value={postalForm.streetNumber}
-                      onChange={(e) => setPostalForm({ ...postalForm, streetNumber: e.target.value })}
-                      fullWidth
-                    />
-
-                    <TextField
-                      label="Street Name"
-                      value={postalForm.streetName}
-                      onChange={(e) => setPostalForm({ ...postalForm, streetName: e.target.value })}
-                      fullWidth
-                    />
-                  </Stack>
-
+                  {/* Address Line 2 */}
                   <TextField
-                    label="Address Line 1"
-                    value={postalForm.addressLine1}
-                    onChange={(e) => setPostalForm({ ...postalForm, addressLine1: e.target.value })}
-                    fullWidth
-                  />
-
-                  <TextField
-                    label="Address Line 2"
+                    label="Address Line 2 (Optional)"
                     value={postalForm.addressLine2}
                     onChange={(e) => setPostalForm({ ...postalForm, addressLine2: e.target.value })}
                     fullWidth
-                  />
-
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                    <TextField
-                      label="Suburb"
-                      value={postalForm.suburb}
-                      onChange={(e) => setPostalForm({ ...postalForm, suburb: e.target.value })}
-                      fullWidth
-                    />
-
-                    <TextField
-                      label="City"
-                      value={postalForm.city}
-                      onChange={(e) => setPostalForm({ ...postalForm, city: e.target.value })}
-                      fullWidth
-                    />
-                  </Stack>
-
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                    <TextField
-                      label="Region"
-                      value={postalForm.region}
-                      onChange={(e) => setPostalForm({ ...postalForm, region: e.target.value })}
-                      fullWidth
-                    />
-
-                    <TextField
-                      label="Postal Code"
-                      value={postalForm.postalCode}
-                      onChange={(e) => setPostalForm({ ...postalForm, postalCode: e.target.value })}
-                      fullWidth
-                    />
-                  </Stack>
-
-                  <TextField
-                    label="Country"
-                    value={postalForm.country}
-                    onChange={(e) => setPostalForm({ ...postalForm, country: e.target.value })}
-                    fullWidth
+                    placeholder="Additional address information"
                   />
 
                   <Button

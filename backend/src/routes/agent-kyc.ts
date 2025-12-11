@@ -6,6 +6,9 @@ import { AgentKycService, KycDocument } from '../services/agentKycService';
 import { audit } from '../services/audit';
 import { AppDataSource } from '../config/typeorm.ops';
 import { validateCountry } from '../services/dropdownValidation';
+import { validateFileType } from '../utils/fileValidation';
+import { sanitizeFilename } from '../utils/filenameSanitizer';
+import { scanFileContent } from '../utils/contentScanner';
 
 const router = Router();
 
@@ -264,8 +267,25 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
   try {
     const agentId = req.user?.id;
     
+    console.log('[AGENT_KYC_UPLOAD] Starting upload:', {
+      agentId,
+      clientUserId,
+      fileName,
+      mimeType,
+      role,
+    });
+    
     // Decode base64 file data to buffer
-    const fileBuffer = Buffer.from(fileData, 'base64');
+    let fileBuffer: Buffer;
+    try {
+      fileBuffer = Buffer.from(fileData, 'base64');
+    } catch (err) {
+      return res.status(400).json({
+        error: 'invalid_base64',
+        message: 'File data is not valid base64',
+      });
+    }
+    
     const sizeBytes = fileBuffer.length;
     
     // Validate file size (10MB max)
@@ -279,6 +299,90 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
       });
     }
     
+    // Sanitize filename
+    const sanitizedName = sanitizeFilename(fileName);
+    console.log('[AGENT_KYC_UPLOAD] Filename sanitized:', { fileName, sanitizedName });
+    
+    // Validate file type using magic bytes (strict - images only for agent KYC)
+    const allowedKycMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+    
+    if (!allowedKycMimes.includes(mimeType.toLowerCase())) {
+      console.warn('[AGENT_KYC_UPLOAD] Invalid MIME type:', { mimeType, allowedTypes: allowedKycMimes });
+      
+      return res.status(400).json({
+        error: 'invalid_file_type',
+        message: 'Agent KYC documents must be images (JPEG, PNG, WEBP, HEIC)',
+        allowedTypes: allowedKycMimes,
+      });
+    }
+    
+    const fileTypeValidation = await validateFileType(
+      fileBuffer,
+      mimeType,
+      sanitizedName
+    );
+    
+    if (!fileTypeValidation.isValid) {
+      console.warn('[AGENT_KYC_UPLOAD] File type validation failed:', {
+        fileName: sanitizedName,
+        claimedMime: mimeType,
+        detectedMime: fileTypeValidation.detectedMime,
+        errors: fileTypeValidation.errors,
+      });
+      
+      await audit({
+        actorId: String(agentId),
+        action: 'agent.kyc.upload.validation_failed',
+        resourceType: 'kyc_document',
+        resourceId: '',
+        applicationId: null,
+        ip: req.ip || null,
+        meta: {
+          clientUserId,
+          fileName: sanitizedName,
+          errors: fileTypeValidation.errors,
+        },
+      });
+      
+      return res.status(400).json({
+        error: 'invalid_file_type',
+        message: 'File type validation failed',
+        details: fileTypeValidation.errors,
+      });
+    }
+    
+    // Scan file content for dangerous patterns
+    const contentScan = scanFileContent(fileBuffer, fileTypeValidation.detectedMime!);
+    
+    if (contentScan.isDangerous) {
+      console.warn('[AGENT_KYC_UPLOAD] Dangerous content detected:', {
+        fileName: sanitizedName,
+        threats: contentScan.threats,
+      });
+      
+      await audit({
+        actorId: String(agentId),
+        action: 'agent.kyc.upload.dangerous_content',
+        resourceType: 'kyc_document',
+        resourceId: '',
+        applicationId: null,
+        ip: req.ip || null,
+        meta: {
+          clientUserId,
+          fileName: sanitizedName,
+          threats: contentScan.threats,
+        },
+      });
+      
+      return res.status(400).json({
+        error: 'dangerous_content',
+        message: 'File contains potentially dangerous content',
+        details: contentScan.threats,
+      });
+    }
+    
+    console.log('[AGENT_KYC_UPLOAD] All validations passed');
+    
     // Verify client belongs to agent
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const clientRows = await AppDataSource.query(
@@ -289,6 +393,9 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
       return res.status(404).json({ error: 'client_not_found_or_not_yours' });
     }
     
+    // Use detected MIME type (trusted) instead of claimed
+    const trustedMimeType = fileTypeValidation.detectedMime!;
+    
     // Store file content directly in database as blob
     // Use temp_upload as doc_key - will be updated when KYC is run
     // Store role in capture_metadata for retrieval
@@ -296,7 +403,7 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
       INSERT INTO kyc_documents (user_id, doc_key, file_path, file_content, mime_type, size_bytes, capture_metadata, created_at)
       OUTPUT INSERTED.id
       VALUES (@0, @1, @2, @3, @4, @5, @6, GETUTCDATE())
-    `, [clientUserId, 'temp_upload', '', fileBuffer, mimeType, sizeBytes, JSON.stringify({ role })]);
+    `, [clientUserId, 'temp_upload', '', fileBuffer, trustedMimeType, sizeBytes, JSON.stringify({ role })]);
     
     const tempId = result[0]?.id;
     
@@ -310,8 +417,9 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
       meta: {
         clientUserId,
         role,
-        fileName,
-        mimeType,
+        fileName: sanitizedName,
+        originalFileName: fileName,
+        mimeType: trustedMimeType,
         sizeBytes,
         tempId
       }
@@ -319,8 +427,8 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
     
     return res.json({
       tempId,
-      fileName,
-      mimeType,
+      fileName: sanitizedName,
+      mimeType: trustedMimeType,
       sizeBytes,
       role,
       message: 'File uploaded successfully. Use tempId when running KYC.'

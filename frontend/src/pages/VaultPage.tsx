@@ -375,7 +375,10 @@ function ApplicationDocumentsCard({
     }
   };
 
-  const getDocumentTypeLabel = (docKey: string) => {
+  const getDocumentTypeLabel = (docKey?: string) => {
+    if (!docKey) {
+      return 'Document';
+    }
     const typeMap: Record<string, string> = {
       'payslip': 'Payslip',
       'bank_statement': 'Bank Statement',

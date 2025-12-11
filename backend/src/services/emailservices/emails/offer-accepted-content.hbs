@@ -1,0 +1,39 @@
+<p>Congratulations! Your offer has been successfully accepted. We're excited to move forward with your application.</p>
+
+<div style="background: #d1fae5; padding: 24px; border-radius: 12px; margin: 24px 0; border-left: 4px solid #10b981;">
+  <h3 style="margin: 0 0 16px 0; color: #047857; font-size: 18px; font-weight: 600;">Accepted Offer Details</h3>
+  <div style="display: grid; gap: 12px;">
+    <div><strong style="color: #374151;">Product:</strong> <span style="color: #6b7280;">{{productName}}</span></div>
+    <div><strong style="color: #374151;">Application ID:</strong> <span style="color: #6b7280; font-family: monospace;">{{applicationId}}</span></div>
+    {{#if approvedAmount}}
+    <div><strong style="color: #374151;">Approved Amount:</strong> <span style="color: #047857; font-weight: 600;">{{approvedAmount}}</span></div>
+    {{/if}}
+    {{#if interestRate}}
+    <div><strong style="color: #374151;">Interest Rate:</strong> <span style="color: #6b7280;">{{interestRate}}% per annum</span></div>
+    {{/if}}
+    {{#if loanTerm}}
+    <div><strong style="color: #374151;">Loan Term:</strong> <span style="color: #6b7280;">{{loanTerm}} months</span></div>
+    {{/if}}
+    {{#if monthlyPayment}}
+    <div><strong style="color: #374151;">Monthly Payment:</strong> <span style="color: #6b7280;">{{monthlyPayment}}</span></div>
+    {{/if}}
+  </div>
+</div>
+
+<div style="background: #dbeafe; padding: 20px; border-radius: 8px; margin: 24px 0; border-left: 4px solid #3b82f6;">
+  <h4 style="margin: 0 0 12px 0; color: #1e40af; font-size: 16px; font-weight: 600;">What Happens Next?</h4>
+  <ul style="margin: 8px 0; padding-left: 20px; color: #374151; line-height: 1.8;">
+    <li>Our team will review your acceptance and prepare the final documentation</li>
+    <li>You'll receive an email with next steps and any required documents</li>
+    <li>We'll keep you updated throughout the process</li>
+  </ul>
+</div>
+
+<div style="text-align: center; margin: 32px 0;">
+  <a href="{{frontendUrl}}/applications/{{applicationId}}" style="background-color: #10b981; background: linear-gradient(135deg, #10b981 0%, #34d399 100%); color: #ffffff; padding: 14px 32px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: 600; font-size: 16px; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3); border: 2px solid #059669;">
+    View Application
+  </a>
+</div>
+
+<p style="color: #6b7280; font-size: 14px;">If you have any questions, please don't hesitate to contact our team. We're here to help!</p>
+
