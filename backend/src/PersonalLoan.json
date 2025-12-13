@@ -250,11 +250,11 @@
         "mode": "QUERIES",
         "triggerState": "UNDER_REVIEW",
         "queries": [
-          { "alias": "gross_salary", "text": "What is the gross salary amount?" },
+          { "alias": "gross_salary", "text": "What is the gross salary or total package amount on the payslip?" },
           { "alias": "net_salary", "text": "What is the net salary amount?" },
-          { "alias": "employer_name", "text": "What is the employer name?" },
-          { "alias": "employee_name", "text": "What is the employee name?" },
-          { "alias": "pay_period", "text": "What is the pay period or pay date?" }
+          { "alias": "employer_name", "text": "What is the name of the employer?" },
+          { "alias": "employee_name", "text": "What is the name of the employee?" },
+          { "alias": "pay_period", "text": "What is the pay period or pay date on the payslip?" }
         ]
       }
     },
@@ -271,9 +271,9 @@
         "mode": "QUERIES",
         "triggerState": "SUBMITTED",
         "queries": [
-          { "alias": "bank_name", "text": "What is the bank name on this statement?" },
-          { "alias": "account_holder", "text": "What is the account holder name?" },
-          { "alias": "account_number", "text": "What is the account number?" }
+          { "alias": "bank_name", "text": "What is the name of the bank name to which this statement belongs?" },
+          { "alias": "account_holder", "text": "What is the account holder or client name to which this statement belongs?" },
+          { "alias": "account_number", "text": "What is the account number to which this statement belongs?" }
         ]
       }
     },
