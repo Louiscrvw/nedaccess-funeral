@@ -1659,6 +1659,24 @@ export const AdminApi = {
     api.post<{ success: boolean; offer: any }>(`/admin/applications/${applicationId}/offer`, data),
   getOffer: (applicationId: number | string) =>
     api.get<{ offer: any }>(`/admin/applications/${applicationId}/offer`),
+  
+  // Email Credentials Management
+  listEmailCredentials: () =>
+    api.get<{ items: any[] }>('/admin/email/credentials'),
+  createEmailCredential: (data: {
+    name: string;
+    apiKey: string;
+    fromEmail: string;
+    fromName: string;
+    active?: boolean;
+  }) =>
+    api.post<{ ok: boolean; reloaded: boolean }>('/admin/email/credentials', data),
+  validateEmailCredential: (name: string) =>
+    api.post<{ valid: boolean; testedAt: string }>('/admin/email/credentials/validate', { name }),
+  activateEmailCredential: (name: string) =>
+    api.post<{ ok: boolean; active: string; reloaded: boolean }>('/admin/email/credentials/activate', { name }),
+  deleteEmailCredential: (name: string) =>
+    api.delete(`/admin/email/credentials/${name}`),
 };
 
 // ============================================

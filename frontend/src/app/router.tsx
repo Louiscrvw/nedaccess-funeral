@@ -31,6 +31,7 @@ import ReportsPage from '../pages/admin/ReportsPage.tsx';
 import NotificationsPage from '../pages/admin/NotificationsPage.tsx';
 import UsersPage from '../pages/admin/UsersPage.tsx';
 import AwsCredentialsPage from '../pages/admin/AwsCredentialsPage.tsx';
+import EmailCredentialsPage from '../pages/admin/EmailCredentialsPage.tsx';
 import AwsConfigPage from '../pages/admin/AwsConfigPage.tsx';
 import ApiKeysPage from '../pages/admin/ApiKeysPage.tsx';
 import ApiKeyDetailsPage from '../pages/admin/ApiKeyDetailsPage.tsx';
@@ -139,6 +140,7 @@ const router = createBrowserRouter([
   { path: '/admin/agent-profile-fields', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AgentProfileFieldsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/notifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><NotificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/aws-credentials', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsCredentialsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/email-credentials', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><EmailCredentialsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/aws-config', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsConfigPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/api-keys', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ApiKeysPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/api-keys/:id', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ApiKeyDetailsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },

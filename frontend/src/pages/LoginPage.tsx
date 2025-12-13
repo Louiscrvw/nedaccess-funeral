@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
-import { Box, Button, Container, Link, Stack, TextField, Typography, Card, CardContent, InputAdornment, Divider, Switch, Alert, CircularProgress } from '@mui/material';
-import { Email, Lock, PersonAdd, VpnKey, AccountBalanceWallet, Security, Refresh } from '@mui/icons-material';
+import { Box, Button, Container, Link, Stack, TextField, Typography, Card, CardContent, InputAdornment, Divider, Switch, Alert, CircularProgress, IconButton } from '@mui/material';
+import { Email, Lock, PersonAdd, VpnKey, AccountBalanceWallet, Security, Refresh, Visibility, VisibilityOff } from '@mui/icons-material';
 import { AuthApi, KycApi } from '../lib/api';
 import { useAuthStore } from '../app/auth';
 import { useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
@@ -28,6 +28,7 @@ export function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [authSource, setAuthSource] = useState<'local' | 'paytoday'>('local');
   const [error, setError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
   const setUser = useAuthStore((s) => s.setUser);
   const setHasAttemptedAuth = useAuthStore((s) => s.setHasAttemptedAuth);
   const navigate = useNavigate();
@@ -593,7 +594,7 @@ export function LoginPage() {
                           <TextField 
                             {...field}
                             label="Password" 
-                            type="password" 
+                            type={showPassword ? 'text' : 'password'}
                             required 
                             fullWidth 
                             variant="outlined"
@@ -604,6 +605,26 @@ export function LoginPage() {
                                 startAdornment: (
                                   <InputAdornment position="start">
                                     <Lock color="action" />
+                                  </InputAdornment>
+                                ),
+                                endAdornment: (
+                                  <InputAdornment position="end">
+                                    <IconButton
+                                      aria-label="toggle password visibility"
+                                      onClick={() => setShowPassword(!showPassword)}
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      edge="end"
+                                      size="small"
+                                      sx={{
+                                        color: 'action.active',
+                                        '&:hover': {
+                                          color: 'primary.main',
+                                          backgroundColor: 'action.hover',
+                                        },
+                                      }}
+                                    >
+                                      {showPassword ? <VisibilityOff /> : <Visibility />}
+                                    </IconButton>
                                   </InputAdornment>
                                 ),
                               }

@@ -379,6 +379,79 @@ router.get(
 	}
 );
 
+/**
+ * GET /integrations/applications/:id/income-verification
+ * Get income verification summary for an application (third-party integration)
+ * Returns the most recent verification record with summary data only
+ */
+router.get(
+	'/applications/:id/income-verification',
+	requireApiKey(['applications:read']),
+	logApiKeyRequest,
+	async (req: Request, res: Response) => {
+		try {
+			const applicationId = Number(req.params.id);
+			if (isNaN(applicationId) || applicationId <= 0) {
+				return res.status(400).json({ error: 'invalid_id' });
+			}
+
+			// Verify application exists
+			const { lookupApplication } = await import('../utils/applicationLookup');
+			const result = await lookupApplication(applicationId, 'id, status');
+			if (!result) {
+				return res.status(404).json({ error: 'application_not_found' });
+			}
+
+			// Get most recent verification for this application
+			const { incomeVerifications: QIncomeVerifications } = await import('../queries');
+			const verifications = await QIncomeVerifications.getByApplicationId(applicationId);
+			
+			if (!verifications || verifications.length === 0 || !verifications[0]) {
+				return res.status(404).json({ 
+					error: 'no_verification_found',
+					message: 'No income verification found for this application'
+				});
+			}
+
+			const verification = verifications[0];
+
+			// Parse monthly_credits from JSON string
+			let monthlyCredits: any[] = [];
+			if (verification.monthly_credits) {
+				try {
+					monthlyCredits = JSON.parse(verification.monthly_credits);
+				} catch (err) {
+					console.error('[INTEGRATIONS] Failed to parse monthly_credits:', err);
+				}
+			}
+
+			// Return summary data with calculation breakdown
+			return res.json({
+				id: verification.id,
+				application_id: verification.application_id,
+				status: verification.status,
+				income_type: verification.income_type,
+				declared_income: verification.declared_income ? parseFloat(verification.declared_income) : null,
+				extracted_average: verification.extracted_average ? parseFloat(verification.extracted_average) : null,
+				variance_percent: verification.variance_percent ? parseFloat(verification.variance_percent) : null,
+				detected_bank: verification.detected_bank,
+				name_match_status: verification.name_match_status,
+				declared_name: verification.declared_name,
+				extracted_name: verification.extracted_name,
+				flags: verification.flags,
+				monthly_credits: monthlyCredits,
+				reviewed_at: verification.reviewed_at,
+				created_at: verification.created_at,
+				updated_at: verification.updated_at
+			});
+
+		} catch (err: any) {
+			console.error('[INTEGRATIONS] Failed to get income verification:', err);
+			return res.status(500).json({ error: 'server_error' });
+		}
+	}
+);
+
 export default router;
 
 // POST /integrations/applications/:id/edit-answers { edits: [{ key, value }], reason }

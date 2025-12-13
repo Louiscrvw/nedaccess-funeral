@@ -26,6 +26,7 @@ export function AdminLayout({ children }: PropsWithChildren) {
     ...(showSftpExports ? [{ label: 'SFTP Exports', path: '/admin/sftp-exports' }] : []),
     ...(showAWSConfig ? [{ label: 'SFTP Config', path: '/admin/sftp-configurations' }] : []),
     ...(showAWSConfig ? [{ label: 'AWS Credentials', path: '/admin/aws-credentials' }] : []),
+    ...(showAWSConfig ? [{ label: 'Email Credentials', path: '/admin/email-credentials' }] : []),
     ...(showAWSConfig ? [{ label: 'AWS Configuration', path: '/admin/aws-config' }] : []),
     ...(showAPIKeys ? [{ label: 'API Keys', path: '/admin/api-keys' }] : []),
   ];
