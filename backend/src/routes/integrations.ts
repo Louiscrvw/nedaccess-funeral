@@ -93,7 +93,7 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
     const whereClause = whereClauses.length > 0 ? 'WHERE ' + whereClauses.join(' AND ') : '';
     
     // Query both applications and agent_applications tables
-    // Note: agent_clients doesn't have user_id - clients are not system users
+    // Note: agent_applications.client_id references users.id (the client user account)
     // Note: MS SQL Server reuses the same @N parameter values, so no need to duplicate params for UNION
     const countQuery = `
       SELECT COUNT(*) as total FROM (
@@ -105,9 +105,9 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
         UNION ALL
         SELECT a.id
         FROM agent_applications a
-        LEFT JOIN agent_clients ac ON ac.id = a.client_id
+        LEFT JOIN users uc ON uc.id = a.client_id
         LEFT JOIN products p ON p.id = a.product_id
-        ${whereClause.replace(/u\.email/g, 'ac.client_email')}
+        ${whereClause.replace(/u\.email/g, 'uc.email')}
       ) combined
     `;
     
@@ -139,19 +139,19 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
         UNION ALL
         SELECT 
           a.id, 
-          NULL as user_id,
+          a.client_id as user_id,
           a.product_id, 
           a.status, 
           a.created_at, 
           a.updated_at,
-          ac.client_email as user_email,
+          uc.email as user_email,
           p.name as product_name,
           p.key_slug as product_key,
           'agent' as application_type
         FROM agent_applications a
-        LEFT JOIN agent_clients ac ON ac.id = a.client_id
+        LEFT JOIN users uc ON uc.id = a.client_id
         LEFT JOIN products p ON p.id = a.product_id
-        ${whereClause.replace(/u\.email/g, 'ac.client_email')}
+        ${whereClause.replace(/u\.email/g, 'uc.email')}
       ) combined
       ORDER BY created_at DESC
       OFFSET @${offsetParamIdx} ROWS
@@ -191,25 +191,44 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
     // Get user_id from application for KYC queries
     const userId = result.app.user_id;
     
-    const [answers, sections, documents, kycSession, identities, comparisons] = await Promise.all([
+    const [answers, sections, documents, kycSession, identities, comparisons, addresses, employmentDetails, contactDetails] = await Promise.all([
       AppDataSource.query(`SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`, [id]),
       AppDataSource.query(`SELECT section_key, section_data FROM ${sectionsTable} WHERE application_id=@0`, [id]),
       AppDataSource.query('SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0', [id]),
       userId ? AppDataSource.query('SELECT TOP 1 id, status, notes, created_at FROM kyc_sessions WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
-      userId ? AppDataSource.query('SELECT TOP 1 last_name AS surname, first_name AS first_names, id_type, id_number, date_of_birth AS dob, nationality AS country, sex AS gender FROM identities WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE user_id=@0) ORDER BY id DESC', [userId]) : Promise.resolve([]),
+      userId ? AppDataSource.query('SELECT TOP 1 last_name AS surname, first_name AS first_names, middle_name, title, id_type, id_number, date_of_birth AS dob, sex AS gender, nationality AS country, place_of_birth, country_of_birth, residence_status, qualification_level, passport_issue_date, passport_expiry_date, passport_issue_place, passport_issue_country, verification_source, verified_at, verified_by_agent_id, confidence_score, marital_status, married_in_community_of_property, spouse_first_name, spouse_last_name, spouse_id_number, spouse_date_of_birth, kyc_session_id, created_at, updated_at FROM identities WHERE user_id=@0 ORDER BY id DESC', [userId]) : Promise.resolve([]),
       userId ? AppDataSource.query('SELECT compared_to, similarity, threshold, passed FROM selfie_comparisons WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE user_id=@0) ORDER BY id DESC', [userId]) : Promise.resolve([]),
+      userId ? AppDataSource.query('SELECT * FROM addresses WHERE user_id=@0 ORDER BY is_primary DESC, created_at DESC', [userId]) : Promise.resolve([]),
+      userId ? AppDataSource.query('SELECT TOP 1 * FROM employment_details WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
+      userId ? AppDataSource.query('SELECT TOP 1 mobile_country_code, mobile_number, email, allow_email, allow_sms, allow_phone, allow_direct_mail, created_at, updated_at FROM contact_details WHERE user_id=@0', [userId]) : Promise.resolve([]),
     ]);
+
+    // Parse section_data JSON strings into objects
+    const parsedSections = sections.map((section: any) => {
+      try {
+        return {
+          section_key: section.section_key,
+          section_data: section.section_data ? JSON.parse(section.section_data) : null,
+        };
+      } catch (err) {
+        // If JSON parsing fails, return as-is (shouldn't happen in normal operation)
+        return section;
+      }
+    });
 
     const details = {
       application: appRows[0],
       answers: transformAnswers(answers),
-      sections,
+      sections: parsedSections,
       documents,
       kyc: {
         session: kycSession[0] || null,
         identity: identities[0] || null,
         comparisons,
       },
+      addresses: addresses || [],
+      employment: employmentDetails[0] || null,
+      contact: contactDetails[0] || null,
       snapshot: null,
     };
     return res.json(details);
@@ -250,6 +269,23 @@ router.post(
 			}
 			
 			const { approved_amount, interest_rate, loan_term_months, expires_at } = parsed.data;
+			
+			// Additional validation for business rules
+			if (approved_amount <= 0 || interest_rate < 0 || loan_term_months <= 0) {
+				return res.status(400).json({ 
+					error: 'invalid_offer_data',
+					message: 'Offer must have positive amount, non-negative rate, and positive term'
+				});
+			}
+			
+			// Validate expiry is in future
+			const expiryDate = new Date(expires_at);
+			if (expiryDate <= new Date()) {
+				return res.status(400).json({
+					error: 'invalid_expiry',
+					message: 'Offer expiry date must be in the future'
+				});
+			}
 			
 			// Calculate monthly payment
 			const { calculateMonthlyPayment } = await import('../services/loanCalculations');
@@ -425,6 +461,16 @@ router.get(
 				}
 			}
 
+			// Parse flags from JSON string
+			let flags: string[] = [];
+			if (verification.flags) {
+				try {
+					flags = JSON.parse(verification.flags);
+				} catch (err) {
+					console.error('[INTEGRATIONS] Failed to parse flags:', err);
+				}
+			}
+
 			// Return summary data with calculation breakdown
 			return res.json({
 				id: verification.id,
@@ -438,7 +484,7 @@ router.get(
 				name_match_status: verification.name_match_status,
 				declared_name: verification.declared_name,
 				extracted_name: verification.extracted_name,
-				flags: verification.flags,
+				flags: flags,
 				monthly_credits: monthlyCredits,
 				reviewed_at: verification.reviewed_at,
 				created_at: verification.created_at,
@@ -462,13 +508,29 @@ router.post('/applications/:id/edit-answers', requireApiKey(['applications:edit'
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_request' });
     const body = req.body as { edits: Array<{ key: string; value: unknown }>; reason?: string };
     if (!body?.edits || !Array.isArray(body.edits) || body.edits.length === 0) return res.status(400).json({ error: 'invalid_body' });
+    // Import audit service
+    const { audit } = await import('../services/audit');
+    
     for (const e of body.edits) {
       const prev = await AppDataSource.query('SELECT TOP 1 field_value FROM application_answers WHERE application_id=@0 AND field_key=@1', [id, e.key]);
-      await AppDataSource.query(
-        `INSERT INTO application_answer_edits (application_id, field_key, old_value, new_value, edited_by, reason)
-         VALUES (@0, @1, @2, @3, @4, @5)`,
-        [id, e.key, JSON.stringify(prev[0]?.field_value ?? null), JSON.stringify(e.value ?? null), String((req as any).apiKey?.name || 'api'), body.reason || null]
-      );
+      
+      // Log the edit in audit trail
+      await audit({
+        actorId: String((req as any).apiKey?.id || 'api'),
+        action: 'application.answer.edited',
+        resourceType: 'application',
+        resourceId: String(id),
+        applicationId: String(id),
+        ip: (req as any).clientIp || req.ip,
+        meta: {
+          fieldKey: e.key,
+          oldValue: prev[0]?.field_value ?? null,
+          newValue: e.value,
+          reason: body.reason,
+          apiKeyName: (req as any).apiKey?.name,
+        },
+      });
+      
       const exists = await AppDataSource.query('SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1', [id, e.key]);
       const val = String(typeof e.value === 'string' ? e.value : JSON.stringify(e.value));
       if (exists && exists.length) {
@@ -505,11 +567,25 @@ router.post('/applications/:id/edit-section', requireApiKey(['applications:edit'
     const { sectionKey, json, reason } = req.body || {};
     if (!sectionKey || json === undefined) return res.status(400).json({ error: 'invalid_body' });
     const prev = await AppDataSource.query('SELECT TOP 1 section_data FROM application_section_answers WHERE application_id=@0 AND section_key=@1', [id, sectionKey]);
-    await AppDataSource.query(
-      `INSERT INTO application_section_edits (application_id, section_key, old_json, new_json, edited_by, reason)
-       VALUES (@0, @1, @2, @3, @4, @5)`,
-      [id, sectionKey, JSON.stringify(prev[0]?.section_data ?? null), JSON.stringify(json ?? null), String((req as any).apiKey?.name || 'api'), reason || null]
-    );
+    
+    // Import audit service and log the section edit
+    const { audit } = await import('../services/audit');
+    await audit({
+      actorId: String((req as any).apiKey?.id || 'api'),
+      action: 'application.section.edited',
+      resourceType: 'application',
+      resourceId: String(id),
+      applicationId: String(id),
+      ip: (req as any).clientIp || req.ip,
+      meta: {
+        sectionKey,
+        oldValue: prev[0]?.section_data ?? null,
+        newValue: json,
+        reason,
+        apiKeyName: (req as any).apiKey?.name,
+      },
+    });
+    
     const secExists = await AppDataSource.query('SELECT TOP 1 1 FROM application_section_answers WHERE application_id=@0 AND section_key=@1', [id, sectionKey]);
     const secVal = JSON.stringify(json);
     if (secExists && secExists.length) {
@@ -600,21 +676,23 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
       );
     }
     
-    // Log the status change in audit trail (note: audit table may not have agent variant, so we skip for agent apps)
-    if (!isAgentApp) {
-      await AppDataSource.query(
-        `INSERT INTO application_answer_edits (application_id, field_key, old_value, new_value, edited_by, reason)
-         VALUES (@0, @1, @2, @3, @4, @5)`,
-        [
-          id, 
-          'app.status', 
-          JSON.stringify(oldStatus), 
-          JSON.stringify(status), 
-          String((req as any).apiKey?.name || 'integration_api'), 
-          reason || notes || `Status changed from ${oldStatus} to ${status} via API`
-        ]
-      );
-    }
+    // Log the status change in audit trail
+    const { audit } = await import('../services/audit');
+    await audit({
+      actorId: String((req as any).apiKey?.id || 'integration_api'),
+      action: 'application.status.updated',
+      resourceType: 'application',
+      resourceId: String(id),
+      applicationId: String(id),
+      ip: (req as any).clientIp || req.ip,
+      meta: {
+        oldStatus,
+        newStatus: status,
+        reason: reason || notes,
+        apiKeyName: (req as any).apiKey?.name,
+        isAgentApplication: isAgentApp,
+      },
+    });
     
     return res.json({ 
       ok: true, 
@@ -992,8 +1070,8 @@ router.post(
         accessMethod: 'api_key',
         status: 'success',
         disposition: 'attachment',
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent']
+        ...(req.ip && { ipAddress: req.ip }),
+        ...(req.headers['user-agent'] && { userAgent: req.headers['user-agent'] })
       }).catch(console.error);
 
       return res.json({

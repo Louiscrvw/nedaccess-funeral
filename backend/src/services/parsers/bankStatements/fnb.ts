@@ -94,6 +94,7 @@ function parseFNBAmount(amountStr: string): { amount: number; isCredit: boolean 
   
   // Check for "Cr" suffix attached to number (e.g., "1500.00Cr")
   const isCredit = /Cr$/i.test(amountStr.trim());
+  console.log(`[FNB_PARSER] parseFNBAmount: "${amountStr}" -> isCredit=${isCredit}`);
   
   // Remove "Cr" suffix, currency symbols, and whitespace
   let cleaned = amountStr.replace(/Cr$/gi, '').replace(/N\$|NAD/gi, '').trim();
@@ -217,6 +218,9 @@ export const fnbParser: BankParser = {
       const headerRow = rowArray[0] || [];
       const headerLower = headerRow.map(h => (h || '').toLowerCase());
       
+      console.log(`[FNB_PARSER] Header row:`, headerRow);
+      console.log(`[FNB_PARSER] Total columns: ${maxCol}`);
+      
       // Identify columns
       let dateCol = headerLower.findIndex(h => h.includes('date'));
       let descCol = headerLower.findIndex(h => h.includes('description') || h.includes('detail'));
@@ -228,6 +232,8 @@ export const fnbParser: BankParser = {
       if (descCol === -1) descCol = 1;
       if (amountCol === -1) amountCol = 2;
       if (balanceCol === -1) balanceCol = 3;
+      
+      console.log(`[FNB_PARSER] Column mapping: date=${dateCol}, desc=${descCol}, amount=${amountCol}, balance=${balanceCol}`);
       
       // Get reference year from statement period
       const referenceYear = getStatementPeriodYear(queryResults);
@@ -261,6 +267,8 @@ export const fnbParser: BankParser = {
           console.log(`[FNB_PARSER] Row ${i}: Skipped - invalid amount`);
           continue;
         }
+        
+        console.log(`[FNB_PARSER] Row ${i}: amountParsed = { amount: ${amountParsed.amount}, isCredit: ${amountParsed.isCredit} }`);
         
         const balance = parseFNBAmount(balanceStr);
         console.log(`[FNB_PARSER] Row ${i}: balance parsed =`, balance);

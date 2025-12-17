@@ -609,6 +609,49 @@ router.put('/agent-applications/:id', requireAuth, writeLimiter, requireAgentOrO
         } 
       });
       
+      // Create/update workflow instance when agent application is submitted
+      if (status === 'SUBMITTED') {
+        try {
+          const productId = application[0].product_id;
+          const productRows = await AppDataSource.query(
+            'SELECT key_slug FROM products WHERE id=@0',
+            [productId]
+          );
+          const productKey = productRows[0]?.key_slug;
+          
+          if (productKey) {
+            const { getOrInitWorkflowInstance } = await import('../services/workflow');
+            const { workflow: QWorkflow } = await import('../queries');
+            
+            // Create workflow instance if it doesn't exist
+            const instance = await getOrInitWorkflowInstance(productKey, applicationId, undefined, true);
+            
+            // Update to SUBMITTED state if not already there
+            if (instance.current_state !== 'SUBMITTED') {
+              await QWorkflow.updateWorkflowInstanceState(instance.id, 'SUBMITTED');
+              console.log(`[AGENT_APP] Workflow instance ${instance.id} updated to SUBMITTED for application ${applicationId}`);
+            }
+          }
+        } catch (wfErr) {
+          console.error(`[AGENT_APP] Failed to create/update workflow instance for application ${applicationId}:`, wfErr);
+          // Don't fail the request - workflow can be fixed manually
+        }
+      }
+      
+      // Trigger OCR processing if application was submitted (non-blocking)
+      if (status === 'SUBMITTED') {
+        const { triggerDocumentOcr } = await import('../services/documentOcrTrigger');
+        setImmediate(async () => {
+          try {
+            await triggerDocumentOcr(Number(applicationId), 'SUBMITTED');
+            console.log(`[AGENT_APP] Triggered OCR for agent application ${applicationId}`);
+          } catch (ocrErr) {
+            console.error(`[AGENT_APP] Failed to trigger OCR for application ${applicationId}:`, ocrErr);
+            // Don't fail the request - OCR can be retried later
+          }
+        });
+      }
+      
       // Return meaningful response
       const response: any = { 
         success: true,

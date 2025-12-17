@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>KYC Verification Failed - Data Mismatch</title>
+</head>
+<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+  <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+    <h2 style="color: #d32f2f;">KYC Verification Failed</h2>
+    
+    <p>Hello,</p>
+    
+    <p>Your KYC (Know Your Customer) verification could not be completed because the information you entered does not match the data extracted from your identity document.</p>
+    
+    <h3>Data Mismatches Found:</h3>
+    <ul style="background: #fff3e0; padding: 15px; border-left: 4px solid #ff9800;">
+      {{#each mismatches}}
+      <li>
+        <strong>{{field}}:</strong><br/>
+        You entered: <code>{{declared}}</code><br/>
+        Document shows: <code>{{extracted}}</code>
+      </li>
+      {{/each}}
+    </ul>
+    
+    <h3>What to do next:</h3>
+    <ol>
+      <li>Please verify that the information you entered is correct</li>
+      <li>Ensure your document photos are clear and readable</li>
+      <li>Start a new KYC verification with the correct information</li>
+    </ol>
+    
+    <p>
+      <a href="{{frontendUrl}}/kyc" style="display: inline-block; padding: 12px 24px; background: #1976d2; color: white; text-decoration: none; border-radius: 4px; margin: 15px 0;">
+        Start New KYC Verification
+      </a>
+    </p>
+    
+    <p style="color: #666; font-size: 14px;">
+      If you believe this is an error, please contact our support team.
+    </p>
+    
+    <hr style="border: none; border-top: 1px solid #ddd; margin: 20px 0;">
+    <p style="color: #999; font-size: 12px;">
+      This is an automated message from NedAccess. Please do not reply to this email.
+    </p>
+  </div>
+</body>
+</html>
+

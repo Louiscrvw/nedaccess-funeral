@@ -631,11 +631,82 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       passportIssueDate: z.string().optional(),
       passportExpiryDate: z.string().optional(),
       passportIssuePlace: z.string().optional(),
-      passportIssueCountry: z.string().optional()
+      passportIssueCountry: z.string().optional(),
+      // Compliance fields
+      qualificationLevel: z.string().optional(),
+      hasMultipleCitizenships: z.boolean().optional(),
+      isUsCitizen: z.boolean().optional(),
+      hasForeignTaxObligations: z.boolean().optional(),
+      complianceDetails: z.string().optional()
+    }).optional(),
+    addressData: z.object({
+      addressType: z.literal('RESIDENTIAL'),
+      unitNumber: z.string().optional(),
+      buildingName: z.string().optional(),
+      streetNumber: z.string().optional(),
+      streetName: z.string().optional(),
+      addressLine1: z.string().optional(),
+      addressLine2: z.string().optional(),
+      suburb: z.string().optional(),
+      city: z.string().optional(),
+      region: z.string().optional(),
+      country: z.string().optional(),
+      postalCode: z.string().optional()
+    }).optional(),
+    postalAddressData: z.object({
+      addressType: z.literal('POSTAL'),
+      postalType: z.string().optional(),
+      postalIdentifier: z.string().optional(),
+      addressLine1: z.string().optional(),
+      addressLine2: z.string().optional(),
+      city: z.string().optional(),
+      region: z.string().optional(),
+      country: z.string().optional(),
+      postalCode: z.string().optional()
+    }).optional(),
+    contactData: z.object({
+      mobileCountryCode: z.string().optional(),
+      mobileNumber: z.string().optional(),
+      email: z.string().email().optional(),
+      allowEmail: z.boolean().optional(),
+      allowSms: z.boolean().optional(),
+      allowPhone: z.boolean().optional(),
+      allowDirectMail: z.boolean().optional()
+    }).optional(),
+    employmentData: z.object({
+      employmentStatus: z.string().optional(),
+      occupation: z.string().optional(),
+      employerName: z.string().optional(),
+      incomeFrequency: z.string().optional(),
+      totalMonthlyIncome: z.number().optional(),
+      marriedInCommunityOfProperty: z.boolean().optional(),
+      srcfundsSalary: z.boolean().optional(),
+      srcfundsBusiness: z.boolean().optional(),
+      srcfundsInvestment: z.boolean().optional(),
+      srcfundsPension: z.boolean().optional(),
+      srcfundsOther: z.boolean().optional(),
+      srcfundsOtherDescription: z.string().optional(),
+      industry: z.string().optional(),
+      yearsEmployed: z.number().optional(),
+      monthsEmployed: z.number().optional(),
+      grossIncome: z.number().optional(),
+      netIncome: z.number().optional(),
+      otherIncome: z.number().optional(),
+      otherIncomeSource: z.string().optional(),
+      startDate: z.string().optional(),
+      jobTitle: z.string().optional(),
+      payFrequency: z.string().optional()
     }).optional()
   }).optional();
   
   const bodyResult = bodySchema.safeParse(req.body);
+  
+  // Log validation failures for debugging
+  if (!bodyResult.success) {
+    console.error('[KYC API] Body validation failed:', JSON.stringify(bodyResult.error.issues, null, 2));
+    console.error('[KYC API] Received body keys:', Object.keys(req.body || {}));
+  }
+  
   const manualIdentityData = bodyResult.success ? bodyResult.data?.manualIdentityData : undefined;
   
   try {
@@ -680,6 +751,58 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       return res.status(404).json({ error: 'user_not_found' });
     }
     const userInfoRow = userInfo[0];
+    
+    // Save profile data BEFORE KYC processing to prevent data loss if KYC fails
+    // Try to save each piece independently, even if overall validation failed
+    const rawBody = req.body || {};
+    const addressData = bodyResult.success ? bodyResult.data?.addressData : rawBody.addressData;
+    const postalAddressData = bodyResult.success ? bodyResult.data?.postalAddressData : rawBody.postalAddressData;
+    const contactData = bodyResult.success ? bodyResult.data?.contactData : rawBody.contactData;
+    const employmentData = bodyResult.success ? bodyResult.data?.employmentData : rawBody.employmentData;
+    
+    // Save residential address
+    if (addressData && typeof addressData === 'object') {
+      try {
+        const { upsertAddress } = await import('../services/addressService');
+        await upsertAddress(req.user!.id, { ...addressData, addressType: 'RESIDENTIAL' });
+        console.log(`[KYC API] Saved residential address for user ${req.user!.id}`);
+      } catch (addrErr: any) {
+        console.error('[KYC API] Failed to save residential address:', addrErr.message);
+      }
+    }
+    
+    // Save postal address
+    if (postalAddressData && typeof postalAddressData === 'object') {
+      try {
+        const { upsertAddress } = await import('../services/addressService');
+        await upsertAddress(req.user!.id, { ...postalAddressData, addressType: 'POSTAL' });
+        console.log(`[KYC API] Saved postal address for user ${req.user!.id}`);
+      } catch (postalErr: any) {
+        console.error('[KYC API] Failed to save postal address:', postalErr.message);
+      }
+    }
+    
+    // Save contact details
+    if (contactData && typeof contactData === 'object') {
+      try {
+        const { upsertContactDetails } = await import('../services/contactService');
+        await upsertContactDetails(req.user!.id, contactData);
+        console.log(`[KYC API] Saved contact details for user ${req.user!.id}`);
+      } catch (contactErr: any) {
+        console.error('[KYC API] Failed to save contact details:', contactErr.message);
+      }
+    }
+    
+    // Save employment details
+    if (employmentData && typeof employmentData === 'object') {
+      try {
+        const { upsertEmployment } = await import('../services/employmentService');
+        await upsertEmployment(req.user!.id, employmentData);
+        console.log(`[KYC API] Saved employment details for user ${req.user!.id}`);
+      } catch (empErr: any) {
+        console.error('[KYC API] Failed to save employment details:', empErr.message);
+      }
+    }
     
     // Try to queue job, fallback to synchronous processing if Redis unavailable
     const { getKycQueue, isKycQueueAvailable } = await import('../config/queue');

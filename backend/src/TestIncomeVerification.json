@@ -91,14 +91,13 @@
       "required": true, 
       "accept": ["application/pdf"], 
       "maxSizeMB": 20,
-      "extractText": true,
       "help": "Salary earners: 3-month statement. Commission/variable income: 6-month statement.",
       "ocr": {
         "enabled": true,
         "mode": "QUERIES",
         "triggerState": "SUBMITTED",
         "queries": [
-          { "alias": "bank_name", "text": "What is the name of the bank name to which this statement belongs?" },
+          { "alias": "bank_name", "text": "What is the name of the bank or financial institution shown in the header or logo of this statement?" },
           { "alias": "account_holder", "text": "What is the account holder or client name to which this statement belongs?" },
           { "alias": "account_number", "text": "What is the account number to which this statement belongs?" },
           { "alias": "period", "text": "What is the time period of the statement?" }
@@ -111,7 +110,6 @@
       "required": true, 
       "accept": ["application/pdf", "image/jpeg", "image/png"], 
       "maxSizeMB": 10,
-      "extractText": true,
       "ocr": {
         "enabled": true,
         "mode": "QUERIES",

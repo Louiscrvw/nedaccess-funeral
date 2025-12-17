@@ -21,9 +21,11 @@ import { useKycPolling } from '../../hooks/useKycPolling';
 import { useKycStatus } from '../../hooks/useKycStatus';
 import { CameraCapture } from '../CameraCapture';
 import type { KycStatusResponse } from '../../lib/api';
+import { ProfileApi } from '../../lib/api';
 import { mapKycResultToProfile } from '../../lib/kycResultToProfile';
 import IdentityEntryStep from './IdentityEntryStep';
 import AddressEntryStep from './AddressEntryStep';
+import PostalAddressEntryStep from './PostalAddressEntryStep';
 import ContactEntryStep from './ContactEntryStep';
 import EmploymentEntryStep from './EmploymentEntryStep';
 import { 
@@ -42,7 +44,7 @@ import { useAuthStore } from '../../app/auth';
 import logger from '../../lib/logger';
 
 type FlowState = 'consent' | 'doc_type' | 'id_front' | 'id_back' | 'selfie' | 'selfie_with_id' 
-  | 'identity_entry' | 'address_entry' | 'contact_entry' | 'employment_entry'
+  | 'identity_entry' | 'address_entry' | 'postal_address_entry' | 'contact_entry' | 'employment_entry'
   | 'review' | 'submitting' | 'processing' | 'result_success' | 'result_error' | 'result_pending_review' | 'exit';
 type DocType = 'id' | 'licence' | 'passport';
 
@@ -57,6 +59,7 @@ interface IdentityData {
   nationality: string;
   idNumber: string;
   maritalStatus?: string;
+  qualificationLevel?: string;
   // Spouse details (for married in community of property)
   marriedInCommunityOfProperty?: boolean;
   spouseFirstName?: string;
@@ -70,12 +73,32 @@ interface IdentityData {
   passportExpiryDate?: string;
   passportIssuePlace?: string;
   passportIssueCountry?: string;
+  // Compliance fields
+  hasMultipleCitizenships?: boolean;
+  isUsCitizen?: boolean;
+  hasForeignTaxObligations?: boolean;
+  complianceDetails?: string;
 }
 
 interface AddressData {
-  address: string;
+  unitNumber?: string;
+  buildingName?: string;
+  streetNumber?: string;
+  streetName?: string;
+  addressLine1: string;
   addressLine2?: string;
   suburb?: string;
+  city: string;
+  region: string;
+  country: string;
+  postalCode?: string;
+}
+
+interface PostalAddressData {
+  postalType?: 'PO_BOX' | 'PRIVATE_BAG';
+  postalIdentifier?: string;
+  addressLine1: string;
+  addressLine2?: string;
   city: string;
   region: string;
   country: string;
@@ -331,7 +354,11 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   });
 
   const [addressData, setAddressData] = useState<AddressData>({
-    address: '',
+    unitNumber: '',
+    buildingName: '',
+    streetNumber: '',
+    streetName: '',
+    addressLine1: '',
     addressLine2: '',
     suburb: '',
     city: '',
@@ -339,6 +366,18 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     country: '',
     postalCode: ''
   });
+
+  const [postalAddressData, setPostalAddressData] = useState<PostalAddressData>({
+    postalType: undefined,
+    postalIdentifier: '',
+    addressLine1: '',
+    addressLine2: '',
+    city: '',
+    region: '',
+    country: '',
+    postalCode: ''
+  });
+
 
   const [contactData, setContactData] = useState<ContactData>({
     mobileCountryCode: '+264',
@@ -544,19 +583,103 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
       return;
     }
     if (state === 'address_entry') { setState('identity_entry'); return; }
-    if (state === 'contact_entry') { setState('address_entry'); return; }
+    if (state === 'postal_address_entry') { setState('address_entry'); return; }
+    if (state === 'contact_entry') { setState('postal_address_entry'); return; }
     if (state === 'employment_entry') { setState('contact_entry'); return; }
     if (state === 'review') { setState('employment_entry'); return; }
     if (state === 'submitting' || state === 'result_error') { setState('review'); return; }
     if (state === 'result_success') { 
-      // Refresh auth store to update KYC status
-      logger.info('KYC_FLOW', 'KYC completed successfully, refreshing auth profile');
-      refreshProfile().then(() => {
+      // Save address data to profile before completing
+      logger.info('KYC_FLOW', 'KYC completed successfully, saving address and refreshing auth profile');
+      
+      // Save contact details
+      ProfileApi.updateContact({
+        mobileCountryCode: contactData.mobileCountryCode,
+        mobileNumber: contactData.mobileNumber,
+        email: contactData.email,
+        allowEmail: contactData.allowEmail,
+        allowSms: contactData.allowSms,
+        allowPhone: contactData.allowPhone,
+        allowDirectMail: contactData.allowDirectMail
+      }).then(() => {
+        logger.info('KYC_FLOW', 'Contact details saved successfully');
+        // Save residential address
+        return ProfileApi.updateAddress({
+          addressType: 'RESIDENTIAL',
+          ...(addressData.unitNumber && { unitNumber: addressData.unitNumber }),
+          ...(addressData.buildingName && { buildingName: addressData.buildingName }),
+          ...(addressData.streetNumber && { streetNumber: addressData.streetNumber }),
+          ...(addressData.streetName && { streetName: addressData.streetName }),
+          addressLine1: addressData.addressLine1,
+          ...(addressData.addressLine2 && { addressLine2: addressData.addressLine2 }),
+          ...(addressData.suburb && { suburb: addressData.suburb }),
+          city: addressData.city,
+          region: addressData.region,
+          ...(addressData.postalCode && { postalCode: addressData.postalCode }),
+          country: addressData.country
+        });
+      }).then(() => {
+        logger.info('KYC_FLOW', 'Residential address saved successfully');
+        // Save postal address (construct addressLine1 from postal type + identifier)
+        const postalAddressLine1 = postalAddressData.postalType && postalAddressData.postalIdentifier
+          ? `${postalAddressData.postalType === 'PO_BOX' ? 'PO Box' : 'Private Bag'} ${postalAddressData.postalIdentifier}`
+          : postalAddressData.addressLine1;
+        
+        return ProfileApi.updateAddress({
+          addressType: 'POSTAL',
+          addressLine1: postalAddressLine1,
+          ...(postalAddressData.addressLine2 && { addressLine2: postalAddressData.addressLine2 }),
+          city: postalAddressData.city,
+          region: postalAddressData.region,
+          ...(postalAddressData.postalCode && { postalCode: postalAddressData.postalCode }),
+          country: postalAddressData.country
+        });
+      }).then(async () => {
+        logger.info('KYC_FLOW', 'Postal address saved successfully');
+        // Save employment details (if provided)
+        if (employmentData.employmentStatus) {
+          await ProfileApi.updateEmployment({
+            employmentStatus: employmentData.employmentStatus,
+            ...(employmentData.occupation && { occupation: employmentData.occupation }),
+            ...(employmentData.employerName && { employerName: employmentData.employerName }),
+            ...(employmentData.incomeFrequency && { incomeFrequency: employmentData.incomeFrequency }),
+            ...(employmentData.totalMonthlyIncome && { totalMonthlyIncome: employmentData.totalMonthlyIncome }),
+            marriedInCommunityOfProperty: employmentData.marriedInCommunityOfProperty || false,
+            srcfundsSalary: employmentData.srcfundsSalary || false,
+            srcfundsBusiness: employmentData.srcfundsBusiness || false,
+            srcfundsInvestment: employmentData.srcfundsInvestment || false,
+            srcfundsPension: employmentData.srcfundsPension || false,
+            srcfundsOther: employmentData.srcfundsOther || false,
+            ...(employmentData.srcfundsOtherDescription && { srcfundsOtherDescription: employmentData.srcfundsOtherDescription })
+          });
+          logger.info('KYC_FLOW', 'Employment details saved successfully');
+        }
+      }).then(() => {
+        return refreshProfile();
+      }).then(() => {
         logger.info('KYC_FLOW', 'Auth profile refreshed after KYC success');
         onComplete?.();
       }).catch((err) => {
-        logger.error('KYC_FLOW', 'Failed to refresh auth profile after KYC', { error: err });
-        // Still call onComplete even if refresh fails
+        logger.error('KYC_FLOW', 'Failed to save profile data after KYC', { error: err });
+        
+        // Show error to user instead of silently failing
+        showError('Profile Data Not Saved', 'Your KYC verification passed, but we couldn\'t save your contact information. Please update your profile in the Profile Settings page.');
+        
+        // Store failed data in localStorage for potential recovery
+        try {
+          localStorage.setItem('kyc_pending_profile_data', JSON.stringify({
+            address: addressData,
+            postalAddress: postalAddressData,
+            contact: contactData,
+            employment: employmentData,
+            timestamp: new Date().toISOString()
+          }));
+          logger.info('KYC_FLOW', 'Saved pending profile data to localStorage for recovery');
+        } catch (storageErr) {
+          logger.error('KYC_FLOW', 'Failed to save pending data to localStorage', { error: storageErr });
+        }
+        
+        // Still call onComplete (KYC itself succeeded)
         onComplete?.();
       });
       return; 
@@ -1150,17 +1273,17 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     );
   }
 
-  // NEW: Address Entry Step
+  // NEW: Residential Address Entry Step
   if (state === 'address_entry') {
-    const isValid = addressData.address && addressData.city && 
+    const isValid = addressData.addressLine1 && addressData.city && 
       addressData.region && addressData.country;
 
     return (
       <Shell
-        title="Address Information"
-        description="Step 8 of 10"
+        title="Residential Address"
+        description="Step 8 of 11"
         primary="Continue"
-        onPrimary={() => setState('contact_entry')}
+        onPrimary={() => setState('postal_address_entry')}
         primaryDisabled={!isValid}
         secondary="Back"
         onSecondary={back}
@@ -1176,6 +1299,42 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     );
   }
 
+  // NEW: Postal Address Entry Step
+  if (state === 'postal_address_entry') {
+    const isValid = postalAddressData.postalType && postalAddressData.postalIdentifier && 
+      postalAddressData.addressLine1 && postalAddressData.city && 
+      postalAddressData.region && postalAddressData.country;
+
+    return (
+      <Shell
+        title="Postal Address"
+        description="Step 9 of 11"
+        primary="Continue"
+        onPrimary={() => setState('contact_entry')}
+        primaryDisabled={!isValid}
+        secondary="Back"
+        onSecondary={back}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
+      >
+        <Box sx={{ width: '100%', maxWidth: 600, mx: 'auto' }}>
+          <Typography variant="h5" sx={{ mb: 1, fontWeight: 600 }}>
+            Postal Address
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+            Where should we send your correspondence?
+          </Typography>
+          
+          <PostalAddressEntryStep 
+            data={postalAddressData} 
+            onChange={setPostalAddressData}
+          />
+        </Box>
+      </Shell>
+    );
+  }
+
   // NEW: Contact Entry Step
   if (state === 'contact_entry') {
     const isValid = contactData.mobileNumber && contactData.email;
@@ -1183,7 +1342,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     return (
       <Shell
         title="Contact Information"
-        description="Step 9 of 10"
+        description="Step 10 of 11"
         primary="Continue"
         onPrimary={() => setState('employment_entry')}
         primaryDisabled={!isValid}
@@ -1206,7 +1365,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     return (
       <Shell
         title="Employment Information"
-        description="Step 10 of 10 (Optional)"
+        description="Step 11 of 11 (Optional)"
         primary="Continue to Review"
         onPrimary={() => setState('review')}
         secondary="Skip"
@@ -1268,10 +1427,24 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           try {
             await session.commitAllStaged?.();
             
-            // Start async verification with manual identity data
+            // Start async verification with manual identity data and profile data
             // This allows comparison between manual entry and Textract extraction
-            const response = await session.startVerification(identityData);
-            logger.kyc('Verification submitted', { sessionId: session.sessionId, hasManualData: !!identityData });
+            // Profile data is saved before verification to prevent data loss if KYC fails
+            const response = await session.startVerification(
+              identityData,
+              { ...addressData, addressType: 'RESIDENTIAL' as const },
+              { ...postalAddressData, addressType: 'POSTAL' as const },
+              contactData,
+              employmentData
+            );
+            logger.kyc('Verification submitted', { 
+              sessionId: session.sessionId, 
+              hasManualData: !!identityData,
+              hasAddress: !!addressData,
+              hasPostalAddress: !!postalAddressData,
+              hasContact: !!contactData,
+              hasEmployment: !!employmentData
+            });
             
             // Check if response indicates async processing (202)
             if (response && typeof response === 'object' && 'status' in response && response.status === 'PROCESSING') {
@@ -1314,10 +1487,23 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             }
           } catch (error: any) {
             logger.error('KYC_SUBMIT', 'Verification failed', { error });
-            // Check if it's a validation error (422)
-            if (error?.response?.status === 422) {
+            
+            // Check for validation errors (data mismatch)
+            if (error?.response?.status === 422 && error?.response?.data?.details?.mismatches) {
+              const mismatches = error.response.data.details.mismatches;
+              const mismatchText = mismatches
+                .map((m: any) => `${m.field}: declared "${m.declared}" but document shows "${m.extracted}"`)
+                .join('\n');
+              
+              showError(
+                'Data Mismatch Detected',
+                `The information you entered doesn't match your document:\n\n${mismatchText}\n\nPlease check your entries and try again. You will receive an email with details.`
+              );
               setState('result_error');
             } else {
+              // Other errors
+              const errorMessage = error?.response?.data?.message || error?.message || 'Verification failed';
+              showError('Verification Failed', errorMessage);
               setState('result_error');
             }
           }
@@ -1410,15 +1596,38 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           </Card>
         )}
 
-        {/* Address Information */}
+        {/* Residential Address */}
         <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
-          <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Address</Typography>
+          <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Residential Address</Typography>
           <Stack spacing={1}>
-            <Typography variant="body2">{addressData.address}</Typography>
+            {addressData.unitNumber && <Typography variant="body2">Unit {addressData.unitNumber}</Typography>}
+            {addressData.buildingName && <Typography variant="body2">{addressData.buildingName}</Typography>}
+            {(addressData.streetNumber || addressData.streetName) && (
+              <Typography variant="body2">
+                {addressData.streetNumber} {addressData.streetName}
+              </Typography>
+            )}
+            <Typography variant="body2">{addressData.addressLine1}</Typography>
             {addressData.addressLine2 && <Typography variant="body2">{addressData.addressLine2}</Typography>}
             {addressData.suburb && <Typography variant="body2">{addressData.suburb}</Typography>}
             <Typography variant="body2">{addressData.city}, {addressData.region}</Typography>
             <Typography variant="body2">{addressData.country} {addressData.postalCode || ''}</Typography>
+          </Stack>
+        </Card>
+
+        {/* Postal Address */}
+        <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
+          <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Postal Address</Typography>
+          <Stack spacing={1}>
+            {postalAddressData.postalType && postalAddressData.postalIdentifier && (
+              <Typography variant="body2">
+                {postalAddressData.postalType === 'PO_BOX' ? 'PO Box' : 'Private Bag'} {postalAddressData.postalIdentifier}
+              </Typography>
+            )}
+            <Typography variant="body2">{postalAddressData.addressLine1}</Typography>
+            {postalAddressData.addressLine2 && <Typography variant="body2">{postalAddressData.addressLine2}</Typography>}
+            <Typography variant="body2">{postalAddressData.city}, {postalAddressData.region}</Typography>
+            <Typography variant="body2">{postalAddressData.country} {postalAddressData.postalCode || ''}</Typography>
           </Stack>
         </Card>
 

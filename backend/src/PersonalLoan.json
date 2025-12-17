@@ -33,18 +33,18 @@
           { "to": "APPROVED", "action": "approve" },
           { "to": "REJECTED", "action": "reject" },
           { "to": "REFERRED", "action": "refer" },
-          { "to": "OFFERED", "action": "make_offer" },
+          { "to": "OFFERED", "action": "make_offer", "when": "has_offer" },
           { "to": "APPROVED", "when": { "field": "decision.status_admin", "equals": "APPROVED" } },
           { "to": "REJECTED", "when": { "field": "decision.status_admin", "equals": "REJECTED" } },
           { "to": "REFERRED", "when": { "field": "decision.status_admin", "equals": "REFERRED" } },
-          { "to": "OFFERED", "when": { "field": "decision.status_admin", "equals": "OFFERED" } }
+          { "to": "OFFERED", "when": "has_offer" }
         ]
       },
       {
         "key": "APPROVED",
         "label": "Approved",
         "editableBy": ["admin", "ops"],
-        "transitions": [{ "to": "OFFERED", "action": "make_offer" }]
+        "transitions": [{ "to": "OFFERED", "action": "make_offer", "when": "has_offer" }]
       },
       {
         "key": "OFFERED",
@@ -94,11 +94,11 @@
       "title": "Employment",
       "description": "Tell us about your current employment. These details help us assess stability of income.",
       "fields": [
-        { "key": "employment_type", "label": "Employment Type", "type": "dropdown", "optionsCategory": "employment_type", "required": true, "userside": true },
-        { "key": "present_employer", "label": "Present Employer", "type": "text", "required": true, "userside": true },
+        { "key": "employment_type", "label": "Employment Type", "type": "dropdown", "optionsCategory": "employment_type", "required": true, "userside": true, "prefillFromKyc": "employment.employment_status" },
+        { "key": "present_employer", "label": "Present Employer", "type": "text", "required": true, "userside": true, "prefillFromKyc": "employment.employer_name" },
         { "key": "employed_since_year", "label": "Employed Since (Year)", "type": "numeric", "min": 1900, "required": true, "userside": true },
         { "key": "employed_since_month", "label": "Employed Since (Month)", "type": "numeric", "min": 1, "max": 12, "required": true, "userside": true },
-        { "key": "occupation", "label": "Occupation", "type": "text", "required": true, "userside": true },
+        { "key": "occupation", "label": "Occupation", "type": "text", "required": true, "userside": true, "prefillFromKyc": "employment.occupation" },
         { "key": "employment_industry", "label": "Industry", "type": "dropdown", "optionsCategory": "employment_industry", "required": true, "userside": true },
         { "key": "work_physical_address", "label": "Work Physical Address", "type": "text", "required": true, "userside": true },
         { "key": "work_contact_number", "label": "Work Contact Number", "type": "text", "required": true, "userside": true }
@@ -111,7 +111,7 @@
       "description": "Provide your monthly income details. Enter 0 for items that do not apply.",
       "fields": [
         { "key": "income_type", "label": "Income Type", "type": "dropdown", "optionsCategory": "income_type", "required": true, "userside": true, "help": "Salary earners require 3-month bank statement. Commission/variable income requires 6-month statement." },
-        { "key": "gross_monthly_salary", "label": "Gross Monthly Salary", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
+        { "key": "gross_monthly_salary", "label": "Gross Monthly Salary", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "prefillFromKyc": "employment.total_monthly_income" },
         { "key": "permanent_allowances", "label": "Permanent Allowances", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
         { "key": "pension_or_retirement_annuities", "label": "Pension or Retirement Annuities", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
         { "key": "thirteenth_cheque_bonus", "label": "13th Cheque / Bonus", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
@@ -180,15 +180,203 @@
     {
       "key": "assets",
       "title": "Assets",
-      "description": "Tell us about assets you own (e.g., property, vehicles, investments). This helps us assess your overall financial position.",
+      "description": "Tell us about assets you own. Select the type first, then fill in the relevant details.",
       "type": "repeater",
       "itemLabel": "Asset",
       "fields": [
-        { "key": "type", "label": "Type", "type": "dropdown", "optionsCategory": "asset_type", "required": true, "userside": true },
-        { "key": "name", "label": "Name/Description", "type": "text", "required": true, "userside": true },
-        { "key": "value", "label": "Estimated Value", "type": "numeric", "min": 0, "required": true, "userside": true },
-        { "key": "institution", "label": "Institution", "type": "text", "required": false, "userside": true },
-        { "key": "description", "label": "Notes", "type": "text", "required": false, "userside": true }
+        { 
+          "key": "type", 
+          "label": "Asset Type", 
+          "type": "dropdown", 
+          "optionsCategory": "asset_type", 
+          "required": true, 
+          "userside": true 
+        },
+        
+        { 
+          "key": "cc_supplier", 
+          "label": "Credit Card Supplier", 
+          "type": "text", 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "CREDIT_CARD" }] }
+        },
+        { 
+          "key": "outstanding_balance", 
+          "label": "Outstanding Balance", 
+          "type": "numeric", 
+          "min": 0, 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "any": [
+            { "fieldKey": "type", "operator": "eq", "value": "CREDIT_CARD" },
+            { "fieldKey": "type", "operator": "eq", "value": "FIXED_PROPERTY" },
+            { "fieldKey": "type", "operator": "eq", "value": "OTHER_LOANS" },
+            { "fieldKey": "type", "operator": "eq", "value": "VEHICLE" }
+          ]}
+        },
+        { 
+          "key": "monthly_repayments", 
+          "label": "Monthly Repayments", 
+          "type": "numeric", 
+          "min": 0, 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "any": [
+            { "fieldKey": "type", "operator": "eq", "value": "CREDIT_CARD" },
+            { "fieldKey": "type", "operator": "eq", "value": "FIXED_PROPERTY" },
+            { "fieldKey": "type", "operator": "eq", "value": "OTHER_LOANS" },
+            { "fieldKey": "type", "operator": "eq", "value": "VEHICLE" }
+          ]}
+        },
+        { 
+          "key": "total_value_credit", 
+          "label": "Total Value of Credit", 
+          "type": "numeric", 
+          "min": 0, 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "any": [
+            { "fieldKey": "type", "operator": "eq", "value": "CREDIT_CARD" },
+            { "fieldKey": "type", "operator": "eq", "value": "FIXED_PROPERTY" },
+            { "fieldKey": "type", "operator": "eq", "value": "OTHER_LOANS" },
+            { "fieldKey": "type", "operator": "eq", "value": "VEHICLE" }
+          ]}
+        },
+        
+        { 
+          "key": "property_transfer_date", 
+          "label": "Date of Transfer", 
+          "type": "date", 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "FIXED_PROPERTY" }] }
+        },
+        { 
+          "key": "property_complex", 
+          "label": "Complex", 
+          "type": "text", 
+          "required": false, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "FIXED_PROPERTY" }] }
+        },
+        { 
+          "key": "property_address", 
+          "label": "Physical Address", 
+          "type": "text", 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "FIXED_PROPERTY" }] }
+        },
+        { 
+          "key": "property_city", 
+          "label": "City", 
+          "type": "text", 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "FIXED_PROPERTY" }] }
+        },
+        { 
+          "key": "market_value", 
+          "label": "Market Value", 
+          "type": "numeric", 
+          "min": 0, 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "any": [
+            { "fieldKey": "type", "operator": "eq", "value": "FIXED_PROPERTY" },
+            { "fieldKey": "type", "operator": "eq", "value": "INVESTMENT" },
+            { "fieldKey": "type", "operator": "eq", "value": "BANK_BALANCE" },
+            { "fieldKey": "type", "operator": "eq", "value": "VEHICLE" }
+          ]}
+        },
+        
+        { 
+          "key": "investment_institution", 
+          "label": "Institution", 
+          "type": "text", 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "INVESTMENT" }] }
+        },
+        { 
+          "key": "investment_type", 
+          "label": "Investment Type", 
+          "type": "text", 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "INVESTMENT" }] }
+        },
+        
+        { 
+          "key": "insurance_provider", 
+          "label": "Insurance Provider", 
+          "type": "text", 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "LIFE_INSURANCE" }] }
+        },
+        { 
+          "key": "insurance_surrender_value", 
+          "label": "Surrender Value", 
+          "type": "numeric", 
+          "min": 0, 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "LIFE_INSURANCE" }] }
+        },
+        
+        { 
+          "key": "other_loans_description", 
+          "label": "Asset Description", 
+          "type": "text", 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "OTHER_LOANS" }] }
+        },
+        
+        { 
+          "key": "bank_name", 
+          "label": "Bank Name", 
+          "type": "text", 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "BANK_BALANCE" }] }
+        },
+        { 
+          "key": "bank_account_description", 
+          "label": "Account Description", 
+          "type": "text", 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "BANK_BALANCE" }] }
+        },
+        
+        { 
+          "key": "vehicle_make", 
+          "label": "Make", 
+          "type": "text", 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "VEHICLE" }] }
+        },
+        { 
+          "key": "vehicle_model", 
+          "label": "Model", 
+          "type": "text", 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "VEHICLE" }] }
+        },
+        { 
+          "key": "vehicle_year", 
+          "label": "Year", 
+          "type": "numeric", 
+          "min": 1900, 
+          "required": true, 
+          "userside": true,
+          "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "VEHICLE" }] }
+        }
       ]
     },
     {
@@ -244,7 +432,6 @@
       "accept": ["application/pdf"], 
       "maxSizeMB": 10, 
       "requiredWhen": { "field": "employment.employment_type", "in": ["Permanent Employee", "Fixed Term", "Contractor"] },
-      "extractText": true,
       "ocr": {
         "enabled": true,
         "mode": "QUERIES",
@@ -264,14 +451,13 @@
       "required": true, 
       "accept": ["application/pdf"], 
       "maxSizeMB": 20,
-      "extractText": true,
       "help": "Salary earners: 3-month statement. Commission/variable income: 6-month statement.",
       "ocr": {
         "enabled": true,
         "mode": "QUERIES",
         "triggerState": "SUBMITTED",
         "queries": [
-          { "alias": "bank_name", "text": "What is the name of the bank name to which this statement belongs?" },
+          { "alias": "bank_name", "text": "What is the name of the bank or financial institution shown in the header or logo of this statement?" },
           { "alias": "account_holder", "text": "What is the account holder or client name to which this statement belongs?" },
           { "alias": "account_number", "text": "What is the account number to which this statement belongs?" }
         ]

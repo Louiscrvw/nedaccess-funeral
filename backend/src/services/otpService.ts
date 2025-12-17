@@ -8,9 +8,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { AppDataSource } from '../config/typeorm.ops';
-import { sendMail } from './mailer';
-import { config } from '../config/config';
-import { env } from '../config/env';
+import { sendOtpVerification } from './email';
 
 // Configuration
 const OTP_LENGTH = 6;
@@ -112,68 +110,10 @@ export async function generateAndStoreOtp(userId: string): Promise<string> {
  * Send OTP code to user's email
  */
 export async function sendOtpEmail(email: string, otp: string): Promise<void> {
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Your Verification Code</title>
-    </head>
-    <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-      <div style="background-color: #007bff; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0;">
-        <h2 style="margin: 0;">Your Verification Code</h2>
-      </div>
-      
-      <div style="background-color: #f8f9fa; padding: 30px; border: 1px solid #dee2e6; border-top: none;">
-        <p>Hello,</p>
-        
-        <p>We noticed you haven't logged in for a while. For your security, please enter the following verification code to complete your login:</p>
-        
-        <div style="background-color: #fff; border: 2px solid #007bff; border-radius: 8px; padding: 20px; text-align: center; margin: 30px 0;">
-          <span style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #007bff;">${otp}</span>
-        </div>
-        
-        <p style="color: #6c757d; font-size: 14px;">
-          <strong>This code expires in ${OTP_EXPIRY_MINUTES} minutes.</strong>
-        </p>
-        
-        <div style="background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin: 20px 0;">
-          <p style="margin: 0;"><strong>⚠️ Security Notice:</strong><br>
-          If you didn't try to log in, please ignore this email and consider changing your password.</p>
-        </div>
-      </div>
-      
-      <p style="color: #6c757d; font-size: 12px; text-align: center; margin-top: 20px;">
-        This is an automated security notification from NedAccess.<br>
-        Powered by Nedbank Namibia
-      </p>
-    </body>
-    </html>
-  `;
-  
-  const text = `
-Your Verification Code
-
-Hello,
-
-We noticed you haven't logged in for a while. For your security, please enter the following verification code to complete your login:
-
-${otp}
-
-This code expires in ${OTP_EXPIRY_MINUTES} minutes.
-
-If you didn't try to log in, please ignore this email and consider changing your password.
-
-This is an automated security notification from NedAccess.
-  `;
-  
-  await sendMail({
-    to: email,
-    subject: `${otp} - Your NedAccess Verification Code`,
-    text,
-    html,
-    from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
+  await sendOtpVerification({
+    email,
+    otp,
+    expiryMinutes: OTP_EXPIRY_MINUTES,
   });
   
   console.log('[OTP] Sent OTP email to:', email);

@@ -265,24 +265,10 @@ async function processJob(job: ProcessingJob): Promise<void> {
     
     await updateJobCompleted(job, blocks, queryResults);
     
-    // Trigger income verification for bank_statement documents
-    if (job.doc_key === 'bank_statement' && job.application_id) {
-      try {
-        const { verifyIncomeFromOcrResults } = await import('../services/incomeVerification');
-        // Pass ALL blocks (TABLE, CELL, WORD) - parser needs them all to extract cell text
-        // The parser will filter to find TABLE blocks but needs WORD blocks in the map
-        
-        await verifyIncomeFromOcrResults(
-          Number(job.application_id),
-          Number(job.id),
-          queryResults || {},
-          blocks // Pass all blocks, not just TABLE blocks
-        );
-        console.log(`[Textract Polling] Income verification triggered for application ${job.application_id}`);
-      } catch (err: any) {
-        console.error(`[Textract Polling] Income verification failed for application ${job.application_id}:`, err.message);
-      }
-    }
+    // Note: Income verification is triggered by the synchronous OCR path in documentOcrService.ts
+    // The polling worker only handles jobs that didn't complete within the sync timeout.
+    // We don't trigger income verification here to avoid duplicates - the deduplication check
+    // in incomeVerification.ts handles edge cases where both paths might run.
     
   } catch (error: any) {
     console.error(`[Textract Polling] Error processing job ${job.job_id}:`, error.message);

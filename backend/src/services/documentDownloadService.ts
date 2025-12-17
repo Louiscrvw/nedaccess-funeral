@@ -113,12 +113,11 @@ export async function getDocument(
       );
 
       if (appCheck.length && Number(appCheck[0].user_id) !== Number(userId)) {
-        // Check if it's an agent application
+        // Check if it's an agent application where the user is the client
         const agentAppCheck = await AppDataSource.query(
-          `SELECT TOP 1 a.id 
-           FROM agent_applications a 
-           INNER JOIN agent_clients ac ON ac.id = a.client_id
-           WHERE a.id = @0 AND ac.user_id = @1`,
+          `SELECT TOP 1 id 
+           FROM agent_applications 
+           WHERE id = @0 AND client_id = @1`,
           [doc.application_id, userId]
         );
 

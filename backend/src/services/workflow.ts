@@ -44,11 +44,35 @@ export async function getOrInitWorkflowInstance(productKey: string, applicationI
   const existing = await QWorkflow.findWorkflowInstance(productKey, applicationId, userId, isAgentApplication);
   if (existing.length) return existing[0];
   const def = await getWorkflowDefinition(productKey);
+  
+  // For new workflow instances, check the actual application status
+  // This handles cases where applications were submitted before workflow was properly integrated
+  let initialState = def.initial;
+  if (applicationId) {
+    try {
+      const tableName = isAgentApplication ? 'agent_applications' : 'applications';
+      const statusRows = await AppDataSource.query(
+        `SELECT status FROM ${tableName} WHERE id=@0`,
+        [applicationId]
+      );
+      const appStatus = statusRows[0]?.status;
+      
+      // If the application has a status that's a valid workflow state, use that
+      if (appStatus && def.states.some(s => s.key === appStatus)) {
+        initialState = appStatus;
+        console.log(`[WORKFLOW] Syncing workflow instance to actual application status: ${appStatus} for app ${applicationId}`);
+      }
+    } catch (err) {
+      console.warn(`[WORKFLOW] Failed to check application status for workflow init:`, err);
+      // Continue with default initial state
+    }
+  }
+  
   const result = await QWorkflow.insertWorkflowInstance({
     productKey,
     ...(applicationId !== undefined ? { applicationId } : {}),
     ...(userId !== undefined ? { userId } : {}),
-    currentState: def.initial,
+    currentState: initialState,
     isAgentApplication,
   });
   return result[0];
@@ -62,6 +86,14 @@ function findState(def: WorkflowDef, stateKey: string) {
 
 async function evaluateSimpleWhen(cond: any, applicationId?: number): Promise<boolean> {
   if (!cond) return true;
+  
+  // Check if offer exists
+  if (cond === 'has_offer' || cond?.has_offer === true) {
+    if (!applicationId) return false;
+    const { applications: QApplications } = await import('../queries');
+    return await QApplications.hasCompleteOffer(applicationId);
+  }
+  
   // Resolve from applications answers if available
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
   if (applicationId) {
@@ -391,11 +423,29 @@ async function sendWorkflowTransitionEmail(params: {
         break;
         
       case 'OFFERED':
+        // Fetch offer details for structured email
+        const { applications: QApps } = await import('../queries');
+        const offer = await QApps.getOfferFromApplication(applicationId);
+        
         await emailModule.sendOfferMade({
           email,
           applicationId,
           productName: productName || productKey,
-          offerDetails: notes,
+          approvedAmount: offer?.approved_amount 
+            ? `N$ ${Number(offer.approved_amount).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+            : undefined,
+          interestRate: offer?.interest_rate?.toString(),
+          loanTerm: offer?.loan_term_months?.toString(),
+          monthlyPayment: offer?.monthly_payment 
+            ? `N$ ${Number(offer.monthly_payment).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+            : undefined,
+          expiresAt: offer?.expires_at 
+            ? new Date(offer.expires_at).toLocaleDateString('en-NA', { 
+                day: 'numeric', 
+                month: 'long', 
+                year: 'numeric' 
+              })
+            : undefined,
         });
         console.log(`[WORKFLOW_EMAIL] Sent OFFERED notification to ${email} for app ${applicationId}`);
         break;

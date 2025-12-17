@@ -18,6 +18,9 @@ export * as dropdownValues from './dropdownValues';
 export * as signatureTemplates from './signatureTemplates';
 export * as agentProfiles from './agentProfiles';
 export * as incomeVerifications from './incomeVerifications';
+export * as addresses from './addresses';
+export * as employmentDetails from './employmentDetails';
+export * as certificates from './certificates';
 // export * as profileKyc from './profileKyc'; // Removed - KYC uses normalized tables now
 
 

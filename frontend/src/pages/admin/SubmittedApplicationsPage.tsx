@@ -77,7 +77,10 @@ export function SubmittedApplicationsPage() {
     { value: 'all', label: 'All' },
     { value: 'SUBMITTED', label: 'Submitted' },
     { value: 'UNDER_REVIEW', label: 'Under Review' },
+    { value: 'OFFERED', label: 'Offered' },
     { value: 'APPROVED', label: 'Approved' },
+    { value: 'COMPLETED', label: 'Completed' },
+    { value: 'ONBOARDED', label: 'Onboarded' },
     { value: 'REJECTED', label: 'Rejected' },
     { value: 'PENDING_DOCUMENTS', label: 'Pending Docs' },
     { value: 'PENDING_INFORMATION', label: 'Pending Info' },
@@ -87,6 +90,29 @@ export function SubmittedApplicationsPage() {
     return source === 'agent' 
       ? <Chip size="small" label="Agent" color="primary" variant="outlined" />
       : <Chip size="small" label="Self-Service" color="default" variant="outlined" />;
+  };
+
+  const getStatusColor = (status: string): 'default' | 'primary' | 'secondary' | 'success' | 'warning' | 'error' | 'info' => {
+    switch (status) {
+      case 'SUBMITTED':
+        return 'info';
+      case 'UNDER_REVIEW':
+        return 'warning';
+      case 'OFFERED':
+        return 'secondary';
+      case 'APPROVED':
+      case 'COMPLETED':
+      case 'ONBOARDED':
+        return 'success';
+      case 'REJECTED':
+      case 'CANCELLED':
+        return 'error';
+      case 'PENDING_DOCUMENTS':
+      case 'PENDING_INFORMATION':
+        return 'warning';
+      default:
+        return 'default';
+    }
   };
 
   return (
@@ -175,7 +201,7 @@ export function SubmittedApplicationsPage() {
                             <Chip 
                               size="small" 
                               label={app.status} 
-                              color="success"
+                              color={getStatusColor(app.status)}
                             />
                           </TableCell>
                           <TableCell>

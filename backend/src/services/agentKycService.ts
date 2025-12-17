@@ -29,6 +29,7 @@ export interface IdentityData {
   
   // Extended identity fields
   maritalStatus?: string | undefined; // 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED' | 'SEPARATED'
+  qualificationLevel?: 'Graduate' | 'Other' | 'Postgraduate degree (Other)' | 'Postgraduate degree in a specialised field';
   placeOfBirth?: string | undefined;
   countryOfBirth?: string | undefined;
   residenceStatus?: string | undefined;
@@ -38,6 +39,12 @@ export interface IdentityData {
   passportExpiryDate?: string | undefined;
   passportIssuePlace?: string | undefined;
   passportIssueCountry?: string | undefined;
+  
+  // Compliance fields
+  hasMultipleCitizenships?: boolean;
+  isUsCitizen?: boolean;
+  hasForeignTaxObligations?: boolean;
+  complianceDetails?: string;
   
   // Address (will be moved to AddressData in future, kept for backward compatibility)
   address?: string | undefined;
@@ -345,6 +352,7 @@ export class AgentKycService {
       idType: identityData.idType || documentType,
       idNumber: identityData.idNumber,
       maritalStatus: identityData.maritalStatus,
+      qualificationLevel: identityData.qualificationLevel,
       placeOfBirth: identityData.placeOfBirth,
       countryOfBirth: identityData.countryOfBirth,
       residenceStatus: identityData.residenceStatus,
@@ -352,6 +360,10 @@ export class AgentKycService {
       passportExpiryDate: identityData.passportExpiryDate,
       passportIssuePlace: identityData.passportIssuePlace,
       passportIssueCountry: identityData.passportIssueCountry,
+      hasMultipleCitizenships: identityData.hasMultipleCitizenships,
+      isUsCitizen: identityData.isUsCitizen,
+      hasForeignTaxObligations: identityData.hasForeignTaxObligations,
+      complianceDetails: identityData.complianceDetails,
       address: identityData.address,
       addressLine2: identityData.addressLine2,
       suburb: identityData.suburb,
@@ -379,6 +391,7 @@ export class AgentKycService {
       idType: identityData.idType || documentType,
       idNumber: identityData.idNumber,
       ...(identityData.maritalStatus && { maritalStatus: identityData.maritalStatus }),
+      ...(identityData.qualificationLevel && { qualificationLevel: identityData.qualificationLevel }),
       ...(identityData.placeOfBirth && { placeOfBirth: identityData.placeOfBirth }),
       ...(identityData.countryOfBirth && { countryOfBirth: identityData.countryOfBirth }),
       ...(identityData.residenceStatus && { residenceStatus: identityData.residenceStatus }),
@@ -386,19 +399,38 @@ export class AgentKycService {
       ...(identityData.passportExpiryDate && { passportExpiryDate: identityData.passportExpiryDate }),
       ...(identityData.passportIssuePlace && { passportIssuePlace: identityData.passportIssuePlace }),
       ...(identityData.passportIssueCountry && { passportIssueCountry: identityData.passportIssueCountry }),
+      ...(identityData.hasMultipleCitizenships !== undefined && { hasMultipleCitizenships: identityData.hasMultipleCitizenships }),
+      ...(identityData.isUsCitizen !== undefined && { isUsCitizen: identityData.isUsCitizen }),
+      ...(identityData.hasForeignTaxObligations !== undefined && { hasForeignTaxObligations: identityData.hasForeignTaxObligations }),
+      ...(identityData.complianceDetails && { complianceDetails: identityData.complianceDetails }),
     });
     
-    await createOrUpdateIdentity(
-      userId,
-      normalizedIdentityData,
-      String(kycSessionId),
-      {
-        verificationSource: 'AGENT',
-        verifiedAt: new Date(),
-        verifiedByAgentId: agentId,
-        extractedDataJson: identityJson,
-      }
-    );
+    console.log('[AGENT_KYC] Creating identity record for user', userId, 'with data:', JSON.stringify({
+      firstName: normalizedIdentityData.firstName,
+      lastName: normalizedIdentityData.lastName,
+      idNumber: normalizedIdentityData.idNumber,
+      dateOfBirth: normalizedIdentityData.dateOfBirth,
+      sex: normalizedIdentityData.sex,
+      nationality: normalizedIdentityData.nationality,
+    }));
+    
+    try {
+      await createOrUpdateIdentity(
+        userId,
+        normalizedIdentityData,
+        String(kycSessionId),
+        {
+          verificationSource: 'AGENT',
+          verifiedAt: new Date(),
+          verifiedByAgentId: agentId,
+          extractedDataJson: identityJson,
+        }
+      );
+      console.log('[AGENT_KYC] Identity record created/updated successfully for user', userId);
+    } catch (identityError) {
+      console.error('[AGENT_KYC] Failed to create identity record for user', userId, ':', identityError);
+      throw identityError; // Re-throw to fail the KYC
+    }
 
     // Create both RESIDENTIAL and POSTAL address records if provided
     if (identityData.address || identityData.city || identityData.country) {
@@ -445,7 +477,7 @@ export class AgentKycService {
       let mobileNumber = clientUser.cell_phone;
       
       if (clientUser.cell_phone && clientUser.cell_phone.startsWith('+')) {
-        const match = clientUser.cell_phone.match(/^(\+\d{1,4})(.+)$/);
+        const match = clientUser.cell_phone.match(/^(\+\d{1,3})(.+)$/);
         if (match) {
           countryCode = match[1];
           mobileNumber = match[2].replace(/\s+/g, '');

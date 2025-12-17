@@ -28,23 +28,34 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
 
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
-    // 1. Get product form definition for this application
-    // Form definition is stored in form_definitions.json_schema, not products table
+    // 1. Check which table this application is in (regular or agent)
+    const { lookupApplication } = await import('../utils/applicationLookup');
+    const appLookup = await lookupApplication(applicationId, 'product_id');
+
+    if (!appLookup) {
+      console.log(`[OCR_TRIGGER] Application ${applicationId} not found in either table`);
+      return;
+    }
+
+    // 2. Get product and form definition
     const appRows = await AppDataSource.query(
       `SELECT TOP 1 p.key_slug, fd.json_schema as form_definition
-       FROM applications a 
-       JOIN products p ON p.id = a.product_id 
+       FROM products p 
        LEFT JOIN form_definitions fd ON fd.product_id = p.id AND fd.is_active = 1
-       WHERE a.id=@0`,
-      [applicationId]
+       WHERE p.id=@0`,
+      [appLookup.app.product_id]
     );
 
     if (!appRows || appRows.length === 0) {
-      console.log(`[OCR_TRIGGER] Application ${applicationId} not found`);
+      console.log(`[OCR_TRIGGER] Product/form definition not found for application ${applicationId}`);
       return;
     }
 
     const productKey = appRows[0].key_slug;
+    const isAgentApplication = appLookup.isAgentApplication;
+    
+    console.log(`[OCR_TRIGGER] Application ${applicationId}: product="${productKey}", isAgentApplication=${isAgentApplication}`);
+    
     let formDef: FormDefinition;
 
     try {
@@ -74,15 +85,16 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
       return;
     }
 
-    console.log(`[OCR_TRIGGER] Found ${documentsToProcess.length} documents to process for state ${newState}`);
+    console.log(`[OCR_TRIGGER] Found ${documentsToProcess.length} documents to process for state ${newState}: [${documentsToProcess.map(d => d.key).join(', ')}]`);
 
     // 3. Get uploaded documents for this application matching the doc keys
     const docKeys = documentsToProcess.map(d => d.key);
     const placeholders = docKeys.map((_, i) => `@${i + 1}`).join(',');
+    const documentsTable = isAgentApplication ? 'agent_application_documents' : 'application_documents';
     
     const uploadedDocs = await AppDataSource.query(
       `SELECT id, doc_key 
-       FROM application_documents 
+       FROM ${documentsTable} 
        WHERE application_id=@0 AND doc_key IN (${placeholders})`,
       [applicationId, ...docKeys]
     );
@@ -92,7 +104,7 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
       return;
     }
 
-    console.log(`[OCR_TRIGGER] Found ${uploadedDocs.length} uploaded documents to process`);
+    console.log(`[OCR_TRIGGER] Found ${uploadedDocs.length} uploaded documents to process: [${uploadedDocs.map((d: any) => `${d.doc_key}(id=${d.id})`).join(', ')}]`);
 
     // 4. Queue OCR processing for each document
     let processedCount = 0;
@@ -113,7 +125,7 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
       try {
         // Create PENDING record first (idempotent - won't duplicate)
         // Include doc_key and application_id for the textract worker to identify document type
-        await createPendingOcrRecord(uploadedDoc.id, ocrConfig, uploadedDoc.doc_key, applicationId);
+        await createPendingOcrRecord(uploadedDoc.id, ocrConfig, uploadedDoc.doc_key, applicationId, isAgentApplication);
 
         // Try to enqueue to Bull queue, fallback to setImmediate if Redis unavailable
         const ocrQueue = getOcrQueue();
@@ -127,16 +139,19 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
             mode: ocrConfig.mode,
             queries: ocrConfig.queries,
             priority: priority === 1 ? 'high' : 'normal',
+            isAgentDocument: isAgentApplication,
           }, {
             priority,
-            jobId: `ocr-${uploadedDoc.id}`, // Deduplication by document ID
+            // Include app ID and agent flag to prevent deduplication conflicts between
+            // agent_application_documents and application_documents with same ID
+            jobId: `ocr-${isAgentApplication ? 'agent' : 'user'}-${applicationId}-${uploadedDoc.id}`,
           });
-          console.log(`[OCR_TRIGGER] Enqueued OCR job for document ${uploadedDoc.id} (${uploadedDoc.doc_key}) priority=${priority}`);
+          console.log(`[OCR_TRIGGER] Enqueued OCR job for document ${uploadedDoc.id} (${uploadedDoc.doc_key}) priority=${priority} isAgent=${isAgentApplication}`);
         } else {
           // Fallback: process in background without blocking workflow transition
         setImmediate(async () => {
           try {
-            await processDocument(uploadedDoc.id, ocrConfig);
+            await processDocument(uploadedDoc.id, ocrConfig, isAgentApplication);
           } catch (err) {
             console.error(`[OCR_TRIGGER] Background processing failed for document ${uploadedDoc.id}:`, err);
           }

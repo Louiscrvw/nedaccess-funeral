@@ -13,7 +13,8 @@ import {
   FormLabel,
   Stack,
   Alert,
-  CircularProgress
+  CircularProgress,
+  Divider
 } from '@mui/material';
 import { api } from '../../lib/api';
 
@@ -27,6 +28,7 @@ interface IdentityData {
   nationality: string;
   idNumber: string;
   maritalStatus?: string;
+  qualificationLevel?: string;
   // Spouse details (for married in community of property)
   marriedInCommunityOfProperty?: boolean;
   spouseFirstName?: string;
@@ -40,6 +42,11 @@ interface IdentityData {
   passportExpiryDate?: string;
   passportIssuePlace?: string;
   passportIssueCountry?: string;
+  // Compliance fields
+  hasMultipleCitizenships?: boolean;
+  isUsCitizen?: boolean;
+  hasForeignTaxObligations?: boolean;
+  complianceDetails?: string;
 }
 
 interface IdentityEntryStepProps {
@@ -264,6 +271,80 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
             <MenuItem value="SEPARATED">Separated</MenuItem>
           </Select>
         </FormControl>
+
+        <FormControl fullWidth size="small">
+          <InputLabel>Qualification Level</InputLabel>
+          <Select
+            value={data.qualificationLevel || ''}
+            onChange={(e) => handleChange('qualificationLevel', e.target.value)}
+            label="Qualification Level"
+          >
+            <MenuItem value="">Not specified</MenuItem>
+            <MenuItem value="Graduate">Graduate</MenuItem>
+            <MenuItem value="Other">Other</MenuItem>
+            <MenuItem value="Postgraduate degree (Other)">Postgraduate degree (Other)</MenuItem>
+            <MenuItem value="Postgraduate degree in a specialised field">Postgraduate degree in a specialised field</MenuItem>
+          </Select>
+        </FormControl>
+
+        {/* Compliance Information */}
+        <Divider sx={{ my: 2 }} />
+        <Typography variant="subtitle2" color="text.secondary">
+          Compliance Information
+        </Typography>
+
+        <FormControl component="fieldset">
+          <FormLabel component="legend">Do you hold multiple citizenships?</FormLabel>
+          <RadioGroup
+            row
+            value={data.hasMultipleCitizenships === undefined ? '' : data.hasMultipleCitizenships ? 'yes' : 'no'}
+            onChange={(e) => handleChange('hasMultipleCitizenships', e.target.value === 'yes')}
+          >
+            <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+            <FormControlLabel value="no" control={<Radio />} label="No" />
+          </RadioGroup>
+        </FormControl>
+
+        <FormControl component="fieldset">
+          <FormLabel component="legend">Are you a US Citizen?</FormLabel>
+          <RadioGroup
+            row
+            value={data.isUsCitizen === undefined ? '' : data.isUsCitizen ? 'yes' : 'no'}
+            onChange={(e) => handleChange('isUsCitizen', e.target.value === 'yes')}
+          >
+            <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+            <FormControlLabel value="no" control={<Radio />} label="No" />
+          </RadioGroup>
+        </FormControl>
+
+        <FormControl component="fieldset">
+          <FormLabel component="legend">Do you have any Tax obligations, Tax liabilities or Tax outside of Namibia?</FormLabel>
+          <RadioGroup
+            row
+            value={data.hasForeignTaxObligations === undefined ? '' : data.hasForeignTaxObligations ? 'yes' : 'no'}
+            onChange={(e) => handleChange('hasForeignTaxObligations', e.target.value === 'yes')}
+          >
+            <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+            <FormControlLabel value="no" control={<Radio />} label="No" />
+          </RadioGroup>
+        </FormControl>
+
+        {/* Show details field if any compliance flag is true */}
+        {(data.hasMultipleCitizenships || data.isUsCitizen || data.hasForeignTaxObligations) && (
+          <TextField
+            fullWidth
+            required
+            multiline
+            rows={3}
+            label="Compliance Details (Required)"
+            value={data.complianceDetails || ''}
+            onChange={(e) => handleChange('complianceDetails', e.target.value)}
+            size="small"
+            placeholder="Please provide details about your multiple citizenships, US citizenship, or foreign tax obligations"
+            helperText={`${(data.complianceDetails || '').length} / 1000 characters`}
+            inputProps={{ maxLength: 1000 }}
+          />
+        )}
 
         {/* Show married in community of property question when married */}
         {data.maritalStatus === 'MARRIED' && (

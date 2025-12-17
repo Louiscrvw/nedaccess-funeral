@@ -240,11 +240,26 @@ export function scanFileContent(
     result.isDangerous = true;
   }
 
-  // 2. Scan for embedded scripts (always dangerous)
-  const scriptThreats = scanForScripts(fileBuffer);
-  if (scriptThreats.length > 0) {
-    result.threats.push(...scriptThreats);
-    result.isDangerous = true;
+  // 2. Scan for embedded scripts (skip for binary formats to avoid false positives)
+  // PDFs are binary files - their content can contain byte sequences that look like code patterns
+  // when interpreted as UTF-8 text. PDFs have their own dedicated scanner (scanPdfContent).
+  const binaryTypes = [
+    'image/jpeg',
+    'image/jpg',
+    'image/png',
+    'image/gif',
+    'image/webp',
+    'image/bmp',
+    'image/tiff',
+    'application/pdf', // PDFs are binary - use scanPdfContent instead
+  ];
+  
+  if (!binaryTypes.includes(mimeType.toLowerCase())) {
+    const scriptThreats = scanForScripts(fileBuffer);
+    if (scriptThreats.length > 0) {
+      result.threats.push(...scriptThreats);
+      result.isDangerous = true;
+    }
   }
 
   // 3. PDF-specific scanning

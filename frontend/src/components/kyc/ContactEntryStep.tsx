@@ -5,7 +5,11 @@ import {
   Stack,
   FormControlLabel,
   Checkbox,
-  Alert
+  Alert,
+  Select,
+  MenuItem,
+  FormControl,
+  InputLabel
 } from '@mui/material';
 
 interface ContactData {
@@ -55,22 +59,31 @@ export default function ContactEntryStep({ data, onChange }: ContactEntryStepPro
 
         {/* Mobile Number */}
         <Stack direction="row" spacing={1}>
-          <TextField
-            label="Country Code"
-            value={data.mobileCountryCode}
-            onChange={(e) => handleChange('mobileCountryCode', e.target.value)}
-            size="small"
-            sx={{ width: 120 }}
-            placeholder="+264"
-          />
+          <FormControl sx={{ minWidth: 140 }} size="small">
+            <InputLabel>Country</InputLabel>
+            <Select
+              value={data.mobileCountryCode}
+              onChange={(e) => handleChange('mobileCountryCode', e.target.value)}
+              label="Country"
+            >
+              <MenuItem value="+264">🇳🇦 +264</MenuItem>
+              <MenuItem value="+27">🇿🇦 +27</MenuItem>
+              <MenuItem value="+267">🇧🇼 +267</MenuItem>
+              <MenuItem value="+260">🇿🇲 +260</MenuItem>
+              <MenuItem value="+263">🇿🇼 +263</MenuItem>
+              <MenuItem value="+1">🇺🇸 +1</MenuItem>
+              <MenuItem value="+44">🇬🇧 +44</MenuItem>
+            </Select>
+          </FormControl>
           <TextField
             fullWidth
             required
             label="Mobile Number"
             value={data.mobileNumber}
-            onChange={(e) => handleChange('mobileNumber', e.target.value)}
+            onChange={(e) => handleChange('mobileNumber', e.target.value.replace(/[^\d]/g, ''))}
             size="small"
-            placeholder="811234567"
+            placeholder="812345678"
+            inputProps={{ inputMode: 'numeric', pattern: '[0-9]*' }}
           />
         </Stack>
 

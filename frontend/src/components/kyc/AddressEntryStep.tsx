@@ -9,12 +9,19 @@ import {
   MenuItem,
   Stack,
   Alert,
-  CircularProgress
+  CircularProgress,
+  Autocomplete
 } from '@mui/material';
 import { api } from '../../lib/api';
+import { useQuery } from '@tanstack/react-query';
+import { LookupsApi } from '../../lib/api';
 
 interface AddressData {
-  address: string;
+  unitNumber?: string;
+  buildingName?: string;
+  streetNumber?: string;
+  streetName?: string;
+  addressLine1: string;
   addressLine2?: string;
   suburb?: string;
   city: string;
@@ -34,32 +41,51 @@ interface CountryOption {
 }
 
 export default function AddressEntryStep({ data, onChange }: AddressEntryStepProps) {
-  const [countries, setCountries] = useState<CountryOption[]>([]);
-  const [loadingCountries, setLoadingCountries] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  
+  // Local state for immediate feedback without triggering parent re-renders
+  const [localData, setLocalData] = useState<AddressData>(data);
 
+  // Sync local state when parent data changes
   useEffect(() => {
-    const fetchCountries = async () => {
-      try {
-        setLoadingCountries(true);
-        const response = await api.get('/lookups/country');
-        setCountries(response.data || []);
-      } catch (err) {
-        console.error('Failed to load countries:', err);
-        setError('Failed to load country list. Please refresh the page.');
-      } finally {
-        setLoadingCountries(false);
-      }
-    };
+    setLocalData(data);
+  }, [data]);
 
-    fetchCountries();
-  }, []);
+  // Fetch countries using react-query
+  const { data: countries = [], isLoading: loadingCountries } = useQuery({
+    queryKey: ['lookups', 'country'],
+    queryFn: async () => {
+      const res = await LookupsApi.list('country');
+      return res.data as Array<{ value: string; label: string }>;
+    },
+    staleTime: 10 * 60 * 1000 // 10 minutes
+  });
 
-  const handleChange = (field: keyof AddressData, value: any) => {
-    onChange({
-      ...data,
-      [field]: value
-    });
+  // Fetch regions using react-query
+  const { data: regions = [], isLoading: loadingRegions } = useQuery({
+    queryKey: ['lookups', 'region'],
+    queryFn: async () => {
+      const res = await LookupsApi.list('region');
+      return res.data as Array<{ value: string; label: string }>;
+    },
+    staleTime: 10 * 60 * 1000 // 10 minutes
+  });
+
+  // Update local state immediately for responsive UI
+  const updateLocal = (field: keyof AddressData, value: any) => {
+    setLocalData(prev => ({ ...prev, [field]: value }));
+  };
+
+  // Sync to parent (only called on blur or dropdown selection)
+  const syncToParent = () => {
+    onChange(localData);
+  };
+
+  // For dropdowns/select - sync immediately (no typing involved)
+  const updateAndSync = (field: keyof AddressData, value: any) => {
+    const updated = { ...localData, [field]: value };
+    setLocalData(updated);
+    onChange(updated);
   };
 
   return (
@@ -78,12 +104,57 @@ export default function AddressEntryStep({ data, onChange }: AddressEntryStepPro
       )}
 
       <Stack spacing={3}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <TextField
+            fullWidth
+            label="Unit Number"
+            value={localData.unitNumber || ''}
+            onChange={(e) => updateLocal('unitNumber', e.target.value)}
+            onBlur={syncToParent}
+            size="small"
+            placeholder="Apt 5"
+          />
+
+          <TextField
+            fullWidth
+            label="Building Name"
+            value={localData.buildingName || ''}
+            onChange={(e) => updateLocal('buildingName', e.target.value)}
+            onBlur={syncToParent}
+            size="small"
+            placeholder="Tower A"
+          />
+        </Stack>
+
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <TextField
+            fullWidth
+            label="Street Number"
+            value={localData.streetNumber || ''}
+            onChange={(e) => updateLocal('streetNumber', e.target.value)}
+            onBlur={syncToParent}
+            size="small"
+            placeholder="123"
+          />
+
+          <TextField
+            fullWidth
+            label="Street Name"
+            value={localData.streetName || ''}
+            onChange={(e) => updateLocal('streetName', e.target.value)}
+            onBlur={syncToParent}
+            size="small"
+            placeholder="Main Street"
+          />
+        </Stack>
+
         <TextField
           fullWidth
           required
-          label="Street Address"
-          value={data.address}
-          onChange={(e) => handleChange('address', e.target.value)}
+          label="Address Line 1"
+          value={localData.addressLine1}
+          onChange={(e) => updateLocal('addressLine1', e.target.value)}
+          onBlur={syncToParent}
           size="small"
           placeholder="123 Main Street"
         />
@@ -91,43 +162,75 @@ export default function AddressEntryStep({ data, onChange }: AddressEntryStepPro
         <TextField
           fullWidth
           label="Address Line 2"
-          value={data.addressLine2 || ''}
-          onChange={(e) => handleChange('addressLine2', e.target.value)}
+          value={localData.addressLine2 || ''}
+          onChange={(e) => updateLocal('addressLine2', e.target.value)}
+          onBlur={syncToParent}
           size="small"
           placeholder="Apartment, suite, unit, etc."
         />
 
-        <TextField
-          fullWidth
-          label="Suburb"
-          value={data.suburb || ''}
-          onChange={(e) => handleChange('suburb', e.target.value)}
-          size="small"
-        />
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <TextField
+            fullWidth
+            label="Suburb"
+            value={localData.suburb || ''}
+            onChange={(e) => updateLocal('suburb', e.target.value)}
+            onBlur={syncToParent}
+            size="small"
+          />
 
-        <TextField
-          fullWidth
-          required
-          label="City"
-          value={data.city}
-          onChange={(e) => handleChange('city', e.target.value)}
-          size="small"
-        />
+          <TextField
+            fullWidth
+            required
+            label="City"
+            value={localData.city}
+            onChange={(e) => updateLocal('city', e.target.value)}
+            onBlur={syncToParent}
+            size="small"
+          />
+        </Stack>
 
-        <TextField
-          fullWidth
-          required
-          label="Region / State / Province"
-          value={data.region}
-          onChange={(e) => handleChange('region', e.target.value)}
-          size="small"
+        <Autocomplete
+          options={regions}
+          getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
+          value={regions.find(r => r.value === localData.region || r.label === localData.region) || null}
+          onChange={(_, newValue) => {
+            if (typeof newValue === 'string') {
+              updateAndSync('region', newValue);
+            } else {
+              updateAndSync('region', newValue ? newValue.label : '');
+            }
+          }}
+          freeSolo
+          onInputChange={(_, newInputValue) => {
+            if (!newInputValue) return;
+            updateAndSync('region', newInputValue);
+          }}
+          loading={loadingRegions}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              label="Region / State / Province"
+              required
+              size="small"
+              InputProps={{
+                ...params.InputProps,
+                endAdornment: (
+                  <>
+                    {loadingRegions ? <CircularProgress color="inherit" size={20} /> : null}
+                    {params.InputProps.endAdornment}
+                  </>
+                ),
+              }}
+            />
+          )}
         />
 
         <FormControl fullWidth size="small" required>
           <InputLabel>Country</InputLabel>
           <Select
-            value={data.country}
-            onChange={(e) => handleChange('country', e.target.value)}
+            value={localData.country}
+            onChange={(e) => updateAndSync('country', e.target.value)}
             label="Country"
             disabled={loadingCountries}
           >
@@ -148,8 +251,9 @@ export default function AddressEntryStep({ data, onChange }: AddressEntryStepPro
         <TextField
           fullWidth
           label="Postal Code"
-          value={data.postalCode || ''}
-          onChange={(e) => handleChange('postalCode', e.target.value)}
+          value={localData.postalCode || ''}
+          onChange={(e) => updateLocal('postalCode', e.target.value)}
+          onBlur={syncToParent}
           size="small"
         />
       </Stack>

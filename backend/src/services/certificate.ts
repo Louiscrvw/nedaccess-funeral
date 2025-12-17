@@ -7,6 +7,8 @@ import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
 import { encryptPath } from '../services/paths';
 import { escapeHtml } from '../utils/sanitize';
+import { buildCertificatePayload, renderCertificatePdf } from './certificates';
+import { config } from '../config/config';
 
 type DocType = 'NATIONAL_ID' | 'PASSPORT' | 'DRIVERS';
 
@@ -24,86 +26,66 @@ export async function generateCertificate(input: Inputs): Promise<{ filePath: st
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
   // Ensure only for passed sessions
-  const sess = await AppDataSource.query('SELECT TOP 1 id, status FROM kyc_sessions WHERE id=@0', [input.kycSessionId]);
+  const sess = await AppDataSource.query('SELECT TOP 1 id, status, user_id FROM kyc_sessions WHERE id=@0', [input.kycSessionId]);
   if (!sess.length || sess[0].status !== 'PASSED') {
     throw new Error('kyc_not_passed');
   }
 
+  const userId = sess[0].user_id;
+  
+  // Use the new certificate generation approach
+  const payload = await buildCertificatePayload({
+    application: { id: 0, product: { keySlug: 'KYC' } },
+    identity: {
+      first_names: (input.details as any)?.firstName || (input.details as any)?.first_names || '',
+      surname: (input.details as any)?.lastName || (input.details as any)?.surname || '',
+      id_type: input.documentType as any,
+      id_number: (input.details as any)?.idNumber || (input.details as any)?.id_number || '',
+      dob: (input.details as any)?.dateOfBirth || (input.details as any)?.dob,
+      country: (input.details as any)?.nationality || (input.details as any)?.country,
+    },
+    kyc: {
+      id: input.kycSessionId,
+      status: 'PASSED',
+      face_similarity: (input as any)?.face_similarity ?? 0,
+      docs: [],
+    },
+    userId,
+    orgName: 'PayToday',
+    publicVerifyBaseUrl: env.FRONTEND_ORIGIN || 'http://localhost:5173',
+    secret: config.certificates.signingSecret || 'changeme',
+  });
+
+  // Generate PDF using the new renderer
+  const pdfBuffer = await renderCertificatePdf(payload);
+
+  // Save to file system
   const storageRoot = env.STORAGE_ROOT;
   const certDir = path.join(storageRoot, 'certificates');
   fs.mkdirSync(certDir, { recursive: true });
   const filePath = path.join(certDir, `kyc_cert_${input.kycSessionId}_${Date.now()}.pdf`);
-
-  // Build Mustache payload expected by templates/kyc-certificate.html
-  // SECURITY: Escape all user-provided data to prevent XSS in PDF
-  const issuedAt = new Date();
-  const issuedAtPretty = issuedAt.toISOString().slice(0,16).replace('T',' ');
-  const templatePath = path.join(process.cwd(), 'templates', 'kyc-certificate.html');
-  const template = await fsp.readFile(templatePath, 'utf8');
-  
-  // Extract and escape user-provided values
-  const firstName = escapeHtml((input.details as any)?.first_names ?? '');
-  const surname = escapeHtml((input.details as any)?.surname ?? '');
-  const fullName = `${firstName} ${surname}`.trim() || '—';
-  const idType = escapeHtml((input.details as any)?.id_type ?? input.documentType ?? 'ID_CARD');
-  const dateOfBirth = escapeHtml((input.details as any)?.dob ?? '');
-  const nationality = escapeHtml((input.details as any)?.country ?? '');
-  const rawIdNumber = ((input.details as any)?.id_number ?? '').toString();
-  const maskedIdNumber = rawIdNumber.replace(/.(?=.{4})/g, '•');
-  
-  const payload = {
-    certificateId: `KYC-${input.kycSessionId}-${Date.now()}`,
-    issuedAtPretty,
-    applicant: {
-      fullName,
-      idType,
-      dateOfBirth,
-      nationality,
-    },
-    maskedIdNumber,
-    kyc: {
-      sessionId: input.kycSessionId,
-      notes: '',
-      faceMatch: { similarity: (input as any)?.face_similarity ?? '', threshold: (env.FACE_MATCH_THRESHOLD ?? 85) },
-      docs: [
-        ...(input.selfiePath ? [{ img: `file://${path.resolve(input.selfiePath)}`, label: 'Selfie' }] : []),
-        ...(input.idFrontPath ? [{ img: `file://${path.resolve(input.idFrontPath)}`, label: 'ID Front' }] : []),
-        ...(input.idBackPath ? [{ img: `file://${path.resolve(input.idBackPath)}`, label: 'ID Back' }] : []),
-        ...(input.passportPath ? [{ img: `file://${path.resolve(input.passportPath)}`, label: 'Passport' }] : []),
-      ],
-    },
-    organisation: { name: 'Pay Today', authoriserName: 'Compliance Officer', authoriserRole: 'KYC / AML' },
-    verifyUrl: 'https://verifytoday.io',
-    signature: '—',
-    qrPngDataUrl: '',
-  } as any;
-
-  const html = Mustache.render(template, payload);
-  const browser = await puppeteer.launch({ args: ['--no-sandbox','--disable-setuid-sandbox'] });
-  try {
-    const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'networkidle0' });
-    const pdfBuffer = await page.pdf({ format: 'A4', printBackground: true, margin: { top: '12mm', right: '12mm', bottom: '12mm', left: '12mm' } });
-    await fsp.writeFile(filePath, pdfBuffer);
-  } finally {
-    await browser.close();
-  }
+  await fsp.writeFile(filePath, pdfBuffer);
 
   const stat = fs.statSync(filePath);
   const mimeType = 'application/pdf';
   const sizeBytes = stat.size;
 
   // Persist certificate as a user-scoped KYC document
-  const sessRows = await AppDataSource.query('SELECT TOP 1 user_id FROM kyc_sessions WHERE id=@0', [input.kycSessionId]);
-  const userId = sessRows.length ? String(sessRows[0].user_id) : null;
-  if (userId) {
-    const encPath = encryptPath(filePath);
-    await AppDataSource.query(
-      `INSERT INTO kyc_documents (user_id, doc_key, file_path, mime_type, size_bytes)
-       VALUES (@0,@1,@2,@3,@4)`,
-      [userId, 'kyc_certificate', encPath, mimeType, sizeBytes]
-    );
-  }
+  const encPath = encryptPath(filePath);
+  await AppDataSource.query(
+    `INSERT INTO kyc_documents (user_id, doc_key, file_path, mime_type, size_bytes)
+     VALUES (@0,@1,@2,@3,@4)`,
+    [userId, 'kyc_certificate', encPath, mimeType, sizeBytes]
+  );
+
+  // Insert into certificate registry for verification
+  const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
+  await AppDataSource.query(
+    `INSERT INTO certificate_registry 
+     (certificate_id, user_id, kyc_session_id, signature_hash, issued_at, valid_until)
+     VALUES (@0, @1, @2, @3, GETUTCDATE(), @4)`,
+    [payload.certificateId, userId, input.kycSessionId, payload.signature, validUntil]
+  );
 
   return { filePath, mimeType, sizeBytes };
 }

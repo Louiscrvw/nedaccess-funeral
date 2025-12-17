@@ -1,43 +1,18 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Box, Button, Container, Link, Stack, TextField, Typography, LinearProgress, Card, CardContent, Divider, Chip, IconButton, InputAdornment } from '@mui/material';
-import { Visibility, VisibilityOff, PersonAdd, Phone, Email, Lock, Security } from '@mui/icons-material';
+import { Visibility, VisibilityOff, PersonAdd, Email, Lock, Security } from '@mui/icons-material';
 import { AuthApi } from '../lib/api';
 import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import { useAuthStore } from '../app/auth';
 import { AppFooter } from '../components/AppFooter';
+import { PhoneInput } from '../components/form/PhoneInput';
 import logger from '../lib/logger';
 
 export function RegisterPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [cellPhone, setCellPhone] = useState('');
-
-  const handlePhoneChange = (e: ChangeEvent<HTMLInputElement>) => {
-    let value = e.target.value;
-    
-    // Remove all non-digit characters except +
-    value = value.replace(/[^\d+]/g, '');
-    
-    // If it starts with +264, keep it as is
-    if (value.startsWith('+264')) {
-      // Limit to +264 + 9 digits
-      if (value.length > 13) {
-        value = value.substring(0, 13);
-      }
-    } else if (value.startsWith('264')) {
-      // Convert 264 to +264
-      value = '+' + value;
-    } else if (value.startsWith('0')) {
-      // Convert 0 to +264
-      value = '+264' + value.substring(1);
-    } else if (value.length > 0 && !value.startsWith('+')) {
-      // If it doesn't start with +, add +264
-      value = '+264' + value;
-    }
-    
-    setCellPhone(value);
-  };
+  const [cellPhone, setCellPhone] = useState('+264'); // Initialize with default country code
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -130,8 +105,8 @@ export function RegisterPage() {
     e.preventDefault();
     
     // Basic validation
-    if (!cellPhone.trim()) {
-      setError('Cell phone number is required');
+    if (!cellPhone || cellPhone === '+264') {
+      setError('Mobile number is required');
       return;
     }
     
@@ -157,25 +132,6 @@ export function RegisterPage() {
     // Confirm password validation
     if (password !== confirmPassword) {
       setError('Passwords do not match');
-      return;
-    }
-    
-    // Namibian phone number validation
-    const cleanPhone = cellPhone.replace(/\s/g, '');
-    const namibianPhoneRegex = /^(\+264|264|0)?[0-9]{9}$/;
-    
-    if (!namibianPhoneRegex.test(cleanPhone)) {
-      setError('Please enter a valid Namibian phone number. Format: +264810000000 or 0810000000');
-      return;
-    }
-    
-    // Additional validation: Check if it starts with valid Namibian mobile prefixes
-    const mobilePrefixes = ['81', '82', '83', '84', '85', '86', '87', '88', '89'];
-    const phoneWithoutCountryCode = cleanPhone.replace(/^(\+264|264|0)/, '');
-    const prefix = phoneWithoutCountryCode.substring(0, 2);
-    
-    if (!mobilePrefixes.includes(prefix)) {
-      setError('Please enter a valid Namibian mobile number (prefixes: 81-89)');
       return;
     }
     
@@ -343,34 +299,14 @@ export function RegisterPage() {
 
                   {/* Phone Field */}
                   <Box>
-                    <TextField 
-                      label="Namibian Phone Number" 
-                      type="tel" 
-                      value={cellPhone} 
-                      onChange={handlePhoneChange} 
-                      required 
-                      fullWidth 
-                      placeholder="+264811234567"
-                      variant="outlined"
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start">
-                            <Phone color="action" />
-                          </InputAdornment>
-                        ),
-                      }}
-                      sx={{
-                        '& .MuiOutlinedInput-root': {
-                          borderRadius: 2,
-                          '&:hover .MuiOutlinedInput-notchedOutline': {
-                            borderColor: 'primary.main',
-                          },
-                        }
-                      }}
+                    <PhoneInput
+                      label="Mobile Number"
+                      value={cellPhone}
+                      onChange={setCellPhone}
+                      required
+                      countryCode="+264"
+                      helperText="We'll use this for account verification"
                     />
-                    <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
-                      We'll use this for account verification
-                    </Typography>
                   </Box>
 
                   {/* Password Field */}

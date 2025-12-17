@@ -7,7 +7,8 @@ import {
   renderApplicationApproved, 
   renderApplicationRejected, 
   renderKycPassed, 
-  renderKycFailed, 
+  renderKycFailed,
+  renderKycValidationFailed, 
   renderNewApplicationAdmin, 
   renderAccountLockout, 
   renderAccountExists,
@@ -15,19 +16,22 @@ import {
   renderApplicationUnderReview,
   renderApplicationCompleted,
   renderOfferMade,
+  renderOtpVerification,
   type EmailVerificationData, 
   type PasswordResetData, 
   type ApplicationApprovedData, 
   type ApplicationRejectedData, 
   type KycPassedData, 
-  type KycFailedData, 
+  type KycFailedData,
+  type KycValidationFailedData, 
   type NewApplicationAdminData, 
   type AccountLockoutData, 
   type AccountExistsData,
   type ApplicationSubmittedData,
   type ApplicationUnderReviewData,
   type ApplicationCompletedData,
-  type OfferMadeData
+  type OfferMadeData,
+  type OtpVerificationData
 } from './emailTemplates';
 import { config } from '../config/config';
 
@@ -230,6 +234,21 @@ export async function sendAccountExistsEmail(data: AccountExistsData): Promise<v
 }
 
 /**
+ * Send OTP verification code email
+ */
+export async function sendOtpVerification(data: OtpVerificationData): Promise<void> {
+  const template = await renderOtpVerification(data);
+  
+  await sendMail({
+    to: data.email,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
+  });
+}
+
+/**
  * Send SFTP export failure notification email
  */
 export interface SftpExportFailureData {
@@ -373,6 +392,21 @@ export async function sendApplicationCompleted(data: ApplicationCompletedData): 
  */
 export async function sendOfferMade(data: OfferMadeData): Promise<void> {
   const template = await renderOfferMade(data);
+  
+  await sendMail({
+    to: data.email,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
+  });
+}
+
+/**
+ * Send KYC validation failed email when extracted data doesn't match declared data
+ */
+export async function sendKycValidationFailedEmail(data: KycValidationFailedData): Promise<void> {
+  const template = await renderKycValidationFailed(data);
   
   await sendMail({
     to: data.email,

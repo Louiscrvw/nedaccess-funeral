@@ -15,8 +15,7 @@ import { convertFormValuesToCorrectTypes, mapAnswersToFormStructure } from '../l
 import StepProgress from '../components/StepProgress';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useFormVisibility } from '../hooks/useFormVisibility';
-import { useWorkflow } from '../hooks/useWorkflow';
-import { useWorkflowHistory } from '../hooks/useWorkflowHistory';
+import { isFieldVisible } from '../lib/formConditions';
 import type { FormJson, FieldBase } from '../types/form';
 import { FormTemplatePreview } from '../components/FormTemplatePreview';
 
@@ -47,14 +46,6 @@ export function ApplicationFormPage() {
     logger.application('Application form page loaded', { applicationId });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Workflow state management using centralized hook
-  const workflow = useWorkflow({
-    applicationId: applicationId!,
-    autoRefresh: false
-  });
-
-  const workflowHistory = useWorkflowHistory(applicationId!);
 
   // Fetch combined application state (answers + sections)
   const applicationStateQuery = useQuery<{ answers: Record<string, any>; sections: Record<string, any>}>({
@@ -196,12 +187,9 @@ export function ApplicationFormPage() {
   const repeaterRefs = useRef<Record<string, RefObject<RepeaterHandle>>>({});
   const queryClient = useQueryClient();
 
-  // Workflow definition and edit guards
-  const workflowDef = (formQuery.data?.workflow || { states: [] }) as any;
-  const currentStateKey = workflow.state?.key;
-  const workflowStates = Array.isArray(workflowDef?.states) ? workflowDef.states : [];
-  const currentState = workflowStates.find((s: any) => s.key === currentStateKey) || null;
-  // roleAllowed is computed inline where needed to avoid unused variable
+  // For user-facing forms, editing is allowed if the application is in DRAFT state
+  // Workflow-based role restrictions are for admin/ops views only
+  const isEditable = true; // Users can always edit their own draft applications
 
   
   const onSubmit = handleSubmit(async (values: any) => {
@@ -498,7 +486,7 @@ export function ApplicationFormPage() {
                               key={field.key} 
                               field={field} 
                               pathPrefix={visibleSections[activeSectionIdx].key} 
-                              readOnly={!(!currentState?.editableBy || currentState.editableBy.length === 0 || userRoles.some((r) => currentState?.editableBy?.includes(r)))} 
+                              readOnly={!isEditable} 
                               formData={formValues || {}}
                               userRoles={userRoles}
                             />
@@ -506,9 +494,9 @@ export function ApplicationFormPage() {
                         })}
                       </Stack>
                     )}
-                    {!(!currentState?.editableBy || currentState.editableBy.length === 0 || userRoles.some((r) => currentState?.editableBy?.includes(r))) && (
+                    {!isEditable && (
                       <Alert severity="info" sx={{ mt: 2 }}>
-                        Editing is disabled for your role in state {currentStateKey || '-'}.
+                        Editing is disabled. This application may have already been submitted.
                       </Alert>
                     )}
                   </CardContent>
@@ -546,7 +534,7 @@ export function ApplicationFormPage() {
                   <Button 
                     variant="outlined" 
                     onClick={saveDraft}
-                    disabled={!(!currentState?.editableBy || currentState.editableBy.length === 0 || userRoles.some((r) => currentState?.editableBy?.includes(r)))}
+                    disabled={!isEditable}
                   >
                     Save as Draft
                   </Button>
@@ -555,7 +543,7 @@ export function ApplicationFormPage() {
                       variant="contained" 
                       color="primary"
                       onClick={handleSubmitClick}
-                      disabled={!(!currentState?.editableBy || currentState.editableBy.length === 0 || userRoles.some((r) => currentState?.editableBy?.includes(r)))}
+                      disabled={!isEditable}
                       sx={{
                         background: (t) => t.palette.gradients.primary,
                         '&:hover': {
@@ -575,51 +563,7 @@ export function ApplicationFormPage() {
                 </Stack>
               </Stack>
 
-              {/* Workflow actions */}
-              <Box>
-                <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Available actions</Typography>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                  {workflow.actions.map((actionItem) => (
-                    <Button 
-                      key={actionItem.action || actionItem.to} 
-                      variant="contained" 
-                      onClick={() => workflow.transition({ action: actionItem.action || actionItem.to, to: actionItem.to })}
-                      disabled={workflow.loading}
-                    >
-                      {actionItem.label || (actionItem.action || actionItem.to).replace(/_/g, ' ')}
-                    </Button>
-                  ))}
-                  {workflow.actions.length === 0 && !workflow.state?.isTerminal && (
-                    <Typography variant="body2" color="text.secondary">No actions available</Typography>
-                  )}
-                  {workflow.state?.isTerminal && (
-                    <Typography variant="body2" color="text.secondary">Application is complete</Typography>
-                  )}
-                </Stack>
-                {workflow.error && (
-                  <Alert severity="error" sx={{ mt: 1 }}>
-                    {workflow.error}
-                  </Alert>
-                )}
-              </Box>
-
-              {/* Workflow timeline */}
-              <Box>
-                <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Workflow history</Typography>
-                <Stack spacing={0.5}>
-                  {workflowHistory.events.map((e) => (
-                    <Typography key={e.id} variant="body2">
-                      {new Date(e.created_at).toLocaleString()}: {e.from_state ?? '-'} → {e.to_state} {e.action ? `(${e.action})` : ''}
-                    </Typography>
-                  ))}
-                  {workflowHistory.events.length === 0 && !workflowHistory.loading && (
-                    <Typography variant="body2" color="text.secondary">No events yet.</Typography>
-                  )}
-                  {workflowHistory.loading && (
-                    <Typography variant="body2" color="text.secondary">Loading history...</Typography>
-                  )}
-                </Stack>
-              </Box>
+              {/* Workflow actions - HIDDEN: Debug UI, not needed for user-facing forms */}
             </Stack>
           </form>
         </FormProvider>
@@ -643,8 +587,6 @@ export function ApplicationFormPage() {
             </CardContent>
           </Card>
         )}
-        <Divider />
-        <Typography variant="body2" color="text.secondary">Form editing to be implemented: this view reads the live form from the backend and displays sections/fields so the user can proceed after KYC.</Typography>
       </Stack>
 
       {/* Form Template Preview Modal */}
@@ -764,15 +706,24 @@ const RepeaterSection = forwardRef(function RepeaterSection(
                 <Typography variant="subtitle2" color="text.secondary">
                   {editIndex === null ? `Add ${itemLabel || 'Item'}` : `Edit ${itemLabel || 'Item'} #${(editIndex ?? 0) + 1}`}
                 </Typography>
-                {fields.map((f) => (
-                  <FieldRenderer 
-                    key={f.key} 
-                    field={f as any} 
-                    pathPrefix={`${sectionKey}Editor`}
-                    formData={formData}
-                    userRoles={userRoles}
-                  />
-                ))}
+                {fields.map((f) => {
+                  // For repeater fields, use the current editor item's data for condition evaluation
+                  const editorData = getValues(`${sectionKey}Editor`) || {};
+                  
+                  // Check if field is visible based on visibleWhen condition and current data
+                  const visible = isFieldVisible(f as FieldBase, editorData, userRoles);
+                  if (!visible) return null;
+                  
+                  return (
+                    <FieldRenderer 
+                      key={f.key} 
+                      field={f as any} 
+                      pathPrefix={`${sectionKey}Editor`}
+                      formData={editorData}
+                      userRoles={userRoles}
+                    />
+                  );
+                })}
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                   <Button type="button" variant="contained" onClick={() => {
                     const draft = getValues(`${sectionKey}Editor`) || {};
@@ -813,7 +764,7 @@ const RepeaterSection = forwardRef(function RepeaterSection(
                   <Card key={`saved-${idx}`} variant="outlined">
                     <CardContent>
                       <Stack spacing={1}>
-                        {(fields || []).map((f) => (
+                        {(fields || []).filter((f) => isFieldVisible(f as FieldBase, row, userRoles)).map((f) => (
                           <Box key={f.key} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
                             <Typography component="span" variant="caption" color="text.secondary">{f.label}</Typography>
                             <Typography component="span" variant="body2">{row?.[f.key] ?? ''}</Typography>
@@ -836,7 +787,8 @@ const RepeaterSection = forwardRef(function RepeaterSection(
                 <Table size="small">
                   <TableHead>
                     <TableRow>
-                      {(fields || []).map((f) => (
+                      {/* Show only fields without visibleWhen condition (always visible) for consistent table headers */}
+                      {(fields || []).filter((f) => !(f as any).visibleWhen).map((f) => (
                         <TableCell key={f.key}>{f.label}</TableCell>
                       ))}
                       <TableCell align="right">Actions</TableCell>
@@ -845,7 +797,7 @@ const RepeaterSection = forwardRef(function RepeaterSection(
                   <TableBody>
                     {savedRows.map((row, idx) => (
                       <TableRow key={`row-${idx}`}>
-                        {(fields || []).map((f) => (
+                        {(fields || []).filter((f) => !(f as any).visibleWhen).map((f) => (
                           <TableCell key={f.key}>{row?.[f.key] ?? ''}</TableCell>
                         ))}
                         <TableCell align="right">

@@ -437,7 +437,7 @@ export async function getSubmittedApplicationsWithPagination(
 	const params: any[] = [];
 	
 	// Default to all post-submission statuses if not specified
-	const statusList = statuses || ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION'];
+	const statusList = statuses || ['SUBMITTED', 'UNDER_REVIEW', 'OFFERED', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'COMPLETED', 'ONBOARDED'];
 	
 	// Build status IN clause
 	const statusPlaceholders = statusList.map((_, i) => `@${params.length + i}`).join(',');
@@ -505,7 +505,7 @@ export async function countSubmittedApplications(searchQuery: string | null, sta
 	const params: any[] = [];
 	
 	// Default to all post-submission statuses if not specified
-	const statusList = statuses || ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION'];
+	const statusList = statuses || ['SUBMITTED', 'UNDER_REVIEW', 'OFFERED', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'COMPLETED', 'ONBOARDED'];
 	
 	// Build status IN clause
 	const statusPlaceholders = statusList.map((_, i) => `@${params.length + i}`).join(',');
@@ -933,6 +933,42 @@ export async function saveOfferDecision(
 			runner
 		);
 	}
+}
+
+/**
+ * Check if application has complete offer data
+ * @param applicationId - Application ID
+ * @param runner - Optional query runner
+ * @returns True if all required offer fields exist
+ */
+export async function hasCompleteOffer(
+	applicationId: number,
+	runner?: QueryRunner
+): Promise<boolean> {
+	const requiredKeys = [
+		'offer.approved_amount',
+		'offer.interest_rate',
+		'offer.loan_term_months',
+		'offer.monthly_payment',
+		'offer.expires_at'
+	];
+	
+	const sql = `
+		SELECT COUNT(DISTINCT field_key) as count
+		FROM application_answers
+		WHERE application_id = @0
+			AND field_key IN (@1, @2, @3, @4, @5)
+			AND field_value IS NOT NULL
+			AND field_value != 'null'
+	`;
+	
+	const rows = await runQuery<{ count: number }[]>(
+		sql,
+		[applicationId, ...requiredKeys],
+		runner
+	);
+	
+	return rows[0]?.count === requiredKeys.length;
 }
 
 

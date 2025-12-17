@@ -1,42 +1,98 @@
-import { Router } from 'express';
-import { requireRole, requireAuth } from '../middleware/auth';
-import { buildCertificatePayload, renderCertificatePdf } from '../services/certificates';
-import { loadApplication, loadIdentityForApp, loadLatestKycSummary } from '../services/certificates.loaders';
-import { audit } from '../services/audit';
+import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
+import { config } from '../config/config';
+import { certificates as QCertificates } from '../queries';
+import { AppDataSource } from '../config/typeorm.ops';
 
-export const router = Router();
+const router = Router();
 
-router.get('/certificates/:applicationId.pdf', requireAuth, requireRole('admin'), async (req, res, next) => {
-  try {
-    const applicationId = Number(req.params.applicationId);
-    const [application, kyc, identity] = await Promise.all([
-      loadApplication(applicationId),
-      loadLatestKycSummary(applicationId),
-      loadIdentityForApp(applicationId),
-    ]);
-    if (!application) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Application not found' } });
-    if (application.status !== 'SUBMITTED') return res.status(409).json({ error: { code: 'CONFLICT', message: 'Certificate available only for SUBMITTED applications' } });
-    if (!kyc || kyc.status !== 'PASSED') return res.status(409).json({ error: { code: 'CONFLICT', message: 'KYC not PASSED' } });
-    if (!identity) return res.status(409).json({ error: { code: 'CONFLICT', message: 'No identity extracted' } });
-
-    const payload = await buildCertificatePayload({
-      application,
-      identity: identity as any,
-      kyc: { id: kyc.id, status: 'PASSED', face_similarity: kyc.face_similarity, ...(kyc.selfieQuality ? { selfieQuality: kyc.selfieQuality } : {}), ...(kyc.notes ? { notes: kyc.notes } : {}), docs: kyc.docs },
-      orgName: 'Pay Today',
-      publicVerifyBaseUrl: (await import('../config/config')).config.certificates.publicVerifyUrl || 'https://verifytoday.io',
-      secret: (await import('../config/config')).config.certificates.signingSecret || 'changeme',
+/**
+ * GET /api/certificates/verify/:certificateId?sig=xxx
+ * Public endpoint to verify certificate authenticity
+ * Requires signature parameter from QR code for security
+ */
+router.get('/verify/:certificateId', async (req: Request, res: Response) => {
+  const { certificateId } = req.params;
+  const { sig } = req.query;
+  
+  if (!certificateId) {
+    return res.status(400).json({ 
+      error: 'missing_certificate_id',
+      message: 'Certificate ID is required'
     });
-    const pdf = await renderCertificatePdf(payload);
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="KYC_Certificate_${applicationId}.pdf"`);
-    await audit({ actorId: req.user!.id, action: 'certificate.issue', resourceType: 'application', resourceId: String(applicationId), applicationId: String(applicationId), ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { certId: payload.certificateId } });
-    res.send(pdf);
-  } catch (e) {
-    next(e);
+  }
+  
+  if (!sig || typeof sig !== 'string') {
+    return res.status(400).json({ 
+      error: 'missing_signature',
+      message: 'Signature parameter required for verification'
+    });
+  }
+  
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // Lookup certificate
+    const certs = await QCertificates.getCertificateForVerification(certificateId);
+    
+    if (certs.length === 0) {
+      return res.status(404).json({ 
+        valid: false,
+        message: 'Certificate not found'
+      });
+    }
+    
+    const cert = certs[0];
+    
+    // Recompute signature to verify authenticity
+    const secret = config.certificates.signingSecret || 'changeme';
+    const expectedSig = crypto.createHmac('sha256', secret)
+      .update(`${certificateId}.${cert.kyc_session_id}.${cert.user_id}`)
+      .digest('hex');
+    
+    if (sig !== expectedSig) {
+      return res.status(403).json({ 
+        valid: false,
+        message: 'Invalid signature - certificate may have been tampered with'
+      });
+    }
+    
+    // Check if revoked
+    if (cert.revoked_at) {
+      return res.status(200).json({
+        valid: false,
+        message: 'Certificate has been revoked',
+        revoked_at: cert.revoked_at,
+        revoked_reason: cert.revoked_reason
+      });
+    }
+    
+    // Check if expired
+    const now = new Date();
+    const validUntil = cert.valid_until ? new Date(cert.valid_until) : null;
+    if (validUntil && now > validUntil) {
+      return res.status(200).json({
+        valid: false,
+        message: 'Certificate has expired',
+        issued_at: cert.issued_at,
+        expired_at: cert.valid_until
+      });
+    }
+    
+    // Valid certificate - return minimal info (as per plan requirements)
+    return res.status(200).json({
+      valid: true,
+      issued_at: cert.issued_at,
+      expires_at: cert.valid_until,
+      issuer: 'Nedbank Namibia'
+    });
+  } catch (error: any) {
+    console.error('[CERTIFICATE_VERIFY] Error:', error);
+    return res.status(500).json({ 
+      error: 'verification_failed',
+      message: 'Failed to verify certificate'
+    });
   }
 });
 
 export default router;
-
-

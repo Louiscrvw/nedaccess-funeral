@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, type ChangeEvent } from 'react';
+import { useState, useEffect, type ChangeEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box,
@@ -41,15 +41,20 @@ import { CameraCapture } from '../components/CameraCapture';
 import { DocumentPreview } from '../components/DocumentPreview';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import StepperHeader from '../components/kyc/StepperHeader';
+import AddressEntryStep from '../components/kyc/AddressEntryStep';
+import PostalAddressEntryStep from '../components/kyc/PostalAddressEntryStep';
 import { PhoneInput } from '../components/form/PhoneInput';
 import { FormErrorSummary } from '../components/form/FormErrorSummary';
 import { useFormErrors } from '../hooks/useFormErrors';
 import { validateEmail, validatePhone, validateName } from '../lib/validators';
+import { LinkExistingUserDialog } from '../components/agent/LinkExistingUserDialog';
 
 const steps = [
   'Search or Create Client',
   'Upload ID Documents',
   'Enter Identity Details',
+  'Residential Address',
+  'Postal Address',
   'Employment Details (Optional)',
   'Review & Submit'
 ];
@@ -87,6 +92,7 @@ interface IdentityData {
   idNumber: string;
   // Extended identity fields
   maritalStatus?: string;
+  qualificationLevel?: string;
   // Spouse details (for married in community of property)
   marriedInCommunityOfProperty?: boolean;
   spouseFirstName?: string;
@@ -101,13 +107,35 @@ interface IdentityData {
   passportExpiryDate?: string;
   passportIssuePlace?: string;
   passportIssueCountry?: string;
-  // Address (backward compatibility)
-  address?: string;
+  // Compliance fields
+  hasMultipleCitizenships?: boolean;
+  isUsCitizen?: boolean;
+  hasForeignTaxObligations?: boolean;
+  complianceDetails?: string;
+}
+
+interface AddressData {
+  unitNumber?: string;
+  buildingName?: string;
+  streetNumber?: string;
+  streetName?: string;
+  addressLine1: string;
   addressLine2?: string;
   suburb?: string;
-  city?: string;
-  region?: string;
-  country?: string;
+  city: string;
+  region: string;
+  country: string;
+  postalCode?: string;
+}
+
+interface PostalAddressData {
+  postalType?: 'PO_BOX' | 'PRIVATE_BAG';
+  postalIdentifier?: string;
+  addressLine1: string;
+  addressLine2?: string;
+  city: string;
+  region: string;
+  country: string;
   postalCode?: string;
 }
 
@@ -135,6 +163,16 @@ export default function AgentKycWizardPage() {
   const [activeStep, setActiveStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  
+  // Conflict handling for duplicate ID numbers
+  const [conflictUser, setConflictUser] = useState<{
+    userId: string;
+    email: string;
+    firstName?: string;
+    lastName?: string;
+    kycStatus: string;
+  } | null>(null);
+  const [showLinkDialog, setShowLinkDialog] = useState(false);
   
   // Step 0: Search or Create Client
   const [searchMode, setSearchMode] = useState<'search' | 'create'>('search');
@@ -167,6 +205,31 @@ export default function AgentKycWizardPage() {
   const [currentCaptureRole, setCurrentCaptureRole] = useState<'ID_FRONT' | 'ID_BACK' | null>(null);
   
   // Step 2: Identity Details
+  const [residentialAddress, setResidentialAddress] = useState<AddressData>({
+    unitNumber: '',
+    buildingName: '',
+    streetNumber: '',
+    streetName: '',
+    addressLine1: '',
+    addressLine2: '',
+    suburb: '',
+    city: '',
+    region: '',
+    country: '',
+    postalCode: ''
+  });
+
+  const [postalAddress, setPostalAddress] = useState<PostalAddressData>({
+    postalType: undefined,
+    postalIdentifier: '',
+    addressLine1: '',
+    addressLine2: '',
+    city: '',
+    region: '',
+    country: '',
+    postalCode: ''
+  });
+
   const [identityData, setIdentityData] = useState<IdentityData>({
     title: '',
     firstName: '',
@@ -178,6 +241,7 @@ export default function AgentKycWizardPage() {
     idType: '',
     idNumber: '',
     maritalStatus: '',
+    qualificationLevel: '',
     marriedInCommunityOfProperty: false,
     spouseFirstName: '',
     spouseLastName: '',
@@ -189,14 +253,7 @@ export default function AgentKycWizardPage() {
     passportIssueDate: '',
     passportExpiryDate: '',
     passportIssuePlace: '',
-    passportIssueCountry: '',
-    address: '',
-    addressLine2: '',
-    suburb: '',
-    city: '',
-    region: '',
-    country: 'NA',
-    postalCode: ''
+    passportIssueCountry: ''
   });
   
   // Step 3: Employment Details
@@ -438,16 +495,26 @@ export default function AgentKycWizardPage() {
         spouseFirstName: identity.spouseFirstName || prev.spouseFirstName,
         spouseLastName: identity.spouseLastName || prev.spouseLastName,
         spouseIdNumber: identity.spouseIdNumber || prev.spouseIdNumber,
-        spouseDateOfBirth: formattedSpouseDob || prev.spouseDateOfBirth,
-        // Address fields from address table or extractedData
-        address: addressData?.addressLine1 || addressData?.address || prev.address,
-        addressLine2: addressData?.addressLine2 || prev.addressLine2,
-        suburb: addressData?.suburb || prev.suburb,
-        city: addressData?.city || prev.city,
-        region: addressData?.region || prev.region,
-        country: addressData?.country || prev.country,
-        postalCode: addressData?.postalCode || prev.postalCode,
+        spouseDateOfBirth: formattedSpouseDob || prev.spouseDateOfBirth
       }));
+      
+      // Pre-fill address data if available
+      if (addressData) {
+        setResidentialAddress(prev => ({
+          ...prev,
+          unitNumber: addressData.unitNumber || prev.unitNumber,
+          buildingName: addressData.buildingName || prev.buildingName,
+          streetNumber: addressData.streetNumber || prev.streetNumber,
+          streetName: addressData.streetName || prev.streetName,
+          addressLine1: addressData.addressLine1 || prev.addressLine1,
+          addressLine2: addressData.addressLine2 || prev.addressLine2,
+          suburb: addressData.suburb || prev.suburb,
+          city: addressData.city || prev.city,
+          region: addressData.region || prev.region,
+          country: addressData.country || prev.country,
+          postalCode: addressData.postalCode || prev.postalCode
+        }));
+      }
       
       // Pre-fill employment data if available
       if (employment) {
@@ -758,6 +825,7 @@ export default function AgentKycWizardPage() {
           idNumber: identityData.idNumber,
           // Extended identity fields
           ...(identityData.maritalStatus && { maritalStatus: identityData.maritalStatus }),
+          ...(identityData.qualificationLevel && { qualificationLevel: identityData.qualificationLevel }),
           ...(identityData.placeOfBirth && { placeOfBirth: identityData.placeOfBirth }),
           ...(identityData.countryOfBirth && { countryOfBirth: identityData.countryOfBirth }),
           ...(identityData.residenceStatus && { residenceStatus: identityData.residenceStatus }),
@@ -766,14 +834,23 @@ export default function AgentKycWizardPage() {
           ...(documentType === 'PASSPORT' && identityData.passportExpiryDate && { passportExpiryDate: identityData.passportExpiryDate }),
           ...(documentType === 'PASSPORT' && identityData.passportIssuePlace && { passportIssuePlace: identityData.passportIssuePlace }),
           ...(documentType === 'PASSPORT' && identityData.passportIssueCountry && { passportIssueCountry: identityData.passportIssueCountry }),
-          // Address fields
-          ...(identityData.address && { address: identityData.address }),
-          ...(identityData.addressLine2 && { addressLine2: identityData.addressLine2 }),
-          ...(identityData.suburb && { suburb: identityData.suburb }),
-          ...(identityData.city && { city: identityData.city }),
-          ...(identityData.region && { region: identityData.region }),
-          ...(identityData.country && { country: identityData.country }),
-          ...(identityData.postalCode && { postalCode: identityData.postalCode })
+          // Compliance fields
+          ...(identityData.hasMultipleCitizenships !== undefined && { hasMultipleCitizenships: identityData.hasMultipleCitizenships }),
+          ...(identityData.isUsCitizen !== undefined && { isUsCitizen: identityData.isUsCitizen }),
+          ...(identityData.hasForeignTaxObligations !== undefined && { hasForeignTaxObligations: identityData.hasForeignTaxObligations }),
+          ...(identityData.complianceDetails && { complianceDetails: identityData.complianceDetails }),
+          // Residential address fields (for backwards compatibility - backend expects them here)
+          ...(residentialAddress.unitNumber && { unitNumber: residentialAddress.unitNumber }),
+          ...(residentialAddress.buildingName && { buildingName: residentialAddress.buildingName }),
+          ...(residentialAddress.streetNumber && { streetNumber: residentialAddress.streetNumber }),
+          ...(residentialAddress.streetName && { streetName: residentialAddress.streetName }),
+          addressLine1: residentialAddress.addressLine1,
+          ...(residentialAddress.addressLine2 && { addressLine2: residentialAddress.addressLine2 }),
+          ...(residentialAddress.suburb && { suburb: residentialAddress.suburb }),
+          city: residentialAddress.city,
+          region: residentialAddress.region,
+          country: residentialAddress.country,
+          ...(residentialAddress.postalCode && { postalCode: residentialAddress.postalCode })
         },
         // Include employment data if provided
         ...(hasEmploymentData && {
@@ -807,9 +884,18 @@ export default function AgentKycWizardPage() {
         hasEmployment: hasEmploymentData
       });
       
-      setActiveStep(4); // Updated to new review step index
+      setActiveStep(6); // Move to review/result step
     } catch (err: any) {
       logger.error('AGENT_KYC_WIZARD', 'KYC submission failed', { error: err });
+      
+      // Handle duplicate ID conflict (409)
+      if (err?.response?.status === 409 && err?.response?.data?.existingUser) {
+        setConflictUser(err.response.data.existingUser);
+        setShowLinkDialog(true);
+        setLoading(false);
+        return;
+      }
+      
       const errorMsg = err?.response?.data?.message || err?.response?.data?.error || 'KYC submission failed';
       setError(errorMsg);
       showError('Verification Failed', errorMsg);
@@ -855,10 +941,38 @@ export default function AgentKycWizardPage() {
         setError('Client must be at least 18 years old');
         return;
       }
-      setActiveStep(3); // Move to employment step
+      setActiveStep(3); // Move to residential address step
     } else if (activeStep === 3) {
+      // Validate residential address
+      const missingAddressFields: string[] = [];
+      if (!residentialAddress.addressLine1?.trim()) missingAddressFields.push('Address Line 1');
+      if (!residentialAddress.city?.trim()) missingAddressFields.push('City');
+      if (!residentialAddress.region?.trim()) missingAddressFields.push('Region');
+      if (!residentialAddress.country?.trim()) missingAddressFields.push('Country');
+      
+      if (missingAddressFields.length > 0) {
+        setError(`Please fill in the following required fields: ${missingAddressFields.join(', ')}`);
+        return;
+      }
+      setActiveStep(4); // Move to postal address step
+    } else if (activeStep === 4) {
+      // Validate postal address
+      const missingPostalFields: string[] = [];
+      if (!postalAddress.postalType) missingPostalFields.push('Postal Type');
+      if (!postalAddress.postalIdentifier?.trim()) missingPostalFields.push(postalAddress.postalType === 'PO_BOX' ? 'PO Box Number' : 'Private Bag Number');
+      if (!postalAddress.addressLine1?.trim()) missingPostalFields.push('Address Line 1');
+      if (!postalAddress.city?.trim()) missingPostalFields.push('City');
+      if (!postalAddress.region?.trim()) missingPostalFields.push('Region');
+      if (!postalAddress.country?.trim()) missingPostalFields.push('Country');
+      
+      if (missingPostalFields.length > 0) {
+        setError(`Please fill in the following required fields: ${missingPostalFields.join(', ')}`);
+        return;
+      }
+      setActiveStep(5); // Move to employment step
+    } else if (activeStep === 5) {
       // Employment step is optional - just move to review
-      setActiveStep(4); // Move to review
+      setActiveStep(6); // Move to review
     }
     
     // Scroll to top when moving to next step
@@ -887,8 +1001,12 @@ export default function AgentKycWizardPage() {
       case 2:
         return renderIdentityForm();
       case 3:
-        return renderEmploymentForm();
+        return renderResidentialAddressForm();
       case 4:
+        return renderPostalAddressForm();
+      case 5:
+        return renderEmploymentForm();
+      case 6:
         return renderReviewAndSubmit();
       default:
         return null;
@@ -1491,6 +1609,79 @@ export default function AgentKycWizardPage() {
               </Select>
             </FormControl>
           </Stack>
+
+          <FormControl fullWidth>
+            <InputLabel>Qualification Level</InputLabel>
+            <Select
+              value={identityData.qualificationLevel || ''}
+              onChange={(e) => handleIdentityChange('qualificationLevel', e.target.value)}
+              label="Qualification Level"
+            >
+              <MenuItem value="">Not specified</MenuItem>
+              <MenuItem value="Graduate">Graduate</MenuItem>
+              <MenuItem value="Other">Other</MenuItem>
+              <MenuItem value="Postgraduate degree (Other)">Postgraduate degree (Other)</MenuItem>
+              <MenuItem value="Postgraduate degree in a specialised field">Postgraduate degree in a specialised field</MenuItem>
+            </Select>
+          </FormControl>
+
+          {/* Compliance Information */}
+          <Divider sx={{ my: 2 }} />
+          <Typography variant="subtitle1" color="text.secondary" sx={{ mb: 2 }}>
+            Compliance Information
+          </Typography>
+
+          <FormControl component="fieldset">
+            <FormLabel component="legend">Do you hold multiple citizenships?</FormLabel>
+            <RadioGroup
+              row
+              value={identityData.hasMultipleCitizenships === undefined ? '' : identityData.hasMultipleCitizenships ? 'yes' : 'no'}
+              onChange={(e) => handleIdentityChange('hasMultipleCitizenships', e.target.value === 'yes')}
+            >
+              <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+              <FormControlLabel value="no" control={<Radio />} label="No" />
+            </RadioGroup>
+          </FormControl>
+
+          <FormControl component="fieldset">
+            <FormLabel component="legend">Are you a US Citizen?</FormLabel>
+            <RadioGroup
+              row
+              value={identityData.isUsCitizen === undefined ? '' : identityData.isUsCitizen ? 'yes' : 'no'}
+              onChange={(e) => handleIdentityChange('isUsCitizen', e.target.value === 'yes')}
+            >
+              <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+              <FormControlLabel value="no" control={<Radio />} label="No" />
+            </RadioGroup>
+          </FormControl>
+
+          <FormControl component="fieldset">
+            <FormLabel component="legend">Do you have any Tax obligations, Tax liabilities or Tax outside of Namibia?</FormLabel>
+            <RadioGroup
+              row
+              value={identityData.hasForeignTaxObligations === undefined ? '' : identityData.hasForeignTaxObligations ? 'yes' : 'no'}
+              onChange={(e) => handleIdentityChange('hasForeignTaxObligations', e.target.value === 'yes')}
+            >
+              <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+              <FormControlLabel value="no" control={<Radio />} label="No" />
+            </RadioGroup>
+          </FormControl>
+
+          {/* Show details field if any compliance flag is true */}
+          {(identityData.hasMultipleCitizenships || identityData.isUsCitizen || identityData.hasForeignTaxObligations) && (
+            <TextField
+              fullWidth
+              required
+              multiline
+              rows={3}
+              label="Compliance Details (Required)"
+              value={identityData.complianceDetails || ''}
+              onChange={(e) => handleIdentityChange('complianceDetails', e.target.value)}
+              placeholder="Please provide details about your multiple citizenships, US citizenship, or foreign tax obligations"
+              helperText={`${(identityData.complianceDetails || '').length} / 1000 characters`}
+              inputProps={{ maxLength: 1000 }}
+            />
+          )}
           
           {/* Show married in community of property question when married */}
           {identityData.maritalStatus === 'MARRIED' && (
@@ -1664,99 +1855,46 @@ export default function AgentKycWizardPage() {
           )}
           
           <Divider />
-          
-          <Typography variant="subtitle1" fontWeight={600}>Address (Optional)</Typography>
-          
-          <TextField
-            fullWidth
-            label="Street Address"
-            value={identityData.address}
-            onChange={(e) => handleIdentityChange('address', e.target.value)}
-          />
-          
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField
-              fullWidth
-              label="Address Line 2"
-              value={identityData.addressLine2}
-              onChange={(e) => handleIdentityChange('addressLine2', e.target.value)}
-            />
-            <TextField
-              fullWidth
-              label="Suburb"
-              value={identityData.suburb}
-              onChange={(e) => handleIdentityChange('suburb', e.target.value)}
-            />
-          </Stack>
-          
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField
-              fullWidth
-              label="City"
-              value={identityData.city}
-              onChange={(e) => handleIdentityChange('city', e.target.value)}
-            />
-            <FormControl fullWidth>
-              <InputLabel>Region</InputLabel>
-              <Select
-                value={identityData.region || ''}
-                onChange={(e) => handleIdentityChange('region', e.target.value)}
-                label="Region"
-              >
-                <MenuItem value="">None</MenuItem>
-                <MenuItem value="Erongo">Erongo</MenuItem>
-                <MenuItem value="Hardap">Hardap</MenuItem>
-                <MenuItem value="Karas">Karas</MenuItem>
-                <MenuItem value="Kavango East">Kavango East</MenuItem>
-                <MenuItem value="Kavango West">Kavango West</MenuItem>
-                <MenuItem value="Khomas">Khomas</MenuItem>
-                <MenuItem value="Kunene">Kunene</MenuItem>
-                <MenuItem value="Ohangwena">Ohangwena</MenuItem>
-                <MenuItem value="Omaheke">Omaheke</MenuItem>
-                <MenuItem value="Omusati">Omusati</MenuItem>
-                <MenuItem value="Oshana">Oshana</MenuItem>
-                <MenuItem value="Oshikoto">Oshikoto</MenuItem>
-                <MenuItem value="Otjozondjupa">Otjozondjupa</MenuItem>
-                <MenuItem value="Zambezi">Zambezi</MenuItem>
-              </Select>
-            </FormControl>
-          </Stack>
-          
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField
-              fullWidth
-              label="Postal Code"
-              value={identityData.postalCode}
-              onChange={(e) => handleIdentityChange('postalCode', e.target.value)}
-            />
-            <FormControl fullWidth>
-              <InputLabel>Country *</InputLabel>
-              <Select
-                value={identityData.country || ''}
-                onChange={(e) => {
-                  handleIdentityChange('country', e.target.value);
-                  formErrors.clearFieldError('country');
-                }}
-                label="Country *"
-              >
-                {countryOptions && countryOptions.length > 0 ? (
-                  countryOptions.map((option) => (
-                    <MenuItem key={option.value} value={option.value}>
-                      {option.label}
-                    </MenuItem>
-                  ))
-                ) : (
-                  <MenuItem value="NA">Namibia</MenuItem>
-                )}
-              </Select>
-            </FormControl>
-          </Stack>
         </Stack>
             </CardContent>
           </Card>
         );
 
-  // Step 3: Employment Form (Optional)
+  // Step 3: Residential Address Form
+  const renderResidentialAddressForm = () => {
+    const handleAddressChange = (field: keyof AddressData, value: any) => {
+      setResidentialAddress(prev => ({ ...prev, [field]: value }));
+    };
+
+    return (
+      <Card variant="outlined" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 3 }}>
+        <CardContent sx={{ p: 4 }}>
+          <Typography variant="h6" sx={{ mb: 3 }}>Residential Address</Typography>
+          <AddressEntryStep 
+            data={residentialAddress} 
+            onChange={setResidentialAddress}
+          />
+        </CardContent>
+      </Card>
+    );
+  };
+
+  // Step 4: Postal Address Form
+  const renderPostalAddressForm = () => {
+    return (
+      <Card variant="outlined" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 3 }}>
+        <CardContent sx={{ p: 4 }}>
+          <Typography variant="h6" sx={{ mb: 3 }}>Postal Address</Typography>
+          <PostalAddressEntryStep 
+            data={postalAddress} 
+            onChange={setPostalAddress}
+          />
+        </CardContent>
+      </Card>
+    );
+  };
+
+  // Step 5: Employment Form (Optional)
   const renderEmploymentForm = () => {
     const handleEmploymentChange = (field: keyof EmploymentData, value: any) => {
       setEmploymentData(prev => ({ ...prev, [field]: value }));
@@ -2079,11 +2217,36 @@ export default function AgentKycWizardPage() {
                 <Typography variant="body2">
                   <strong>ID Number:</strong> {identityData.idNumber}
                 </Typography>
-                {identityData.address && (
-                  <Typography variant="body2">
-                    <strong>Address:</strong> {identityData.address}, {identityData.city}, {identityData.postalCode}, {identityData.country}
-                  </Typography>
-                )}
+                <Typography variant="body2" sx={{ mt: 2 }}>
+                  <strong>Residential Address:</strong>
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ pl: 2 }}>
+                  {residentialAddress.addressLine1}
+                  {residentialAddress.addressLine2 && <>, {residentialAddress.addressLine2}</>}
+                  <br />
+                  {residentialAddress.suburb && <>{residentialAddress.suburb}, </>}
+                  {residentialAddress.city}, {residentialAddress.region}
+                  <br />
+                  {residentialAddress.country} {residentialAddress.postalCode || ''}
+                </Typography>
+                
+                <Typography variant="body2" sx={{ mt: 2 }}>
+                  <strong>Postal Address:</strong>
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ pl: 2 }}>
+                  {postalAddress.postalType && postalAddress.postalIdentifier && (
+                    <>
+                      {postalAddress.postalType === 'PO_BOX' ? 'PO Box' : 'Private Bag'} {postalAddress.postalIdentifier}
+                      <br />
+                    </>
+                  )}
+                  {postalAddress.addressLine1}
+                  {postalAddress.addressLine2 && <>, {postalAddress.addressLine2}</>}
+                  <br />
+                  {postalAddress.city}, {postalAddress.region}
+                  <br />
+                  {postalAddress.country} {postalAddress.postalCode || ''}
+                </Typography>
               </Stack>
             </Paper>
             
@@ -2238,7 +2401,7 @@ export default function AgentKycWizardPage() {
       </Box>
 
               {/* Navigation Footer */}
-      {activeStep < 4 && (
+      {activeStep < 6 && (
                 <Box 
                   sx={{ 
                     p: 4, 
@@ -2280,7 +2443,7 @@ export default function AgentKycWizardPage() {
                         py: 1.5
                       }}
                     >
-                      {activeStep === 3 ? 'Continue to Review' : 'Next'}
+                      {activeStep === 5 ? 'Continue to Review' : 'Next'}
             </Button>
         </Stack>
                 </Box>
@@ -2300,6 +2463,22 @@ export default function AgentKycWizardPage() {
           setCurrentCaptureRole(null);
         }}
       />
+
+      {/* Link Existing User Dialog */}
+      {conflictUser && (
+        <LinkExistingUserDialog
+          open={showLinkDialog}
+          onClose={() => {
+            setShowLinkDialog(false);
+            setConflictUser(null);
+          }}
+          existingUser={conflictUser}
+          onLinkSuccess={() => {
+            showSuccess('User Linked', 'Existing user linked to your client list successfully');
+            navigate('/agent/clients');
+          }}
+        />
+      )}
     </Box>
   );
 }

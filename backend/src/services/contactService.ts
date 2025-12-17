@@ -1,5 +1,6 @@
 import { AppDataSource } from '../config/typeorm.ops';
 import { QueryRunner } from 'typeorm';
+import { validatePhoneNumber } from '../utils/phoneValidation';
 
 export interface ContactData {
   mobileCountryCode?: string;
@@ -19,6 +20,17 @@ export async function upsertContactDetails(
   contactData: ContactData,
   queryRunner?: QueryRunner
 ): Promise<void> {
+  // Validate phone number if provided
+  if (contactData.mobileCountryCode && contactData.mobileNumber) {
+    const validation = validatePhoneNumber(
+      contactData.mobileCountryCode,
+      contactData.mobileNumber
+    );
+    if (!validation.valid) {
+      throw new Error(validation.error);
+    }
+  }
+
   const qr = queryRunner || AppDataSource.createQueryRunner();
   const shouldRelease = !queryRunner;
 

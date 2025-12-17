@@ -10,6 +10,17 @@ export interface ValidationResult {
   error?: string;
 }
 
+// Country-specific phone validation rules
+export const PHONE_VALIDATION_RULES: Record<string, { length: number; name: string; example: string }> = {
+  '+264': { length: 9, name: 'Namibia', example: '812345678' },
+  '+27': { length: 9, name: 'South Africa', example: '821234567' },
+  '+267': { length: 8, name: 'Botswana', example: '71234567' },
+  '+260': { length: 9, name: 'Zambia', example: '971234567' },
+  '+263': { length: 9, name: 'Zimbabwe', example: '712345678' },
+  '+1': { length: 10, name: 'USA/Canada', example: '5551234567' },
+  '+44': { length: 10, name: 'UK', example: '7123456789' },
+};
+
 // Validation constants
 export const VALIDATION = {
   PHONE: {
@@ -49,34 +60,63 @@ export const ERROR_MESSAGES = {
 };
 
 /**
- * Validate phone number in E.164 format
+ * Validate phone number with country-specific rules
  * E.164 format: +[country code][number]
- * Example: +264812345678
+ * Example: +264812345678 (Namibia - must be 9 digits)
+ * 
+ * @param phone - Full phone number in E.164 format or just the number part
+ * @param countryCode - Optional country code (defaults to +264)
+ * @returns Validation result with error message if invalid
  */
-export function validatePhone(phone: string, countryCode: string = '+264'): ValidationResult {
+export function validatePhone(phone: string, countryCode?: string): ValidationResult {
   if (!phone || phone.trim() === '') {
     return { valid: false, error: ERROR_MESSAGES.PHONE_REQUIRED };
   }
 
   const trimmed = phone.trim();
 
-  // Must start with +
-  if (!trimmed.startsWith('+')) {
-    return { valid: false, error: ERROR_MESSAGES.PHONE_INVALID };
+  // Parse country code and number
+  let code = countryCode;
+  let number = trimmed;
+
+  if (trimmed.startsWith('+')) {
+    // Extract country code from full number
+    const match = trimmed.match(/^(\+\d{1,3})(.+)$/);
+    if (!match) {
+      return { valid: false, error: ERROR_MESSAGES.PHONE_INVALID };
+    }
+    code = match[1];
+    number = match[2];
   }
 
-  // Check E.164 pattern
-  if (!VALIDATION.PHONE.E164_PATTERN.test(trimmed)) {
-    return { valid: false, error: ERROR_MESSAGES.PHONE_INVALID };
+  // If no country code provided, default to Namibia
+  if (!code) {
+    code = '+264';
   }
 
-  // Check length (excluding +)
-  const numberPart = trimmed.slice(1);
-  if (numberPart.length < VALIDATION.PHONE.MIN_LENGTH) {
-    return { valid: false, error: ERROR_MESSAGES.PHONE_TOO_SHORT };
+  // Clean the number (remove spaces, dashes, etc.)
+  const cleanedNumber = number.replace(/\s+/g, '').replace(/[^\d]/g, '');
+
+  // Get validation rules for this country
+  const rule = PHONE_VALIDATION_RULES[code];
+  if (!rule) {
+    return { valid: false, error: `Unsupported country code: ${code}` };
   }
-  if (numberPart.length > VALIDATION.PHONE.MAX_LENGTH) {
-    return { valid: false, error: ERROR_MESSAGES.PHONE_TOO_LONG };
+
+  // Validate length
+  if (cleanedNumber.length !== rule.length) {
+    return {
+      valid: false,
+      error: `${rule.name} phone numbers must be ${rule.length} digits (e.g., ${rule.example})`,
+    };
+  }
+
+  // Validate format (only digits)
+  if (!/^[0-9]+$/.test(cleanedNumber)) {
+    return {
+      valid: false,
+      error: 'Phone number must contain only digits',
+    };
   }
 
   return { valid: true };

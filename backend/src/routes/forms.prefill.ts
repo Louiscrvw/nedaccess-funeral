@@ -57,8 +57,7 @@ router.get('/forms/:productKey/prefill', requireAuth, async (req, res) => {
     }
     
     // Verify the client exists and the agent has access
-    // Note: agent_clients table only stores contact info, not user account links
-    // The actual relationship is through users.onboarded_by_agent_id
+    // Client relationship is tracked through users.onboarded_by_agent_id
     const clientCheck = await AppDataSource.query(
       `SELECT id, onboarded_by_agent_id
        FROM users

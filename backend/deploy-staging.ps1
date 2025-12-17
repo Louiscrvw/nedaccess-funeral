@@ -42,6 +42,24 @@ module.exports = {
         NODE_ENV: 'production',
         OCR_QUEUE_CONCURRENCY: 5
       }
+    },
+    {
+      name: 'textract-worker-staging',
+      cwd: '/var/www/backend-staging/current',
+      script: 'node dist/workers/textractWorker.js',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production'
+      }
+    },
+    {
+      name: 'textract-polling-worker-staging',
+      cwd: '/var/www/backend-staging/current',
+      script: 'node dist/workers/textractPollingWorker.js',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production'
+      }
     }
   ]
 }
@@ -157,7 +175,33 @@ fi
 # Copy the persisted .env into the new release (if it exists)
 if [ -f "/var/www/backend-staging/shared/.env" ]; then
   cp "/var/www/backend-staging/shared/.env" "$rel/.env"
+  echo "[REMOTE] ✅ Copied .env from shared folder"
+else
+  echo "[REMOTE] ⚠️ WARNING: No shared/.env found!"
+  echo "[REMOTE] Looking for .env in previous releases..."
+  # Try to find a valid .env from a previous release
+  for prev_env in /var/www/backend-staging/releases/*/.env; do
+    if [ -f "$prev_env" ] && [ $(wc -c < "$prev_env") -gt 1000 ]; then
+      cp "$prev_env" "$rel/.env"
+      cp "$prev_env" "/var/www/backend-staging/shared/.env"
+      echo "[REMOTE] ✅ Found and copied .env from $prev_env"
+      break
+    fi
+  done
 fi
+# Verify .env exists and has required variables
+if [ ! -f "$rel/.env" ]; then
+  echo "[REMOTE] ❌ ERROR: No .env file found! Deployment cannot continue."
+  echo "[REMOTE] Please manually copy .env to /var/www/backend-staging/shared/.env"
+  exit 1
+fi
+env_size=$(wc -c < "$rel/.env")
+if [ "$env_size" -lt 1000 ]; then
+  echo "[REMOTE] ❌ ERROR: .env file too small ($env_size bytes). Missing variables?"
+  echo "[REMOTE] Please update /var/www/backend-staging/shared/.env with full configuration"
+  exit 1
+fi
+echo "[REMOTE] ✅ .env validated ($env_size bytes)"
 echo "[REMOTE] Updating current symlink"
 rm -f /var/www/backend-staging/current
 ln -s "$rel" /var/www/backend-staging/current
@@ -198,9 +242,11 @@ node dist/scripts/loadAllProductsAndDropdowns.js || {
 }
 echo "[REMOTE] Using pre-configured ecosystem.config.js"
 if command -v pm2 >/dev/null 2>&1; then
-  echo "[REMOTE] Restarting PM2 apps (backend + ocr-worker)"
+  echo "[REMOTE] Restarting PM2 apps (backend + all workers)"
   pm2 delete backend-staging >/dev/null 2>&1 || true
   pm2 delete ocr-worker-staging >/dev/null 2>&1 || true
+  pm2 delete textract-worker-staging >/dev/null 2>&1 || true
+  pm2 delete textract-polling-worker-staging >/dev/null 2>&1 || true
   pm2 start ecosystem.config.js
   pm2 save
   echo "[REMOTE] Waiting 5 seconds for server to start..."

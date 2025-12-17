@@ -25,6 +25,7 @@ export interface Identity {
   date_of_birth: string; // ISO date string
   sex: 'M' | 'F' | 'Other';
   marital_status?: string | null; // 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED' | 'SEPARATED'
+  qualification_level?: string | null; // 'Graduate' | 'Other' | 'Postgraduate degree (Other)' | 'Postgraduate degree in a specialised field'
   nationality: string;
   place_of_birth?: string | null;
   country_of_birth?: string | null;
@@ -36,6 +37,11 @@ export interface Identity {
   passport_expiry_date?: string | null;
   passport_issue_place?: string | null;
   passport_issue_country?: string | null;
+  // Compliance fields
+  has_multiple_citizenships?: boolean | null;
+  is_us_citizen?: boolean | null;
+  has_foreign_tax_obligations?: boolean | null;
+  compliance_details?: string | null;
   // Verification metadata
   verification_source: 'AWS' | 'AGENT';
   verified_at: string;

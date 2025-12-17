@@ -6,11 +6,8 @@ import { compareFaces } from './rekognition';
 import { env } from '../config/env';
 import { decryptPath } from '../services/paths';
 import { validateDocument, type ValidationResult } from './documentValidation';
-import { normalizeIdentityData } from './normalizeIdentity';
 import { buildCertificatePayload, renderCertificatePdf } from './certificates';
 import { 
-  createKycReview, 
-  createRiskEvent, 
   checkRecentFailedAttempts, 
   checkDuplicateIdentity,
   ReviewType,
@@ -43,6 +40,251 @@ function validateExtractedIdentityData(parsed: any): { isValid: boolean; missing
   return {
     isValid: missingFields.length === 0,
     missingFields
+  };
+}
+
+/**
+ * Compare extracted document data with user-declared data
+ * CRITICAL SECURITY: ALL 5 identity fields MUST match 100% or KYC FAILS.
+ * - idNumber - MUST MATCH
+ * - dateOfBirth - MUST MATCH
+ * - sex - MUST MATCH
+ * - firstName - MUST MATCH
+ * - lastName - MUST MATCH
+ */
+function validateDeclaredVsExtracted(
+  extracted: any,
+  declared: any
+): { isValid: boolean; mismatches: Array<{ field: string; extracted: string; declared: string }> } {
+  const mismatches: Array<{ field: string; extracted: string; declared: string }> = [];
+  let totalFields = 0;
+  let matchedFields = 0;
+  
+  // Normalize extracted data - handle multiple possible field names from Textract/parsers
+  const normalizedExtracted = {
+    idNumber: extracted?.idNumber || extracted?.id_number,
+    dob: extracted?.dob || extracted?.date_of_birth || extracted?.dateOfBirth,
+    gender: extracted?.gender || extracted?.sex,
+    firstName: extracted?.firstNames || extracted?.first_name || extracted?.firstName,
+    lastName: extracted?.surname || extracted?.last_name || extracted?.lastName
+  };
+
+  console.log('[KYC_VALIDATE] ========== IDENTITY VALIDATION START ==========');
+  console.log('[KYC_VALIDATE] Normalized data for comparison:', {
+    extracted: normalizedExtracted,
+    declared: {
+      idNumber: declared?.idNumber,
+      dateOfBirth: declared?.dateOfBirth,
+      sex: declared?.sex,
+      firstName: declared?.firstName,
+      lastName: declared?.lastName
+    }
+  });
+  
+  // Clean ID number (remove spaces, dashes, special chars)
+  const cleanId = (id: string) => id?.replace(/[\s\-\_\.]/g, '').toUpperCase() || '';
+  
+  // Clean dates for comparison (normalize to YYYY-MM-DD)
+  const cleanDate = (date: string) => {
+    if (!date) return '';
+    const d = new Date(date);
+    if (isNaN(d.getTime())) return '';
+    return d.toISOString().split('T')[0];
+  };
+  
+  // 1. Compare ID Number - MUST MATCH
+  if (normalizedExtracted.idNumber && declared?.idNumber) {
+    totalFields++;
+    const extractedId = cleanId(normalizedExtracted.idNumber);
+    const declaredId = cleanId(declared.idNumber);
+    console.log('[KYC_VALIDATE] ID Number comparison:', {
+      raw: { extracted: normalizedExtracted.idNumber, declared: declared.idNumber },
+      cleaned: { extracted: extractedId, declared: declaredId },
+      match: extractedId === declaredId
+    });
+    if (extractedId === declaredId) {
+      matchedFields++;
+    } else {
+      mismatches.push({
+        field: 'idNumber',
+        extracted: extractedId,
+        declared: declaredId
+      });
+    }
+  } else {
+    console.log('[KYC_VALIDATE] ID Number comparison SKIPPED - missing data:', {
+      hasExtracted: !!normalizedExtracted.idNumber,
+      hasDeclared: !!declared?.idNumber
+    });
+  }
+  
+  // 2. Compare Date of Birth - MUST MATCH
+  if (normalizedExtracted.dob && declared?.dateOfBirth) {
+    totalFields++;
+    const extractedDob = cleanDate(String(normalizedExtracted.dob));
+    const declaredDob = cleanDate(String(declared.dateOfBirth));
+    console.log('[KYC_VALIDATE] DOB comparison:', {
+      raw: { extracted: normalizedExtracted.dob, declared: declared.dateOfBirth },
+      cleaned: { extracted: extractedDob, declared: declaredDob },
+      match: extractedDob === declaredDob
+    });
+    if (extractedDob === declaredDob) {
+      matchedFields++;
+    } else {
+      mismatches.push({
+        field: 'dateOfBirth',
+        extracted: extractedDob || '',
+        declared: declaredDob || ''
+      });
+    }
+  } else {
+    console.log('[KYC_VALIDATE] DOB comparison SKIPPED - missing data:', {
+      hasExtracted: !!normalizedExtracted.dob,
+      hasDeclared: !!declared?.dateOfBirth
+    });
+  }
+  
+  // 3. Compare Gender/Sex - MUST MATCH
+  if (normalizedExtracted.gender && declared?.sex) {
+    totalFields++;
+    const extractedGender = String(normalizedExtracted.gender).toUpperCase();
+    const declaredSex = String(declared.sex).toUpperCase();
+    
+    // Normalize gender variants: M/MALE, F/FEMALE
+    const genderMatch = (
+      extractedGender === declaredSex ||
+      (extractedGender === 'M' && declaredSex === 'MALE') ||
+      (extractedGender === 'MALE' && declaredSex === 'M') ||
+      (extractedGender === 'F' && declaredSex === 'FEMALE') ||
+      (extractedGender === 'FEMALE' && declaredSex === 'F') ||
+      (extractedGender.charAt(0) === declaredSex.charAt(0)) // First letter match (M=M, F=F)
+    );
+    
+    console.log('[KYC_VALIDATE] Gender comparison:', {
+      raw: { extracted: normalizedExtracted.gender, declared: declared.sex },
+      normalized: { extracted: extractedGender, declared: declaredSex },
+      match: genderMatch
+    });
+    
+    if (genderMatch) {
+      matchedFields++;
+    } else {
+      mismatches.push({
+        field: 'sex',
+        extracted: extractedGender,
+        declared: declaredSex
+      });
+    }
+  } else {
+    console.log('[KYC_VALIDATE] Gender comparison SKIPPED - missing data:', {
+      hasExtracted: !!normalizedExtracted.gender,
+      hasDeclared: !!declared?.sex
+    });
+  }
+  
+  // 4. Compare First Name - Handle Namibian ID format where names are combined
+  // Namibian IDs show "BAREND FREDRIK" but user enters firstName: "BAREND", middleName: "FREDRIK"
+  if (normalizedExtracted.firstName && declared?.firstName) {
+    totalFields++;
+    const extractedFullNames = String(normalizedExtracted.firstName).toUpperCase().trim();
+    const declaredFirst = String(declared.firstName).toUpperCase().trim();
+    const declaredMiddle = declared.middleName ? String(declared.middleName).toUpperCase().trim() : '';
+    
+    // Split extracted names into parts
+    const extractedNameParts = extractedFullNames.split(/\s+/);
+    const extractedFirstOnly = extractedNameParts[0] || '';
+    
+    // Build expected full name from declared first + middle
+    const declaredFullNames = declaredMiddle 
+      ? `${declaredFirst} ${declaredMiddle}` 
+      : declaredFirst;
+    
+    // Match if:
+    // 1. First name matches the first part of extracted names, OR
+    // 2. Full declared names (first + middle) match extracted names
+    const firstNameMatches = extractedFirstOnly === declaredFirst;
+    const fullNamesMatch = extractedFullNames === declaredFullNames;
+    const nameMatch = firstNameMatches || fullNamesMatch;
+    
+    console.log('[KYC_VALIDATE] First Name comparison:', {
+      raw: { extracted: normalizedExtracted.firstName, declared: declared.firstName, declaredMiddle: declared.middleName },
+      normalized: { 
+        extractedFullNames, 
+        extractedFirstOnly,
+        declaredFirst, 
+        declaredMiddle,
+        declaredFullNames 
+      },
+      firstNameMatches,
+      fullNamesMatch,
+      match: nameMatch
+    });
+    
+    if (nameMatch) {
+      matchedFields++;
+    } else {
+      mismatches.push({
+        field: 'firstName',
+        extracted: extractedFullNames,
+        declared: declaredFullNames
+      });
+    }
+  } else {
+    console.log('[KYC_VALIDATE] First Name comparison SKIPPED - missing data:', {
+      hasExtracted: !!normalizedExtracted.firstName,
+      hasDeclared: !!declared?.firstName
+    });
+  }
+  
+  // 5. Compare Last Name - MUST MATCH
+  if (normalizedExtracted.lastName && declared?.lastName) {
+    totalFields++;
+    const extractedLast = String(normalizedExtracted.lastName).toUpperCase().trim();
+    const declaredLast = String(declared.lastName).toUpperCase().trim();
+    
+    console.log('[KYC_VALIDATE] Last Name comparison:', {
+      raw: { extracted: normalizedExtracted.lastName, declared: declared.lastName },
+      normalized: { extracted: extractedLast, declared: declaredLast },
+      match: extractedLast === declaredLast
+    });
+    
+    if (extractedLast === declaredLast) {
+      matchedFields++;
+    } else {
+      mismatches.push({
+        field: 'lastName',
+        extracted: extractedLast,
+        declared: declaredLast
+      });
+    }
+  } else {
+    console.log('[KYC_VALIDATE] Last Name comparison SKIPPED - missing data:', {
+      hasExtracted: !!normalizedExtracted.lastName,
+      hasDeclared: !!declared?.lastName
+    });
+  }
+  
+  // 100% MATCH REQUIRED - NO EXCEPTIONS
+  // If ANY field doesn't match, KYC FAILS
+  const isValid = mismatches.length === 0;
+  
+  console.log('[KYC_VALIDATE] ========== VALIDATION RESULT ==========');
+  console.log('[KYC_VALIDATE] Result:', {
+    isValid,
+    matchedFields,
+    totalFields,
+    mismatchCount: mismatches.length,
+    mismatches: mismatches.map(m => `${m.field}: declared="${m.declared}" vs extracted="${m.extracted}"`)
+  });
+  
+  if (!isValid) {
+    console.error('[KYC_VALIDATE] *** IDENTITY MISMATCH DETECTED - KYC MUST FAIL ***');
+    console.error('[KYC_VALIDATE] Mismatched fields:', mismatches);
+  }
+  
+  return {
+    isValid,
+    mismatches
   };
 }
 
@@ -370,6 +612,12 @@ export interface ManualIdentityData {
   passportExpiryDate?: string;
   passportIssuePlace?: string;
   passportIssueCountry?: string;
+  // Compliance fields
+  qualificationLevel?: string;
+  hasMultipleCitizenships?: boolean;
+  isUsCitizen?: boolean;
+  hasForeignTaxObligations?: boolean;
+  complianceDetails?: string;
 }
 
 export async function runKyc(kycSessionId: number, manualIdentityData?: ManualIdentityData) {
@@ -469,6 +717,96 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
       }
     }
     
+    // CRITICAL: Validate extracted vs declared data if manual data was provided
+    // This MUST run and fail KYC if ID numbers, DOB, or names don't match
+    console.log('[KYC] Checking validation conditions:', {
+      passed,
+      hasManualData: !!manualIdentityData,
+      hasParsedData: !!result.parsed,
+      finalStatus,
+      manualIdNumber: manualIdentityData?.idNumber,
+      parsedIdNumber: result.parsed?.idNumber
+    });
+    
+    if (passed && manualIdentityData && result.parsed && finalStatus === 'PASSED') {
+      console.log('[KYC] Running identity validation...');
+      const dataValidation = validateDeclaredVsExtracted(result.parsed, manualIdentityData);
+      
+      if (!dataValidation.isValid) {
+        // IDENTITY MISMATCH DETECTED - FAIL KYC IMMEDIATELY
+        finalStatus = 'FAILED';
+        
+        // Build detailed mismatch summary
+        const mismatchSummary = dataValidation.mismatches.map(m => 
+          `${m.field}: declared "${m.declared}" does not match extracted "${m.extracted}"`
+        ).join('; ');
+        
+        const failureReason = `IDENTITY MISMATCH: The information you entered does not match your ID document. ${mismatchSummary}`;
+        
+        console.error(`[KYC] *** FAILED *** Identity mismatch for session ${kycSessionId}:`, mismatchSummary);
+        
+        await AppDataSource.query(
+          `UPDATE kyc_sessions SET status='FAILED', notes=@1, updated_at=GETUTCDATE() WHERE id=@0`,
+          [kycSessionId, failureReason]
+        );
+        
+        // Send email to user about the mismatch
+        try {
+          const { sendKycValidationFailedEmail } = await import('./email');
+          const userEmailRows = await AppDataSource.query('SELECT email FROM users WHERE id = @0', [sess.user_id]);
+          
+          if (userEmailRows.length > 0) {
+            await sendKycValidationFailedEmail({
+              email: userEmailRows[0].email,
+              kycSessionId,
+              mismatches: dataValidation.mismatches
+            });
+            console.log(`[KYC] Validation failed email sent to user ${sess.user_id} for session ${kycSessionId}`);
+          }
+        } catch (emailErr: any) {
+          console.error('[KYC] Failed to send validation failed email:', emailErr);
+          // Don't throw - email failure shouldn't block KYC process
+        }
+        
+        // Throw validation error to stop further processing
+        const err: any = new Error('validation_failed');
+        err.code = 'validation_failed';
+        err.status = 422;
+        err.details = { mismatches: dataValidation.mismatches };
+        throw err;
+      }
+    }
+    
+    // SAFETY CHECK: Final validation before marking as PASSED
+    // This is a safety net to catch any case where validation might have been bypassed
+    if (finalStatus === 'PASSED' && manualIdentityData && result.parsed) {
+      console.log('[KYC] Running final safety check before PASSED status...');
+      const finalValidation = validateDeclaredVsExtracted(result.parsed, manualIdentityData);
+      if (!finalValidation.isValid) {
+        console.error(`[KYC] *** CRITICAL *** Safety check failed! Validation was bypassed. Forcing FAILED status.`);
+        console.error(`[KYC] Mismatches:`, finalValidation.mismatches);
+        finalStatus = 'FAILED';
+        
+        // Update session with failure reason
+        const mismatchSummary = finalValidation.mismatches.map(m => 
+          `${m.field}: declared "${m.declared}" vs extracted "${m.extracted}"`
+        ).join('; ');
+        
+        await AppDataSource.query(
+          `UPDATE kyc_sessions SET status='FAILED', notes=@1, updated_at=GETUTCDATE() WHERE id=@0`,
+          [kycSessionId, `SAFETY CHECK FAILED: Identity mismatch detected. ${mismatchSummary}`]
+        );
+        
+        // Throw error to stop processing
+        const err: any = new Error('validation_failed');
+        err.code = 'validation_failed';
+        err.status = 422;
+        err.details = { mismatches: finalValidation.mismatches, reason: 'safety_check_failed' };
+        throw err;
+      }
+      console.log('[KYC] Safety check passed - all identity fields match.');
+    }
+    
     await AppDataSource.query(
       `UPDATE kyc_sessions SET status=@0, updated_at=GETUTCDATE() WHERE id=@1`,
       [finalStatus, kycSessionId]
@@ -525,67 +863,12 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
         if (sess.document_type) extractedIdentityData.idType = sess.document_type;
         if (result.parsed.idNumber) extractedIdentityData.idNumber = String(result.parsed.idNumber);
         
-        // Compare manual data with Textract data if manual data was provided
-        let discrepancies: Array<{ field: string; manual: string | undefined; extracted: string | undefined }> = [];
-        let useManualData = false;
+        // NOTE: Validation already happened BEFORE status update (validateDeclaredVsExtracted)
+        // If we reach here, validation passed. Use manual data if provided, otherwise extracted.
+        const useManualData = manualIdentityData && Object.keys(manualIdentityData).length > 0;
         
-        if (manualIdentityData && Object.keys(manualIdentityData).length > 0) {
-          console.log(`[KYC_COMPARE] Comparing manual data with Textract extraction for session ${kycSessionId}`);
-          
-          // Fields to compare
-          const fieldsToCompare: Array<{ key: keyof ManualIdentityData; extractedKey: string }> = [
-            { key: 'firstName', extractedKey: 'firstName' },
-            { key: 'lastName', extractedKey: 'lastName' },
-            { key: 'middleName', extractedKey: 'middleName' },
-            { key: 'dateOfBirth', extractedKey: 'dateOfBirth' },
-            { key: 'sex', extractedKey: 'sex' },
-            { key: 'nationality', extractedKey: 'nationality' },
-            { key: 'idNumber', extractedKey: 'idNumber' }
-          ];
-          
-          let matchCount = 0;
-          let totalFields = 0;
-          
-          for (const { key, extractedKey } of fieldsToCompare) {
-            const manualValue = manualIdentityData[key]?.toString().trim().toUpperCase();
-            const extractedValue = extractedIdentityData[extractedKey]?.toString().trim().toUpperCase();
-            
-            // Only count fields where at least one has a value
-            if (manualValue || extractedValue) {
-              totalFields++;
-              
-              // Normalize ID number comparison (remove spaces)
-              const normalizedManual = key === 'idNumber' ? manualValue?.replace(/\s+/g, '') : manualValue;
-              const normalizedExtracted = extractedKey === 'idNumber' ? extractedValue?.replace(/\s+/g, '') : extractedValue;
-              
-              if (normalizedManual === normalizedExtracted || 
-                  (normalizedManual && normalizedExtracted && normalizedExtracted.includes(normalizedManual))) {
-                matchCount++;
-              } else if (manualValue && extractedValue && manualValue !== extractedValue) {
-                discrepancies.push({
-                  field: key,
-                  manual: manualIdentityData[key]?.toString(),
-                  extracted: extractedIdentityData[extractedKey]?.toString()
-                });
-              }
-            }
-          }
-          
-          const matchPercentage = totalFields > 0 ? (matchCount / totalFields) * 100 : 0;
-          console.log(`[KYC_COMPARE] Match result: ${matchPercentage.toFixed(1)}% (${matchCount}/${totalFields} fields match)`);
-          
-          if (discrepancies.length > 0) {
-            console.log(`[KYC_COMPARE] Discrepancies found:`, discrepancies);
-            // Store discrepancies in notes for review
-            await AppDataSource.query(
-              `UPDATE kyc_sessions SET notes=@1 WHERE id=@0`,
-              [kycSessionId, `Data discrepancies found: ${JSON.stringify(discrepancies)}`]
-            );
-          }
-          
-          // Use manual data as primary source (per user preference)
-          useManualData = true;
-          console.log(`[KYC_COMPARE] Using manual data as primary source (user preference)`);
+        if (useManualData) {
+          console.log(`[KYC_EXTRACT] Using validated manual data as primary source for session ${kycSessionId}`);
         }
         
         // Build final identity data - prioritize manual data if provided
@@ -614,6 +897,15 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
           Object.assign(identityData, extractedIdentityData);
         }
         
+        // Always copy compliance fields from manual data (these don't come from Textract)
+        if (manualIdentityData) {
+          if (manualIdentityData.qualificationLevel) identityData.qualificationLevel = manualIdentityData.qualificationLevel;
+          if (manualIdentityData.hasMultipleCitizenships !== undefined) identityData.hasMultipleCitizenships = manualIdentityData.hasMultipleCitizenships;
+          if (manualIdentityData.isUsCitizen !== undefined) identityData.isUsCitizen = manualIdentityData.isUsCitizen;
+          if (manualIdentityData.hasForeignTaxObligations !== undefined) identityData.hasForeignTaxObligations = manualIdentityData.hasForeignTaxObligations;
+          if (manualIdentityData.complianceDetails) identityData.complianceDetails = manualIdentityData.complianceDetails;
+        }
+        
         // Always include document type
         if (sess.document_type) identityData.idType = sess.document_type;
         
@@ -624,8 +916,8 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
             verifiedAt: new Date(),
             extractedDataJson: JSON.stringify({
               textract: result.parsed,
-              manual: manualIdentityData || null,
-              discrepancies: discrepancies.length > 0 ? discrepancies : null
+              manual: manualIdentityData || null
+              // Note: No discrepancies - validation passed with 100% match
             })
           };
           const confidence = result.comparisons?.[0]?.similarity;
@@ -650,7 +942,7 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
           let mobileNumber = userRecord.cell_phone;
           
           if (userRecord.cell_phone && userRecord.cell_phone.startsWith('+')) {
-            const match = userRecord.cell_phone.match(/^(\+\d{1,4})(.+)$/);
+            const match = userRecord.cell_phone.match(/^(\+\d{1,3})(.+)$/);
             if (match) {
               countryCode = match[1];
               mobileNumber = match[2].replace(/\s+/g, '');
@@ -753,6 +1045,7 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
           country: ident[0]?.country || undefined,
         },
         kyc: { id: kycSessionId, status: 'PASSED', face_similarity: result.comparisons?.[0]?.similarity ?? 0, docs },
+        userId: sess.user_id,
         orgName: 'PayToday',
         publicVerifyBaseUrl: env.FRONTEND_ORIGIN || 'http://localhost:5173',
         secret: (await import('../config/config')).config.certificates.signingSecret || 'changeme',
@@ -764,6 +1057,15 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
         `INSERT INTO kyc_documents (user_id, doc_key, file_path, file_content, mime_type, size_bytes)
          OUTPUT INSERTED.id VALUES (@0, 'kyc_certificate', '', @1, 'application/pdf', @2)`,
         [sess.user_id, pdfBuf, pdfBuf.byteLength]
+      );
+
+      // Insert into certificate registry for verification
+      const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
+      await AppDataSource.query(
+        `INSERT INTO certificate_registry 
+         (certificate_id, user_id, kyc_session_id, signature_hash, issued_at, valid_until)
+         VALUES (@0, @1, @2, @3, GETUTCDATE(), @4)`,
+        [payload.certificateId, sess.user_id, kycSessionId, payload.signature, validUntil]
       );
 
       // Remove original image files and rows

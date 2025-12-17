@@ -1,7 +1,7 @@
 import { AppDataSource } from '../config/typeorm.ops';
 import { formJsonSchema, type FormJson } from '../validation/formSchema';
 import { env } from '../config/env';
-import { evaluateWhen, isVisible, isSectionVisible } from './visibility';
+import { evaluateWhen, isVisible, isRequired, isSectionVisible } from './visibility';
 
 export type CollectedData = {
   scalars: Record<string, unknown>;
@@ -96,7 +96,91 @@ export function evaluateRequirements(form: FormJson, data: CollectedData, userRo
       continue;
     }
 
+    // Handle repeater sections separately
     const isRepeater = (section as any).type === 'repeater';
+    if (isRepeater) {
+      // Validate repeater section separately
+      const arr = data.sections[section.key];
+      
+      console.log(`[VALIDATION_REPEATER] ${section.key}`, {
+        isArray: Array.isArray(arr),
+        length: Array.isArray(arr) ? arr.length : 0,
+        data: arr
+      });
+      
+      // Check if array exists and has items (only once per section)
+      if (!Array.isArray(arr) || arr.length === 0) {
+        console.log(`[VALIDATION_FAILURE] Required repeater empty: ${section.key}`);
+        failures.push({ 
+          path: section.key, 
+          message: 'At least one item required' 
+        });
+        continue; // Skip to next section
+      }
+      
+      // Validate each item in the array
+      for (let itemIndex = 0; itemIndex < arr.length; itemIndex++) {
+        const item = arr[itemIndex];
+        
+        console.log(`[VALIDATION_REPEATER_ITEM] ${section.key}[${itemIndex}]`, {
+          item
+        });
+        
+        // Validate each field within the item
+        for (const field of section.fields) {
+          // Check agent-only fields
+          const isAgent = userRoles?.includes('agent') || userRoles?.includes('admin') || userRoles?.includes('ops');
+          const isAgentField = (field as any).userside === false;
+          if (isAgentField && !isAgent) {
+            console.log(`[VALIDATION_REPEATER_FIELD] Skipping agent-only field: ${section.key}[${itemIndex}].${field.key}`);
+            continue;
+          }
+          
+          // Evaluate visibility using ITEM data (not global form data)
+          const visible = isVisible(field as any, {
+            answers: item, // Use item data for visibility
+            sectionJson: item,
+            userRoles: userRoles || []
+          });
+          
+          // Evaluate required using ITEM data
+          const required = isRequired(field as any, {
+            answers: item,
+            sectionJson: item
+          });
+          
+          console.log(`[VALIDATION_REPEATER_FIELD] ${section.key}[${itemIndex}].${field.key}`, {
+            type: field.type,
+            required,
+            visible,
+            value: item[field.key]
+          });
+          
+          if (!required || !visible) {
+            if (!visible) console.log(`[VALIDATION_REPEATER_FIELD] Skipping (not visible): ${section.key}[${itemIndex}].${field.key}`);
+            if (!required) console.log(`[VALIDATION_REPEATER_FIELD] Skipping (not required): ${section.key}[${itemIndex}].${field.key}`);
+            continue;
+          }
+          
+          // Check if field has value in item
+          const value = item[field.key];
+          const isEmpty = value === undefined || value === null || 
+                          (typeof value === 'string' && value.trim().length === 0);
+          
+          if (isEmpty) {
+            console.log(`[VALIDATION_FAILURE] Required field missing in ${section.key}[${itemIndex}].${field.key}`);
+            failures.push({
+              path: `${section.key}[${itemIndex}].${field.key}`,
+              message: `${field.label || field.key} is required`
+            });
+          }
+        }
+      }
+      
+      continue; // Skip to next section (don't process fields again)
+    }
+
+    // Process regular (non-repeater) sections
     for (const field of section.fields) {
       // Check if field is agent-only and if user is agent
       const isAgent = userRoles?.includes('agent') || userRoles?.includes('admin') || userRoles?.includes('ops');
@@ -135,29 +219,14 @@ export function evaluateRequirements(form: FormJson, data: CollectedData, userRo
         continue;
       }
 
-      // Where to look
+      // Where to look (for regular sections, not repeaters)
       let value: unknown;
-      if (isRepeater) {
-        // minimal check: repeater presence if required (item-level validation is handled on save)
-        const arr = data.sections[section.key];
-        console.log(`[VALIDATION_REPEATER] ${section.key}`, {
-          isArray: Array.isArray(arr),
-          length: Array.isArray(arr) ? arr.length : 0
-        });
-        
-        if (!Array.isArray(arr) || arr.length === 0) {
-          console.log(`[VALIDATION_FAILURE] Required repeater empty: ${section.key}`);
-          failures.push({ path: `${section.key}`, message: 'required section items missing' });
-        }
-        continue;
+      // group/base section: expect value under sections[section.key][field.key] OR scalar path section.key.field
+      const groupObj = data.sections[section.key] as Record<string, unknown> | undefined;
+      if (groupObj && Object.prototype.hasOwnProperty.call(groupObj, field.key)) {
+        value = (groupObj as any)[field.key];
       } else {
-        // group/base section: expect value under sections[section.key][field.key] OR scalar path section.key.field
-        const groupObj = data.sections[section.key] as Record<string, unknown> | undefined;
-        if (groupObj && Object.prototype.hasOwnProperty.call(groupObj, field.key)) {
-          value = (groupObj as any)[field.key];
-        } else {
-          value = data.scalars[`${section.key}.${field.key}`];
-        }
+        value = data.scalars[`${section.key}.${field.key}`];
       }
 
       const isEmpty = value === undefined || value === null || (typeof value === 'string' && value.length === 0);

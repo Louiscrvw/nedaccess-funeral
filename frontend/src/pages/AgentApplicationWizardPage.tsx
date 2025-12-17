@@ -49,7 +49,7 @@ import SignatureField from '../components/SignatureField';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useFormVisibility } from '../hooks/useFormVisibility';
 import { validateAnswerKeys } from '../lib/formValidation';
-import { evaluateCondition } from '../lib/formConditions';
+import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
 import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
 import type { FormJson } from '../types/form';
 
@@ -467,6 +467,12 @@ function RepeaterEditor({
               
               {fields.map((field) => {
                 const fieldPath = `${sectionKey}Editor.${field.key}`;
+                
+                // For repeater fields, check visibility based on current editor item's data
+                const editorData = getValues(`${sectionKey}Editor`) || {};
+                const visible = isFieldVisible(field, editorData, []);
+                
+                if (!visible) return null;
                 
                 return (
                   <Box key={field.key}>

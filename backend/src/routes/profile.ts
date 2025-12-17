@@ -107,9 +107,14 @@ const identityExtendedSchema = z.object({
   title: z.string().min(1).max(20).optional(),
   middle_name: z.string().max(160).optional(),
   marital_status: z.string().max(50).optional(),
+  qualification_level: z.enum(['Graduate', 'Other', 'Postgraduate degree (Other)', 'Postgraduate degree in a specialised field']).optional(),
   place_of_birth: z.string().max(200).optional(),
   country_of_birth: z.string().max(100).optional(),
   residence_status: z.string().max(50).optional(),
+  has_multiple_citizenships: z.boolean().optional(),
+  is_us_citizen: z.boolean().optional(),
+  has_foreign_tax_obligations: z.boolean().optional(),
+  compliance_details: z.string().max(1000).optional(),
 });
 
 router.put('/profile/complete/identity-extended', requireAuth, async (req, res) => {
@@ -540,12 +545,17 @@ const identitySchema = z.object({
   placeOfBirth: z.string().max(200).optional(),
   countryOfBirth: z.string().max(100).optional(),
   residenceStatus: z.string().max(50).optional(),
+  qualificationLevel: z.enum(['Graduate', 'Other', 'Postgraduate degree (Other)', 'Postgraduate degree in a specialised field']).optional(),
   idType: z.string().max(50).optional(),
   idNumber: z.string().max(100).optional(),
   passportIssueDate: z.string().optional(),
   passportExpiryDate: z.string().optional(),
   passportIssuePlace: z.string().max(200).optional(),
   passportIssueCountry: z.string().max(100).optional(),
+  hasMultipleCitizenships: z.boolean().optional(),
+  isUsCitizen: z.boolean().optional(),
+  hasForeignTaxObligations: z.boolean().optional(),
+  complianceDetails: z.string().max(1000).optional(),
 });
 
 router.put('/profile/identity', requireAuth, async (req, res) => {
@@ -654,10 +664,10 @@ const addressSchema = z.object({
   addressLine1: z.string().max(500).optional(),
   addressLine2: z.string().max(500).optional(),
   suburb: z.string().max(200).optional(),
-  city: z.string().max(200).optional(),
-  region: z.string().max(200).optional(),
+  city: z.string().min(1, 'City is required').max(200),
+  region: z.string().min(1, 'Region is required').max(200),
   postalCode: z.string().max(20).optional(),
-  country: z.string().max(100).optional(),
+  country: z.string().min(1, 'Country is required').max(100),
   isPrimary: z.boolean().optional(),
 });
 
@@ -671,14 +681,8 @@ router.put('/profile/address', requireAuth, async (req, res) => {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
 
-    // Ensure required fields are present
-    const addressData = {
-      ...parsed.data,
-      city: parsed.data.city || '',
-      region: parsed.data.region || '',
-      country: parsed.data.country || 'Namibia'
-    };
-    const addressId = await upsertAddress(userId, addressData as any);
+    // Use validated data directly - required fields are now enforced by schema
+    const addressId = await upsertAddress(userId, parsed.data);
 
     return res.json({ 
       ok: true, 

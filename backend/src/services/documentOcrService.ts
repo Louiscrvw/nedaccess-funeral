@@ -37,28 +37,47 @@ export interface DocumentOcrResult {
  */
 export async function processDocument(
   applicationDocumentId: number,
-  ocrConfig: OcrConfig
+  ocrConfig: OcrConfig,
+  isAgentDocument?: boolean
 ): Promise<void> {
   const t0 = Date.now();
   console.log(`[OCR] Starting processing for document ${applicationDocumentId} with mode ${ocrConfig.mode}`);
 
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
+  // Determine document type if not provided by checking which FK column is populated in OCR record
+  let isAgent = isAgentDocument;
+  if (isAgent === undefined) {
+    const ocrCheck = await AppDataSource.query(
+      'SELECT agent_application_document_id, application_document_id FROM document_ocr WHERE agent_application_document_id=@0 OR application_document_id=@0',
+      [applicationDocumentId]
+    );
+    if (ocrCheck && ocrCheck.length > 0) {
+      isAgent = ocrCheck[0].agent_application_document_id !== null;
+    } else {
+      isAgent = false; // Default to regular if OCR record not found yet
+    }
+  }
+
+  const fkColumn = isAgent ? 'agent_application_document_id' : 'application_document_id';
+  const docsTable = isAgent ? 'agent_application_documents' : 'application_documents';
+
   try {
+
     // Update status to PROCESSING
     await AppDataSource.query(
-      'UPDATE document_ocr SET status=@0, updated_at=GETUTCDATE() WHERE application_document_id=@1 AND status=@2',
+      `UPDATE document_ocr SET status=@0, updated_at=GETUTCDATE() WHERE ${fkColumn}=@1 AND status=@2`,
       ['PROCESSING', applicationDocumentId, 'PENDING']
     );
 
-    // Get document from application_documents
+    // Get document from correct table
     const docs = await AppDataSource.query(
-      'SELECT id, doc_key, file_path, file_content, mime_type, application_id FROM application_documents WHERE id=@0',
+      `SELECT id, doc_key, file_path, file_content, mime_type, application_id FROM ${docsTable} WHERE id=@0`,
       [applicationDocumentId]
     );
 
     if (!docs || docs.length === 0) {
-      throw new Error(`Document ${applicationDocumentId} not found`);
+      throw new Error(`Document ${applicationDocumentId} not found in ${docsTable}`);
     }
 
     const doc = docs[0];
@@ -110,7 +129,7 @@ export async function processDocument(
 
       // Store S3 reference in database
       await AppDataSource.query(
-        'UPDATE document_ocr SET s3_bucket=@0, s3_key=@1 WHERE application_document_id=@2',
+        `UPDATE document_ocr SET s3_bucket=@0, s3_key=@1 WHERE ${fkColumn}=@2`,
         [s3Ref.bucket, s3Ref.key, applicationDocumentId]
       );
     }
@@ -123,7 +142,7 @@ export async function processDocument(
           
           // Update job_id in database
           await AppDataSource.query(
-            'UPDATE document_ocr SET job_id=@0 WHERE application_document_id=@1',
+            `UPDATE document_ocr SET job_id=@0 WHERE ${fkColumn}=@1`,
             [jobId, applicationDocumentId]
           );
 
@@ -147,7 +166,7 @@ export async function processDocument(
           
           // Update job_id in database
           await AppDataSource.query(
-            'UPDATE document_ocr SET job_id=@0 WHERE application_document_id=@1',
+            `UPDATE document_ocr SET job_id=@0 WHERE ${fkColumn}=@1`,
             [jobId, applicationDocumentId]
           );
 
@@ -201,7 +220,7 @@ export async function processDocument(
         
         // Update job_id in database
         await AppDataSource.query(
-          'UPDATE document_ocr SET job_id=@0 WHERE application_document_id=@1',
+          `UPDATE document_ocr SET job_id=@0 WHERE ${fkColumn}=@1`,
           [jobId, applicationDocumentId]
         );
 
@@ -244,7 +263,7 @@ export async function processDocument(
            features=@5,
            processed_at=GETUTCDATE(),
            updated_at=GETUTCDATE()
-       WHERE application_document_id=@6`,
+       WHERE ${fkColumn}=@6`,
       [
         'COMPLETED',
         result.pages ?? null,
@@ -281,14 +300,41 @@ export async function processDocument(
 
     // Trigger income verification for bank_statement documents (QUERIES mode is synchronous)
     // OCR results are already stored at this point, so verifyIncome can fetch them
+    // Only trigger for specific products that require income verification
+    const INCOME_VERIFICATION_PRODUCTS = ['personal_loan', 'test_income_verification'];
+    
     if (ocrConfig.mode === 'QUERIES' && doc.doc_key === 'bank_statement' && doc.application_id) {
       setImmediate(async () => {
         try {
+          // Check product before triggering income verification
+          const { lookupApplication } = await import('../utils/applicationLookup');
+          const appLookup = await lookupApplication(doc.application_id, 'product_id');
+          
+          if (!appLookup) {
+            console.log(`[OCR] Skipping income verification - application ${doc.application_id} not found`);
+            return;
+          }
+          
+          // Get product key
+          const productRows = await AppDataSource.query(
+            'SELECT key_slug FROM products WHERE id=@0',
+            [appLookup.app.product_id]
+          );
+          
+          const productKey = productRows[0]?.key_slug;
+          
+          if (!INCOME_VERIFICATION_PRODUCTS.includes(productKey)) {
+            console.log(`[OCR] Skipping income verification for product "${productKey}" (not in allowed list: ${INCOME_VERIFICATION_PRODUCTS.join(', ')})`);
+            return;
+          }
+          
+          console.log(`[OCR] Product "${productKey}" requires income verification - proceeding for application ${doc.application_id}`);
+          
           const { verifyIncomeFromOcrResults } = await import('./incomeVerification');
           
           // Get the OCR record ID
           const ocrRecord = await AppDataSource.query(
-            'SELECT id FROM document_ocr WHERE application_document_id=@0',
+            `SELECT id FROM document_ocr WHERE ${fkColumn}=@0`,
             [applicationDocumentId]
           );
           
@@ -321,7 +367,7 @@ export async function processDocument(
            error_message=@1,
            processed_at=GETUTCDATE(),
            updated_at=GETUTCDATE()
-       WHERE application_document_id=@2`,
+       WHERE ${fkColumn}=@2`,
       ['FAILED', error.message || 'Unknown error', applicationDocumentId]
     );
 
@@ -453,13 +499,25 @@ export async function createPendingOcrRecord(
   applicationDocumentId: number,
   ocrConfig: OcrConfig,
   docKey?: string,
-  applicationId?: number
+  applicationId?: number,
+  isAgentDocument?: boolean
 ): Promise<number> {
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
-  // Check if record already exists
+  // Use passed isAgentDocument flag or fall back to detection
+  let isAgent = isAgentDocument;
+  if (isAgent === undefined && applicationId) {
+    // Fallback detection only if not provided
+    const { lookupApplication } = await import('../utils/applicationLookup');
+    const appLookup = await lookupApplication(applicationId, 'id');
+    isAgent = appLookup?.isAgentApplication || false;
+  }
+  isAgent = isAgent || false;
+
+  // Check if record already exists using correct FK column
+  const fkColumn = isAgent ? 'agent_application_document_id' : 'application_document_id';
   const existing = await AppDataSource.query(
-    'SELECT id FROM document_ocr WHERE application_document_id=@0',
+    `SELECT id FROM document_ocr WHERE ${fkColumn}=@0`,
     [applicationDocumentId]
   );
 
@@ -467,21 +525,25 @@ export async function createPendingOcrRecord(
     return existing[0].id;
   }
 
-  // Create new record with doc_key and application_id for worker reference
-  const result = await AppDataSource.query(
-    `INSERT INTO document_ocr 
-     (application_document_id, textract_mode, status, queries, doc_key, application_id, created_at, updated_at)
-     OUTPUT INSERTED.id
-     VALUES (@0, @1, @2, @3, @4, @5, GETUTCDATE(), GETUTCDATE())`,
-    [
-      applicationDocumentId,
-      ocrConfig.mode,
-      'PENDING',
-      ocrConfig.queries ? JSON.stringify(ocrConfig.queries) : null,
-      docKey || null,
-      applicationId || null
-    ]
-  );
+  // Create new record with correct FK column
+  const insertQuery = isAgent
+    ? `INSERT INTO document_ocr 
+       (agent_application_document_id, textract_mode, status, queries, doc_key, application_id, created_at, updated_at)
+       OUTPUT INSERTED.id
+       VALUES (@0, @1, @2, @3, @4, @5, GETUTCDATE(), GETUTCDATE())`
+    : `INSERT INTO document_ocr 
+       (application_document_id, textract_mode, status, queries, doc_key, application_id, created_at, updated_at)
+       OUTPUT INSERTED.id
+       VALUES (@0, @1, @2, @3, @4, @5, GETUTCDATE(), GETUTCDATE())`;
+
+  const result = await AppDataSource.query(insertQuery, [
+    applicationDocumentId,
+    ocrConfig.mode,
+    'PENDING',
+    ocrConfig.queries ? JSON.stringify(ocrConfig.queries) : null,
+    docKey || null,
+    applicationId || null
+  ]);
 
   return result[0].id;
 }

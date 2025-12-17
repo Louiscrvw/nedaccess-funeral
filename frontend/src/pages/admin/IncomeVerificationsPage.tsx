@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react';
+import { useState, useEffect, type ReactElement } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Box,
@@ -91,6 +91,18 @@ export default function IncomeVerificationsPage() {
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
   const [reviewStatus, setReviewStatus] = useState<'REVIEWED' | 'PASSED' | 'FLAGGED'>('REVIEWED');
   const [reviewNotes, setReviewNotes] = useState('');
+
+  // Check URL for pre-selected verification ID (e.g., from external link)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const idParam = params.get('id');
+    if (idParam) {
+      const id = parseInt(idParam, 10);
+      if (!isNaN(id)) {
+        setSelectedId(id);
+      }
+    }
+  }, []);
 
   // Fetch stats
   const { data: statsData, isLoading: statsLoading } = useQuery({

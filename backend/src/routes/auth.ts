@@ -12,6 +12,7 @@ import { signAccessToken, signRefreshToken, verifyRefreshToken, parseJwtExpirati
 import { requireAuth } from '../middleware/auth';
 import { sendEmailVerification, generateVerificationToken, generateVerificationUrl, sendPasswordReset, generatePasswordResetUrl, sendAccountExistsEmail } from '../services/email';
 import { validatePassword } from '../services/passwordValidation';
+import { parsePhoneNumber, validatePhoneNumber } from '../utils/phoneValidation';
 import { trackFailedLogin, resetFailedLoginAttempts, isAccountLocked } from '../services/accountSecurity';
 import { checkProfileCompleteness } from '../services/profileCompletenessService';
 import { revokeToken } from '../services/tokenRevocation';
@@ -75,6 +76,25 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
         error: 'password_validation_failed', 
         reason: passwordValidation.reason 
       });
+    }
+    
+    // Validate phone number if provided
+    if (cellPhone) {
+      const parsed = parsePhoneNumber(cellPhone);
+      if (!parsed) {
+        return res.status(400).json({
+          error: 'phone_validation_failed',
+          reason: 'Phone number must be in E.164 format (e.g., +264812345678)',
+        });
+      }
+      
+      const phoneValidation = validatePhoneNumber(parsed.countryCode, parsed.number);
+      if (!phoneValidation.valid) {
+        return res.status(400).json({
+          error: 'phone_validation_failed',
+          reason: phoneValidation.error,
+        });
+      }
     }
     
     const existing = await QUsers.checkEmailExists(email);

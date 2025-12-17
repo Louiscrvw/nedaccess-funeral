@@ -57,6 +57,7 @@ import { ResetPasswordPage } from '../pages/ResetPasswordPage.tsx';
 import { OpsDashboard } from '../pages/OpsDashboard.tsx';
 import { MaintenancePage } from '../pages/MaintenancePage.tsx';
 import { PrivacyPolicyPage } from '../pages/PrivacyPolicyPage.tsx';
+import { CertificateVerificationPage } from '../pages/CertificateVerificationPage.tsx';
 import logger from '../lib/logger';
 
 const queryClient = new QueryClient({
@@ -112,6 +113,7 @@ const router = createBrowserRouter([
   { path: '/change-password', element: <RequireAuth><RouteLogger /><ChangePasswordPage /></RequireAuth> },
   { path: '/maintenance', element: <><RouteLogger /><MaintenancePage /></> },
   { path: '/privacy', element: <><RouteLogger /><PrivacyPolicyPage /></> },
+  { path: '/cert/:certificateId', element: <><RouteLogger /><CertificateVerificationPage /></> },
   { path: '/dashboard', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AgentRedirect /><DashboardPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/products', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProductsPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/kyc-verify', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><KycVerifyPage /></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
@@ -120,6 +122,7 @@ const router = createBrowserRouter([
   { path: '/applications/:applicationId/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationDetailPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/:applicationId/form', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ApplicationFormPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/complete-profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
   // Ops routes
   { path: '/ops', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><OpsDashboard /></ProtectedLayout></RequireAgent></RequireAuth> },
   // Agent routes

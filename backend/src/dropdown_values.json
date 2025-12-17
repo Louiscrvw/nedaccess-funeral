@@ -202,16 +202,16 @@
   {
     "id": null,
     "category": "asset_type",
-    "value": "PROPERTY",
-    "label": "Property",
+    "value": "CREDIT_CARD",
+    "label": "Credit Card",
     "is_active": 1,
     "sort_order": 1
   },
   {
     "id": null,
     "category": "asset_type",
-    "value": "VEHICLE",
-    "label": "Vehicle",
+    "value": "FIXED_PROPERTY",
+    "label": "Fixed Property",
     "is_active": 1,
     "sort_order": 2
   },
@@ -219,49 +219,41 @@
     "id": null,
     "category": "asset_type",
     "value": "INVESTMENT",
-    "label": "Investment",
+    "label": "Investments or Shares",
     "is_active": 1,
     "sort_order": 3
   },
   {
     "id": null,
     "category": "asset_type",
-    "value": "SAVINGS",
-    "label": "Savings",
+    "value": "LIFE_INSURANCE",
+    "label": "Life Insurance",
     "is_active": 1,
     "sort_order": 4
   },
   {
     "id": null,
     "category": "asset_type",
-    "value": "JEWELLERY",
-    "label": "Jewellery",
+    "value": "OTHER_LOANS",
+    "label": "Other Accounts or Loans",
     "is_active": 1,
     "sort_order": 5
   },
   {
     "id": null,
     "category": "asset_type",
-    "value": "ELECTRONICS",
-    "label": "Electronics",
+    "value": "BANK_BALANCE",
+    "label": "Positive Bank Balance",
     "is_active": 1,
     "sort_order": 6
   },
   {
     "id": null,
     "category": "asset_type",
-    "value": "LIVESTOCK",
-    "label": "Livestock",
+    "value": "VEHICLE",
+    "label": "Vehicle",
     "is_active": 1,
     "sort_order": 7
-  },
-  {
-    "id": null,
-    "category": "asset_type",
-    "value": "OTHER",
-    "label": "Other",
-    "is_active": 1,
-    "sort_order": 8
   },
   {
     "id": null,

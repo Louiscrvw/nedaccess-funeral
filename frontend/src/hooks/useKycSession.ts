@@ -340,14 +340,25 @@ export function useKycSession(setKycPassed: () => void) {
     passportExpiryDate?: string;
     passportIssuePlace?: string;
     passportIssueCountry?: string;
-  } | null>(null);
+  } | undefined>(undefined);
 
   const runKyc = useMutation({
-    mutationFn: async (manualIdentityData?: typeof pendingManualData) => {
+    mutationFn: async (payload?: {
+      manualIdentityData?: typeof pendingManualData;
+      addressData?: any;
+      postalAddressData?: any;
+      contactData?: any;
+      employmentData?: any;
+    }) => {
       if (!sessionId) throw new Error('No session');
-      logger.kyc('Starting KYC verification', { sessionId, hasManualData: !!manualIdentityData });
+      logger.kyc('Starting KYC verification', { sessionId, hasManualData: !!payload?.manualIdentityData });
       try {
-        const { data } = await KycApi.run(sessionId, manualIdentityData || undefined);
+        // Ensure manualIdentityData is undefined if null for type compatibility
+        const sanitizedPayload = payload ? {
+          ...payload,
+          manualIdentityData: payload.manualIdentityData ?? undefined
+        } : undefined;
+        const { data } = await KycApi.run(sessionId, sanitizedPayload);
         // Some backends may return 200 with an error payload - normalize as throw
         if (data && (data as any).error) {
           logger.error('KYC', 'KYC run returned error in response', { sessionId, error: (data as any).error });
@@ -553,8 +564,22 @@ export function useKycSession(setKycPassed: () => void) {
     }
   };
 
-  const startVerification = async (manualIdentityData?: typeof pendingManualData) => {
-    logger.kyc('Starting verification process', { documentType, uploadedDocs, hasManualData: !!manualIdentityData });
+  const startVerification = async (
+    manualIdentityData?: typeof pendingManualData,
+    addressData?: any,
+    postalAddressData?: any,
+    contactData?: any,
+    employmentData?: any
+  ) => {
+    logger.kyc('Starting verification process', { 
+      documentType, 
+      uploadedDocs, 
+      hasManualData: !!manualIdentityData,
+      hasAddress: !!addressData,
+      hasPostalAddress: !!postalAddressData,
+      hasContact: !!contactData,
+      hasEmployment: !!employmentData
+    });
     setError(null);
     setErrorDetails(null);
     setLastErrorCode(null);
@@ -632,7 +657,13 @@ export function useKycSession(setKycPassed: () => void) {
 
     try {
       setBusyMessage('Starting verification...');
-      const result = await runKyc.mutateAsync(manualIdentityData || undefined);
+      const result = await runKyc.mutateAsync({
+        manualIdentityData: manualIdentityData || undefined,
+        addressData,
+        postalAddressData,
+        contactData,
+        employmentData
+      } as any);
       setBusyMessage('Waiting for results...');
       return result; // Return the response for async flow detection
     } catch (e: any) {

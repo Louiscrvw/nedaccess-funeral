@@ -1,6 +1,10 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn, Index } from 'typeorm';
 import { User } from './User';
 
+/**
+ * @deprecated This entity is deprecated. Client relationships are now tracked via users.onboarded_by_agent_id.
+ * This entity is kept for backwards compatibility with existing data but should not be used for new code.
+ */
 @Entity('agent_clients')
 @Index(['agentId', 'clientEmail'], { unique: true })
 export class AgentClient {

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   Box,
   Card,
@@ -20,7 +21,10 @@ import {
   Divider,
   InputAdornment,
   IconButton,
-  Autocomplete
+  Autocomplete,
+  FormLabel,
+  RadioGroup,
+  Radio
 } from '@mui/material';
 import { Visibility, VisibilityOff, Email as EmailIcon } from '@mui/icons-material';
 import { ProfileApi, LookupsApi, type CompleteProfileResponse } from '../lib/api';
@@ -53,8 +57,14 @@ function TabPanel(props: TabPanelProps) {
 
 export default function ProfileSettingsPage() {
   const user = useAuthStore((s) => s.user);
-  const [activeTab, setActiveTab] = useState(0);
+  const location = useLocation();
+  
+  // If user is on /complete-profile, they were redirected due to incomplete profile
+  // Start on the Contact tab (index 2) since that's typically what's missing
+  const isCompleteProfileRoute = location.pathname === '/complete-profile';
+  const [activeTab, setActiveTab] = useState(isCompleteProfileRoute ? 2 : 0);
   const [loading, setLoading] = useState(true);
+  const [showProfileIncompleteAlert, setShowProfileIncompleteAlert] = useState(isCompleteProfileRoute);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -86,10 +96,15 @@ export default function ProfileSettingsPage() {
     placeOfBirth: string;
     countryOfBirth: string;
     residenceStatus: string;
+    qualificationLevel: string;
     passportIssueDate: string;
     passportExpiryDate: string;
     passportIssuePlace: string;
     passportIssueCountry: string;
+    hasMultipleCitizenships?: boolean;
+    isUsCitizen?: boolean;
+    hasForeignTaxObligations?: boolean;
+    complianceDetails: string;
   }>({
     title: '',
     firstName: '',
@@ -100,10 +115,15 @@ export default function ProfileSettingsPage() {
     placeOfBirth: '',
     countryOfBirth: '',
     residenceStatus: '',
+    qualificationLevel: '',
     passportIssueDate: '',
     passportExpiryDate: '',
     passportIssuePlace: '',
-    passportIssueCountry: ''
+    passportIssueCountry: '',
+    hasMultipleCitizenships: undefined,
+    isUsCitizen: undefined,
+    hasForeignTaxObligations: undefined,
+    complianceDetails: ''
   });
 
   // Contact form
@@ -199,10 +219,15 @@ export default function ProfileSettingsPage() {
           placeOfBirth: data.identity.place_of_birth || '',
           countryOfBirth: data.identity.country_of_birth || '',
           residenceStatus: data.identity.residence_status || '',
+          qualificationLevel: data.identity.qualification_level || '',
           passportIssueDate: data.identity.passport_issue_date || '',
           passportExpiryDate: data.identity.passport_expiry_date || '',
           passportIssuePlace: data.identity.passport_issue_place || '',
-          passportIssueCountry: data.identity.passport_issue_country || ''
+          passportIssueCountry: data.identity.passport_issue_country || '',
+          hasMultipleCitizenships: data.identity.has_multiple_citizenships ?? undefined,
+          isUsCitizen: data.identity.is_us_citizen ?? undefined,
+          hasForeignTaxObligations: data.identity.has_foreign_tax_obligations ?? undefined,
+          complianceDetails: data.identity.compliance_details || ''
         });
       }
 
@@ -339,10 +364,19 @@ export default function ProfileSettingsPage() {
     setSuccess(null);
 
     try {
+      // Validate compliance details if any compliance flag is true
+      if ((identityForm.hasMultipleCitizenships || identityForm.isUsCitizen || identityForm.hasForeignTaxObligations) &&
+          !identityForm.complianceDetails.trim()) {
+        setError('Please provide compliance details when any compliance question is answered as "Yes"');
+        setSaving(false);
+        return;
+      }
+
       // Filter out empty strings and prepare data for API
       const updateData: any = {};
       Object.entries(identityForm).forEach(([key, value]) => {
-        if (value !== '') {
+        // Include non-empty strings and boolean values (but not undefined)
+        if (value !== '' && value !== undefined) {
           updateData[key] = value;
         }
       });
@@ -457,6 +491,22 @@ export default function ProfileSettingsPage() {
 
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
       {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess(null)}>{success}</Alert>}
+      
+      {showProfileIncompleteAlert && (
+        <Alert 
+          severity="warning" 
+          sx={{ mb: 2 }} 
+          onClose={() => setShowProfileIncompleteAlert(false)}
+        >
+          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+            Profile Incomplete
+          </Typography>
+          <Typography variant="body2">
+            Please complete your contact details (including mobile number) to submit applications.
+            Fill in the required fields in the Contact tab below.
+          </Typography>
+        </Alert>
+      )}
 
       <Card>
         <CardContent>
@@ -691,6 +741,77 @@ export default function ProfileSettingsPage() {
                   <MenuItem value="VISITOR">Visitor</MenuItem>
                 </Select>
               </FormControl>
+
+              <FormControl fullWidth>
+                <InputLabel>Qualification Level</InputLabel>
+                <Select
+                  value={identityForm.qualificationLevel}
+                  onChange={(e) => setIdentityForm({ ...identityForm, qualificationLevel: e.target.value })}
+                  label="Qualification Level"
+                >
+                  <MenuItem value="">Not specified</MenuItem>
+                  <MenuItem value="Graduate">Graduate</MenuItem>
+                  <MenuItem value="Other">Other</MenuItem>
+                  <MenuItem value="Postgraduate degree (Other)">Postgraduate degree (Other)</MenuItem>
+                  <MenuItem value="Postgraduate degree in a specialised field">Postgraduate degree in a specialised field</MenuItem>
+                </Select>
+              </FormControl>
+
+              {/* Compliance Information */}
+              <Divider sx={{ my: 3 }} />
+              <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 2 }}>Compliance</Typography>
+
+              <FormControl component="fieldset">
+                <FormLabel component="legend">Do you hold multiple citizenships?</FormLabel>
+                <RadioGroup
+                  row
+                  value={identityForm.hasMultipleCitizenships === undefined ? '' : identityForm.hasMultipleCitizenships ? 'yes' : 'no'}
+                  onChange={(e) => setIdentityForm({ ...identityForm, hasMultipleCitizenships: e.target.value === 'yes' })}
+                >
+                  <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+                  <FormControlLabel value="no" control={<Radio />} label="No" />
+                </RadioGroup>
+              </FormControl>
+
+              <FormControl component="fieldset">
+                <FormLabel component="legend">Are you a US Citizen?</FormLabel>
+                <RadioGroup
+                  row
+                  value={identityForm.isUsCitizen === undefined ? '' : identityForm.isUsCitizen ? 'yes' : 'no'}
+                  onChange={(e) => setIdentityForm({ ...identityForm, isUsCitizen: e.target.value === 'yes' })}
+                >
+                  <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+                  <FormControlLabel value="no" control={<Radio />} label="No" />
+                </RadioGroup>
+              </FormControl>
+
+              <FormControl component="fieldset">
+                <FormLabel component="legend">Do you have any Tax obligations, Tax liabilities or Tax outside of Namibia?</FormLabel>
+                <RadioGroup
+                  row
+                  value={identityForm.hasForeignTaxObligations === undefined ? '' : identityForm.hasForeignTaxObligations ? 'yes' : 'no'}
+                  onChange={(e) => setIdentityForm({ ...identityForm, hasForeignTaxObligations: e.target.value === 'yes' })}
+                >
+                  <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+                  <FormControlLabel value="no" control={<Radio />} label="No" />
+                </RadioGroup>
+              </FormControl>
+
+              {/* Show details field if any compliance flag is true */}
+              {(identityForm.hasMultipleCitizenships || identityForm.isUsCitizen || identityForm.hasForeignTaxObligations) && (
+                <TextField
+                  fullWidth
+                  required
+                  multiline
+                  rows={3}
+                  label="Compliance Details (Required)"
+                  value={identityForm.complianceDetails}
+                  onChange={(e) => setIdentityForm({ ...identityForm, complianceDetails: e.target.value })}
+                  placeholder="Please provide details about your multiple citizenships, US citizenship, or foreign tax obligations"
+                  helperText={`${identityForm.complianceDetails.length} / 1000 characters`}
+                  inputProps={{ maxLength: 1000 }}
+                />
+              )}
 
               {profileData?.identity?.id_type === 'PASSPORT' && (
                 <>

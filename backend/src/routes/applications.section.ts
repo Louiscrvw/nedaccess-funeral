@@ -65,17 +65,22 @@ function zodForSection(section: any): z.ZodTypeAny {
     for (const f of section.fields as Field[]) {
       if (f.type === 'group' || f.type === 'repeater') continue; // keep scalar-only for repeater items for now
       const isRequired = (f as any).required === true;
+      const hasVisibleWhen = !!(f as any).visibleWhen;
       let base = zodForField(f);
       
-      // For required numeric fields, ensure they're numbers (not null)
-      if (f.type === 'numeric' && isRequired) {
+      // For required numeric fields (without visibleWhen), ensure they're numbers (not null)
+      if (f.type === 'numeric' && isRequired && !hasVisibleWhen) {
         let numSchema: z.ZodNumber = z.number();
         if (typeof (f as any).min === 'number') numSchema = numSchema.min((f as any).min);
         if (typeof (f as any).max === 'number') numSchema = numSchema.max((f as any).max);
         base = numSchema;
       }
       
-      itemShape[f.key] = isRequired ? base : base.optional();
+      // Fields with visibleWhen should always be optional in the schema,
+      // since their "required" state is conditional on visibility.
+      // The frontend handles visibility-based required validation.
+      const isSchemaRequired = isRequired && !hasVisibleWhen;
+      itemShape[f.key] = isSchemaRequired ? base : base.optional();
     }
     return z.array(z.object(itemShape));
   }
@@ -84,7 +89,11 @@ function zodForSection(section: any): z.ZodTypeAny {
   for (const f of section.fields as Field[]) {
     if (f.type === 'repeater') continue; // not allowed at top-level group payload
     const base = zodForField(f);
-    objShape[f.key] = (f as any).required === true ? base : base.optional();
+    const isRequired = (f as any).required === true;
+    const hasVisibleWhen = !!(f as any).visibleWhen;
+    // Fields with visibleWhen should always be optional in the schema
+    const isSchemaRequired = isRequired && !hasVisibleWhen;
+    objShape[f.key] = isSchemaRequired ? base : base.optional();
   }
   return z.object(objShape);
 }

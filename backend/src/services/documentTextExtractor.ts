@@ -11,17 +11,24 @@ import { audit } from './audit';
 export async function extractTextFromDocument(
   applicationDocumentId: number,
   fileRef: FileRef,
-  actorId: string
+  actorId: string,
+  isAgentDocument: boolean,
+  docKey?: string,
+  applicationId?: number
 ): Promise<void> {
   const t0 = Date.now();
   console.log(`[TEXT_EXTRACT] Starting text extraction for document ${applicationDocumentId}`);
 
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
+  // Use the passed isAgentDocument flag to determine correct FK column
+  const fkColumn = isAgentDocument ? 'agent_application_document_id' : 'application_document_id';
+
   try {
+
     // Check if OCR record already exists (idempotent)
     const existing = await AppDataSource.query(
-      'SELECT id FROM document_ocr WHERE application_document_id=@0',
+      `SELECT id FROM document_ocr WHERE ${fkColumn}=@0`,
       [applicationDocumentId]
     );
 
@@ -30,14 +37,24 @@ export async function extractTextFromDocument(
       return;
     }
 
-    // Create PROCESSING record
-    const insertResult = await AppDataSource.query(
-      `INSERT INTO document_ocr 
-       (application_document_id, textract_mode, status, created_at, updated_at)
-       OUTPUT INSERTED.id
-       VALUES (@0, @1, @2, GETUTCDATE(), GETUTCDATE())`,
-      [applicationDocumentId, 'DETECT_TEXT', 'PROCESSING']
-    );
+    // Create PROCESSING record with correct FK column, doc_key, and application_id
+    const insertQuery = isAgentDocument
+      ? `INSERT INTO document_ocr 
+         (agent_application_document_id, textract_mode, status, doc_key, application_id, created_at, updated_at)
+         OUTPUT INSERTED.id
+         VALUES (@0, @1, @2, @3, @4, GETUTCDATE(), GETUTCDATE())`
+      : `INSERT INTO document_ocr 
+         (application_document_id, textract_mode, status, doc_key, application_id, created_at, updated_at)
+         OUTPUT INSERTED.id
+         VALUES (@0, @1, @2, @3, @4, GETUTCDATE(), GETUTCDATE())`;
+
+    const insertResult = await AppDataSource.query(insertQuery, [
+      applicationDocumentId,
+      'DETECT_TEXT',
+      'PROCESSING',
+      docKey || null,
+      applicationId || null
+    ]);
 
     const ocrId = insertResult[0]?.id;
 
@@ -71,14 +88,14 @@ export async function extractTextFromDocument(
   } catch (error: any) {
     console.error(`[TEXT_EXTRACT] Failed extracting text from document ${applicationDocumentId}:`, error);
 
-    // Update status to FAILED
+    // Update status to FAILED (fkColumn already determined at function start)
     await AppDataSource.query(
       `UPDATE document_ocr 
        SET status=@0, 
            error_message=@1,
            processed_at=GETUTCDATE(),
            updated_at=GETUTCDATE()
-       WHERE application_document_id=@2`,
+       WHERE ${fkColumn}=@2`,
       ['FAILED', error.message || 'Unknown error', applicationDocumentId]
     );
 
@@ -101,11 +118,14 @@ export async function extractTextFromDocument(
 export async function triggerTextExtraction(
   applicationDocumentId: number,
   fileRef: FileRef,
-  actorId: string
+  actorId: string,
+  isAgentDocument: boolean,
+  docKey?: string,
+  applicationId?: number
 ): Promise<void> {
   setImmediate(async () => {
     try {
-      await extractTextFromDocument(applicationDocumentId, fileRef, actorId);
+      await extractTextFromDocument(applicationDocumentId, fileRef, actorId, isAgentDocument, docKey, applicationId);
     } catch (err) {
       console.error(`[TEXT_EXTRACT] Background extraction failed for document ${applicationDocumentId}:`, err);
     }

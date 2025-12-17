@@ -10,6 +10,7 @@ export interface OcrJobData {
   mode: 'DETECT_TEXT' | 'ANALYZE_DOCUMENT' | 'ANALYZE_ID' | 'QUERIES';
   queries?: Array<{ alias: string; text: string }>;
   priority: 'high' | 'normal' | 'low';
+  isAgentDocument?: boolean;
 }
 
 export interface OcrJobResult {
@@ -21,17 +22,20 @@ export interface OcrJobResult {
 }
 
 export async function processOcrJob(job: Job<OcrJobData>): Promise<OcrJobResult> {
-  const { applicationDocumentId, docKey, mode, queries } = job.data;
+  const { applicationDocumentId, docKey, mode, queries, isAgentDocument } = job.data;
   const t0 = Date.now();
 
-  console.log('[OCR Job] Processing document ' + applicationDocumentId + ' (' + docKey + ') mode=' + mode + ' attempt=' + (job.attemptsMade + 1));
+  // Determine the correct FK column based on document type
+  const fkColumn = isAgentDocument ? 'agent_application_document_id' : 'application_document_id';
+
+  console.log('[OCR Job] Processing document ' + applicationDocumentId + ' (' + docKey + ') mode=' + mode + ' isAgent=' + !!isAgentDocument + ' attempt=' + (job.attemptsMade + 1));
 
   try {
     const ocrConfig: OcrConfig = { mode, queries };
-    await processDocument(applicationDocumentId, ocrConfig);
+    await processDocument(applicationDocumentId, ocrConfig, isAgentDocument);
 
     const statusResult = await AppDataSource.query(
-      'SELECT TOP 1 status FROM document_ocr WHERE application_document_id=@0',
+      `SELECT TOP 1 status FROM document_ocr WHERE ${fkColumn}=@0`,
       [applicationDocumentId]
     );
 
@@ -50,7 +54,7 @@ export async function processOcrJob(job: Job<OcrJobData>): Promise<OcrJobResult>
     }
 
     await AppDataSource.query(
-      'UPDATE document_ocr SET status=@0, error_message=@1, processed_at=GETUTCDATE(), updated_at=GETUTCDATE() WHERE application_document_id=@2 AND status != \'FAILED\'',
+      `UPDATE document_ocr SET status=@0, error_message=@1, processed_at=GETUTCDATE(), updated_at=GETUTCDATE() WHERE ${fkColumn}=@2 AND status != 'FAILED'`,
       ['FAILED', error.message || 'Unknown error', applicationDocumentId]
     );
 
@@ -65,9 +69,12 @@ export function onOcrJobCompleted(job: Job<OcrJobData>, result: OcrJobResult): v
 export async function onOcrJobFailed(job: Job<OcrJobData>, err: Error): Promise<void> {
   console.error('[OCR Job] Job ' + job.id + ' failed after ' + job.attemptsMade + ' attempts:', err.message);
 
+  // Determine the correct FK column based on document type
+  const fkColumn = job.data.isAgentDocument ? 'agent_application_document_id' : 'application_document_id';
+
   try {
     await AppDataSource.query(
-      'UPDATE document_ocr SET status=@0, error_message=@1, processed_at=GETUTCDATE(), updated_at=GETUTCDATE() WHERE application_document_id=@2 AND status NOT IN (\'COMPLETED\', \'FAILED\')',
+      `UPDATE document_ocr SET status=@0, error_message=@1, processed_at=GETUTCDATE(), updated_at=GETUTCDATE() WHERE ${fkColumn}=@2 AND status NOT IN ('COMPLETED', 'FAILED')`,
       ['FAILED', 'Failed after ' + job.attemptsMade + ' attempts: ' + err.message, job.data.applicationDocumentId]
     );
 
@@ -77,7 +84,7 @@ export async function onOcrJobFailed(job: Job<OcrJobData>, err: Error): Promise<
       resourceType: 'application_document',
       resourceId: String(job.data.applicationDocumentId),
       applicationId: String(job.data.applicationId),
-      meta: { docKey: job.data.docKey, mode: job.data.mode, attempts: job.attemptsMade, error: err.message }
+      meta: { docKey: job.data.docKey, mode: job.data.mode, attempts: job.attemptsMade, error: err.message, isAgentDocument: job.data.isAgentDocument }
     });
   } catch (e) {
     console.error('[OCR Job] Failed to update status:', e);

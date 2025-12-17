@@ -860,24 +860,31 @@ export const KycApi = {
   
   // Execute KYC (now returns 202 for async processing)
   // manualIdentityData is optional - if provided, it will be compared with Textract extraction
-  run: (sessionId: number | string, manualIdentityData?: {
-    firstName?: string;
-    lastName?: string;
-    middleName?: string;
-    dateOfBirth?: string;
-    sex?: string;
-    nationality?: string;
-    idNumber?: string;
-    maritalStatus?: string;
-    placeOfBirth?: string;
-    countryOfBirth?: string;
-    residenceStatus?: string;
-    title?: string;
-    passportIssueDate?: string;
-    passportExpiryDate?: string;
-    passportIssuePlace?: string;
-    passportIssueCountry?: string;
-  }) => api.post(`/kyc/sessions/${sessionId}/run`, manualIdentityData ? { manualIdentityData } : {}),
+  // addressData, postalAddressData, contactData, employmentData are saved before KYC to prevent data loss
+  run: (sessionId: number | string, payload?: {
+    manualIdentityData?: {
+      firstName?: string;
+      lastName?: string;
+      middleName?: string;
+      dateOfBirth?: string;
+      sex?: string;
+      nationality?: string;
+      idNumber?: string;
+      maritalStatus?: string;
+      placeOfBirth?: string;
+      countryOfBirth?: string;
+      residenceStatus?: string;
+      title?: string;
+      passportIssueDate?: string;
+      passportExpiryDate?: string;
+      passportIssuePlace?: string;
+      passportIssueCountry?: string;
+    };
+    addressData?: any;
+    postalAddressData?: any;
+    contactData?: any;
+    employmentData?: any;
+  }) => api.post(`/kyc/sessions/${sessionId}/run`, payload || {}),
   
   // NEW: Check KYC session status (async polling)
   getStatus: (sessionId: number | string) => api.get(`/kyc/sessions/${sessionId}/status`),
@@ -1096,12 +1103,17 @@ export interface Identity {
   place_of_birth?: string;
   country_of_birth?: string;
   residence_status?: string;
+  qualification_level?: string;
   id_type: string;
   id_number: string;
   passport_issue_date?: string;
   passport_expiry_date?: string;
   passport_issue_place?: string;
   passport_issue_country?: string;
+  has_multiple_citizenships?: boolean | null;
+  is_us_citizen?: boolean | null;
+  has_foreign_tax_obligations?: boolean | null;
+  compliance_details?: string | null;
   verification_source: 'AWS' | 'AGENT';
   verified_at: string;
   confidence_score?: number;
@@ -1179,12 +1191,17 @@ export interface IdentityUpdate {
   placeOfBirth?: string;
   countryOfBirth?: string;
   residenceStatus?: string;
+  qualificationLevel?: string;
   idType?: string;
   idNumber?: string;
   passportIssueDate?: string;
   passportExpiryDate?: string;
   passportIssuePlace?: string;
   passportIssueCountry?: string;
+  hasMultipleCitizenships?: boolean;
+  isUsCitizen?: boolean;
+  hasForeignTaxObligations?: boolean;
+  complianceDetails?: string;
 }
 
 export interface ContactUpdate {
@@ -1415,18 +1432,85 @@ export const AgentApi = {
     documentType: 'ID_CARD'|'DRIVER_LICENCE'|'PASSPORT'; 
     documents: Array<{ role: string; tempId: number; mimeType: string; sizeBytes: number }>;
     identity: {
+      title?: string;
       firstName: string;
       lastName: string;
       middleName?: string;
       dateOfBirth: string;
       sex: 'M'|'F'|'Other';
       nationality: string;
+      idType?: string;
       idNumber: string;
+      maritalStatus?: string;
+      qualificationLevel?: string;
+      placeOfBirth?: string;
+      countryOfBirth?: string;
+      residenceStatus?: string;
+      passportIssueDate?: string;
+      passportExpiryDate?: string;
+      passportIssuePlace?: string;
+      passportIssueCountry?: string;
+      hasMultipleCitizenships?: boolean;
+      isUsCitizen?: boolean;
+      hasForeignTaxObligations?: boolean;
+      complianceDetails?: string;
+      marriedInCommunityOfProperty?: boolean;
+      spouseFirstName?: string;
+      spouseLastName?: string;
+      spouseIdNumber?: string;
+      spouseDateOfBirth?: string;
+      // Address fields (backward compatibility)
+      unitNumber?: string;
+      buildingName?: string;
+      streetNumber?: string;
+      streetName?: string;
+      addressLine1?: string;
       address?: string;
+      addressLine2?: string;
+      suburb?: string;
       city?: string;
+      region?: string;
       country?: string;
       postalCode?: string;
-    }
+    };
+    contact?: {
+      mobileCountryCode?: string;
+      mobileNumber?: string;
+      email?: string;
+      allowEmail?: boolean;
+      allowSms?: boolean;
+      allowPhone?: boolean;
+      allowDirectMail?: boolean;
+    };
+    address?: {
+      addressType: 'RESIDENTIAL' | 'POSTAL';
+      unitNumber?: string;
+      buildingName?: string;
+      streetNumber?: string;
+      streetName?: string;
+      addressLine1?: string;
+      addressLine2?: string;
+      suburb?: string;
+      city: string;
+      region: string;
+      postalCode?: string;
+      country: string;
+      isPrimary?: boolean;
+    };
+    employment?: {
+      employmentStatus?: string;
+      occupation?: string;
+      employerName?: string;
+      incomeFrequency?: string;
+      totalMonthlyIncome?: number;
+      marriedInCommunityOfProperty?: boolean;
+      srcfundsSalary?: boolean;
+      srcfundsBusiness?: boolean;
+      srcfundsInvestment?: boolean;
+      srcfundsPension?: boolean;
+      srcfundsOther?: boolean;
+      srcfundsOtherDescription?: string;
+    };
   }) =>
     api.post('/agents/kyc/run', body),
   getKycStatus: (userId: string) => api.get(`/agents/kyc/status/${userId}`),
@@ -1931,5 +2015,27 @@ export const AdminIncomeVerificationApi = {
       };
       detectedBank: string;
     }>(`/admin/income-verifications/${id}/transactions`),
+};
+
+/**
+ * Certificates API - Public certificate verification
+ */
+export const CertificatesApi = {
+  /**
+   * Verify a KYC certificate by certificateId and signature
+   * @param certificateId - The UUID from the certificate
+   * @param signature - The cryptographic signature from the QR code
+   */
+  verify: (certificateId: string, signature: string) => 
+    api.get<{
+      valid: boolean;
+      message?: string;
+      issued_at?: string;
+      expires_at?: string;
+      issuer?: string;
+      revoked_at?: string;
+      revoked_reason?: string;
+      expired_at?: string;
+    }>(`/certificates/verify/${certificateId}`, { params: { sig: signature } }),
 };
 

@@ -9,7 +9,7 @@ import {
   FormHelperText
 } from '@mui/material';
 import { Phone as PhoneIcon } from '@mui/icons-material';
-import { validatePhone, formatPhoneForE164 } from '../../lib/validators';
+import { validatePhone, formatPhoneForE164, PHONE_VALIDATION_RULES } from '../../lib/validators';
 
 interface PhoneInputProps {
   value: string;
@@ -94,6 +94,13 @@ export function PhoneInput({
   // Validate on blur if touched
   const validationError = touched && phoneNumber ? validatePhone(`${selectedCountryCode}${phoneNumber}`, selectedCountryCode).error : undefined;
   const displayError = error || validationError;
+  
+  // Get example for current country
+  const countryRule = PHONE_VALIDATION_RULES[selectedCountryCode];
+  const examplePlaceholder = countryRule?.example || '812345678';
+  const countryHelperText = countryRule 
+    ? `Enter ${countryRule.length} digits (e.g., ${countryRule.example})`
+    : 'Enter number without country code';
 
   return (
     <Box sx={{ display: 'flex', gap: 1, width: fullWidth ? '100%' : 'auto' }}>
@@ -125,8 +132,8 @@ export function PhoneInput({
         disabled={disabled}
         fullWidth
         error={!!displayError}
-        helperText={displayError || helperText || 'Enter number without country code'}
-        placeholder="812345678"
+        helperText={displayError || helperText || countryHelperText}
+        placeholder={examplePlaceholder}
         InputProps={{
           startAdornment: (
             <InputAdornment position="start">

@@ -47,14 +47,15 @@ export async function buildCertificatePayload(params: {
   application: { id: number; product: { keySlug: string } };
   identity: { first_names: string; surname: string; id_type: 'ID_CARD'|'PASSPORT'|'DRIVERS'; id_number: string; dob?: string; country?: string };
   kyc: { id: number; status: 'PASSED'; face_similarity: number; selfieQuality?: any; notes?: string; docs: Array<{ key: string; label: string; mimeType: string; img?: string }> };
+  userId: number;
   orgName: string;
   publicVerifyBaseUrl: string;
   secret: string;
 }): Promise<KycCertificatePayload> {
   const certificateId = crypto.randomUUID();
-  const signature = crypto.createHmac('sha256', params.secret).update(`${certificateId}.${params.application.id}`).digest('hex');
+  const signature = crypto.createHmac('sha256', params.secret).update(`${certificateId}.${params.kyc.id}.${params.userId}`).digest('hex');
   const verifyUrl = `${params.publicVerifyBaseUrl.replace(/\/$/, '')}/cert/${certificateId}`;
-  const qrText = `${verifyUrl}?a=${params.application.id}&sig=${signature}`;
+  const qrText = `${verifyUrl}?sig=${signature}`;
   const qrPngDataUrl = await QRCode.toDataURL(qrText, { margin: 1, scale: 4 });
   const issuedAtISO = new Date().toISOString();
   const issuedAtPretty = format(new Date(), 'dd MMM yyyy, HH:mm');

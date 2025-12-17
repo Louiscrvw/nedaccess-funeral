@@ -245,6 +245,58 @@ router.post('/admin/income-verifications/:id/review', requireAuth, requireAdminO
 });
 
 /**
+ * GET /admin/applications/:applicationId/income-verification
+ * Get income verification for a specific application (latest)
+ */
+router.get('/admin/applications/:applicationId/income-verification', requireAuth, requireAdminOrOps, async (req, res) => {
+  try {
+    const applicationId = Number(req.params.applicationId);
+    if (isNaN(applicationId) || applicationId <= 0) {
+      return res.status(400).json({ error: 'invalid_application_id' });
+    }
+    
+    // Get latest verification for this application
+    const rows = await QIncomeVerifications.getByApplicationId(applicationId);
+    
+    if (!rows || rows.length === 0) {
+      return res.status(404).json({ error: 'not_found', message: 'No income verification found for this application' });
+    }
+    
+    const row = rows[0]; // Latest verification
+    if (!row) {
+      return res.status(404).json({ error: 'not_found', message: 'No income verification found for this application' });
+    }
+    
+    return res.json({
+      verification: {
+        id: row.id,
+        applicationId: row.application_id,
+        documentOcrId: row.document_ocr_id,
+        incomeType: row.income_type,
+        declaredIncome: row.declared_income ? parseFloat(row.declared_income) : null,
+        extractedAverage: row.extracted_average ? parseFloat(row.extracted_average) : null,
+        variancePercent: row.variance_percent ? parseFloat(row.variance_percent) : null,
+        monthlyCredits: row.monthly_credits ? JSON.parse(row.monthly_credits) : [],
+        detectedBank: row.detected_bank,
+        nameMatchStatus: row.name_match_status,
+        declaredName: row.declared_name,
+        extractedName: row.extracted_name,
+        status: row.status,
+        flags: row.flags ? JSON.parse(row.flags) : [],
+        reviewNotes: row.review_notes,
+        reviewedBy: row.reviewed_by,
+        reviewedAt: row.reviewed_at,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      },
+    });
+  } catch (err) {
+    console.error('[ADMIN] Get application income verification failed:', err);
+    return res.status(500).json({ error: 'fetch_failed' });
+  }
+});
+
+/**
  * POST /admin/applications/:id/income-verification/retry
  * Re-run income verification for an application
  */

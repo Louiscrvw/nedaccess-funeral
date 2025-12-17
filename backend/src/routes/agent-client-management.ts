@@ -75,40 +75,8 @@ router.post('/agents/clients', requireAuth, requireAgentOrOwner(), async (req: A
         } 
       });
 
-    // Ensure mirror record exists in agent_clients for reporting/CRM views
-    const displayName = `${firstName} ${lastName}`.trim();
-    
-    // Search by email if provided, otherwise by phone
-    let exists;
-    if (emailLower) {
-      exists = await AppDataSource.query(`
-        SELECT TOP 1 id FROM agent_clients 
-        WHERE agent_id = @0 AND client_email = @1
-      `, [agentId, emailLower]);
-    } else if (mobile) {
-      exists = await AppDataSource.query(`
-        SELECT TOP 1 id FROM agent_clients 
-        WHERE agent_id = @0 AND client_phone = @1
-      `, [agentId, mobile]);
-    } else {
-      exists = [];
-    }
-    
-    if (!exists || !exists.length) {
-      await AppDataSource.query(`
-        INSERT INTO agent_clients (agent_id, client_name, client_email, client_phone, client_id_number, notes)
-        VALUES (@0, @1, @2, @3, NULL, NULL)
-      `, [agentId, displayName, emailLower, mobile || null]);
-    } else {
-      // Optionally refresh name/phone on existing record
-      await AppDataSource.query(`
-        UPDATE agent_clients 
-        SET client_name = @0, client_phone = @1, client_email = @2, updated_at = GETUTCDATE()
-        WHERE id = @3
-      `, [displayName, mobile || null, emailLower, exists[0].id]);
-    }
-
     // Ensure ownership is recorded on users table for listing endpoint
+    // (agent_clients table is deprecated - clients are tracked via users.onboarded_by_agent_id)
     await AppDataSource.query(`
       UPDATE users 
       SET onboarded_by_agent_id = @0
@@ -175,31 +143,7 @@ router.post('/agents/clients', requireAuth, requireAgentOrOwner(), async (req: A
       });
     }
 
-  // Mirror to agent_clients for reporting/CRM
-  const displayName = `${firstName} ${lastName}`.trim();
-  
-  // Search by email if provided, otherwise by phone
-  let acExisting;
-  if (emailLower) {
-    acExisting = await AppDataSource.query(`
-      SELECT TOP 1 id FROM agent_clients 
-      WHERE agent_id = @0 AND client_email = @1
-    `, [agentId, emailLower]);
-  } else if (mobile) {
-    acExisting = await AppDataSource.query(`
-      SELECT TOP 1 id FROM agent_clients 
-      WHERE agent_id = @0 AND client_phone = @1
-    `, [agentId, mobile]);
-  } else {
-    acExisting = [];
-  }
-  
-  if (!acExisting || !acExisting.length) {
-    await AppDataSource.query(`
-      INSERT INTO agent_clients (agent_id, client_name, client_email, client_phone, client_id_number, notes)
-      VALUES (@0, @1, @2, @3, NULL, NULL)
-    `, [agentId, displayName, emailLower, mobile || null]);
-  }
+    // Note: agent_clients table is deprecated - clients are tracked via users.onboarded_by_agent_id
     
     await audit({ 
       actorId: String(agentId), 

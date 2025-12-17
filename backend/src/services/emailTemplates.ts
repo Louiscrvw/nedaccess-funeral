@@ -137,6 +137,16 @@ export interface KycFailedData {
   footerText?: string;
 }
 
+export interface KycValidationFailedData {
+  email: string;
+  kycSessionId: number;
+  mismatches: Array<{ field: string; extracted: string; declared: string }>;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
 export interface NewApplicationAdminData {
   adminEmails: string[];
   applicationId: number;
@@ -152,6 +162,15 @@ export interface AccountLockoutData {
   email: string;
   lockoutExpiresAt: Date;
   ipAddress: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export interface OtpVerificationData {
+  email: string;
+  otp: string;
+  expiryMinutes: number;
   emailType?: string;
   brandName?: string;
   footerText?: string;
@@ -284,6 +303,28 @@ export async function renderKycFailed(data: KycFailedData): Promise<{ subject: s
   };
 }
 
+export async function renderKycValidationFailed(data: KycValidationFailedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('kyc-validation-failed');
+  const html = template({
+    kycSessionId: data.kycSessionId,
+    mismatches: data.mismatches,
+    frontendUrl: data.frontendUrl || config.urls.frontend || config.urls.nextPublicApi,
+    emailType: data.emailType || 'KYC VERIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  const mismatchText = data.mismatches
+    .map(m => `${m.field}: declared "${m.declared}" but document shows "${m.extracted}"`)
+    .join('; ');
+  
+  return {
+    subject: 'KYC Verification Failed - Data Mismatch',
+    html,
+    text: `Your KYC verification (Session ${data.kycSessionId}) failed due to data mismatches. ${mismatchText}. Please verify your information and try again.`
+  };
+}
+
 export async function renderNewApplicationAdmin(data: NewApplicationAdminData): Promise<{ subject: string; html: string; text: string }> {
   const template = loadTemplate('new-application-admin-content');
   const html = template({ 
@@ -377,6 +418,37 @@ Security Tip: If this wasn't you, someone may be trying to access your account. 
   
   return {
     subject: '⚠️ Account Temporarily Locked - Security Alert',
+    html,
+    text
+  };
+}
+
+export async function renderOtpVerification(data: OtpVerificationData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('otp-verification-content');
+  const html = template({
+    otp: data.otp,
+    expiryMinutes: data.expiryMinutes,
+    emailType: data.emailType || 'SECURITY VERIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  const text = `
+Your Verification Code
+
+Hello,
+
+We noticed you haven't logged in for a while. For your security, please enter the following verification code to complete your login:
+
+${data.otp}
+
+This code expires in ${data.expiryMinutes} minutes.
+
+If you didn't try to log in, please ignore this email and consider changing your password.
+  `;
+  
+  return {
+    subject: `${data.otp} - Your NedAccess Verification Code`,
     html,
     text
   };
@@ -611,7 +683,14 @@ export interface OfferMadeData {
   email: string;
   applicationId: number;
   productName: string;
-  offerDetails?: string;
+  
+  // Structured offer fields (replaces plain offerDetails)
+  approvedAmount?: string;      // e.g., "N$ 50,000"
+  interestRate?: string;         // e.g., "11.5"
+  loanTerm?: string;             // e.g., "24"
+  monthlyPayment?: string;       // e.g., "N$ 2,450"
+  expiresAt?: string;            // e.g., "31 December 2025"
+  
   frontendUrl?: string;
   emailType?: string;
   brandName?: string;
@@ -648,17 +727,29 @@ export async function renderOfferMade(data: OfferMadeData): Promise<{ subject: s
   const html = template({
     applicationId: data.applicationId,
     productName: data.productName,
-    offerDetails: data.offerDetails,
+    approvedAmount: data.approvedAmount,
+    interestRate: data.interestRate,
+    loanTerm: data.loanTerm,
+    monthlyPayment: data.monthlyPayment,
+    expiresAt: data.expiresAt,
     frontendUrl: data.frontendUrl || 'https://nedaccess.today-ww.net',
     emailType: data.emailType || 'APPLICATION STATUS UPDATE',
     brandName: data.brandName || 'NedAccess',
     footerText: data.footerText || 'Powered by Nedbank Namibia'
   });
   
+  const textSummary = [
+    data.approvedAmount && `Approved Amount: ${data.approvedAmount}`,
+    data.interestRate && `Interest Rate: ${data.interestRate}% per annum`,
+    data.loanTerm && `Loan Term: ${data.loanTerm} months`,
+    data.monthlyPayment && `Monthly Payment: ${data.monthlyPayment}`,
+    data.expiresAt && `Expires: ${data.expiresAt}`
+  ].filter(Boolean).join('\n');
+  
   return {
     subject: `You Have an Offer! - ${data.productName} (#${data.applicationId})`,
     html,
-    text: `You have received an offer for your ${data.productName} application (ID: ${data.applicationId}). Please log in to review and respond to this offer.`
+    text: `You have received an offer for your ${data.productName} application (ID: ${data.applicationId}).\n\n${textSummary}\n\nPlease log in to review and respond to this offer.`
   };
 }
 

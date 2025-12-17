@@ -12,6 +12,15 @@ import { scanFileContent } from '../utils/contentScanner';
 
 const router = Router();
 
+// Helper function to mask email addresses
+function maskEmail(email: string): string {
+  if (!email) return '';
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return email;
+  if (local.length <= 2) return email;
+  return `${local[0]}***@${domain}`;
+}
+
 // POST /agents/kyc/run - Run KYC for a client
 // Agent KYC only requires ID_FRONT and ID_BACK (agent verifies in person)
 const runKycSchema = z.object({
@@ -64,7 +73,12 @@ const runKycSchema = z.object({
       async (val) => !val || await validateCountry(val),
       { message: 'invalid_country_code_for_country' }
     ),
-    postalCode: z.string().optional()
+    postalCode: z.string().optional(),
+    // Compliance fields
+    hasMultipleCitizenships: z.boolean().optional(),
+    isUsCitizen: z.boolean().optional(),
+    hasForeignTaxObligations: z.boolean().optional(),
+    complianceDetails: z.string().optional()
   }),
   // Contact details (optional)
   contact: z.object({
@@ -156,6 +170,31 @@ router.post('/agents/kyc/run', requireAuth, requireAgentOrOwner(), async (req, r
       }
     }
     
+    // Check if ID number already exists for a different user
+    const existingIdentity = await AppDataSource.query(
+      `SELECT i.id, i.user_id, u.email, u.first_name, u.last_name, u.kyc_status
+       FROM identities i 
+       JOIN users u ON i.user_id = u.id 
+       WHERE i.id_number = @0 AND i.user_id != @1`,
+      [identity.idNumber, clientUserId]
+    );
+
+    if (existingIdentity.length > 0) {
+      const existing = existingIdentity[0];
+      return res.status(409).json({
+        error: 'id_number_already_registered',
+        message: 'This ID number is already registered to another user',
+        existingUser: {
+          userId: existing.user_id,
+          email: maskEmail(existing.email),
+          firstName: existing.first_name,
+          lastName: existing.last_name,
+          kycStatus: existing.kyc_status,
+          canLink: true
+        }
+      });
+    }
+    
     const kycDocuments: KycDocument[] = documents.map(doc => ({
       role: doc.role,
       tempId: doc.tempId,
@@ -245,21 +284,18 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
   
   const { clientUserId, role, fileData, fileName, mimeType } = parse.data;
   
-  // Validate mime type - allow images and PDFs
+  // Validate mime type - allow only Textract-supported formats
   const allowedMimeTypes = [
     'image/jpeg',
     'image/jpg',
     'image/png',
-    'image/webp',
-    'image/heic',
-    'image/heif',
     'application/pdf'
   ];
   
   if (!allowedMimeTypes.includes(mimeType.toLowerCase())) {
     return res.status(400).json({ 
       error: 'invalid_file_type', 
-      message: 'Only images (JPEG, PNG, WEBP, HEIC) and PDF files are allowed',
+      message: 'Only JPEG, PNG, and PDF files are supported. iPhone users: please convert HEIC images to JPEG before uploading.',
       allowedTypes: allowedMimeTypes
     });
   }
@@ -303,15 +339,15 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
     const sanitizedName = sanitizeFilename(fileName);
     console.log('[AGENT_KYC_UPLOAD] Filename sanitized:', { fileName, sanitizedName });
     
-    // Validate file type using magic bytes (strict - images only for agent KYC)
-    const allowedKycMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+    // Validate file type using magic bytes (strict - only Textract-supported formats)
+    const allowedKycMimes = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
     
     if (!allowedKycMimes.includes(mimeType.toLowerCase())) {
       console.warn('[AGENT_KYC_UPLOAD] Invalid MIME type:', { mimeType, allowedTypes: allowedKycMimes });
       
       return res.status(400).json({
         error: 'invalid_file_type',
-        message: 'Agent KYC documents must be images (JPEG, PNG, WEBP, HEIC)',
+        message: 'Agent KYC documents must be JPEG, PNG, or PDF. iPhone users: please convert HEIC images to JPEG.',
         allowedTypes: allowedKycMimes,
       });
     }
@@ -348,6 +384,40 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
         error: 'invalid_file_type',
         message: 'File type validation failed',
         details: fileTypeValidation.errors,
+      });
+    }
+    
+    // Validate format for Textract compatibility (OCR will be used for ID documents)
+    const { validateFileFormatForTextract } = await import('../utils/fileFormatValidator');
+    const textractValidation = validateFileFormatForTextract(fileBuffer, fileTypeValidation.detectedMime!);
+    
+    if (!textractValidation.isValid) {
+      console.warn('[AGENT_KYC_UPLOAD] File format not supported by Textract:', {
+        fileName: sanitizedName,
+        claimedFormat: textractValidation.claimedFormat,
+        detectedFormat: textractValidation.detectedFormat,
+        error: textractValidation.error,
+        suggestion: textractValidation.suggestion,
+      });
+      
+      await audit({
+        actorId: String(agentId),
+        action: 'agent.kyc.upload.unsupported_format',
+        resourceType: 'kyc_document',
+        resourceId: '',
+        applicationId: null,
+        ip: req.ip || null,
+        meta: {
+          clientUserId,
+          fileName: sanitizedName,
+          error: textractValidation.error,
+          detectedFormat: textractValidation.detectedFormat,
+        },
+      });
+      
+      return res.status(400).json({
+        error: textractValidation.error || 'unsupported_format',
+        message: textractValidation.suggestion || 'This file format is not supported for document processing.',
       });
     }
     

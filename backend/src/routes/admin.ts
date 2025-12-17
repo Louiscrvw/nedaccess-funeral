@@ -837,6 +837,21 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
       return res.status(400).json({ error: 'invalid_transition', message: 'This action is not available for the current application state' });
     }
     if (err.message === 'precondition_failed') {
+      // Check if it's because of missing offer
+      try {
+        const { applications: QApplications } = await import('../queries');
+        const hasOffer = await QApplications.hasCompleteOffer(params.data.id);
+        
+        if (!hasOffer && body.data.action === 'make_offer') {
+          return res.status(400).json({
+            error: 'missing_offer_data',
+            message: 'Cannot transition to OFFERED status without creating an offer first. Please use the Create Offer endpoint (POST /admin/applications/:id/offer).'
+          });
+        }
+      } catch {
+        // If check fails, return generic message
+      }
+      
       return res.status(422).json({ error: 'precondition_failed', message: 'The conditions for this transition have not been met' });
     }
     
@@ -869,6 +884,23 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 		}
 		
 		const { approved_amount, interest_rate, loan_term_months, expires_at } = parsed.data;
+		
+		// Additional validation for business rules
+		if (approved_amount <= 0 || interest_rate < 0 || loan_term_months <= 0) {
+			return res.status(400).json({ 
+				error: 'invalid_offer_data',
+				message: 'Offer must have positive amount, non-negative rate, and positive term'
+			});
+		}
+		
+		// Validate expiry is in future
+		const expiryDate = new Date(expires_at);
+		if (expiryDate <= new Date()) {
+			return res.status(400).json({
+				error: 'invalid_expiry',
+				message: 'Offer expiry date must be in the future'
+			});
+		}
 		
 		// Calculate monthly payment
 		const { calculateMonthlyPayment } = await import('../services/loanCalculations');
@@ -922,13 +954,19 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 				const { sendMail } = await import('../services/mailer');
 				const { config } = await import('../config/config');
 				
-				const offerDetails = `Approved Amount: ${approved_amount}\nInterest Rate: ${interest_rate}% per annum\nLoan Term: ${loan_term_months} months\nMonthly Payment: ${monthly_payment}`;
-				
 				const emailContent = await renderOfferMade({
 					email: userEmail,
 					applicationId,
 					productName,
-					offerDetails,
+					approvedAmount: `N$ ${approved_amount.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+					interestRate: interest_rate.toString(),
+					loanTerm: loan_term_months.toString(),
+					monthlyPayment: `N$ ${monthly_payment.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+					expiresAt: new Date(expires_at).toLocaleDateString('en-NA', { 
+						day: 'numeric', 
+						month: 'long', 
+						year: 'numeric' 
+					}),
 					frontendUrl: config.urls.frontend || 'https://nedaccess.today-ww.net',
 				});
 				
@@ -1157,7 +1195,24 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), a
     });
 
     const { answers, sections, documents } = await QApplications.getApplicationFullData(answersTable, sectionsTable, id);
-    res.json({ application: appRows[0], answers, sections, documents });
+    
+    // Fetch addresses and employment for the user
+    const userId = appRows[0].user_id;
+    const [addresses, employment] = await Promise.all([
+      userId ? AppDataSource.query('SELECT * FROM addresses WHERE user_id=@0 ORDER BY is_primary DESC, created_at DESC', [userId]) : Promise.resolve([]),
+      userId ? AppDataSource.query('SELECT TOP 1 * FROM employment_details WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
+    ]);
+    
+    // Add addresses and employment to application object
+    const applicationWithExtras = {
+      ...appRows[0],
+      user: {
+        addresses: addresses || [],
+        employment: employment[0] || null,
+      }
+    };
+    
+    res.json({ application: applicationWithExtras, answers, sections, documents });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error('[ApplicationFull] Error:', err);

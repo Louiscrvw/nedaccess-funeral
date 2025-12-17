@@ -33,6 +33,10 @@ export interface IncomeVerificationResult {
   flags: string[];
   rawTransactions: BankStatementTransaction[];
   rawTableBlocks?: any[]; // AWS Textract table blocks
+  unpaidDebitOrders?: {
+    count: number;
+    transactions: Array<{ date: Date; description: string; month: string }>;
+  };
 }
 
 /**
@@ -43,18 +47,30 @@ async function getApplicationData(applicationId: number): Promise<{
   declaredName: string;
   incomeType: 'salary' | 'commission';
 } | null> {
+  // Check which table this application is in
+  const { lookupApplication } = await import('../utils/applicationLookup');
+  const appLookup = await lookupApplication(applicationId, 'id');
+  
+  if (!appLookup) {
+    return null;
+  }
+  
+  const answersTable = appLookup.isAgentApplication ? 'agent_application_answers' : 'application_answers';
+  const applicationsTable = appLookup.isAgentApplication ? 'agent_applications' : 'applications';
+  const userIdColumn = appLookup.isAgentApplication ? 'client_id' : 'user_id';
+  
   const rows = await AppDataSource.query(
     `SELECT 
        aa_income.field_value as declared_income,
        aa_income_type.field_value as income_type,
        i.first_name,
        i.last_name
-     FROM applications a
-     LEFT JOIN application_answers aa_income ON aa_income.application_id = a.id 
+     FROM ${applicationsTable} a
+     LEFT JOIN ${answersTable} aa_income ON aa_income.application_id = a.id 
        AND aa_income.field_key = 'income.net_salary'
-     LEFT JOIN application_answers aa_income_type ON aa_income_type.application_id = a.id 
+     LEFT JOIN ${answersTable} aa_income_type ON aa_income_type.application_id = a.id 
        AND aa_income_type.field_key = 'income.income_type'
-     LEFT JOIN identities i ON i.user_id = a.user_id
+     LEFT JOIN identities i ON i.user_id = a.${userIdColumn}
      WHERE a.id = @0`,
     [applicationId]
   );
@@ -112,6 +128,21 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
   accountHolder: string;
   queryResults: Record<string, any>;
 } | null> {
+  // Check which table this application is in
+  const { lookupApplication } = await import('../utils/applicationLookup');
+  const appLookup = await lookupApplication(applicationId, 'id');
+  
+  if (!appLookup) {
+    return null;
+  }
+  
+  const documentsTable = appLookup.isAgentApplication 
+    ? 'agent_application_documents' 
+    : 'application_documents';
+  const fkColumn = appLookup.isAgentApplication 
+    ? 'agent_application_document_id' 
+    : 'application_document_id';
+  
   // Get the document_ocr record for bank_statement
   const rows = await AppDataSource.query(
     `SELECT 
@@ -119,8 +150,8 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
        ocr.kv_pairs,
        ocr.query_results,
        ad.id as doc_id
-     FROM application_documents ad
-     JOIN document_ocr ocr ON ocr.application_document_id = ad.id
+     FROM ${documentsTable} ad
+     JOIN document_ocr ocr ON ocr.${fkColumn} = ad.id
      WHERE ad.application_id = @0 
        AND ad.doc_key = 'bank_statement'
        AND ocr.status = 'COMPLETED'
@@ -177,6 +208,64 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
 }
 
 /**
+ * Detect unpaid/dishonored debit orders in transactions
+ * Counts unique descriptions per month
+ */
+function detectUnpaidDebitOrders(transactions: BankStatementTransaction[]): {
+  count: number;
+  transactions: Array<{ date: Date; description: string; month: string }>;
+} {
+  const unpaidPatterns = [
+    /ENDO collection unsuccessful/i,
+    /unpaid/i,
+    /debit order not provided for/i,
+    /dishono?u?red/i,  // Handles dishonoured/dishonored
+    /failed debit order/i,
+    /unsuccessful collection/i,
+    /return(?:ed)? debit order/i,
+    /bounced/i,
+    /insufficient funds/i,
+    /debit order reversed/i,
+  ];
+
+  const unpaidDebits = transactions.filter(t => {
+    // Only check debit transactions
+    if (t.type !== 'debit') return false;
+    
+    // Check if description matches any unpaid pattern
+    return unpaidPatterns.some(pattern => pattern.test(t.description));
+  });
+
+  // Group by month and description (unique per month)
+  const uniquePerMonth = new Map<string, Set<string>>();
+  const unpaidTransactions: Array<{ date: Date; description: string; month: string }> = [];
+
+  for (const transaction of unpaidDebits) {
+    const monthKey = `${transaction.date.getFullYear()}-${String(transaction.date.getMonth() + 1).padStart(2, '0')}`;
+    const descriptionKey = transaction.description.trim().toLowerCase();
+    
+    if (!uniquePerMonth.has(monthKey)) {
+      uniquePerMonth.set(monthKey, new Set());
+    }
+    
+    const monthSet = uniquePerMonth.get(monthKey)!;
+    if (!monthSet.has(descriptionKey)) {
+      monthSet.add(descriptionKey);
+      unpaidTransactions.push({
+        date: transaction.date,
+        description: transaction.description,
+        month: monthKey,
+      });
+    }
+  }
+
+  // Count total unique unpaid debit orders across all months
+  const totalCount = unpaidTransactions.length;
+
+  return { count: totalCount, transactions: unpaidTransactions };
+}
+
+/**
  * Save verification result to database
  */
 async function saveVerificationResult(
@@ -185,6 +274,20 @@ async function saveVerificationResult(
   result: IncomeVerificationResult,
   incomeType: string
 ): Promise<number> {
+  // Check for existing verification to prevent duplicates
+  if (documentOcrId) {
+    const existing = await AppDataSource.query(
+      `SELECT id FROM income_verifications 
+       WHERE application_id = @0 AND document_ocr_id = @1`,
+      [applicationId, documentOcrId]
+    );
+    
+    if (existing && existing.length > 0) {
+      console.log(`[INCOME_VERIFY] Verification already exists for app ${applicationId}, doc ${documentOcrId} (id=${existing[0].id})`);
+      return existing[0].id;
+    }
+  }
+  
   const insertResult = await AppDataSource.query(
     `INSERT INTO income_verifications (
        application_id,
@@ -327,6 +430,13 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       flags.push('No credit transactions found in statement');
     }
     
+    // Check for unpaid debit orders
+    const unpaidDebitCheck = detectUnpaidDebitOrders(parsed.transactions);
+    if (unpaidDebitCheck.count > 3) {
+      flags.push(`${unpaidDebitCheck.count} unpaid/dishonored debit orders detected (max allowed: 3)`);
+      console.log(`[INCOME_VERIFY] Unpaid debit orders:`, unpaidDebitCheck.transactions);
+    }
+    
     // Determine status
     let status: 'PASSED' | 'FLAGGED' | 'ERROR' = 'PASSED';
     if (flags.length > 0) {
@@ -349,6 +459,7 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       flags,
       rawTransactions: parsed.transactions,
       rawTableBlocks: ocrData.tableBlocks,
+      unpaidDebitOrders: unpaidDebitCheck.count > 0 ? unpaidDebitCheck : undefined,
     };
     
     // Save to database
@@ -496,6 +607,13 @@ export async function verifyIncomeFromOcrResults(
       flags.push('No credit transactions found in statement');
     }
     
+    // Check for unpaid debit orders
+    const unpaidDebitCheck = detectUnpaidDebitOrders(parsed.transactions);
+    if (unpaidDebitCheck.count > 3) {
+      flags.push(`${unpaidDebitCheck.count} unpaid/dishonored debit orders detected (max allowed: 3)`);
+      console.log(`[INCOME_VERIFY] Unpaid debit orders:`, unpaidDebitCheck.transactions);
+    }
+    
     // Determine status
     let status: 'PASSED' | 'FLAGGED' | 'ERROR' = 'PASSED';
     if (flags.length > 0) {
@@ -520,6 +638,7 @@ export async function verifyIncomeFromOcrResults(
       flags,
       rawTransactions: parsed.transactions,
       rawTableBlocks: tableBlocks, // Include raw Textract blocks
+      unpaidDebitOrders: unpaidDebitCheck.count > 0 ? unpaidDebitCheck : undefined,
     };
     
     console.log(`[INCOME_VERIFY] Result object has rawTableBlocks:`, !!result.rawTableBlocks, 'length:', result.rawTableBlocks?.length);

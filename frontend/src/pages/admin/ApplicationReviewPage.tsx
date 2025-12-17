@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, type ReactNode } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../app/auth';
 import {
@@ -34,7 +34,7 @@ import DownloadIcon from '@mui/icons-material/Download';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import AdminLayout from '../../components/AdminLayout';
-import { AdminApi, FormsApi } from '../../lib/api';
+import { AdminApi, FormsApi, AdminIncomeVerificationApi } from '../../lib/api';
 import type { ApplicationOcrSummary, WorkflowActionsResponse } from '../../lib/api';
 import type { FormJson } from '../../types/form';
 import { formatDateTimeDMY } from '../../lib/date';
@@ -57,6 +57,50 @@ function TabPanel(props: TabPanelProps) {
       {value === index && <Box sx={{ py: 3 }}>{children}</Box>}
     </div>
   );
+}
+
+/**
+ * Group application answers by their prefix (section)
+ * Input: { "employment.job title": "Developer", "employment.company": "ABC" }
+ * Output: { "employment": { "job title": "Developer", "company": "ABC" } }
+ */
+function groupAnswersBySection(answersMap: Record<string, any>): Record<string, Record<string, any>> {
+  const grouped: Record<string, Record<string, any>> = {};
+  
+  Object.entries(answersMap).forEach(([key, value]) => {
+    const dotIndex = key.indexOf('.');
+    
+    if (dotIndex > 0) {
+      // Has a prefix (section)
+      const section = key.substring(0, dotIndex);
+      const fieldName = key.substring(dotIndex + 1);
+      
+      if (!grouped[section]) {
+        grouped[section] = {};
+      }
+      grouped[section][fieldName] = value;
+    } else {
+      // No prefix - put in "General" section
+      if (!grouped['general']) {
+        grouped['general'] = {};
+      }
+      grouped['general'][key] = value;
+    }
+  });
+  
+  return grouped;
+}
+
+/**
+ * Format section name for display
+ * Input: "loan details" or "employment"
+ * Output: "Loan Details" or "Employment"
+ */
+function formatSectionName(section: string): string {
+  return section
+    .split(/[._-]/)
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
 }
 
 export function ApplicationReviewPage() {
@@ -123,6 +167,24 @@ export function ApplicationReviewPage() {
       return response.data;
     },
     enabled: !!applicationId,
+  });
+
+  // Fetch income verification for this application
+  const { data: incomeVerificationData, isLoading: incomeVerLoading } = useQuery({
+    queryKey: ['applicationIncomeVerification', applicationId],
+    queryFn: async () => {
+      try {
+        const response = await AdminIncomeVerificationApi.getByApplicationId(Number(applicationId!));
+        return response.data;
+      } catch (err: any) {
+        if (err.response?.status === 404) {
+          return null; // No verification exists yet
+        }
+        throw err;
+      }
+    },
+    enabled: !!applicationId,
+    retry: false, // Don't retry on 404
   });
 
   // Generic transition mutation - handles all workflow actions
@@ -429,6 +491,7 @@ export function ApplicationReviewPage() {
             <Tab label="Form Answers" />
             <Tab label="Documents" />
             <Tab label="KYC Verification" />
+            <Tab label="Income Verification" />
             <Tab label="History" />
             {canAccessOcr && <Tab label="OCR Results" />}
           </Tabs>
@@ -552,25 +615,53 @@ export function ApplicationReviewPage() {
                 <Card variant="outlined">
                   <CardContent>
                     <Typography variant="h6" sx={{ mb: 2 }}>Application Answers</Typography>
-                    <Table size="small">
-                      <TableBody>
-                        {Object.entries(answersMap).map(([key, value]: [string, any]) => {
-                          const field = findFieldInForm(formSchema || null, key);
-                          const formattedValue = formatValueForDisplay(value, field);
-                          
-                          return (
-                            <TableRow key={key}>
-                              <TableCell sx={{ fontWeight: 600, textTransform: 'capitalize' }}>
-                                {key.replace(/_/g, ' ')}
-                              </TableCell>
-                              <TableCell>
-                                {formattedValue}
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
+                    
+                    {Object.entries(groupAnswersBySection(answersMap)).map(([section, fields]) => (
+                      <Box key={section} sx={{ mb: 3, '&:last-child': { mb: 0 } }}>
+                        {/* Section Header */}
+                        <Typography 
+                          variant="subtitle1" 
+                          sx={{ 
+                            fontWeight: 700, 
+                            mb: 1.5, 
+                            pb: 0.5,
+                            borderBottom: '2px solid',
+                            borderColor: 'primary.main',
+                            color: 'primary.main',
+                            textTransform: 'capitalize'
+                          }}
+                        >
+                          {formatSectionName(section)}
+                        </Typography>
+                        
+                        {/* Fields Table */}
+                        <Table size="small">
+                          <TableBody>
+                            {Object.entries(fields).map(([fieldName, value]: [string, any]) => {
+                              const fullKey = `${section}.${fieldName}`;
+                              const field = findFieldInForm(formSchema || null, fullKey);
+                              const formattedValue = formatValueForDisplay(value, field);
+                              
+                              return (
+                                <TableRow key={fieldName}>
+                                  <TableCell sx={{ 
+                                    fontWeight: 500, 
+                                    textTransform: 'capitalize',
+                                    width: '40%',
+                                    pl: 2
+                                  }}>
+                                    {fieldName.replace(/_/g, ' ')}
+                                  </TableCell>
+                                  <TableCell>
+                                    {formattedValue}
+                                  </TableCell>
+                                </TableRow>
+                              );
+                            })}
+                          </TableBody>
+                        </Table>
+                      </Box>
+                    ))}
                   </CardContent>
                 </Card>
               )}
@@ -880,6 +971,153 @@ export function ApplicationReviewPage() {
                 </Card>
               )}
 
+              {/* Address Information */}
+              {data?.application?.user?.addresses && data.application.user.addresses.length > 0 && (
+                <>
+                  {data.application.user.addresses.map((address: any, index: number) => (
+                    <Card key={address.id || index} variant="outlined">
+                      <CardContent>
+                        <Typography variant="h6" sx={{ mb: 2 }}>
+                          {address.address_type} Address {address.is_primary && '(Primary)'}
+                        </Typography>
+                        <Table size="small">
+                          <TableBody>
+                            {address.unit_number && (
+                              <TableRow>
+                                <TableCell sx={{ fontWeight: 600, width: '40%' }}>Unit Number</TableCell>
+                                <TableCell>{address.unit_number}</TableCell>
+                              </TableRow>
+                            )}
+                            {address.building_name && (
+                              <TableRow>
+                                <TableCell sx={{ fontWeight: 600 }}>Building Name</TableCell>
+                                <TableCell>{address.building_name}</TableCell>
+                              </TableRow>
+                            )}
+                            {address.street_number && (
+                              <TableRow>
+                                <TableCell sx={{ fontWeight: 600 }}>Street Number</TableCell>
+                                <TableCell>{address.street_number}</TableCell>
+                              </TableRow>
+                            )}
+                            {address.street_name && (
+                              <TableRow>
+                                <TableCell sx={{ fontWeight: 600 }}>Street Name</TableCell>
+                                <TableCell>{address.street_name}</TableCell>
+                              </TableRow>
+                            )}
+                            {address.address_line_1 && (
+                              <TableRow>
+                                <TableCell sx={{ fontWeight: 600 }}>Address Line 1</TableCell>
+                                <TableCell>{address.address_line_1}</TableCell>
+                              </TableRow>
+                            )}
+                            {address.address_line_2 && (
+                              <TableRow>
+                                <TableCell sx={{ fontWeight: 600 }}>Address Line 2</TableCell>
+                                <TableCell>{address.address_line_2}</TableCell>
+                              </TableRow>
+                            )}
+                            {address.suburb && (
+                              <TableRow>
+                                <TableCell sx={{ fontWeight: 600 }}>Suburb</TableCell>
+                                <TableCell>{address.suburb}</TableCell>
+                              </TableRow>
+                            )}
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 600 }}>City</TableCell>
+                              <TableCell>{address.city}</TableCell>
+                            </TableRow>
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 600 }}>Region</TableCell>
+                              <TableCell>{address.region}</TableCell>
+                            </TableRow>
+                            {address.postal_code && (
+                              <TableRow>
+                                <TableCell sx={{ fontWeight: 600 }}>Postal Code</TableCell>
+                                <TableCell>{address.postal_code}</TableCell>
+                              </TableRow>
+                            )}
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 600 }}>Country</TableCell>
+                              <TableCell>{address.country}</TableCell>
+                            </TableRow>
+                          </TableBody>
+                        </Table>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </>
+              )}
+
+              {/* Employment Information */}
+              {data?.application?.user?.employment && (
+                <Card variant="outlined">
+                  <CardContent>
+                    <Typography variant="h6" sx={{ mb: 2 }}>Employment Details</Typography>
+                    <Table size="small">
+                      <TableBody>
+                        {data.application.user.employment.employment_status && (
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600, width: '40%' }}>Employment Status</TableCell>
+                            <TableCell sx={{ textTransform: 'capitalize' }}>
+                              {data.application.user.employment.employment_status}
+                            </TableCell>
+                          </TableRow>
+                        )}
+                        {data.application.user.employment.occupation && (
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Occupation</TableCell>
+                            <TableCell>{data.application.user.employment.occupation}</TableCell>
+                          </TableRow>
+                        )}
+                        {data.application.user.employment.employer_name && (
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Employer Name</TableCell>
+                            <TableCell>{data.application.user.employment.employer_name}</TableCell>
+                          </TableRow>
+                        )}
+                        {data.application.user.employment.income_frequency && (
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Income Frequency</TableCell>
+                            <TableCell sx={{ textTransform: 'capitalize' }}>
+                              {data.application.user.employment.income_frequency}
+                            </TableCell>
+                          </TableRow>
+                        )}
+                        {data.application.user.employment.total_monthly_income && (
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Total Monthly Income</TableCell>
+                            <TableCell>
+                              N$ {parseFloat(data.application.user.employment.total_monthly_income).toLocaleString()}
+                            </TableCell>
+                          </TableRow>
+                        )}
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Married in Community of Property</TableCell>
+                          <TableCell>
+                            {data.application.user.employment.married_in_community_of_property ? 'Yes' : 'No'}
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Source of Funds</TableCell>
+                          <TableCell>
+                            {[
+                              data.application.user.employment.srcfunds_salary && 'Salary',
+                              data.application.user.employment.srcfunds_business && 'Business',
+                              data.application.user.employment.srcfunds_investment && 'Investment',
+                              data.application.user.employment.srcfunds_pension && 'Pension',
+                              data.application.user.employment.srcfunds_other && 
+                                `Other${data.application.user.employment.srcfunds_other_description ? ` (${data.application.user.employment.srcfunds_other_description})` : ''}`
+                            ].filter(Boolean).join(', ') || 'N/A'}
+                          </TableCell>
+                        </TableRow>
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              )}
+
               {/* Face Match Results */}
               {kyc?.comparisons && kyc.comparisons.length > 0 && (
                 <Card variant="outlined">
@@ -924,8 +1162,164 @@ export function ApplicationReviewPage() {
             </Stack>
           </TabPanel>
 
-          {/* Tab 5: History */}
+          {/* Tab 5: Income Verification */}
           <TabPanel value={currentTab} index={4}>
+            <Stack spacing={2}>
+              {incomeVerLoading ? (
+                <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
+                  <CircularProgress />
+                </Box>
+              ) : !incomeVerificationData?.verification ? (
+                <Alert severity="info">
+                  No income verification has been performed for this application yet.
+                </Alert>
+              ) : (
+                <>
+                  {/* Verification Summary Card */}
+                  <Card variant="outlined">
+                    <CardContent>
+                      <Typography variant="h6" sx={{ mb: 2 }}>Verification Summary</Typography>
+                      
+                      {/* Status Badge */}
+                      <Box sx={{ mb: 2 }}>
+                        <Chip 
+                          label={incomeVerificationData.verification.status} 
+                          color={
+                            incomeVerificationData.verification.status === 'PASSED' ? 'success' :
+                            incomeVerificationData.verification.status === 'FLAGGED' ? 'warning' :
+                            'default'
+                          }
+                          sx={{ fontWeight: 600 }}
+                        />
+                      </Box>
+                      
+                      {/* Income Comparison */}
+                      <Table size="small">
+                        <TableBody>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600, width: '40%' }}>Detected Bank</TableCell>
+                            <TableCell>{incomeVerificationData.verification.detectedBank || 'N/A'}</TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Income Type</TableCell>
+                            <TableCell sx={{ textTransform: 'capitalize' }}>
+                              {incomeVerificationData.verification.incomeType || 'N/A'}
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Declared Income</TableCell>
+                            <TableCell>
+                              N$ {incomeVerificationData.verification.declaredIncome?.toLocaleString() || '0'}
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Extracted Average</TableCell>
+                            <TableCell>
+                              N$ {incomeVerificationData.verification.extractedAverage?.toLocaleString() || '0'}
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Variance</TableCell>
+                            <TableCell>
+                              <Typography
+                                color={
+                                  Math.abs(incomeVerificationData.verification.variancePercent || 0) > 20
+                                    ? 'error'
+                                    : 'success.main'
+                                }
+                                sx={{ fontWeight: 600 }}
+                              >
+                                {incomeVerificationData.verification.variancePercent?.toFixed(2)}%
+                              </Typography>
+                            </TableCell>
+                          </TableRow>
+                        </TableBody>
+                      </Table>
+                    </CardContent>
+                  </Card>
+
+                  {/* Name Match Card */}
+                  <Card variant="outlined">
+                    <CardContent>
+                      <Typography variant="h6" sx={{ mb: 2 }}>Name Verification</Typography>
+                      <Table size="small">
+                        <TableBody>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600, width: '40%' }}>Match Status</TableCell>
+                            <TableCell>
+                              <Chip 
+                                label={incomeVerificationData.verification.nameMatchStatus} 
+                                color={incomeVerificationData.verification.nameMatchStatus === 'MATCH' ? 'success' : 'error'}
+                                size="small"
+                              />
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Declared Name</TableCell>
+                            <TableCell>{incomeVerificationData.verification.declaredName || 'N/A'}</TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Extracted Name</TableCell>
+                            <TableCell>{incomeVerificationData.verification.extractedName || 'N/A'}</TableCell>
+                          </TableRow>
+                        </TableBody>
+                      </Table>
+                    </CardContent>
+                  </Card>
+
+                  {/* Flags Card (if any) */}
+                  {incomeVerificationData.verification.flags && incomeVerificationData.verification.flags.length > 0 && (
+                    <Card variant="outlined">
+                      <CardContent>
+                        <Typography variant="h6" sx={{ mb: 2 }}>Flags</Typography>
+                        <Stack spacing={1}>
+                          {incomeVerificationData.verification.flags.map((flag: string, index: number) => (
+                            <Alert key={index} severity="warning" sx={{ py: 0 }}>
+                              {flag}
+                            </Alert>
+                          ))}
+                        </Stack>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {/* Monthly Credits Chart */}
+                  {incomeVerificationData.verification.monthlyCredits && 
+                   incomeVerificationData.verification.monthlyCredits.length > 0 && (
+                    <Card variant="outlined">
+                      <CardContent>
+                        <Typography variant="h6" sx={{ mb: 2 }}>Monthly Credits</Typography>
+                        <Table size="small">
+                          <TableBody>
+                            {incomeVerificationData.verification.monthlyCredits.map((credit: any, index: number) => (
+                              <TableRow key={index}>
+                                <TableCell sx={{ fontWeight: 500 }}>{credit.month}</TableCell>
+                                <TableCell align="right">N$ {credit.amount?.toLocaleString()}</TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {/* View Detailed Transactions Link */}
+                  <Box sx={{ textAlign: 'center' }}>
+                    <Button
+                      variant="outlined"
+                      component={Link}
+                      to={`/admin/income-verifications?id=${incomeVerificationData.verification.id}`}
+                    >
+                      View Detailed Transactions
+                    </Button>
+                  </Box>
+                </>
+              )}
+            </Stack>
+          </TabPanel>
+
+          {/* Tab 6: History */}
+          <TabPanel value={currentTab} index={5}>
             <Card variant="outlined">
               <CardContent>
                 <Typography variant="h6" sx={{ mb: 2 }}>Audit Trail</Typography>
@@ -957,9 +1351,9 @@ export function ApplicationReviewPage() {
             </Card>
           </TabPanel>
 
-          {/* Tab 6: OCR Results */}
+          {/* Tab 7: OCR Results */}
           {canAccessOcr && (
-            <TabPanel value={currentTab} index={5}>
+            <TabPanel value={currentTab} index={6}>
               <Typography variant="h6" sx={{ mb: 2 }}>OCR Results</Typography>
               
               {ocrLoading ? (

@@ -139,6 +139,41 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
         });
       }
       
+      // Validate format for Textract compatibility (if OCR will be used)
+      const { validateFileFormatForTextract } = await import('../utils/fileFormatValidator');
+      const textractValidation = validateFileFormatForTextract(fileBuffer, fileTypeValidation.detectedMime!);
+      
+      if (!textractValidation.isValid) {
+        console.warn('[DOCUMENT_REGISTER] File format not supported by Textract:', {
+          tempId,
+          fileName,
+          claimedFormat: textractValidation.claimedFormat,
+          detectedFormat: textractValidation.detectedFormat,
+          error: textractValidation.error,
+          suggestion: textractValidation.suggestion,
+        });
+        
+        await audit({
+          actorId: req.user!.id,
+          action: 'document.register.unsupported_format',
+          resourceType: 'application',
+          resourceId: String(applicationId),
+          applicationId: String(applicationId),
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+          meta: {
+            tempId,
+            docKey,
+            error: textractValidation.error,
+            detectedFormat: textractValidation.detectedFormat,
+          },
+        });
+        
+        return res.status(400).json({
+          error: textractValidation.error || 'unsupported_format',
+          message: textractValidation.suggestion || 'This file format is not supported for document processing.',
+        });
+      }
+      
       // Scan file content for dangerous patterns
       const contentScan = scanFileContent(fileBuffer, fileTypeValidation.detectedMime!);
       
@@ -217,9 +252,10 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
       // Delete existing OCR record so fresh OCR can be triggered for the new file
       // This is necessary because createPendingOcrRecord returns early if a record exists
       try {
-        // First get the OCR record ID (if exists)
+        // First get the OCR record ID (if exists) - check correct FK column based on app type
+        const fkColumn = isAgentApplication ? 'agent_application_document_id' : 'application_document_id';
         const ocrRecord = await AppDataSource.query(
-          'SELECT id FROM document_ocr WHERE application_document_id=@0',
+          `SELECT id FROM document_ocr WHERE ${fkColumn}=@0`,
           [existing[0].id]
         );
         
@@ -293,8 +329,8 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
       // Build FileRef for the document
       let fileRef: any;
       if (fileContent) {
-        // For blob uploads, create a blob reference
-        fileRef = { kind: 'blob', documentId: applicationDocumentId };
+        // For blob uploads, create a blob reference with table indicator
+        fileRef = { kind: 'blob', documentId: applicationDocumentId, isAgentDocument: isAgentApplication };
       } else if (filePath) {
         fileRef = { kind: 'local', path: filePath };
       } else if (s3ref) {
@@ -303,7 +339,7 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
 
       if (fileRef) {
         // Trigger extraction in background (non-blocking)
-        triggerTextExtraction(applicationDocumentId, fileRef, (req as any).user!.id);
+        triggerTextExtraction(applicationDocumentId, fileRef, (req as any).user!.id, isAgentApplication, docKey, applicationId);
         console.log(`[UPLOAD] Triggered text extraction for document ${applicationDocumentId} (${docKey})`);
       }
     }
@@ -332,7 +368,7 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
 
       try {
         // Create PENDING record first
-        await createPendingOcrRecord(applicationDocumentId, ocrConfig, docKey, applicationId);
+        await createPendingOcrRecord(applicationDocumentId, ocrConfig, docKey, applicationId, isAgentApplication);
         console.log(`[UPLOAD] Created pending OCR record for document ${applicationDocumentId} (${docKey})`);
 
         // Try to enqueue to Bull queue, fallback to setImmediate if Redis unavailable
@@ -347,16 +383,19 @@ router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), do
             mode: ocrConfig.mode,
             queries: ocrConfig.queries,
             priority: priority === 1 ? 'high' : 'normal',
+            isAgentDocument: isAgentApplication,
           }, {
             priority,
-            jobId: `ocr-${applicationDocumentId}`, // Deduplication by document ID
+            // Include app ID and agent flag to prevent deduplication conflicts between
+            // agent_application_documents and application_documents with same ID
+            jobId: `ocr-${isAgentApplication ? 'agent' : 'user'}-${applicationId}-${applicationDocumentId}`,
           });
-          console.log(`[UPLOAD] Enqueued OCR job for document ${applicationDocumentId} (${docKey}) priority=${priority}`);
+          console.log(`[UPLOAD] Enqueued OCR job for document ${applicationDocumentId} (${docKey}) priority=${priority} isAgent=${isAgentApplication}`);
         } else {
           // Fallback: process in background without blocking
           setImmediate(async () => {
             try {
-              await processDocument(applicationDocumentId, ocrConfig);
+              await processDocument(applicationDocumentId, ocrConfig, isAgentApplication);
             } catch (err) {
               console.error(`[UPLOAD] Background OCR processing failed for document ${applicationDocumentId}:`, err);
             }
