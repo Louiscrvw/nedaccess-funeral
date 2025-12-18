@@ -46,18 +46,185 @@ import EditIcon from '@mui/icons-material/Edit';
 import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, ApplicationsApi, AgentProfileApi } from '../lib/api';
 import logger from '../lib/logger';
 import SignatureField from '../components/SignatureField';
+import { DependentDropdownField } from '../components/DependentDropdownField';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useFormVisibility } from '../hooks/useFormVisibility';
 import { validateAnswerKeys } from '../lib/formValidation';
 import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
 import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
+import { extractSchemaDefaults, mergeDefaultsWithAnswers } from '../lib/formSchemaUtils';
 import type { FormJson } from '../types/form';
 
-// DropdownField component that handles both static options and lookup data
-function DropdownField({ field, value, onChange, disabled }: { 
+// Wrapper for DependentDropdownField that works with plain state (non-react-hook-form)
+function DependentDropdownFieldWrapper({ 
+  field, 
+  fieldPath, 
+  formData, 
+  onFieldChange 
+}: { 
   field: any; 
-  value: any; 
-  onChange: (value: any) => void; 
+  fieldPath: string; 
+  formData: Record<string, any>; 
+  onFieldChange: (path: string, value: any) => void;
+}) {
+  const parentFieldPath = (field as any).dependsOn;
+  const parentValue = formData[parentFieldPath];
+  const currentValue = formData[fieldPath] || '';
+  const prevParentValueRef = useRef<string | undefined>(undefined);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['lookups', field.optionsCategory, parentValue],
+    queryFn: async () => {
+      if (!field.optionsCategory) return [];
+      const response = await LookupsApi.list(field.optionsCategory, '', parentValue || undefined);
+      return response.data || [];
+    },
+    enabled: !!field.optionsCategory && !!parentValue,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const rawOptions: { value: string; label: string }[] = (data || []).map((o: any) => ({
+    value: o.value ?? o.key ?? o.id ?? o.label,
+    label: o.label ?? String(o.value ?? o.key ?? o.id),
+  }));
+
+  const seen = new Set<string>();
+  const options: { value: string; label: string }[] = rawOptions.filter((opt) => {
+    const val = opt.value;
+    if (seen.has(val)) return false;
+    seen.add(val);
+    return true;
+  });
+
+  // Clear selection when parent value changes
+  useEffect(() => {
+    if (prevParentValueRef.current !== undefined && prevParentValueRef.current !== parentValue) {
+      onFieldChange(fieldPath, '');
+      if ((field as any).autoFillTarget) {
+        onFieldChange((field as any).autoFillTarget, '');
+      }
+    }
+    prevParentValueRef.current = parentValue;
+  }, [parentValue, fieldPath, field, onFieldChange]);
+
+  if (!parentValue) {
+    return (
+      <FormControl fullWidth>
+        <InputLabel>{field.label}</InputLabel>
+        <Select value="" fullWidth disabled>
+          <MenuItem value="">
+            <em>Select {parentFieldPath?.split('.').pop() || 'parent'} first</em>
+          </MenuItem>
+        </Select>
+      </FormControl>
+    );
+  }
+
+  return (
+    <FormControl fullWidth>
+      <InputLabel>{field.label}</InputLabel>
+      <Select
+        value={currentValue}
+        onChange={(e) => {
+          const newValue = e.target.value;
+          onFieldChange(fieldPath, newValue);
+          
+          // Auto-fill target field if configured
+          if ((field as any).autoFillTarget) {
+            const selectedOption = options.find(opt => opt.value === newValue);
+            if (selectedOption) {
+              // Extract branch name from label (e.g., "Main Branch (500)" -> "Main Branch")
+              const extractedLabel = selectedOption.label.replace(/\s*\([^)]*\)\s*$/, '').trim();
+              onFieldChange((field as any).autoFillTarget, extractedLabel);
+            }
+          }
+        }}
+        label={field.label}
+        disabled={isLoading || field.readonly === true}
+      >
+        {options.map((option) => (
+          <MenuItem key={option.value} value={option.value}>
+            {option.label}
+          </MenuItem>
+        ))}
+      </Select>
+    </FormControl>
+  );
+}
+
+// Handler for numeric field changes - prevents negative values and validates min/max
+function handleNumericChange(
+  e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+  field: any,
+  onChange: (value: any) => void
+) {
+  let value = e.target.value;
+  
+  // Allow empty
+  if (value === '') {
+    onChange('');
+    return;
+  }
+  
+  // Only allow numeric characters, decimal point
+  value = value.replace(/[^0-9.]/g, '');
+  
+  // Prevent multiple decimal points
+  const decimalCount = (value.match(/\./g) || []).length;
+  if (decimalCount > 1) return;
+  
+  const numValue = parseFloat(value);
+  
+  if (!isNaN(numValue)) {
+    // Apply min constraint
+    if (field.min !== undefined && numValue < field.min) {
+      onChange(field.min);
+      return;
+    }
+    
+    // Apply max constraint
+    if (field.max !== undefined && numValue > field.max) {
+      onChange(field.max);
+      return;
+    }
+    
+    onChange(numValue);
+  } else {
+    // Allow partial input like "1."
+    onChange(value);
+  }
+}
+
+// Handler for numeric field blur - ensures valid value
+function handleNumericBlur(
+  currentValue: any,
+  field: any,
+  onChange: (value: any) => void
+) {
+  // If empty, set to min or 0
+  if (currentValue === '' || currentValue === null || currentValue === undefined) {
+    const defaultValue = field.min !== undefined ? field.min : 0;
+    onChange(defaultValue);
+    return;
+  }
+  
+  // If string, parse to number
+  if (typeof currentValue === 'string') {
+    const numValue = parseFloat(currentValue);
+    if (isNaN(numValue)) {
+      const defaultValue = field.min !== undefined ? field.min : 0;
+      onChange(defaultValue);
+    } else {
+      onChange(numValue);
+    }
+  }
+}
+
+// DropdownField component that handles both static options and lookup data
+function DropdownField({ field, value, onChange, disabled }: {
+  field: any;
+  value: any;
+  onChange: (value: any) => void;
   disabled?: boolean;
 }) {
   const { data: lookupOptions = [], isLoading: lookupLoading } = useQuery({
@@ -350,10 +517,16 @@ function RepeaterEditor({
         <TableCell key={field.key} sx={{ p: 0 }}>
           <TextField
             size="small"
-            type="number"
+            type="text"
             value={cellValue}
             autoFocus
-            onBlur={(e) => handleCellSave(rowIndex, field.key, parseFloat(e.target.value) || 0)}
+            onBlur={(e) => {
+              handleNumericBlur(
+                e.target.value,
+                field,
+                (finalValue) => handleCellSave(rowIndex, field.key, finalValue)
+              );
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.currentTarget.blur();
@@ -362,15 +535,17 @@ function RepeaterEditor({
               }
             }}
             onChange={(e) => {
-              const updatedRows = [...savedRows];
-              if (!updatedRows[rowIndex]) {
-                updatedRows[rowIndex] = {};
-              }
-              updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: parseFloat(e.target.value) || 0 };
-              setSavedRows(updatedRows);
-              hasLocalEdits.current = true;
+              handleNumericChange(e, field, (value) => {
+                const updatedRows = [...savedRows];
+                if (!updatedRows[rowIndex]) {
+                  updatedRows[rowIndex] = {};
+                }
+                updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: value };
+                setSavedRows(updatedRows);
+                hasLocalEdits.current = true;
+              });
             }}
-            inputProps={{ min: field.min }}
+            inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
             sx={{ '& .MuiInputBase-input': { py: 1 } }}
           />
         </TableCell>
@@ -503,21 +678,19 @@ function RepeaterEditor({
                         defaultValue=""
                         render={({ field: controllerField }) => (
                           <TextField
-                            {...controllerField}
                             fullWidth
-                            type="number"
+                            type="text"
                             label={field.label}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              controllerField.onChange(val === '' ? '' : parseFloat(val) || 0);
-                            }}
+                            value={controllerField.value ?? ''}
+                            onChange={(e) => handleNumericChange(e, field, controllerField.onChange)}
+                            onBlur={() => handleNumericBlur(controllerField.value, field, controllerField.onChange)}
                             required={field.required}
                             disabled={field.readonly === true}
                             sx={field.readonly ? { 
                               bgcolor: 'action.disabledBackground',
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
-                            inputProps={{ min: field.min }}
+                            inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
                           />
                         )}
                       />
@@ -566,19 +739,39 @@ function RepeaterEditor({
                       />
                     )}
                     {field.type === 'dropdown' && (
-                      <Controller
-                        name={fieldPath}
-                        control={control}
-                        defaultValue=""
-                        render={({ field: controllerField }) => (
-                          <DropdownField
-                            field={field}
-                            value={controllerField.value}
-                            onChange={controllerField.onChange}
-                            disabled={field.readonly === true}
+                      <>
+                        {(field as any).dependsOn ? (
+                          <DependentDropdownField
+                            field={{
+                              key: field.key,
+                              label: field.label,
+                              optionsCategory: field.optionsCategory,
+                              dependsOn: (field as any).dependsOn,
+                              autoFillTarget: (field as any).autoFillTarget,
+                              required: field.required,
+                              helperText: (field as any).helperText,
+                            }}
+                            name={fieldPath}
+                            control={control}
+                            required={field.required || false}
+                            readOnly={field.readonly === true}
+                          />
+                        ) : (
+                          <Controller
+                            name={fieldPath}
+                            control={control}
+                            defaultValue=""
+                            render={({ field: controllerField }) => (
+                              <DropdownField
+                                field={field}
+                                value={controllerField.value}
+                                onChange={controllerField.onChange}
+                                disabled={field.readonly === true}
+                              />
+                            )}
                           />
                         )}
-                      />
+                      </>
                     )}
                     {field.type === 'alphanumeric' && (
                       <Controller
@@ -612,12 +805,32 @@ function RepeaterEditor({
                   onClick={() => {
                     const draft = getValues(`${sectionKey}Editor`) || {};
                     const coerced = coerceRow(draft);
-                    const hasAny = (fields || []).some((f) => {
-                      const v = coerced?.[f.key];
-                      return v !== undefined && v !== null && (typeof v === 'number' || typeof v === 'boolean' || String(v).trim() !== '');
-                    });
-                    if (!hasAny) return;
                     
+                    // Check if user has entered ANYTHING at all
+                    const hasAny = Object.keys(coerced).some(key => {
+                      const v = coerced[key];
+                      return v !== undefined && v !== null && String(v) !== '';
+                    });
+                    
+                    if (!hasAny) {
+                      setSaveError('Please fill in at least one field');
+                      return;
+                    }
+                    
+                    // Validate ALL required fields that are currently visible in the editor
+                    const visibleFields = (fields || []).filter((f) => isFieldVisible(f as any, coerced, undefined));
+                    const missingRequired = visibleFields.filter((f) => {
+                      if (!f.required) return false;
+                      const v = coerced?.[f.key];
+                      return v === undefined || v === null || String(v).trim() === '';
+                    });
+                    
+                    if (missingRequired.length > 0) {
+                      setSaveError(`Please fill in required fields: ${missingRequired.map(f => f.label).join(', ')}`);
+                      return;
+                    }
+                    
+                    setSaveError(null);
                     if (editIndex !== null) {
                       update(editIndex, coerced);
                       const next = [...(savedRows || items.map((x: any) => x))];
@@ -634,9 +847,6 @@ function RepeaterEditor({
                   }}
                 >
                   {editIndex === null ? `Add ${itemLabel || 'Row'}` : `Update ${itemLabel || 'Row'}`}
-                </Button>
-                <Button type="button" variant="outlined" onClick={saveImpl} disabled={saving}>
-                  {saving ? 'Saving…' : 'Save rows'}
                 </Button>
                 <Button 
                   type="button" 
@@ -725,11 +935,17 @@ function RepeaterEditor({
                               <Typography variant="caption" color="text.secondary">{f.label}</Typography>
                               <TextField
                                 size="small"
-                                type="number"
-                                value={cellValue}
+                                type="text"
+                                value={cellValue ?? ''}
                                 autoFocus
                                 fullWidth
-                                onBlur={(e) => handleCellSave(idx, f.key, parseFloat(e.target.value) || 0)}
+                                onBlur={(e) => {
+                                  handleNumericBlur(
+                                    e.target.value,
+                                    f,
+                                    (finalValue) => handleCellSave(idx, f.key, finalValue)
+                                  );
+                                }}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') {
                                     e.currentTarget.blur();
@@ -738,14 +954,16 @@ function RepeaterEditor({
                                   }
                                 }}
                                 onChange={(e) => {
-                                  const updatedRows = [...savedRows];
-                                  if (!updatedRows[idx]) {
-                                    updatedRows[idx] = {};
-                                  }
-                                  updatedRows[idx] = { ...updatedRows[idx], [f.key]: parseFloat(e.target.value) || 0 };
-                                  setSavedRows(updatedRows);
+                                  handleNumericChange(e, f, (value) => {
+                                    const updatedRows = [...savedRows];
+                                    if (!updatedRows[idx]) {
+                                      updatedRows[idx] = {};
+                                    }
+                                    updatedRows[idx] = { ...updatedRows[idx], [f.key]: value };
+                                    setSavedRows(updatedRows);
+                                  });
                                 }}
-                                inputProps={{ min: f.min }}
+                                inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
                               />
                             </Box>
                           );
@@ -829,15 +1047,19 @@ function RepeaterEditor({
                       <Box sx={{ textAlign: 'right' }}>
                         <Button 
                           size="small" 
-                          variant="text" 
-                          startIcon={<EditIcon />} 
+                          variant="text"
+                          startIcon={<EditIcon />}
                           onClick={() => {
+                            setSaveError(null);
                             setEditIndex(idx);
-                            setValue(`${sectionKey}Editor`, savedRows[idx] || {});
-                            const el = editorRef.current;
-                            if (el && typeof el.scrollIntoView === 'function') {
-                              el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                            }
+                            // Set the editor data as a whole object
+                            setValue(`${sectionKey}Editor`, savedRows[idx] || {}, { shouldValidate: true, shouldDirty: true });
+                            setTimeout(() => {
+                              const el = editorRef.current;
+                              if (el && typeof el.scrollIntoView === 'function') {
+                                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              }
+                            }, 100)
                           }}
                         >
                           Edit
@@ -849,31 +1071,54 @@ function RepeaterEditor({
               ))}
             </Stack>
             
-            {/* Desktop view - table */}
+            {/* Desktop view - table with summary columns only */}
             <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    {(fields || []).map((f) => (
-                      <TableCell key={f.key}>{f.label}</TableCell>
-                    ))}
+                    {(() => {
+                      // Show: Asset Type (to identify row) + Outstanding Balance, Monthly Repayments, Value of Credit
+                      const specificKeys = ['type', 'outstanding_balance', 'monthly_repayments', 'total_value_credit'];
+                      const summaryFields = (fields || []).filter(f => specificKeys.includes(f.key));
+                      
+                      return summaryFields.map((f) => (
+                        <TableCell key={f.key}>{f.label}</TableCell>
+                      ));
+                    })()}
                     <TableCell align="right">Actions</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {savedRows.map((row, idx) => (
                     <TableRow key={`row-${idx}`}>
-                      {(fields || []).map((f) => renderEditableCell(idx, f, row?.[f.key]))}
-                      <TableCell align="right">
-                        <IconButton 
-                          size="small" 
-                          onClick={() => {
-                            setEditIndex(idx);
-                            setValue(`${sectionKey}Editor`, savedRows[idx] || {});
-                            const el = editorRef.current;
-                            if (el && typeof el.scrollIntoView === 'function') {
-                              el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      {(() => {
+                        // Show Asset Type + specific columns (read-only, edit via Edit button only)
+                        const specificKeys = ['type', 'outstanding_balance', 'monthly_repayments', 'total_value_credit'];
+                        const summaryFields = (fields || []).filter(f => specificKeys.includes(f.key));
+                        
+                        return summaryFields.map((f) => (
+                          <TableCell key={f.key}>
+                            {row?.[f.key] !== undefined && row?.[f.key] !== null && row?.[f.key] !== '' 
+                              ? String(row?.[f.key]) 
+                              : '—'
                             }
+                          </TableCell>
+                        ));
+                      })()}
+                      <TableCell align="right">
+                        <IconButton
+                          size="small"
+                          onClick={() => {
+                            setSaveError(null);
+                            setEditIndex(idx);
+                            // Set the editor data as a whole object
+                            setValue(`${sectionKey}Editor`, savedRows[idx] || {}, { shouldValidate: true, shouldDirty: true });
+                            setTimeout(() => {
+                              const el = editorRef.current;
+                              if (el && typeof el.scrollIntoView === 'function') {
+                                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              }
+                            }, 100)
                           }}
                         >
                           <EditIcon fontSize="small" />
@@ -1194,8 +1439,10 @@ export function AgentApplicationWizardPage() {
       });
       
       // Set client (if we have client data)
-      if (app.user_id && !selectedClient) {
-        const client = clients.find((c: Client) => String(c.id) === String(app.user_id));
+      // Agent applications use client_id, regular applications use user_id
+      const clientId = app.client_id || app.user_id;
+      if (clientId && !selectedClient) {
+        const client = clients.find((c: Client) => String(c.id) === String(clientId));
         if (client) {
           setSelectedClient(client);
           logger.info('AGENT_WIZARD', 'Client loaded from application', { clientId: client.id });
@@ -1266,6 +1513,37 @@ export function AgentApplicationWizardPage() {
     },
     enabled: !!selectedProduct?.key,
   });
+
+  // Apply schema default values when form schema loads
+  useEffect(() => {
+    if (formSchema && formSchema.schema?.sections) {
+      const sections = formSchema.schema.sections;
+      
+      // Extract defaults from schema
+      const schemaDefaults = extractSchemaDefaults(sections);
+      
+      // Only apply defaults if:
+      // 1. We have defaults to apply
+      // 2. FormData is empty or doesn't have all the default keys
+      if (Object.keys(schemaDefaults).length > 0) {
+        setFormData(prev => {
+          // Merge defaults with existing data (existing data takes precedence)
+          const merged = mergeDefaultsWithAnswers(schemaDefaults, prev);
+          
+          // Only update if something changed
+          if (JSON.stringify(merged) !== JSON.stringify(prev)) {
+            logger.info('AGENT_WIZARD', 'Applied schema default values', {
+              defaultsCount: Object.keys(schemaDefaults).length,
+              existingKeysCount: Object.keys(prev).length,
+              mergedKeysCount: Object.keys(merged).length
+            });
+            return merged;
+          }
+          return prev;
+        });
+      }
+    }
+  }, [formSchema]);
 
   // Load section data for repeater sections when editing
   useEffect(() => {
@@ -2429,16 +2707,18 @@ export function AgentApplicationWizardPage() {
                               {field.type === 'numeric' && (
                                 <TextField
                                   fullWidth
-                                  type="number"
+                                  type="text"
                                   label={field.label}
-                                  value={formData[fieldPath] || ''}
-                                  onChange={(e) => handleFieldChange(fieldPath, parseFloat(e.target.value) || 0)}
+                                  value={formData[fieldPath] ?? ''}
+                                  onChange={(e) => handleNumericChange(e, field, (value) => handleFieldChange(fieldPath, value))}
+                                  onBlur={() => handleNumericBlur(formData[fieldPath], field, (value) => handleFieldChange(fieldPath, value))}
                                   required={field.required}
                                   disabled={field.readonly === true}
                                   sx={field.readonly ? { 
                                     bgcolor: 'action.disabledBackground',
                                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
                                   } : undefined}
+                                  inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
                                 />
                               )}
                               {field.type === 'date' && (
@@ -2472,11 +2752,22 @@ export function AgentApplicationWizardPage() {
                                 />
                               )}
                               {field.type === 'dropdown' && (
-                                <DropdownField
-                                  field={field}
-                                  value={formData[fieldPath] || ''}
-                                  onChange={(value) => handleFieldChange(fieldPath, value)}
-                                />
+                                <>
+                                  {(field as any).dependsOn ? (
+                                    <DependentDropdownFieldWrapper
+                                      field={field}
+                                      fieldPath={fieldPath}
+                                      formData={formData}
+                                      onFieldChange={handleFieldChange}
+                                    />
+                                  ) : (
+                                    <DropdownField
+                                      field={field}
+                                      value={formData[fieldPath] || ''}
+                                      onChange={(value) => handleFieldChange(fieldPath, value)}
+                                    />
+                                  )}
+                                </>
                               )}
                               {field.type === 'alphanumeric' && (
                                 <TextField

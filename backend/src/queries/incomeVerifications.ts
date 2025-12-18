@@ -9,7 +9,8 @@ import type { QueryRunner } from 'typeorm';
 
 export interface IncomeVerificationRow {
   id: number;
-  application_id: number;
+  application_id: number | null;
+  agent_application_id: number | null;
   document_ocr_id: number | null;
   income_type: string | null;
   declared_income: string | null;
@@ -43,6 +44,7 @@ export async function getById(
 
 /**
  * Get verification by application ID (most recent)
+ * Supports both regular applications and agent applications
  */
 export async function getByApplicationId(
   applicationId: number,
@@ -51,7 +53,7 @@ export async function getByApplicationId(
   const sql = `
     SELECT TOP 1 * 
     FROM income_verifications 
-    WHERE application_id = @0 
+    WHERE (application_id = @0 OR agent_application_id = @0)
     ORDER BY created_at DESC
   `;
   const params: SqlParams = [applicationId];
@@ -60,6 +62,7 @@ export async function getByApplicationId(
 
 /**
  * Get all verifications for an application
+ * Supports both regular applications and agent applications
  */
 export async function getAllByApplicationId(
   applicationId: number,
@@ -68,7 +71,7 @@ export async function getAllByApplicationId(
   const sql = `
     SELECT * 
     FROM income_verifications 
-    WHERE application_id = @0 
+    WHERE (application_id = @0 OR agent_application_id = @0)
     ORDER BY created_at DESC
   `;
   const params: SqlParams = [applicationId];
@@ -77,6 +80,7 @@ export async function getAllByApplicationId(
 
 /**
  * List verifications with filters
+ * Supports both regular applications and agent applications
  */
 export async function list(
   filters: {
@@ -89,10 +93,15 @@ export async function list(
   runner?: QueryRunner
 ): Promise<IncomeVerificationRow[]> {
   let sql = `
-    SELECT iv.*, a.user_id, u.email as user_email
+    SELECT 
+      iv.*,
+      COALESCE(a.user_id, aa.client_id) as user_id,
+      COALESCE(u.email, u2.email) as user_email
     FROM income_verifications iv
-    JOIN applications a ON a.id = iv.application_id
-    JOIN users u ON u.id = a.user_id
+    LEFT JOIN applications a ON a.id = iv.application_id
+    LEFT JOIN agent_applications aa ON aa.id = iv.agent_application_id
+    LEFT JOIN users u ON u.id = a.user_id
+    LEFT JOIN users u2 ON u2.id = aa.client_id
     WHERE 1=1
   `;
   const params: SqlParams = [];

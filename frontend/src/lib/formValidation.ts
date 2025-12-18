@@ -21,6 +21,15 @@ export function validateAnswerKeys(
     });
   });
   
+  // System-level fields that are allowed but not in form definition
+  // These are used for workflow visibility conditions (app.status, app.id, etc.)
+  const systemFields = new Set<string>([
+    'app.status',
+    'app.id',
+    'app.created_at',
+    'app.updated_at',
+  ]);
+  
   const invalidKeys: string[] = [];
   
   // Check each answer key
@@ -28,8 +37,8 @@ export function validateAnswerKeys(
     // Check if key has section.field format (must contain at least one dot)
     if (!key.includes('.')) {
       invalidKeys.push(key);
-    } else if (!validKeys.has(key)) {
-      // Key has dot but is not a valid field key
+    } else if (!validKeys.has(key) && !systemFields.has(key)) {
+      // Key has dot but is not a valid field key and not a system field
       invalidKeys.push(key);
     }
   });

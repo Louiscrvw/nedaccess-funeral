@@ -62,12 +62,16 @@ function parseDate(dateStr: string): Date | null {
 
 /**
  * Parse an amount string, handling various formats
+ * Returns both the amount and whether it's explicitly marked as a credit (with "Cr" suffix)
  */
-function parseAmount(amountStr: string): number | null {
+function parseAmount(amountStr: string): { amount: number; isCredit: boolean } | null {
   if (!amountStr) return null;
   
-  // Remove currency symbols and whitespace (including $ for USD)
-  let cleaned = amountStr.replace(/[N$R€£\s]/gi, '').trim();
+  // Check for "Cr" suffix (FNB and other banks use this to indicate credits)
+  const isCredit = /Cr$/i.test(amountStr.trim());
+  
+  // Remove "Cr" suffix, currency symbols and whitespace (including $ for USD)
+  let cleaned = amountStr.replace(/Cr$/gi, '').replace(/[N$R€£\s]/gi, '').trim();
   
   // Handle negative amounts (parentheses or minus sign)
   const isNegative = cleaned.includes('(') || cleaned.startsWith('-');
@@ -80,7 +84,10 @@ function parseAmount(amountStr: string): number | null {
   const amount = parseFloat(cleaned);
   if (isNaN(amount)) return null;
   
-  return isNegative ? -amount : amount;
+  return { 
+    amount: isNegative ? -amount : amount,
+    isCredit
+  };
 }
 
 /**
@@ -263,13 +270,13 @@ export const genericParser: BankParser = {
         const date = parseDate(dateStr);
         if (!date) continue; // Skip rows without valid date
         
-        const debit = parseAmount(debitStr);
-        const credit = parseAmount(creditStr);
-        const balance = parseAmount(balanceStr);
+        const debitParsed = parseAmount(debitStr);
+        const creditParsed = parseAmount(creditStr);
+        const balanceParsed = parseAmount(balanceStr);
         
         // Skip rows without valid balance IF table has a balance column
         // (If table has no balance column at all, we allow it as fallback)
-        if (columns.balanceCol >= 0 && balance === null) {
+        if (columns.balanceCol >= 0 && balanceParsed === null) {
           continue;
         }
         
@@ -278,23 +285,32 @@ export const genericParser: BankParser = {
         let type: 'credit' | 'debit' = 'debit';
         
         if (columns.creditCol === columns.debitCol) {
-          // Single amount column - positive is credit, negative is debit
-          const singleAmount = debit ?? 0;
-          if (singleAmount > 0) {
+          // Single amount column - check for "Cr" suffix first, then use sign
+          if (!debitParsed) {
+            continue; // Skip if no valid amount
+          }
+          
+          if (debitParsed.isCredit) {
+            // Explicitly marked as credit with "Cr" suffix (e.g., "1500.00Cr")
             type = 'credit';
-            amount = singleAmount;
-          } else {
+            amount = Math.abs(debitParsed.amount);
+          } else if (debitParsed.amount < 0) {
+            // Negative amount is a debit
             type = 'debit';
-            amount = Math.abs(singleAmount);
+            amount = Math.abs(debitParsed.amount);
+          } else {
+            // Positive amount WITHOUT "Cr" suffix is a debit (e.g., "105.00")
+            type = 'debit';
+            amount = debitParsed.amount;
           }
         } else {
-          // Separate columns
-          if (credit && credit > 0) {
+          // Separate debit/credit columns
+          if (creditParsed && creditParsed.amount > 0) {
             type = 'credit';
-            amount = credit;
-          } else if (debit && debit > 0) {
+            amount = creditParsed.amount;
+          } else if (debitParsed && debitParsed.amount > 0) {
             type = 'debit';
-            amount = debit;
+            amount = debitParsed.amount;
           }
         }
         
@@ -304,7 +320,7 @@ export const genericParser: BankParser = {
             description,
             amount,
             type,
-            balance: balance ?? undefined,
+            balance: balanceParsed?.amount ?? undefined,
           });
         }
       }

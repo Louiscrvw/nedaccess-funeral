@@ -86,7 +86,7 @@ router.get('/applications/:id/documents', requireAuth, async (req: Request, res:
     }
     
     // Fetch documents
-    const rowsResult: unknown = await QDocuments.getApplicationDocuments(applicationId);
+    const rowsResult: unknown = await QDocuments.getApplicationDocuments(applicationId, isAgentApp);
     const rows: any[] = Array.isArray(rowsResult) ? rowsResult : [];
     
     console.log('[DOCUMENTS] Found documents for application:', { applicationId, isAgentApp, count: rows.length });

@@ -42,18 +42,10 @@
   {
     "id": null,
     "category": "loan_purpose",
-    "value": "HomeImprovement",
-    "label": "Home Improvement",
+    "value": "DeathFuneralCosts",
+    "label": "Death/Funeral costs",
     "is_active": 1,
     "sort_order": 1
-  },
-  {
-    "id": null,
-    "category": "loan_purpose",
-    "value": "Education",
-    "label": "Education",
-    "is_active": 1,
-    "sort_order": 2
   },
   {
     "id": null,
@@ -61,39 +53,63 @@
     "value": "DebtConsolidation",
     "label": "Debt Consolidation",
     "is_active": 1,
+    "sort_order": 2
+  },
+  {
+    "id": null,
+    "category": "loan_purpose",
+    "value": "Education",
+    "label": "Education",
+    "is_active": 1,
     "sort_order": 3
   },
   {
     "id": null,
     "category": "loan_purpose",
-    "value": "Medical",
-    "label": "Medical Expenses",
+    "value": "FundingSmallBusiness",
+    "label": "Funding of small business (new or existing)",
     "is_active": 1,
     "sort_order": 4
   },
   {
     "id": null,
     "category": "loan_purpose",
-    "value": "VehicleRepair",
-    "label": "Vehicle Repair",
+    "value": "Furniture",
+    "label": "Furniture",
     "is_active": 1,
     "sort_order": 5
   },
   {
     "id": null,
     "category": "loan_purpose",
-    "value": "BusinessCapital",
-    "label": "Business Capital",
+    "value": "Housing",
+    "label": "Housing (Improvements / Deposit, etc)",
     "is_active": 1,
     "sort_order": 6
   },
   {
     "id": null,
     "category": "loan_purpose",
-    "value": "Travel",
-    "label": "Travel",
+    "value": "IncomeLoss",
+    "label": "Income Loss",
     "is_active": 1,
     "sort_order": 7
+  },
+  {
+    "id": null,
+    "category": "loan_purpose",
+    "value": "LossTheftFire",
+    "label": "Loss (theft/fire)",
+    "is_active": 1,
+    "sort_order": 8
+  },
+  {
+    "id": null,
+    "category": "loan_purpose",
+    "value": "MedicalIllness",
+    "label": "Medical or illness",
+    "is_active": 1,
+    "sort_order": 9
   },
   {
     "id": null,
@@ -101,12 +117,20 @@
     "value": "Other",
     "label": "Other",
     "is_active": 1,
-    "sort_order": 8
+    "sort_order": 10
+  },
+  {
+    "id": null,
+    "category": "loan_purpose",
+    "value": "Services",
+    "label": "Services",
+    "is_active": 1,
+    "sort_order": 11
   },
   {
     "id": null,
     "category": "bank_name",
-    "value": "BankWindhoek",
+    "value": "Bank Windhoek",
     "label": "Bank Windhoek",
     "is_active": 1,
     "sort_order": 1
@@ -114,7 +138,7 @@
   {
     "id": null,
     "category": "bank_name",
-    "value": "FNB",
+    "value": "First National Bank",
     "label": "First National Bank",
     "is_active": 1,
     "sort_order": 2
@@ -130,7 +154,7 @@
   {
     "id": null,
     "category": "bank_name",
-    "value": "StandardBank",
+    "value": "Standard Bank",
     "label": "Standard Bank",
     "is_active": 1,
     "sort_order": 4
@@ -138,7 +162,7 @@
   {
     "id": null,
     "category": "bank_name",
-    "value": "TrustcoBank",
+    "value": "Trustco Bank",
     "label": "Trustco Bank",
     "is_active": 1,
     "sort_order": 5
@@ -898,48 +922,48 @@
   {
     "id": null,
     "category": "employment_type",
-    "value": "PermanentEmployee",
-    "label": "Permanent Employee",
+    "value": "CasualWorker",
+    "label": "Casual worker",
     "is_active": 1,
     "sort_order": 1
   },
   {
     "id": null,
     "category": "employment_type",
-    "value": "FixedTerm",
-    "label": "Fixed Term",
+    "value": "CommissionEarner",
+    "label": "Commission Earner",
     "is_active": 1,
     "sort_order": 2
   },
   {
     "id": null,
     "category": "employment_type",
-    "value": "Contractor",
-    "label": "Contractor",
+    "value": "Other",
+    "label": "Other",
     "is_active": 1,
     "sort_order": 3
   },
   {
     "id": null,
     "category": "employment_type",
-    "value": "SelfEmployed",
-    "label": "Self-Employed",
+    "value": "PartTimeWorker",
+    "label": "Part Time Worker",
     "is_active": 1,
     "sort_order": 4
   },
   {
     "id": null,
     "category": "employment_type",
-    "value": "CasualTemporary",
-    "label": "Casual / Temporary",
+    "value": "Pensioner",
+    "label": "Pensioner",
     "is_active": 1,
     "sort_order": 5
   },
   {
     "id": null,
     "category": "employment_type",
-    "value": "Unemployed",
-    "label": "Unemployed",
+    "value": "PermanentEmployee",
+    "label": "Permanent Employee",
     "is_active": 1,
     "sort_order": 6
   },
@@ -954,10 +978,34 @@
   {
     "id": null,
     "category": "employment_type",
+    "value": "SalaryEarner",
+    "label": "Salary Earner",
+    "is_active": 1,
+    "sort_order": 8
+  },
+  {
+    "id": null,
+    "category": "employment_type",
+    "value": "SelfEmployed",
+    "label": "Self-Employed",
+    "is_active": 1,
+    "sort_order": 9
+  },
+  {
+    "id": null,
+    "category": "employment_type",
     "value": "Student",
     "label": "Student",
     "is_active": 1,
-    "sort_order": 8
+    "sort_order": 10
+  },
+  {
+    "id": null,
+    "category": "employment_type",
+    "value": "Unemployed",
+    "label": "Unemployed",
+    "is_active": 1,
+    "sort_order": 11
   },
   {
     "id": null,

@@ -186,6 +186,7 @@ function FieldRendererInner({
   if (field.type === 'dropdown' && field.optionsCategory) {
     // Check if this is a dependent dropdown (has dependsOn property)
     const fieldWithDeps = field as FieldBase & { dependsOn?: string; autoFillTarget?: string };
+    
     if (fieldWithDeps.dependsOn) {
       return (
         <DependentDropdownField
@@ -221,7 +222,80 @@ function FieldRendererInner({
 
   // Determine if we should use FormattedTextField
   const shouldUseFormatting = !!(field as any).format;
-  const inputType = field.type === 'numeric' ? 'number' : field.type === 'date' ? 'date' : 'text';
+  const isNumericField = field.type === 'numeric';
+  const inputType = field.type === 'date' ? 'date' : 'text'; // Always use 'text' for numeric to prevent arrow buttons
+  
+  // Handler for numeric field changes - prevents negative values and validates min/max
+  const handleNumericChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>, rhfOnChange: (value: any) => void) => {
+    let value = e.target.value;
+    
+    // Allow empty (will be validated on blur)
+    if (value === '') {
+      rhfOnChange('');
+      return;
+    }
+    
+    // Only allow numeric characters, decimal point, and minus sign (temporarily)
+    value = value.replace(/[^0-9.-]/g, '');
+    
+    // Prevent multiple decimal points
+    const decimalCount = (value.match(/\./g) || []).length;
+    if (decimalCount > 1) {
+      return; // Don't update if multiple decimals
+    }
+    
+    const numValue = parseFloat(value);
+    const fieldWithConstraints = field as any;
+    
+    // If parseable number, apply constraints
+    if (!isNaN(numValue)) {
+      // Apply min constraint
+      if (fieldWithConstraints.min !== undefined && numValue < fieldWithConstraints.min) {
+        rhfOnChange(fieldWithConstraints.min);
+        if (onPatch) onPatch(name, fieldWithConstraints.min);
+        return;
+      }
+      
+      // Apply max constraint  
+      if (fieldWithConstraints.max !== undefined && numValue > fieldWithConstraints.max) {
+        rhfOnChange(fieldWithConstraints.max);
+        if (onPatch) onPatch(name, fieldWithConstraints.max);
+        return;
+      }
+      
+      rhfOnChange(numValue);
+      if (onPatch) onPatch(name, numValue);
+    } else {
+      // Allow partial input like "-" or "1." during typing
+      rhfOnChange(value);
+    }
+  };
+  
+  // Handler for numeric field blur - ensures valid value
+  const handleNumericBlur = (currentValue: any, rhfOnChange: (value: any) => void) => {
+    const fieldWithConstraints = field as any;
+    
+    // If empty, null, or undefined, set to min or 0
+    if (currentValue === '' || currentValue === null || currentValue === undefined) {
+      const defaultValue = fieldWithConstraints.min !== undefined ? fieldWithConstraints.min : 0;
+      rhfOnChange(defaultValue);
+      if (onPatch) onPatch(name, defaultValue);
+      return;
+    }
+    
+    // If it's a string like "-" or ".", convert to valid number
+    if (typeof currentValue === 'string') {
+      const numValue = parseFloat(currentValue);
+      if (isNaN(numValue)) {
+        const defaultValue = fieldWithConstraints.min !== undefined ? fieldWithConstraints.min : 0;
+        rhfOnChange(defaultValue);
+        if (onPatch) onPatch(name, defaultValue);
+      } else {
+        rhfOnChange(numValue);
+        if (onPatch) onPatch(name, numValue);
+      }
+    }
+  };
   
   return (
     <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
@@ -261,12 +335,15 @@ function FieldRendererInner({
                   required={required} 
                   type={inputType} 
                   value={rhf.value ?? ''} 
-                  onChange={rhf.onChange} 
+                  onChange={isNumericField ? (e) => handleNumericChange(e, rhf.onChange) : rhf.onChange}
+                  onBlur={isNumericField ? () => handleNumericBlur(rhf.value, rhf.onChange) : undefined}
                   error={!!fieldState.error} 
                   helperText={fieldState.error?.message} 
                   fullWidth 
                   disabled={!!readOnly}
                   inputProps={{
+                    inputMode: isNumericField ? 'decimal' as const : undefined,
+                    pattern: isNumericField ? '[0-9]*' : undefined,
                     'aria-describedby': ocrMetadata?.isPreFilled ? `${name}-ocr-hint` : undefined
                   }}
                 />

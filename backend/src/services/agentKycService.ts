@@ -432,11 +432,15 @@ export class AgentKycService {
       throw identityError; // Re-throw to fail the KYC
     }
 
-    // Create both RESIDENTIAL and POSTAL address records if provided
-    if (identityData.address || identityData.city || identityData.country) {
+    // Create address records
+    if (addressData) {
+      // Use the structured addressData (from the new address schema)
       const { upsertAddress } = await import('./addressService');
-      
-      // Create RESIDENTIAL address (for profile completeness)
+      await upsertAddress(userId, addressData);
+    } else if (identityData.address || identityData.city || identityData.country) {
+      // Fallback: Create ONLY residential address from legacy identity fields
+      // Postal address should be sent separately or not at all
+      const { upsertAddress } = await import('./addressService');
       await upsertAddress(userId, {
         addressType: 'RESIDENTIAL',
         addressLine1: identityData.address || '',
@@ -447,19 +451,6 @@ export class AgentKycService {
         ...(identityData.postalCode && { postalCode: identityData.postalCode }),
         country: identityData.country || 'Namibia',
         isPrimary: true,
-      });
-      
-      // Also create POSTAL address (for prefill expectations)
-      await upsertAddress(userId, {
-        addressType: 'POSTAL',
-        addressLine1: identityData.address || '',
-        ...(identityData.addressLine2 && { addressLine2: identityData.addressLine2 }),
-        ...(identityData.suburb && { suburb: identityData.suburb }),
-        city: identityData.city || 'Unknown',
-        region: identityData.region || 'Unknown',
-        ...(identityData.postalCode && { postalCode: identityData.postalCode }),
-        country: identityData.country || 'Namibia',
-        isPrimary: false,
       });
     }
     

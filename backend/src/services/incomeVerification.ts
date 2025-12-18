@@ -278,7 +278,8 @@ async function saveVerificationResult(
   if (documentOcrId) {
     const existing = await AppDataSource.query(
       `SELECT id FROM income_verifications 
-       WHERE application_id = @0 AND document_ocr_id = @1`,
+       WHERE (application_id = @0 OR agent_application_id = @0) 
+       AND document_ocr_id = @1`,
       [applicationId, documentOcrId]
     );
     
@@ -288,9 +289,20 @@ async function saveVerificationResult(
     }
   }
   
+  // Determine if this is an agent application
+  const { lookupApplication } = await import('../utils/applicationLookup');
+  const appLookup = await lookupApplication(applicationId, 'id');
+  
+  if (!appLookup) {
+    throw new Error(`Application ${applicationId} not found`);
+  }
+  
+  const isAgentApp = appLookup.isAgentApplication;
+  const appIdColumn = isAgentApp ? 'agent_application_id' : 'application_id';
+  
   const insertResult = await AppDataSource.query(
     `INSERT INTO income_verifications (
-       application_id,
+       ${appIdColumn},
        document_ocr_id,
        income_type,
        declared_income,
@@ -690,10 +702,13 @@ export async function verifyIncomeFromOcrResults(
 
 /**
  * Get existing verification result for an application
+ * Supports both regular applications and agent applications
  */
 export async function getVerificationResult(applicationId: number): Promise<any | null> {
   const rows = await AppDataSource.query(
-    `SELECT * FROM income_verifications WHERE application_id = @0 ORDER BY created_at DESC`,
+    `SELECT * FROM income_verifications 
+     WHERE (application_id = @0 OR agent_application_id = @0) 
+     ORDER BY created_at DESC`,
     [applicationId]
   );
   

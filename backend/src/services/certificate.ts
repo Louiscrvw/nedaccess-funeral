@@ -1,12 +1,5 @@
-import fs from 'fs';
-import fsp from 'node:fs/promises';
-import path from 'path';
-import Mustache from 'mustache';
-import puppeteer from 'puppeteer';
 import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
-import { encryptPath } from '../services/paths';
-import { escapeHtml } from '../utils/sanitize';
 import { buildCertificatePayload, renderCertificatePdf } from './certificates';
 import { config } from '../config/config';
 
@@ -59,23 +52,15 @@ export async function generateCertificate(input: Inputs): Promise<{ filePath: st
   // Generate PDF using the new renderer
   const pdfBuffer = await renderCertificatePdf(payload);
 
-  // Save to file system
-  const storageRoot = env.STORAGE_ROOT;
-  const certDir = path.join(storageRoot, 'certificates');
-  fs.mkdirSync(certDir, { recursive: true });
-  const filePath = path.join(certDir, `kyc_cert_${input.kycSessionId}_${Date.now()}.pdf`);
-  await fsp.writeFile(filePath, pdfBuffer);
-
-  const stat = fs.statSync(filePath);
+  // Store certificate in database (NOT filesystem)
   const mimeType = 'application/pdf';
-  const sizeBytes = stat.size;
+  const sizeBytes = pdfBuffer.length;
 
-  // Persist certificate as a user-scoped KYC document
-  const encPath = encryptPath(filePath);
+  // Persist certificate as a user-scoped KYC document in database
   await AppDataSource.query(
-    `INSERT INTO kyc_documents (user_id, doc_key, file_path, mime_type, size_bytes)
-     VALUES (@0,@1,@2,@3,@4)`,
-    [userId, 'kyc_certificate', encPath, mimeType, sizeBytes]
+    `INSERT INTO kyc_documents (user_id, doc_key, file_content, mime_type, size_bytes)
+     VALUES (@0, @1, @2, @3, @4)`,
+    [userId, 'kyc_certificate', pdfBuffer, mimeType, sizeBytes]
   );
 
   // Insert into certificate registry for verification
@@ -87,7 +72,7 @@ export async function generateCertificate(input: Inputs): Promise<{ filePath: st
     [payload.certificateId, userId, input.kycSessionId, payload.signature, validUntil]
   );
 
-  return { filePath, mimeType, sizeBytes };
+  return { filePath: `certificate_${payload.certificateId}.pdf`, mimeType, sizeBytes };
 }
 
 

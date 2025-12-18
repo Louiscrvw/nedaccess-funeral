@@ -88,6 +88,8 @@ const baseField = z.object({
   readonly: z.boolean().optional(),
   // Prefill mapping from KYC data
   prefillFromKyc: z.string().optional(),
+  // Prefill mapping from agent profile (format: "agent_profile.field_key")
+  prefillFrom: z.string().optional(),
   // API orchestration configuration
   apiConfig: fieldApiConfigSchema,
 });
@@ -130,6 +132,9 @@ export const dropdownFieldSchema = baseField.extend({
   optionsCategory: z.string().min(1).optional(),
   multi: z.boolean().optional(),
   allowCustom: z.boolean().optional(),
+  dependsOn: z.string().optional(), // Parent field path for dependent dropdowns (e.g., 'bank.bank_name')
+  autoFillTarget: z.string().optional(), // Target field to auto-fill (e.g., 'bank.branch_name')
+  helperText: z.string().optional(), // Helper text displayed below the dropdown
 });
 
 export const alphanumericFieldSchema = baseField.extend({

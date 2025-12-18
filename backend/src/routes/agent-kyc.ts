@@ -49,6 +49,7 @@ const runKycSchema = z.object({
     idNumber: z.string().min(1),
     // Extended identity fields
     maritalStatus: z.string().optional(),
+    qualificationLevel: z.enum(['Graduate', 'Other', 'Postgraduate degree (Other)', 'Postgraduate degree in a specialised field']).optional(),
     placeOfBirth: z.string().optional(),
     countryOfBirth: z.string().optional().refine(
       async (val) => !val || await validateCountry(val),

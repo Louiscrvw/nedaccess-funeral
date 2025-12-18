@@ -209,7 +209,21 @@ export function validateFieldKeys(
 ): string[] {
   const disallowed: string[] = [];
   
+  // System-level fields that are always allowed (not subject to workflow visibility)
+  // These are used for workflow visibility conditions (app.status, app.id, etc.)
+  const systemFields = new Set<string>([
+    'app.status',
+    'app.id',
+    'app.created_at',
+    'app.updated_at',
+  ]);
+  
   for (const key of submittedKeys) {
+    // Skip system fields - they're always allowed
+    if (systemFields.has(key)) {
+      continue;
+    }
+    
     // Direct match
     if (allowedKeys.has(key)) {
       continue;

@@ -209,10 +209,19 @@ router.post('/agent-applications', requireAuth, createLimiter, requireAgentOrOwn
         }
       }
       
+      // System-level fields that are allowed but not in form definition
+      // These are used for workflow visibility conditions (app.status, app.id, etc.)
+      const systemFields = new Set<string>([
+        'app.status',
+        'app.id',
+        'app.created_at',
+        'app.updated_at',
+      ]);
+      
       // Validate all answer keys
       const invalidKeys: string[] = [];
       for (const key of Object.keys(answers)) {
-        if (!validKeys.has(key)) {
+        if (!validKeys.has(key) && !systemFields.has(key)) {
           invalidKeys.push(key);
         }
       }
@@ -443,10 +452,19 @@ router.put('/agent-applications/:id', requireAuth, writeLimiter, requireAgentOrO
           }
         }
         
+        // System-level fields that are allowed but not in form definition
+        // These are used for workflow visibility conditions (app.status, app.id, etc.)
+        const systemFields = new Set<string>([
+          'app.status',
+          'app.id',
+          'app.created_at',
+          'app.updated_at',
+        ]);
+        
         // Validate all answer keys
         const invalidKeys: string[] = [];
         for (const key of Object.keys(answers)) {
-          if (!validKeys.has(key)) {
+          if (!validKeys.has(key) && !systemFields.has(key)) {
             invalidKeys.push(key);
           }
         }

@@ -139,6 +139,46 @@ export function convertFormValuesToCorrectTypes(
 }
 
 /**
+ * Extract default values from form schema
+ * Returns object with fieldName: defaultValue for fields that have defaults
+ */
+export function extractSchemaDefaults(formSections: BaseSection[]): Record<string, any> {
+  const defaults: Record<string, any> = {};
+  
+  formSections.forEach(section => {
+    // Skip repeater sections - they don't have default values
+    if (section.type === 'repeater' || section.type === 'group') return;
+    
+    if (section.fields) {
+      section.fields.forEach((field: any) => {
+        const formFieldName = `${section.key}.${field.key}`;
+        
+        // Apply default value if defined in schema
+        if (field.defaultValue !== undefined) {
+          defaults[formFieldName] = field.defaultValue;
+        }
+      });
+    }
+  });
+  
+  return defaults;
+}
+
+/**
+ * Merge schema defaults with saved answers
+ * Saved answers take precedence over defaults
+ */
+export function mergeDefaultsWithAnswers(
+  schemaDefaults: Record<string, any>,
+  savedAnswers: Record<string, any>
+): Record<string, any> {
+  return {
+    ...schemaDefaults,
+    ...savedAnswers
+  };
+}
+
+/**
  * Map saved answers to form structure
  */
 export function mapAnswersToFormStructure(

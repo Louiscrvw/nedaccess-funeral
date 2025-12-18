@@ -1,0 +1,49 @@
+Name	Surname	CC	User Email Address
+Ablonia	Swartbooi	CC431834	AbloniaSw@nedbank.com.na
+Amalia	Iipinge	CC710364	AmaliaIi@nedbank.com.na
+Aune	Angala	CC761271	AuneAn@nedbank.com.na
+Bardina	Hamakali	CC710822	BardinaHa@nedbank.com.na
+Benny	Shaanika	CC430249	BennySh@nedbank.com.na
+Caroline	Mwilima	CC761029	CarolineMw@nedbank.com.na
+Eliphas	Newaka	CC710127	EliphasNe@nedbank.com.na
+Elrika	Gowases	CC431405	ElrikaGo@nedbank.com.na
+Ester	Mtembi	CC710296	EsterMt@nedbank.com.na
+Frieda	David	CC761338	FriedaDa@nedbank.com.na
+Helena	Matheus	CC710861	HelenaMa@nedbank.com.na
+Hersmith	Nangolo	CC430250	HersmithNa@nedbank.com.na
+Indileni	Nekongo	CC761056	IndileniNe@nedbank.com.na
+Johannes	Thindimba	CC436592	JohannesTh@nedbank.com.na
+Liina	Ainima	CC430251	LiinaAi@nedbank.com.na
+Lusia	Mbekele	CC430683	LusiaMb@nedbank.com.na
+Anna	Malapi	CC761243	AnnaMa@nedbank.com.na
+Nathalia	Newaka	CC710267	NathaliaNe@nedbank.com.na
+Ndinelao 	Simson	CC761053	Ndinelao Si@nedbank.com.na
+Peneyambeko	Haitula	CC761070	PeneyambekoHa@nedbank.com.na
+Rakkel	Namalenga	CC761244	RakkelNa@nedbank.com.na
+Ronaldy	Majiedt	CC710929	RonaldyMa@nedbank.com.na
+Selma	Amupolo	CC760980	SelmaAm@nedbank.com.na
+Sicret	Tjipangandjara	CC710859	SicretTj@nedbank.com.na
+Simeon	Sakaria	CC710829	SimeonSa@nedbank.com.na
+Steria	Nghende	CC710928	SteriaNg@nedbank.com.na
+Sylvia	linus	CC430682	Sylviali@nedbank.com.na
+Hiskia	Nyanya	CC437045	HiskiaNy@nedbank.com.na
+Robert	Kharaseb	CC436965	RobertKh@nedbank.com.na
+Alexander	Hairungu	CC437046	AlexanderHa@nedbank.com.na
+Emmesiana	Tjisingi	CC437728	EmmesianaTj@nedbank.com.na
+Johannes	Nelulu	CC438463	JohannesNe@nedbank.com.na
+Ester	Nghikufe	CC437600	EsterNg@nedbank.com.na
+Antonet	Domingo	CC438067	AntonetDo@nedbank.com.na
+Efraim	Haishonga	CC438462	EfraimHa@nedbank.com.na
+Kachana	Mulemwa	CC438594	KachanaMu@nedbank.com.na
+Lavinia	Haimbodi   	CC440576	LaviniaHa@nedbank.com.na
+Georgia	Khoi/Aos   	CC440069	GeorgiaKh@nedbank.com.na
+Hensharie 	Tjipanga   	CC441059	Hensharie Tj@nedbank.com.na
+Keanu	Mauers   	CC440654	KeanuMa@nedbank.com.na
+Ruusa	Shindodola   	CC440525	RuusaSh@nedbank.com.na
+Ndilimeke	Thomas   	CC441356	NdilimekeTh@nedbank.com.na
+Cross Calvary	Niilenge	CC443197	Cross CalvaryNi@nedbank.com.na
+Tangee	Kahungi	CC443145	TangeeKa@nedbank.com.na
+Ndinelao 	Haimbodi   	CC443072	Ndinelao Ha@nedbank.com.na
+Paul	Nunuheb	CC443237	PaulNu@nedbank.com.na
+Erastus	Johannes	CC443467	ErastusJo@nedbank.com.na
+Emilia	Elia	CC443492	EmiliaEl@nedbank.com.na

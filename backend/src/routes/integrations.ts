@@ -186,6 +186,7 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
     const appRows = [result.app];
     const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
     const sectionsTable = result.isAgentApplication ? 'agent_application_section_answers' : 'application_section_answers';
+    const documentsTable = result.isAgentApplication ? 'agent_application_documents' : 'application_documents';
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
     // Get user_id from application for KYC queries
@@ -194,9 +195,9 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
     const [answers, sections, documents, kycSession, identities, comparisons, addresses, employmentDetails, contactDetails] = await Promise.all([
       AppDataSource.query(`SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`, [id]),
       AppDataSource.query(`SELECT section_key, section_data FROM ${sectionsTable} WHERE application_id=@0`, [id]),
-      AppDataSource.query('SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0', [id]),
+      AppDataSource.query(`SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM ${documentsTable} WHERE application_id=@0`, [id]),
       userId ? AppDataSource.query('SELECT TOP 1 id, status, notes, created_at FROM kyc_sessions WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
-      userId ? AppDataSource.query('SELECT TOP 1 last_name AS surname, first_name AS first_names, middle_name, title, id_type, id_number, date_of_birth AS dob, sex AS gender, nationality AS country, place_of_birth, country_of_birth, residence_status, qualification_level, passport_issue_date, passport_expiry_date, passport_issue_place, passport_issue_country, verification_source, verified_at, verified_by_agent_id, confidence_score, marital_status, married_in_community_of_property, spouse_first_name, spouse_last_name, spouse_id_number, spouse_date_of_birth, kyc_session_id, created_at, updated_at FROM identities WHERE user_id=@0 ORDER BY id DESC', [userId]) : Promise.resolve([]),
+      userId ? AppDataSource.query('SELECT TOP 1 last_name AS surname, first_name AS first_names, middle_name, title, id_type, id_number, date_of_birth AS dob, sex AS gender, nationality AS country, place_of_birth, country_of_birth, residence_status, qualification_level, has_multiple_citizenships, is_us_citizen, has_foreign_tax_obligations, compliance_details, passport_issue_date, passport_expiry_date, passport_issue_place, passport_issue_country, verification_source, verified_at, verified_by_agent_id, confidence_score, marital_status, married_in_community_of_property, spouse_first_name, spouse_last_name, spouse_id_number, spouse_date_of_birth, kyc_session_id, created_at, updated_at FROM identities WHERE user_id=@0 ORDER BY id DESC', [userId]) : Promise.resolve([]),
       userId ? AppDataSource.query('SELECT compared_to, similarity, threshold, passed FROM selfie_comparisons WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE user_id=@0) ORDER BY id DESC', [userId]) : Promise.resolve([]),
       userId ? AppDataSource.query('SELECT * FROM addresses WHERE user_id=@0 ORDER BY is_primary DESC, created_at DESC', [userId]) : Promise.resolve([]),
       userId ? AppDataSource.query('SELECT TOP 1 * FROM employment_details WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),

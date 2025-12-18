@@ -74,7 +74,7 @@
       "key": "agent_info",
       "title": "Agent Information",
       "fields": [
-        { "key": "agent_number", "label": "Agent Number", "type": "alphanumeric", "required": false, "readonly": true, "prefillFromKyc": "users.agent_number", "userside": false }
+        { "key": "agent_number", "label": "Agent Number", "type": "alphanumeric", "required": false, "readonly": true, "prefillFrom": "agent_profile.cc_number", "userside": false }
       ]
     },
     {
@@ -94,14 +94,17 @@
       "title": "Employment",
       "description": "Tell us about your current employment. These details help us assess stability of income.",
       "fields": [
-        { "key": "employment_type", "label": "Employment Type", "type": "dropdown", "optionsCategory": "employment_type", "required": true, "userside": true, "prefillFromKyc": "employment.employment_status" },
+        { "key": "employment_type", "label": "Employment Type", "type": "dropdown", "optionsCategory": "employment_type", "required": true, "userside": true },
         { "key": "present_employer", "label": "Present Employer", "type": "text", "required": true, "userside": true, "prefillFromKyc": "employment.employer_name" },
         { "key": "employed_since_year", "label": "Employed Since (Year)", "type": "numeric", "min": 1900, "required": true, "userside": true },
         { "key": "employed_since_month", "label": "Employed Since (Month)", "type": "numeric", "min": 1, "max": 12, "required": true, "userside": true },
         { "key": "occupation", "label": "Occupation", "type": "text", "required": true, "userside": true, "prefillFromKyc": "employment.occupation" },
         { "key": "employment_industry", "label": "Industry", "type": "dropdown", "optionsCategory": "employment_industry", "required": true, "userside": true },
         { "key": "work_physical_address", "label": "Work Physical Address", "type": "text", "required": true, "userside": true },
-        { "key": "work_contact_number", "label": "Work Contact Number", "type": "text", "required": true, "userside": true }
+        { "key": "work_contact_number_code", "label": "Work Contact Number - Country Code", "type": "dropdown", "optionsCategory": "country_dial_code", "required": true, "userside": true },
+        { "key": "work_contact_number", "label": "Work Contact Number", "type": "text", "required": true, "userside": true, "placeholder": "812345678" },
+        { "key": "work_contact_email", "label": "Work Contact Email", "type": "text", "required": true, "userside": true }
+      
       ]
     },
 
@@ -111,18 +114,18 @@
       "description": "Provide your monthly income details. Enter 0 for items that do not apply.",
       "fields": [
         { "key": "income_type", "label": "Income Type", "type": "dropdown", "optionsCategory": "income_type", "required": true, "userside": true, "help": "Salary earners require 3-month bank statement. Commission/variable income requires 6-month statement." },
-        { "key": "gross_monthly_salary", "label": "Gross Monthly Salary", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "prefillFromKyc": "employment.total_monthly_income" },
-        { "key": "permanent_allowances", "label": "Permanent Allowances", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "pension_or_retirement_annuities", "label": "Pension or Retirement Annuities", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "thirteenth_cheque_bonus", "label": "13th Cheque / Bonus", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "disability_grant", "label": "Disability Grant", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "overtime_and_non_recurring_income", "label": "Overtime & Non-recurring Income", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "commission_six_months_average", "label": "Commission (6-month average)", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "maintenance", "label": "Maintenance Income", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "deductions", "label": "Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "net_salary", "label": "Net Salary", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "rental_income", "label": "Rental Income", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "other_income", "label": "Other Income", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } }
+        { "key": "gross_monthly_salary", "label": "Gross Monthly Salary", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "permanent_allowances", "label": "Permanent Allowances", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "pension_or_retirement_annuities", "label": "Pension or Retirement Annuities", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "thirteenth_cheque_bonus", "label": "13th Cheque / Bonus", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "disability_grant", "label": "Disability Grant", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "overtime_and_non_recurring_income", "label": "Overtime & Non-recurring Income", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "commission_six_months_average", "label": "Commission (6-month average)", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "maintenance", "label": "Maintenance Income", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "deductions", "label": "Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "net_salary", "label": "Net Salary", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "prefillFromKyc": "employment.total_monthly_income" },
+        { "key": "rental_income", "label": "Rental Income", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "other_income", "label": "Other Income", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
       ]
     },
 
@@ -131,49 +134,29 @@
       "title": "Household Expenses",
       "description": "Your typical monthly household expenses. Enter 0 for any items that do not apply.",
       "fields": [
-        { "key": "accommodation_rent", "label": "Accommodation / Rent", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "transport", "label": "Transport", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "food_groceries", "label": "Food & Groceries", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "education", "label": "Education", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "medical_expenses", "label": "Medical Expenses", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "water_and_electricity", "label": "Water & Electricity", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "maintenance_expense", "label": "Maintenance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "insurance_premiums", "label": "Insurance Premiums", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "bank_fees_and_overdraft_interest_costs", "label": "Bank Fees & Overdraft Interest Costs", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "other_household_expenses", "label": "Other Household Expenses", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } }
+        { "key": "accommodation_rent", "label": "Accommodation / Rent", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "transport", "label": "Transport", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "food_groceries", "label": "Food & Groceries", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "education", "label": "Education", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "medical_expenses", "label": "Medical Expenses", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "water_and_electricity", "label": "Water & Electricity", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "maintenance_expense", "label": "Maintenance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "insurance_premiums", "label": "Insurance Premiums", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "bank_fees_and_overdraft_interest_costs", "label": "Bank Fees & Overdraft Interest Costs", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "other_household_expenses", "label": "Other Household Expenses", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
       ]
     },
 
     {
       "key": "bank",
       "title": "Bank Details",
-      "description": "Provide the bank account into which funds will be paid and from which instalments may be debited. Include existing Nedbank account details if applicable.",
+      "description": "Provide the bank account into which funds will be paid and from which instalments may be debited.",
       "fields": [
         { "key": "bank_name", "label": "Bank Name", "type": "dropdown", "optionsCategory": "bank_name", "required": true, "userside": true },
-        { "key": "branch", "label": "Branch", "type": "dropdown", "optionsCategory": "bank_branch", "dependsOn": "bank.bank_name", "autoFillTarget": "bank.branch_name", "required": true, "userside": true, "helperText": "Select your bank first to see available branches" },
-        { "key": "branch_name", "label": "Branch Name", "type": "text", "readonly": true, "required": false, "userside": true, "helperText": "Auto-filled from branch selection" },
+        { "key": "branch", "label": "Branch", "type": "dropdown", "optionsCategory": "bank_branch", "dependsOn": "bank.bank_name", "required": true, "userside": true, "helperText": "Select your bank first to see available branches" },
         { "key": "account_number", "label": "Account Number", "type": "alphanumeric", "required": true, "userside": true },
         { "key": "account_description", "label": "Account Description", "type": "text", "required": false, "userside": true },
-        { "key": "existing_nedbank_loan", "label": "Existing Nedbank Loan", "type": "boolean", "required": false, "userside": true },
-        { "key": "existing_nedbank_loan_account_number", "label": "Existing Nedbank Loan Acc No.", "type": "alphanumeric", "required": false, "requiredWhen": { "field": "bank.existing_nedbank_loan", "equals": true }, "visibleWhen": { "field": "existing_nedbank_loan", "equals": true }, "userside": true },
-        { "key": "existing_nedbank_current_account_number", "label": "Existing Nedbank Current Acc No.", "type": "alphanumeric", "required": false, "userside": true },
-        { "key": "balance", "label": "Current Balance", "type": "numeric", "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } }
-      ]
-    },
-
-    {
-      "key": "debt_obligations",
-      "title": "Debt Obligations",
-      "description": "List your current credit commitments (e.g., loans, credit cards, store accounts). Add each obligation separately.",
-      "type": "repeater",
-      "itemLabel": "Debt Item",
-      "fields": [
-        { "key": "type", "label": "Type", "type": "dropdown", "optionsCategory": "debt_type", "required": true, "userside": true },
-        { "key": "institution", "label": "Institution", "type": "text", "required": true, "userside": true },
-        { "key": "installment", "label": "Monthly Instalment", "type": "numeric", "min": 0, "required": true, "userside": true },
-        { "key": "outstanding", "label": "Outstanding Balance", "type": "numeric", "min": 0, "required": true, "userside": true },
-        { "key": "account_number", "label": "Account Number", "type": "alphanumeric", "required": false, "userside": true },
-        { "key": "description", "label": "Description", "type": "text", "required": false, "userside": true }
+        { "key": "bank_balance", "label": "Current Bank Balance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } }
       ]
     },
 
@@ -371,8 +354,7 @@
         { 
           "key": "vehicle_year", 
           "label": "Year", 
-          "type": "numeric", 
-          "min": 1900, 
+          "type": "numeric",
           "required": true, 
           "userside": true,
           "visibleWhen": { "all": [{ "fieldKey": "type", "operator": "eq", "value": "VEHICLE" }] }
@@ -380,21 +362,39 @@
       ]
     },
     {
+      "key": "other_debt_obligations",
+      "title": "Other Debt Obligations",
+      "description": "Provide details of your other debt commitments.",
+      "fields": [
+        { "key": "overdraft_value", "label": "Overdraft - Value", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "overdraft_institution", "label": "Overdraft - Institution Name", "type": "text", "required": false, "userside": true },
+        { "key": "overdraft_monthly_payment", "label": "Overdraft - Monthly Payment", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        
+        { "key": "personal_loan_value", "label": "Personal Loan - Value", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "personal_loan_institution", "label": "Personal Loan - Institution Name", "type": "text", "required": false, "userside": true },
+        { "key": "personal_loan_monthly_instalment", "label": "Personal Loan - Monthly Instalment", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        
+        { "key": "retail_credit_value", "label": "Retail Credit - Value", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "retail_credit_institution", "label": "Retail Credit - Institution Name", "type": "text", "required": false, "userside": true },
+        { "key": "retail_credit_monthly_payment", "label": "Retail Credit - Monthly Payment", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
+      ]
+    },
+    {
       "key": "payslip",
       "title": "Payslip Details",
       "description": "Enter the deductions shown on your payslip. If a line does not apply, leave it at 0.",
       "fields": [
-        { "key": "taxation", "label": "Taxation", "type": "numeric", "min": 0, "required": false, "userside": true },
-        { "key": "union_fees", "label": "Union Fees", "type": "numeric", "min": 0, "required": false, "userside": true },
-        { "key": "pension_provident", "label": "Pension/Provident", "type": "numeric", "min": 0, "required": false, "userside": true },
-        { "key": "medical_aid", "label": "Medical Aid", "type": "numeric", "min": 0, "required": false, "userside": true },
-        { "key": "assurance", "label": "Assurance", "type": "numeric", "min": 0, "required": false, "userside": true },
-        { "key": "payslip_admin_orders", "label": "Admin Orders", "type": "numeric", "min": 0, "required": false, "userside": true },
-        { "key": "garnishee_orders", "label": "Garnishee Orders", "type": "numeric", "min": 0, "required": false, "userside": true },
-        { "key": "other_deductions", "label": "Other Deductions", "type": "numeric", "min": 0, "required": false, "userside": true },
-        { "key": "housing_deductions", "label": "Housing Deductions", "type": "numeric", "min": 0, "required": false, "userside": true },
-        { "key": "vehicle_deductions", "label": "Vehicle Deductions", "type": "numeric", "min": 0, "required": false, "userside": true },
-        { "key": "non_current_month_deductions", "label": "Non-current Month Deductions", "type": "numeric", "min": 0, "required": false, "userside": true }
+        { "key": "taxation", "label": "Taxation", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
+        { "key": "union_fees", "label": "Union Fees", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
+        { "key": "pension_provident", "label": "Pension/Provident", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
+        { "key": "medical_aid", "label": "Medical Aid", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
+        { "key": "assurance", "label": "Assurance", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
+        { "key": "payslip_admin_orders", "label": "Admin Orders", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
+        { "key": "garnishee_orders", "label": "Garnishee Orders", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
+        { "key": "other_deductions", "label": "Other Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
+        { "key": "housing_deductions", "label": "Housing Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
+        { "key": "vehicle_deductions", "label": "Vehicle Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
+        { "key": "non_current_month_deductions", "label": "Non-current Month Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 }
       ]
     },
     

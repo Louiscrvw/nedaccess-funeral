@@ -825,7 +825,8 @@ export default function AgentKycWizardPage() {
           idNumber: identityData.idNumber,
           // Extended identity fields
           ...(identityData.maritalStatus && { maritalStatus: identityData.maritalStatus }),
-          ...(identityData.qualificationLevel && { qualificationLevel: identityData.qualificationLevel }),
+          // Always include qualificationLevel (don't filter out empty strings)
+          qualificationLevel: identityData.qualificationLevel || undefined,
           ...(identityData.placeOfBirth && { placeOfBirth: identityData.placeOfBirth }),
           ...(identityData.countryOfBirth && { countryOfBirth: identityData.countryOfBirth }),
           ...(identityData.residenceStatus && { residenceStatus: identityData.residenceStatus }),
@@ -838,8 +839,11 @@ export default function AgentKycWizardPage() {
           ...(identityData.hasMultipleCitizenships !== undefined && { hasMultipleCitizenships: identityData.hasMultipleCitizenships }),
           ...(identityData.isUsCitizen !== undefined && { isUsCitizen: identityData.isUsCitizen }),
           ...(identityData.hasForeignTaxObligations !== undefined && { hasForeignTaxObligations: identityData.hasForeignTaxObligations }),
-          ...(identityData.complianceDetails && { complianceDetails: identityData.complianceDetails }),
-          // Residential address fields (for backwards compatibility - backend expects them here)
+          ...(identityData.complianceDetails && { complianceDetails: identityData.complianceDetails })
+        },
+        // Send residential address as structured address object
+        address: {
+          addressType: 'RESIDENTIAL' as const,
           ...(residentialAddress.unitNumber && { unitNumber: residentialAddress.unitNumber }),
           ...(residentialAddress.buildingName && { buildingName: residentialAddress.buildingName }),
           ...(residentialAddress.streetNumber && { streetNumber: residentialAddress.streetNumber }),
@@ -850,7 +854,8 @@ export default function AgentKycWizardPage() {
           city: residentialAddress.city,
           region: residentialAddress.region,
           country: residentialAddress.country,
-          ...(residentialAddress.postalCode && { postalCode: residentialAddress.postalCode })
+          ...(residentialAddress.postalCode && { postalCode: residentialAddress.postalCode }),
+          isPrimary: true
         },
         // Include employment data if provided
         ...(hasEmploymentData && {
@@ -874,6 +879,39 @@ export default function AgentKycWizardPage() {
       
       const data = response.data;
       setKycResult(data);
+      
+      // Save postal address separately after KYC succeeds
+      if (postalAddress.city && postalAddress.region && postalAddress.country) {
+        try {
+          // Build postal address line 1 with type and identifier if provided
+          let postalAddressLine1 = postalAddress.addressLine1 || '';
+          if (postalAddress.postalType && postalAddress.postalIdentifier) {
+            const typeLabel = postalAddress.postalType === 'PO_BOX' ? 'PO Box' : 'Private Bag';
+            postalAddressLine1 = `${typeLabel} ${postalAddress.postalIdentifier}`;
+          }
+          
+          await api.post(`/agents/clients/${selectedClient.userId}/address`, {
+            addressType: 'POSTAL',
+            addressLine1: postalAddressLine1,
+            ...(postalAddress.addressLine2 && { addressLine2: postalAddress.addressLine2 }),
+            city: postalAddress.city,
+            region: postalAddress.region,
+            country: postalAddress.country,
+            ...(postalAddress.postalCode && { postalCode: postalAddress.postalCode }),
+            isPrimary: false
+          });
+          
+          logger.info('AGENT_KYC_WIZARD', 'Postal address saved successfully', { 
+            userId: selectedClient.userId
+          });
+        } catch (postalErr: any) {
+          logger.warn('AGENT_KYC_WIZARD', 'Failed to save postal address', { 
+            error: postalErr,
+            userId: selectedClient.userId
+          });
+          // Don't fail KYC if postal address save fails
+        }
+      }
       
       showSuccess('KYC Verified', `${selectedClient.firstName} ${selectedClient.lastName}'s identity has been verified successfully!`);
       

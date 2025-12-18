@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { config } from '../config/config';
 import { certificates as QCertificates } from '../queries';
 import { AppDataSource } from '../config/typeorm.ops';
+import { requireAuth } from '../middleware/auth';
 
 const router = Router();
 
@@ -91,6 +92,59 @@ router.get('/verify/:certificateId', async (req: Request, res: Response) => {
     return res.status(500).json({ 
       error: 'verification_failed',
       message: 'Failed to verify certificate'
+    });
+  }
+});
+
+/**
+ * GET /api/certificates/download/:userId
+ * Download user's KYC certificate PDF from database
+ * Requires authentication - user can only download their own certificate
+ */
+router.get('/download/:userId', requireAuth, async (req: Request, res: Response) => {
+  const { userId } = req.params;
+  
+  // Security check: user can only download their own certificate
+  if (req.user?.id !== userId && req.user?.roles?.includes('admin') === false) {
+    return res.status(403).json({ 
+      error: 'forbidden',
+      message: 'You can only download your own certificate'
+    });
+  }
+  
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // Fetch certificate from database
+    const certs = await AppDataSource.query(
+      `SELECT TOP 1 id, file_content, mime_type, size_bytes, created_at
+       FROM kyc_documents
+       WHERE user_id = @0 AND doc_key = 'kyc_certificate'
+       ORDER BY created_at DESC`,
+      [userId]
+    );
+    
+    if (certs.length === 0 || !certs[0].file_content) {
+      return res.status(404).json({ 
+        error: 'certificate_not_found',
+        message: 'No certificate found for this user'
+      });
+    }
+    
+    const cert = certs[0];
+    
+    // Set headers for PDF download
+    res.setHeader('Content-Type', cert.mime_type || 'application/pdf');
+    res.setHeader('Content-Length', cert.size_bytes);
+    res.setHeader('Content-Disposition', `inline; filename="kyc_certificate_${userId}.pdf"`);
+    
+    // Send PDF buffer
+    return res.send(cert.file_content);
+  } catch (error: any) {
+    console.error('[CERTIFICATE_DOWNLOAD] Error:', error);
+    return res.status(500).json({ 
+      error: 'download_failed',
+      message: 'Failed to download certificate'
     });
   }
 });

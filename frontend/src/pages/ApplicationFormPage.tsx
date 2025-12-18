@@ -11,7 +11,7 @@ import FieldRenderer from '../components/FieldRenderer';
 import { ApplicationsApi, UploadsApi, DocumentsApi } from '../lib/api';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import logger from '../lib/logger';
-import { convertFormValuesToCorrectTypes, mapAnswersToFormStructure } from '../lib/formSchemaUtils';
+import { convertFormValuesToCorrectTypes, mapAnswersToFormStructure, extractSchemaDefaults, mergeDefaultsWithAnswers } from '../lib/formSchemaUtils';
 import StepProgress from '../components/StepProgress';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useFormVisibility } from '../hooks/useFormVisibility';
@@ -65,11 +65,13 @@ export function ApplicationFormPage() {
   const savedAnswers = applicationStateQuery.data?.answers || {};
   const savedSections = applicationStateQuery.data?.sections || {};
   
-  // Map the saved answers to the form structure
+  // Map the saved answers to the form structure and merge with schema defaults
   const mappedAnswers = useMemo(() => {
     const sections = formQuery.data?.sections;
-    if (savedAnswers && Array.isArray(sections) && sections.length > 0) {
-      return mapAnswersToFormStructure(savedAnswers, sections);
+    if (Array.isArray(sections) && sections.length > 0) {
+      const schemaDefaults = extractSchemaDefaults(sections);
+      const answers = savedAnswers ? mapAnswersToFormStructure(savedAnswers, sections) : {};
+      return mergeDefaultsWithAnswers(schemaDefaults, answers);
     }
     return {};
   }, [savedAnswers, formQuery.data?.sections]);
@@ -156,18 +158,15 @@ export function ApplicationFormPage() {
   useEffect(() => {
     if (mappedAnswers && Object.keys(mappedAnswers).length > 0) {
       const nested = nestFromDot(mappedAnswers);
-      reset(nested);
-    }
-  }, [mappedAnswers, reset]);
-
-  // Also set individual values as a fallback
-  useEffect(() => {
-    if (mappedAnswers && Object.keys(mappedAnswers).length > 0) {
+      // Use reset with keepDefaultValues: false to force update all fields
+      reset(nested, { keepDefaultValues: false });
+      
+      // Also set individual values to ensure they're registered
       Object.entries(mappedAnswers).forEach(([key, value]) => {
-        setValue(key, value);
+        setValue(key, value, { shouldDirty: false, shouldTouch: false });
       });
     }
-  }, [mappedAnswers, setValue]);
+  }, [mappedAnswers, reset, setValue]);
 
   // Use visibleSections from the visibility hook instead of all sections
   const [activeSectionIdx, setActiveSectionIdx] = useState(0);
@@ -728,11 +727,33 @@ const RepeaterSection = forwardRef(function RepeaterSection(
                   <Button type="button" variant="contained" onClick={() => {
                     const draft = getValues(`${sectionKey}Editor`) || {};
                     const coerced = coerceRow(draft);
-                    const hasAny = (fields || []).some((f) => {
-                      const v = coerced?.[f.key];
+                    
+                    // Check if user has entered ANYTHING at all
+                    const hasAny = Object.keys(coerced).some(key => {
+                      const v = coerced[key];
                       return v !== undefined && v !== null && String(v) !== '';
                     });
-                    if (!hasAny) return;
+                    
+                    if (!hasAny) {
+                      setSaveError('Please fill in at least one field');
+                      return;
+                    }
+                    
+                    // Validate ALL required fields that are currently visible in the editor
+                    // We need to check the ACTUAL rendered fields, not the filtered schema
+                    const visibleFields = (fields || []).filter((f) => isFieldVisible(f as FieldBase, coerced, userRoles));
+                    const missingRequired = visibleFields.filter((f) => {
+                      if (!f.required) return false;
+                      const v = coerced?.[f.key];
+                      return v === undefined || v === null || String(v).trim() === '';
+                    });
+                    
+                    if (missingRequired.length > 0) {
+                      setSaveError(`Please fill in required fields: ${missingRequired.map(f => f.label).join(', ')}`);
+                      return;
+                    }
+                    
+                    setSaveError(null);
                     if (editIndex !== null) {
                       update(editIndex, coerced);
                       const next = [...(savedRows || items.map((x: any) => x))];
@@ -745,9 +766,6 @@ const RepeaterSection = forwardRef(function RepeaterSection(
                     setValue(`${sectionKey}Editor`, {});
                     setEditIndex(null);
                   }}>{editIndex === null ? `Add ${itemLabel || 'Row'}` : `Update ${itemLabel || 'Row'}`}</Button>
-                  <Button type="button" variant="outlined" onClick={saveImpl} disabled={saving}>
-                    {saving ? 'Saving…' : 'Save rows'}
-                  </Button>
                   <Button type="button" variant="outlined" color="inherit" onClick={() => { setValue(`${sectionKey}Editor`, {}); setEditIndex(null); }}>Clear</Button>
                 </Stack>
               </Stack>
@@ -759,37 +777,17 @@ const RepeaterSection = forwardRef(function RepeaterSection(
               <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
                 Saved items
               </Typography>
-              <Stack spacing={1} sx={{ display: { xs: 'flex', sm: 'none' } }}>
-                {savedRows.map((row, idx) => (
-                  <Card key={`saved-${idx}`} variant="outlined">
-                    <CardContent>
-                      <Stack spacing={1}>
-                        {(fields || []).filter((f) => isFieldVisible(f as FieldBase, row, userRoles)).map((f) => (
-                          <Box key={f.key} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
-                            <Typography component="span" variant="caption" color="text.secondary">{f.label}</Typography>
-                            <Typography component="span" variant="body2">{row?.[f.key] ?? ''}</Typography>
-                          </Box>
-                        ))}
-                        <Box sx={{ textAlign: 'right' }}>
-                          <Button size="small" variant="text" startIcon={<EditIcon />} onClick={() => {
-                            setEditIndex(idx);
-                            setValue(`${sectionKey}Editor`, savedRows[idx] || {});
-                            const el = editorRef.current;
-                            if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                          }}>Edit</Button>
-                        </Box>
-                      </Stack>
-                    </CardContent>
-                  </Card>
-                ))}
-              </Stack>
-              <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
                 <Table size="small">
                   <TableHead>
                     <TableRow>
-                      {/* Show only fields without visibleWhen condition (always visible) for consistent table headers */}
-                      {(fields || []).filter((f) => !(f as any).visibleWhen).map((f) => (
-                        <TableCell key={f.key}>{f.label}</TableCell>
+                      {/* Hardcoded summary columns - independent of backend filtering */}
+                      {[
+                        { key: 'type', label: 'Asset Type' },
+                        { key: 'outstanding_balance', label: 'Outstanding Balance' },
+                        { key: 'monthly_repayments', label: 'Monthly Repayments' },
+                        { key: 'total_value_credit', label: 'Total Value of Credit' }
+                      ].map((col) => (
+                        <TableCell key={col.key}>{col.label}</TableCell>
                       ))}
                       <TableCell align="right">Actions</TableCell>
                     </TableRow>
@@ -797,15 +795,32 @@ const RepeaterSection = forwardRef(function RepeaterSection(
                   <TableBody>
                     {savedRows.map((row, idx) => (
                       <TableRow key={`row-${idx}`}>
-                        {(fields || []).filter((f) => !(f as any).visibleWhen).map((f) => (
-                          <TableCell key={f.key}>{row?.[f.key] ?? ''}</TableCell>
+                        {[
+                          { key: 'type', label: 'Asset Type' },
+                          { key: 'outstanding_balance', label: 'Outstanding Balance' },
+                          { key: 'monthly_repayments', label: 'Monthly Repayments' },
+                          { key: 'total_value_credit', label: 'Total Value of Credit' }
+                        ].map((col) => (
+                          <TableCell key={col.key}>
+                            {row?.[col.key] !== undefined && row?.[col.key] !== null && row?.[col.key] !== '' 
+                              ? String(row?.[col.key]) 
+                              : <Typography variant="body2" color="text.disabled">—</Typography>
+                            }
+                          </TableCell>
                         ))}
                         <TableCell align="right">
                           <IconButton size="small" onClick={() => {
+                            setSaveError(null);
                             setEditIndex(idx);
-                            setValue(`${sectionKey}Editor`, savedRows[idx] || {});
-                            const el = editorRef.current;
-                            if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            // Set the editor data as a whole object
+                            setValue(`${sectionKey}Editor`, savedRows[idx] || {}, { shouldValidate: true, shouldDirty: true });
+                            // Scroll to editor after a short delay to ensure fields have rendered
+                            setTimeout(() => {
+                              const el = editorRef.current;
+                              if (el && typeof el.scrollIntoView === 'function') {
+                                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              }
+                            }, 100);
                           }}>
                             <EditIcon fontSize="small" />
                           </IconButton>
@@ -814,7 +829,6 @@ const RepeaterSection = forwardRef(function RepeaterSection(
                     ))}
                   </TableBody>
                 </Table>
-              </Box>
             </Box>
           )}
       </Stack>
