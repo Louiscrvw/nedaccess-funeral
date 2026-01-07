@@ -1194,7 +1194,7 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), a
       updated_at: appRows[0].updated_at
     });
 
-    const { answers, sections, documents } = await QApplications.getApplicationFullData(answersTable, sectionsTable, id);
+    const { answers, sections, documents } = await QApplications.getApplicationFullData(answersTable, sectionsTable, id, isAgentApplication);
     
     // Fetch addresses and employment for the user
     const userId = appRows[0].user_id;

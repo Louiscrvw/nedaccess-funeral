@@ -22,6 +22,43 @@ import { users as QUsers } from '../queries';
 
 const router: RouterType = Router();
 
+// Unified auth error response (prevents username enumeration)
+// Same response for ALL failure cases: no user, wrong password, account locked
+const AUTH_ERROR = {
+  error: 'invalid_credentials',
+  message: 'Invalid email or password. Multiple failed attempts may result in temporary account lockout.',
+};
+
+// In-memory rate limiter for login attempts (since Redis not available)
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function checkLoginRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const record = loginAttempts.get(ip);
+
+  if (!record || now > record.resetAt) {
+    loginAttempts.set(ip, { count: 1, resetAt: now + 60000 }); // 1 min window
+    return true;
+  }
+
+  if (record.count >= 10) {
+    return false; // Blocked
+  }
+
+  record.count++;
+  return true;
+}
+
+// Cleanup old entries periodically (every 5 minutes)
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, record] of loginAttempts.entries()) {
+    if (now > record.resetAt) {
+      loginAttempts.delete(ip);
+    }
+  }
+}, 5 * 60 * 1000);
+
 // Whitelisted IPs (skip rate limiting entirely)
 const RATE_LIMIT_WHITELIST = [
   '163.201.226.52', // Nedbank corporate network
@@ -446,6 +483,16 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
   const { email, password, authSource } = parsed.data;
+  
+  // Check in-memory rate limit
+  const clientIp = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
+  if (!checkLoginRateLimit(clientIp)) {
+    return res.status(429).json({
+      error: 'too_many_requests',
+      message: 'Too many login attempts. Please try again later.',
+    });
+  }
+  
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
@@ -493,15 +540,17 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       // Check if account is locked before proceeding
       const lockoutCheck = await isAccountLocked(emailLower);
       if (lockoutCheck.isLocked) {
-        const minutesRemaining = lockoutCheck.lockoutExpiresAt 
-          ? Math.ceil((lockoutCheck.lockoutExpiresAt.getTime() - Date.now()) / (60 * 1000))
-          : 15;
+        // SECURITY: Don't reveal account is locked - return same error as invalid credentials
+        // Send lockout notification email out-of-band (don't mention in response)
+        try {
+          const baseUrl = env.FRONTEND_ORIGIN || 'http://localhost:3000';
+          await sendPasswordReset({
+            email: emailLower,
+            resetUrl: `${baseUrl}/forgot-password`
+          }).catch(() => {}); // Fail silently
+        } catch {}
         
-        return res.status(423).json({ 
-          error: 'account_locked',
-          message: `Account temporarily locked due to multiple failed login attempts. Try again in ${minutesRemaining} minutes.`,
-          lockoutExpiresAt: lockoutCheck.lockoutExpiresAt,
-        });
+        return res.status(401).json(AUTH_ERROR);
       }
       
       const rows = await QUsers.getUserByEmailForLogin(emailLower);
@@ -509,7 +558,9 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
         console.log(`[login_failed] User not found: ${emailLower}`);
         // Track failed attempt (even for non-existent users to prevent enumeration timing attacks)
         await trackFailedLogin(emailLower, clientIp);
-        return res.status(401).json({ error: 'invalid_credentials' });
+        // SECURITY: Simulate password check to prevent timing attack
+        await bcrypt.compare(password, '$2b$10$abcdefghijklmnopqrstuvwxyz123456');
+        return res.status(401).json(AUTH_ERROR);
       }
       
       const ok = await bcrypt.compare(password, rows[0].password_hash);
@@ -518,23 +569,20 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
         // Track failed login attempt
         const failedResult = await trackFailedLogin(emailLower, clientIp);
         
+        // SECURITY: Send lockout email out-of-band if account just got locked
+        // Do NOT reveal lockout status in response
         if (failedResult.isLocked) {
-          const minutesRemaining = failedResult.lockoutExpiresAt 
-            ? Math.ceil((failedResult.lockoutExpiresAt.getTime() - Date.now()) / (60 * 1000))
-            : 15;
-          
-          return res.status(423).json({ 
-            error: 'account_locked',
-            message: `Account locked due to multiple failed login attempts. Try again in ${minutesRemaining} minutes.`,
-            lockoutExpiresAt: failedResult.lockoutExpiresAt,
-          });
+          try {
+            const baseUrl = env.FRONTEND_ORIGIN || 'http://localhost:3000';
+            await sendPasswordReset({
+              email: emailLower,
+              resetUrl: `${baseUrl}/forgot-password`
+            }).catch(() => {}); // Fail silently
+          } catch {}
         }
         
-        // Return error with remaining attempts info
-        return res.status(401).json({ 
-          error: 'invalid_credentials',
-          attemptsRemaining: failedResult.attemptsRemaining,
-        });
+        // SECURITY: Return same generic error (no attempts remaining info)
+        return res.status(401).json(AUTH_ERROR);
       }
       
       user = rows[0];

@@ -5,6 +5,7 @@ import { requireAuth, requireOwnerOrRole, blockAgents } from '../middleware/auth
 import { idempotency } from '../middleware/idempotency';
 import { requireRecentKyc } from '../middleware/kycPolicy';
 import { requireAgentOrOwner, skipKycForAgents } from '../middleware/agent';
+import { verifyApplicationOwnership, verifyApplicationStatus } from '../middleware/applicationOwnership';
 import { AppDataSource } from '../config/typeorm.ops';
 import { applications as QApplications, forms as QForms } from '../queries';
 import { fetchFormByProductId, flattenScalarFieldMap } from '../services/forms';
@@ -87,7 +88,7 @@ function zodForField(field: any): z.ZodTypeAny {
   }
 }
 
-router.patch('/:id/answers', requireAuth, limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
+router.patch('/:id/answers', requireAuth, verifyApplicationOwnership, verifyApplicationStatus(['DRAFT', 'RETURNED', 'APPLICATION']), limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
   const parse = bodySchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   const applicationId = req.params.id;
@@ -224,7 +225,7 @@ router.get('/:id/answers', requireAuth, blockAgents, limiter, requireOwnerOrRole
 });
 
 // GET /applications/:id/sections — owner read of section/group/repeater data
-router.get('/:id/sections', requireAuth, limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
+router.get('/:id/sections', requireAuth, verifyApplicationOwnership, limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
@@ -241,7 +242,7 @@ router.get('/:id/sections', requireAuth, limiter, requireAgentOrOwner(), skipKyc
 });
 
 // GET /applications/:id/state — combined scalars and sections for editing
-router.get('/:id/state', requireAuth, limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
+router.get('/:id/state', requireAuth, verifyApplicationOwnership, limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);

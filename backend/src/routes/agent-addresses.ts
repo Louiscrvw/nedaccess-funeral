@@ -49,7 +49,7 @@ router.post('/agents/clients/:userId/address', requireAuth, requireAgentOrOwner(
   
   try {
     const { upsertAddress } = await import('../services/addressService');
-    await upsertAddress(userId, parse.data);
+    await upsertAddress(String(userId), parse.data);
     
     res.json({ success: true });
   } catch (error: any) {

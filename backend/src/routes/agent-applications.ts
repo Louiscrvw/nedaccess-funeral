@@ -434,12 +434,14 @@ router.put('/agent-applications/:id', requireAuth, writeLimiter, requireAgentOrO
       
       // Update answers if provided
       if (answers && formDef) {
-        
-        // Validate funeral cover specific rules
-        const { validateFuneralCover } = await import('../validation/formSchema');
-        const funeralErrors = validateFuneralCover(answers, formDef.productKey);
-        if (funeralErrors.length > 0) {
-          throw new Error(`Funeral cover validation failed: ${funeralErrors.join('; ')}`);
+
+        // Validate funeral cover specific rules ONLY on submission
+        if (status === 'SUBMITTED') {
+          const { validateFuneralCover } = await import('../validation/formSchema');
+          const funeralErrors = validateFuneralCover(answers, formDef.productKey);
+          if (funeralErrors.length > 0) {
+            throw new Error(`Funeral cover validation failed: ${funeralErrors.join('; ')}`);
+          }
         }
         
         const validKeys = new Set<string>();

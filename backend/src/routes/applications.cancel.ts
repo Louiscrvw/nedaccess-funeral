@@ -1,13 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, blockAgents } from '../middleware/auth';
+import { verifyApplicationOwnership, verifyApplicationStatus } from '../middleware/applicationOwnership';
 import { audit } from '../services/audit';
 import { applications as QApplications } from '../queries';
 
 const router = Router();
 
 // POST /applications/:id/cancel - User self-cancel (DRAFT/SUBMITTED only)
-router.post('/:id/cancel', requireAuth, blockAgents, async (req, res) => {
+router.post('/:id/cancel', requireAuth, verifyApplicationOwnership, verifyApplicationStatus(['DRAFT', 'SUBMITTED']), blockAgents, async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   
   if (!params.success) {

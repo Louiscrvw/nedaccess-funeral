@@ -180,7 +180,7 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, async (
     }
     
     // Fetch document
-    const rowsResult: unknown = await QDocuments.getApplicationDocumentContentById(params.data.docId);
+    const rowsResult: unknown = await QDocuments.getApplicationDocumentContentById(params.data.docId, isAgentApp);
     const rows: any[] = Array.isArray(rowsResult) ? rowsResult : [];
     if (!rows.length || !rows[0]) return res.status(404).json({ error: 'document_not_found' });
     const row = rows[0];

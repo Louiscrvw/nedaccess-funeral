@@ -3,6 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { requireAuth, requireOwnerOrRole } from '../middleware/auth';
+import { validateUpload } from '../middleware/uploadValidation';
 import rateLimit from 'express-rate-limit';
 import { env } from '../config/env';
 import { s3 } from '../config/aws';

@@ -415,17 +415,17 @@ export class AgentKycService {
     }));
     
     try {
-      await createOrUpdateIdentity(
-        userId,
-        normalizedIdentityData,
-        String(kycSessionId),
-        {
-          verificationSource: 'AGENT',
-          verifiedAt: new Date(),
-          verifiedByAgentId: agentId,
-          extractedDataJson: identityJson,
-        }
-      );
+    await createOrUpdateIdentity(
+      userId,
+      normalizedIdentityData,
+      String(kycSessionId),
+      {
+        verificationSource: 'AGENT',
+        verifiedAt: new Date(),
+        verifiedByAgentId: agentId,
+        extractedDataJson: identityJson,
+      }
+    );
       console.log('[AGENT_KYC] Identity record created/updated successfully for user', userId);
     } catch (identityError) {
       console.error('[AGENT_KYC] Failed to create identity record for user', userId, ':', identityError);

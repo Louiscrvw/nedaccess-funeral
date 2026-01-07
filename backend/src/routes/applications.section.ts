@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireAuth, requireOwnerOrRole } from '../middleware/auth';
 import { requireRecentKyc } from '../middleware/kycPolicy';
 import { requireAgentOrOwner, skipKycForAgents } from '../middleware/agent';
+import { verifyApplicationOwnership, verifyApplicationStatus } from '../middleware/applicationOwnership';
 import { fetchFormByProductId } from '../services/forms';
 import type { Field, GroupField } from '../types/form';
 import { audit } from '../services/audit';
@@ -98,7 +99,7 @@ function zodForSection(section: any): z.ZodTypeAny {
   return z.object(objShape);
 }
 
-router.put('/:id/section/:sectionKey', requireAuth, limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
+router.put('/:id/section/:sectionKey', requireAuth, verifyApplicationOwnership, verifyApplicationStatus(['DRAFT', 'RETURNED', 'APPLICATION']), limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
   const parsed = bodySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
   const applicationId = Number(req.params.id);

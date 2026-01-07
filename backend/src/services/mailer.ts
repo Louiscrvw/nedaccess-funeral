@@ -39,6 +39,15 @@ async function loadActiveCredential(): Promise<{ apiKey: string; fromEmail: stri
   }
 
   const decryptedKey = openSecret(String(rows[0].api_key));
+  
+  // DEBUG: Log API key prefix to verify correct key is loaded
+  console.log('[MAILER] Loaded SendGrid credentials:', {
+    fromEmail: String(rows[0].from_email),
+    fromName: String(rows[0].from_name),
+    apiKeyPrefix: decryptedKey.substring(0, 10) + '...',
+    apiKeyLength: decryptedKey.length
+  });
+  
   cachedCredential = {
     apiKey: decryptedKey,
     fromEmail: String(rows[0].from_email),
@@ -71,16 +80,37 @@ export async function sendMail(msg: MailMessage): Promise<void> {
   const fromAddress = msg.from || cred.fromEmail;
   const fromName = cred.fromName;
   
-  await sgMail.send({
-    to: msg.to,
-    from: {
-      email: fromAddress,
-      name: fromName,
-    },
-    subject: msg.subject,
-    text: msg.text,
-    html: msg.html,
-  } as any);
+  try {
+    const response = await sgMail.send({
+      to: msg.to,
+      from: {
+        email: fromAddress,
+        name: fromName,
+      },
+      subject: msg.subject,
+      text: msg.text,
+      html: msg.html,
+    } as any);
+    
+    // Log successful send with response details
+    console.log('[MAILER] Email sent successfully:', {
+      to: msg.to,
+      subject: msg.subject,
+      statusCode: response[0]?.statusCode,
+      messageId: response[0]?.headers?.['x-message-id']
+    });
+  } catch (error: any) {
+    // Enhanced error logging
+    console.error('[MAILER] Failed to send email:', {
+      to: msg.to,
+      subject: msg.subject,
+      error: error.message,
+      code: error.code,
+      statusCode: error.response?.statusCode,
+      body: error.response?.body
+    });
+    throw error;
+  }
 }
 
 

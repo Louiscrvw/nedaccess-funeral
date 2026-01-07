@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireIntegrationScopeOrRole } from '../middleware/auth';
 import { requireApiKey } from '../middleware/apiKey';
 import { rateLimit } from '../middleware/rateLimit';
+import { validateAnswersAgainstSchema, validateEditAnswersRequest } from '../middleware/formSchemaValidator';
 import { logApiKeyRequest } from '../services/apiKeyLogger';
 import { fetchAllApplicationsForExport, applicationsToCSV } from '../services/csvExport';
 import { transformAnswers } from '../services/answerTransformer';
@@ -502,24 +503,36 @@ router.get(
 export default router;
 
 // POST /integrations/applications/:id/edit-answers { edits: [{ key, value }], reason }
-router.post('/applications/:id/edit-answers', requireApiKey(['applications:edit']), logApiKeyRequest, async (req, res) => {
+router.post('/applications/:id/edit-answers', requireApiKey(['applications:edit']), logApiKeyRequest, validateEditAnswersRequest, async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_request' });
     const body = req.body as { edits: Array<{ key: string; value: unknown }>; reason?: string };
     if (!body?.edits || !Array.isArray(body.edits) || body.edits.length === 0) return res.status(400).json({ error: 'invalid_body' });
+    
+    // Check if this is a regular application or agent application
+    const isAgentApp = await AppDataSource.query('SELECT TOP 1 1 FROM agent_applications WHERE id=@0', [id]);
+    const isRegularApp = await AppDataSource.query('SELECT TOP 1 1 FROM applications WHERE id=@0', [id]);
+    
+    if (!isAgentApp.length && !isRegularApp.length) {
+      return res.status(404).json({ error: 'application_not_found', message: 'Application does not exist' });
+    }
+    
+    const isAgent = isAgentApp.length > 0;
+    const answersTable = isAgent ? 'agent_application_answers' : 'application_answers';
+    
     // Import audit service
     const { audit } = await import('../services/audit');
-    
+
     for (const e of body.edits) {
-      const prev = await AppDataSource.query('SELECT TOP 1 field_value FROM application_answers WHERE application_id=@0 AND field_key=@1', [id, e.key]);
-      
+      const prev = await AppDataSource.query(`SELECT TOP 1 field_value FROM ${answersTable} WHERE application_id=@0 AND field_key=@1`, [id, e.key]);
+
       // Log the edit in audit trail
       await audit({
         actorId: String((req as any).apiKey?.id || 'api'),
         action: 'application.answer.edited',
-        resourceType: 'application',
+        resourceType: isAgent ? 'agent_application' : 'application',
         resourceId: String(id),
         applicationId: String(id),
         ip: (req as any).clientIp || req.ip,
@@ -529,27 +542,29 @@ router.post('/applications/:id/edit-answers', requireApiKey(['applications:edit'
           newValue: e.value,
           reason: body.reason,
           apiKeyName: (req as any).apiKey?.name,
+          applicationType: isAgent ? 'agent' : 'regular',
         },
       });
-      
-      const exists = await AppDataSource.query('SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1', [id, e.key]);
+
+      const exists = await AppDataSource.query(`SELECT TOP 1 1 FROM ${answersTable} WHERE application_id=@0 AND field_key=@1`, [id, e.key]);
       const val = String(typeof e.value === 'string' ? e.value : JSON.stringify(e.value));
       if (exists && exists.length) {
         await AppDataSource.query(
-          'UPDATE application_answers SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1',
+          `UPDATE ${answersTable} SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1`,
           [id, e.key, val]
         );
       } else {
         await AppDataSource.query(
-          'INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)',
+          `INSERT INTO ${answersTable} (application_id, field_key, field_value) VALUES (@0, @1, @2)`,
           [id, e.key, val]
         );
       }
     }
-    return res.json({ 
+    return res.json({
       success: true,
       answersUpdated: body.edits.length,
       fieldsUpdated: body.edits.map(e => e.key),
+      applicationType: isAgent ? 'agent_application' : 'application',
       message: `Successfully updated ${body.edits.length} answer(s) via API integration`
     });
   } catch (err) {
@@ -567,14 +582,26 @@ router.post('/applications/:id/edit-section', requireApiKey(['applications:edit'
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_request' });
     const { sectionKey, json, reason } = req.body || {};
     if (!sectionKey || json === undefined) return res.status(400).json({ error: 'invalid_body' });
-    const prev = await AppDataSource.query('SELECT TOP 1 section_data FROM application_section_answers WHERE application_id=@0 AND section_key=@1', [id, sectionKey]);
     
+    // Check if this is a regular application or agent application
+    const isAgentApp = await AppDataSource.query('SELECT TOP 1 1 FROM agent_applications WHERE id=@0', [id]);
+    const isRegularApp = await AppDataSource.query('SELECT TOP 1 1 FROM applications WHERE id=@0', [id]);
+    
+    if (!isAgentApp.length && !isRegularApp.length) {
+      return res.status(404).json({ error: 'application_not_found', message: 'Application does not exist' });
+    }
+    
+    const isAgent = isAgentApp.length > 0;
+    const sectionTable = isAgent ? 'agent_application_section_answers' : 'application_section_answers';
+    
+    const prev = await AppDataSource.query(`SELECT TOP 1 section_data FROM ${sectionTable} WHERE application_id=@0 AND section_key=@1`, [id, sectionKey]);
+
     // Import audit service and log the section edit
     const { audit } = await import('../services/audit');
     await audit({
       actorId: String((req as any).apiKey?.id || 'api'),
       action: 'application.section.edited',
-      resourceType: 'application',
+      resourceType: isAgent ? 'agent_application' : 'application',
       resourceId: String(id),
       applicationId: String(id),
       ip: (req as any).clientIp || req.ip,
@@ -584,23 +611,28 @@ router.post('/applications/:id/edit-section', requireApiKey(['applications:edit'
         newValue: json,
         reason,
         apiKeyName: (req as any).apiKey?.name,
+        applicationType: isAgent ? 'agent' : 'regular',
       },
     });
-    
-    const secExists = await AppDataSource.query('SELECT TOP 1 1 FROM application_section_answers WHERE application_id=@0 AND section_key=@1', [id, sectionKey]);
+
+    const secExists = await AppDataSource.query(`SELECT TOP 1 1 FROM ${sectionTable} WHERE application_id=@0 AND section_key=@1`, [id, sectionKey]);
     const secVal = JSON.stringify(json);
     if (secExists && secExists.length) {
       await AppDataSource.query(
-        'UPDATE application_section_answers SET section_data=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND section_key=@1',
+        `UPDATE ${sectionTable} SET section_data=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND section_key=@1`,
         [id, sectionKey, secVal]
       );
     } else {
       await AppDataSource.query(
-        'INSERT INTO application_section_answers (application_id, section_key, section_data) VALUES (@0, @1, @2)',
+        `INSERT INTO ${sectionTable} (application_id, section_key, section_data) VALUES (@0, @1, @2)`,
         [id, sectionKey, secVal]
       );
     }
-    return res.json({ ok: true, sectionKey });
+    return res.json({ 
+      ok: true, 
+      sectionKey,
+      applicationType: isAgent ? 'agent_application' : 'application'
+    });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error(err);

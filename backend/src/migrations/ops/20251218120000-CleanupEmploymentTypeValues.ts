@@ -26,3 +26,4 @@ export class CleanupEmploymentTypeValues20251218120000 implements MigrationInter
         console.log('✅ Restored old employment_type values');
     }
 }
+

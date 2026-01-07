@@ -18,6 +18,7 @@ import { useFormVisibility } from '../hooks/useFormVisibility';
 import { isFieldVisible } from '../lib/formConditions';
 import type { FormJson, FieldBase } from '../types/form';
 import { FormTemplatePreview } from '../components/FormTemplatePreview';
+import { validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
 
 export function ApplicationFormPage() {
   const { applicationId } = useParams();
@@ -160,7 +161,7 @@ export function ApplicationFormPage() {
       const nested = nestFromDot(mappedAnswers);
       // Use reset with keepDefaultValues: false to force update all fields
       reset(nested, { keepDefaultValues: false });
-      
+
       // Also set individual values to ensure they're registered
       Object.entries(mappedAnswers).forEach(([key, value]) => {
         setValue(key, value, { shouldDirty: false, shouldTouch: false });
@@ -252,9 +253,40 @@ export function ApplicationFormPage() {
   const handleSubmitClick = useCallback(async () => {
     if (!applicationId) return;
     
-    // First, save current form data
+    // First, validate the form
+    const values = getValues();
+    
+    // Fetch uploaded documents for validation
+    let uploadedDocuments: any[] = [];
     try {
-      const values = getValues();
+      const { data } = await ApplicationsApi.listDocuments(applicationId);
+      uploadedDocuments = Array.isArray(data?.items) ? data.items : [];
+    } catch (err) {
+      logger.warn('APP', 'Could not fetch documents for validation', { error: err });
+    }
+    
+    const validationErrors = validateFormSubmission(
+      formQuery.data,
+      values,
+      userRoles,
+      uploadedDocuments
+    );
+    
+    if (validationErrors.length > 0) {
+      logger.warn('APP', 'Form validation failed', { applicationId, errorCount: validationErrors.length, errors: validationErrors });
+      const errorMessage = formatValidationErrors(validationErrors);
+      showError('Please Complete Required Fields', errorMessage);
+      
+      // Scroll to first error
+      if (validationErrors[0]) {
+        scrollToFirstError(validationErrors[0].path);
+      }
+      
+      return; // Block preview
+    }
+    
+    // Save current form data
+    try {
       const convertedValues = convertFormValuesToCorrectTypes(values, formQuery.data?.sections || []);
       await ApplicationsApi.patchAnswers(applicationId, convertedValues);
       logger.application('Form saved before preview', { applicationId });
@@ -266,7 +298,7 @@ export function ApplicationFormPage() {
     
     // Open preview modal
     setShowPreview(true);
-  }, [applicationId, getValues, formQuery.data?.sections, showError]);
+  }, [applicationId, getValues, formQuery.data, userRoles, showError]);
 
   // Actual submission after preview confirmation
   const submitApplication = useCallback(async () => {
@@ -816,7 +848,7 @@ const RepeaterSection = forwardRef(function RepeaterSection(
                             setValue(`${sectionKey}Editor`, savedRows[idx] || {}, { shouldValidate: true, shouldDirty: true });
                             // Scroll to editor after a short delay to ensure fields have rendered
                             setTimeout(() => {
-                              const el = editorRef.current;
+                            const el = editorRef.current;
                               if (el && typeof el.scrollIntoView === 'function') {
                                 el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                               }

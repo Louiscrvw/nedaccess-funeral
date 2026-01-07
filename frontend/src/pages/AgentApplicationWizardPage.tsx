@@ -49,7 +49,7 @@ import SignatureField from '../components/SignatureField';
 import { DependentDropdownField } from '../components/DependentDropdownField';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useFormVisibility } from '../hooks/useFormVisibility';
-import { validateAnswerKeys } from '../lib/formValidation';
+import { validateAnswerKeys, validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
 import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
 import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
 import { extractSchemaDefaults, mergeDefaultsWithAnswers } from '../lib/formSchemaUtils';
@@ -2423,6 +2423,47 @@ export function AgentApplicationWizardPage() {
         sampleKeys: Object.keys(formData).slice(0, 5),
         allKeysValid: validation.valid
       });
+    }
+    
+    // Validate required fields before submission
+    if (formSchema?.schema) {
+      // Combine formData with sectionDataMap (repeater sections)
+      const combinedFormData = { ...formData, ...sectionDataMap };
+      
+      // Fetch uploaded documents for validation
+      let uploadedDocuments: any[] = [];
+      try {
+        const { data } = await ApplicationsApi.listDocuments(String(applicationId));
+        uploadedDocuments = Array.isArray(data?.items) ? data.items : [];
+      } catch (err) {
+        logger.warn('AGENT_WIZARD', 'Could not fetch documents for validation', { error: err });
+      }
+      
+      const validationErrors = validateFormSubmission(
+        formSchema.schema,
+        combinedFormData,
+        ['agent'], // Agent role
+        uploadedDocuments
+      );
+      
+      if (validationErrors.length > 0) {
+        logger.warn('AGENT_WIZARD', 'Form validation failed', { 
+          applicationId, 
+          errorCount: validationErrors.length, 
+          errors: validationErrors 
+        });
+        
+        const errorMessage = formatValidationErrors(validationErrors);
+        showError('Please Complete Required Fields', errorMessage);
+        
+        // Scroll to first error
+        if (validationErrors[0]) {
+          scrollToFirstError(validationErrors[0].path);
+        }
+        
+        setSubmitDialogOpen(false);
+        return; // Block submission
+      }
     }
     
     setSubmitDialogOpen(false);

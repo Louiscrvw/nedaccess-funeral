@@ -28,3 +28,4 @@ export class CleanupLoanPurposeValues20251218120100 implements MigrationInterfac
         console.log('✅ Restored old loan_purpose values');
     }
 }
+

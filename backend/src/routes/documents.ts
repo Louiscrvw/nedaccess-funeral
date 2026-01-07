@@ -2,6 +2,7 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { requireAuth, requireOwnerOrRole } from '../middleware/auth';
+import { verifyApplicationOwnership } from '../middleware/applicationOwnership';
 import { idempotency } from '../middleware/idempotency';
 import { AppDataSource } from '../config/typeorm.ops';
 import { fetchFormByProductId } from '../services/forms';
@@ -24,7 +25,7 @@ const bodySchema = z.object({
 }).refine((v) => !!(v.tempId || v.filePath || v.s3), { message: 'tempId_filePath_or_s3_required' });
 
 const docsLimiter = rateLimit({ windowMs: 60_000, max: 30, standardHeaders: true, legacyHeaders: false });
-router.post('/applications/:id/documents', requireAuth, requireOwnerOrRole(), docsLimiter, idempotency(), async (req, res) => {
+router.post('/applications/:id/documents', requireAuth, verifyApplicationOwnership, requireOwnerOrRole(), docsLimiter, idempotency(), async (req, res) => {
   const applicationId = Number(req.params.id);
   const parse = bodySchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });

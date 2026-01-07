@@ -201,3 +201,76 @@ export function isLikelyHEIC(buffer: Buffer): boolean {
   return false;
 }
 
+/**
+ * Dangerous extensions that must be blocked
+ */
+export const BLOCKED_EXTENSIONS = [
+  // Executables
+  '.exe', '.bat', '.cmd', '.com', '.pif', '.scr', '.vbs', '.js', '.jar',
+  // Server-side scripts
+  '.jsp', '.php', '.asp', '.aspx', '.cgi', '.pl', '.py', '.rb', '.sh',
+  // Office macros
+  '.docm', '.xlsm', '.pptm', '.dotm', '.xltm',
+  // Archives (could contain malware)
+  '.zip', '.rar', '.7z', '.tar', '.gz',
+  // Other dangerous
+  '.apk', '.app', '.deb', '.dmg', '.iso', '.msi',
+];
+
+/**
+ * Maximum file size: 10MB
+ */
+export const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+/**
+ * Comprehensive file validation for security
+ */
+export function validateUploadSecurity(
+  filename: string,
+  buffer: Buffer,
+  claimedMimeType: string
+): { isValid: boolean; error?: string; suggestion?: string } {
+  // 1. Check file size
+  if (buffer.length > MAX_FILE_SIZE) {
+    return {
+      isValid: false,
+      error: 'file_too_large',
+      suggestion: `File size exceeds maximum of 10MB. Current size: ${(buffer.length / 1024 / 1024).toFixed(2)}MB`,
+    };
+  }
+
+  // 2. Check for blocked extensions
+  const extension = filename.toLowerCase().match(/\.[^.]+$/)?.[0] || '';
+  if (BLOCKED_EXTENSIONS.includes(extension)) {
+    return {
+      isValid: false,
+      error: 'blocked_file_type',
+      suggestion: `File type ${extension} is not allowed for security reasons. Please upload PDF, JPEG, or PNG files only.`,
+    };
+  }
+
+  // 3. Check double extensions (e.g., document.pdf.exe)
+  const allExtensions = filename.toLowerCase().match(/\.[^.]+/g) || [];
+  for (const ext of allExtensions) {
+    if (BLOCKED_EXTENSIONS.includes(ext)) {
+      return {
+        isValid: false,
+        error: 'suspicious_filename',
+        suggestion: `Filename contains suspicious extension: ${ext}`,
+      };
+    }
+  }
+
+  // 4. Validate magic bytes match claimed type
+  const formatValidation = validateFileFormatForTextract(buffer, claimedMimeType);
+  if (!formatValidation.isValid) {
+    return {
+      isValid: false,
+      error: formatValidation.error,
+      suggestion: formatValidation.suggestion,
+    };
+  }
+
+  return { isValid: true };
+}
+

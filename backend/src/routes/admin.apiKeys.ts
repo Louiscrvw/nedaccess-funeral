@@ -7,6 +7,17 @@ import { getApiKeyLogs, getApiKeyStats } from '../services/apiKeyLogger';
 
 const router = Router();
 
+// Allowed API key scopes (security: prevent XSS/injection via scopes)
+const ALLOWED_SCOPES = [
+  'applications:read',
+  'applications:write',
+  'applications:edit',
+  'documents:read',
+  'documents:write',
+  'users:read',
+  'users:write',
+];
+
 // Generate a secure random API key
 function generateApiKey(): { key: string; hash: string; prefix: string } {
   const key = `sk_${crypto.randomBytes(32).toString('hex')}`;
@@ -25,14 +36,18 @@ router.post('/api-keys', requireAuth, async (req, res) => {
     }
 
     const bodySchema = z.object({
-      name: z.string().min(3).max(255),
-      scopes: z.array(z.string()).min(1),
-      expiresInDays: z.number().min(1).max(365).optional()
+      name: z.string().min(3).max(100).regex(/^[a-zA-Z0-9\s_-]+$/, 'Name can only contain letters, numbers, spaces, dashes, and underscores'),
+      scopes: z.array(z.enum(ALLOWED_SCOPES as [string, ...string[]])).min(1),
+      expiresInDays: z.number().int().min(1).max(365).optional()
     });
 
     const parsed = bodySchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
+      return res.status(400).json({ 
+        error: 'validation_failed',
+        details: parsed.error.format(),
+        allowed_scopes: ALLOWED_SCOPES
+      });
     }
 
     const { name, scopes, expiresInDays } = parsed.data;

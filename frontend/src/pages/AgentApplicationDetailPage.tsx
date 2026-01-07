@@ -47,7 +47,7 @@ export default function AgentApplicationDetailPage() {
   const navigate = useNavigate();
   const { showSuccess, showError } = useNotificationHelpers();
   const queryClient = useQueryClient();
-  
+
   const [cancelDialog, setCancelDialog] = useState({ open: false, reason: '' });
   const [isCancelling, setIsCancelling] = useState(false);
 
@@ -84,6 +84,15 @@ export default function AgentApplicationDetailPage() {
     return status?.replace(/_/g, ' ').toUpperCase() || 'UNKNOWN';
   }
 
+  /**
+   * Check if application can be edited
+   * Only DRAFT, RETURNED, and APPLICATION statuses allow editing
+   */
+  function canEditApplication(status: string): boolean {
+    const editableStatuses = ['DRAFT', 'RETURNED', 'APPLICATION'];
+    return editableStatuses.includes(status?.toUpperCase());
+  }
+
   async function handleCancelApplication() {
     if (!id) return;
     if (cancelDialog.reason.trim().length < 10) {
@@ -105,7 +114,7 @@ export default function AgentApplicationDetailPage() {
     } finally {
       setIsCancelling(false);
     }
-  }
+    }
 
   if (appQuery.isLoading) {
     return (
@@ -128,14 +137,14 @@ export default function AgentApplicationDetailPage() {
   return (
     <Box sx={{ maxWidth: 800, mx: 'auto', p: 2 }}>
       {/* Back Button */}
-      <Button
+          <Button
         variant="outlined"
-        startIcon={<ArrowBack />}
-        onClick={() => navigate('/agent/applications')}
+            startIcon={<ArrowBack />}
+        onClick={() => navigate('/agent')}
         sx={{ mb: 3 }}
-      >
+          >
         Back to Applications
-      </Button>
+          </Button>
 
       {/* Application Card */}
       <Card>
@@ -147,20 +156,20 @@ export default function AgentApplicationDetailPage() {
                 {app.product_name}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Application #{app.id}
-              </Typography>
-            </Box>
-            <Chip
+            Application #{app.id}
+          </Typography>
+        </Box>
+          <Chip
               label={getStatusLabel(app.status)}
               color={getStatusColor(app.status)}
-              size="medium"
-            />
-          </Box>
+            size="medium"
+          />
+      </Box>
 
-          <Divider sx={{ my: 2 }} />
+                <Divider sx={{ my: 2 }} />
 
           {/* Application Details */}
-          <Stack spacing={2}>
+                <Stack spacing={2}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
               <Typography variant="body2" color="text.secondary">Client Email</Typography>
               <Typography variant="body2" fontWeight={500}>{app.client_email}</Typography>
@@ -168,36 +177,36 @@ export default function AgentApplicationDetailPage() {
             <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
               <Typography variant="body2" color="text.secondary">Client Phone</Typography>
               <Typography variant="body2" fontWeight={500}>{app.client_phone}</Typography>
-            </Box>
+                  </Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
               <Typography variant="body2" color="text.secondary">Created</Typography>
               <Typography variant="body2" fontWeight={500}>
-                {new Date(app.created_at).toLocaleString()}
-              </Typography>
-            </Box>
+                      {new Date(app.created_at).toLocaleString()}
+                    </Typography>
+                  </Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
               <Typography variant="body2" color="text.secondary">Last Updated</Typography>
               <Typography variant="body2" fontWeight={500}>
                 {new Date(app.updated_at).toLocaleString()}
               </Typography>
             </Box>
-            {app.submitted_at && (
+                  {app.submitted_at && (
               <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                 <Typography variant="body2" color="text.secondary">Submitted</Typography>
                 <Typography variant="body2" fontWeight={500}>
-                  {new Date(app.submitted_at).toLocaleString()}
-                </Typography>
-              </Box>
-            )}
-            {app.notes && (
+                        {new Date(app.submitted_at).toLocaleString()}
+                      </Typography>
+                    </Box>
+                  )}
+                  {app.notes && (
               <>
                 <Divider sx={{ my: 1 }} />
-                <Box>
+                    <Box>
                   <Typography variant="body2" color="text.secondary" gutterBottom>
-                    Notes
-                  </Typography>
-                  <Typography variant="body2">{app.notes}</Typography>
-                </Box>
+                        Notes
+                      </Typography>
+                      <Typography variant="body2">{app.notes}</Typography>
+                    </Box>
               </>
             )}
           </Stack>
@@ -206,30 +215,38 @@ export default function AgentApplicationDetailPage() {
 
           {/* Action Buttons */}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <Button
-              variant="contained"
-              size="large"
-              fullWidth
-              startIcon={<Edit />}
-              onClick={() => navigate(`/agent/applications/${id}/edit`)}
-              disabled={app.status === 'CANCELLED'}
-            >
-              Continue Editing
-            </Button>
-            {app.status === 'DRAFT' && (
-              <Button
-                variant="outlined"
-                size="large"
-                fullWidth
-                color="error"
-                onClick={() => setCancelDialog({ open: true, reason: '' })}
-              >
-                Cancel Application
-              </Button>
+            {canEditApplication(app.status) ? (
+              <>
+                <Button
+                  variant="contained"
+                  size="large"
+                  fullWidth
+                  startIcon={<Edit />}
+                  onClick={() => navigate(`/agent/applications/${id}/edit`)}
+                >
+                  Continue Editing
+                </Button>
+                {app.status === 'DRAFT' && (
+                  <Button
+                    variant="outlined"
+                    size="large"
+                    fullWidth
+                    color="error"
+                    onClick={() => setCancelDialog({ open: true, reason: '' })}
+                  >
+                    Cancel Application
+                  </Button>
+                )}
+              </>
+            ) : (
+              <Alert severity="info" sx={{ width: '100%' }}>
+                This application has been submitted and can no longer be edited.
+                {app.status === 'RETURNED' && ' It has been returned for corrections.'}
+              </Alert>
             )}
           </Stack>
-        </CardContent>
-      </Card>
+              </CardContent>
+            </Card>
 
       {/* Cancel Dialog */}
       <Dialog
