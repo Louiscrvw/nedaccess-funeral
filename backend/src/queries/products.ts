@@ -25,6 +25,35 @@ export async function listProducts(filters?: {
 }
 
 /**
+ * List all products (admin view - no filters)
+ */
+export async function listAllProducts(): Promise<any[]> {
+	const sql = 'SELECT id, key_slug, name, is_listed FROM products ORDER BY created_at DESC';
+	return runQuery<any[]>(sql);
+}
+
+/**
+ * Check if product exists by key slug
+ */
+export async function checkProductExists(keySlug: string): Promise<any[]> {
+	const sql = 'SELECT TOP 1 id FROM products WHERE key_slug=@0';
+	return runQuery<any[]>(sql, [keySlug]);
+}
+
+/**
+ * Create a new product
+ */
+export async function createProduct(params: {
+	keySlug: string;
+	name: string;
+	isListed: number;
+}): Promise<{ id: number }[]> {
+	const sql = 'INSERT INTO products (key_slug, name, is_listed) OUTPUT INSERTED.id VALUES (@0,@1,@2)';
+	const queryParams: SqlParams = [params.keySlug, params.name, params.isListed];
+	return runQuery<{ id: number }[]>(sql, queryParams);
+}
+
+/**
  * Get product ID by key slug
  * @param productKey - Product key slug
  * @returns Product row with id
@@ -32,6 +61,18 @@ export async function listProducts(filters?: {
 export async function getProductIdByKey(productKey: string) {
 	return runQuery<any>(
 		'SELECT TOP 1 id FROM products WHERE key_slug=@0',
+		[productKey]
+	);
+}
+
+/**
+ * Get product by key slug (with all fields)
+ * @param productKey - Product key slug
+ * @returns Product row with all fields
+ */
+export async function getProductByKey(productKey: string): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 * FROM products WHERE key_slug=@0',
 		[productKey]
 	);
 }
@@ -85,3 +126,11 @@ export async function getProductsWithApplicationsForExport() {
 	);
 }
 
+/**
+ * Get product form definition
+ * @param productId - Product ID
+ * @returns Product row with form_definition
+ */
+export async function getProductFormDefinition(productId: number) {
+	return runQuery<any>('SELECT TOP 1 form_definition FROM products WHERE id=@0', [productId]);
+}

@@ -1,15 +1,14 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
 import { getWorkflowInstance, transitionWorkflow, listWorkflowEvents, getWorkflowDefinition } from '../services/workflow';
-import { AppDataSource } from '../config/typeorm.ops';
+import { workflow as QWorkflow } from '../queries';
 
 const router = Router();
 
 router.get('/applications/:id/workflow', requireAuth, async (req, res) => {
   const applicationId = Number(req.params.id);
   if (!Number.isFinite(applicationId)) return res.status(400).json({ error: 'invalid_id' });
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  const row = await AppDataSource.query('SELECT TOP 1 p.key_slug as product_key FROM applications a JOIN products p ON p.id=a.product_id WHERE a.id=@0', [applicationId]);
+  const row = await QWorkflow.getProductKeyByApplicationId(applicationId);
   if (!row.length) return res.status(404).json({ error: 'not_found' });
   const inst = await getWorkflowInstance(row[0].product_key, applicationId);
   return res.json({ productKey: row[0].product_key, instance: inst });
@@ -18,8 +17,7 @@ router.get('/applications/:id/workflow', requireAuth, async (req, res) => {
 router.get('/applications/:id/workflow/events', requireAuth, async (req, res) => {
   const applicationId = Number(req.params.id);
   if (!Number.isFinite(applicationId)) return res.status(400).json({ error: 'invalid_id' });
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  const row = await AppDataSource.query('SELECT TOP 1 wi.id as instance_id FROM workflow_instances wi JOIN applications a ON a.id=wi.application_id WHERE a.id=@0', [applicationId]);
+  const row = await QWorkflow.getWorkflowInstanceIdByApplicationId(applicationId);
   if (!row.length) return res.json({ events: [] });
   const events = await listWorkflowEvents(Number(row[0].instance_id));
   return res.json({ events });
@@ -29,8 +27,7 @@ router.post('/applications/:id/workflow/transition', requireAuth, async (req, re
   const applicationId = Number(req.params.id);
   const { action, to, payload } = req.body || {};
   if (!Number.isFinite(applicationId)) return res.status(400).json({ error: 'invalid_id' });
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  const row = await AppDataSource.query('SELECT TOP 1 p.key_slug as product_key FROM applications a JOIN products p ON p.id=a.product_id WHERE a.id=@0', [applicationId]);
+  const row = await QWorkflow.getProductKeyByApplicationId(applicationId);
   if (!row.length) return res.status(404).json({ error: 'not_found' });
   try {
     const result = await transitionWorkflow({
@@ -57,9 +54,8 @@ export default router;
 router.get('/applications/:id/workflow/actions', requireAuth, async (req, res) => {
   const applicationId = Number(req.params.id);
   if (!Number.isFinite(applicationId)) return res.status(400).json({ error: 'invalid_id' });
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
   try {
-    const row = await AppDataSource.query('SELECT TOP 1 p.key_slug as product_key FROM applications a JOIN products p ON p.id=a.product_id WHERE a.id=@0', [applicationId]);
+    const row = await QWorkflow.getProductKeyByApplicationId(applicationId);
     if (!row.length) return res.status(404).json({ error: 'not_found' });
     const productKey = row[0].product_key as string;
     const instance = await getWorkflowInstance(productKey, applicationId);

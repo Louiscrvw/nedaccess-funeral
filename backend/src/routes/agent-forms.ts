@@ -1,35 +1,17 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { AppDataSource } from '../config/typeorm.ops';
 import { requireAuth } from '../middleware/auth';
 import { requireAgentOrOwner } from '../middleware/agent';
 import { audit } from '../services/audit';
 import { filterFormSchema, type FilterContext } from '../services/formFilter';
+import { forms as QForms, products as QProducts, applications as QApplications, applicationAnswers as QApplicationAnswers } from '../queries';
 
 const router = Router();
 
 // GET /agent-forms - List available form definitions for agents
 router.get('/agent-forms', requireAuth, requireAgentOrOwner(), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
-    const forms = await AppDataSource.query(`
-      SELECT 
-        afd.id,
-        afd.product_id,
-        afd.version,
-        afd.title,
-        afd.description,
-        afd.is_active,
-        afd.created_at,
-        p.name as product_name,
-        p.key_slug as product_key
-      FROM agent_form_definitions afd
-      JOIN products p ON p.id = afd.product_id
-      WHERE afd.is_active = 1
-      ORDER BY p.name, afd.version DESC
-    `);
-
+    const forms = await QForms.listAgentFormDefinitions();
     return res.json({ forms });
   } catch (error) {
     console.error('Error fetching agent forms:', error);
@@ -47,24 +29,7 @@ router.get('/agent-forms/:id', requireAuth, requireAgentOrOwner(), async (req, r
   const statusParam = req.query.status as string | undefined;
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
-    const form = await AppDataSource.query(`
-      SELECT 
-        afd.id,
-        afd.product_id,
-        afd.version,
-        afd.json_schema,
-        afd.title,
-        afd.description,
-        afd.is_active,
-        afd.created_at,
-        p.name as product_name,
-        p.key_slug as product_key
-      FROM agent_form_definitions afd
-      JOIN products p ON p.id = afd.product_id
-      WHERE afd.id = @0 AND afd.is_active = 1
-    `, [formId]);
+    const form = await QForms.getAgentFormDefinitionById(String(formId));
     
     if (!form.length) {
       return res.status(404).json({ error: 'form_not_found' });
@@ -83,18 +48,27 @@ router.get('/agent-forms/:id', requireAuth, requireAgentOrOwner(), async (req, r
     if (applicationIdParam) {
       const applicationId = Number(applicationIdParam);
       
-      // Fetch agent application
-      const agentApps = await AppDataSource.query(`
-        SELECT id, status, answers
-        FROM agent_applications
-        WHERE id = @0
-      `, [applicationId]);
+      // Fetch application (unified table - check if it's an agent application)
+      const app = await QApplications.getApplicationByIdWithFields(
+        applicationId,
+        'id, status, application_type'
+      );
       
-      if (agentApps.length > 0) {
-        const application = agentApps[0];
+      if (app && app.application_type === 'AGENT') {
+        // Get answers for the application
+        const answers = await QApplicationAnswers.getApplicationScalarAnswers(applicationId, 'application_answers');
+        const answersObj: Record<string, any> = {};
+        for (const a of answers) {
+          try {
+            answersObj[a.field_key] = JSON.parse(a.field_value);
+          } catch {
+            answersObj[a.field_key] = a.field_value;
+          }
+        }
+        
         context.appId = applicationId;
-        context.appStatus = statusParam || application.status;
-        context.formData = application.answers || {};
+        context.appStatus = statusParam || app.status;
+        context.formData = answersObj;
       }
     }
     
@@ -143,24 +117,16 @@ router.post('/agent-forms', requireAuth, requireAgentOrOwner(), async (req, res)
   const { productId, version = 1, title, description, schema } = parse.data;
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const userId = req.user?.id;
     
-    // Verify product exists
-    const product = await AppDataSource.query(`
-      SELECT TOP 1 id FROM products WHERE id = @0
-    `, [productId]);
-    
+    // Verify product exists - checkProductExists expects key_slug, so use getProductKeyById
+    const product = await QProducts.getProductKeyById(productId);
     if (!product.length) {
       return res.status(404).json({ error: 'product_not_found' });
     }
     
     // Check if version already exists
-    const existingVersion = await AppDataSource.query(`
-      SELECT TOP 1 id FROM agent_form_definitions 
-      WHERE product_id = @0 AND version = @1
-    `, [productId, version]);
+    const existingVersion = await QForms.checkAgentFormDefinitionVersionExists(productId, version);
     
     if (existingVersion.length) {
       return res.status(409).json({ error: 'version_already_exists' });
@@ -171,11 +137,13 @@ router.post('/agent-forms', requireAuth, requireAgentOrOwner(), async (req, res)
       return res.status(400).json({ error: 'invalid_schema', message: 'Schema must include targetAudience field with value "user", "agent", or "both"' });
     }
     
-    const result = await AppDataSource.query(`
-      INSERT INTO agent_form_definitions (product_id, version, json_schema, title, description)
-      OUTPUT INSERTED.id
-      VALUES (@0, @1, @2, @3, @4)
-    `, [productId, version, JSON.stringify(schema), title, description || null]);
+    const result = await QForms.insertAgentFormDefinition({
+      productId,
+      version,
+      jsonSchema: JSON.stringify(schema),
+      title,
+      description: description || null
+    });
     
     const formId = result[0]?.id;
     
@@ -218,14 +186,10 @@ router.put('/agent-forms/:id', requireAuth, requireAgentOrOwner(), async (req, r
   const formId = req.params.id;
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const userId = req.user?.id;
     
     // Verify form exists
-    const existing = await AppDataSource.query(`
-      SELECT TOP 1 id FROM agent_form_definitions WHERE id = @0
-    `, [formId]);
+    const existing = await QForms.checkAgentFormDefinitionExists(String(formId));
     
     if (!existing.length) {
       return res.status(404).json({ error: 'form_not_found' });
@@ -238,46 +202,31 @@ router.put('/agent-forms/:id', requireAuth, requireAgentOrOwner(), async (req, r
       }
     }
     
-    const updateFields = [];
-    const updateValues = [];
-    let paramIndex = 0;
+    const updateFields: {
+      title?: string;
+      description?: string | null;
+      jsonSchema?: string;
+      isActive?: number;
+    } = {};
     
-    if (title) {
-      updateFields.push(`title = @${paramIndex}`);
-      updateValues.push(title);
-      paramIndex++;
+    if (title !== undefined) {
+      updateFields.title = title;
     }
-    
     if (description !== undefined) {
-      updateFields.push(`description = @${paramIndex}`);
-      updateValues.push(description);
-      paramIndex++;
+      updateFields.description = description || null;
     }
-    
-    if (schema) {
-      updateFields.push(`json_schema = @${paramIndex}`);
-      updateValues.push(JSON.stringify(schema));
-      paramIndex++;
+    if (schema !== undefined) {
+      updateFields.jsonSchema = JSON.stringify(schema);
     }
-    
     if (isActive !== undefined) {
-      updateFields.push(`is_active = @${paramIndex}`);
-      updateValues.push(isActive ? 1 : 0);
-      paramIndex++;
+      updateFields.isActive = isActive ? 1 : 0;
     }
     
-    if (updateFields.length === 0) {
+    if (Object.keys(updateFields).length === 0) {
       return res.status(400).json({ error: 'no_fields_to_update' });
     }
     
-    updateFields.push(`updated_at = GETUTCDATE()`);
-    updateValues.push(formId);
-    
-    await AppDataSource.query(`
-      UPDATE agent_form_definitions 
-      SET ${updateFields.join(', ')}
-      WHERE id = @${paramIndex}
-    `, updateValues);
+    await QForms.updateAgentFormDefinition(String(formId), updateFields);
     
     await audit({ 
       actorId: String(userId), 

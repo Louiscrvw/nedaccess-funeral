@@ -9,6 +9,11 @@ interface DocumentPreviewProps {
 }
 
 export function DocumentPreview({ preview, mimeType, alt, maxHeight = 300 }: DocumentPreviewProps) {
+  // Safety check for missing preview
+  if (!preview) {
+    return null;
+  }
+  
   const isPdf = mimeType === 'application/pdf';
 
   if (isPdf) {
@@ -72,6 +77,12 @@ export function DocumentPreview({ preview, mimeType, alt, maxHeight = 300 }: Doc
           maxHeight: maxHeight,
           objectFit: 'contain',
           display: 'block'
+        }}
+        onError={(e) => {
+          console.error('DocumentPreview: Failed to load image', { preview, mimeType, alt });
+          // Show broken image indicator
+          const target = e.target as HTMLImageElement;
+          target.style.display = 'none';
         }}
       />
     </Box>

@@ -67,7 +67,7 @@ router.post(
       }
 
       // Determine if this is an agent application
-      const { lookupApplication } = await import('../utils/applicationLookup');
+      const { lookupApplication } = await import('../queries/applications');
       const result = await lookupApplication(applicationId, 'id, user_id, product_id, status, api_metadata');
       
       if (!result) {
@@ -90,11 +90,9 @@ router.post(
 
       // For agent applications, verify agent owns this application
       if (isAgentApplication) {
-        const agentRows = await AppDataSource.query(
-          'SELECT agent_id FROM agent_applications WHERE id = @0',
-          [applicationId]
-        );
-        if (agentRows.length === 0 || agentRows[0].agent_id !== req.user?.id) {
+        const QApplications = (await import('../queries')).applications;
+        const agentRows = await QApplications.verifyAgentOwnsApplication(applicationId, req.user!.id);
+        if (agentRows.length === 0) {
           return res.status(403).json({ 
             error: 'forbidden',
             message: 'You do not have permission to access this application' 

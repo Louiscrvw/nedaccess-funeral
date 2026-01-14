@@ -115,7 +115,12 @@ async function checkJobStatus(job: ProcessingJob): Promise<{
     
   } while (nextToken);
   
-  return { status: finalStatus, blocks: allBlocks, statusMessage };
+  const result: any = {
+    status: finalStatus,
+    blocks: allBlocks,
+  };
+  if (statusMessage) result.statusMessage = statusMessage;
+  return result;
 }
 
 /**

@@ -1,8 +1,17 @@
 import { Request, Response, NextFunction } from 'express';
 import { AppDataSource } from '../config/typeorm.ops';
 import { AgentKycService } from '../services/agentKycService';
+import { hasAgentClientAccess } from '../services/agentClientService';
 
-// Middleware to allow agents to create applications on behalf of clients
+/**
+ * Middleware to allow agents to create/access applications on behalf of clients.
+ * Supports unified applications table with multi-agent access.
+ * 
+ * Access Rules:
+ * - Admin/ops: full access
+ * - Agent: can access applications they created OR applications for their clients
+ * - User: can access only their own applications
+ */
 export function requireAgentOrOwner() {
   return async (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) {
@@ -11,64 +20,75 @@ export function requireAgentOrOwner() {
     }
     
     const userRoles = req.user.roles || [];
-    const isAgent = userRoles.includes('agent') || userRoles.includes('admin') || userRoles.includes('ops');
+    const userId = req.user.id;
+    const isAgent = userRoles.includes('agent');
+    const isAdmin = userRoles.includes('admin') || userRoles.includes('ops');
     
     console.log('[requireAgentOrOwner] Check:', {
-      userId: req.user.id,
+      userId,
       userRoles,
       isAgent,
+      isAdmin,
       path: req.path,
       method: req.method
     });
     
-    if (isAgent) {
-      // Agents and ops can act on behalf of any user
-      console.log('[requireAgentOrOwner] ALLOWED: User is agent');
+    // Admin/ops have full access
+    if (isAdmin) {
+      console.log('[requireAgentOrOwner] ALLOWED: User is admin/ops');
       return next();
     }
     
-    // For non-agents, check ownership
+    // If no specific application ID, just verify user is agent
     const applicationId = Number(req.params.id);
-    if (!applicationId) return res.status(400).json({ error: 'applicationId_required' });
+    if (!applicationId) {
+      if (!isAgent) {
+        return res.status(403).json({ error: 'agent_access_required' });
+      }
+      return next();
+    }
     
+    // For specific application, verify access
     try {
       if (!AppDataSource.isInitialized) await AppDataSource.initialize();
       
-      // Try regular applications first
-      let appRows = await AppDataSource.query(
-        'SELECT TOP 1 user_id FROM applications WHERE id=@0', 
+      // Single table query - unified applications
+      const [app] = await AppDataSource.query(
+        'SELECT user_id, created_by_agent_id, application_type FROM applications WHERE id=@0',
         [applicationId]
       );
       
-      let isOwner = false;
-      
-      // Fallback to agent_applications if not found
-      if (!appRows.length) {
-        // For agent applications, check both agent_id and client_id
-        const agentRows = await AppDataSource.query(
-          'SELECT TOP 1 agent_id, client_id FROM agent_applications WHERE id=@0',
-          [applicationId]
-        );
-        
-        if (!agentRows.length) return res.status(404).json({ error: 'application_not_found' });
-        
-        // User is owner if they're either the agent who created it or the client
-        // Convert all to strings to handle type mismatches
-        const userId = String(req.user.id);
-        isOwner = String(agentRows[0].agent_id) === userId || String(agentRows[0].client_id) === userId;
-      } else {
-        // Regular application - check if user_id matches
-        // Convert both to strings to handle type mismatches
-        isOwner = String(appRows[0].user_id) === String(req.user.id);
+      if (!app) {
+        return res.status(404).json({ error: 'application_not_found' });
       }
       
-      if (!isOwner) {
+      // Check access: owns it, created it, or has client access
+      const isOwner = String(app.user_id) === String(userId);
+      const isCreator = app.created_by_agent_id && String(app.created_by_agent_id) === String(userId);
+      
+      let clientAccess = false;
+      if (!isOwner && !isCreator && isAgent) {
+        clientAccess = await hasAgentClientAccess(Number(userId), Number(app.user_id));
+      }
+      
+      if (!isOwner && !isCreator && !clientAccess) {
+        console.log('[requireAgentOrOwner] DENIED: No access to application', {
+          userId,
+          appUserId: app.user_id,
+          appCreatedBy: app.created_by_agent_id
+        });
         return res.status(403).json({ error: 'forbidden' });
       }
       
+      console.log('[requireAgentOrOwner] ALLOWED:', {
+        isOwner,
+        isCreator,
+        clientAccess
+      });
+      
       return next();
     } catch (err) {
-      console.error(err);
+      console.error('[requireAgentOrOwner] Error:', err);
       return res.status(500).json({ error: 'ownership_check_failed' });
     }
   };

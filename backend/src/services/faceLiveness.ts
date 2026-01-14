@@ -15,7 +15,6 @@ import { AssumeRoleCommand } from '@aws-sdk/client-sts';
 import { env } from '../config/env';
 import { retryWithBackoff, getAwsErrorMessage } from '../utils/awsErrorHandler';
 import { compareFaceBytesToLocal } from './rekognition';
-import { AppDataSource } from '../config/typeorm.ops';
 import { decryptPath } from './paths';
 import { getAwsConfig } from './awsConfig';
 
@@ -208,18 +207,12 @@ export class FaceLivenessService {
   ): Promise<ComparisonResults> {
     console.log(`[Face Liveness] Comparing reference image for KYC session ${kycSessionId}`);
 
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
-
     const results: ComparisonResults = {};
 
     try {
       // Get user ID from KYC session
-      const sessions = await AppDataSource.query(
-        'SELECT TOP 1 user_id FROM kyc_sessions WHERE id=@0',
-        [kycSessionId]
-      );
+      const { kycSessions: QKycSessions, kycDocuments: QKycDocs } = await import('../queries');
+      const sessions = await QKycSessions.getKycSessionWithUserId(kycSessionId);
 
       if (!sessions.length) {
         throw new Error(`KYC session ${kycSessionId} not found`);
@@ -228,10 +221,7 @@ export class FaceLivenessService {
       const userId = sessions[0].user_id;
 
       // Compare against selfie
-      const selfie = await AppDataSource.query(
-        `SELECT TOP 1 file_path FROM kyc_documents WHERE user_id=@0 AND doc_key='kyc_selfie' ORDER BY created_at DESC`,
-        [userId]
-      );
+      const selfie = await QKycDocs.getKycSelfieFilePath(userId);
 
       if (selfie.length) {
         const selfiePath = decryptPath(selfie[0].file_path);
@@ -247,23 +237,19 @@ export class FaceLivenessService {
         };
 
         // Store comparison result
-        await AppDataSource.query(
-          `INSERT INTO selfie_comparisons (kyc_session_id, compared_to, similarity, threshold, passed)
-           VALUES (@0, 'liveness_reference', @1, @2, @3)`,
-          [kycSessionId, comparison.similarity, env.FACE_MATCH_THRESHOLD, comparison.passed ? 1 : 0]
+        await QKycSessions.insertSelfieComparison(
+          kycSessionId,
+          'liveness_reference',
+          comparison.similarity,
+          env.FACE_MATCH_THRESHOLD,
+          comparison.passed
         );
 
         console.log(`✅ [Face Liveness] Selfie comparison: similarity=${comparison.similarity}%, passed=${comparison.passed}`);
       }
 
       // Compare against ID front
-      const idFront = await AppDataSource.query(
-        `SELECT TOP 1 kd.file_path
-         FROM kyc_sessions ks
-         JOIN kyc_documents kd ON kd.id = ks.id_front_doc_id
-         WHERE ks.id=@0`,
-        [kycSessionId]
-      );
+      const idFront = await QKycDocs.getIdFrontFilePathBySession(kycSessionId);
 
       if (idFront.length) {
         const idFrontPath = decryptPath(idFront[0].file_path);
@@ -279,10 +265,12 @@ export class FaceLivenessService {
         };
 
         // Store comparison result
-        await AppDataSource.query(
-          `INSERT INTO selfie_comparisons (kyc_session_id, compared_to, similarity, threshold, passed)
-           VALUES (@0, 'id_front_liveness', @1, @2, @3)`,
-          [kycSessionId, comparison.similarity, env.FACE_MATCH_ID_THRESHOLD, comparison.passed ? 1 : 0]
+        await QKycSessions.insertSelfieComparison(
+          kycSessionId,
+          'id_front_liveness',
+          comparison.similarity,
+          env.FACE_MATCH_ID_THRESHOLD,
+          comparison.passed
         );
 
         console.log(`✅ [Face Liveness] ID front comparison: similarity=${comparison.similarity}%, passed=${comparison.passed}`);
@@ -311,14 +299,11 @@ export class FaceLivenessService {
     comparisons?: ComparisonResults
   ): Promise<void> {
     console.log(`[Face Liveness] Saving liveness verification for KYC session ${kycSessionId}`);
+    const { kycSessions: QKycSessions } = await import('../queries');
 
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
-
-    try {
+    try{
       const status = result.status;
-      const confidence = result.confidence;
+      const confidence = result.confidence ?? 0; // Default to 0 if null
       const metadata = JSON.stringify({
         statusMessage: result.statusMessage,
         auditImageCount: result.auditImages?.length || 0,
@@ -326,52 +311,38 @@ export class FaceLivenessService {
 
       const selfieSimilarity = comparisons?.selfie?.similarity || null;
       const idFrontSimilarity = comparisons?.idFront?.similarity || null;
-      const verifiedAt = status === 'SUCCEEDED' ? 'GETUTCDATE()' : null;
+      const verifiedAt = status === 'SUCCEEDED';
 
       // Check if verification record already exists
-      const existing = await AppDataSource.query(
-        'SELECT TOP 1 id FROM liveness_verifications WHERE kyc_session_id=@0',
-        [kycSessionId]
-      );
+      const existing = await QKycSessions.checkLivenessVerificationExists(kycSessionId);
 
       if (existing.length > 0) {
         // Update existing record
-        await AppDataSource.query(
-          `UPDATE liveness_verifications
-           SET status=@0, confidence_score=@1, confidence_threshold=@2,
-               selfie_similarity=@3, id_front_similarity=@4,
-               liveness_metadata=@5, ${verifiedAt ? 'verified_at=GETUTCDATE(),' : ''}
-               updated_at=GETUTCDATE()
-           WHERE kyc_session_id=@6`,
-          [
-            status,
-            confidence,
-            env.LIVENESS_CONFIDENCE_THRESHOLD,
-            selfieSimilarity,
-            idFrontSimilarity,
-            metadata,
-            kycSessionId,
-          ]
-        );
+        const updateParams: any = {
+          kycSessionId,
+          status,
+          confidenceScore: confidence,
+          confidenceThreshold: env.LIVENESS_CONFIDENCE_THRESHOLD,
+          selfieSimilarity,
+          idFrontSimilarity,
+          metadata,
+        };
+        if (verifiedAt) updateParams.verifiedAt = verifiedAt;
+        await QKycSessions.updateLivenessVerification(updateParams);
         console.log(`✅ [Face Liveness] Updated liveness verification record for session ${kycSessionId}`);
       } else {
         // Insert new record
-        await AppDataSource.query(
-          `INSERT INTO liveness_verifications
-           (kyc_session_id, aws_session_id, status, confidence_score, confidence_threshold,
-            selfie_similarity, id_front_similarity, liveness_metadata, verified_at)
-           VALUES (@0, @1, @2, @3, @4, @5, @6, @7, ${verifiedAt || 'NULL'})`,
-          [
-            kycSessionId,
-            awsSessionId,
-            status,
-            confidence,
-            env.LIVENESS_CONFIDENCE_THRESHOLD,
-            selfieSimilarity,
-            idFrontSimilarity,
-            metadata,
-          ]
-        );
+        await QKycSessions.insertLivenessVerification({
+          kycSessionId,
+          awsSessionId: awsSessionId || '',
+          status,
+          confidenceScore: confidence,
+          confidenceThreshold: env.LIVENESS_CONFIDENCE_THRESHOLD,
+          selfieSimilarity,
+          idFrontSimilarity,
+          metadata,
+          verifiedAt
+        });
         console.log(`✅ [Face Liveness] Created liveness verification record for session ${kycSessionId}`);
       }
     } catch (error: any) {
@@ -387,15 +358,10 @@ export class FaceLivenessService {
    * @returns Liveness verification record or null if not found
    */
   async getLivenessVerification(kycSessionId: number): Promise<any | null> {
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
+    const { kycSessions: QKycSessions } = await import('../queries');
 
     try {
-      const rows = await AppDataSource.query(
-        'SELECT TOP 1 * FROM liveness_verifications WHERE kyc_session_id=@0',
-        [kycSessionId]
-      );
+      const rows = await QKycSessions.getLivenessVerificationBySessionId(kycSessionId);
 
       return rows.length > 0 ? rows[0] : null;
     } catch (error: any) {

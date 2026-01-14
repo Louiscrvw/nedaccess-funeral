@@ -30,10 +30,33 @@ interface ApplicationData {
     mime_type: string;
     size_bytes: number;
   }>;
+  applicant: {
+    identity: any;
+    contact: any;
+    address: any;
+    employment: any;
+  };
 }
 
 interface StandardFuneralCoverRow {
-  // Core fields
+  // Applicant KYC data
+  applicant_title: string;
+  applicant_first_name: string;
+  applicant_surname: string;
+  applicant_id_number: string;
+  applicant_date_of_birth: string;
+  applicant_gender: string;
+  applicant_cell: string;
+  applicant_email: string;
+  applicant_postal_address1: string;
+  applicant_postal_address2: string;
+  applicant_suburb: string;
+  applicant_city: string;
+  applicant_postal_code: string;
+  applicant_employer: string;
+  applicant_occupation: string;
+  
+  // Core fields (Main Insured - if different from applicant)
   language: string;
   surname: string;
   gender: string;
@@ -101,7 +124,24 @@ interface StandardFuneralCoverRow {
 }
 
 interface ExtendedFuneralCoverRow {
-  // Core fields
+  // Applicant KYC data
+  applicant_title: string;
+  applicant_first_name: string;
+  applicant_surname: string;
+  applicant_id_number: string;
+  applicant_date_of_birth: string;
+  applicant_gender: string;
+  applicant_cell: string;
+  applicant_email: string;
+  applicant_postal_address1: string;
+  applicant_postal_address2: string;
+  applicant_suburb: string;
+  applicant_city: string;
+  applicant_postal_code: string;
+  applicant_employer: string;
+  applicant_occupation: string;
+  
+  // Core fields (Main Insured - if different from applicant)
   title: string;
   language: string;
   surname: string;
@@ -497,7 +537,24 @@ function transformForIndividualFamilyParent(
   
   for (const policy of policies) {
     const row: StandardFuneralCoverRow = {
-      // Core fields
+      // Applicant KYC data (using database column names from getApplicationFullWithIdentity)
+      applicant_title: String(appData.applicant?.identity?.title || ''),
+      applicant_first_name: String(appData.applicant?.identity?.first_name || ''),
+      applicant_surname: String(appData.applicant?.identity?.last_name || ''),
+      applicant_id_number: String(appData.applicant?.identity?.id_number || ''),
+      applicant_date_of_birth: formatDate(appData.applicant?.identity?.date_of_birth),
+      applicant_gender: String(appData.applicant?.identity?.sex || ''),
+      applicant_cell: String(appData.applicant?.contact?.mobile_number || appData.applicant?.contact?.user_cell_phone || ''),
+      applicant_email: String(appData.applicant?.contact?.email || appData.applicant?.contact?.user_email || ''),
+      applicant_postal_address1: String(appData.applicant?.address?.[0]?.address_line_1 || ''),
+      applicant_postal_address2: String(appData.applicant?.address?.[0]?.address_line_2 || ''),
+      applicant_suburb: String(appData.applicant?.address?.[0]?.suburb || ''),
+      applicant_city: String(appData.applicant?.address?.[0]?.city || ''),
+      applicant_postal_code: String(appData.applicant?.address?.[0]?.postal_code || ''),
+      applicant_employer: String(appData.applicant?.employment?.employer_name || ''),
+      applicant_occupation: String(appData.applicant?.employment?.occupation || ''),
+      
+      // Core fields (Main Insured)
       language: String(mainInsured.language || ''),
       surname: String(mainInsured.surname || ''),
       gender: String(mainInsured.gender || ''),
@@ -594,7 +651,24 @@ function transformForExtended(
   
   for (const policy of policies) {
     const row: ExtendedFuneralCoverRow = {
-      // Core fields
+      // Applicant KYC data (using database column names from getApplicationFullWithIdentity)
+      applicant_title: String(appData.applicant?.identity?.title || ''),
+      applicant_first_name: String(appData.applicant?.identity?.first_name || ''),
+      applicant_surname: String(appData.applicant?.identity?.last_name || ''),
+      applicant_id_number: String(appData.applicant?.identity?.id_number || ''),
+      applicant_date_of_birth: formatDate(appData.applicant?.identity?.date_of_birth),
+      applicant_gender: String(appData.applicant?.identity?.sex || ''),
+      applicant_cell: String(appData.applicant?.contact?.mobile_number || appData.applicant?.contact?.user_cell_phone || ''),
+      applicant_email: String(appData.applicant?.contact?.email || appData.applicant?.contact?.user_email || ''),
+      applicant_postal_address1: String(appData.applicant?.address?.[0]?.address_line_1 || ''),
+      applicant_postal_address2: String(appData.applicant?.address?.[0]?.address_line_2 || ''),
+      applicant_suburb: String(appData.applicant?.address?.[0]?.suburb || ''),
+      applicant_city: String(appData.applicant?.address?.[0]?.city || ''),
+      applicant_postal_code: String(appData.applicant?.address?.[0]?.postal_code || ''),
+      applicant_employer: String(appData.applicant?.employment?.employer_name || ''),
+      applicant_occupation: String(appData.applicant?.employment?.occupation || ''),
+      
+      // Core fields (Main Insured)
       title: String(mainInsured.title || ''),
       language: String(mainInsured.language || ''),
       surname: String(mainInsured.surname || ''),
@@ -694,20 +768,17 @@ function transformForExtended(
 // ========================================
 
 /**
- * Transform funeral cover application to CSV
+ * Transform funeral cover application to rows array (for bulk export)
+ * Returns rows and headers without stringifying to CSV
  * 
  * @param appData - Application data with answers and documents
- * @returns CSV content and suggested filename
+ * @returns Object containing rows array and headers array
  */
-export async function transformFuneralCoverToCSV(appData: ApplicationData): Promise<{
-  csvContent: string;
-  filename: string;
+export async function transformFuneralCoverToRows(appData: ApplicationData): Promise<{
+  rows: any[];
+  headers: any[];
+  planType: string;
 }> {
-  logger.info('Transforming funeral cover application to CSV', {
-    module: 'EXPORT',
-    applicationId: appData.application_id
-  });
-  
   const planType = determinePlanType(appData.answers);
   const policies = extractPolicies(appData.answers);
   
@@ -715,35 +786,48 @@ export async function transformFuneralCoverToCSV(appData: ApplicationData): Prom
     throw new Error('No generated policies found in application');
   }
   
-  logger.info(`Detected plan type: ${planType}, policies: ${policies.length}`, {
-    module: 'EXPORT'
-  });
-  
   let rows: any[];
   let headers: any[];
   
   if (planType === 'extended') {
     rows = transformForExtended(appData, policies);
     headers = [
-      { id: 'title', title: 'Title' },
-      { id: 'language', title: 'Language' },
-      { id: 'surname', title: 'Surname' },
-      { id: 'gender', title: 'Gender' },
-      { id: 'firstname', title: 'First Name' },
-      { id: 'initials', title: 'Initials' },
-      { id: 'id_number', title: 'ID Number' },
-      { id: 'date_of_birth', title: 'Date of Birth' },
-      { id: 'tel_w', title: 'Tel W' },
-      { id: 'cell', title: 'Cell' },
-      { id: 'tel_h', title: 'Tel H' },
-      { id: 'email', title: 'Email' },
-      { id: 'postal_address1', title: 'Postal Address1' },
-      { id: 'postal2', title: 'Postal Address2' },
-      { id: 'suburb', title: 'Suburb' },
-      { id: 'town', title: 'Town' },
-      { id: 'code', title: 'Code' },
-      { id: 'employer', title: 'Employer' },
-      { id: 'occupation', title: 'Occupation' },
+      // Applicant KYC columns
+      { id: 'applicant_title', title: 'Applicant Title' },
+      { id: 'applicant_first_name', title: 'Applicant First Name' },
+      { id: 'applicant_surname', title: 'Applicant Surname' },
+      { id: 'applicant_id_number', title: 'Applicant ID Number' },
+      { id: 'applicant_date_of_birth', title: 'Applicant Date of Birth' },
+      { id: 'applicant_gender', title: 'Applicant Gender' },
+      { id: 'applicant_cell', title: 'Applicant Cell' },
+      { id: 'applicant_email', title: 'Applicant Email' },
+      { id: 'applicant_postal_address1', title: 'Applicant Address Line 1' },
+      { id: 'applicant_postal_address2', title: 'Applicant Address Line 2' },
+      { id: 'applicant_suburb', title: 'Applicant Suburb' },
+      { id: 'applicant_city', title: 'Applicant City' },
+      { id: 'applicant_postal_code', title: 'Applicant Postal Code' },
+      { id: 'applicant_employer', title: 'Applicant Employer' },
+      { id: 'applicant_occupation', title: 'Applicant Occupation' },
+      // Main Insured columns (if different from applicant)
+      { id: 'title', title: 'Main Insured Title' },
+      { id: 'language', title: 'Main Insured Language' },
+      { id: 'surname', title: 'Main Insured Surname' },
+      { id: 'gender', title: 'Main Insured Gender' },
+      { id: 'firstname', title: 'Main Insured First Name' },
+      { id: 'initials', title: 'Main Insured Initials' },
+      { id: 'id_number', title: 'Main Insured ID Number' },
+      { id: 'date_of_birth', title: 'Main Insured Date of Birth' },
+      { id: 'tel_w', title: 'Main Insured Tel W' },
+      { id: 'cell', title: 'Main Insured Cell' },
+      { id: 'tel_h', title: 'Main Insured Tel H' },
+      { id: 'email', title: 'Main Insured Email' },
+      { id: 'postal_address1', title: 'Main Insured Postal Address1' },
+      { id: 'postal2', title: 'Main Insured Postal Address2' },
+      { id: 'suburb', title: 'Main Insured Suburb' },
+      { id: 'town', title: 'Main Insured Town' },
+      { id: 'code', title: 'Main Insured Code' },
+      { id: 'employer', title: 'Main Insured Employer' },
+      { id: 'occupation', title: 'Main Insured Occupation' },
       { id: 'plan', title: 'Plan' },
       { id: 'cover_amount_a', title: 'Cover Amount A' },
       { id: 'cover_amount_b', title: 'Cover Amount B' },
@@ -805,24 +889,41 @@ export async function transformFuneralCoverToCSV(appData: ApplicationData): Prom
   } else {
     rows = transformForIndividualFamilyParent(appData, policies);
     headers = [
-      { id: 'language', title: 'Language' },
-      { id: 'surname', title: 'Surname' },
-      { id: 'gender', title: 'Gender' },
-      { id: 'firstname', title: 'Firstname' },
-      { id: 'initials', title: 'Initials' },
-      { id: 'id_number', title: 'ID Number' },
-      { id: 'date_of_birth', title: 'Date of Birth' },
-      { id: 'tel_w', title: 'Tel W' },
-      { id: 'cell', title: 'Cell' },
-      { id: 'tel_h', title: 'Tel H' },
-      { id: 'email', title: 'Email' },
-      { id: 'postal_address1', title: 'Postal Address1' },
-      { id: 'postal2', title: 'Postal2' },
-      { id: 'suburb', title: 'Surburb' },
-      { id: 'town', title: 'Town' },
-      { id: 'code', title: 'Code' },
-      { id: 'employer', title: 'Employer' },
-      { id: 'occupation', title: 'Occupation' },
+      // Applicant KYC columns
+      { id: 'applicant_title', title: 'Applicant Title' },
+      { id: 'applicant_first_name', title: 'Applicant First Name' },
+      { id: 'applicant_surname', title: 'Applicant Surname' },
+      { id: 'applicant_id_number', title: 'Applicant ID Number' },
+      { id: 'applicant_date_of_birth', title: 'Applicant Date of Birth' },
+      { id: 'applicant_gender', title: 'Applicant Gender' },
+      { id: 'applicant_cell', title: 'Applicant Cell' },
+      { id: 'applicant_email', title: 'Applicant Email' },
+      { id: 'applicant_postal_address1', title: 'Applicant Address Line 1' },
+      { id: 'applicant_postal_address2', title: 'Applicant Address Line 2' },
+      { id: 'applicant_suburb', title: 'Applicant Suburb' },
+      { id: 'applicant_city', title: 'Applicant City' },
+      { id: 'applicant_postal_code', title: 'Applicant Postal Code' },
+      { id: 'applicant_employer', title: 'Applicant Employer' },
+      { id: 'applicant_occupation', title: 'Applicant Occupation' },
+      // Main Insured columns (if different from applicant)
+      { id: 'language', title: 'Main Insured Language' },
+      { id: 'surname', title: 'Main Insured Surname' },
+      { id: 'gender', title: 'Main Insured Gender' },
+      { id: 'firstname', title: 'Main Insured First Name' },
+      { id: 'initials', title: 'Main Insured Initials' },
+      { id: 'id_number', title: 'Main Insured ID Number' },
+      { id: 'date_of_birth', title: 'Main Insured Date of Birth' },
+      { id: 'tel_w', title: 'Main Insured Tel W' },
+      { id: 'cell', title: 'Main Insured Cell' },
+      { id: 'tel_h', title: 'Main Insured Tel H' },
+      { id: 'email', title: 'Main Insured Email' },
+      { id: 'postal_address1', title: 'Main Insured Postal Address1' },
+      { id: 'postal2', title: 'Main Insured Postal Address2' },
+      { id: 'suburb', title: 'Main Insured Suburb' },
+      { id: 'town', title: 'Main Insured Town' },
+      { id: 'code', title: 'Main Insured Code' },
+      { id: 'employer', title: 'Main Insured Employer' },
+      { id: 'occupation', title: 'Main Insured Occupation' },
       { id: 'cover_amount', title: 'Cover Amount' },
       ...Array.from({ length: 4 }, (_, i) => {
         const idx = i + 1;
@@ -851,6 +952,31 @@ export async function transformFuneralCoverToCSV(appData: ApplicationData): Prom
       { id: 'unique_code', title: 'Unique code' }
     ];
   }
+  
+  return { rows, headers, planType };
+}
+
+/**
+ * Transform funeral cover application to CSV
+ * 
+ * @param appData - Application data with answers and documents
+ * @returns CSV content and suggested filename
+ */
+export async function transformFuneralCoverToCSV(appData: ApplicationData): Promise<{
+  csvContent: string;
+  filename: string;
+}> {
+  logger.info('Transforming funeral cover application to CSV', {
+    module: 'EXPORT',
+    applicationId: appData.application_id
+  });
+  
+  // Use the rows function to get transformed data
+  const { rows, headers, planType } = await transformFuneralCoverToRows(appData);
+  
+  logger.info(`Detected plan type: ${planType}, policies: ${rows.length}`, {
+    module: 'EXPORT'
+  });
   
   // Create CSV stringifier
   const csvStringifier = createObjectCsvStringifier({

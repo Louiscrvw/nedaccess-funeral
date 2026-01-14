@@ -122,13 +122,8 @@ router.delete('/aws-config/:key', requireAuth, requireRole('admin'), async (req,
       return res.status(400).json({ error: 'invalid_request', message: 'Config key is required' });
     }
     
-    const { AppDataSource } = await import('../config/typeorm.ops');
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
-    await AppDataSource.query(
-      'DELETE FROM aws_config WHERE config_key=@0',
-      [key]
-    );
+    const QAwsConfig = (await import('../queries')).awsConfig;
+    await QAwsConfig.deleteAwsConfig(key);
     
     // Clear cache
     await refreshAwsConfigCache();

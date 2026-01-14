@@ -148,6 +148,11 @@ export const signatureFieldSchema = baseField.extend({
   type: z.literal('signature'),
 });
 
+export const infoFieldSchema = baseField.extend({
+  type: z.literal('info'),
+  content: z.string().min(1),
+});
+
 // Forward declarations for recursive structures
 export type FieldSchema = z.infer<typeof fieldSchema>;
 export type SectionSchema = z.infer<typeof sectionSchema>;
@@ -173,6 +178,7 @@ export const fieldSchema = z.discriminatedUnion('type', [
   dropdownFieldSchema,
   alphanumericFieldSchema,
   signatureFieldSchema,
+  infoFieldSchema,
   groupFieldSchema as any,
   repeaterFieldSchema as any,
 ]);
@@ -189,8 +195,10 @@ export const sectionSchema = z.object({
 export const repeaterSectionSchema = z.object({
   key: z.string().min(1),
   title: z.string().min(1),
+  description: z.string().optional(),
   type: z.literal('repeater'),
   itemLabel: z.string().optional(),
+  maxItems: z.number().int().positive().optional(),
   visibleWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),
   fields: z.array(fieldSchema).min(1),
 });
@@ -221,6 +229,7 @@ export const documentRequirementSchema = z.object({
   accept: z.array(z.string()).min(1).optional(),
   maxSizeMB: z.number().int().positive().optional(),
   multiple: z.boolean().optional(),
+  visibleWhen: z.union([conditionSchema, simpleWhenSchema]).optional(), // Conditional document visibility
   requiredWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),
   extractText: z.boolean().optional(), // Enable text extraction for this document
   help: z.string().optional(), // Help text for document upload

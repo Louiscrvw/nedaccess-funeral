@@ -1,4 +1,3 @@
-import { AppDataSource } from '../config/typeorm.ops';
 import { analyzeDocument, analyzeIdSmart, saveDocumentOcr } from './textract';
 import { parseFront, parseBack } from './parsers/namibiaId';
 import { parseDriver } from './parsers/namibiaDriver';
@@ -339,7 +338,6 @@ async function cleanupTempFile(filePath: string) {
 }
 
 export async function processIdentity(input: IdentityParseInput) {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
   // Load doc file paths AND file_content blobs
   const ids = [
     [input.idFrontDocId, input.idBackDocId, input.selfieDocId, input.idHoldDocId].filter(Boolean),
@@ -360,11 +358,9 @@ export async function processIdentity(input: IdentityParseInput) {
     throw new Error(`Invalid table name: ${table}. Allowed: ${allowedTables.join(', ')}`);
   }
   
+  const { kycDocuments: QKycDocs } = await import('../queries');
   const docRows = (ids[0] && (ids[0] as any).length)
-    ? await AppDataSource.query(
-        `SELECT id, file_path, file_content, mime_type, doc_key FROM ${table} WHERE id IN (${(ids[0] as any).map((_: any, i: number) => `@${i}`).join(', ')})`,
-        ids[0] as any
-      )
+    ? await QKycDocs.getKycDocumentsByIds(ids[0] as any, table)
     : [];
   const getDoc = (id?: number) => docRows.find((r: any) => Number(r.id) === Number(id));
 
@@ -503,7 +499,8 @@ export async function processIdentity(input: IdentityParseInput) {
 
   // Save identity row (upsert by session)
   // Determine id_type from session.document_type and user_id
-  const sessTypeRows = await AppDataSource.query('SELECT TOP 1 user_id, document_type FROM kyc_sessions WHERE id=@0', [input.kycSessionId]);
+  const { kycSessions: QKycSessions } = await import('../queries');
+  const sessTypeRows = await QKycSessions.getKycSessionBasicInfo(input.kycSessionId);
   const idType: 'ID_CARD'|'DRIVER_LICENCE'|'PASSPORT' = (sessTypeRows[0]?.document_type || 'ID_CARD');
   const userId = sessTypeRows[0]?.user_id;
   
@@ -545,10 +542,12 @@ export async function processIdentity(input: IdentityParseInput) {
     
     // Save all comparisons
     for (const comp of comparisons) {
-      await AppDataSource.query(
-        `INSERT INTO selfie_comparisons (kyc_session_id, compared_to, similarity, threshold, passed)
-         VALUES (@0, @1, @2, @3, @4)`,
-        [input.kycSessionId, comp.compared_to, comp.similarity, env.FACE_MATCH_THRESHOLD, comp.passed ? 1 : 0]
+      await QKycSessions.insertSelfieComparison(
+        input.kycSessionId,
+        comp.compared_to,
+        comp.similarity,
+        env.FACE_MATCH_THRESHOLD,
+        comp.passed
       );
     }
   }
@@ -621,12 +620,8 @@ export interface ManualIdentityData {
 }
 
 export async function runKyc(kycSessionId: number, manualIdentityData?: ManualIdentityData) {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  const sessRows = await AppDataSource.query(
-    `SELECT TOP 1 id, user_id, selfie_doc_id, id_front_doc_id, id_back_doc_id, id_hold_doc_id, document_type
-     FROM kyc_sessions WHERE id=@0`,
-    [kycSessionId]
-  );
+  const { kycSessions: QKycSessions, users: QUsers, kycDocuments: QKycDocs, identities: QIdentities } = await import('../queries');
+  const sessRows = await QKycSessions.getKycSessionFullDetails(kycSessionId);
   if (!sessRows.length) throw new Error('session_not_found');
   const sess = sessRows[0];
   
@@ -640,7 +635,7 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
     });
   }
 
-  await AppDataSource.query(`UPDATE kyc_sessions SET status='PROCESSING' WHERE id=@0`, [kycSessionId]);
+  await QKycSessions.updateKycSessionToProcessing(kycSessionId);
   try {
     const result = await processIdentity({
       applicationId: null,
@@ -659,7 +654,7 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
       const { isIdNumberInUse } = await import('./identityService');
       const inUse = await isIdNumberInUse(idNumber, sess.user_id ? String(sess.user_id) : undefined);
       if (inUse) {
-        await AppDataSource.query(`UPDATE kyc_sessions SET status='FAILED', updated_at=GETUTCDATE() WHERE id=@0`, [kycSessionId]);
+        await QKycSessions.updateKycSessionStatusSimple(kycSessionId, 'FAILED');
         const err: any = new Error('id_already_linked');
         err.code = 'id_already_linked';
         err.status = 409;
@@ -745,15 +740,12 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
         
         console.error(`[KYC] *** FAILED *** Identity mismatch for session ${kycSessionId}:`, mismatchSummary);
         
-        await AppDataSource.query(
-          `UPDATE kyc_sessions SET status='FAILED', notes=@1, updated_at=GETUTCDATE() WHERE id=@0`,
-          [kycSessionId, failureReason]
-        );
+        await QKycSessions.updateKycSessionToFailedWithNotes(kycSessionId, failureReason);
         
         // Send email to user about the mismatch
         try {
           const { sendKycValidationFailedEmail } = await import('./email');
-          const userEmailRows = await AppDataSource.query('SELECT email FROM users WHERE id = @0', [sess.user_id]);
+          const userEmailRows = await QUsers.getUserEmail(sess.user_id);
           
           if (userEmailRows.length > 0) {
             await sendKycValidationFailedEmail({
@@ -792,9 +784,9 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
           `${m.field}: declared "${m.declared}" vs extracted "${m.extracted}"`
         ).join('; ');
         
-        await AppDataSource.query(
-          `UPDATE kyc_sessions SET status='FAILED', notes=@1, updated_at=GETUTCDATE() WHERE id=@0`,
-          [kycSessionId, `SAFETY CHECK FAILED: Identity mismatch detected. ${mismatchSummary}`]
+        await QKycSessions.updateKycSessionToFailedWithNotes(
+          kycSessionId,
+          `SAFETY CHECK FAILED: Identity mismatch detected. ${mismatchSummary}`
         );
         
         // Throw error to stop processing
@@ -807,10 +799,7 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
       console.log('[KYC] Safety check passed - all identity fields match.');
     }
     
-    await AppDataSource.query(
-      `UPDATE kyc_sessions SET status=@0, updated_at=GETUTCDATE() WHERE id=@1`,
-      [finalStatus, kycSessionId]
-    );
+    await QKycSessions.updateKycSessionStatusSimple(kycSessionId, finalStatus);
     
     // Update users table with KYC verification status
     const userId: any = sess.user_id ?? null;
@@ -819,20 +808,10 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
     if (userId && actuallyPassed) {
       const passedAt = new Date();
       const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
-      await AppDataSource.query(
-        `UPDATE users
-         SET kyc_status='PASSED', kyc_passed_at=@1, kyc_valid_until=@2, last_kyc_session_id=@3
-         WHERE id=@0`,
-        [userId, passedAt, validUntil, kycSessionId]
-      );
+      await QUsers.updateUserKycStatusToPassed(userId, passedAt, validUntil, kycSessionId);
     } else if (userId && !actuallyPassed) {
       // Set status to FAILED if KYC failed
-      await AppDataSource.query(
-        `UPDATE users
-         SET kyc_status='FAILED', last_kyc_session_id=@1
-         WHERE id=@0`,
-        [userId, kycSessionId]
-      );
+      await QUsers.updateUserKycStatusToFailed(userId, kycSessionId);
     }
     
     // Save extracted data to normalized tables (identities, contact_details, addresses)
@@ -932,10 +911,7 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
         }
         
         // Save contact details (email and mobile from user record)
-        const [userRecord] = await AppDataSource.query(
-          'SELECT email, cell_phone FROM users WHERE id=@0',
-          [userId]
-        );
+        const [userRecord] = await QUsers.getUserEmailAndPhone(userId);
         if (userRecord) {
           // Parse mobile number (cell_phone might be +264812345678)
           let countryCode = '+264';
@@ -966,17 +942,14 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
         
         // CRITICAL: If identity save fails, we must update the KYC session to FAILED
         // and propagate the error to prevent false success emails
-        await AppDataSource.query(
-          `UPDATE kyc_sessions SET status='FAILED', notes=@1, updated_at=GETUTCDATE() WHERE id=@0`,
-          [kycSessionId, 'Identity save failed: ' + (extractErr?.message || 'Unknown error')]
+        await QKycSessions.updateKycSessionToFailedWithNotes(
+          kycSessionId,
+          'Identity save failed: ' + (extractErr?.message || 'Unknown error')
         );
         
         // Also update user KYC status to FAILED
         if (userId) {
-          await AppDataSource.query(
-            `UPDATE users SET kyc_status='FAILED', last_kyc_session_id=@1 WHERE id=@0`,
-            [userId, kycSessionId]
-          );
+          await QUsers.updateUserKycStatusToFailed(userId, kycSessionId);
         }
         
         // Re-throw to prevent success email from being sent
@@ -987,15 +960,12 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
     // On PASS: generate certificate PDF with thumbnails, delete original images, insert certificate as kyc_document
     if (passed) {
       // Load identity row
-      const ident = await AppDataSource.query(
-        'SELECT TOP 1 last_name AS surname, first_name AS first_names, id_type, id_number, date_of_birth AS dob, nationality AS country, sex AS gender FROM identities WHERE kyc_session_id=@0',
-        [kycSessionId]
-      );
+      const ident = await QIdentities.getIdentityFormattedBySessionId(kycSessionId);
       // Gather docs (with base64 thumbnails for HTML template)
       const docs: Array<{ key: string; label: string; mimeType: string; img?: string }> = [];
       const toThumb = async (label: string, id?: number | null) => {
         if (!id) return;
-        const r = await AppDataSource.query('SELECT TOP 1 file_path, file_content, mime_type FROM kyc_documents WHERE id=@0', [id]);
+        const r = await QKycDocs.getKycDocumentFileInfo(id);
         if (!r.length) return;
         try {
           // Get file path or create temp file from blob
@@ -1053,19 +1023,16 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
       const pdfBuf = await renderCertificatePdf(payload);
 
       // Insert certificate as a KYC document (store as blob)
-      await AppDataSource.query(
-        `INSERT INTO kyc_documents (user_id, doc_key, file_path, file_content, mime_type, size_bytes)
-         OUTPUT INSERTED.id VALUES (@0, 'kyc_certificate', '', @1, 'application/pdf', @2)`,
-        [sess.user_id, pdfBuf, pdfBuf.byteLength]
-      );
+      await QKycDocs.insertKycCertificateDocument(sess.user_id, pdfBuf, pdfBuf.byteLength);
 
       // Insert into certificate registry for verification
       const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
-      await AppDataSource.query(
-        `INSERT INTO certificate_registry 
-         (certificate_id, user_id, kyc_session_id, signature_hash, issued_at, valid_until)
-         VALUES (@0, @1, @2, @3, GETUTCDATE(), @4)`,
-        [payload.certificateId, sess.user_id, kycSessionId, payload.signature, validUntil]
+      await QKycSessions.insertCertificateRegistry(
+        payload.certificateId,
+        sess.user_id,
+        kycSessionId,
+        payload.signature,
+        validUntil
       );
 
       // Remove original image files and rows
@@ -1075,7 +1042,7 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
       if (sess.selfie_doc_id) toDeleteIds.push(Number(sess.selfie_doc_id));
       if (sess.id_hold_doc_id) toDeleteIds.push(Number(sess.id_hold_doc_id));
       for (const did of toDeleteIds) {
-        const r = await AppDataSource.query('SELECT TOP 1 file_path, file_content FROM kyc_documents WHERE id=@0', [did]);
+        const r = await QKycDocs.getKycDocumentForDeletion(did);
         if (r.length) {
           // Only delete filesystem files if they exist (legacy documents)
           if (r[0].file_path && !r[0].file_content) {
@@ -1088,31 +1055,18 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
         // NULL out document references in ALL kyc_sessions that reference these documents to avoid FK constraint violations
         // We need to clear references one column at a time to avoid complex parameter indexing
         for (const docId of toDeleteIds) {
-          await AppDataSource.query(
-            `UPDATE kyc_sessions SET id_front_doc_id = NULL WHERE id_front_doc_id = @0`,
-            [docId]
-          );
-          await AppDataSource.query(
-            `UPDATE kyc_sessions SET id_back_doc_id = NULL WHERE id_back_doc_id = @0`,
-            [docId]
-          );
-          await AppDataSource.query(
-            `UPDATE kyc_sessions SET selfie_doc_id = NULL WHERE selfie_doc_id = @0`,
-            [docId]
-          );
-          await AppDataSource.query(
-            `UPDATE kyc_sessions SET id_hold_doc_id = NULL WHERE id_hold_doc_id = @0`,
-            [docId]
-          );
+          await QKycSessions.clearKycSessionDocumentReference(kycSessionId, 'id_front_doc_id', docId);
+          await QKycSessions.clearKycSessionDocumentReference(kycSessionId, 'id_back_doc_id', docId);
+          await QKycSessions.clearKycSessionDocumentReference(kycSessionId, 'selfie_doc_id', docId);
+          await QKycSessions.clearKycSessionDocumentReference(kycSessionId, 'id_hold_doc_id', docId);
         }
-        const docIdPlaceholders = toDeleteIds.map((_, i) => `@${i}`).join(',');
-        await AppDataSource.query(`DELETE FROM kyc_documents WHERE id IN (${docIdPlaceholders})`, toDeleteIds);
+        await QKycDocs.deleteKycDocumentsByIds(toDeleteIds);
       }
     }
 
     return result;
   } catch (e) {
-    await AppDataSource.query(`UPDATE kyc_sessions SET status='FAILED', updated_at=GETUTCDATE() WHERE id=@0`, [kycSessionId]);
+    await QKycSessions.updateKycSessionStatusSimple(kycSessionId, 'FAILED');
     throw e;
   }
 }
@@ -1249,15 +1203,9 @@ async function checkIfShouldFlagForReview(params: {
 }
 
 export async function getKycResult(kycSessionId: number) {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  const ident = await AppDataSource.query(
-    `SELECT TOP 1 last_name AS surname, first_name AS first_names, id_type, id_number, date_of_birth AS dob, nationality AS country, sex AS gender FROM identities WHERE kyc_session_id=@0`,
-    [kycSessionId]
-  );
-  const comps = await AppDataSource.query(
-    `SELECT compared_to, similarity, threshold, passed FROM selfie_comparisons WHERE kyc_session_id=@0 ORDER BY id DESC`,
-    [kycSessionId]
-  );
+  const { identities: QIdentities, kycSessions: QKycSessions } = await import('../queries');
+  const ident = await QIdentities.getIdentityFormattedBySessionId(kycSessionId);
+  const comps = await QKycSessions.getSelfieComparisons(kycSessionId);
   return { identity: ident[0] || null, comparisons: comps };
 }
 

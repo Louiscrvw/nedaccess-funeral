@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
 import { audit } from '../services/audit';
+import { tempUploads as QTempUploads } from '../queries';
 
 const router = Router();
 
@@ -17,49 +17,23 @@ router.get('/documents/temp-uploads', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'forbidden' });
     }
 
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // Find temp uploads older than specified age (default: all)
     const ageHours = Number(req.query.ageHours) || 0;
     const limit = Number(req.query.limit) || 100;
 
-    let query = `
-      SELECT 
-        id, 
-        user_id, 
-        doc_key,
-        mime_type,
-        size_bytes,
-        created_at,
-        DATEDIFF(HOUR, created_at, GETUTCDATE()) as age_hours
-      FROM kyc_documents
-      WHERE doc_key = 'temp_upload'
-    `;
-
+    const listParams: { ageHours?: number; limit: number } = { limit };
     if (ageHours > 0) {
-      query += ` AND DATEDIFF(HOUR, created_at, GETUTCDATE()) >= ${ageHours}`;
+      listParams.ageHours = ageHours;
     }
-
-    query += ` ORDER BY created_at DESC`;
-    query = `SELECT TOP ${limit} * FROM (${query}) as temp_results`;
-
-    const tempUploads = await AppDataSource.query(query);
+    const tempUploads = await QTempUploads.listTempUploadsFromKycDocuments(listParams);
 
     // Get statistics
-    const stats = await AppDataSource.query(`
-      SELECT 
-        COUNT(*) as total_count,
-        SUM(size_bytes) as total_size_bytes,
-        MIN(created_at) as oldest_upload,
-        MAX(created_at) as newest_upload,
-        AVG(DATEDIFF(HOUR, created_at, GETUTCDATE())) as avg_age_hours
-      FROM kyc_documents
-      WHERE doc_key = 'temp_upload'
-    `);
+    const statsRows = await QTempUploads.getTempUploadStatsFromKycDocuments();
+    const stats = statsRows[0] || {};
 
     return res.json({
       tempUploads,
-      stats: stats[0] || {},
+      stats,
       filters: { ageHours, limit },
       message: `Found ${tempUploads.length} temp uploads (showing up to ${limit})`
     });
@@ -81,19 +55,12 @@ router.post('/documents/cleanup-temp', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'forbidden' });
     }
 
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // Get age threshold from request (default: 24 hours)
     const ageHours = Number(req.body.ageHours) || 24;
     const dryRun = req.body.dryRun === true;
 
     // Find temp uploads to clean
-    const tempUploads = await AppDataSource.query(`
-      SELECT id, user_id, created_at, size_bytes
-      FROM kyc_documents
-      WHERE doc_key = 'temp_upload'
-      AND DATEDIFF(HOUR, created_at, GETUTCDATE()) >= @0
-    `, [ageHours]);
+    const tempUploads = await QTempUploads.findTempUploadsToCleanupFromKycDocuments(ageHours);
 
     if (dryRun) {
       return res.json({
@@ -106,11 +73,7 @@ router.post('/documents/cleanup-temp', requireAuth, async (req, res) => {
     }
 
     // Actually delete them
-    const result = await AppDataSource.query(`
-      DELETE FROM kyc_documents
-      WHERE doc_key = 'temp_upload'
-      AND DATEDIFF(HOUR, created_at, GETUTCDATE()) >= @0
-    `, [ageHours]);
+    await QTempUploads.deleteTempUploadsFromKycDocuments(ageHours);
 
     await audit({
       actorId: req.user!.id,
@@ -147,37 +110,19 @@ router.get('/documents/temp-uploads/:id', requireAuth, async (req, res) => {
     }
 
     const tempId = Number(req.params.id);
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
-    const tempDoc = await AppDataSource.query(`
-      SELECT 
-        id, 
-        user_id, 
-        doc_key,
-        mime_type,
-        size_bytes,
-        created_at,
-        DATEDIFF(HOUR, created_at, GETUTCDATE()) as age_hours,
-        CASE WHEN file_content IS NULL THEN 0 ELSE 1 END as has_content
-      FROM kyc_documents
-      WHERE id = @0
-    `, [tempId]);
+    const tempDocRows = await QTempUploads.getTempUploadDetailsFromKycDocuments(tempId);
+    const tempDoc = tempDocRows[0];
 
-    if (!tempDoc.length) {
+    if (!tempDoc) {
       return res.status(404).json({ error: 'temp_upload_not_found' });
     }
 
     // Check if this temp upload was converted to an application document
-    const appDocs = await AppDataSource.query(`
-      SELECT id, application_id, doc_key, created_at
-      FROM application_documents
-      WHERE created_at >= (SELECT created_at FROM kyc_documents WHERE id = @0)
-      AND size_bytes = (SELECT size_bytes FROM kyc_documents WHERE id = @0)
-      AND mime_type = (SELECT mime_type FROM kyc_documents WHERE id = @0)
-    `, [tempId]);
+    const appDocs = await QTempUploads.findPossibleMatchingApplicationDocuments(tempId);
 
     return res.json({
-      tempUpload: tempDoc[0],
+      tempUpload: tempDoc,
       possibleMatches: appDocs,
       message: appDocs.length > 0 
         ? `Found ${appDocs.length} possible application document(s) that might have used this temp upload`
@@ -190,4 +135,3 @@ router.get('/documents/temp-uploads/:id', requireAuth, async (req, res) => {
 });
 
 export default router;
-

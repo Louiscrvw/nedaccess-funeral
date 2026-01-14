@@ -15,7 +15,7 @@ async function requireApplicationOwner(req: any, res: any, next: any) {
     const applicationId = Number(req.params.id);
     const userId = req.user!.id;
     
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, 'id, user_id');
     
     if (!result || result.app.user_id !== userId) {

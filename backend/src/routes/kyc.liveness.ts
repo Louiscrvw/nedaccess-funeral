@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { requireAuth, requireOwnerOrRole } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
+import { 
+	kycSessions as QKycSessions,
+	livenessVerifications as QLivenessVerifications
+} from '../queries';
 import { getRekognition } from '../config/aws'; // Fixed: use async getter
 import { CreateFaceLivenessSessionCommand, GetFaceLivenessSessionResultsCommand } from '@aws-sdk/client-rekognition';
 import { env } from '../config/env';
@@ -37,7 +40,6 @@ setInterval(() => {
 
 router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
     const now = Date.now();
     
@@ -75,19 +77,21 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
 
     if (env.BYPASS_LIVELINESS) {
       // Create a synthetic session record marked as PASSED
-      const result = await AppDataSource.query(
-        `INSERT INTO kyc_sessions (user_id, session_id, kind, status, expires_at) OUTPUT INSERTED.id
-         VALUES (@0, @1, 'LIVENESS', 'PASSED', DATEADD(MINUTE, 30, GETUTCDATE()))`,
-        [userId, `bypass-${Date.now()}`]
-      );
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
+      const result = await QKycSessions.insertKycSessionForLiveness({
+        userId,
+        sessionId: `bypass-${Date.now()}`,
+        status: 'PASSED',
+        expiresAt
+      });
       const kycSessionId = Number(result[0]?.id);
 
       // Create liveness verification record (bypass mode)
-      await AppDataSource.query(
-        `INSERT INTO liveness_verifications (kyc_session_id, status, confidence_score, confidence_threshold, verified_at)
-         VALUES (@0, 'SUCCEEDED', 100.0, @1, GETUTCDATE())`,
-        [kycSessionId, env.LIVENESS_CONFIDENCE_THRESHOLD]
-      );
+      await QLivenessVerifications.insertLivenessVerificationBypass({
+        kycSessionId,
+        confidenceScore: 100.0,
+        confidenceThreshold: env.LIVENESS_CONFIDENCE_THRESHOLD
+      });
 
       await audit({
         actorId: req.user!.id,
@@ -129,19 +133,21 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
       console.log(`[LIVENESS] ✅ AWS SessionId received for user ${userId}: ${awsSessionId}`);
 
       // Create new KYC session for liveliness
-      const result = await AppDataSource.query(
-        `INSERT INTO kyc_sessions (user_id, session_id, kind, status, expires_at) OUTPUT INSERTED.id
-         VALUES (@0, @1, 'LIVENESS', 'CREATED', DATEADD(MINUTE, 30, GETUTCDATE()))`,
-        [userId, awsSessionId]
-      );
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
+      const result = await QKycSessions.insertKycSessionForLiveness({
+        userId,
+        sessionId: awsSessionId,
+        status: 'CREATED',
+        expiresAt
+      });
       const kycSessionId = Number(result[0]?.id);
       
       // Create initial liveness verification record
-      await AppDataSource.query(
-        `INSERT INTO liveness_verifications (kyc_session_id, aws_session_id, status, confidence_threshold)
-         VALUES (@0, @1, 'IN_PROGRESS', @2)`,
-        [kycSessionId, awsSessionId, env.LIVENESS_CONFIDENCE_THRESHOLD]
-      );
+      await QLivenessVerifications.insertLivenessVerification({
+        kycSessionId,
+        awsSessionId,
+        confidenceThreshold: env.LIVENESS_CONFIDENCE_THRESHOLD
+      });
 
       // Log session creation for debugging
       console.log(`[LIVENESS] 🆕 Created new liveliness session: KYC=${kycSessionId}, AWS=${awsSessionId}, User=${userId}`);
@@ -196,8 +202,8 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
 router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) => {
   const { kycSessionId } = req.params as { kycSessionId: string };
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query('SELECT TOP 1 * FROM kyc_sessions WHERE id=@0 AND user_id=@1 AND kind=\'LIVENESS\'', [kycSessionId, req.user!.id]);
+    const rowsResult = await QKycSessions.getKycSessionByIdAndUserId(kycSessionId, req.user!.id);
+    const rows = rowsResult || [];
     if (!rows.length) return res.status(404).json({ error: 'session_not_found' });
     const kycRow = rows[0];
 
@@ -227,13 +233,10 @@ router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) =
     } catch (error: any) {
       if (error.message?.includes('not found or expired')) {
         // AWS session expired or was never started
-        await AppDataSource.query('UPDATE kyc_sessions SET status=@0, updated_at=GETUTCDATE() WHERE id=@1', ['FAILED', kycRow.id]);
-        
+        await QKycSessions.updateKycSessionStatusSimple(kycRow.id, 'FAILED');
+
         // Update liveness verification record
-        await AppDataSource.query(
-          `UPDATE liveness_verifications SET status='EXPIRED', updated_at=GETUTCDATE() WHERE kyc_session_id=@0`,
-          [kycRow.id]
-        );
+        await QLivenessVerifications.updateLivenessVerificationExpired(kycRow.id);
         
         await audit({
           actorId: req.user!.id,
@@ -289,7 +292,7 @@ router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) =
     }
 
     const finalStatus = passed ? 'PASSED' : (statusRaw === 'FAILED' ? 'FAILED' : 'PROCESSING');
-    await AppDataSource.query('UPDATE kyc_sessions SET status=@0, updated_at=GETUTCDATE() WHERE id=@1', [finalStatus, kycRow.id]);
+    await QKycSessions.updateKycSessionStatusSimple(kycRow.id, finalStatus);
 
     // Save liveness verification results to normalized table
     try {

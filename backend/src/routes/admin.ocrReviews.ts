@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
 import { audit } from '../services/audit';
 import { applyOcrDataToApplication } from '../services/ocrFieldMapper';
 import { z } from 'zod';
+import { ocrReviews as QOcrReviews, applicationAnswers as QApplicationAnswers } from '../queries';
 
 const router = Router();
 
@@ -15,42 +15,20 @@ router.get('/ocr-reviews', requireAuth, requireRole('admin', 'ops'), async (req,
     const limitNum = parseInt((limit as string) || '50');
     const offsetNum = parseInt((offset as string) || '0');
     
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     // Get applications with low-confidence OCR
-    const reviews = await AppDataSource.query(
-      `SELECT 
-         r.id as review_id,
-         r.application_id,
-         r.review_status,
-         r.confidence_score,
-         r.created_at,
-         r.reviewed_at,
-         r.reviewer_id,
-         a.status as application_status,
-         p.name as product_name,
-         p.key_slug as product_key,
-         u.email as user_email
-       FROM application_ocr_reviews r
-       JOIN applications a ON a.id = r.application_id
-       JOIN products p ON p.id = a.product_id
-       JOIN users u ON u.id = a.user_id
-       WHERE r.review_status = @0
-       ORDER BY r.created_at DESC
-       OFFSET @1 ROWS FETCH NEXT @2 ROWS ONLY`,
-      [statusFilter, offsetNum, limitNum]
-    );
+    const reviews = await QOcrReviews.listOcrReviews({
+      status: statusFilter,
+      limit: limitNum,
+      offset: offsetNum
+    });
     
     // Get total count
-    const countResult = await AppDataSource.query(
-      'SELECT COUNT(*) as total FROM application_ocr_reviews WHERE review_status=@0',
-      [statusFilter]
-    );
+    const countResult = await QOcrReviews.countOcrReviewsByStatus(statusFilter);
     
     res.json({
       reviews,
       pagination: {
-        total: countResult[0].total,
+        total: countResult && countResult.length > 0 && countResult[0] ? countResult[0].total : 0,
         limit: limitNum,
         offset: offsetNum
       }
@@ -66,65 +44,18 @@ router.get('/applications/:id/ocr-review', requireAuth, requireRole('admin', 'op
   try {
     const applicationId = Number(req.params.id);
     
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     // Get application details
-    const app = await AppDataSource.query(
-      `SELECT TOP 1
-         a.id,
-         a.user_id,
-         a.product_id,
-         a.status,
-         p.name as product_name,
-         p.key_slug as product_key,
-         u.email as user_email
-       FROM applications a
-       JOIN products p ON p.id = a.product_id
-       JOIN users u ON u.id = a.user_id
-       WHERE a.id=@0`,
-      [applicationId]
-    );
+    const app = await QOcrReviews.getApplicationDetailsForOcrReview(applicationId);
     
     if (!app.length) {
       return res.status(404).json({ error: 'application_not_found' });
     }
     
     // Get OCR review record
-    const review = await AppDataSource.query(
-      `SELECT TOP 1
-         id,
-         document_ocr_id,
-         review_status,
-         confidence_score,
-         reviewer_id,
-         review_notes,
-         original_data,
-         corrected_data,
-         reviewed_at,
-         created_at
-       FROM application_ocr_reviews
-       WHERE application_id=@0
-       ORDER BY created_at DESC`,
-      [applicationId]
-    );
+    const review = await QOcrReviews.getOcrReviewByApplicationId(applicationId);
     
     // Get OCR documents with results
-    const ocrDocs = await AppDataSource.query(
-      `SELECT 
-         ad.id as document_id,
-         ad.doc_key,
-         ad.file_path,
-         ad.mime_type,
-         ocr.id as ocr_id,
-         ocr.query_results,
-         ocr.textract_mode,
-         ocr.status,
-         ocr.processed_at
-       FROM application_documents ad
-       JOIN document_ocr ocr ON ocr.application_document_id = ad.id
-       WHERE ad.application_id=@0 AND ocr.status='COMPLETED'`,
-      [applicationId]
-    );
+    const ocrDocs = await QOcrReviews.getOcrDocumentsForApplication(applicationId);
     
     // Parse query results
     const documentsWithOcr = ocrDocs.map((doc: any) => ({
@@ -165,13 +96,8 @@ router.post('/applications/:id/ocr-review', requireAuth, requireRole('admin', 'o
     
     const { status, notes, correctedData } = body.data;
     
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     // Get existing review record
-    const existingReview = await AppDataSource.query(
-      'SELECT TOP 1 id, document_ocr_id FROM application_ocr_reviews WHERE application_id=@0 ORDER BY created_at DESC',
-      [applicationId]
-    );
+    const existingReview = await QOcrReviews.getOcrReviewForUpdate(applicationId);
     
     if (!existingReview.length) {
       return res.status(404).json({ error: 'review_not_found' });
@@ -180,23 +106,13 @@ router.post('/applications/:id/ocr-review', requireAuth, requireRole('admin', 'o
     const reviewId = existingReview[0].id;
     
     // Update review record
-    await AppDataSource.query(
-      `UPDATE application_ocr_reviews
-       SET review_status=@0,
-           reviewer_id=@1,
-           review_notes=@2,
-           corrected_data=@3,
-           reviewed_at=GETUTCDATE(),
-           updated_at=GETUTCDATE()
-       WHERE id=@4`,
-      [
-        status,
-        req.user!.id,
-        notes || null,
-        correctedData ? JSON.stringify(correctedData) : null,
-        reviewId
-      ]
-    );
+    await QOcrReviews.updateOcrReview({
+      reviewId,
+      status,
+      reviewerId: req.user!.id,
+      notes: notes || null,
+      correctedData: correctedData ? JSON.stringify(correctedData) : null
+    });
     
     // If approved or corrected, apply data to application
     if (status === 'APPROVED' || status === 'CORRECTED') {
@@ -205,22 +121,12 @@ router.post('/applications/:id/ocr-review', requireAuth, requireRole('admin', 'o
         if (status === 'CORRECTED' && correctedData) {
           // Apply corrected fields manually
           for (const [fieldKey, value] of Object.entries(correctedData)) {
-            const existing = await AppDataSource.query(
-              'SELECT TOP 1 id FROM application_answers WHERE application_id=@0 AND field_key=@1',
-              [applicationId, fieldKey]
-            );
+            const existing = await QApplicationAnswers.getApplicationAnswerById(applicationId, fieldKey);
             
-            if (existing.length > 0) {
-              await AppDataSource.query(
-                'UPDATE application_answers SET field_value=@0 WHERE id=@1',
-                [value, existing[0].id]
-              );
+            if (existing && existing.length > 0 && existing[0]) {
+              await QApplicationAnswers.updateApplicationAnswerById(existing[0].id, value as string);
             } else {
-              await AppDataSource.query(
-                `INSERT INTO application_answers (application_id, field_key, field_value, created_at, updated_at)
-                 VALUES (@0, @1, @2, GETUTCDATE(), GETUTCDATE())`,
-                [applicationId, fieldKey, value]
-              );
+              await QApplicationAnswers.insertApplicationAnswer(applicationId, fieldKey, value as string);
             }
           }
         } else {
@@ -258,23 +164,10 @@ router.post('/applications/:id/ocr-review', requireAuth, requireRole('admin', 'o
 // GET /admin/ocr-reviews/stats - Get OCR review statistics
 router.get('/ocr-reviews/stats', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
-    const stats = await AppDataSource.query(`
-      SELECT 
-        review_status,
-        COUNT(*) as count,
-        AVG(confidence_score) as avg_confidence
-      FROM application_ocr_reviews
-      GROUP BY review_status
-    `);
+    const stats = await QOcrReviews.getOcrReviewStats();
     
     // Get average review time
-    const avgTime = await AppDataSource.query(`
-      SELECT AVG(DATEDIFF(MINUTE, created_at, reviewed_at)) as avg_minutes
-      FROM application_ocr_reviews
-      WHERE reviewed_at IS NOT NULL
-    `);
+    const avgTime = await QOcrReviews.getOcrReviewAverageTime();
     
     res.json({
       stats,

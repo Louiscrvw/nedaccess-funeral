@@ -370,7 +370,7 @@
   {
     "id": null,
     "category": "gender",
-    "value": "M",
+    "value": "Male",
     "label": "Male",
     "is_active": 1,
     "sort_order": 1
@@ -378,7 +378,7 @@
   {
     "id": null,
     "category": "gender",
-    "value": "F",
+    "value": "Female",
     "label": "Female",
     "is_active": 1,
     "sort_order": 2
@@ -386,7 +386,7 @@
   {
     "id": null,
     "category": "marital_status",
-    "value": "S",
+    "value": "Single",
     "label": "Single",
     "is_active": 1,
     "sort_order": 1
@@ -394,7 +394,7 @@
   {
     "id": null,
     "category": "marital_status",
-    "value": "M",
+    "value": "Married",
     "label": "Married",
     "is_active": 1,
     "sort_order": 2
@@ -402,7 +402,7 @@
   {
     "id": null,
     "category": "marital_status",
-    "value": "D",
+    "value": "Divorced",
     "label": "Divorced",
     "is_active": 1,
     "sort_order": 3
@@ -410,7 +410,7 @@
   {
     "id": null,
     "category": "marital_status",
-    "value": "P",
+    "value": "Separated",
     "label": "Separated",
     "is_active": 1,
     "sort_order": 4
@@ -418,7 +418,7 @@
   {
     "id": null,
     "category": "marital_status",
-    "value": "W",
+    "value": "Widowed",
     "label": "Widowed",
     "is_active": 1,
     "sort_order": 5

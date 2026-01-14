@@ -1,7 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
+import { 
+	users as QUsers,
+	userProfiles as QUserProfiles,
+	identities as QIdentities,
+	contactDetails as QContactDetails,
+	addresses as QAddresses,
+	employmentDetails as QEmploymentDetails
+} from '../queries';
 import { createOrUpdateIdentity } from '../services/identityService';
 import { upsertContactDetails } from '../services/contactService';
 import { upsertAddress } from '../services/addressService';
@@ -24,10 +31,11 @@ const router = Router();
 // GET /profile — returns merged user + profile (legacy) and dynamic KYC answers snapshot
 router.get('/profile', requireAuth, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const uid = req.user!.id;
-    const [u] = await AppDataSource.query('SELECT TOP 1 id, email, cell_phone, roles, password_reset_required FROM users WHERE id=@0', [uid]);
-    const [p] = await AppDataSource.query('SELECT TOP 1 * FROM user_profiles WHERE user_id=@0', [uid]);
+    const uResult = await QUsers.getUserBasicForProfile(uid);
+    const [u] = uResult || [];
+    const pResult = await QUserProfiles.getUserProfile(uid);
+    const [p] = pResult || [];
 
     // Parse roles from JSON string to array (roles are stored as JSON string in database)
     const roles: string[] = u?.roles 
@@ -64,12 +72,11 @@ router.put('/profile', requireAuth, async (req, res) => {
   const parsed = bodySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const uid = req.user!.id;
 
     // Update cell phone on users
     if (parsed.data.cellphone_number !== undefined) {
-      await AppDataSource.query('UPDATE users SET cell_phone=@1 WHERE id=@0', [uid, parsed.data.cellphone_number || null]);
+      await QUsers.updateUserCellPhone(uid, parsed.data.cellphone_number || null);
     }
 
     return res.json({ ok: true });
@@ -129,13 +136,9 @@ router.put('/profile/complete/identity-extended', requireAuth, async (req, res) 
   }
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // Get existing identity to check if it exists
-    const [existing] = await AppDataSource.query(
-      'SELECT TOP 1 id FROM identities WHERE user_id = @0',
-      [userId]
-    );
+    const existingResult = await QIdentities.getIdentityByUserId(userId);
+    const [existing] = existingResult || [];
 
     if (!existing) {
       return res.status(404).json({ 
@@ -196,13 +199,9 @@ router.put('/profile/complete/contact', requireAuth, async (req, res) => {
   }
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // Get user email
-    const [user] = await AppDataSource.query(
-      'SELECT TOP 1 email FROM users WHERE id = @0',
-      [userId]
-    );
+    const userResult = await QUsers.getUserEmail(userId);
+    const [user] = userResult || [];
 
     if (!user) {
       return res.status(404).json({ error: 'user_not_found' });
@@ -220,10 +219,7 @@ router.put('/profile/complete/contact', requireAuth, async (req, res) => {
 
     // Update cell_phone on users table
     const fullNumber = `${parsed.data.mobile_country_code}${parsed.data.mobile_number}`;
-    await AppDataSource.query(
-      'UPDATE users SET cell_phone=@1, updated_at=GETUTCDATE() WHERE id=@0',
-      [userId, fullNumber]
-    );
+    await QUsers.updateUserCellPhone(userId, fullNumber);
 
     await audit({
       actorId: userId,
@@ -284,8 +280,6 @@ router.put('/profile/complete/address', requireAuth, async (req, res) => {
   }
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     const residential = parsed.data.residential;
     
     // Update residential address
@@ -390,8 +384,6 @@ router.put('/profile/complete/employment', requireAuth, async (req, res) => {
   }
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // Validate: at least one source of funds must be selected
     const hasSrcFunds = parsed.data.srcfunds_salary || 
                         parsed.data.srcfunds_business || 
@@ -449,62 +441,29 @@ router.put('/profile/complete/employment', requireAuth, async (req, res) => {
  */
 router.get('/profile/complete', requireAuth, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
 
     // Get basic user info
-    const [user] = await AppDataSource.query(
-      `SELECT id, email, cell_phone, roles, kyc_status, kyc_passed_at, kyc_valid_until, 
-              email_verified_at, created_at, updated_at
-       FROM users WHERE id=@0`,
-      [userId]
-    );
+    const userResult = await QUsers.getUserCompleteProfile(userId);
+    const [user] = userResult || [];
 
     if (!user) {
       return res.status(404).json({ error: 'user_not_found' });
     }
 
     // Get identity from normalized table
-    const [identity] = await AppDataSource.query(
-      `SELECT id, title, first_name, middle_name, last_name, date_of_birth, sex, 
-              nationality, place_of_birth, country_of_birth, residence_status,
-              id_type, id_number, passport_issue_date, passport_expiry_date,
-              passport_issue_place, passport_issue_country,
-              verification_source, verified_at, confidence_score, created_at, updated_at
-       FROM identities WHERE user_id=@0 
-       ORDER BY created_at DESC`,
-      [userId]
-    );
+    const identityResult = await QIdentities.getIdentityForProfile(userId);
+    const [identity] = identityResult || [];
 
     // Get contact details
-    const [contact] = await AppDataSource.query(
-      `SELECT id, mobile_country_code, mobile_number, email,
-              allow_email, allow_sms, allow_phone, allow_direct_mail,
-              created_at, updated_at
-       FROM contact_details WHERE user_id=@0`,
-      [userId]
-    );
+    const contactResult = await QContactDetails.getContactDetailsByUserId(userId);
+    const [contact] = contactResult || [];
 
     // Get addresses
-    const addresses = await AppDataSource.query(
-      `SELECT id, address_type, unit_number, building_name, street_number, street_name,
-              address_line_1, address_line_2, suburb, city, region, postal_code, country, 
-              is_primary, created_at, updated_at
-       FROM addresses WHERE user_id=@0
-       ORDER BY is_primary DESC, created_at DESC`,
-      [userId]
-    );
+    const addresses = await QAddresses.getAddressesByUserId(Number(userId));
 
     // Get employment
-    const [employment] = await AppDataSource.query(
-      `SELECT id, employment_status, occupation, employer_name, income_frequency,
-              total_monthly_income, married_in_community_of_property,
-              srcfunds_salary, srcfunds_business, srcfunds_investment, srcfunds_pension,
-              srcfunds_other, srcfunds_other_description,
-              created_at, updated_at
-       FROM employment_details WHERE user_id=@0`,
-      [userId]
-    );
+    const employment = await QEmploymentDetails.getEmploymentDetailsByUserId(Number(userId));
 
     return res.json({
       user: {
@@ -565,7 +524,6 @@ router.put('/profile/identity', requireAuth, async (req, res) => {
   }
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
 
     // Security: Block changes to sensitive fields
@@ -622,7 +580,6 @@ router.put('/profile/contact', requireAuth, async (req, res) => {
   }
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
 
     // Filter out undefined values for exactOptionalPropertyTypes
@@ -638,10 +595,7 @@ router.put('/profile/contact', requireAuth, async (req, res) => {
     // Also update cell_phone on users table if mobile number provided
     if (parsed.data.mobileNumber) {
       const fullNumber = `${parsed.data.mobileCountryCode || '+264'}${parsed.data.mobileNumber}`;
-      await AppDataSource.query(
-        'UPDATE users SET cell_phone=@1, updated_at=GETUTCDATE() WHERE id=@0',
-        [userId, fullNumber]
-      );
+      await QUsers.updateUserCellPhone(userId, fullNumber);
     }
 
     return res.json({ ok: true, message: 'Contact details updated successfully' });
@@ -678,11 +632,25 @@ router.put('/profile/address', requireAuth, async (req, res) => {
   }
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
 
-    // Use validated data directly - required fields are now enforced by schema
-    const addressId = await upsertAddress(userId, parsed.data);
+    // Filter out undefined values for exactOptionalPropertyTypes compliance
+    const addressData: any = {
+      addressType: parsed.data.addressType,
+      city: parsed.data.city,
+      region: parsed.data.region,
+      country: parsed.data.country,
+    };
+    if (parsed.data.unitNumber !== undefined) addressData.unitNumber = parsed.data.unitNumber;
+    if (parsed.data.buildingName !== undefined) addressData.buildingName = parsed.data.buildingName;
+    if (parsed.data.streetNumber !== undefined) addressData.streetNumber = parsed.data.streetNumber;
+    if (parsed.data.streetName !== undefined) addressData.streetName = parsed.data.streetName;
+    if (parsed.data.addressLine1 !== undefined) addressData.addressLine1 = parsed.data.addressLine1;
+    if (parsed.data.addressLine2 !== undefined) addressData.addressLine2 = parsed.data.addressLine2;
+    if (parsed.data.suburb !== undefined) addressData.suburb = parsed.data.suburb;
+    if (parsed.data.postalCode !== undefined) addressData.postalCode = parsed.data.postalCode;
+    if (parsed.data.isPrimary !== undefined) addressData.isPrimary = parsed.data.isPrimary;
+    const addressId = await upsertAddress(userId, addressData);
 
     return res.json({ 
       ok: true, 
@@ -721,79 +689,29 @@ router.put('/profile/employment', requireAuth, async (req, res) => {
   }
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
     const now = new Date();
 
     // Check if employment details exist
-    const [existing] = await AppDataSource.query(
-      'SELECT TOP 1 id FROM employment_details WHERE user_id=@0',
-      [userId]
-    );
+    const existing = await QEmploymentDetails.getEmploymentDetailsByUserId(Number(userId));
 
-    if (existing) {
-      // Update existing
-      await AppDataSource.query(
-        `UPDATE employment_details 
-         SET employment_status = COALESCE(@1, employment_status),
-             occupation = COALESCE(@2, occupation),
-             employer_name = COALESCE(@3, employer_name),
-             income_frequency = COALESCE(@4, income_frequency),
-             total_monthly_income = COALESCE(@5, total_monthly_income),
-             married_in_community_of_property = COALESCE(@6, married_in_community_of_property),
-             srcfunds_salary = COALESCE(@7, srcfunds_salary),
-             srcfunds_business = COALESCE(@8, srcfunds_business),
-             srcfunds_investment = COALESCE(@9, srcfunds_investment),
-             srcfunds_pension = COALESCE(@10, srcfunds_pension),
-             srcfunds_other = COALESCE(@11, srcfunds_other),
-             srcfunds_other_description = COALESCE(@12, srcfunds_other_description),
-             updated_at = @13
-         WHERE user_id = @0`,
-        [
-          userId,
-          parsed.data.employmentStatus || null,
-          parsed.data.occupation || null,
-          parsed.data.employerName || null,
-          parsed.data.incomeFrequency || null,
-          parsed.data.totalMonthlyIncome || null,
-          parsed.data.marriedInCommunityOfProperty !== undefined ? (parsed.data.marriedInCommunityOfProperty ? 1 : 0) : null,
-          parsed.data.srcfundsSalary !== undefined ? (parsed.data.srcfundsSalary ? 1 : 0) : null,
-          parsed.data.srcfundsBusiness !== undefined ? (parsed.data.srcfundsBusiness ? 1 : 0) : null,
-          parsed.data.srcfundsInvestment !== undefined ? (parsed.data.srcfundsInvestment ? 1 : 0) : null,
-          parsed.data.srcfundsPension !== undefined ? (parsed.data.srcfundsPension ? 1 : 0) : null,
-          parsed.data.srcfundsOther !== undefined ? (parsed.data.srcfundsOther ? 1 : 0) : null,
-          parsed.data.srcfundsOtherDescription || null,
-          now
-        ]
-      );
-    } else {
-      // Insert new
-      await AppDataSource.query(
-        `INSERT INTO employment_details (
-          user_id, employment_status, occupation, employer_name, income_frequency,
-          total_monthly_income, married_in_community_of_property,
-          srcfunds_salary, srcfunds_business, srcfunds_investment, srcfunds_pension,
-          srcfunds_other, srcfunds_other_description, created_at, updated_at
-        ) VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, @14)`,
-        [
-          userId,
-          parsed.data.employmentStatus || null,
-          parsed.data.occupation || null,
-          parsed.data.employerName || null,
-          parsed.data.incomeFrequency || null,
-          parsed.data.totalMonthlyIncome || null,
-          parsed.data.marriedInCommunityOfProperty ? 1 : 0,
-          parsed.data.srcfundsSalary ? 1 : 0,
-          parsed.data.srcfundsBusiness ? 1 : 0,
-          parsed.data.srcfundsInvestment ? 1 : 0,
-          parsed.data.srcfundsPension ? 1 : 0,
-          parsed.data.srcfundsOther ? 1 : 0,
-          parsed.data.srcfundsOtherDescription || null,
-          now,
-          now
-        ]
-      );
-    }
+    // Filter out undefined values for exactOptionalPropertyTypes
+    const employmentData: any = {};
+    if (parsed.data.employmentStatus !== undefined) employmentData.employmentStatus = parsed.data.employmentStatus;
+    if (parsed.data.occupation !== undefined) employmentData.occupation = parsed.data.occupation;
+    if (parsed.data.employerName !== undefined) employmentData.employerName = parsed.data.employerName;
+    if (parsed.data.incomeFrequency !== undefined) employmentData.incomeFrequency = parsed.data.incomeFrequency;
+    if (parsed.data.totalMonthlyIncome !== undefined) employmentData.totalMonthlyIncome = parsed.data.totalMonthlyIncome;
+    if (parsed.data.marriedInCommunityOfProperty !== undefined) employmentData.marriedInCommunityOfProperty = parsed.data.marriedInCommunityOfProperty;
+    if (parsed.data.srcfundsSalary !== undefined) employmentData.srcfundsSalary = parsed.data.srcfundsSalary;
+    if (parsed.data.srcfundsBusiness !== undefined) employmentData.srcfundsBusiness = parsed.data.srcfundsBusiness;
+    if (parsed.data.srcfundsInvestment !== undefined) employmentData.srcfundsInvestment = parsed.data.srcfundsInvestment;
+    if (parsed.data.srcfundsPension !== undefined) employmentData.srcfundsPension = parsed.data.srcfundsPension;
+    if (parsed.data.srcfundsOther !== undefined) employmentData.srcfundsOther = parsed.data.srcfundsOther;
+    if (parsed.data.srcfundsOtherDescription !== undefined) employmentData.srcfundsOtherDescription = parsed.data.srcfundsOtherDescription;
+
+    // Use service to handle upsert (service handles SQL internally)
+    await upsertEmployment(userId, employmentData);
 
     return res.json({ ok: true, message: 'Employment details updated successfully' });
   } catch (err) {
@@ -812,13 +730,10 @@ router.put('/profile/employment', requireAuth, async (req, res) => {
  */
 router.get('/profile/can-change-password', requireAuth, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
 
-    const [user] = await AppDataSource.query(
-      'SELECT TOP 1 password_hash, paytoday_user_id FROM users WHERE id=@0',
-      [userId]
-    );
+    const userResult = await QUsers.getUserPasswordAndPayTodayId(userId);
+    const [user] = userResult || [];
 
     if (!user) {
       return res.status(404).json({ error: 'user_not_found' });
@@ -853,15 +768,12 @@ router.post('/profile/change-password', requireAuth, async (req, res) => {
   }
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
     const { currentPassword, newPassword } = parsed.data;
 
     // Get user
-    const [user] = await AppDataSource.query(
-      'SELECT TOP 1 id, email, password_hash, paytoday_user_id FROM users WHERE id=@0',
-      [userId]
-    );
+    const userResult = await QUsers.getUserForPasswordChange(userId);
+    const [user] = userResult || [];
 
     if (!user) {
       return res.status(404).json({ error: 'user_not_found' });
@@ -891,10 +803,7 @@ router.post('/profile/change-password', requireAuth, async (req, res) => {
     const newPasswordHash = await bcrypt.hash(newPassword, 12);
 
     // Update password
-    await AppDataSource.query(
-      'UPDATE users SET password_hash=@1, updated_at=GETUTCDATE() WHERE id=@0',
-      [userId, newPasswordHash]
-    );
+    await QUsers.updatePasswordHash(userId, newPasswordHash);
 
     // Send confirmation email
     try {
@@ -950,16 +859,13 @@ router.post('/profile/change-email', requireAuth, async (req, res) => {
   }
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = String(req.user!.id);
     const { newEmail } = parsed.data;
     const newEmailLower = newEmail.toLowerCase();
 
     // Get current user
-    const [user] = await AppDataSource.query(
-      'SELECT TOP 1 id, email FROM users WHERE id=@0',
-      [userId]
-    );
+    const userResult = await QUsers.getUserForEmailChange(userId);
+    const [user] = userResult || [];
 
     if (!user) {
       return res.status(404).json({ error: 'user_not_found' });
@@ -971,10 +877,8 @@ router.post('/profile/change-email', requireAuth, async (req, res) => {
     }
 
     // Check if email already exists
-    const [existingUser] = await AppDataSource.query(
-      'SELECT TOP 1 id FROM users WHERE email=@0 AND id!=@1',
-      [newEmailLower, userId]
-    );
+    const existingUserResult = await QUsers.checkEmailExistsExcludingUser(newEmailLower, userId);
+    const [existingUser] = existingUserResult || [];
 
     if (existingUser) {
       return res.status(409).json({ error: 'email_already_exists', message: 'This email is already in use' });
@@ -985,12 +889,7 @@ router.post('/profile/change-email', requireAuth, async (req, res) => {
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
 
     // Store pending email change
-    await AppDataSource.query(
-      `UPDATE users 
-       SET pending_email=@1, email_change_token=@2, email_change_token_expires_at=@3, updated_at=GETUTCDATE() 
-       WHERE id=@0`,
-      [userId, newEmailLower, token, expiresAt]
-    );
+    await QUsers.setPendingEmailChange(userId, newEmailLower, token, expiresAt);
 
     // Send verification email
     const frontendUrl = config.urls.frontend || config.urls.nextPublicApi || 'http://localhost:3000';
@@ -1022,10 +921,7 @@ router.post('/profile/change-email', requireAuth, async (req, res) => {
     } catch (emailErr) {
       console.error('[profile/change-email] Failed to send verification email:', emailErr);
       // Rollback pending email change
-      await AppDataSource.query(
-        'UPDATE users SET pending_email=NULL, email_change_token=NULL, email_change_token_expires_at=NULL WHERE id=@0',
-        [userId]
-      );
+      await QUsers.clearPendingEmailChange(userId);
       return res.status(500).json({ error: 'email_send_failed', message: 'Failed to send verification email' });
     }
 
@@ -1055,16 +951,12 @@ router.post('/profile/verify-email-change', async (req, res) => {
   }
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const { users: QUsers } = await import('../queries');
     const { token } = parsed.data;
 
     // Find user with this token
-    const [user] = await AppDataSource.query(
-      `SELECT TOP 1 id, email, pending_email, email_change_token_expires_at 
-       FROM users 
-       WHERE email_change_token=@0`,
-      [token]
-    );
+    const userResult = await QUsers.getUserByEmailChangeToken(token);
+    const [user] = userResult || [];
 
     if (!user) {
       return res.status(404).json({ error: 'invalid_token', message: 'Invalid or expired verification token' });
@@ -1082,20 +974,11 @@ router.post('/profile/verify-email-change', async (req, res) => {
     const oldEmail = user.email;
     const newEmail = user.pending_email;
 
-    // Update email in users table
-    await AppDataSource.query(
-      `UPDATE users 
-       SET email=@1, pending_email=NULL, email_change_token=NULL, email_change_token_expires_at=NULL, 
-           email_verified_at=GETUTCDATE(), updated_at=GETUTCDATE() 
-       WHERE id=@0`,
-      [user.id, newEmail]
-    );
+    // Update email in users table (clears pending email fields automatically)
+    await QUsers.updateUserEmail(user.id, newEmail);
 
     // Update email in contact_details if exists
-    await AppDataSource.query(
-      'UPDATE contact_details SET email=@1, updated_at=GETUTCDATE() WHERE user_id=@0',
-      [user.id, newEmail]
-    );
+    await QUsers.updateContactDetailsEmail(user.id, newEmail);
 
     // Send confirmation to old email
     try {

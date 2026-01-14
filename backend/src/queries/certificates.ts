@@ -29,3 +29,19 @@ export async function getCertificateForVerification(certificateId: string): Prom
   return runQuery<any[]>(sql, params);
 }
 
+/**
+ * Get KYC certificate document for a user
+ * @param userId - The user ID
+ * @returns Latest KYC certificate document
+ */
+export async function getKycCertificateDocument(userId: number): Promise<any[]> {
+  const sql = `
+    SELECT TOP 1 id, file_content, mime_type, size_bytes, created_at
+    FROM kyc_documents
+    WHERE user_id = @0 AND doc_key = 'kyc_certificate'
+    ORDER BY created_at DESC
+  `;
+  const params: SqlParams = [userId];
+  return runQuery<any[]>(sql, params);
+}
+

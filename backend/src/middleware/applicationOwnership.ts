@@ -1,19 +1,27 @@
 import { Request, Response, NextFunction } from 'express';
 import { AppDataSource } from '../config/typeorm.ops';
 import { logger } from '../utils/logger';
+import { hasAgentClientAccess } from '../services/agentClientService';
 
 export interface ApplicationOwnershipRequest extends Request {
   application?: {
     id: number;
     user_id: number;
     status: string;
-    is_agent_application: boolean;
+    created_by_agent_id?: number | null;
+    application_type?: 'USER' | 'AGENT';
   };
 }
 
 /**
- * Verify that the authenticated user owns the application
- * Blocks cross-user access attempts
+ * Verify that the authenticated user owns the application.
+ * Supports unified applications table with multi-agent access via agent_clients.
+ * 
+ * Access Rules:
+ * - User can access their own applications (user_id match)
+ * - Agent can access applications they created (created_by_agent_id match)
+ * - Agent can access applications for clients they're linked to (via agent_clients)
+ * - Admin/ops can access any application
  */
 export const verifyApplicationOwnership = async (
   req: ApplicationOwnershipRequest,
@@ -28,37 +36,37 @@ export const verifyApplicationOwnership = async (
     return res.status(400).json({ error: 'invalid_request' });
   }
 
-  // Check regular applications
-  const [regularApp] = await AppDataSource.query(
-    'SELECT id, user_id, status FROM applications WHERE id=@0',
+  // Check unified applications table only
+  const [app] = await AppDataSource.query(
+    'SELECT id, user_id, created_by_agent_id, application_type, status FROM applications WHERE id=@0',
     [applicationId]
   );
 
-  // Check agent applications (agent owns these, not the client)
-  const [agentApp] = await AppDataSource.query(
-    'SELECT id, agent_id, status FROM agent_applications WHERE id=@0',
-    [applicationId]
-  );
-
-  const application = regularApp || agentApp;
-
-  if (!application) {
+  if (!app) {
     return res.status(404).json({ error: 'application_not_found' });
   }
 
-  // Determine ownership
-  const ownerId = regularApp ? regularApp.user_id : agentApp?.agent_id;
-  const isOwner = String(ownerId) === String(userId);
-
-  // Admin/ops can access any application
+  // Check ownership: user owns it OR agent created it OR agent has client access
+  const isOwner = String(app.user_id) === String(userId);
+  const isCreatingAgent = app.created_by_agent_id && String(app.created_by_agent_id) === String(userId);
   const isAdmin = userRoles.includes('admin') || userRoles.includes('ops');
+  
+  let hasClientAccess = false;
+  if (!isOwner && !isCreatingAgent && !isAdmin) {
+    // Check if user is an agent with access to this client
+    const isAgent = userRoles.includes('agent');
+    if (isAgent) {
+      hasClientAccess = await hasAgentClientAccess(Number(userId), Number(app.user_id));
+    }
+  }
 
-  if (!isOwner && !isAdmin) {
+  if (!isOwner && !isCreatingAgent && !hasClientAccess && !isAdmin) {
     logger.warn('Unauthorized application access attempt', {
       attemptedBy: userId,
       attemptedRole: userRoles,
       applicationId,
-      applicationOwner: ownerId,
+      applicationOwner: app.user_id,
+      applicationType: app.application_type,
       endpoint: req.originalUrl,
       method: req.method,
       ip: req.ip,
@@ -72,10 +80,11 @@ export const verifyApplicationOwnership = async (
 
   // Attach application to request for downstream use
   req.application = {
-    id: application.id,
-    user_id: ownerId,
-    status: application.status,
-    is_agent_application: !!agentApp,
+    id: app.id,
+    user_id: app.user_id,
+    status: app.status,
+    created_by_agent_id: app.created_by_agent_id,
+    application_type: app.application_type,
   };
 
   next();

@@ -1,12 +1,17 @@
 import { z } from 'zod';
 
 // Basic condition schemas used by visibleWhen / requiredWhen / transition.when
-const conditionSchema = z.object({
-  field: z.string().min(1),
-  equals: z.any().optional(),
-  in: z.array(z.any()).optional()
-}).refine(v => v.equals !== undefined || v.in !== undefined, {
-  message: 'Condition must specify equals or in'
+const singleConditionSchema = z.object({
+  fieldKey: z.string().min(1),
+  operator: z.enum(['eq', 'neq', 'in', 'nin', 'gt', 'gte', 'lt', 'lte']),
+  value: z.any()
+});
+
+const conditionSchema: z.ZodType<any> = z.object({
+  all: z.array(z.lazy(() => singleConditionSchema)).optional(),
+  any: z.array(z.lazy(() => singleConditionSchema)).optional(),
+}).refine(v => v.all !== undefined || v.any !== undefined, {
+  message: 'Condition must specify all or any'
 });
 
 // Extended validators for fields
@@ -40,11 +45,13 @@ export const fieldSchema: z.ZodType<any> = z.object({
     z.literal('alphanumeric'),
     z.literal('date'),
     z.literal('signature'),
+    z.literal('info'), // Informational display field (non-interactive)
     z.record(z.string(), z.any()) // support custom/complex in future
   ]),
   description: z.string().optional(),
   required: z.boolean().optional(),
   userside: z.boolean().optional(),
+  content: z.string().optional(), // For info field type
   options: z.array(z.object({ value: z.any(), label: z.string() })).optional(),
   optionsCategory: z.string().optional(),
   min: z.number().optional(),
@@ -81,6 +88,8 @@ export const sectionSchema = z.object({
   description: z.string().optional(),
   type: z.literal('repeater').optional(),
   itemLabel: z.string().optional(),
+  maxItems: z.number().int().positive().optional(), // Max number of repeater items
+  visibleWhen: conditionSchema.optional(), // Conditional section visibility
   fields: z.array(fieldSchema).optional()
 }).refine(s => s.type === 'repeater' ? !s.fields || Array.isArray(s.fields) : true, {
   message: 'Repeater sections can include fields; regular sections must include fields array'
@@ -122,11 +131,19 @@ export const formJsonSchema = z.object({
   version: z.number().int().positive(),
   productKey: z.string().min(1),
   title: z.string().min(1),
+  description: z.string().optional(),
   targetAudience: z.string().optional(),
   visibility: z.record(z.string(), z.boolean()).optional(),
   workflow: workflowSchema,
   sections: z.array(sectionSchema).optional(),
   documents: z.array(documentSchema).optional(),
+  optionsCategories: z.record(z.string(), z.array(z.object({ value: z.any(), label: z.string() }))).optional(),
+  termsAndConditions: z.object({
+    key: z.string(),
+    title: z.string(),
+    content: z.string(),
+    agreementText: z.string()
+  }).optional(),
 });
 
 export type FormJson = z.infer<typeof formJsonSchema>;

@@ -5,7 +5,7 @@ import { requireAuth } from '../middleware/auth';
 import { filterFormSchema, type FilterContext } from '../services/formFilter';
 import { products as QProducts } from '../queries';
 import { applications as QApplications } from '../queries';
-import { agentApplications as QAgentApplications } from '../queries';
+// agentApplications removed - unified with applications
 import type { FormJson } from '../types/form';
 
 const router = Router();
@@ -75,17 +75,16 @@ router.get('/:key/form', requireAuth, async (req, res) => {
     if (applicationIdParam) {
       const applicationId = Number(applicationIdParam);
       
-      // Fetch application (supports both regular and agent applications)
+      // Fetch application from unified table
       let application: any = null;
       
-      // Try agent_applications first
-      const agentApps = await QAgentApplications.getAgentApplicationById(applicationId);
+      const apps = await QApplications.getApplicationByIdWithStatus(applicationId);
       
-      if (agentApps.length > 0) {
-        application = agentApps[0];
+      if (apps.length > 0) {
+        application = apps[0];
         
-        // Fetch answers separately for agent applications
-        const answers = await QAgentApplications.getAgentApplicationAnswers(applicationId);
+        // Fetch answers from unified table
+        const answers = await QApplications.getApplicationAnswers(applicationId);
         
         // Build answers object
         application.answers = {};
@@ -94,26 +93,6 @@ router.get('/:key/form', requireAuth, async (req, res) => {
             application.answers[row.field_key] = JSON.parse(row.field_value);
           } catch {
             application.answers[row.field_key] = row.field_value;
-          }
-        }
-      } else {
-        // Try regular applications
-        const regularApps = await QApplications.getApplicationByIdWithStatus(applicationId);
-        
-        if (regularApps.length > 0) {
-          application = regularApps[0];
-          
-          // Fetch answers separately for regular applications
-          const answers = await QApplications.getApplicationAnswers(applicationId);
-          
-          // Build answers object
-          application.answers = {};
-          for (const row of answers) {
-            try {
-              application.answers[row.field_key] = JSON.parse(row.field_value);
-            } catch {
-              application.answers[row.field_key] = row.field_value;
-            }
           }
         }
       }

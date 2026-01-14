@@ -22,7 +22,8 @@ export async function requireProfileComplete(req: Request, res: Response, next: 
 
     // First, check if this is a test form - exempt from profile requirements
     // Also get user_id in same query to avoid redundant queries
-    let appWithProduct = await AppDataSource.query(
+    // Always use unified applications table
+    const appWithProduct = await AppDataSource.query(
       `SELECT TOP 1 a.user_id, p.key_slug as product_key 
        FROM applications a 
        LEFT JOIN products p ON p.id = a.product_id 
@@ -31,17 +32,7 @@ export async function requireProfileComplete(req: Request, res: Response, next: 
     );
     
     if (!appWithProduct.length) {
-      // Try agent_applications table (use client_id mapped as user_id for consistency)
-      appWithProduct = await AppDataSource.query(
-        `SELECT TOP 1 a.client_id as user_id, p.key_slug as product_key 
-         FROM agent_applications a 
-         LEFT JOIN products p ON p.id = a.product_id 
-         WHERE a.id = @0`,
-        [applicationId]
-      );
-      if (!appWithProduct.length) {
-        return res.status(404).json({ error: 'application_not_found' });
-      }
+      return res.status(404).json({ error: 'application_not_found' });
     }
     
     // Check if test form - exempt from profile requirements

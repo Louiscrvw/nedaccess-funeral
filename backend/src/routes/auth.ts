@@ -838,13 +838,14 @@ router.post('/auth/logout', requireAuth, async (req, res) => {
     
     if (accessToken && userId) {
       try {
-        await revokeToken(accessToken, {
+        const revokeData: any = {
           userId,
           tokenType: 'access',
           reason: 'logout',
           revokedBy: userId,
-          ipAddress: clientIp || undefined,
-        });
+        };
+        if (clientIp) revokeData.ipAddress = clientIp;
+        await revokeToken(accessToken, revokeData);
       } catch (revokeErr) {
         console.error('[LOGOUT] Failed to revoke access token:', revokeErr);
         // Continue with logout even if revocation fails
@@ -853,13 +854,14 @@ router.post('/auth/logout', requireAuth, async (req, res) => {
     
     if (refreshToken && userId) {
       try {
-        await revokeToken(refreshToken, {
+        const revokeData: any = {
           userId,
           tokenType: 'refresh',
           reason: 'logout',
           revokedBy: userId,
-          ipAddress: clientIp || undefined,
-        });
+        };
+        if (clientIp) revokeData.ipAddress = clientIp;
+        await revokeToken(refreshToken, revokeData);
       } catch (revokeErr) {
         console.error('[LOGOUT] Failed to revoke refresh token:', revokeErr);
         // Continue with logout even if revocation fails

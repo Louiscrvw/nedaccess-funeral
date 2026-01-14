@@ -118,57 +118,38 @@ export function requireOwnerOrRole(role?: string) {
         await AppDataSource.initialize();
       }
 
-      // Try regular applications first
+      // Check unified applications table - get user_id AND created_by_agent_id
       console.log('[AUTH] Checking application ownership', { applicationId, userId: req.user.id });
-      let rows = await AppDataSource.query(
-        'SELECT TOP 1 user_id FROM applications WHERE id = @0',
+      const rows = await AppDataSource.query(
+        'SELECT TOP 1 user_id, created_by_agent_id FROM applications WHERE id = @0',
         [applicationId]
       );
-      console.log('[AUTH] Regular applications query result:', { found: rows.length > 0, rows });
-      
-      let isOwner = false;
-      
-      // Fallback to agent_applications if not found
+      console.log('[AUTH] Applications query result:', { found: rows.length > 0, rows });
+
       if (!rows.length) {
-        console.log('[AUTH] Not found in applications, checking agent_applications');
-        // For agent applications, check both agent_id and client_id
-        const agentRows = await AppDataSource.query(
-          'SELECT TOP 1 agent_id, client_id FROM agent_applications WHERE id = @0',
-          [applicationId]
-        );
-        console.log('[AUTH] Agent applications query result:', { found: agentRows.length > 0, agentRows });
-        
-        if (!agentRows.length) {
-          console.log('[AUTH] Application not found in either table');
-          return res.status(404).json({ error: 'application_not_found' });
-        }
-        
-        // User is owner if they're either the agent who created it or the client
-        const agentId = String(agentRows[0].agent_id);
-        const clientId = String(agentRows[0].client_id);
-        const userId = String(req.user.id);
-        isOwner = agentId === userId || clientId === userId;
-        console.log('[AUTH] Agent application ownership check:', { 
-          agentId, 
-          clientId, 
-          userId: req.user.id, 
-          isOwner 
-        });
-      } else {
-        // Regular application - check if user_id matches
-        // Convert both to strings to handle type mismatches (DB might return number or string)
-        const ownerId = String(rows[0].user_id);
-        const userId = String(req.user.id);
-        isOwner = ownerId === userId;
-        console.log('[AUTH] Regular application ownership check:', { ownerId, userId, isOwner, ownerType: typeof rows[0].user_id, userIdType: typeof req.user.id });
+        console.log('[AUTH] Application not found');
+        return res.status(404).json({ error: 'application_not_found' });
       }
+
+      // Check authorization: user owns it OR agent created it OR admin/ops
+      const ownerId = String(rows[0].user_id);
+      const userId = String(req.user.id);
+      const isOwner = ownerId === userId;
+      const isCreatingAgent = rows[0].created_by_agent_id && String(rows[0].created_by_agent_id) === userId;
+      console.log('[AUTH] Application ownership check:', { 
+        ownerId, 
+        userId, 
+        createdByAgentId: rows[0].created_by_agent_id,
+        isOwner, 
+        isCreatingAgent 
+      });
 
       // Check if user has the specified role, or is admin/ops (who can access all applications)
       const userRoles = req.user.roles || [];
       const isAdminOrOps = userRoles.includes('admin') || userRoles.includes('ops');
       const hasRole = role ? userRoles.includes(role) : false;
-      console.log('[AUTH] Final auth check:', { isOwner, hasRole, isAdminOrOps, role, userRoles });
-      if (!isOwner && !hasRole && !isAdminOrOps) return res.status(403).json({ error: 'forbidden' });
+      console.log('[AUTH] Final auth check:', { isOwner, isCreatingAgent, hasRole, isAdminOrOps, role, userRoles });
+      if (!isOwner && !isCreatingAgent && !hasRole && !isAdminOrOps) return res.status(403).json({ error: 'forbidden' });
 
       return next();
     } catch (err) {

@@ -107,7 +107,7 @@ router.put('/:id/section/:sectionKey', requireAuth, verifyApplicationOwnership, 
   if (!sectionKey) return res.status(400).json({ error: 'sectionKey_required' });
 
   try {
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const appLookup = await lookupApplication(applicationId, 'id, product_id');
     if (!appLookup) return res.status(404).json({ error: 'application_not_found' });
 
@@ -128,45 +128,29 @@ router.put('/:id/section/:sectionKey', requireAuth, verifyApplicationOwnership, 
 
     const itemsCount = Array.isArray(result.data) ? result.data.length : 1;
 
-    // Check if this is an agent application and use the appropriate table
-    const isAgentApplication = appLookup.isAgentApplication;
+    // Unified table - no conditional logic needed
     const val = JSON.stringify(result.data);
 
-    if (isAgentApplication) {
-      // Use agent_application_section_answers table
-      const queries = await import('../queries');
-      const exists = await queries.agentApplications.getAgentApplicationSectionAnswer(applicationId, sectionKey);
-      if (exists && exists.length) {
-        console.log(`[SECTION_SAVE] Updating agent section: app=${applicationId}, section=${sectionKey}, items=${itemsCount}`);
-        await queries.agentApplications.updateAgentApplicationSectionAnswer(applicationId, sectionKey, val);
-        console.log(`[SECTION_SAVE] Agent section updated successfully`);
-      } else {
-        console.log(`[SECTION_SAVE] Inserting agent section: app=${applicationId}, section=${sectionKey}, items=${itemsCount}`);
-        await queries.agentApplications.insertAgentApplicationSectionAnswer(applicationId, sectionKey, val);
-        console.log(`[SECTION_SAVE] Agent section inserted successfully`);
-      }
+    // Use unified application_section_answers table
+    const exists = await QApplications.getApplicationSectionAnswer(applicationId, sectionKey);
+    if (exists && exists.length) {
+      console.log(`[SECTION_SAVE] Updating section: app=${applicationId}, section=${sectionKey}, items=${itemsCount}`);
+      await QApplications.updateApplicationSectionAnswer(applicationId, sectionKey, val);
+      console.log(`[SECTION_SAVE] Section updated successfully`);
     } else {
-      // Use application_section_answers table (regular applications)
-      const exists = await QApplications.getApplicationSectionAnswer(applicationId, sectionKey);
-      if (exists && exists.length) {
-        console.log(`[SECTION_SAVE] Updating regular section: app=${applicationId}, section=${sectionKey}, items=${itemsCount}`);
-        await QApplications.updateApplicationSectionAnswer(applicationId, sectionKey, val);
-        console.log(`[SECTION_SAVE] Regular section updated successfully`);
-      } else {
-        console.log(`[SECTION_SAVE] Inserting regular section: app=${applicationId}, section=${sectionKey}, items=${itemsCount}`);
-        await QApplications.insertApplicationSectionAnswer(applicationId, sectionKey, val);
-        console.log(`[SECTION_SAVE] Regular section inserted successfully`);
-      }
+      console.log(`[SECTION_SAVE] Inserting section: app=${applicationId}, section=${sectionKey}, items=${itemsCount}`);
+      await QApplications.insertApplicationSectionAnswer(applicationId, sectionKey, val);
+      console.log(`[SECTION_SAVE] Section inserted successfully`);
     }
 
     await audit({
       actorId: req.user!.id,
       action: 'section.save',
-      resourceType: isAgentApplication ? 'agent_application' : 'application',
+      resourceType: 'application', // Unified table
       resourceId: String(applicationId),
       applicationId: String(applicationId),
       ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
-      meta: { sectionKey, itemsCount, isAgentApplication },
+      meta: { sectionKey, itemsCount },
     });
 
     return res.json({ ok: true, itemsCount });

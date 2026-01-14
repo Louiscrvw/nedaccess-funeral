@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
 import { validateFormJson } from '../services/validation/formSchema';
 import { rateLimit } from '../middleware/rateLimit';
 import { audit } from '../services/audit';
+import { products as QProducts, forms as QForms } from '../queries';
 
 const router = Router();
 
@@ -17,23 +17,26 @@ router.post(
   try {
     const { key_slug, name, listed } = req.body || {};
     if (!key_slug || !name) return res.status(400).json({ error: 'invalid_body' });
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const exists = await AppDataSource.query('SELECT TOP 1 id FROM products WHERE key_slug=@0', [key_slug]);
+    const exists = await QProducts.checkProductExists(key_slug);
     if (exists.length) return res.status(409).json({ error: 'product_exists' });
-    const [ins] = await AppDataSource.query(
-      'INSERT INTO products (key_slug, name, is_listed) OUTPUT INSERTED.id VALUES (@0,@1,@2)',
-      [key_slug, name, listed ? 1 : 0]
-    );
+    const ins = await QProducts.createProduct({
+      keySlug: key_slug,
+      name,
+      isListed: listed ? 1 : 0
+    });
     // Audit (avoid PII)
     await audit({
       actorId: String(req.user?.id || 'unknown'),
       action: 'product.create',
       resourceType: 'product',
-      resourceId: String(ins.id),
+      resourceId: String(ins[0]?.id || 'unknown'),
       ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
       meta: { key_slug }
     });
-    return res.status(201).json({ id: ins.id });
+    if (!ins || ins.length === 0 || !ins[0]) {
+      return res.status(500).json({ error: 'create_product_failed' });
+    }
+    return res.status(201).json({ id: ins[0].id });
   } catch (err) {
     console.error('[ADMIN/FORMS] create product failed:', err);
     return res.status(500).json({ error: 'create_product_failed' });
@@ -43,8 +46,7 @@ router.post(
 // List products
 router.get('/products', requireAuth, requireRole('admin'), async (_req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query('SELECT id, key_slug, name, is_listed FROM products ORDER BY created_at DESC');
+    const rows = await QProducts.listAllProducts();
     return res.json({ items: rows });
   } catch (err) {
     console.error('[ADMIN/FORMS] list products failed:', err);
@@ -65,27 +67,26 @@ router.post(
     const parsed = typeof json_schema === 'string' ? JSON.parse(json_schema) : json_schema;
     const v = validateFormJson(parsed);
     if (!v.valid) return res.status(400).json({ error: 'invalid_schema', details: v.issues });
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     let pid = productId;
     if (!pid) {
-      const rows = await AppDataSource.query('SELECT TOP 1 id FROM products WHERE key_slug=@0', [productKey]);
+      const rows = await QProducts.getProductIdByKey(productKey);
       if (!rows.length) return res.status(404).json({ error: 'product_not_found' });
       pid = rows[0].id;
     }
-    const [ver] = await AppDataSource.query('SELECT TOP 1 COALESCE(MAX(version),0)+1 AS v FROM form_definitions WHERE product_id=@0', [pid]);
-    const [ins] = await AppDataSource.query(
-      'INSERT INTO form_definitions (product_id, version, json_schema, is_active) OUTPUT INSERTED.id VALUES (@0,@1,@2,0)',
-      [pid, ver.v, JSON.stringify(parsed)]
-    );
+    const version = await QForms.getNextFormVersion(pid);
+    const ins = await QForms.insertFormDefinition(pid, version, JSON.stringify(parsed), 0);
     await audit({
       actorId: String(req.user?.id || 'unknown'),
       action: 'form.create',
       resourceType: 'form_definition',
-      resourceId: String(ins.id),
+      resourceId: String(ins[0]?.id || 'unknown'),
       ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
-      meta: { product_id: pid, version: ver.v }
+      meta: { product_id: pid, version }
     });
-    return res.status(201).json({ id: ins.id, version: ver.v });
+    if (!ins || ins.length === 0 || !ins[0]) {
+      return res.status(500).json({ error: 'create_form_failed' });
+    }
+    return res.status(201).json({ id: ins[0].id, version });
   } catch (err) {
     console.error('[ADMIN/FORMS] create form failed:', err);
     return res.status(500).json({ error: 'create_form_failed' });
@@ -106,11 +107,10 @@ router.put(
     const parsed = typeof json_schema === 'string' ? JSON.parse(json_schema) : json_schema;
     const v = validateFormJson(parsed);
     if (!v.valid) return res.status(400).json({ error: 'invalid_schema', details: v.issues });
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query('SELECT TOP 1 id, is_active FROM form_definitions WHERE id=@0', [id]);
+    const rows = await QForms.getFormDefinitionForUpdate(id);
     if (!rows.length) return res.status(404).json({ error: 'form_not_found' });
     if (rows[0].is_active) return res.status(409).json({ error: 'cannot_edit_active_form' });
-    await AppDataSource.query('UPDATE form_definitions SET json_schema=@1, updated_at=GETUTCDATE() WHERE id=@0', [id, JSON.stringify(parsed)]);
+    await QForms.updateFormDefinitionById(id, JSON.stringify(parsed));
     await audit({
       actorId: String(req.user?.id || 'unknown'),
       action: 'form.update',
@@ -136,8 +136,7 @@ router.post(
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_id' });
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query('SELECT TOP 1 json_schema FROM form_definitions WHERE id=@0', [id]);
+    const rows = await QForms.getFormDefinitionSchemaById(id);
     if (!rows.length) return res.status(404).json({ error: 'form_not_found' });
     const schema = JSON.parse(rows[0].json_schema);
     const v = validateFormJson(schema);
@@ -166,12 +165,11 @@ router.post(
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_id' });
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query('SELECT TOP 1 id, product_id FROM form_definitions WHERE id=@0', [id]);
+    const rows = await QForms.getFormDefinitionForActivation(id);
     if (!rows.length) return res.status(404).json({ error: 'form_not_found' });
     const pid = rows[0].product_id;
-    await AppDataSource.query('UPDATE form_definitions SET is_active=0 WHERE product_id=@0', [pid]);
-    await AppDataSource.query('UPDATE form_definitions SET is_active=1, updated_at=GETUTCDATE() WHERE id=@0', [id]);
+    await QForms.deactivateAllFormDefinitionsByProductId(pid);
+    await QForms.activateFormDefinitionById(id);
     await audit({
       actorId: String(req.user?.id || 'unknown'),
       action: 'form.activate',
@@ -192,8 +190,7 @@ router.get('/forms/:id', requireAuth, requireRole('admin'), async (req, res) => 
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_id' });
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query('SELECT TOP 1 id, product_id, version, json_schema, is_active FROM form_definitions WHERE id=@0', [id]);
+    const rows = await QForms.getFormDefinitionById(id);
     if (!rows.length) return res.status(404).json({ error: 'form_not_found' });
     return res.json(rows[0]);
   } catch (err) {
@@ -207,15 +204,7 @@ router.get('/forms', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const productKey = String(req.query.productKey || '');
     if (!productKey) return res.status(400).json({ error: 'productKey_required' });
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query(
-      `SELECT TOP 1 fd.id, fd.product_id, fd.version, fd.json_schema, fd.is_active
-       FROM form_definitions fd
-       JOIN products p ON p.id = fd.product_id
-       WHERE p.key_slug=@0
-       ORDER BY fd.created_at DESC`,
-      [productKey]
-    );
+    const rows = await QForms.getLatestFormByProductKey(productKey);
     if (!rows.length) return res.status(404).json({ error: 'form_not_found' });
     return res.json(rows[0]);
   } catch (err) {
@@ -229,15 +218,7 @@ router.get('/forms/active', requireAuth, requireRole('admin'), async (req, res) 
   try {
     const productKey = String(req.query.productKey || '');
     if (!productKey) return res.status(400).json({ error: 'productKey_required' });
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query(
-      `SELECT TOP 1 fd.id, fd.product_id, fd.version, fd.json_schema, fd.is_active
-       FROM form_definitions fd
-       JOIN products p ON p.id = fd.product_id
-       WHERE p.key_slug=@0 AND fd.is_active=1
-       ORDER BY fd.updated_at DESC`,
-      [productKey]
-    );
+    const rows = await QForms.getActiveFormByProductKey(productKey);
     if (!rows.length) return res.status(404).json({ error: 'active_form_not_found' });
     return res.json(rows[0]);
   } catch (err) {
@@ -251,26 +232,25 @@ router.post('/forms/:productKey/clone-active-to-draft', requireAuth, requireRole
   try {
     const productKey = String(req.params.productKey || '');
     if (!productKey) return res.status(400).json({ error: 'productKey_required' });
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const prod = await AppDataSource.query('SELECT TOP 1 id FROM products WHERE key_slug=@0', [productKey]);
+    const prod = await QProducts.getProductIdByKey(productKey);
     if (!prod.length) return res.status(404).json({ error: 'product_not_found' });
     const pid = prod[0].id;
-    const act = await AppDataSource.query('SELECT TOP 1 id, json_schema FROM form_definitions WHERE product_id=@0 AND is_active=1 ORDER BY updated_at DESC', [pid]);
+    const act = await QForms.getActiveFormByProductId(pid);
     if (!act.length) return res.status(404).json({ error: 'active_form_not_found' });
-    const [ver] = await AppDataSource.query('SELECT TOP 1 COALESCE(MAX(version),0)+1 AS v FROM form_definitions WHERE product_id=@0', [pid]);
-    const [ins] = await AppDataSource.query(
-      'INSERT INTO form_definitions (product_id, version, json_schema, is_active) OUTPUT INSERTED.id VALUES (@0,@1,@2,0)',
-      [pid, ver.v, act[0].json_schema]
-    );
+    const version = await QForms.getNextFormVersion(pid);
+    const ins = await QForms.insertFormDefinition(pid, version, act[0].json_schema, 0);
     await audit({
       actorId: String(req.user?.id || 'unknown'),
       action: 'form.clone',
       resourceType: 'form_definition',
-      resourceId: String(ins.id),
+      resourceId: String(ins[0]?.id || 'unknown'),
       ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
-      meta: { product_id: pid, from_form_id: act[0].id, version: ver.v }
+      meta: { product_id: pid, from_form_id: act[0].id, version }
     });
-    return res.status(201).json({ id: ins.id, version: ver.v });
+    if (!ins || ins.length === 0 || !ins[0]) {
+      return res.status(500).json({ error: 'create_form_failed' });
+    }
+    return res.status(201).json({ id: ins[0].id, version });
   } catch (err) {
     console.error('[ADMIN/FORMS] clone active failed:', err);
     return res.status(500).json({ error: 'clone_active_failed' });
@@ -304,8 +284,7 @@ router.get('/forms/:id/export', requireAuth, requireRole('admin'), rateLimit({ w
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_id' });
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query('SELECT TOP 1 id, version, json_schema FROM form_definitions WHERE id=@0', [id]);
+    const rows = await QForms.getFormDefinitionForExport(id);
     if (!rows.length) return res.status(404).json({ error: 'form_not_found' });
     const { version, json_schema } = rows[0];
     const buf = Buffer.from(json_schema, 'utf8');

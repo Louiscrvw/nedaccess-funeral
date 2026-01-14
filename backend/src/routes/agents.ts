@@ -1,27 +1,30 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
 import { audit } from '../services/audit';
 import { idempotency } from '../middleware/idempotency';
-import { agentApplications as QAgentApplications } from '../queries';
+import { 
+	applications as QApplications,
+	products as QProducts,
+	forms as QForms,
+	users as QUsers,
+	applicationAnswers as QApplicationAnswers,
+	applicationSections as QApplicationSections
+} from '../queries';
 
 const router = Router();
 
 // GET /agents/forms - List available product forms for agents
 router.get('/forms', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const { products: QProducts } = await import('../queries');
+    const products = await QProducts.listProducts({ active: true });
     
-    const forms = await AppDataSource.query(`
-      SELECT 
-        id,
-        key_slug as productKey,
-        name as title,
-        description
-      FROM products
-      WHERE is_active = 1
-      ORDER BY name ASC
-    `);
+    const forms = products.map((p: any) => ({
+      id: p.id,
+      productKey: p.product_key,
+      title: p.name,
+      description: p.short_description || null
+    }));
     
     return res.json({ forms });
   } catch (err) {
@@ -35,32 +38,17 @@ router.get('/forms/:productKey', requireAuth, requireRole('agent', 'admin', 'ops
   const { productKey } = req.params;
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
-    const result = await AppDataSource.query(`
-      SELECT 
-        p.id,
-        p.key_slug as productKey,
-        p.name as title,
-        p.short_description as description,
-        fd.json_schema,
-        fd.version
-      FROM products p
-      LEFT JOIN form_definitions fd ON fd.product_id = p.id AND fd.is_active = 1
-      WHERE p.key_slug = @0 AND p.is_active = 1
-      ORDER BY fd.version DESC
-    `, [productKey]);
-    
-    if (!result.length) {
+    const product = await QProducts.getProductByKey(String(productKey));
+    if (!product.length || !product[0].is_active) {
       return res.status(404).json({ error: 'form_not_found', message: `Product with key '${productKey}' not found` });
     }
     
-    const formData = result[0];
-    let schema = null;
+    const formDef = await QForms.getActiveFormByProductKey(String(productKey));
     
-    if (formData.json_schema) {
+    let schema = null;
+    if (formDef.length && formDef[0].json_schema) {
       try {
-        schema = JSON.parse(formData.json_schema);
+        schema = JSON.parse(formDef[0].json_schema);
       } catch (parseError) {
         console.error('Error parsing form schema:', parseError);
         return res.status(500).json({ error: 'invalid_form_schema' });
@@ -68,11 +56,11 @@ router.get('/forms/:productKey', requireAuth, requireRole('agent', 'admin', 'ops
     }
     
     return res.json({
-      productId: formData.id,
-      productKey: formData.productKey,
-      title: formData.title,
-      description: formData.description,
-      version: formData.version,
+      productId: product[0].id,
+      productKey: product[0].key_slug,
+      title: product[0].name,
+      description: product[0].short_description || null,
+      version: formDef[0]?.version || null,
       schema
     });
   } catch (err) {
@@ -84,28 +72,10 @@ router.get('/forms/:productKey', requireAuth, requireRole('agent', 'admin', 'ops
 // GET /agents/clients - List clients for agent (only clients onboarded by this agent)
 router.get('/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const agentId = req.user?.id;
+    const clients = await QUsers.listAgentClients(agentId!);
     
-    const clients = await AppDataSource.query(`
-      SELECT 
-        u.id,
-        u.email,
-        u.cell_phone,
-        u.onboarded_by_agent_id,
-        u.kyc_status,
-        CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
-        CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
-        u.last_kyc_session_id,
-        CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-        CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
-      FROM users u
-      WHERE u.onboarded_by_agent_id = @0
-      ORDER BY u.created_at DESC
-    `, [agentId]);
-    
-    // Map to camelCase for consistency
+    // Map to camelCase for consistency (matching old format)
     const formattedClients = clients.map((c: any) => ({
       id: c.id,
       email: c.email,
@@ -114,7 +84,7 @@ router.get('/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async 
       kycStatus: c.kyc_status,
       kycPassedAt: c.kyc_passed_at,
       kycValidUntil: c.kyc_valid_until,
-      lastKycSessionId: c.last_kyc_session_id,
+      lastKycSessionId: c.last_kyc_session_id || null,
       createdAt: c.created_at,
       updatedAt: c.updated_at
     }));
@@ -135,7 +105,7 @@ router.get('/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async 
 // GET /agents/applications - List applications created by agent
 router.get('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   try {
-    const applications = await QAgentApplications.listAgentApplicationsByAgentId(req.user!.id);
+    const applications = await QApplications.getAgentCreatedApplications(req.user!.id);
     return res.json({ applications });
   } catch (err) {
     console.error(err);
@@ -156,31 +126,22 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), 
   }
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const agentId = req.user!.id;
     
     // Verify client exists and belongs to agent
-    const clientRows = await AppDataSource.query(
-      'SELECT TOP 1 id FROM users WHERE id=@0 AND onboarded_by_agent_id=@1', 
-      [clientUserId, agentId]
-    );
+    const clientRows = await QUsers.verifyClientBelongsToAgent(clientUserId, agentId);
     if (!clientRows.length) return res.status(404).json({ error: 'client_not_found_or_not_yours' });
     
     let pid = productId as number | undefined;
     if (!pid && productKey) {
-      const rows = await AppDataSource.query('SELECT TOP 1 id FROM products WHERE key_slug=@0', [productKey]);
+      const rows = await QProducts.getProductIdByKey(productKey);
       if (!rows.length) return res.status(404).json({ error: 'product_not_found' });
       pid = Number(rows[0].id);
     }
     if (!pid) return res.status(400).json({ error: 'product_required' });
 
     // Get active form definition for product
-    const formDef = await AppDataSource.query(`
-      SELECT TOP 1 id FROM form_definitions 
-      WHERE product_id = @0 AND is_active = 1
-      ORDER BY version DESC
-    `, [pid]);
+    const formDef = await QForms.getActiveFormByProductId(pid);
     
     if (!formDef.length) {
       return res.status(404).json({ error: 'form_definition_not_found' });
@@ -188,11 +149,8 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), 
     
     const formDefinitionId = formDef[0].id;
 
-    // Check for existing draft in agent_applications
-    const existing = await AppDataSource.query(
-      `SELECT TOP 1 id, created_at FROM agent_applications WHERE agent_id=@0 AND client_id=@1 AND product_id=@2 AND status='DRAFT' ORDER BY created_at DESC`,
-      [agentId, clientUserId, pid]
-    );
+    // Check for existing draft in unified applications table
+    const existing = await QApplications.getExistingDraftApplication(agentId, clientUserId, pid);
     if (existing.length) {
       return res.status(409).json({
         error: 'draft_exists_for_product',
@@ -205,10 +163,12 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), 
       });
     }
 
-    const result = await AppDataSource.query(
-      'INSERT INTO agent_applications (agent_id, client_id, product_id, form_definition_id, status) OUTPUT INSERTED.id VALUES (@0,@1,@2,@3,\'DRAFT\')',
-      [agentId, clientUserId, pid, formDefinitionId]
-    );
+    const result = await QApplications.createAgentApplication({
+      userId: clientUserId,
+      productId: pid,
+      formDefinitionId,
+      agentId
+    });
     const newId = Number(result[0]?.id);
 
     await audit({
@@ -237,41 +197,106 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), 
   }
 });
 
+// GET /agents/applications/:id - Get full application details (for agent-created apps)
+router.get('/applications/:id', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+  const applicationId = Number(req.params.id);
+  const agentId = req.user!.id;
+
+  try {
+    // Get application from unified table with client info
+    const { applications: QApplications } = await import('../queries');
+    const appRows = await QApplications.getApplicationByIdWithClientInfo(applicationId, agentId);
+
+    if (!appRows || appRows.length === 0) {
+      return res.status(404).json({ error: 'application_not_found_or_not_yours' });
+    }
+    const app = appRows[0];
+
+    // Get answers
+    const answers = await QApplicationAnswers.getApplicationScalarAnswers(applicationId);
+    const answersObj: Record<string, any> = {};
+    for (const a of answers) {
+      try {
+        let parsed = JSON.parse(a.field_value);
+        
+        // Normalize boolean-like values for premium calculation
+        if (parsed === "true" || parsed === "yes") {
+          parsed = true;
+        } else if (parsed === "false" || parsed === "no") {
+          parsed = false;
+        }
+        
+        answersObj[a.field_key] = parsed;
+      } catch {
+        answersObj[a.field_key] = a.field_value;
+      }
+    }
+    
+    // Log plan selection values for premium calculation debugging
+    if (app.product_key === 'funeral_cover') {
+      // eslint-disable-next-line no-console
+      console.log('[PREMIUM_DEBUG] Plan selection values:', {
+        individual_plan: answersObj['plan_selection.individual_plan'],
+        individual_plan_type: typeof answersObj['plan_selection.individual_plan'],
+        individual_cover: answersObj['plan_selection.individual_cover'],
+        individual_cover_type: typeof answersObj['plan_selection.individual_cover'],
+        family_plan: answersObj['plan_selection.family_plan'],
+        family_plan_type: typeof answersObj['plan_selection.family_plan'],
+        family_cover: answersObj['plan_selection.family_cover'],
+        family_cover_type: typeof answersObj['plan_selection.family_cover']
+      });
+    }
+
+    // Get sections
+    const sections = await QApplicationSections.getApplicationSectionAnswers(applicationId);
+    const sectionsObj: Record<string, any> = {};
+    for (const s of sections) {
+      try {
+        sectionsObj[s.section_key] = typeof s.section_data === 'string' ? JSON.parse(s.section_data) : s.section_data;
+      } catch {
+        sectionsObj[s.section_key] = s.section_data;
+      }
+    }
+
+    return res.json({
+      application: {
+        id: app.id,
+        userId: app.user_id,
+        productId: app.product_id,
+        productName: app.product_name,
+        productKey: app.product_key,
+        status: app.status,
+        applicationType: app.application_type,
+        createdByAgentId: app.created_by_agent_id,
+        clientEmail: app.client_email,
+        clientPhone: app.client_phone,
+        createdAt: app.created_at,
+        updatedAt: app.updated_at,
+        submittedAt: app.submitted_at,
+        answers: answersObj,
+        sections: sectionsObj
+      }
+    });
+  } catch (err) {
+    console.error('[AGENT_GET_APP] Error:', err);
+    return res.status(500).json({ error: 'application_fetch_failed' });
+  }
+});
+
 // GET /agents/clients/:clientId/applications - Get applications for a specific client
 router.get('/clients/:clientId/applications', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const { clientId } = req.params;
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const agentId = req.user!.id;
     
     // Verify client belongs to agent
-    const clientRows = await AppDataSource.query(
-      'SELECT TOP 1 id FROM users WHERE id=@0 AND onboarded_by_agent_id=@1', 
-      [clientId, agentId]
-    );
+    const clientRows = await QUsers.verifyClientBelongsToAgent(String(clientId), String(agentId));
     if (!clientRows.length) {
       return res.status(404).json({ error: 'client_not_found_or_not_yours' });
     }
     
-    const applications = await AppDataSource.query(`
-      SELECT 
-        aa.id,
-        aa.status,
-        aa.submitted_at,
-        aa.created_at,
-        aa.updated_at,
-        u.email as client_email,
-        u.cell_phone as client_phone,
-        p.name as product_name,
-        p.key_slug as product_key
-      FROM agent_applications aa
-      JOIN users u ON u.id = aa.client_id
-      JOIN products p ON p.id = aa.product_id
-      WHERE aa.agent_id = @0 AND aa.client_id = @1
-      ORDER BY aa.created_at DESC
-    `, [agentId, clientId]);
+    const applications = await QApplications.getApplicationsByClientId(String(agentId), String(clientId));
     
     return res.json({ applications });
   } catch (err) {

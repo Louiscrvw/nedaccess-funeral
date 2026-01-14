@@ -241,24 +241,17 @@ export const validateEditAnswersRequest = async (
 
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
-    // Check if regular or agent application and get product_id
-    const regularApp = await AppDataSource.query(
+    // Get product_id from unified applications table
+    const app = await AppDataSource.query(
       'SELECT TOP 1 product_id FROM applications WHERE id=@0',
       [applicationId]
     );
-    const agentApp = await AppDataSource.query(
-      'SELECT TOP 1 product_id FROM agent_applications WHERE id=@0',
-      [applicationId]
-    );
 
-    let productId: number | null = null;
-    if (regularApp.length > 0) {
-      productId = regularApp[0].product_id;
-    } else if (agentApp.length > 0) {
-      productId = agentApp[0].product_id;
-    } else {
+    if (app.length === 0) {
       return res.status(404).json({ error: 'application_not_found' });
     }
+    
+    const productId = app[0].product_id;
 
     // Get active form definition for this product
     const formDef = await AppDataSource.query(

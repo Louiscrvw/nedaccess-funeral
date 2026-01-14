@@ -1,4 +1,3 @@
-import { AppDataSource } from '../config/typeorm.ops';
 import { getFileSource } from '../storage';
 import type { FileRef } from '../storage/FileSource';
 import { detectText, analyzeDocument, analyzeIdSmart, type OcrResult } from './textract';
@@ -43,15 +42,11 @@ export async function processDocument(
   const t0 = Date.now();
   console.log(`[OCR] Starting processing for document ${applicationDocumentId} with mode ${ocrConfig.mode}`);
 
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
   // Determine document type if not provided by checking which FK column is populated in OCR record
+  const { documents: QDocs, products: QProducts } = await import('../queries');
   let isAgent = isAgentDocument;
   if (isAgent === undefined) {
-    const ocrCheck = await AppDataSource.query(
-      'SELECT agent_application_document_id, application_document_id FROM document_ocr WHERE agent_application_document_id=@0 OR application_document_id=@0',
-      [applicationDocumentId]
-    );
+    const ocrCheck = await QDocs.checkOcrDocumentType(applicationDocumentId);
     if (ocrCheck && ocrCheck.length > 0) {
       isAgent = ocrCheck[0].agent_application_document_id !== null;
     } else {
@@ -65,16 +60,10 @@ export async function processDocument(
   try {
 
     // Update status to PROCESSING
-    await AppDataSource.query(
-      `UPDATE document_ocr SET status=@0, updated_at=GETUTCDATE() WHERE ${fkColumn}=@1 AND status=@2`,
-      ['PROCESSING', applicationDocumentId, 'PENDING']
-    );
+    await QDocs.updateOcrStatusToProcessing(fkColumn, applicationDocumentId);
 
     // Get document from correct table
-    const docs = await AppDataSource.query(
-      `SELECT id, doc_key, file_path, file_content, mime_type, application_id FROM ${docsTable} WHERE id=@0`,
-      [applicationDocumentId]
-    );
+    const docs = await QDocs.getDocumentForOcrProcessing(docsTable, applicationDocumentId);
 
     if (!docs || docs.length === 0) {
       throw new Error(`Document ${applicationDocumentId} not found in ${docsTable}`);
@@ -128,10 +117,7 @@ export async function processDocument(
       }
 
       // Store S3 reference in database
-      await AppDataSource.query(
-        `UPDATE document_ocr SET s3_bucket=@0, s3_key=@1 WHERE ${fkColumn}=@2`,
-        [s3Ref.bucket, s3Ref.key, applicationDocumentId]
-      );
+      await QDocs.updateOcrS3Reference(fkColumn, applicationDocumentId, s3Ref.bucket, s3Ref.key);
     }
 
     switch (ocrConfig.mode) {
@@ -141,10 +127,7 @@ export async function processDocument(
           const jobId = await startDocumentTextDetection(s3Ref);
           
           // Update job_id in database
-          await AppDataSource.query(
-            `UPDATE document_ocr SET job_id=@0 WHERE ${fkColumn}=@1`,
-            [jobId, applicationDocumentId]
-          );
+          await QDocs.updateOcrJobId(fkColumn, applicationDocumentId, jobId);
 
           console.log(`[OCR] Started async text detection job ${jobId}, will be processed by background worker`);
           
@@ -165,10 +148,7 @@ export async function processDocument(
           const jobId = await startDocumentAnalysis(s3Ref, features);
           
           // Update job_id in database
-          await AppDataSource.query(
-            `UPDATE document_ocr SET job_id=@0 WHERE ${fkColumn}=@1`,
-            [jobId, applicationDocumentId]
-          );
+          await QDocs.updateOcrJobId(fkColumn, applicationDocumentId, jobId);
 
           console.log(`[OCR] Started async document analysis job ${jobId}, will be processed by background worker`);
           
@@ -219,10 +199,7 @@ export async function processDocument(
         const jobId = await startQueriesAnalysis(s3Bucket, s3Key, ocrConfig.queries);
         
         // Update job_id in database
-        await AppDataSource.query(
-          `UPDATE document_ocr SET job_id=@0 WHERE ${fkColumn}=@1`,
-          [jobId, applicationDocumentId]
-        );
+        await QDocs.updateOcrJobId(fkColumn, applicationDocumentId, jobId);
 
         console.log(`[OCR] Started Textract job ${jobId} for document ${applicationDocumentId}`);
 
@@ -253,26 +230,15 @@ export async function processDocument(
     // Store raw blocks in features column for table extraction
     const features = result.raw?.blocks ? { blocks: result.raw.blocks } : null;
     
-    await AppDataSource.query(
-      `UPDATE document_ocr 
-       SET status=@0, 
-           page_count=@1, 
-           text=@2, 
-           kv_pairs=@3, 
-           query_results=@4,
-           features=@5,
-           processed_at=GETUTCDATE(),
-           updated_at=GETUTCDATE()
-       WHERE ${fkColumn}=@6`,
-      [
-        'COMPLETED',
-        result.pages ?? null,
-        result.text ?? null,
-        JSON.stringify(result.kv || {}),
-        queryResults ? JSON.stringify(queryResults) : null,
-        features ? JSON.stringify(features) : null,
-        applicationDocumentId
-      ]
+    await QDocs.updateOcrExtractionResults(
+      fkColumn,
+      applicationDocumentId,
+      'COMPLETED',
+      result.pages ?? null,
+      result.text ?? null,
+      JSON.stringify(result.kv || {}),
+      queryResults ? JSON.stringify(queryResults) : null,
+      features ? JSON.stringify(features) : null
     );
 
     const dt = Date.now() - t0;
@@ -307,7 +273,7 @@ export async function processDocument(
       setImmediate(async () => {
         try {
           // Check product before triggering income verification
-          const { lookupApplication } = await import('../utils/applicationLookup');
+          const { lookupApplication } = await import('../queries/applications');
           const appLookup = await lookupApplication(doc.application_id, 'product_id');
           
           if (!appLookup) {
@@ -316,11 +282,8 @@ export async function processDocument(
           }
           
           // Get product key
-          const productRows = await AppDataSource.query(
-            'SELECT key_slug FROM products WHERE id=@0',
-            [appLookup.app.product_id]
-          );
-          
+          const productRows = await QProducts.getProductKeyById(appLookup.app.product_id);
+
           const productKey = productRows[0]?.key_slug;
           
           if (!INCOME_VERIFICATION_PRODUCTS.includes(productKey)) {
@@ -333,10 +296,7 @@ export async function processDocument(
           const { verifyIncomeFromOcrResults } = await import('./incomeVerification');
           
           // Get the OCR record ID
-          const ocrRecord = await AppDataSource.query(
-            `SELECT id FROM document_ocr WHERE ${fkColumn}=@0`,
-            [applicationDocumentId]
-          );
+          const ocrRecord = await QDocs.getDocumentOcrIdByDocId(applicationDocumentId);
           
           if (ocrRecord && ocrRecord.length > 0) {
             // Pass ALL blocks (TABLE, CELL, WORD) - parser needs them all to extract text
@@ -361,15 +321,7 @@ export async function processDocument(
     console.error(`[OCR] Failed processing document ${applicationDocumentId}:`, error);
 
     // Update status to FAILED
-    await AppDataSource.query(
-      `UPDATE document_ocr 
-       SET status=@0, 
-           error_message=@1,
-           processed_at=GETUTCDATE(),
-           updated_at=GETUTCDATE()
-       WHERE ${fkColumn}=@2`,
-      ['FAILED', error.message || 'Unknown error', applicationDocumentId]
-    );
+    await QDocs.updateOcrStatusToFailed(fkColumn, applicationDocumentId, error.message || 'Unknown error');
 
     // Audit log
     await audit({
@@ -388,16 +340,9 @@ export async function processDocument(
  * Get OCR results for a document
  */
 export async function getOcrResults(applicationDocumentId: number): Promise<DocumentOcrResult | null> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const { documents: QDocs } = await import('../queries');
 
-  const rows = await AppDataSource.query(
-    `SELECT id, application_document_id, textract_mode, status, job_id, 
-            page_count, text, kv_pairs, query_results, error_message, 
-            processed_at, created_at, updated_at
-     FROM document_ocr 
-     WHERE application_document_id=@0`,
-    [applicationDocumentId]
-  );
+  const rows = await QDocs.getOcrRecordsByDocumentId(applicationDocumentId);
 
   if (!rows || rows.length === 0) {
     return null;
@@ -424,13 +369,10 @@ export async function getOcrResults(applicationDocumentId: number): Promise<Docu
  * Retry failed OCR processing
  */
 export async function retryFailedOcr(ocrId: number): Promise<void> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const { documents: QDocs } = await import('../queries');
 
   // Get OCR record
-  const rows = await AppDataSource.query(
-    'SELECT id, application_document_id, textract_mode, queries FROM document_ocr WHERE id=@0',
-    [ocrId]
-  );
+  const rows = await QDocs.getOcrRecordWithQueries(ocrId);
 
   if (!rows || rows.length === 0) {
     throw new Error('OCR record not found');
@@ -439,12 +381,7 @@ export async function retryFailedOcr(ocrId: number): Promise<void> {
   const ocr = rows[0];
 
   // Reset to PENDING
-  await AppDataSource.query(
-    `UPDATE document_ocr 
-     SET status=@0, error_message=NULL, job_id=NULL, updated_at=GETUTCDATE()
-     WHERE id=@1`,
-    ['PENDING', ocrId]
-  );
+  await QDocs.resetOcrToPending(ocrId);
 
   // Re-trigger processing
   const ocrConfig: OcrConfig = {
@@ -502,48 +439,34 @@ export async function createPendingOcrRecord(
   applicationId?: number,
   isAgentDocument?: boolean
 ): Promise<number> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
   // Use passed isAgentDocument flag or fall back to detection
   let isAgent = isAgentDocument;
   if (isAgent === undefined && applicationId) {
     // Fallback detection only if not provided
-    const { lookupApplication } = await import('../utils/applicationLookup');
-    const appLookup = await lookupApplication(applicationId, 'id');
-    isAgent = appLookup?.isAgentApplication || false;
+    const { lookupApplication } = await import('../queries/applications');
+    const appLookup = await lookupApplication(applicationId, 'id, application_type');
+    isAgent = appLookup?.app?.application_type === 'AGENT';
   }
   isAgent = isAgent || false;
 
   // Check if record already exists using correct FK column
+  const { documents: QDocs } = await import('../queries');
   const fkColumn = isAgent ? 'agent_application_document_id' : 'application_document_id';
-  const existing = await AppDataSource.query(
-    `SELECT id FROM document_ocr WHERE ${fkColumn}=@0`,
-    [applicationDocumentId]
-  );
+  const existing = await QDocs.checkOcrRecordExists(fkColumn, applicationDocumentId);
 
   if (existing && existing.length > 0) {
     return existing[0].id;
   }
 
   // Create new record with correct FK column
-  const insertQuery = isAgent
-    ? `INSERT INTO document_ocr 
-       (agent_application_document_id, textract_mode, status, queries, doc_key, application_id, created_at, updated_at)
-       OUTPUT INSERTED.id
-       VALUES (@0, @1, @2, @3, @4, @5, GETUTCDATE(), GETUTCDATE())`
-    : `INSERT INTO document_ocr 
-       (application_document_id, textract_mode, status, queries, doc_key, application_id, created_at, updated_at)
-       OUTPUT INSERTED.id
-       VALUES (@0, @1, @2, @3, @4, @5, GETUTCDATE(), GETUTCDATE())`;
-
-  const result = await AppDataSource.query(insertQuery, [
+  const result = await QDocs.insertOcrRecord(
     applicationDocumentId,
     ocrConfig.mode,
     'PENDING',
     ocrConfig.queries ? JSON.stringify(ocrConfig.queries) : null,
     docKey || null,
-    applicationId || null
-  ]);
+    isAgent
+  );
 
   return result[0].id;
 }
@@ -558,6 +481,7 @@ async function checkAndCreateOcrReview(
   applicationDocumentId: number,
   queryResults: Record<string, { text: string; confidence?: number }>
 ): Promise<void> {
+  const { documents: QDocs } = await import('../queries');
   const { getAwsConfig } = await import('./awsConfig');
   const confidenceThreshold = await getAwsConfig('OCR_CONFIDENCE_THRESHOLD', 90);
 
@@ -580,10 +504,7 @@ async function checkAndCreateOcrReview(
   console.log(`[OCR] Document ${applicationDocumentId} has low confidence (${avgConfidence.toFixed(1)}%), creating review record`);
 
   // Get application_id from document
-  const doc = await AppDataSource.query(
-    'SELECT TOP 1 application_id FROM application_documents WHERE id=@0',
-    [applicationDocumentId]
-  );
+  const doc = await QDocs.getApplicationIdFromDocument(applicationDocumentId);
 
   if (!doc.length) {
     return;
@@ -592,10 +513,7 @@ async function checkAndCreateOcrReview(
   const applicationId = doc[0].application_id;
 
   // Check if review already exists
-  const existingReview = await AppDataSource.query(
-    'SELECT TOP 1 id FROM application_ocr_reviews WHERE application_id=@0',
-    [applicationId]
-  );
+  const existingReview = await QDocs.checkOcrReviewExists(applicationId);
 
   if (existingReview.length > 0) {
     console.log(`[OCR] Review record already exists for application ${applicationId}`);
@@ -603,27 +521,19 @@ async function checkAndCreateOcrReview(
   }
 
   // Get document_ocr_id
-  const ocrRecord = await AppDataSource.query(
-    'SELECT TOP 1 id FROM document_ocr WHERE application_document_id=@0',
-    [applicationDocumentId]
-  );
+  const ocrRecord = await QDocs.getDocumentOcrIdByDocId(applicationDocumentId);
 
   if (!ocrRecord.length) {
     return;
   }
 
   // Create review record
-  await AppDataSource.query(
-    `INSERT INTO application_ocr_reviews 
-     (application_id, document_ocr_id, review_status, confidence_score, original_data, created_at, updated_at)
-     VALUES (@0, @1, @2, @3, @4, GETUTCDATE(), GETUTCDATE())`,
-    [
-      applicationId,
-      ocrRecord[0].id,
-      'PENDING',
-      avgConfidence,
-      JSON.stringify(queryResults)
-    ]
+  await QDocs.createOcrReview(
+    applicationId,
+    ocrRecord[0].id,
+    'PENDING',
+    avgConfidence,
+    JSON.stringify(queryResults)
   );
 
   console.log(`[OCR] Created review record for application ${applicationId} (avg confidence: ${avgConfidence.toFixed(1)}%)`);

@@ -102,7 +102,7 @@ router.post('/applications/:id/address-proof/analyze', requireAuth, verifyApplic
         }
       }
       // Upsert user_addresses (RESIDENTIAL) with extracted address if available
-      const { lookupApplication } = await import('../utils/applicationLookup');
+      const { lookupApplication } = await import('../queries/applications');
       const result = await lookupApplication(params.data.id, 'user_id');
       const app = result ? [result.app] : [];
       if (app.length && (fields.address || fields.name)) {

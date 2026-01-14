@@ -17,11 +17,12 @@ router.post('/:id/submit', requireAuth, verifyApplicationOwnership, verifyApplic
   const applicationId = Number(req.params.id);
   const force = String(req.query.force || 'false') === 'true';
   try {
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, 'id, product_id, status');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const app = result.app;
-    const tableName = result.isAgentApplication ? 'agent_applications' : 'applications';
+    // Always use unified applications table
+    const tableName = 'applications';
     
     // Prevent submission if not in DRAFT or APPLICATION state
     if (!['DRAFT', 'APPLICATION'].includes(app.status)) {
@@ -159,23 +160,13 @@ router.post('/:id/submit', requireAuth, verifyApplicationOwnership, verifyApplic
           
           console.log(`[SUBMIT] Updated ${updatedPolicies.length} policies to submitted status`);
           
-          // Save updated section
-          if (result.isAgentApplication) {
-            const { agentApplications: QAgentApplications } = await import('../queries');
-            await QAgentApplications.updateAgentApplicationSectionAnswer(
-              applicationId,
-              'generated_policies',
-              JSON.stringify(updatedPolicies),
-              qr
-            );
-          } else {
-            await QApplications.updateApplicationSectionAnswer(
-              applicationId,
-              'generated_policies',
-              JSON.stringify(updatedPolicies),
-              qr
-            );
-          }
+          // Save updated section to unified table
+          await QApplications.updateApplicationSectionAnswer(
+            applicationId,
+            'generated_policies',
+            JSON.stringify(updatedPolicies),
+            qr
+          );
           
           console.log(`[SUBMIT] Successfully saved updated policies for app ${applicationId}`);
         }
@@ -274,7 +265,7 @@ router.get('/drafts', requireAuth, async (req, res) => {
 // Lightweight reads for application shell and search (FRD 1.3)
 router.get('/:id', requireAuth, verifyApplicationOwnership, requireOwnerOrRole(), async (req, res) => {
   try {
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(Number(req.params.id), 'id, user_id, product_id, status, created_at, updated_at');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const r = result.app;

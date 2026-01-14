@@ -1,4 +1,3 @@
-import { AppDataSource } from '../config/typeorm.ops';
 import { getAwsConfig } from './awsConfig';
 
 export interface MappedField {
@@ -56,23 +55,16 @@ export async function mapOcrToFormFields(
   applicationId: number,
   documentKey: string
 ): Promise<OcrMappingResult> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
   // Get application to find product
-  const app = await AppDataSource.query(
-    'SELECT TOP 1 product_id FROM applications WHERE id=@0',
-    [applicationId]
-  );
+  const { applications: QApps, products: QProducts, documents: QDocs, applicationAnswers: QAnswers } = await import('../queries');
+  const app = await QApps.getApplicationByIdWithFields(applicationId, 'product_id');
 
-  if (!app.length) {
+  if (!app) {
     throw new Error('Application not found');
   }
 
   // Get product form definition
-  const product = await AppDataSource.query(
-    'SELECT TOP 1 form_definition FROM products WHERE id=@0',
-    [app[0].product_id]
-  );
+  const product = await QProducts.getProductFormDefinition(app.product_id);
 
   if (!product.length) {
     throw new Error('Product not found');
@@ -86,10 +78,7 @@ export async function mapOcrToFormFields(
   }
 
   // Get uploaded document
-  const docs = await AppDataSource.query(
-    'SELECT TOP 1 id FROM application_documents WHERE application_id=@0 AND doc_key=@1',
-    [applicationId, documentKey]
-  );
+  const docs = await QDocs.getDocumentByAppIdAndKey(applicationId, documentKey);
 
   if (!docs.length) {
     throw new Error('Document not uploaded');
@@ -98,10 +87,7 @@ export async function mapOcrToFormFields(
   const documentId = docs[0].id;
 
   // Get OCR results
-  const ocrResults = await AppDataSource.query(
-    'SELECT TOP 1 query_results, status FROM document_ocr WHERE application_document_id=@0',
-    [documentId]
-  );
+  const ocrResults = await QDocs.getOcrQueryResults(documentId);
 
   if (!ocrResults.length || ocrResults[0].status !== 'COMPLETED') {
     throw new Error('OCR processing not completed');
@@ -154,7 +140,7 @@ export async function applyOcrDataToApplication(
   userId: string,
   selectedFields?: string[]
 ): Promise<{ appliedCount: number; skippedCount: number }> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const { applicationAnswers: QAnswers } = await import('../queries');
 
   // Get all available OCR data for this application
   const availableData = await getAvailableOcrData(applicationId);
@@ -180,24 +166,14 @@ export async function applyOcrDataToApplication(
     }
 
     // Check if answer already exists
-    const existing = await AppDataSource.query(
-      'SELECT TOP 1 id FROM application_answers WHERE application_id=@0 AND field_key=@1',
-      [applicationId, field.path]
-    );
+    const existing = await QAnswers.checkApplicationAnswerExists(applicationId, field.path);
 
     if (existing.length > 0) {
       // Update existing answer
-      await AppDataSource.query(
-        'UPDATE application_answers SET field_value=@0 WHERE id=@1',
-        [field.value, existing[0].id]
-      );
+      await QAnswers.updateApplicationAnswerById(existing[0].id, field.value);
     } else {
       // Insert new answer
-      await AppDataSource.query(
-        `INSERT INTO application_answers (application_id, field_key, field_value, created_at, updated_at)
-         VALUES (@0, @1, @2, GETUTCDATE(), GETUTCDATE())`,
-        [applicationId, field.path, field.value]
-      );
+      await QAnswers.insertApplicationAnswer(applicationId, field.path, field.value);
     }
 
     appliedCount++;
@@ -215,23 +191,16 @@ export async function applyOcrDataToApplication(
  * @returns Array of available OCR data per document
  */
 export async function getAvailableOcrData(applicationId: number): Promise<AvailableOcrData[]> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
   // Get application product
-  const app = await AppDataSource.query(
-    'SELECT TOP 1 product_id FROM applications WHERE id=@0',
-    [applicationId]
-  );
+  const { applications: QApps, products: QProducts, documents: QDocs } = await import('../queries');
+  const app = await QApps.getApplicationByIdWithFields(applicationId, 'product_id');
 
-  if (!app.length) {
+  if (!app) {
     throw new Error('Application not found');
   }
 
   // Get product form definition
-  const product = await AppDataSource.query(
-    'SELECT TOP 1 form_definition FROM products WHERE id=@0',
-    [app[0].product_id]
-  );
+  const product = await QProducts.getProductFormDefinition(app.product_id);
 
   if (!product.length) {
     throw new Error('Product not found');
@@ -245,20 +214,14 @@ export async function getAvailableOcrData(applicationId: number): Promise<Availa
 
   for (const docDef of documentsWithOcr) {
     // Get uploaded document
-    const docs = await AppDataSource.query(
-      'SELECT TOP 1 id FROM application_documents WHERE application_id=@0 AND doc_key=@1',
-      [applicationId, docDef.key]
-    );
+    const docs = await QDocs.getDocumentByAppIdAndKey(applicationId, docDef.key);
 
     if (docs.length === 0) continue;
 
     const documentId = docs[0].id;
 
     // Get OCR results
-    const ocrResults = await AppDataSource.query(
-      'SELECT TOP 1 query_results, status FROM document_ocr WHERE application_document_id=@0',
-      [documentId]
-    );
+    const ocrResults = await QDocs.getOcrQueryResults(documentId);
 
     if (ocrResults.length === 0 || ocrResults[0].status !== 'COMPLETED') {
       continue;

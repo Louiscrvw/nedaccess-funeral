@@ -4,6 +4,15 @@
   "title": "MyCover - Funeral Cover",
   "description": "Application for MyCover Funeral with dynamic plan selection and dependant capture",
 
+  "workflow": {
+    "initial": "APPLICATION",
+    "states": [
+      { "key": "APPLICATION", "label": "Application", "editableBy": ["user", "agent"], "transitions": [{ "to": "SUBMITTED", "action": "submit" }] },
+      { "key": "SUBMITTED", "label": "Submitted", "editableBy": ["admin", "ops"], "transitions": [{ "to": "COMPLETED", "action": "complete" }] },
+      { "key": "COMPLETED", "label": "Completed", "terminal": true }
+    ]
+  },
+
   "sections": [
     {
       "key": "start",
@@ -22,7 +31,7 @@
     {
       "key": "setup_plan",
       "title": "Set up your funeral plan",
-      "description": "Select who you would like to cover and set cover amounts. Note: If selecting just dependants, you may only cover your spouse, parents, grandparents, and domestic workers under this policy.",
+      "description": "Select who you would like to cover and enter your cover amount",
       "fields": [
         {
           "key": "cover_plan",
@@ -34,6 +43,17 @@
             { "value": "myself_and_dependants", "label": "Myself and my dependants" },
             { "value": "dependants_only", "label": "Just my dependants" }
           ]
+        },
+        {
+          "key": "dependants_restriction_notice",
+          "label": "Please note",
+          "type": "info",
+          "content": "If you select 'Just my dependants', you can only cover: spouse, parents, grandparents, and domestic workers.",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "dependants_only" }
+            ]
+          }
         },
         {
           "key": "self_cover_amount",
@@ -55,16 +75,6 @@
               { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
             ]
           }
-        },
-        {
-          "key": "premium_choice",
-          "label": "Choose your premium",
-          "type": "dropdown",
-          "required": true,
-          "options": [
-            { "value": "nedbank_debit_order", "label": "N$450.00 pm – 10% off for Nedbank debit order" },
-            { "value": "other_bank_debit_order", "label": "N$500.00 pm – 5% off for other banks" }
-          ]
         }
       ]
     },
@@ -75,6 +85,7 @@
       "description": "Add dependants you would like to cover",
       "type": "repeater",
       "itemLabel": "Dependant",
+      "maxItems": 29,
       "visibleWhen": {
         "any": [
           { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" },
@@ -98,10 +109,15 @@
         { "key": "first_name", "label": "First Name", "type": "text", "required": true },
         { "key": "surname", "label": "Surname", "type": "text", "required": true },
         {
-          "key": "category",
+          "key": "category_all",
           "label": "Category",
           "type": "dropdown",
           "required": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          },
           "options": [
             { "value": "spouse", "label": "Spouse" },
             { "value": "parent", "label": "Parent" },
@@ -111,6 +127,23 @@
             { "value": "sibling", "label": "Sibling" },
             { "value": "extended", "label": "Extended family" },
             { "value": "other", "label": "Other" }
+          ]
+        },
+        {
+          "key": "category_restricted",
+          "label": "Category",
+          "type": "dropdown",
+          "required": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "dependants_only" }
+            ]
+          },
+          "options": [
+            { "value": "spouse", "label": "Spouse" },
+            { "value": "parent", "label": "Parent" },
+            { "value": "grandparent", "label": "Grandparent" },
+            { "value": "domestic_worker", "label": "Domestic worker" }
           ]
         },
         {
@@ -133,11 +166,30 @@
     },
 
     {
+      "key": "premium_selection",
+      "title": "Calculate premium",
+      "description": "Select your preferred premium option based on your cover amounts",
+      "fields": [
+        {
+          "key": "premium_choice",
+          "label": "Choose your premium",
+          "type": "dropdown",
+          "required": true,
+          "options": [
+            { "value": "nedbank_debit_order", "label": "N$450.00 pm – 10% off for Nedbank debit order" },
+            { "value": "other_bank_debit_order", "label": "N$500.00 pm – 5% off for other banks" }
+          ],
+          "helperText": "Premium calculated based on your cover amounts"
+        }
+      ]
+    },
+
+    {
       "key": "review_quote",
       "title": "Review your quote",
-      "description": "Confirm policy details",
+      "description": "Confirm policy details and accept terms and conditions",
       "fields": [
-        { "key": "policy_name", "label": "Policy name", "type": "text", "readonly": true },
+        { "key": "policy_name", "label": "Policy name", "type": "text", "readonly": true, "defaultValue": "MyCover Funeral" },
         {
           "key": "plan_label",
           "label": "Cover plan",
@@ -145,18 +197,44 @@
           "readonly": true,
           "prefillFrom": "setup_plan.cover_plan"
         },
-        { "key": "self_cover_amount_view", "label": "Your cover", "type": "numeric", "format": "currency", "readonly": true, "prefillFrom": "setup_plan.self_cover_amount" },
-        { "key": "digital_discount", "label": "Nedbank digital discount", "type": "text", "readonly": true },
-        { "key": "client_discount", "label": "Nedbank client discount", "type": "text", "readonly": true },
+        { 
+          "key": "self_cover_amount_view", 
+          "label": "Your cover", 
+          "type": "numeric", 
+          "format": "currency", 
+          "readonly": true, 
+          "prefillFrom": "setup_plan.self_cover_amount",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          }
+        },
+        { 
+          "key": "dependants_count_view", 
+          "label": "Dependants covered", 
+          "type": "text", 
+          "readonly": true,
+          "helperText": "Total number of dependants you've added",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "dependants_only" }
+            ]
+          }
+        },
+        { "key": "digital_discount", "label": "Digital discount", "type": "text", "readonly": true, "defaultValue": "5%" },
+        { "key": "client_discount", "label": "Nedbank client discount", "type": "text", "readonly": true, "defaultValue": "5%" },
         { "key": "total_premium", "label": "Total premium", "type": "numeric", "format": "currency", "readonly": true },
-        { "key": "accept_tcs", "label": "I accept the T&Cs.", "type": "boolean", "required": true }
+        { "key": "accept_tcs", "label": "I accept the Terms and Conditions.", "type": "boolean", "required": true }
       ]
     },
 
     {
       "key": "payment",
       "title": "Debit order details",
-      "description": "Select the bank account and payment date",
+      "description": "Select the bank account and payment date for your monthly premium",
       "fields": [
         {
           "key": "debit_account",
@@ -170,7 +248,7 @@
           "label": "Payment date",
           "type": "date",
           "required": true,
-          "helperText": "You can select a monthly payment date 60 days in advance, but not today’s date.",
+          "helperText": "Pick a date close to your salary deposit date to avoid missed premiums. You can select a monthly payment date 60 days in advance, but not today's date.",
           "validation": {
             "notToday": true,
             "maxDaysAhead": 60
@@ -182,7 +260,7 @@
     {
       "key": "beneficiary",
       "title": "Nominate your beneficiary",
-      "description": "Beneficiaries must be 18 years and older",
+      "description": "The payout will go to your nominated beneficiary on death. Beneficiaries must be 18 years and older.",
       "fields": [
         {
           "key": "beneficiary_id_number",
@@ -192,15 +270,16 @@
           "validation": {
             "pattern": "^[0-9]{11}$",
             "message": "ID number must be exactly 11 digits"
-          }
+          },
+          "helperText": "You can skip this for now and add it later"
         }
       ]
     },
 
     {
       "key": "contact_confirm",
-      "title": "You’re almost done",
-      "description": "Please confirm or update your email",
+      "title": "Confirm email",
+      "description": "Please confirm or update your email address (max 50 characters)",
       "fields": [
         {
           "key": "contact_email",
@@ -239,7 +318,7 @@
   "termsAndConditions": {
     "key": "terms_and_conditions",
     "title": "Terms and Conditions",
-    "content": "By proceeding I acknowledge this is an application for funeral cover with NNLA/Nedbank Insurance Namibia. Cover amounts, waiting periods, exclusions, and premium rules apply as per the policy. I authorise monthly debit orders on the selected date once the policy is accepted. Personal information will be processed for policy administration in line with Namibian law.",
+    "content": "By proceeding I acknowledge this is an application for funeral cover with NNLA/Nedbank Insurance Namibia. Cover amounts, waiting periods, exclusions, and premium rules apply as per the policy. I authorise monthly debit orders on the selected date once the policy is accepted. Personal information will be processed for policy administration in line with Namibian law. The underwriter is Nedgroup Life Assurance Company Ltd.",
     "agreementText": "I confirm that I have read and agree to the Terms and Conditions"
   }
 }

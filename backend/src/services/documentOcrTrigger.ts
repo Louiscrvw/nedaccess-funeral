@@ -29,7 +29,7 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
     // 1. Check which table this application is in (regular or agent)
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const appLookup = await lookupApplication(applicationId, 'product_id');
 
     if (!appLookup) {

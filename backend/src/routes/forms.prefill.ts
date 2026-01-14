@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
 import { z } from 'zod';
 
 const router = Router();
@@ -58,12 +57,8 @@ router.get('/forms/:productKey/prefill', requireAuth, async (req, res) => {
     
     // Verify the client exists and the agent has access
     // Client relationship is tracked through users.onboarded_by_agent_id
-    const clientCheck = await AppDataSource.query(
-      `SELECT id, onboarded_by_agent_id
-       FROM users
-       WHERE id = @0 AND onboarded_by_agent_id = @1`,
-      [clientId, loggedInUserId]
-    );
+    const { users: QUsers } = await import('../queries');
+    const clientCheck = await QUsers.verifyClientBelongsToAgent(clientId, loggedInUserId);
     
     console.log('[PREFILL] Client access check:', {
       clientId,
@@ -87,21 +82,11 @@ router.get('/forms/:productKey/prefill', requireAuth, async (req, res) => {
   }
 
   try {
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
-
     // Get form definition to know what to prefill
-    const formRows = await AppDataSource.query(
-      `SELECT TOP 1 fd.json_schema
-       FROM form_definitions fd
-       JOIN products p ON p.id = fd.product_id
-       WHERE p.key_slug = @0 AND fd.is_active = 1
-       ORDER BY fd.version DESC`,
-      [productKey]
-    );
+    const { forms: QForms } = await import('../queries');
+    const formRows = await QForms.getActiveFormByProductKey(productKey);
 
-    if (formRows.length === 0) {
+    if (!formRows || formRows.length === 0) {
       return res.status(404).json({ error: 'form_not_found' });
     }
 
@@ -205,12 +190,10 @@ async function fetchUserSourceData(userId: string, userRoles: string[]): Promise
   };
 
   // Get user basic info
-  const userRows = await AppDataSource.query(
-    'SELECT id, email, cell_phone, agent_number, first_name, last_name FROM users WHERE id = @0',
-    [userId]
-  );
+  const { users: QUsers } = await import('../queries');
+  const userRows = await QUsers.getUserForPrefill(userId);
 
-  if (userRows.length > 0) {
+  if (userRows && userRows.length > 0) {
     const user = userRows[0];
     sourceData.user.id = user.id;
     sourceData.user.email = user.email;
@@ -237,14 +220,8 @@ async function fetchUserSourceData(userId: string, userRoles: string[]): Promise
   }
 
   // Get identity data
-  const identityRows = await AppDataSource.query(
-    `SELECT title, first_name, middle_name, last_name, date_of_birth, sex,
-            nationality, place_of_birth, country_of_birth, residence_status,
-            id_type, id_number, passport_issue_date, passport_expiry_date,
-            passport_issue_place, passport_issue_country
-     FROM identities WHERE user_id = @0`,
-    [userId]
-  );
+  const { identities: QIdentities } = await import('../queries');
+  const identityRows = await QIdentities.getIdentityDetailsByUserId(userId);
 
   if (identityRows.length > 0) {
     const identity = identityRows[0];
@@ -283,12 +260,8 @@ async function fetchUserSourceData(userId: string, userRoles: string[]): Promise
   }
 
   // Get contact details
-  const contactRows = await AppDataSource.query(
-    `SELECT mobile_country_code, mobile_number, email,
-            allow_email, allow_sms, allow_phone, allow_direct_mail
-     FROM contact_details WHERE user_id = @0`,
-    [userId]
-  );
+  const { contactDetails: QContactDetails } = await import('../queries');
+  const contactRows = await QContactDetails.getContactDetailsByUserId(userId);
 
   if (contactRows.length > 0) {
     const contact = contactRows[0];
@@ -304,12 +277,8 @@ async function fetchUserSourceData(userId: string, userRoles: string[]): Promise
   }
 
   // Get addresses (postal and residential)
-  const addressRows = await AppDataSource.query(
-    `SELECT address_type, unit_number, building_name, street_number, street_name,
-            address_line_1, address_line_2, suburb, city, region, postal_code, country
-     FROM addresses WHERE user_id = @0`,
-    [userId]
-  );
+  const { addresses: QAddresses } = await import('../queries');
+  const addressRows = await QAddresses.getAddressesByUserId(Number(userId));
 
   for (const addr of addressRows) {
     const addressData = {
@@ -334,31 +303,28 @@ async function fetchUserSourceData(userId: string, userRoles: string[]): Promise
   }
 
   // Get employment details
-  const employmentRows = await AppDataSource.query(
-    `SELECT employment_status, occupation, employer_name, income_frequency,
-            total_monthly_income, married_in_community_of_property,
-            srcfunds_salary, srcfunds_business, srcfunds_investment, srcfunds_pension,
-            srcfunds_other, srcfunds_other_description
-     FROM employment_details WHERE user_id = @0`,
-    [userId]
-  );
+  const { employmentDetails: QEmploymentDetails } = await import('../queries');
+  const employmentResult = await QEmploymentDetails.getEmploymentDetailsByUserId(Number(userId));
+  const employmentRows = employmentResult ? [employmentResult] : [];
 
   if (employmentRows.length > 0) {
     const emp = employmentRows[0];
-    sourceData.employment = {
-      employment_status: emp.employment_status,
-      occupation: emp.occupation,
-      employer_name: emp.employer_name,
-      income_frequency: emp.income_frequency,
-      total_monthly_income: emp.total_monthly_income,
-      married_in_community_of_property: emp.married_in_community_of_property,
-      srcfunds_salary: emp.srcfunds_salary,
-      srcfunds_business: emp.srcfunds_business,
-      srcfunds_investment: emp.srcfunds_investment,
-      srcfunds_pension: emp.srcfunds_pension,
-      srcfunds_other: emp.srcfunds_other,
-      srcfunds_other_description: emp.srcfunds_other_description
-    };
+    if (emp) {
+      sourceData.employment = {
+        employment_status: emp.employment_status,
+        occupation: emp.occupation,
+        employer_name: emp.employer_name,
+        income_frequency: emp.income_frequency,
+        total_monthly_income: emp.total_monthly_income,
+        married_in_community_of_property: emp.married_in_community_of_property,
+        srcfunds_salary: emp.srcfunds_salary,
+        srcfunds_business: emp.srcfunds_business,
+        srcfunds_investment: emp.srcfunds_investment,
+        srcfunds_pension: emp.srcfunds_pension,
+        srcfunds_other: emp.srcfunds_other,
+        srcfunds_other_description: emp.srcfunds_other_description
+      };
+    }
   }
 
   return sourceData;

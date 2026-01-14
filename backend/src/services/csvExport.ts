@@ -1,4 +1,3 @@
-import { AppDataSource } from '../config/typeorm.ops';
 import { formatFieldValue } from './formatters';
 import type { FieldFormat, FormatOptions } from './formatters';
 
@@ -280,59 +279,18 @@ export async function fetchAllApplicationsForExport(
 ): Promise<{ applications: ApplicationRow[]; columns: CSVColumn[]; productName: string }> {
   console.log('[CSV_EXPORT] Starting export with filters:', { productKey, agentId });
   
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const { applications: QApplications } = await import('../queries');
 
   // Agent applications
-  let agentQuery = `
-    SELECT 
-      aa.id,
-      aa.status,
-      aa.submitted_at,
-      aa.created_at,
-      aa.updated_at,
-      u.email as client_email,
-      u.cell_phone as client_phone,
-      p.name as product_name,
-      p.key_slug as product_key,
-      COALESCE(afd.json_schema, fd.json_schema) as json_schema
-    FROM agent_applications aa
-    JOIN users u ON u.id = aa.client_id
-    JOIN products p ON p.id = aa.product_id
-    LEFT JOIN agent_form_definitions afd ON afd.id = aa.form_definition_id
-    LEFT JOIN form_definitions fd ON fd.product_id = aa.product_id AND fd.is_active = 1
-    WHERE aa.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')
-  `;
-  const agentParams: any[] = [];
-  let agentIdx = 0;
-  if (productKey) { agentQuery += ` AND p.key_slug = @${agentIdx}`; agentParams.push(productKey); agentIdx++; }
-  if (agentId) { agentQuery += ` AND aa.agent_id = @${agentIdx}`; agentParams.push(agentId); agentIdx++; }
-  agentQuery += ' ORDER BY aa.created_at DESC';
-  const agentApps = await AppDataSource.query(agentQuery, agentParams);
+  const agentApps = await QApplications.getAgentApplicationsForExport({
+    ...(productKey && { productKey }),
+    ...(agentId && { agentId: Number(agentId) })
+  });
 
   // Regular applications
-  let userQuery = `
-    SELECT 
-      a.id,
-      a.status,
-      a.submitted_at,
-      a.created_at,
-      a.updated_at,
-      u.email as client_email,
-      u.cell_phone as client_phone,
-      p.name as product_name,
-      p.key_slug as product_key,
-      fd.json_schema
-    FROM applications a
-    JOIN users u ON u.id = a.user_id
-    JOIN products p ON p.id = a.product_id
-    LEFT JOIN form_definitions fd ON fd.product_id = a.product_id AND fd.is_active = 1
-    WHERE a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')
-  `;
-  const userParams: any[] = [];
-  let userIdx = 0;
-  if (productKey) { userQuery += ` AND p.key_slug = @${userIdx}`; userParams.push(productKey); userIdx++; }
-  userQuery += ' ORDER BY a.created_at DESC';
-  const userApps = await AppDataSource.query(userQuery, userParams);
+  const userApps = await QApplications.getUserApplicationsForExport({
+    ...(productKey && { productKey })
+  });
 
   const applications = [...agentApps, ...userApps];
 
@@ -378,29 +336,14 @@ export async function fetchAllApplicationsForExport(
 
   // Fetch answers from both sources
   const appIds = applications.map((a: any) => a.id);
-  const placeholders = appIds.map((_, i) => `@${i}`).join(',');
-  const agentAnswersSql = appIds.length ? `
-    SELECT application_id, field_key, field_value FROM agent_application_answers WHERE application_id IN (${placeholders})
-  ` : '';
-  const userAnswersSql = appIds.length ? `
-    SELECT application_id, field_key, field_value FROM application_answers WHERE application_id IN (${placeholders})
-  ` : '';
   
-  // Fetch section answers (repeater sections like debt_obligations, assets)
-  const agentSectionAnswersSql = appIds.length ? `
-    SELECT application_id, section_key, section_data FROM agent_application_section_answers WHERE application_id IN (${placeholders})
-  ` : '';
-  const userSectionAnswersSql = appIds.length ? `
-    SELECT application_id, section_key, section_data FROM application_section_answers WHERE application_id IN (${placeholders})
-  ` : '';
-
   console.log('[CSV_EXPORT] Fetching answers for app IDs:', appIds);
   
   const [agentAnswers, userAnswers, agentSectionAnswers, userSectionAnswers] = await Promise.all([
-    agentAnswersSql ? AppDataSource.query(agentAnswersSql, appIds) : Promise.resolve([]),
-    userAnswersSql ? AppDataSource.query(userAnswersSql, appIds) : Promise.resolve([]),
-    agentSectionAnswersSql ? AppDataSource.query(agentSectionAnswersSql, appIds) : Promise.resolve([]),
-    userSectionAnswersSql ? AppDataSource.query(userSectionAnswersSql, appIds) : Promise.resolve([]),
+    QApplications.getAgentApplicationAnswersForExport(appIds),
+    QApplications.getUserApplicationAnswersForExport(appIds),
+    QApplications.getAgentApplicationSectionAnswersForExport(appIds),
+    QApplications.getUserApplicationSectionAnswersForExport(appIds),
   ]);
 
   console.log('[CSV_EXPORT] Answers fetched:', {
@@ -459,13 +402,7 @@ export async function fetchAllApplicationsForExport(
   });
 
   // Fetch documents for all applications
-  const docsSql = appIds.length ? `
-    SELECT application_id, doc_key, file_path, size_bytes, created_at 
-    FROM application_documents 
-    WHERE application_id IN (${placeholders})
-  ` : '';
-
-  const docs = docsSql ? await AppDataSource.query(docsSql, appIds) : [];
+  const docs = await QApplications.getApplicationDocumentsBulkForExport(appIds);
 
   const documentsByAppId: Record<string, Record<string, any>> = {};
   for (const doc of docs) {
@@ -548,38 +485,9 @@ export async function fetchAgentApplicationsForExportOld(
   agentId: string,
   productKey?: string
 ): Promise<{ applications: ApplicationRow[]; columns: CSVColumn[]; productName: string }> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-  // Build query with optional product filter
-  let query = `
-    SELECT 
-      aa.id,
-      aa.status,
-      aa.submitted_at,
-      aa.created_at,
-      aa.updated_at,
-      u.email as client_email,
-      u.cell_phone as client_phone,
-      p.name as product_name,
-      p.key_slug as product_key,
-      afd.json_schema
-    FROM agent_applications aa
-    JOIN users u ON u.id = aa.client_id
-    JOIN products p ON p.id = aa.product_id
-    JOIN agent_form_definitions afd ON afd.id = aa.form_definition_id
-    WHERE aa.agent_id = @0
-  `;
+  const { applications: QApplications } = await import('../queries');
   
-  const params: any[] = [agentId];
-  
-  if (productKey) {
-    query += ' AND p.key_slug = @1';
-    params.push(productKey);
-  }
-  
-  query += ' ORDER BY aa.created_at DESC';
-  
-  const applications = await AppDataSource.query(query, params);
+  const applications = await QApplications.getAgentApplicationsForExportOld(agentId, productKey);
   
   if (applications.length === 0) {
     return {
@@ -599,13 +507,7 @@ export async function fetchAgentApplicationsForExportOld(
   // Fetch answers for all applications
   const applicationIds = applications.map((app: any) => app.id);
   
-  const answersQuery = `
-    SELECT application_id, field_key, field_value
-    FROM agent_application_answers
-    WHERE application_id IN (${applicationIds.map((_: any, i: number) => `@${i}`).join(',')})
-  `;
-  
-  const answersRows = await AppDataSource.query(answersQuery, applicationIds);
+  const answersRows = await QApplications.getAgentApplicationAnswersForExport(applicationIds);
 
   // Group answers by application_id
   const answersByAppId: Record<string, Record<string, any>> = {};

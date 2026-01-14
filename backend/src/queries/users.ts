@@ -81,8 +81,105 @@ export async function findUserByIdWithHash(userId: string | number) {
 	return runQuery<any>('SELECT TOP 1 id, email, password_hash FROM users WHERE id=@0', [userId]);
 }
 
-export async function updatePasswordHash(userId: number, newHash: string) {
-	return runQuery<any>('UPDATE users SET password_hash=@0 WHERE id=@1', [newHash, userId]);
+export async function updatePasswordHash(userId: number | string, newHash: string) {
+	return runQuery<any>('UPDATE users SET password_hash=@0, updated_at=GETUTCDATE() WHERE id=@1', [newHash, userId]);
+}
+
+/**
+ * Get user password hash and PayToday ID (for password change check)
+ */
+export async function getUserPasswordAndPayTodayId(userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 password_hash, paytoday_user_id FROM users WHERE id=@0',
+		[userId]
+	);
+}
+
+/**
+ * Get user for password change (with password hash and PayToday ID)
+ */
+export async function getUserForPasswordChange(userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 id, email, password_hash, paytoday_user_id FROM users WHERE id=@0',
+		[userId]
+	);
+}
+
+/**
+ * Get user for email change
+ */
+export async function getUserForEmailChange(userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 id, email FROM users WHERE id=@0',
+		[userId]
+	);
+}
+
+/**
+ * Check if email exists excluding user ID
+ */
+export async function checkEmailExistsExcludingUser(email: string, excludeUserId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 id FROM users WHERE email=@0 AND id!=@1',
+		[email.toLowerCase(), excludeUserId]
+	);
+}
+
+/**
+ * Set pending email change
+ */
+export async function setPendingEmailChange(userId: number | string, newEmail: string, token: string, expiresAt: Date): Promise<void> {
+	return runQuery<void>(
+		`UPDATE users
+		SET pending_email=@1, email_change_token=@2, email_change_token_expires_at=@3, updated_at=GETUTCDATE()
+		WHERE id=@0`,
+		[userId, newEmail.toLowerCase(), token, expiresAt]
+	);
+}
+
+/**
+ * Clear pending email change
+ */
+export async function clearPendingEmailChange(userId: number | string): Promise<void> {
+	return runQuery<void>(
+		'UPDATE users SET pending_email=NULL, email_change_token=NULL, email_change_token_expires_at=NULL WHERE id=@0',
+		[userId]
+	);
+}
+
+/**
+ * Get user by email change token
+ */
+export async function getUserByEmailChangeToken(token: string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT TOP 1 id, email, pending_email, email_change_token_expires_at
+		FROM users
+		WHERE email_change_token=@0`,
+		[token]
+	);
+}
+
+/**
+ * Update user email and clear pending email change
+ */
+export async function updateUserEmail(userId: number | string, newEmail: string): Promise<void> {
+	return runQuery<void>(
+		`UPDATE users
+		SET email=@1, pending_email=NULL, email_change_token=NULL, email_change_token_expires_at=NULL,
+		email_verified_at=GETUTCDATE(), updated_at=GETUTCDATE()
+		WHERE id=@0`,
+		[userId, newEmail.toLowerCase()]
+	);
+}
+
+/**
+ * Update contact details email
+ */
+export async function updateContactDetailsEmail(userId: number | string, newEmail: string): Promise<void> {
+	return runQuery<void>(
+		'UPDATE contact_details SET email=@1, updated_at=GETUTCDATE() WHERE user_id=@0',
+		[userId, newEmail.toLowerCase()]
+	);
 }
 
 export async function findUserForResetByEmail(email: string) {
@@ -402,6 +499,68 @@ export async function getUserById(userId: string | number) {
 }
 
 /**
+ * Get user basic info for profile (legacy endpoint)
+ */
+export async function getUserBasicForProfile(userId: string | number): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 id, email, cell_phone, roles, password_reset_required FROM users WHERE id=@0',
+		[userId]
+	);
+}
+
+/**
+ * Get user data for prefill (includes agent_number, first_name, last_name)
+ */
+export async function getUserForPrefill(userId: string | number): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 id, email, cell_phone, agent_number, first_name, last_name FROM users WHERE id=@0',
+		[userId]
+	);
+}
+
+/**
+ * Get user complete profile (normalized tables)
+ */
+export async function getUserCompleteProfile(userId: string | number): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT id, email, cell_phone, roles, kyc_status, kyc_passed_at, kyc_valid_until, 
+		email_verified_at, created_at, updated_at
+		FROM users WHERE id=@0`,
+		[userId]
+	);
+}
+
+/**
+ * Update user cell phone
+ */
+export async function updateUserCellPhone(userId: string | number, cellPhone: string | null): Promise<void> {
+	return runQuery<void>(
+		'UPDATE users SET cell_phone=@1, updated_at=GETUTCDATE() WHERE id=@0',
+		[userId, cellPhone]
+	);
+}
+
+/**
+ * Get user by email (for integration)
+ */
+export async function getUserByEmailForIntegration(email: string): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 id FROM users WHERE email=@0',
+		[email.toLowerCase()]
+	);
+}
+
+/**
+ * Get user for integration (with KYC status)
+ */
+export async function getUserForIntegration(userId: string | number): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 id, email, cell_phone, kyc_status, kyc_passed_at, kyc_valid_until, created_at FROM users WHERE id=@0',
+		[userId]
+	);
+}
+
+/**
  * Get all users by role
  * @param role - Role to filter by (e.g., 'agent', 'admin', 'ops')
  * @returns Array of user rows
@@ -413,4 +572,523 @@ export async function getUsersByRole(role: string) {
 	);
 }
 
+/**
+ * Get user email by ID
+ * @param userId - User ID
+ * @returns User row with email
+ */
+export async function getUserEmail(userId: number | string) {
+	return runQuery<any>(
+		'SELECT email FROM users WHERE id = @0',
+		[userId]
+	);
+}
+
+/**
+ * Update user KYC status to PASSED
+ * @param userId - User ID
+ * @param passedAt - KYC passed timestamp
+ * @param validUntil - KYC valid until date
+ * @param kycSessionId - KYC session ID
+ * @returns Update result
+ */
+export async function updateUserKycStatusToPassed(
+	userId: number | string,
+	passedAt: Date,
+	validUntil: Date,
+	kycSessionId: number
+) {
+	return runQuery<any>(
+		`UPDATE users
+		 SET kyc_status='PASSED', kyc_passed_at=@1, kyc_valid_until=@2, last_kyc_session_id=@3
+		 WHERE id=@0`,
+		[userId, passedAt, validUntil, kycSessionId]
+	);
+}
+
+/**
+ * Update user KYC status to FAILED
+ * @param userId - User ID
+ * @param kycSessionId - KYC session ID
+ * @returns Update result
+ */
+export async function updateUserKycStatusToFailed(userId: number | string, kycSessionId: number) {
+	return runQuery<any>(
+		`UPDATE users
+		 SET kyc_status='FAILED', last_kyc_session_id=@1
+		 WHERE id=@0`,
+		[userId, kycSessionId]
+	);
+}
+
+/**
+ * Get user email and cell phone
+ * @param userId - User ID
+ * @returns User row with email, cell_phone
+ */
+export async function getUserEmailAndPhone(userId: number | string) {
+	return runQuery<any>(
+		'SELECT email, cell_phone FROM users WHERE id=@0',
+		[userId]
+	);
+}
+
+/**
+ * Clear expired email verification tokens
+ * @returns Update result
+ */
+export async function clearExpiredEmailVerificationTokens() {
+	return runQuery<any>(
+		`UPDATE users
+		 SET email_verification_token = NULL,
+		     email_verification_expires_at = NULL
+		 WHERE email_verification_token IS NOT NULL
+		   AND email_verification_expires_at IS NOT NULL
+		   AND email_verification_expires_at < GETUTCDATE()`
+	);
+}
+
+/**
+ * Count expired email verification tokens
+ * @returns Count result
+ */
+export async function countExpiredEmailVerificationTokens() {
+	return runQuery<any>(
+		`SELECT COUNT(*) as count
+		 FROM users
+		 WHERE email_verification_token IS NOT NULL
+		   AND email_verification_expires_at IS NOT NULL
+		   AND email_verification_expires_at < GETUTCDATE()
+		   AND email_verified_at IS NULL`
+	);
+}
+
+/**
+ * Reset failed login attempts for user
+ * @param email - User email
+ * @returns Update result
+ */
+export async function resetFailedLoginAttempts(email: string) {
+	const emailLower = email.toLowerCase();
+	return runQuery<any>(
+		`UPDATE users 
+		 SET failed_login_attempts=0, 
+		     failed_login_window_start=NULL,
+		     account_locked_until=NULL
+		 WHERE email=@0`,
+		[emailLower]
+	);
+}
+
+/**
+ * List agent's clients (simple version - for agents.ts)
+ */
+export async function listAgentClients(agentId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT 
+			u.id,
+			u.email,
+			u.cell_phone,
+			u.onboarded_by_agent_id,
+			u.kyc_status,
+			CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
+			CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
+			u.last_kyc_session_id,
+			CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+			CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+		FROM users u
+		WHERE u.onboarded_by_agent_id = @0
+		ORDER BY u.created_at DESC`,
+		[agentId]
+	);
+}
+
+/**
+ * Search all users (for agent client linking)
+ */
+export async function searchUsersForAgent(searchQuery: string, agentId: number | string): Promise<any[]> {
+	const search = `%${searchQuery.trim()}%`;
+	return runQuery<any>(
+		`SELECT
+			u.id,
+			CONCAT(ISNULL(u.first_name, ''), ' ', ISNULL(u.last_name, '')) as client_name,
+			u.email as client_email,
+			u.cell_phone as client_phone,
+			u.kyc_status,
+			u.onboarded_by_agent_id,
+			i.id_number as client_id_number,
+			u.created_at,
+			u.updated_at,
+			CASE 
+				WHEN u.onboarded_by_agent_id = @1 THEN 'linked'
+				WHEN u.onboarded_by_agent_id IS NULL THEN 'available'
+				ELSE 'linked_to_other'
+			END as link_status
+		FROM users u
+		LEFT JOIN identities i ON u.id = i.user_id
+		WHERE 
+			(u.email LIKE @0
+			OR u.cell_phone LIKE @0
+			OR u.first_name LIKE @0
+			OR u.last_name LIKE @0
+			OR i.id_number LIKE @0)
+		ORDER BY 
+			CASE WHEN u.onboarded_by_agent_id = @1 THEN 0 ELSE 1 END,
+			u.created_at DESC`,
+		[search, agentId]
+	);
+}
+
+/**
+ * Get user by phone number
+ */
+export async function getUserByPhone(phone: string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT TOP 1 id, email FROM users WHERE cell_phone = @0`,
+		[phone]
+	);
+}
+
+/**
+ * Get user by ID number (via identities join)
+ */
+export async function getUserByIdNumber(idNumber: string, idType?: string): Promise<any[]> {
+	if (idType === 'NATIONAL_ID') {
+		return runQuery<any>(
+			`SELECT TOP 1 u.id, u.email 
+			FROM identities i
+			JOIN users u ON i.user_id = u.id
+			WHERE i.id_number = @0 AND i.id_type IN ('NATIONAL_ID', 'ID_CARD')`,
+			[idNumber]
+		);
+	} else if (idType) {
+		return runQuery<any>(
+			`SELECT TOP 1 u.id, u.email 
+			FROM identities i
+			JOIN users u ON i.user_id = u.id
+			WHERE i.id_number = @0 AND i.id_type = @1`,
+			[idNumber, idType]
+		);
+	} else {
+		return runQuery<any>(
+			`SELECT TOP 1 u.id, u.email 
+			FROM identities i
+			JOIN users u ON i.user_id = u.id
+			WHERE i.id_number = @0`,
+			[idNumber]
+		);
+	}
+}
+
+/**
+ * Insert user for agent (agent-created client)
+ */
+export async function insertUserForAgent(params: {
+	email: string | null;
+	username: string;
+	passwordHash: string;
+	rolesJson: string;
+	cellPhone: string | null;
+	firstName: string | null;
+	lastName: string | null;
+	idNumber: string | null;
+	onboardedByAgentId: number | string;
+}): Promise<{ id: number }[]> {
+	return runQuery<any>(
+		`INSERT INTO users (email, username, password_hash, roles, cell_phone, first_name, last_name, id_number, email_verified_at, onboarded_by_agent_id)
+		OUTPUT INSERTED.id
+		VALUES (@0, @1, @2, @3, @4, @5, @6, @7, GETUTCDATE(), @8)`,
+		[
+			params.email ? params.email.toLowerCase() : null,
+			params.username,
+			params.passwordHash,
+			params.rolesJson,
+			params.cellPhone,
+			params.firstName,
+			params.lastName,
+			params.idNumber,
+			params.onboardedByAgentId
+		]
+	);
+}
+
+/**
+ * Update user's onboarded_by_agent_id (link client to agent)
+ */
+export async function linkUserToAgent(userId: number | string, agentId: number | string): Promise<void> {
+	await runQuery<void>(
+		`UPDATE users SET onboarded_by_agent_id = @0, updated_at = GETUTCDATE() WHERE id = @1 AND onboarded_by_agent_id IS NULL`,
+		[agentId, userId]
+	);
+}
+
+/**
+ * Unlink client from agent
+ */
+export async function unlinkClientFromAgent(clientId: number | string, agentId: number | string): Promise<void> {
+	await runQuery<void>(
+		`UPDATE users SET onboarded_by_agent_id = NULL, updated_at = GETUTCDATE() WHERE id = @0 AND onboarded_by_agent_id = @1`,
+		[clientId, agentId]
+	);
+}
+
+/**
+ * Get agent's clients (full version with all fields for agent-client-management.ts)
+ */
+export async function getAgentClientsFull(agentId: number | string, searchQuery?: string, isOpsOrAdmin?: boolean): Promise<any[]> {
+	if (isOpsOrAdmin) {
+		// OPS and ADMIN see ALL agent-onboarded clients
+		if (searchQuery && searchQuery.trim().length > 0) {
+			const search = `%${searchQuery.trim()}%`;
+			return runQuery<any>(
+				`SELECT
+					u.id,
+					u.email,
+					u.cell_phone,
+					u.onboarded_by_agent_id,
+					u.kyc_status,
+					CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
+					CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
+					u.last_kyc_session_id,
+					CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+				FROM users u
+				WHERE u.onboarded_by_agent_id IS NOT NULL
+					AND (u.email LIKE @0 OR u.cell_phone LIKE @0)
+				ORDER BY u.created_at DESC`,
+				[search]
+			);
+		} else {
+			return runQuery<any>(
+				`SELECT
+					u.id,
+					u.email,
+					u.cell_phone,
+					u.onboarded_by_agent_id,
+					u.kyc_status,
+					CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
+					CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
+					u.last_kyc_session_id,
+					CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+				FROM users u
+				WHERE u.onboarded_by_agent_id IS NOT NULL
+				ORDER BY u.created_at DESC`
+			);
+		}
+	} else {
+		// Regular agents see only their own clients
+		if (searchQuery && searchQuery.trim().length > 0) {
+			const search = `%${searchQuery.trim()}%`;
+			return runQuery<any>(
+				`SELECT
+					u.id,
+					u.email,
+					u.cell_phone,
+					u.onboarded_by_agent_id,
+					u.kyc_status,
+					CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
+					CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
+					u.last_kyc_session_id,
+					CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+				FROM users u
+				WHERE u.onboarded_by_agent_id = @0
+					AND (u.email LIKE @1 OR u.cell_phone LIKE @1)
+				ORDER BY u.created_at DESC`,
+				[agentId, search]
+			);
+		} else {
+			return runQuery<any>(
+				`SELECT
+					u.id,
+					u.email,
+					u.cell_phone,
+					u.onboarded_by_agent_id,
+					u.kyc_status,
+					CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
+					CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
+					u.last_kyc_session_id,
+					CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+				FROM users u
+				WHERE u.onboarded_by_agent_id = @0
+				ORDER BY u.created_at DESC`,
+				[agentId]
+			);
+		}
+	}
+}
+
+/**
+ * Get client details by ID (for agent)
+ */
+export async function getClientDetailsById(userId: number | string, agentId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT 
+			u.id,
+			u.email,
+			u.cell_phone,
+			u.onboarded_by_agent_id,
+			u.kyc_status,
+			CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
+			CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
+			u.last_kyc_session_id,
+			CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+			CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+		FROM users u
+		WHERE u.id = @0 AND u.onboarded_by_agent_id = @1`,
+		[userId, agentId]
+	);
+}
+
+/**
+ * Get user by email/phone/idNumber (for agent client management)
+ */
+export async function getUserForAgentClientManagement(params: {
+	email?: string;
+	phone?: string;
+	idNumber?: string;
+	idType?: string;
+}): Promise<any[]> {
+	if (params.email) {
+		const emailLower = params.email.toLowerCase();
+		return runQuery<any>(
+			`SELECT TOP 1 
+				id,
+				email,
+				cell_phone,
+				username,
+				onboarded_by_agent_id,
+				kyc_status,
+				created_at
+			FROM users 
+			WHERE email = @0`,
+			[emailLower]
+		);
+	} else if (params.phone) {
+		return runQuery<any>(
+			`SELECT TOP 1 
+				id,
+				email,
+				cell_phone,
+				username,
+				onboarded_by_agent_id,
+				kyc_status,
+				created_at
+			FROM users 
+			WHERE cell_phone = @0`,
+			[params.phone]
+		);
+	} else if (params.idNumber) {
+		if (params.idType === 'NATIONAL_ID') {
+			return runQuery<any>(
+				`SELECT TOP 1 
+					u.id,
+					u.email,
+					u.cell_phone,
+					u.username,
+					u.onboarded_by_agent_id,
+					u.kyc_status,
+					u.created_at
+				FROM users u
+				INNER JOIN identities i ON i.user_id = u.id
+				WHERE i.id_number = @0 AND i.id_type IN ('NATIONAL_ID', 'ID_CARD')`,
+				[params.idNumber]
+			);
+		} else if (params.idType) {
+			return runQuery<any>(
+				`SELECT TOP 1 
+					u.id,
+					u.email,
+					u.cell_phone,
+					u.username,
+					u.onboarded_by_agent_id,
+					u.kyc_status,
+					u.created_at
+				FROM users u
+				INNER JOIN identities i ON i.user_id = u.id
+				WHERE i.id_number = @0 AND i.id_type = @1`,
+				[params.idNumber, params.idType]
+			);
+		} else {
+			return runQuery<any>(
+				`SELECT TOP 1 
+					u.id,
+					u.email,
+					u.cell_phone,
+					u.username,
+					u.onboarded_by_agent_id,
+					u.kyc_status,
+					u.created_at
+				FROM users u
+				INNER JOIN identities i ON i.user_id = u.id
+				WHERE i.id_number = @0`,
+				[params.idNumber]
+			);
+		}
+	}
+	return Promise.resolve([]);
+}
+
+/**
+ * Check if email exists (excluding specific user ID)
+ */
+export async function checkEmailExistsExcludingUserId(email: string, excludeUserId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT TOP 1 id FROM users WHERE email = @0 AND id != @1`,
+		[email.toLowerCase(), excludeUserId]
+	);
+}
+
+/**
+ * Update client fields (for agent client management)
+ */
+export async function updateClientFields(userId: number | string, agentId: number | string, fields: {
+	firstName?: string;
+	lastName?: string;
+	email?: string;
+	cellPhone?: string | null;
+	idNumber?: string | null;
+}): Promise<void> {
+	const updates: string[] = [];
+	const params: any[] = [];
+	let paramIndex = 0;
+
+	if (fields.firstName !== undefined) {
+		updates.push(`first_name = @${paramIndex}`);
+		params.push(fields.firstName);
+		paramIndex++;
+	}
+	if (fields.lastName !== undefined) {
+		updates.push(`last_name = @${paramIndex}`);
+		params.push(fields.lastName);
+		paramIndex++;
+	}
+	if (fields.email !== undefined) {
+		updates.push(`email = @${paramIndex}`);
+		params.push(fields.email.toLowerCase());
+		paramIndex++;
+	}
+	if (fields.cellPhone !== undefined) {
+		updates.push(`cell_phone = @${paramIndex}`);
+		params.push(fields.cellPhone);
+		paramIndex++;
+	}
+	if (fields.idNumber !== undefined) {
+		updates.push(`id_number = @${paramIndex}`);
+		params.push(fields.idNumber);
+		paramIndex++;
+	}
+
+	if (updates.length === 0) return;
+
+	updates.push(`updated_at = GETUTCDATE()`);
+	params.push(userId, agentId);
+
+	await runQuery<void>(
+		`UPDATE users SET ${updates.join(', ')} WHERE id = @${paramIndex} AND onboarded_by_agent_id = @${paramIndex + 1}`,
+		params
+	);
+}
 

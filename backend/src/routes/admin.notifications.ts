@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
 import { audit } from '../services/audit';
+import { notifications as QNotifications } from '../queries';
 
 const router = Router();
 
@@ -20,25 +20,22 @@ router.post('/notifications', requireAuth, requireRole('admin'), writeLimiter, a
   }).safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'invalid_request', details: body.error.format() });
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const scheduled_at = body.data.scheduledAt ? new Date(body.data.scheduledAt) : null;
-    const ins = await AppDataSource.query(
-      `INSERT INTO notifications (title, body, audience, scheduled_at, status, created_by)
-       OUTPUT INSERTED.id
-       VALUES (@0, @1, @2, @3, @4, @5)`,
-      [body.data.title, body.data.body, JSON.stringify(body.data.audience ?? null), scheduled_at, scheduled_at ? 'SCHEDULED' : 'DRAFT', (req as any).user.id]
-    );
+    const ins = await QNotifications.createNotification({
+      title: body.data.title,
+      body: body.data.body,
+      audience: JSON.stringify(body.data.audience ?? null),
+      scheduledAt: scheduled_at,
+      status: scheduled_at ? 'SCHEDULED' : 'DRAFT',
+      createdBy: (req as any).user.id
+    });
     const notifId = Number(ins[0]?.id);
     // Seed deliveries if explicit userIds provided
     if (Array.isArray(body.data.userIds) && body.data.userIds.length) {
-      const values: any[] = [];
-      for (const uid of body.data.userIds) values.push([notifId, String(uid)]);
-      const chunks = values.map(() => '(?, ?, \"PENDING\")').join(',');
-      const flat = values.flatMap((v) => [v[0], v[1]]);
-      await AppDataSource.query(
-        `INSERT INTO notification_deliveries (notification_id, user_id, status) VALUES ${chunks}`.replace(/\\\"/g, '"'),
-        flat
-      );
+      await QNotifications.bulkInsertNotificationDeliveries({
+        notificationId: notifId,
+        userIds: body.data.userIds
+      });
     }
     await audit({ actorId: (req as any).user.id, action: 'admin.notifications.create', resourceType: 'notification', resourceId: String(notifId), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { deliveriesSeeded: Array.isArray(body.data.userIds) ? body.data.userIds.length : 0 } });
     res.status(201).json({ id: notifId });
@@ -58,24 +55,21 @@ router.post('/notifications/bulk', requireAuth, requireRole('admin'), writeLimit
   }).safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'invalid_request', details: body.error.format() });
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const ins = await AppDataSource.query(
-      `INSERT INTO notifications (title, body, audience, status, created_by)
-       OUTPUT INSERTED.id
-       VALUES (@0, @1, NULL, 'DRAFT', @2)`,
-      [body.data.title, body.data.body, (req as any).user.id]
-    );
+    const ins = await QNotifications.createNotification({
+      title: body.data.title,
+      body: body.data.body,
+      audience: null,
+      scheduledAt: null,
+      status: 'DRAFT',
+      createdBy: (req as any).user.id
+    });
     const notifId = Number(ins[0]?.id);
-    const values: any[] = [];
-    for (const uid of body.data.userIds) values.push([notifId, String(uid)]);
-    const chunks = values.map(() => '(?, ?, \"PENDING\")').join(',');
-    const flat = values.flatMap((v) => [v[0], v[1]]);
-    await AppDataSource.query(
-      `INSERT INTO notification_deliveries (notification_id, user_id, status) VALUES ${chunks}`.replace(/\\\"/g, '"'),
-      flat
-    );
-    await audit({ actorId: (req as any).user.id, action: 'admin.notifications.bulk', resourceType: 'notification', resourceId: String(notifId), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { deliveries: values.length } });
-    res.status(201).json({ id: notifId, deliveries: values.length });
+    await QNotifications.bulkInsertNotificationDeliveries({
+      notificationId: notifId,
+      userIds: body.data.userIds
+    });
+    await audit({ actorId: (req as any).user.id, action: 'admin.notifications.bulk', resourceType: 'notification', resourceId: String(notifId), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { deliveries: body.data.userIds.length } });
+    res.status(201).json({ id: notifId, deliveries: body.data.userIds.length });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error(err);
@@ -86,8 +80,7 @@ router.post('/notifications/bulk', requireAuth, requireRole('admin'), writeLimit
 // GET /admin/notifications — list
 router.get('/notifications', requireAuth, requireRole('admin'), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rows = await AppDataSource.query('SELECT TOP 500 * FROM notifications ORDER BY created_at DESC');
+    const rows = await QNotifications.listNotifications(500);
     res.json({ items: rows });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -99,9 +92,8 @@ router.get('/notifications', requireAuth, requireRole('admin'), async (req, res)
 // GET /admin/notifications/:id/deliveries — list deliveries
 router.get('/notifications/:id/deliveries', requireAuth, requireRole('admin'), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const id = Number(req.params.id);
-    const rows = await AppDataSource.query('SELECT * FROM notification_deliveries WHERE notification_id=@0 ORDER BY id ASC', [id]);
+    const rows = await QNotifications.listNotificationDeliveries(id);
     res.json({ items: rows });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -111,5 +103,3 @@ router.get('/notifications/:id/deliveries', requireAuth, requireRole('admin'), a
 });
 
 export default router;
-
-

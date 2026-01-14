@@ -54,7 +54,7 @@ export async function fetchFormByProductId(productId: number, version?: number):
   return formJsonSchema.parse(parsed);
 }
 
-const SCALAR_TYPES = new Set(['text', 'numeric', 'boolean', 'date', 'dropdown', 'alphanumeric']);
+const SCALAR_TYPES = new Set(['text', 'numeric', 'boolean', 'date', 'dropdown', 'alphanumeric', 'signature']);
 
 function flattenGroupFields(fields: Field[], prefix: string, acc: Map<string, Field>): void {
   for (const f of fields) {

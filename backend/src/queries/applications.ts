@@ -1,6 +1,92 @@
 import { QueryRunner } from 'typeorm';
 import { runQuery, SqlParams } from './base';
 
+/**
+ * Get application by ID with full details.
+ * Replaces the old lookupApplication utility which checked both tables.
+ * Now uses unified applications table only.
+ * 
+ * @param applicationId - Application ID
+ * @param selectFields - Fields to select (default: common fields)
+ * @returns Application data or null if not found
+ */
+export async function getApplicationByIdWithFields(
+	applicationId: number | string,
+	selectFields: string = 'id, user_id, product_id, status, created_by_agent_id, application_type'
+) {
+	const rows = await runQuery<any>(
+		`SELECT TOP 1 ${selectFields} FROM applications WHERE id = @0`,
+		[applicationId]
+	);
+	return rows.length > 0 ? rows[0] : null;
+}
+
+/**
+ * Drop-in replacement for old lookupApplication utility.
+ * Returns app data without the isAgentApplication flag (no longer needed).
+ * 
+ * @param applicationId - Application ID
+ * @param selectFields - Fields to select
+ * @returns App data or null
+ */
+export async function lookupApplication(
+	applicationId: number | string,
+	selectFields: string = 'id, user_id, product_id, status'
+): Promise<{ app: any; isAgentApplication: boolean } | null> {
+	const rows = await runQuery<any>(
+		`SELECT TOP 1 ${selectFields}, application_type FROM applications WHERE id = @0`,
+		[applicationId]
+	);
+	
+	if (rows.length === 0) {
+		return null;
+	}
+	
+	// Return in old format for backward compatibility
+	return {
+		app: rows[0],
+		isAgentApplication: rows[0].application_type === 'AGENT'
+	};
+}
+
+/**
+ * Get applications created by a specific agent (with product and client details).
+ * Replaces old QAgentApplications.listAgentApplicationsByAgentId()
+ * 
+ * @param agentId - Agent's user ID
+ * @returns Array of applications created by the agent with product name and client info
+ */
+export async function getAgentCreatedApplications(agentId: number | string) {
+	return runQuery<any>(
+		`SELECT 
+			a.id,
+			a.user_id,
+			a.product_id,
+			a.form_definition_id,
+			a.status,
+			a.submitted_at,
+			a.rejection_reason,
+			a.created_at,
+			a.updated_at,
+			a.api_metadata,
+			a.computed_snapshot,
+			a.created_by_agent_id,
+			a.application_type,
+			p.name as product_name,
+			p.key_slug as product_key,
+			u.first_name as client_first_name,
+			u.last_name as client_last_name,
+			u.email as client_email,
+			u.cell_phone as client_phone
+		FROM applications a
+		LEFT JOIN products p ON p.id = a.product_id
+		LEFT JOIN users u ON u.id = a.user_id
+		WHERE a.created_by_agent_id = @0
+		ORDER BY a.created_at DESC`,
+		[agentId]
+	);
+}
+
 export async function getApplicationById(applicationId: number | string) {
 	return runQuery<any>(
 		'SELECT TOP 1 id, user_id, product_id, status FROM applications WHERE id=@0',
@@ -20,6 +106,254 @@ export async function ensureNoDraftForProduct(userId: string, productId: number)
 	return runQuery<any>(
 		`SELECT TOP 1 id, created_at FROM applications WHERE user_id=@0 AND product_id=@1 AND status='DRAFT' ORDER BY created_at DESC`,
 		[userId, productId]
+	);
+}
+
+/**
+ * Get existing draft application for agent/client/product
+ */
+export async function getExistingDraftApplication(agentId: number | string, clientUserId: number | string, productId: number): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT TOP 1 id, created_at FROM applications WHERE created_by_agent_id=@0 AND user_id=@1 AND product_id=@2 AND status='DRAFT' ORDER BY created_at DESC`,
+		[agentId, clientUserId, productId]
+	);
+}
+
+/**
+ * Create agent application (INSERT into unified applications table)
+ */
+export async function createAgentApplication(params: {
+	userId: number | string;
+	productId: number;
+	formDefinitionId: number;
+	agentId: number | string;
+}): Promise<{ id: number }[]> {
+	return runQuery<any>(
+		`INSERT INTO applications (user_id, product_id, form_definition_id, status, application_type, created_by_agent_id) OUTPUT INSERTED.id VALUES (@0,@1,@2,'DRAFT','AGENT',@3)`,
+		[params.userId, params.productId, params.formDefinitionId, params.agentId]
+	);
+}
+
+/**
+ * Get application by ID with client info (for agents)
+ */
+export async function getApplicationByIdWithClientInfo(applicationId: number, agentId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT 
+			a.id, 
+			a.user_id, 
+			a.product_id, 
+			a.status, 
+			a.created_by_agent_id, 
+			a.application_type, 
+			CONVERT(VARCHAR(33), a.created_at, 127) as created_at, 
+			CONVERT(VARCHAR(33), a.updated_at, 127) as updated_at, 
+			CONVERT(VARCHAR(33), a.submitted_at, 127) as submitted_at,
+			p.name as product_name, 
+			p.key_slug as product_key,
+			u.email as client_email, 
+			u.cell_phone as client_phone
+		FROM applications a
+		JOIN products p ON p.id = a.product_id
+		LEFT JOIN users u ON u.id = a.user_id
+		WHERE a.id = @0 AND a.created_by_agent_id = @1`,
+		[applicationId, agentId]
+	);
+}
+
+/**
+ * Get applications by client ID (for agent)
+ */
+export async function getApplicationsByClientId(agentId: number | string, clientId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT 
+			a.id,
+			a.status,
+			a.submitted_at,
+			a.created_at,
+			a.updated_at,
+			u.email as client_email,
+			u.cell_phone as client_phone,
+			p.name as product_name,
+			p.key_slug as product_key
+		FROM applications a
+		JOIN users u ON u.id = a.user_id
+		JOIN products p ON p.id = a.product_id
+		WHERE a.created_by_agent_id = @0 AND a.user_id = @1
+		ORDER BY a.created_at DESC`,
+		[agentId, clientId]
+	);
+}
+
+/**
+ * List applications for integration (with filters)
+ */
+export async function listApplicationsForIntegration(params: {
+	status?: string;
+	productId?: number;
+	productKey?: string;
+	userEmail?: string;
+	dateFrom?: string;
+	dateTo?: string;
+	offset: number;
+	limit: number;
+}): Promise<{ items: any[]; total: number }> {
+	const whereClauses: string[] = [];
+	const queryParams: any[] = [];
+	let paramIndex = 0;
+
+	if (params.status) {
+		whereClauses.push(`a.status = @${paramIndex}`);
+		queryParams.push(params.status);
+		paramIndex++;
+	}
+	if (params.productId) {
+		whereClauses.push(`a.product_id = @${paramIndex}`);
+		queryParams.push(params.productId);
+		paramIndex++;
+	}
+	if (params.productKey) {
+		whereClauses.push(`p.key_slug = @${paramIndex}`);
+		queryParams.push(params.productKey);
+		paramIndex++;
+	}
+	if (params.userEmail) {
+		whereClauses.push(`u.email = @${paramIndex}`);
+		queryParams.push(params.userEmail);
+		paramIndex++;
+	}
+	if (params.dateFrom) {
+		whereClauses.push(`a.created_at >= @${paramIndex}`);
+		queryParams.push(params.dateFrom);
+		paramIndex++;
+	}
+	if (params.dateTo) {
+		whereClauses.push(`a.created_at <= @${paramIndex}`);
+		queryParams.push(params.dateTo);
+		paramIndex++;
+	}
+
+	const whereClause = whereClauses.length > 0 ? 'WHERE ' + whereClauses.join(' AND ') : '';
+
+	// Count query
+	const countQuery = `
+		SELECT COUNT(*) as total
+		FROM applications a
+		LEFT JOIN users u ON u.id = a.user_id
+		LEFT JOIN products p ON p.id = a.product_id
+		${whereClause}
+	`;
+
+	const countResult = await runQuery<any>(countQuery, queryParams);
+	const total = Number(countResult[0]?.total || 0);
+
+	// Data query
+	const offsetIdx = paramIndex;
+	const limitIdx = paramIndex + 1;
+	const dataQuery = `
+		SELECT 
+			a.id, 
+			a.user_id, 
+			a.product_id, 
+			a.status, 
+			a.created_at, 
+			a.updated_at,
+			u.email as user_email,
+			p.name as product_name,
+			p.key_slug as product_key,
+			a.application_type
+		FROM applications a
+		LEFT JOIN users u ON u.id = a.user_id
+		LEFT JOIN products p ON p.id = a.product_id
+		${whereClause}
+		ORDER BY a.created_at DESC
+		OFFSET @${offsetIdx} ROWS
+		FETCH NEXT @${limitIdx} ROWS ONLY
+	`;
+
+	const items = await runQuery<any>(dataQuery, [...queryParams, params.offset, params.limit]);
+
+	return { items, total };
+}
+
+/**
+ * Get application details for integration (answers, sections, documents, KYC data)
+ * Note: This function uses dynamic imports to avoid circular dependencies
+ */
+export async function getApplicationDetailsForIntegration(applicationId: number): Promise<{
+	answers: any[];
+	sections: any[];
+	documents: any[];
+	kycSession: any[];
+	identity: any[];
+	selfieComparisons: any[];
+	addresses: any[];
+	employment: any[];
+	contact: any[];
+}> {
+	const app = await getApplicationById(applicationId);
+	const userId = app && app.length > 0 ? app[0].user_id : null;
+
+	// Dynamic imports to avoid circular dependencies
+	const { getSelfieComparisonsByUserId } = await import('./kycSessions');
+	const { getIdentityForIntegration } = await import('./identities');
+
+	const [answers, sections, documents, kycSession, identity, selfieComparisons, addresses, employment, contact] = await Promise.all([
+		runQuery<any>(`SELECT field_key, field_value FROM application_answers WHERE application_id=@0`, [applicationId]),
+		runQuery<any>(`SELECT section_key, section_data FROM application_section_answers WHERE application_id=@0`, [applicationId]),
+		runQuery<any>(`SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0`, [applicationId]),
+		userId ? runQuery<any>('SELECT TOP 1 id, status, notes, created_at FROM kyc_sessions WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
+		userId ? getIdentityForIntegration(userId) : Promise.resolve([]),
+		userId ? getSelfieComparisonsByUserId(userId) : Promise.resolve([]),
+		userId ? runQuery<any>('SELECT * FROM addresses WHERE user_id=@0 ORDER BY is_primary DESC, created_at DESC', [userId]) : Promise.resolve([]),
+		userId ? runQuery<any>('SELECT TOP 1 * FROM employment_details WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
+		userId ? runQuery<any>('SELECT TOP 1 mobile_country_code, mobile_number, email, allow_email, allow_sms, allow_phone, allow_direct_mail, created_at, updated_at FROM contact_details WHERE user_id=@0', [userId]) : Promise.resolve([]),
+	]);
+
+	return {
+		answers,
+		sections,
+		documents,
+		kycSession,
+		identity,
+		selfieComparisons,
+		addresses,
+		employment,
+		contact
+	};
+}
+
+/**
+ * Check if application exists (simple check)
+ */
+export async function checkApplicationExists(applicationId: number): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 1 FROM applications WHERE id=@0',
+		[applicationId]
+	);
+}
+
+/**
+ * Create application (for integration)
+ */
+export async function createApplicationForIntegration(params: {
+	userId: number;
+	productId: number;
+	formDefinitionId: number;
+}): Promise<{ id: number }[]> {
+	return runQuery<any>(
+		'INSERT INTO applications (user_id, product_id, form_definition_id, status) OUTPUT INSERTED.id VALUES (@0, @1, @2, @3)',
+		[params.userId, params.productId, params.formDefinitionId, 'DRAFT']
+	);
+}
+
+/**
+ * Update application status (for integration)
+ */
+export async function updateApplicationStatusForIntegration(applicationId: number, status: string): Promise<void> {
+	return runQuery<void>(
+		'UPDATE applications SET status=@1, updated_at=GETUTCDATE() WHERE id=@0',
+		[applicationId, status]
 	);
 }
 
@@ -185,9 +519,9 @@ export async function updateApplicationSubmission(
 	isAgentApplication: boolean,
 	runner?: QueryRunner
 ) {
-	const tableName = isAgentApplication ? 'agent_applications' : 'applications';
+	// Always use unified applications table (isAgentApplication kept for backward compatibility but ignored)
 	return runQuery<any>(
-		`UPDATE ${tableName} SET status='SUBMITTED', computed_snapshot = @0, updated_at = GETUTCDATE() WHERE id=@1`,
+		`UPDATE applications SET status='SUBMITTED', computed_snapshot = @0, updated_at = GETUTCDATE() WHERE id=@1`,
 		[snapshot, applicationId],
 		runner
 	);
@@ -207,9 +541,9 @@ export async function checkApplicationAnswerExists(
 	isAgentApplication: boolean,
 	runner?: QueryRunner
 ) {
-	const answersTable = isAgentApplication ? 'agent_application_answers' : 'application_answers';
+	// Always use unified application_answers table (isAgentApplication kept for backward compatibility but ignored)
 	return runQuery<any>(
-		`SELECT TOP 1 1 FROM ${answersTable} WHERE application_id=@0 AND field_key=@1`,
+		`SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1`,
 		[applicationId, fieldKey],
 		runner
 	);
@@ -231,9 +565,9 @@ export async function updateApplicationAnswer(
 	isAgentApplication: boolean,
 	runner?: QueryRunner
 ) {
-	const answersTable = isAgentApplication ? 'agent_application_answers' : 'application_answers';
+	// Always use unified application_answers table (isAgentApplication kept for backward compatibility but ignored)
 	return runQuery<any>(
-		`UPDATE ${answersTable} SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1`,
+		`UPDATE application_answers SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1`,
 		[applicationId, fieldKey, fieldValue],
 		runner
 	);
@@ -340,6 +674,19 @@ export async function getAgentIdFromAgentApplication(applicationId: number | str
 }
 
 /**
+ * Verify that an agent owns an application
+ * @param applicationId - Agent application ID
+ * @param agentId - Agent user ID to verify
+ * @returns Array with id if agent owns the application, empty array otherwise
+ */
+export async function verifyAgentOwnsApplication(applicationId: number | string, agentId: number | string) {
+	return runQuery<any>(
+		'SELECT TOP 1 id FROM agent_applications WHERE id = @0 AND agent_id = @1',
+		[applicationId, agentId]
+	);
+}
+
+/**
  * Update application metadata
  * @param applicationId - Application ID
  * @param metadata - Metadata object (will be JSON stringified)
@@ -353,9 +700,9 @@ export async function updateApplicationMetadata(
 	isAgentApplication: boolean,
 	runner?: QueryRunner
 ) {
-	const tableName = isAgentApplication ? 'agent_applications' : 'applications';
+	// Always use unified applications table (isAgentApplication kept for backward compatibility but ignored)
 	return runQuery<any>(
-		`UPDATE ${tableName} SET api_metadata = @0 WHERE id = @1`,
+		`UPDATE applications SET api_metadata = @0 WHERE id = @1`,
 		[JSON.stringify(metadata), applicationId],
 		runner
 	);
@@ -395,9 +742,9 @@ export async function updateApplicationStatus(
 	isAgentApplication: boolean,
 	runner?: QueryRunner
 ) {
-	const tableName = isAgentApplication ? 'agent_applications' : 'applications';
+	// Always use unified applications table (isAgentApplication kept for backward compatibility but ignored)
 	return runQuery<any>(
-		`UPDATE ${tableName} SET status=@1, updated_at=GETUTCDATE() WHERE id=@0`,
+		`UPDATE applications SET status=@1, updated_at=GETUTCDATE() WHERE id=@0`,
 		[applicationId, status],
 		runner
 	);
@@ -460,34 +807,15 @@ export async function getSubmittedApplicationsWithPagination(
 	const sizeIdx = params.length;
 	params.push(size);
 	
-	const userAppsQuery = `
+	const combinedQuery = `
 		SELECT a.id, a.user_id, a.product_id, a.status, a.created_at, a.updated_at,
 		       u.email AS user_email,
 		       p.key_slug AS product_key, p.name AS product_name,
-		       'user' as source
+		       CASE WHEN a.application_type = 'AGENT' THEN 'agent' ELSE 'user' END as source
 		FROM applications a
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		${whereSql}
-	`;
-	
-	const agentAppsQuery = `
-		SELECT aa.id, aa.client_id as user_id, aa.product_id, aa.status, aa.created_at, aa.updated_at,
-		       u.email AS user_email,
-		       p.key_slug AS product_key, p.name AS product_name,
-		       'agent' as source
-		FROM agent_applications aa
-		JOIN users u ON u.id = aa.client_id
-		JOIN products p ON p.id = aa.product_id
-		${whereSql.replace(/a\.status/g, 'aa.status')}
-	`;
-	
-	const combinedQuery = `
-		SELECT * FROM (
-			${userAppsQuery}
-			UNION ALL
-			${agentAppsQuery}
-		) combined
 		ORDER BY updated_at DESC
 		OFFSET @${offsetIdx} ROWS FETCH NEXT @${sizeIdx} ROWS ONLY
 	`;
@@ -503,16 +831,16 @@ export async function getSubmittedApplicationsWithPagination(
  */
 export async function countSubmittedApplications(searchQuery: string | null, statuses?: string[]) {
 	const params: any[] = [];
-	
+
 	// Default to all post-submission statuses if not specified
 	const statusList = statuses || ['SUBMITTED', 'UNDER_REVIEW', 'OFFERED', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'COMPLETED', 'ONBOARDED'];
-	
+
 	// Build status IN clause
 	const statusPlaceholders = statusList.map((_, i) => `@${params.length + i}`).join(',');
 	params.push(...statusList);
-	
+
 	let whereSql = `WHERE a.status IN (${statusPlaceholders})`;
-	
+
 	if (searchQuery) {
 		const emailIdx = params.length;
 		params.push(searchQuery);
@@ -522,21 +850,14 @@ export async function countSubmittedApplications(searchQuery: string | null, sta
 		params.push(searchQuery);
 		whereSql += ` AND (u.email LIKE @${emailIdx} OR p.name LIKE @${nameIdx} OR p.key_slug LIKE @${keyIdx})`;
 	}
-	
+
 	const countQuery = `
-		SELECT COUNT(*) AS cnt FROM (
-			SELECT a.id FROM applications a
-			JOIN users u ON u.id = a.user_id
-			JOIN products p ON p.id = a.product_id
-			${whereSql}
-			UNION ALL
-			SELECT aa.id FROM agent_applications aa
-			JOIN users u ON u.id = aa.client_id
-			JOIN products p ON p.id = aa.product_id
-			${whereSql.replace(/a\.status/g, 'aa.status')}
-		) combined
+		SELECT COUNT(*) AS cnt FROM applications a
+		JOIN users u ON u.id = a.user_id
+		JOIN products p ON p.id = a.product_id
+		${whereSql}
 	`;
-	
+
 	return runQuery<any>(countQuery, params);
 }
 
@@ -633,44 +954,16 @@ export async function getApplicationsWithStatusFilter(
 	const sizeIdx = params.length;
 	params.push(size);
 	
-	// Build status filter for agent applications
-	let agentStatusFilter: string;
-	if (statuses && statuses.length > 0) {
-		const statusPlaceholders = statuses.map((_, i) => `@${i}`).join(',');
-		agentStatusFilter = `aa.status IN (${statusPlaceholders})`;
-	} else {
-		agentStatusFilter = `aa.status <> @0`;
-	}
-	
-	const userAppsQuery = `
+	const combinedQuery = `
 		SELECT a.id, a.user_id, a.product_id, a.status, a.submitted_at, a.created_at, a.updated_at,
 		       u.email AS user_email,
 		       p.key_slug AS product_key, p.name AS product_name,
-		       'user' as source
+		       CASE WHEN a.application_type = 'AGENT' THEN 'agent' ELSE 'user' END as source
 		FROM applications a
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		${whereSql}
-	`;
-	
-	const agentAppsQuery = `
-		SELECT aa.id, aa.client_id as user_id, aa.product_id, aa.status, aa.submitted_at, aa.created_at, aa.updated_at,
-		       u.email AS user_email,
-		       p.key_slug AS product_key, p.name AS product_name,
-		       'agent' as source
-		FROM agent_applications aa
-		JOIN users u ON u.id = aa.client_id
-		JOIN products p ON p.id = aa.product_id
-		${whereSql.replace(/a\.status/g, 'aa.status')}
-	`;
-	
-	const combinedQuery = `
-		SELECT * FROM (
-			${userAppsQuery}
-			UNION ALL
-			${agentAppsQuery}
-		) combined
-		ORDER BY updated_at DESC
+		ORDER BY a.updated_at DESC
 		OFFSET @${offsetIdx} ROWS FETCH NEXT @${sizeIdx} ROWS ONLY
 	`;
 	
@@ -714,17 +1007,10 @@ export async function countApplicationsWithStatusFilter(
 	}
 	
 	const countQuery = `
-		SELECT COUNT(*) AS cnt FROM (
-			SELECT a.id FROM applications a
-			JOIN users u ON u.id = a.user_id
-			JOIN products p ON p.id = a.product_id
-			${whereSql}
-			UNION ALL
-			SELECT aa.id FROM agent_applications aa
-			JOIN users u ON u.id = aa.client_id
-			JOIN products p ON p.id = aa.product_id
-			${whereSql.replace(/a\.status/g, 'aa.status')}
-		) combined
+		SELECT COUNT(*) AS cnt FROM applications a
+		JOIN users u ON u.id = a.user_id
+		JOIN products p ON p.id = a.product_id
+		${whereSql}
 	`;
 	
 	return runQuery<any>(countQuery, params);
@@ -972,3 +1258,290 @@ export async function hasCompleteOffer(
 }
 
 
+
+/**
+ * Get application export data with user info
+ * @param applicationId - Application ID
+ * @returns Application row with user email, product_key, status, timestamps
+ */
+export async function getApplicationExportData(applicationId: number) {
+	return runQuery<any>(
+		`SELECT
+		  a.id as application_id,
+		  a.user_id,
+		  u.email as user_email,
+		  a.product_key,
+		  a.status as application_status,
+		  a.submitted_at,
+		  a.created_at,
+		  a.updated_at
+		 FROM applications a
+		 LEFT JOIN users u ON a.user_id = u.id
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get agent applications for CSV export with optional filters
+ * @param filters - Filter options (productKey, agentId)
+ * @returns Array of agent application rows with client and product details
+ */
+export async function getAgentApplicationsForExport(filters: { productKey?: string; agentId?: number | string }) {
+	const params: any[] = [];
+	const whereClauses: string[] = ["aa.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')"];
+	
+	let paramIdx = 0;
+	if (filters.productKey) {
+		whereClauses.push(`p.key_slug = @${paramIdx}`);
+		params.push(filters.productKey);
+		paramIdx++;
+	}
+	if (filters.agentId) {
+		whereClauses.push(`aa.agent_id = @${paramIdx}`);
+		params.push(filters.agentId);
+		paramIdx++;
+	}
+	
+	const sql = `
+		SELECT 
+			aa.id,
+			aa.status,
+			aa.submitted_at,
+			aa.created_at,
+			aa.updated_at,
+			u.email as client_email,
+			u.cell_phone as client_phone,
+			p.name as product_name,
+			p.key_slug as product_key,
+			COALESCE(afd.json_schema, fd.json_schema) as json_schema
+		FROM agent_applications aa
+		JOIN users u ON u.id = aa.client_id
+		JOIN products p ON p.id = aa.product_id
+		LEFT JOIN agent_form_definitions afd ON afd.id = aa.form_definition_id
+		LEFT JOIN form_definitions fd ON fd.product_id = aa.product_id AND fd.is_active = 1
+		WHERE ${whereClauses.join(' AND ')}
+		ORDER BY aa.created_at DESC
+	`;
+	
+	return runQuery<any>(sql, params);
+}
+
+/**
+ * Get user applications for CSV export with optional filters
+ * @param filters - Filter options (productKey)
+ * @returns Array of user application rows with client and product details
+ */
+export async function getUserApplicationsForExport(filters: { productKey?: string }) {
+	const params: any[] = [];
+	const whereClauses: string[] = ["a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')"];
+	
+	let paramIdx = 0;
+	if (filters.productKey) {
+		whereClauses.push(`p.key_slug = @${paramIdx}`);
+		params.push(filters.productKey);
+		paramIdx++;
+	}
+	
+	const sql = `
+		SELECT 
+			a.id,
+			a.status,
+			a.submitted_at,
+			a.created_at,
+			a.updated_at,
+			u.email as client_email,
+			u.cell_phone as client_phone,
+			p.name as product_name,
+			p.key_slug as product_key,
+			fd.json_schema
+		FROM applications a
+		JOIN users u ON u.id = a.user_id
+		JOIN products p ON p.id = a.product_id
+		LEFT JOIN form_definitions fd ON fd.product_id = a.product_id AND fd.is_active = 1
+		WHERE ${whereClauses.join(' AND ')}
+		ORDER BY a.created_at DESC
+	`;
+	
+	return runQuery<any>(sql, params);
+}
+
+/**
+ * Get agent application answers for multiple application IDs (CSV export)
+ * @param applicationIds - Array of application IDs
+ * @returns Array of answer rows with application_id, field_key, field_value
+ */
+export async function getAgentApplicationAnswersForExport(applicationIds: (number | string)[]): Promise<any[]> {
+	if (applicationIds.length === 0) return [];
+	
+	const placeholders = applicationIds.map((_, i) => `@${i}`).join(',');
+	const sql = `
+		SELECT application_id, field_key, field_value
+		FROM agent_application_answers
+		WHERE application_id IN (${placeholders})
+	`;
+	
+	return runQuery<any[]>(sql, applicationIds);
+}
+
+/**
+ * Get user application answers for multiple application IDs (CSV export)
+ * @param applicationIds - Array of application IDs
+ * @returns Array of answer rows with application_id, field_key, field_value
+ */
+export async function getUserApplicationAnswersForExport(applicationIds: (number | string)[]): Promise<any[]> {
+	if (applicationIds.length === 0) return [];
+	
+	const placeholders = applicationIds.map((_, i) => `@${i}`).join(',');
+	const sql = `
+		SELECT application_id, field_key, field_value
+		FROM application_answers
+		WHERE application_id IN (${placeholders})
+	`;
+	
+	return runQuery<any[]>(sql, applicationIds);
+}
+
+/**
+ * Get agent application section answers for multiple application IDs (CSV export)
+ * @param applicationIds - Array of application IDs
+ * @returns Array of section answer rows with application_id, section_key, section_data
+ */
+export async function getAgentApplicationSectionAnswersForExport(applicationIds: (number | string)[]): Promise<any[]> {
+	if (applicationIds.length === 0) return [];
+	
+	const placeholders = applicationIds.map((_, i) => `@${i}`).join(',');
+	const sql = `
+		SELECT application_id, section_key, section_data
+		FROM agent_application_section_answers
+		WHERE application_id IN (${placeholders})
+	`;
+	
+	return runQuery<any[]>(sql, applicationIds);
+}
+
+/**
+ * Get user application section answers for multiple application IDs (CSV export)
+ * @param applicationIds - Array of application IDs
+ * @returns Array of section answer rows with application_id, section_key, section_data
+ */
+export async function getUserApplicationSectionAnswersForExport(applicationIds: (number | string)[]): Promise<any[]> {
+	if (applicationIds.length === 0) return [];
+	
+	const placeholders = applicationIds.map((_, i) => `@${i}`).join(',');
+	const sql = `
+		SELECT application_id, section_key, section_data
+		FROM application_section_answers
+		WHERE application_id IN (${placeholders})
+	`;
+	
+	return runQuery<any[]>(sql, applicationIds);
+}
+
+/**
+ * Get application documents for multiple application IDs (CSV export)
+ * @param applicationIds - Array of application IDs
+ * @returns Array of document rows with application_id, doc_key, file_path, size_bytes, created_at
+ */
+export async function getApplicationDocumentsBulkForExport(applicationIds: (number | string)[]): Promise<any[]> {
+	if (applicationIds.length === 0) return [];
+	
+	const placeholders = applicationIds.map((_, i) => `@${i}`).join(',');
+	const sql = `
+		SELECT application_id, doc_key, file_path, size_bytes, created_at
+		FROM application_documents
+		WHERE application_id IN (${placeholders})
+	`;
+	
+	return runQuery<any[]>(sql, applicationIds);
+}
+
+/**
+ * Get agent applications for export (old function for backward compatibility)
+ * @param agentId - Agent ID
+ * @param productKey - Optional product key filter
+ * @returns Array of agent application rows
+ */
+export async function getAgentApplicationsForExportOld(agentId: number | string, productKey?: string) {
+	const params: any[] = [agentId];
+	const whereClauses: string[] = ['aa.agent_id = @0'];
+	
+	if (productKey) {
+		whereClauses.push('p.key_slug = @1');
+		params.push(productKey);
+	}
+	
+	const sql = `
+		SELECT 
+			aa.id,
+			aa.status,
+			aa.submitted_at,
+			aa.created_at,
+			aa.updated_at,
+			u.email as client_email,
+			u.cell_phone as client_phone,
+			p.name as product_name,
+			p.key_slug as product_key,
+			afd.json_schema
+		FROM agent_applications aa
+		JOIN users u ON u.id = aa.client_id
+		JOIN products p ON p.id = aa.product_id
+		JOIN agent_form_definitions afd ON afd.id = aa.form_definition_id
+		WHERE ${whereClauses.join(' AND ')}
+		ORDER BY aa.created_at DESC
+	`;
+	
+	return runQuery<any>(sql, params);
+}
+
+/**
+ * Get application answers for export
+ * @param applicationId - Application ID
+ * @param tableName - Answers table name
+ * @returns Array of answer rows with field_key, value_json
+ */
+export async function getApplicationAnswersForExport(applicationId: number, tableName: string) {
+	return runQuery<any>(
+		`SELECT field_key, field_value as value_json FROM ${tableName} WHERE application_id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application documents for export
+ * @param applicationId - Application ID
+ * @returns Array of document rows with doc_key, file_path, mime_type, size_bytes
+ */
+export async function getApplicationDocumentsForExport(applicationId: number) {
+	return runQuery<any>(
+		`SELECT doc_key, file_path, mime_type, size_bytes FROM application_documents WHERE application_id = @0`,
+		[applicationId]
+	);
+}
+/**
+ * Get application data for SFTP export with extended details
+ * @param applicationId - Application ID
+ * @param tableName - Applications table name
+ * @returns Application row with product name, KYC status, user email
+ */
+export async function getApplicationForSftpExport(applicationId: number, tableName: string) {
+	return runQuery<any>(
+		`SELECT 
+		  a.id as application_id,
+		  a.user_id,
+		  u.email as user_email,
+		  a.product_key,
+		  p.name as product_name,
+		  a.status,
+		  a.submitted_at,
+		  a.created_at,
+		  k.status as kyc_status,
+		  k.passed_at as kyc_passed_at
+		 FROM {tableName} a
+		 INNER JOIN users u ON a.user_id = u.id
+		 LEFT JOIN products p ON a.product_key = p.key_slug
+		 LEFT JOIN kyc_sessions k ON a.kyc_session_id = k.id
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}

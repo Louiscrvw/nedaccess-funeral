@@ -29,7 +29,7 @@ router.get(
 
     try {
       // Determine if this is an agent application
-      const { lookupApplication } = await import('../utils/applicationLookup');
+      const { lookupApplication } = await import('../queries/applications');
       const result = await lookupApplication(applicationId, 'id, user_id, api_metadata');
       
       if (!result) {
@@ -105,7 +105,7 @@ router.patch(
 
     try {
       // Determine if this is an agent application
-      const { lookupApplication } = await import('../utils/applicationLookup');
+      const { lookupApplication } = await import('../queries/applications');
       const result = await lookupApplication(applicationId, 'id, user_id, api_metadata');
       
       if (!result) {
@@ -177,7 +177,7 @@ router.delete(
 
     try {
       // Determine if this is an agent application
-      const { lookupApplication } = await import('../utils/applicationLookup');
+      const { lookupApplication } = await import('../queries/applications');
       const result = await lookupApplication(applicationId, 'id');
       
       if (!result) {

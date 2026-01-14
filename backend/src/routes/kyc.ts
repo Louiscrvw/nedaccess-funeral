@@ -55,35 +55,31 @@ router.get('/applications/:id/documents', requireAuth, async (req: Request, res:
     const userId = req.user!.id;
     const userRoles = req.user?.roles || [];
     
-    // Check regular applications first
-    let apps = await QDocuments.getApplicationOwnership(applicationId) as any[];
+    // Check unified applications table
+    const QApplications = (await import('../queries')).applications;
+    const app = await QApplications.getApplicationByIdWithFields(
+      applicationId,
+      'id, user_id, created_by_agent_id, application_type'
+    );
     
-    let isAuthorized = false;
-    let isAgentApp = false;
-    
-    if (apps.length > 0) {
-      // Regular application - check ownership
-      isAuthorized = (String(apps[0].user_id) === String(userId)) || userRoles.includes('admin') || userRoles.includes('ops');
-    } else {
-      // Check agent_applications
-      apps = await QDocuments.getAgentApplicationOwnership(applicationId);
-      
-      if (apps.length > 0 && apps[0]) {
-        isAgentApp = true;
-        // Agent application - check if user is the agent or admin/ops
-        isAuthorized = (String(apps[0].agent_id) === String(userId)) || userRoles.includes('admin') || userRoles.includes('ops');
-      }
-    }
-    
-    if (!apps.length) {
+    if (!app) {
       console.log('[DOCUMENTS] Application not found:', applicationId);
       return res.status(404).json({ error: 'application_not_found' });
     }
     
+    // Check authorization: user owns it OR agent created it OR admin/ops
+    const isOwner = String(app.user_id) === String(userId);
+    const isCreatingAgent = app.created_by_agent_id && String(app.created_by_agent_id) === String(userId);
+    const isAdmin = userRoles.includes('admin') || userRoles.includes('ops');
+    const isAuthorized = isOwner || isCreatingAgent || isAdmin;
+    
     if (!isAuthorized) {
-      console.log('[DOCUMENTS] User not authorized:', { userId, applicationId, isAgentApp });
+      console.log('[DOCUMENTS] User not authorized:', { userId, applicationId, applicationOwner: app.user_id, createdByAgent: app.created_by_agent_id });
       return res.status(403).json({ error: 'forbidden' });
     }
+    
+    // Determine if agent application for document table selection
+    const isAgentApp = app.application_type === 'AGENT';
     
     // Fetch documents
     const rowsResult: unknown = await QDocuments.getApplicationDocuments(applicationId, isAgentApp);
@@ -840,7 +836,11 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       await QKycSessions.updateKycSessionStatus(params.data.id, 'PROCESSING', new Date());
       
       try {
-        await runKyc(params.data.id, manualIdentityData);
+        // Filter out undefined properties for exactOptionalPropertyTypes compliance
+        const filteredManualData = manualIdentityData ? Object.fromEntries(
+          Object.entries(manualIdentityData).filter(([_, v]) => v !== undefined)
+        ) as any : undefined;
+        await runKyc(params.data.id, filteredManualData);
         
         const statusResultData: unknown = await QKycSessions.getKycSessionStatus(params.data.id);
         const statusResult: any[] = Array.isArray(statusResultData) ? statusResultData : [];

@@ -68,21 +68,33 @@ function zodForField(field: any): z.ZodTypeAny {
     case 'date':
       return z.string(); // ISO date validations can be added
     case 'dropdown': {
-      let s = z.string();
+      // Accept both string and boolean for yes/no dropdowns (normalize to string)
+      // This handles cases where boolean values are sent for yes/no fields
+      let validator: z.ZodTypeAny = z.union([z.string(), z.boolean()]).transform((val) => {
+        // Normalize boolean to string for yes/no dropdowns
+        if (typeof val === 'boolean') {
+          return val ? 'yes' : 'no';
+        }
+        return val;
+      });
+      
       // For dropdowns with optionsCategory, validate against lookup table
       if (field.optionsCategory) {
-        s = s.refine(
-          async (v) => await validateDropdownValue(field.optionsCategory, v),
+        validator = validator.refine(
+          async (v) => await validateDropdownValue(field.optionsCategory, v as string),
           { message: `invalid_option_for_category_${field.optionsCategory}` }
         );
       }
       // Fallback: validate against embedded options (deprecated but still supported)
       else if (Array.isArray(field.options) && field.options.length > 0) {
         const values = field.options.map((o: any) => o.value);
-        s = s.refine((v) => values.includes(v), { message: 'invalid_option' });
+        validator = validator.refine((v) => values.includes(v), { message: 'invalid_option' });
       }
-      return s;
+      return validator;
     }
+    case 'signature':
+      // Signature fields store base64 data URLs or signature data
+      return z.string();
     default:
       return z.any();
   }
@@ -207,12 +219,12 @@ router.patch('/:id/answers', requireAuth, verifyApplicationOwnership, verifyAppl
 
 export default router;
 
-// GET /applications/:id/answers — owner read of scalar answers
-router.get('/:id/answers', requireAuth, blockAgents, limiter, requireOwnerOrRole(), async (req, res) => {
+// GET /applications/:id/answers — owner read of scalar answers (agents allowed if they created it)
+router.get('/:id/answers', requireAuth, limiter, requireOwnerOrRole(), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, 'id');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);
@@ -229,7 +241,7 @@ router.get('/:id/sections', requireAuth, verifyApplicationOwnership, limiter, re
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, 'id');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);
@@ -246,7 +258,7 @@ router.get('/:id/state', requireAuth, verifyApplicationOwnership, limiter, requi
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, 'id');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);

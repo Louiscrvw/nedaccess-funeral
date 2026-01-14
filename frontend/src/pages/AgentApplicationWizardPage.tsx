@@ -314,7 +314,8 @@ function RepeaterEditor({
   fields, 
   initialItems, 
   formData,
-  onDataChange
+  onDataChange,
+  maxItems
 }: { 
   applicationId: string | number; 
   sectionKey: string; 
@@ -323,6 +324,7 @@ function RepeaterEditor({
   initialItems?: any[];
   formData: Record<string, any>;
   onDataChange?: (sectionKey: string, data: any[]) => void;
+  maxItems?: number;
 }) {
   const methods = useForm();
   const { control, reset, getValues, setValue } = methods as any;
@@ -416,7 +418,13 @@ function RepeaterEditor({
           }
         }
       } else {
-        out[f.key] = v;
+        // For text/dropdown/etc fields: convert empty string to null for intentional deletion
+        // This ensures cleared fields are saved as null rather than being skipped
+        if (v === '' || v === null) {
+          out[f.key] = null;
+        } else {
+          out[f.key] = v;
+        }
       }
     }
     return out;
@@ -636,9 +644,16 @@ function RepeaterEditor({
         <Card ref={editorRef}>
           <CardContent>
             <Stack spacing={2}>
-              <Typography variant="subtitle2" color="text.secondary">
-                {editIndex === null ? `Add ${itemLabel || 'Item'}` : `Edit ${itemLabel || 'Item'} #${(editIndex ?? 0) + 1}`}
-              </Typography>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Typography variant="subtitle2" color="text.secondary">
+                  {editIndex === null ? `Add ${itemLabel || 'Item'}` : `Edit ${itemLabel || 'Item'} #${(editIndex ?? 0) + 1}`}
+                </Typography>
+                {maxItems && (
+                  <Typography variant="caption" color={savedRows.length >= maxItems ? 'error.main' : 'text.secondary'}>
+                    {savedRows.length}/{maxItems} {itemLabel || 'Items'}
+                  </Typography>
+                )}
+              </Box>
               
               {fields.map((field) => {
                 const fieldPath = `${sectionKey}Editor.${field.key}`;
@@ -845,6 +860,7 @@ function RepeaterEditor({
                     setValue(`${sectionKey}Editor`, {});
                     setEditIndex(null);
                   }}
+                  disabled={editIndex === null && !!maxItems && savedRows.length >= maxItems}
                 >
                   {editIndex === null ? `Add ${itemLabel || 'Row'}` : `Update ${itemLabel || 'Row'}`}
                 </Button>
@@ -864,7 +880,31 @@ function RepeaterEditor({
           </CardContent>
         </Card>
 
-        {savedRows.length > 0 && (
+        {savedRows.length > 0 && (() => {
+          // Helper: Get summary fields for repeater table display
+          const getSummaryFields = (fieldList: any[], maxFields: number = 3) => {
+            // Take first N fields, prioritizing shorter field types
+            const priorityOrder = ['dropdown', 'text', 'alphanumeric', 'date', 'numeric'];
+            
+            const sortedFields = [...fieldList].sort((a, b) => {
+              const aIndex = priorityOrder.indexOf(a.type);
+              const bIndex = priorityOrder.indexOf(b.type);
+              if (aIndex !== -1 && bIndex === -1) return -1;
+              if (aIndex === -1 && bIndex !== -1) return 1;
+              return 0;
+            });
+            
+            return sortedFields.slice(0, maxFields);
+          };
+
+          // Helper: Truncate text for display
+          const truncateText = (text: any, maxLength: number = 30) => {
+            const str = String(text ?? '');
+            if (str.length <= maxLength) return str;
+            return str.substring(0, maxLength) + '...';
+          };
+
+          return (
           <Box sx={{ mt: 2 }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
               Saved items ({savedRows.length})
@@ -872,175 +912,35 @@ function RepeaterEditor({
             
             {/* Mobile view - cards */}
             <Stack spacing={1} sx={{ display: { xs: 'flex', sm: 'none' } }}>
-              {savedRows.map((row, idx) => (
+              {savedRows.map((row, idx) => {
+                const summaryFields = getSummaryFields(fields || [], 3);
+                return (
                 <Card key={`saved-${idx}`} variant="outlined">
                   <CardContent>
                     <Stack spacing={1}>
-                      {(fields || []).map((f) => {
-                        const isEditing = editingCell?.rowIndex === idx && editingCell?.fieldKey === f.key;
+                      {/* Row number */}
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, p: 0.5, bgcolor: 'action.hover', borderRadius: 1 }}>
+                        <Typography component="span" variant="caption" color="text.secondary" fontWeight="bold">
+                          Item
+                        </Typography>
+                        <Typography component="span" variant="body2" fontWeight="bold">
+                          #{idx + 1}
+                        </Typography>
+                      </Box>
+                      {/* Summary fields only */}
+                      {summaryFields.map((f) => {
                         const cellValue = row?.[f.key] ?? '';
-
-                        if (!isEditing) {
-                          return (
-                            <Box 
-                              key={f.key} 
-                              sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, cursor: 'pointer', p: 0.5, borderRadius: 1, '&:hover': { bgcolor: 'action.hover' } }}
-                              onClick={() => setEditingCell({ rowIndex: idx, fieldKey: f.key })}
-                            >
-                              <Typography component="span" variant="caption" color="text.secondary">
-                                {f.label}
-                              </Typography>
-                              <Typography component="span" variant="body2">
-                                {cellValue}
-                              </Typography>
-                            </Box>
-                          );
-                        }
-
-                        // Render editable input for mobile
-                        if (f.type === 'text' || f.type === 'alphanumeric') {
-                          return (
-                            <Box key={f.key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                              <Typography variant="caption" color="text.secondary">{f.label}</Typography>
-                              <TextField
-                                size="small"
-                                value={cellValue}
-                                autoFocus
-                                fullWidth
-                                onBlur={(e) => handleCellSave(idx, f.key, e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.currentTarget.blur();
-                                  } else if (e.key === 'Escape') {
-                                    setEditingCell(null);
-                                  }
-                                }}
-                                onChange={(e) => {
-                                  const updatedRows = [...savedRows];
-                                  if (!updatedRows[idx]) {
-                                    updatedRows[idx] = {};
-                                  }
-                                  updatedRows[idx] = { ...updatedRows[idx], [f.key]: e.target.value };
-                                  setSavedRows(updatedRows);
-                                }}
-                                inputProps={f.type === 'alphanumeric' ? { pattern: '[a-zA-Z0-9]*' } : undefined}
-                              />
-                            </Box>
-                          );
-                        }
-
-                        if (f.type === 'numeric') {
-                          return (
-                            <Box key={f.key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                              <Typography variant="caption" color="text.secondary">{f.label}</Typography>
-                              <TextField
-                                size="small"
-                                type="text"
-                                value={cellValue ?? ''}
-                                autoFocus
-                                fullWidth
-                                onBlur={(e) => {
-                                  handleNumericBlur(
-                                    e.target.value,
-                                    f,
-                                    (finalValue) => handleCellSave(idx, f.key, finalValue)
-                                  );
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.currentTarget.blur();
-                                  } else if (e.key === 'Escape') {
-                                    setEditingCell(null);
-                                  }
-                                }}
-                                onChange={(e) => {
-                                  handleNumericChange(e, f, (value) => {
-                                    const updatedRows = [...savedRows];
-                                    if (!updatedRows[idx]) {
-                                      updatedRows[idx] = {};
-                                    }
-                                    updatedRows[idx] = { ...updatedRows[idx], [f.key]: value };
-                                    setSavedRows(updatedRows);
-                                  });
-                                }}
-                                inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
-                              />
-                            </Box>
-                          );
-                        }
-
-                        if (f.type === 'date') {
-                          return (
-                            <Box key={f.key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                              <Typography variant="caption" color="text.secondary">{f.label}</Typography>
-                              <TextField
-                                size="small"
-                                type="date"
-                                value={cellValue}
-                                autoFocus
-                                fullWidth
-                                onBlur={(e) => handleCellSave(idx, f.key, e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.currentTarget.blur();
-                                  } else if (e.key === 'Escape') {
-                                    setEditingCell(null);
-                                  }
-                                }}
-                                onChange={(e) => {
-                                  const updatedRows = [...savedRows];
-                                  if (!updatedRows[idx]) {
-                                    updatedRows[idx] = {};
-                                  }
-                                  updatedRows[idx] = { ...updatedRows[idx], [f.key]: e.target.value };
-                                  setSavedRows(updatedRows);
-                                }}
-                                slotProps={{ inputLabel: { shrink: true } }}
-                                InputLabelProps={undefined}
-                              />
-                            </Box>
-                          );
-                        }
-
-                        if (f.type === 'dropdown') {
-                          return (
-                            <Box key={f.key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                              <Typography variant="caption" color="text.secondary">{f.label}</Typography>
-                              <DropdownField
-                                field={f}
-                                value={cellValue}
-                                onChange={(newValue) => handleCellSave(idx, f.key, newValue)}
-                              />
-                            </Box>
-                          );
-                        }
-
-                        // Default: text input
                         return (
-                          <Box key={f.key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                            <Typography variant="caption" color="text.secondary">{f.label}</Typography>
-                            <TextField
-                              size="small"
-                              value={cellValue}
-                              autoFocus
-                              fullWidth
-                              onBlur={(e) => handleCellSave(idx, f.key, e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.currentTarget.blur();
-                                } else if (e.key === 'Escape') {
-                                  setEditingCell(null);
-                                }
-                              }}
-                              onChange={(e) => {
-                                const updatedRows = [...savedRows];
-                                if (!updatedRows[idx]) {
-                                  updatedRows[idx] = {};
-                                }
-                                updatedRows[idx] = { ...updatedRows[idx], [f.key]: e.target.value };
-                                setSavedRows(updatedRows);
-                              }}
-                            />
+                          <Box 
+                            key={f.key} 
+                            sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, p: 0.5 }}
+                          >
+                            <Typography component="span" variant="caption" color="text.secondary">
+                              {f.label}
+                            </Typography>
+                            <Typography component="span" variant="body2">
+                              {truncateText(cellValue, 30)}
+                            </Typography>
                           </Box>
                         );
                       })}
@@ -1068,7 +968,8 @@ function RepeaterEditor({
                     </Stack>
                   </CardContent>
                 </Card>
-              ))}
+                );
+              })}
             </Stack>
             
             {/* Desktop view - table with summary columns only */}
@@ -1076,11 +977,9 @@ function RepeaterEditor({
               <Table size="small">
                 <TableHead>
                   <TableRow>
+                    <TableCell>#</TableCell>
                     {(() => {
-                      // Show: Asset Type (to identify row) + Outstanding Balance, Monthly Repayments, Value of Credit
-                      const specificKeys = ['type', 'outstanding_balance', 'monthly_repayments', 'total_value_credit'];
-                      const summaryFields = (fields || []).filter(f => specificKeys.includes(f.key));
-                      
+                      const summaryFields = getSummaryFields(fields || [], 3);
                       return summaryFields.map((f) => (
                         <TableCell key={f.key}>{f.label}</TableCell>
                       ));
@@ -1091,15 +990,13 @@ function RepeaterEditor({
                 <TableBody>
                   {savedRows.map((row, idx) => (
                     <TableRow key={`row-${idx}`}>
+                      <TableCell>{idx + 1}</TableCell>
                       {(() => {
-                        // Show Asset Type + specific columns (read-only, edit via Edit button only)
-                        const specificKeys = ['type', 'outstanding_balance', 'monthly_repayments', 'total_value_credit'];
-                        const summaryFields = (fields || []).filter(f => specificKeys.includes(f.key));
-                        
+                        const summaryFields = getSummaryFields(fields || [], 3);
                         return summaryFields.map((f) => (
                           <TableCell key={f.key}>
                             {row?.[f.key] !== undefined && row?.[f.key] !== null && row?.[f.key] !== '' 
-                              ? String(row?.[f.key]) 
+                              ? truncateText(row?.[f.key], 30)
                               : '—'
                             }
                           </TableCell>
@@ -1130,7 +1027,8 @@ function RepeaterEditor({
               </Table>
             </Box>
           </Box>
-        )}
+          );
+        })()}
       </Stack>
     </FormProvider>
   );
@@ -1326,8 +1224,8 @@ function AgentDocumentUpload({
             </Stack>
             {existingDoc && uploadStatus === 'success' && (
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                {existingDoc.mimeType} * {(existingDoc.sizeBytes / 1024).toFixed(1)} KB
-                {existingDoc.createdAt && ` * Uploaded ${new Date(existingDoc.createdAt).toLocaleDateString()}`}
+                {(existingDoc as any).mime_type} * {(Number((existingDoc as any).size_bytes || 0) / 1024).toFixed(1)} KB
+                {(existingDoc as any).created_at && ` * Uploaded ${new Date((existingDoc as any).created_at).toLocaleDateString()}`}
               </Typography>
             )}
           </Box>
@@ -1439,8 +1337,8 @@ export function AgentApplicationWizardPage() {
       });
       
       // Set client (if we have client data)
-      // Agent applications use client_id, regular applications use user_id
-      const clientId = app.client_id || app.user_id;
+      // Agent applications use client_id, regular applications use user_id (API returns camelCase)
+      const clientId = app.clientId || app.userId;
       if (clientId && !selectedClient) {
         const client = clients.find((c: Client) => String(c.id) === String(clientId));
         if (client) {
@@ -1449,14 +1347,14 @@ export function AgentApplicationWizardPage() {
         }
       }
       
-      // Set product
-      if (app.product_key && !selectedProduct) {
+      // Set product (API returns camelCase: productKey, productName, productId)
+      if (app.productKey && !selectedProduct) {
         setSelectedProduct({ 
-          key: app.product_key, 
-          name: app.product_name, 
-          id: app.product_id 
+          key: app.productKey, 
+          name: app.productName, 
+          id: app.productId 
         });
-        logger.info('AGENT_WIZARD', 'Product loaded from application', { productKey: app.product_key });
+        logger.info('AGENT_WIZARD', 'Product loaded from application', { productKey: app.productKey });
       }
       
       // Set application ID
@@ -1474,6 +1372,72 @@ export function AgentApplicationWizardPage() {
           sampleKeys: Object.keys(app.answers).slice(0, 5),
           sampleValues: Object.keys(app.answers).slice(0, 3).map(k => ({ [k]: app.answers[k] }))
         });
+        
+        // Clean up orphaned conditional field values on form load
+        // (values that exist but whose visibleWhen conditions are not met)
+        if (formSchema?.schema?.sections) {
+          const fieldsToClean: string[] = [];
+          const loadedAnswers = { ...app.answers };
+          
+          for (const section of formSchema.schema.sections) {
+            if (section.type !== 'repeater' && Array.isArray(section.fields)) {
+              for (const field of section.fields) {
+                const fieldPath = `${section.key}.${field.key}`;
+                
+                if (field.visibleWhen && loadedAnswers[fieldPath] !== undefined && loadedAnswers[fieldPath] !== null) {
+                  const isVisible = isFieldVisible(field, loadedAnswers, ['agent']);
+                  
+                  if (!isVisible) {
+                    logger.info('AGENT_WIZARD', 'Cleaning orphaned conditional field value on load', {
+                      fieldPath,
+                      oldValue: loadedAnswers[fieldPath],
+                      visibleWhen: field.visibleWhen
+                    });
+                    loadedAnswers[fieldPath] = null;
+                    fieldsToClean.push(fieldPath);
+                  }
+                }
+              }
+            }
+          }
+          
+          if (fieldsToClean.length > 0) {
+            logger.info('AGENT_WIZARD', 'Cleaned orphaned conditional fields on load', {
+              fieldCount: fieldsToClean.length,
+              fields: fieldsToClean
+            });
+            setFormData(loadedAnswers);
+            
+            // Auto-save to persist the cleanup
+            setTimeout(() => {
+              if (app.id) {
+                saveDraftMutation.mutate();
+              }
+            }, 500);
+          }
+        }
+      }
+      
+      // Load sections data into sectionDataMap from initial response
+      if (app.sections && Object.keys(app.sections).length > 0) {
+        const sectionsToLoad: Record<string, any[]> = {};
+        
+        for (const [key, value] of Object.entries(app.sections)) {
+          if (Array.isArray(value) && value.length > 0) {
+            sectionsToLoad[key] = value;
+            logger.info('AGENT_WIZARD', 'Loaded repeater section from initial response', {
+              sectionKey: key,
+              rowCount: value.length
+            });
+          }
+        }
+        
+        if (Object.keys(sectionsToLoad).length > 0) {
+          setSectionDataMap(prev => ({
+            ...prev,
+            ...sectionsToLoad
+          }));
+        }
       }
       
       // Ensure we're on the form step
@@ -1553,6 +1517,14 @@ export function AgentApplicationWizardPage() {
       const repeaterSections = formSchema.schema.sections.filter((s: any) => s.type === 'repeater');
       if (repeaterSections.length === 0) return;
       
+      // Skip API call if sections already loaded from initial response
+      if (Object.keys(sectionDataMap).length > 0) {
+        logger.debug('AGENT_WIZARD', 'Sections already loaded, skipping API call', {
+          loadedSections: Object.keys(sectionDataMap)
+        });
+        return;
+      }
+      
       try {
         const { data } = await ApplicationsApi.getSections(applicationId);
         const sections = data.sections || {};  // Extract sections object from response
@@ -1588,7 +1560,7 @@ export function AgentApplicationWizardPage() {
     };
     
     loadSectionData();
-  }, [editMode, applicationId, formSchema?.schema?.sections]);
+  }, [editMode, applicationId, formSchema?.schema?.sections, sectionDataMap]);
 
   // Helper function to calculate policy split (mirrors backend logic)
   const calculatePolicySplit = useCallback((
@@ -1711,20 +1683,21 @@ export function AgentApplicationWizardPage() {
       
       // Generate policies for repeater section
       // Always generate/regenerate policies when cover amount changes, unless:
-      // - In edit mode AND policies already exist from backend (non-TEMP policy numbers)
+      // - In edit mode AND policies already exist from backend (including edited/null policy numbers)
       setSectionDataMap(prev => {
         const existingPolicies = prev['generated_policies'];
         
-        // Check if we have real backend policies (not TEMP ones)
-        const hasRealBackendPolicies = editMode && 
+        // Check if we have policies that were loaded from backend or previously saved
+        // In edit mode, preserve any existing policies (even if policy_number is null/edited)
+        // This prevents overwriting user edits (including deletions)
+        const hasExistingPolicies = editMode && 
           Array.isArray(existingPolicies) && 
-          existingPolicies.length > 0 && 
-          existingPolicies.some((p: any) => p.policy_number && !p.policy_number.startsWith('TEMP-'));
+          existingPolicies.length > 0;
         
-        if (hasRealBackendPolicies) {
-          logger.debug('AGENT_WIZARD', 'Preserving existing backend policies in edit mode', {
+        if (hasExistingPolicies) {
+          logger.debug('AGENT_WIZARD', 'Preserving existing policies in edit mode (no regeneration)', {
             existingPolicyCount: existingPolicies.length,
-            policyNumbers: existingPolicies.map((p: any) => p.policy_number)
+            policyNumbers: existingPolicies.map((p: any) => p.policy_number || '(null)')
           });
           return prev;
         }
@@ -1815,6 +1788,23 @@ export function AgentApplicationWizardPage() {
     if (!formSchema?.schema || productKey !== 'funeral_cover') {
       return;
     }
+    
+    // Debug logging for premium calculation
+    logger.info('PREMIUM_CALC', 'Premium calculation triggered', {
+      planSelection,
+      planSelection_types: {
+        individual_plan: typeof planSelection.individual_plan,
+        individual_cover: typeof planSelection.individual_cover,
+        family_plan: typeof planSelection.family_plan,
+        family_cover: typeof planSelection.family_cover,
+      },
+      formData_plan_keys: {
+        'plan_selection.individual_plan': formData?.['plan_selection.individual_plan'],
+        'plan_selection.individual_cover': formData?.['plan_selection.individual_cover'],
+        'plan_selection.family_plan': formData?.['plan_selection.family_plan'],
+        'plan_selection.family_cover': formData?.['plan_selection.family_cover'],
+      }
+    });
     
     // Build section data map for premium calculation
     // Need to include: plan_selection, parents_details, extended_members
@@ -2207,9 +2197,19 @@ export function AgentApplicationWizardPage() {
   const saveDraftMutation = useMutation({
     mutationFn: async () => {
       if (!applicationId) throw new Error('No application ID');
+
+      // 1. Save scalar answers - convert empty strings to null for proper deletion
+      const processedAnswers: Record<string, any> = {};
+      for (const [key, value] of Object.entries(formData)) {
+        // Convert empty strings to null (intentional field deletion)
+        if (value === '' || value === null || value === undefined) {
+          processedAnswers[key] = null;
+        } else {
+          processedAnswers[key] = value;
+        }
+      }
       
-      // 1. Save scalar answers
-      await AgentApi.updateApplication(String(applicationId), { answers: formData });
+      await AgentApi.updateApplication(String(applicationId), { answers: processedAnswers });
       
       // 2. Save all repeater sections
       const sectionSavePromises = Object.entries(sectionDataMap)
@@ -2475,14 +2475,256 @@ export function AgentApplicationWizardPage() {
   };
 
   const handleFieldChange = (fieldKey: string, value: any) => {
-    setFormData(prev => ({
-      ...prev,
-      [fieldKey]: value
-    }));
+    console.log(`[FIELD_CHANGE] ${fieldKey} changed to:`, value);
+    
+    setFormData(prev => {
+      // First, update the changed field
+      const updated = {
+        ...prev,
+        [fieldKey]: value
+      };
+      
+      console.log(`[FIELD_CHANGE] Updated formData keys:`, Object.keys(updated).length);
+      console.log(`[FIELD_CHANGE] Sample updated data:`, {
+        changedField: fieldKey,
+        newValue: value,
+        sampleFields: Object.keys(updated).slice(0, 10)
+      });
+      
+      // Auto-populate signature date when signature is captured
+      if (fieldKey.endsWith('.signature') && value) {
+        const dateFieldKey = `${fieldKey}_date`;
+        const currentDate = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
+        
+        // Check if the date field exists in the form schema
+        const sectionKey = fieldKey.split('.').slice(0, -1).join('.');
+        const section = formSchema?.schema?.sections?.find((s: any) => s.key === sectionKey);
+        const hasDateField = section?.fields?.some((f: any) => f.key === `${fieldKey.split('.').pop()}_date`);
+        
+        if (hasDateField) {
+          logger.info('AGENT_WIZARD', 'Auto-populating signature date', {
+            signatureField: fieldKey,
+            dateField: dateFieldKey,
+            date: currentDate
+          });
+          console.log(`[SIGNATURE_DATE] Auto-populating ${dateFieldKey} with ${currentDate}`);
+          updated[dateFieldKey] = currentDate;
+        }
+      }
+      
+      // Track if any fields were cleared
+      let clearedFieldsCount = 0;
+      const clearedFields: string[] = [];
+      
+      // Then, clear values for fields that become hidden due to this change
+      if (formSchema?.schema?.sections) {
+        console.log(`[CONDITIONAL_CLEAR] Checking ${formSchema.schema.sections.length} sections for conditional fields`);
+        
+        for (const section of formSchema.schema.sections) {
+          console.log(`[CONDITIONAL_CLEAR] Checking section:`, {
+            sectionKey: section.key,
+            sectionType: section.type,
+            hasFields: Array.isArray(section.fields),
+            fieldCount: section.fields?.length || 0
+          });
+          
+          // Check scalar sections (type is undefined or explicitly 'scalar', but NOT 'repeater')
+          if (section.type !== 'repeater' && Array.isArray(section.fields)) {
+            console.log(`[CONDITIONAL_CLEAR] Section ${section.key} is scalar with ${section.fields.length} fields`);
+            
+            for (const field of section.fields) {
+              // Skip the field that just changed
+              const fieldPath = `${section.key}.${field.key}`;
+              if (fieldPath === fieldKey) continue;
+              
+              console.log(`[CONDITIONAL_CLEAR] Examining field ${fieldPath}:`, {
+                hasVisibleWhen: !!field.visibleWhen,
+                fieldKeys: Object.keys(field).slice(0, 10)
+              });
+              
+              // Check if field has visibility condition
+              if (field.visibleWhen) {
+                console.log(`[CONDITIONAL_CLEAR] Checking field ${fieldPath}:`, {
+                  hasVisibleWhen: true,
+                  visibleWhen: field.visibleWhen,
+                  currentValue: updated[fieldPath],
+                  triggerField: fieldKey,
+                  triggerValue: value
+                });
+                
+                // Evaluate visibility with the updated data (agent context)
+                const isVisible = isFieldVisible(field, updated, ['agent']);
+                
+                console.log(`[CONDITIONAL_CLEAR] Field ${fieldPath} visibility result:`, {
+                  isVisible,
+                  hasValue: updated[fieldPath] !== undefined && updated[fieldPath] !== null,
+                  currentValue: updated[fieldPath]
+                });
+                
+                // If field becomes hidden and has a value, clear it
+                if (!isVisible && updated[fieldPath] !== undefined && updated[fieldPath] !== null) {
+                  logger.info('AGENT_WIZARD', 'Clearing hidden conditional field', {
+                    fieldPath,
+                    previousValue: updated[fieldPath],
+                    triggerField: fieldKey,
+                    triggerValue: value
+                  });
+                  console.log(`[CONDITIONAL_CLEAR] ✅ Clearing ${fieldPath} (was: "${updated[fieldPath]}") because ${fieldKey} = "${value}"`);
+                  updated[fieldPath] = null;
+                  clearedFieldsCount++;
+                  clearedFields.push(fieldPath);
+                }
+              }
+            }
+          }
+        }
+      }
+      
+      // If we cleared any fields, trigger auto-save after state update
+      if (clearedFieldsCount > 0 && applicationId) {
+        logger.info('AGENT_WIZARD', 'Auto-saving after clearing conditional fields', {
+          clearedCount: clearedFieldsCount,
+          clearedFields
+        });
+        console.log(`[CONDITIONAL_CLEAR] Auto-saving ${clearedFieldsCount} cleared field(s): ${clearedFields.join(', ')}`);
+        
+        // Trigger save after a short delay to ensure state is updated
+        setTimeout(() => {
+          if (applicationId) {
+            saveDraftMutation.mutate();
+          }
+        }, 100);
+      }
+      
+      return updated;
+    });
   };
 
   const isStepOptional = (_step: number) => {
     return false;
+  };
+
+  // Helper: Parse form data into sections with proper labels
+  const parseFormDataForReview = useCallback(() => {
+    if (!formSchema?.schema?.sections || !formData) return [];
+
+    const sections = formSchema.schema.sections;
+    const groupedData: Array<{
+      sectionKey: string;
+      sectionTitle: string;
+      fields: Array<{
+        fieldKey: string;
+        label: string;
+        value: any;
+        type: string;
+      }>;
+    }> = [];
+
+    // Group formData by section
+    const sectionMap = new Map<string, Array<{ fieldKey: string; label: string; value: any; type: string }>>();
+
+    for (const [key, value] of Object.entries(formData)) {
+      // Skip null/undefined/empty values
+      if (value === null || value === undefined || value === '') continue;
+
+      // Parse section.field notation
+      const parts = key.split('.');
+      if (parts.length < 2) continue; // Skip malformed keys
+
+      const sectionKey = parts[0];
+      const fieldKey = parts.slice(1).join('.'); // Support nested keys
+
+      // Find section and field in schema
+      const section = sections.find((s: any) => s.key === sectionKey);
+      if (!section) continue;
+
+      // Skip repeater sections (they're already shown elsewhere)
+      if (section.type === 'repeater') continue;
+
+      const field = section.fields?.find((f: any) => f.key === fieldKey);
+      if (!field) continue;
+
+      // Add to section map
+      if (!sectionMap.has(sectionKey)) {
+        sectionMap.set(sectionKey, []);
+      }
+
+      sectionMap.get(sectionKey)!.push({
+        fieldKey,
+        label: field.label || fieldKey,
+        value,
+        type: field.type || 'text'
+      });
+    }
+
+    // Convert map to array with section titles
+    for (const section of sections) {
+      const fields = sectionMap.get(section.key);
+      if (fields && fields.length > 0) {
+        groupedData.push({
+          sectionKey: section.key,
+          sectionTitle: section.title || section.key,
+          fields
+        });
+      }
+    }
+
+    return groupedData;
+  }, [formSchema, formData]);
+
+  // Helper: Render a field value based on its type
+  const renderFieldValue = (value: any, type: string): ReactNode => {
+    // Signature fields - render as image
+    if (type === 'signature') {
+      if (typeof value === 'string' && value.startsWith('data:image')) {
+        return (
+          <Box
+            component="img"
+            src={value}
+            alt="Signature"
+            sx={{
+              maxWidth: 300,
+              maxHeight: 100,
+              border: 1,
+              borderColor: 'divider',
+              borderRadius: 1,
+              p: 1,
+              bgcolor: 'background.paper'
+            }}
+          />
+        );
+      }
+      return <Typography variant="body2" color="text.secondary">[Signature present]</Typography>;
+    }
+
+    // Boolean fields
+    if (type === 'boolean') {
+      return (
+        <Chip
+          label={value ? 'Yes' : 'No'}
+          size="small"
+          color={value ? 'success' : 'default'}
+        />
+      );
+    }
+
+    // Date fields
+    if (type === 'date' && value) {
+      try {
+        const date = new Date(value);
+        return <Typography variant="body2">{date.toLocaleDateString()}</Typography>;
+      } catch {
+        return <Typography variant="body2">{String(value)}</Typography>;
+      }
+    }
+
+    // Arrays/Objects (e.g., repeater data shown elsewhere)
+    if (typeof value === 'object') {
+      return <Typography variant="body2" color="text.secondary">[Complex data]</Typography>;
+    }
+
+    // Default: plain text
+    return <Typography variant="body2">{String(value)}</Typography>;
   };
 
   const getStepContent = (step: number) => {
@@ -2708,6 +2950,17 @@ export function AgentApplicationWizardPage() {
                           initialItems={sectionItems}
                           formData={formData}
                           onDataChange={handleSectionDataChange}
+                          maxItems={(() => {
+                            // For funeral_cover_tcs dependants section, apply conditional max based on cover_plan
+                            const productKey = formSchema?.product_key || formSchema?.schema?.productKey;
+                            if (currentSection.key === 'dependants' && productKey === 'funeral_cover_tcs') {
+                              const coverPlan = formData['setup_plan.cover_plan'];
+                              if (coverPlan === 'dependants_only') return 14;
+                              if (coverPlan === 'myself_and_dependants') return 29;
+                              return (currentSection as any).maxItems || undefined;
+                            }
+                            return (currentSection as any).maxItems;
+                          })()}
                         />
                       </Box>
                     );
@@ -2791,6 +3044,16 @@ export function AgentApplicationWizardPage() {
                                   label={field.label}
                                   disabled={field.readonly === true}
                                 />
+                              )}
+                              {field.type === 'info' && (
+                                <Alert severity="info" sx={{ mt: 1 }}>
+                                  <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                                    {field.label}
+                                  </Typography>
+                                  <Typography variant="body2">
+                                    {(field as any).content}
+                                  </Typography>
+                                </Alert>
                               )}
                               {field.type === 'dropdown' && (
                                 <>
@@ -2907,16 +3170,20 @@ export function AgentApplicationWizardPage() {
           </Box>
         );
 
-      case 3:
+      case 3: {
+        const reviewData = parseFormDataForReview();
+        
         return (
-          <Box sx={{ maxWidth: 800, mx: 'auto' }}>
+          <Box sx={{ maxWidth: 900, mx: 'auto' }}>
             <Typography variant="h6" sx={{ mb: 3, textAlign: 'center' }}>
               Review & Submit
             </Typography>
+
+            {/* Client & Product Info */}
             <Card sx={{ mb: 3 }}>
               <CardContent>
                 <Typography variant="h6" sx={{ mb: 2 }}>
-                  Application Summary
+                  Application Details
                 </Typography>
                 <Stack spacing={2}>
                   <Box>
@@ -2929,28 +3196,47 @@ export function AgentApplicationWizardPage() {
                     <Typography variant="subtitle2" color="text.secondary">Product</Typography>
                     <Typography variant="body1">{selectedProduct?.name}</Typography>
                   </Box>
-                  <Divider />
-                  <Box>
-                    <Typography variant="subtitle2" color="text.secondary">Form Data</Typography>
-                    {Object.entries(formData).map(([key, value]) => (
-                      <Box key={key} sx={{ mt: 1 }}>
-                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                          {key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}:
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          {typeof value === 'object' ? JSON.stringify(value) : String(value)}
-                        </Typography>
-                      </Box>
-                    ))}
-                  </Box>
                 </Stack>
               </CardContent>
             </Card>
+
+            {/* Form Data by Section */}
+            {reviewData.map((section) => (
+              <Card key={section.sectionKey} sx={{ mb: 2 }}>
+                <CardContent>
+                  <Typography variant="h6" sx={{ mb: 2, color: 'primary.main' }}>
+                    {section.sectionTitle}
+                  </Typography>
+                  <Stack spacing={2} divider={<Divider />}>
+                    {section.fields.map((field) => (
+                      <Box key={field.fieldKey} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                          {field.label}
+                        </Typography>
+                        <Box>
+                          {renderFieldValue(field.value, field.type)}
+                        </Box>
+                      </Box>
+                    ))}
+                  </Stack>
+                </CardContent>
+              </Card>
+            ))}
+
+            {/* Empty State */}
+            {reviewData.length === 0 && (
+              <Alert severity="info" sx={{ mb: 3 }}>
+                No form data to review. Please go back and fill out the form.
+              </Alert>
+            )}
+
+            {/* Submission Info */}
             <Alert severity="info">
               Please review all information carefully. Once submitted, the application will be sent for admin review.
             </Alert>
           </Box>
         );
+      }
 
       default:
         return 'Unknown step';

@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
 import { z } from 'zod';
 import { sealSecret, openSecret } from '../services/secrets';
 import rateLimit from 'express-rate-limit';
 import { audit } from '../services/audit';
 import { clearCredentialCache } from '../services/mailer';
+import { emailCreds as QEmailCreds } from '../queries';
 
 const router = Router();
 
@@ -27,33 +27,36 @@ router.post('/email/credentials', requireAuth, requireRole('admin'), writeLimite
   }
 
   try {
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
-
     const enc = sealSecret(body.data.apiKey);
     
     // Check if this will be the only credential (auto-activate if so)
-    const allCreds = await AppDataSource.query('SELECT COUNT(*) as count FROM email_credentials');
+    const allCreds = await QEmailCreds.countEmailCredentials();
     const isFirstCredential = allCreds[0]?.count === 0;
     const shouldActivate = body.data.active || isFirstCredential;
     
     if (shouldActivate) {
-      await AppDataSource.query('UPDATE email_credentials SET is_active=0');
+      await QEmailCreds.deactivateAllEmailCredentials();
     }
 
-    const exists = await AppDataSource.query('SELECT TOP 1 name FROM email_credentials WHERE name=@0', [body.data.name]);
+    const exists = await QEmailCreds.checkEmailCredentialExists(body.data.name);
     
     if (exists.length) {
-      await AppDataSource.query(
-        'UPDATE email_credentials SET api_key=@1, from_email=@2, from_name=@3, is_active=@4, updated_at=GETUTCDATE() WHERE name=@0',
-        [body.data.name, enc, body.data.fromEmail, body.data.fromName, shouldActivate ? 1 : 0]
-      );
+      await QEmailCreds.updateEmailCredential({
+        name: body.data.name,
+        apiKey: enc,
+        fromEmail: body.data.fromEmail,
+        fromName: body.data.fromName,
+        isActive: shouldActivate ? 1 : 0
+      });
     } else {
-      await AppDataSource.query(
-        'INSERT INTO email_credentials (name, api_key, from_email, from_name, provider, is_active) VALUES (@0, @1, @2, @3, @4, @5)',
-        [body.data.name, enc, body.data.fromEmail, body.data.fromName, 'sendgrid', shouldActivate ? 1 : 0]
-      );
+      await QEmailCreds.insertEmailCredential({
+        name: body.data.name,
+        apiKey: enc,
+        fromEmail: body.data.fromEmail,
+        fromName: body.data.fromName,
+        provider: 'sendgrid',
+        isActive: shouldActivate ? 1 : 0
+      });
     }
 
     await audit({
@@ -82,12 +85,7 @@ router.post('/email/credentials/validate', requireAuth, requireRole('admin'), wr
   if (!body.success) return res.status(400).json({ error: 'invalid_request' });
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-    const rows = await AppDataSource.query(
-      'SELECT TOP 1 api_key, from_email, from_name FROM email_credentials WHERE name=@0',
-      [body.data.name]
-    );
+    const rows = await QEmailCreds.getEmailCredentialByName(body.data.name);
 
     if (!rows.length) return res.status(404).json({ error: 'not_found' });
 
@@ -115,10 +113,7 @@ router.post('/email/credentials/validate', requireAuth, requireRole('admin'), wr
     });
 
     // Update validated_at timestamp
-    await AppDataSource.query(
-      'UPDATE email_credentials SET validated_at=GETUTCDATE() WHERE name=@0',
-      [body.data.name]
-    );
+    await QEmailCreds.updateEmailCredentialValidatedAt(body.data.name);
 
     await audit({
       actorId: (req as any).user.id,
@@ -140,11 +135,7 @@ router.post('/email/credentials/validate', requireAuth, requireRole('admin'), wr
 // GET /admin/email/credentials — list (redacted)
 router.get('/email/credentials', requireAuth, requireRole('admin'), async (_req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-    const rows = await AppDataSource.query(
-      'SELECT name, from_email, from_name, provider, is_active, validated_at, created_at, updated_at FROM email_credentials ORDER BY is_active DESC, name ASC'
-    );
+    const rows = await QEmailCreds.listEmailCredentials();
 
     res.json({ items: rows });
   } catch (err) {
@@ -159,14 +150,12 @@ router.post('/email/credentials/activate', requireAuth, requireRole('admin'), wr
   if (!body.success) return res.status(400).json({ error: 'invalid_request' });
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // Check if credential exists
-    const exists = await AppDataSource.query('SELECT TOP 1 name FROM email_credentials WHERE name=@0', [body.data.name]);
+    const exists = await QEmailCreds.getEmailCredentialForActivation(body.data.name);
     if (!exists.length) return res.status(404).json({ error: 'not_found' });
 
-    await AppDataSource.query('UPDATE email_credentials SET is_active=0');
-    await AppDataSource.query('UPDATE email_credentials SET is_active=1 WHERE name=@0', [body.data.name]);
+    await QEmailCreds.deactivateAllEmailCredentials();
+    await QEmailCreds.activateEmailCredential(body.data.name);
 
     await audit({
       actorId: (req as any).user.id,
@@ -194,17 +183,15 @@ router.delete('/email/credentials/:name', requireAuth, requireRole('admin'), wri
   if (!name) return res.status(400).json({ error: 'invalid_request' });
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // Check if credential exists and if it's active
-    const cred = await AppDataSource.query('SELECT TOP 1 name, is_active FROM email_credentials WHERE name=@0', [name]);
+    const cred = await QEmailCreds.getEmailCredentialForDeletion(name);
     if (!cred.length) return res.status(404).json({ error: 'not_found' });
     
     if (cred[0]?.is_active) {
       return res.status(400).json({ error: 'cannot_delete_active_credential' });
     }
 
-    await AppDataSource.query('DELETE FROM email_credentials WHERE name=@0', [name]);
+    await QEmailCreds.deleteEmailCredential(name);
 
     await audit({
       actorId: (req as any).user.id,
@@ -224,4 +211,3 @@ router.delete('/email/credentials/:name', requireAuth, requireRole('admin'), wri
 });
 
 export default router;
-

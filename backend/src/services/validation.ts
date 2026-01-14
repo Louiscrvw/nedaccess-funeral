@@ -16,10 +16,8 @@ export async function collectCurrentAnswers(applicationId: number, isAgentApplic
   const answersTable = isAgentApplication ? 'agent_application_answers' : 'application_answers';
   const sectionsTable = isAgentApplication ? 'agent_application_section_answers' : 'application_section_answers';
 
-  const scalarsRows = await AppDataSource.query(
-    `SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`,
-    [applicationId]
-  );
+  const { applicationAnswers: QAnswers } = await import('../queries');
+  const scalarsRows = await QAnswers.getApplicationScalarAnswers(applicationId, answersTable);
   const scalars: Record<string, unknown> = {};
   for (const r of scalarsRows) {
     try {
@@ -29,10 +27,8 @@ export async function collectCurrentAnswers(applicationId: number, isAgentApplic
     }
   }
 
-  const sectionRows = await AppDataSource.query(
-    `SELECT section_key, section_data FROM ${sectionsTable} WHERE application_id=@0`,
-    [applicationId]
-  );
+  const { applicationSections: QSections } = await import('../queries');
+  const sectionRows = await QSections.getApplicationSectionAnswers(applicationId, sectionsTable);
   const sections: Record<string, unknown> = {};
   for (const r of sectionRows) {
     try {
@@ -44,10 +40,7 @@ export async function collectCurrentAnswers(applicationId: number, isAgentApplic
 
   // IMPORTANT: Use correct documents table based on application type
   const docsTable = isAgentApplication ? 'agent_application_documents' : 'application_documents';
-  const docs = await AppDataSource.query(
-    `SELECT doc_key, mime_type, size_bytes FROM ${docsTable} WHERE application_id=@0`,
-    [applicationId]
-  );
+  const docs = await QAnswers.getApplicationDocuments(applicationId, docsTable);
 
   return { scalars, sections, documents: docs };
 }
@@ -253,16 +246,26 @@ export function evaluateRequirements(form: FormJson, data: CollectedData, userRo
   
   if (Array.isArray(form.documents)) {
     for (const d of form.documents) {
-      const visible = true; // documents have no visibleWhen; only requiredWhen used
+      // Check if document is visible based on visibleWhen condition
+      const visible = !d.visibleWhen || evaluateWhen(d.visibleWhen as any, { answers: { ...data.scalars, ...(data.sections as any) } });
       const required = d.required === true || (!!d.requiredWhen && evaluateWhen(d.requiredWhen as any, { answers: { ...data.scalars, ...(data.sections as any) } }));
       
       console.log(`[VALIDATION_DOCUMENT] ${d.key}`, {
         required,
-        visible
+        visible,
+        hasVisibleWhen: !!d.visibleWhen,
+        hasRequiredWhen: !!d.requiredWhen
       });
       
-      if (!required || !visible) {
-        if (!required) console.log(`[VALIDATION_DOCUMENT] Skipping (not required): ${d.key}`);
+      if (!visible) {
+        // Document not visible - skip validation entirely
+        console.log(`[VALIDATION_DOCUMENT] Skipping (not visible): ${d.key}`);
+        continue;
+      }
+      
+      if (!required) {
+        // Document visible but not required - skip validation
+        console.log(`[VALIDATION_DOCUMENT] Skipping (not required): ${d.key}`);
         continue;
       }
       

@@ -392,12 +392,13 @@ async function sendWorkflowTransitionEmail(params: {
         break;
         
       case 'APPROVED':
-        await emailModule.sendApplicationApproved({
+        const approvedData: any = {
           email,
           applicationId,
           productName: productName || productKey,
-          adminNotes: notes,
-        });
+        };
+        if (notes) approvedData.adminNotes = notes;
+        await emailModule.sendApplicationApproved(approvedData);
         console.log(`[WORKFLOW_EMAIL] Sent APPROVED notification to ${email} for app ${applicationId}`);
         break;
         
@@ -413,12 +414,13 @@ async function sendWorkflowTransitionEmail(params: {
         
       case 'COMPLETED':
       case 'ONBOARDED':
-        await emailModule.sendApplicationCompleted({
+        const completedData: any = {
           email,
           applicationId,
           productName: productName || productKey,
-          adminNotes: notes,
-        });
+        };
+        if (notes) completedData.adminNotes = notes;
+        await emailModule.sendApplicationCompleted(completedData);
         console.log(`[WORKFLOW_EMAIL] Sent COMPLETED notification to ${email} for app ${applicationId}`);
         break;
         
@@ -427,26 +429,31 @@ async function sendWorkflowTransitionEmail(params: {
         const { applications: QApps } = await import('../queries');
         const offer = await QApps.getOfferFromApplication(applicationId);
         
-        await emailModule.sendOfferMade({
+        const offerData: any = {
           email,
           applicationId,
           productName: productName || productKey,
-          approvedAmount: offer?.approved_amount 
-            ? `N$ ${Number(offer.approved_amount).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-            : undefined,
-          interestRate: offer?.interest_rate?.toString(),
-          loanTerm: offer?.loan_term_months?.toString(),
-          monthlyPayment: offer?.monthly_payment 
-            ? `N$ ${Number(offer.monthly_payment).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-            : undefined,
-          expiresAt: offer?.expires_at 
-            ? new Date(offer.expires_at).toLocaleDateString('en-NA', { 
-                day: 'numeric', 
-                month: 'long', 
-                year: 'numeric' 
-              })
-            : undefined,
-        });
+        };
+        if (offer?.approved_amount) {
+          offerData.approvedAmount = `N$ ${Number(offer.approved_amount).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        }
+        if (offer?.interest_rate) {
+          offerData.interestRate = offer.interest_rate.toString();
+        }
+        if (offer?.loan_term_months) {
+          offerData.loanTerm = offer.loan_term_months.toString();
+        }
+        if (offer?.monthly_payment) {
+          offerData.monthlyPayment = `N$ ${Number(offer.monthly_payment).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        }
+        if (offer?.expires_at) {
+          offerData.expiresAt = new Date(offer.expires_at).toLocaleDateString('en-NA', { 
+            day: 'numeric', 
+            month: 'long', 
+            year: 'numeric' 
+          });
+        }
+        await emailModule.sendOfferMade(offerData);
         console.log(`[WORKFLOW_EMAIL] Sent OFFERED notification to ${email} for app ${applicationId}`);
         break;
         

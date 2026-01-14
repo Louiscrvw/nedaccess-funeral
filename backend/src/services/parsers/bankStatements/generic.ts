@@ -315,13 +315,16 @@ export const genericParser: BankParser = {
         }
         
         if (amount > 0) {
-          transactions.push({
+          const transaction: any = {
             date,
             description,
             amount,
             type,
-            balance: balanceParsed?.amount ?? undefined,
-          });
+          };
+          if (balanceParsed?.amount !== undefined && balanceParsed?.amount !== null) {
+            transaction.balance = balanceParsed.amount;
+          }
+          transactions.push(transaction);
         }
       }
     }

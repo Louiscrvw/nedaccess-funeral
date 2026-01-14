@@ -68,3 +68,13 @@ export async function insertUserAddress(
   );
 }
 
+/**
+ * Get user profile (legacy user_profiles table)
+ */
+export async function getUserProfile(userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 * FROM user_profiles WHERE user_id=@0',
+		[userId]
+	);
+}
+

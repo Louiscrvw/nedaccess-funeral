@@ -2,6 +2,74 @@ import { QueryRunner } from 'typeorm';
 import { runQuery, SqlParams } from './base';
 
 /**
+ * Get KYC documents by IDs with file content
+ * @param documentIds - Array of document IDs
+ * @param tableName - Table name (kyc_documents or agent_kyc_documents)
+ * @returns Array of document rows with id, file_path, file_content, mime_type, doc_key
+ */
+export async function getKycDocumentsByIds(documentIds: number[], tableName: string = 'kyc_documents') {
+  if (!documentIds || documentIds.length === 0) return [];
+  const placeholders = documentIds.map((_, i) => `@${i}`).join(', ');
+  return runQuery<any>(
+    `SELECT id, file_path, file_content, mime_type, doc_key FROM ${tableName} WHERE id IN (${placeholders})`,
+    documentIds
+  );
+}
+
+/**
+ * Get KYC document file path and content for deletion
+ * @param documentId - Document ID
+ * @returns Document row with file_path, file_content
+ */
+export async function getKycDocumentForDeletion(documentId: number) {
+  return runQuery<any>(
+    'SELECT TOP 1 file_path, file_content FROM kyc_documents WHERE id=@0',
+    [documentId]
+  );
+}
+
+/**
+ * Get KYC document file info (for thumbnail generation)
+ * @param documentId - Document ID
+ * @returns Document row with file_path, file_content, mime_type
+ */
+export async function getKycDocumentFileInfo(documentId: number) {
+  return runQuery<any>(
+    'SELECT TOP 1 file_path, file_content, mime_type FROM kyc_documents WHERE id=@0',
+    [documentId]
+  );
+}
+
+/**
+ * Delete KYC documents by IDs
+ * @param documentIds - Array of document IDs to delete
+ * @returns Delete result
+ */
+export async function deleteKycDocumentsByIds(documentIds: number[]) {
+  if (!documentIds || documentIds.length === 0) return null;
+  const placeholders = documentIds.map((_, i) => `@${i}`).join(', ');
+  return runQuery<any>(
+    `DELETE FROM kyc_documents WHERE id IN (${placeholders})`,
+    documentIds
+  );
+}
+
+/**
+ * Insert KYC certificate document
+ * @param userId - User ID
+ * @param fileContent - PDF file content (Buffer)
+ * @param sizeBytes - File size in bytes
+ * @returns Insert result with inserted ID
+ */
+export async function insertKycCertificateDocument(userId: number, fileContent: Buffer, sizeBytes: number) {
+  return runQuery<any>(
+    `INSERT INTO kyc_documents (user_id, doc_key, file_path, file_content, mime_type, size_bytes)
+     OUTPUT INSERTED.id VALUES (@0, 'kyc_certificate', '', @1, 'application/pdf', @2)`,
+    [userId, fileContent, sizeBytes] as any
+  );
+}
+
+/**
  * List user's KYC documents
  * @param userId - User ID
  * @returns Array of document rows with id, doc_key, mime_type, size_bytes, created_at, capture_metadata
@@ -190,3 +258,29 @@ export async function getKycDocumentsWithContent(userId: string, docKey: string)
 	);
 }
 
+/**
+ * Get KYC selfie file path for user
+ * @param userId - User ID
+ * @returns Selfie document with file_path
+ */
+export async function getKycSelfieFilePath(userId: number) {
+	return runQuery<any>(
+		`SELECT TOP 1 file_path FROM kyc_documents WHERE user_id=@0 AND doc_key='kyc_selfie' ORDER BY created_at DESC`,
+		[userId]
+	);
+}
+
+/**
+ * Get ID front file path from KYC session
+ * @param kycSessionId - KYC session ID
+ * @returns Document with file_path
+ */
+export async function getIdFrontFilePathBySession(kycSessionId: number) {
+	return runQuery<any>(
+		`SELECT TOP 1 kd.file_path
+		 FROM kyc_sessions ks
+		 JOIN kyc_documents kd ON kd.id = ks.id_front_doc_id
+		 WHERE ks.id=@0`,
+		[kycSessionId]
+	);
+}

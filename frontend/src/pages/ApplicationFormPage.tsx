@@ -136,6 +136,55 @@ export function ApplicationFormPage() {
     }
   }, [fieldsToClear, applicationId, setValue]);
 
+  // Auto-populate signature dates when signatures are captured
+  useEffect(() => {
+    if (!formQuery.data?.sections) return;
+    
+    // Get all signature fields from the schema
+    const signatureFields: Array<{ sectionKey: string; fieldKey: string }> = [];
+    formQuery.data.sections?.forEach((section: any) => {
+      section.fields?.forEach((field: any) => {
+        if (field.type === 'signature') {
+          // Check if corresponding date field exists
+          const dateFieldKey = `${field.key}_date`;
+          const hasDateField = section.fields.some((f: any) => f.key === dateFieldKey);
+          if (hasDateField) {
+            signatureFields.push({
+              sectionKey: section.key,
+              fieldKey: field.key
+            });
+          }
+        }
+      });
+    });
+    
+    // Watch signature fields and auto-set date fields
+    const subscription = watch((formValues, { name }) => {
+      if (!name) return;
+      
+      signatureFields.forEach(({ sectionKey, fieldKey }) => {
+        const fullFieldName = `${sectionKey}.${fieldKey}`;
+        if (name === fullFieldName && formValues[name]) {
+          const dateFieldName = `${sectionKey}.${fieldKey}_date`;
+          const currentDate = new Date().toISOString().split('T')[0];
+          
+          // Only set if not already set to avoid loops
+          if (getValues(dateFieldName) !== currentDate) {
+            setValue(dateFieldName, currentDate, { shouldDirty: true });
+            logger.info('APPLICATION_FORM', 'Auto-populated signature date', {
+              signatureField: fullFieldName,
+              dateField: dateFieldName,
+              date: currentDate
+            });
+            console.log(`[SIGNATURE_DATE] Auto-populating ${dateFieldName} with ${currentDate}`);
+          }
+        }
+      });
+    });
+    
+    return () => subscription.unsubscribe();
+  }, [formQuery.data?.sections, watch, setValue, getValues]);
+
   // Convert flat dot-path object into nested object for RHF reset
   function nestFromDot(flat: Record<string, any>): Record<string, any> {
     const out: Record<string, any> = {};

@@ -173,19 +173,78 @@ export function getExtendedAgeBand(age: number): ExtendedAgeBand {
 // ============================================================================
 
 /**
- * Calculate individual plan premium
+ * Calculate individual plan premium with policy splitting for amounts > N$30,000
  */
 export function calculateIndividualPremium(cover: number): number | null {
-  const premium = INDIVIDUAL_PREMIUMS[cover];
-  return premium ?? null;
+  // For amounts up to N$30,000, use direct lookup
+  if (cover <= MAX_COVER_PER_POLICY_STANDARD) {
+    const premium = INDIVIDUAL_PREMIUMS[cover];
+    return premium ?? null;
+  }
+  
+  // For amounts > N$30,000, split into multiple policies
+  // Max N$30,000 per policy as per specification
+  let remainingCover = cover;
+  let totalPremium = 0;
+  
+  while (remainingCover > 0) {
+    const policyCover = Math.min(remainingCover, MAX_COVER_PER_POLICY_STANDARD);
+    
+    // Find the closest valid cover amount for this policy
+    let closestCover = 5000; // Start with minimum
+    for (const validCover of VALID_COVER_AMOUNTS_STANDARD) {
+      if (validCover <= policyCover) {
+        closestCover = validCover;
+      }
+    }
+    
+    const policyPremium = INDIVIDUAL_PREMIUMS[closestCover];
+    if (!policyPremium) {
+      return null; // Invalid cover amount
+    }
+    
+    totalPremium += policyPremium;
+    remainingCover -= closestCover;
+  }
+  
+  return totalPremium;
 }
 
 /**
- * Calculate family plan premium
+ * Calculate family plan premium with policy splitting for amounts > N$30,000
  */
 export function calculateFamilyPremium(cover: number): number | null {
-  const premium = FAMILY_PREMIUMS[cover];
-  return premium ?? null;
+  // For amounts up to N$30,000, use direct lookup
+  if (cover <= MAX_COVER_PER_POLICY_STANDARD) {
+    const premium = FAMILY_PREMIUMS[cover];
+    return premium ?? null;
+  }
+  
+  // For amounts > N$30,000, split into multiple policies
+  let remainingCover = cover;
+  let totalPremium = 0;
+  
+  while (remainingCover > 0) {
+    const policyCover = Math.min(remainingCover, MAX_COVER_PER_POLICY_STANDARD);
+    
+    // Find the closest valid cover amount for this policy
+    let closestCover = 5000;
+    for (const validCover of VALID_COVER_AMOUNTS_STANDARD) {
+      if (validCover <= policyCover) {
+        closestCover = validCover;
+      }
+    }
+    
+    const policyPremium = FAMILY_PREMIUMS[closestCover];
+    if (!policyPremium) {
+      return null;
+    }
+    
+    totalPremium += policyPremium;
+    remainingCover -= closestCover;
+  }
+  
+  return totalPremium;
 }
 
 /**
@@ -239,13 +298,18 @@ export function calculateTotalPremium(
     return sectionDataMap[sectionKey]?.[fieldKey];
   };
   
+  // Helper to check if a value is truthy (handles boolean, string, or checkbox values)
+  const isTruthy = (value: unknown): boolean => {
+    return value === true || value === 'true' || value === 'yes' || value === 'Yes';
+  };
+  
   // -------------------------------------------------------------------------
   // INDIVIDUAL PLAN
   // -------------------------------------------------------------------------
   const individualPlan = getValue('plan_selection', 'individual_plan');
   const individualCover = getValue('plan_selection', 'individual_cover');
   
-  if (individualPlan === true && individualCover) {
+  if (isTruthy(individualPlan) && individualCover) {
     const premium = calculateIndividualPremium(Number(individualCover));
     if (premium !== null) {
       individualPremium = premium;
@@ -260,7 +324,7 @@ export function calculateTotalPremium(
   const familyPlan = getValue('plan_selection', 'family_plan');
   const familyCover = getValue('plan_selection', 'family_cover');
   
-  if (familyPlan === true && familyCover) {
+  if (isTruthy(familyPlan) && familyCover) {
     const premium = calculateFamilyPremium(Number(familyCover));
     if (premium !== null) {
       familyPremium = premium;
@@ -274,7 +338,7 @@ export function calculateTotalPremium(
   // -------------------------------------------------------------------------
   const parentsPlan = getValue('plan_selection', 'parents_plan');
   
-  if (parentsPlan === true) {
+  if (isTruthy(parentsPlan)) {
     const parentsData = sectionDataMap['parents_details'] || {};
     
     // Process each parent type
@@ -287,7 +351,7 @@ export function calculateTotalPremium(
     
     for (const { key, role } of parentTypes) {
       const include = parentsData[`include_${key}`];
-      if (include === true) {
+      if (isTruthy(include)) {
         const dob = parentsData[`${key}_date_of_birth`] as string | undefined;
         const cover = parentsData[`${key}_cover_amount`];
         const firstName = parentsData[`${key}_first_name`] as string || role;
@@ -325,7 +389,7 @@ export function calculateTotalPremium(
   // -------------------------------------------------------------------------
   const extendedPlan = getValue('plan_selection', 'extended_plan');
   
-  if (extendedPlan === true) {
+  if (isTruthy(extendedPlan)) {
     const extendedMembers = sectionDataMap['extended_members'] as unknown;
     
     if (extendedMembers && Array.isArray(extendedMembers)) {

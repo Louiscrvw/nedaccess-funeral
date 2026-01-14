@@ -12,7 +12,7 @@ interface LinkExistingUserDialogProps {
     lastName?: string;
     kycStatus: string;
   };
-  onLinkSuccess: () => void;
+  onLinkSuccess: (data: { clientUserId: string; kycStatus: string }) => void;
 }
 
 export function LinkExistingUserDialog({ open, onClose, existingUser, onLinkSuccess }: LinkExistingUserDialogProps) {
@@ -24,11 +24,11 @@ export function LinkExistingUserDialog({ open, onClose, existingUser, onLinkSucc
     setError(null);
 
     try {
-      await api.post('/agent-clients/link', {
+      const response = await api.post('/agent-clients/link', {
         userIdToLink: existingUser.userId
       });
 
-      onLinkSuccess();
+      onLinkSuccess(response.data);
       onClose();
     } catch (err: any) {
       setError(err.response?.data?.message || 'Failed to link user');

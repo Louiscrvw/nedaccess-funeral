@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
 import { ApplicationExportService } from '../services/applicationExportService';
 import { SftpService } from '../services/sftpService';
 import { z } from 'zod';
+import { sftpExports as QSftpExports } from '../queries';
 
 const router = Router();
 
@@ -19,39 +19,20 @@ router.get('/sftp-exports', requireAuth, requireRole('admin'), async (req, res) 
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const productKey = typeof req.query.productKey === 'string' ? req.query.productKey : undefined;
 
-    let where = '1=1';
-    const params: any[] = [];
-    let paramIndex = 0;
-
-    if (status) {
-      where += ` AND e.status = @${paramIndex}`;
-      params.push(status);
-      paramIndex++;
-    }
-
-    if (productKey) {
-      where += ` AND e.product_key = @${paramIndex}`;
-      params.push(productKey);
-      paramIndex++;
-    }
-
-    // Add offset and size
-    params.push(offset, size);
-    const offsetIdx = paramIndex;
-    const sizeIdx = paramIndex + 1;
-
+    const listParams: { status?: string; productKey?: string; offset: number; limit: number } = { 
+      offset: offset, 
+      limit: size 
+    };
+    if (status) listParams.status = status;
+    if (productKey) listParams.productKey = productKey;
+    
+    const countParams: { status?: string; productKey?: string } = {};
+    if (status) countParams.status = status;
+    if (productKey) countParams.productKey = productKey;
+    
     const [items, totalRows] = await Promise.all([
-      AppDataSource.query(
-        `SELECT e.*, a.user_id, u.email as user_email
-         FROM sftp_exports e
-         LEFT JOIN applications a ON e.application_id = a.id
-         LEFT JOIN users u ON a.user_id = u.id
-         WHERE ${where}
-         ORDER BY e.created_at DESC
-         OFFSET @${offsetIdx} ROWS FETCH NEXT @${sizeIdx} ROWS ONLY`,
-        params
-      ),
-      AppDataSource.query(`SELECT COUNT(*) as cnt FROM sftp_exports e WHERE ${where}`, params.slice(0, paramIndex)),
+      QSftpExports.listSftpExports(listParams),
+      QSftpExports.countSftpExports(countParams)
     ]);
 
     const total = Number(totalRows[0]?.cnt || 0);
@@ -70,17 +51,9 @@ router.get('/sftp-exports', requireAuth, requireRole('admin'), async (req, res) 
  */
 router.get('/sftp-exports/:id', requireAuth, requireRole('admin'), async (req, res) => {
   try {
-    const exportId = req.params.id;
+    const exportId = String(req.params.id);
     
-    const exports = await AppDataSource.query(
-      `SELECT e.*, a.user_id, u.email as user_email, c.name as config_name
-       FROM sftp_exports e
-       LEFT JOIN applications a ON e.application_id = a.id
-       LEFT JOIN users u ON a.user_id = u.id
-       LEFT JOIN sftp_configurations c ON e.sftp_config_id = c.id
-       WHERE e.id = @0`,
-      [exportId]
-    );
+    const exports = await QSftpExports.getSftpExportById(exportId);
 
     if (exports.length === 0) {
       return res.status(404).json({ error: 'export_not_found' });
@@ -120,7 +93,7 @@ router.post('/applications/:id/export-sftp', requireAuth, requireRole('admin'), 
     const applicationId = String(req.params.id);
     
     // Check if application exists and is submitted
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, 'id, status');
 
     if (!result) {
@@ -144,13 +117,7 @@ router.post('/applications/:id/export-sftp', requireAuth, requireRole('admin'), 
  */
 router.get('/sftp-configurations', requireAuth, requireRole('admin'), async (req, res) => {
   try {
-    const configs = await AppDataSource.query(
-      `SELECT id, name, product_key, host, port, username, root_path, enabled, 
-              use_password_auth, retry_interval_minutes, max_retry_attempts,
-              failure_notification_email, created_at, updated_at
-       FROM sftp_configurations
-       ORDER BY created_at DESC`
-    );
+    const configs = await QSftpExports.listSftpConfigurations();
 
     // Don't return sensitive data (password, private_key)
     return res.json({ items: configs });
@@ -200,42 +167,47 @@ router.post('/sftp-configurations', requireAuth, requireRole('admin'), async (re
 
     if (config.id) {
       // Update existing configuration
-      await AppDataSource.query(
-        `UPDATE sftp_configurations
-         SET name = @0, product_key = @1, host = @2, port = @3, username = @4,
-             password = CASE WHEN @5 IS NOT NULL THEN @5 ELSE password END,
-             private_key = CASE WHEN @6 IS NOT NULL THEN @6 ELSE private_key END,
-             root_path = @7, enabled = @8, use_password_auth = @9,
-             retry_interval_minutes = @10, max_retry_attempts = @11,
-             failure_notification_email = @12, ip_whitelist = @13,
-             updated_at = GETUTCDATE()
-         WHERE id = @14`,
-        [
-          config.name, config.productKey, config.host, config.port, config.username,
-          encryptedPassword, encryptedPrivateKey, config.rootPath, config.enabled ? 1 : 0,
-          config.usePasswordAuth ? 1 : 0, config.retryIntervalMinutes, config.maxRetryAttempts,
-          config.failureNotificationEmail, ipWhitelistJson, config.id
-        ]
-      );
+      await QSftpExports.updateSftpConfiguration({
+        id: config.id,
+        name: config.name,
+        productKey: config.productKey || null,
+        host: config.host,
+        port: config.port,
+        username: config.username,
+        password: encryptedPassword,
+        privateKey: encryptedPrivateKey,
+        rootPath: config.rootPath,
+        enabled: config.enabled ? 1 : 0,
+        usePasswordAuth: config.usePasswordAuth ? 1 : 0,
+        retryIntervalMinutes: config.retryIntervalMinutes,
+        maxRetryAttempts: config.maxRetryAttempts,
+        failureNotificationEmail: config.failureNotificationEmail || null,
+        ipWhitelist: ipWhitelistJson
+      });
 
       return res.json({ success: true, message: 'Configuration updated', id: config.id });
     } else {
       // Create new configuration
-      const result = await AppDataSource.query(
-        `INSERT INTO sftp_configurations
-         (name, product_key, host, port, username, password, private_key, root_path,
-          enabled, use_password_auth, retry_interval_minutes, max_retry_attempts,
-          failure_notification_email, ip_whitelist)
-         OUTPUT INSERTED.id
-         VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13)`,
-        [
-          config.name, config.productKey, config.host, config.port, config.username,
-          encryptedPassword, encryptedPrivateKey, config.rootPath, config.enabled ? 1 : 0,
-          config.usePasswordAuth ? 1 : 0, config.retryIntervalMinutes, config.maxRetryAttempts,
-          config.failureNotificationEmail, ipWhitelistJson
-        ]
-      );
+      const result = await QSftpExports.createSftpConfiguration({
+        name: config.name,
+        productKey: config.productKey || null,
+        host: config.host,
+        port: config.port,
+        username: config.username,
+        password: encryptedPassword,
+        privateKey: encryptedPrivateKey,
+        rootPath: config.rootPath,
+        enabled: config.enabled ? 1 : 0,
+        usePasswordAuth: config.usePasswordAuth ? 1 : 0,
+        retryIntervalMinutes: config.retryIntervalMinutes,
+        maxRetryAttempts: config.maxRetryAttempts,
+        failureNotificationEmail: config.failureNotificationEmail || null,
+        ipWhitelist: ipWhitelistJson
+      });
 
+      if (!result || result.length === 0 || !result[0]) {
+        return res.status(500).json({ error: 'save_failed', message: 'Failed to create configuration' });
+      }
       const newId = result[0].id;
       return res.json({ success: true, message: 'Configuration created', id: newId });
     }
@@ -251,22 +223,24 @@ router.post('/sftp-configurations', requireAuth, requireRole('admin'), async (re
  */
 router.post('/sftp-configurations/:id/test', requireAuth, requireRole('admin'), async (req, res) => {
   try {
-    const configId = req.params.id;
+    const configId = String(req.params.id);
     
-    const configs = await AppDataSource.query(
-      'SELECT * FROM sftp_configurations WHERE id = @0',
-      [configId]
-    );
+    const configs = await QSftpExports.getSftpConfigurationById(configId);
 
     if (configs.length === 0) {
       return res.status(404).json({ error: 'config_not_found' });
     }
 
+    if (!configs || configs.length === 0 || !configs[0]) {
+      return res.status(404).json({ error: 'config_not_found' });
+    }
     const cfg = configs[0];
     
     // Test connection using the product key (which will load the config from DB internally)
     const sftpService = new SftpService();
-    const config = await sftpService.getConfig(cfg.product_key || 'default');
+    const productKeyForConfig = cfg.product_key || 'default';
+    // productKeyForConfig will always have a value due to || 'default', so this is safe
+    const config = await sftpService.getConfig(productKeyForConfig);
     const result = await sftpService.testConnection(config);
 
     return res.json(result);
@@ -282,9 +256,9 @@ router.post('/sftp-configurations/:id/test', requireAuth, requireRole('admin'), 
  */
 router.delete('/sftp-configurations/:id', requireAuth, requireRole('admin'), async (req, res) => {
   try {
-    const configId = req.params.id;
+    const configId = String(req.params.id);
     
-    await AppDataSource.query('DELETE FROM sftp_configurations WHERE id = @0', [configId]);
+    await QSftpExports.deleteSftpConfiguration(configId);
 
     return res.json({ success: true, message: 'Configuration deleted' });
   } catch (error: any) {

@@ -37,3 +37,102 @@ export async function getIdentityFormattedBySessionId(sessionId: number | string
   );
 }
 
+/**
+ * Get identity details by user ID (full fields for agent client management)
+ */
+export async function getIdentityDetailsByUserId(userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT TOP 1
+			title,
+			first_name,
+			middle_name,
+			last_name,
+			date_of_birth,
+			sex,
+			nationality,
+			place_of_birth,
+			country_of_birth,
+			residence_status,
+			marital_status,
+			married_in_community_of_property,
+			spouse_first_name,
+			spouse_last_name,
+			spouse_id_number,
+			spouse_date_of_birth,
+			id_type,
+			id_number,
+			verification_source,
+			verified_at,
+			extracted_data_json
+		FROM identities
+		WHERE user_id = @0
+		ORDER BY created_at DESC`,
+		[userId]
+	);
+}
+
+/**
+ * Get identity for integration (with formatted field names)
+ */
+export async function getIdentityForIntegration(userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT TOP 1 
+			last_name AS surname, 
+			first_name AS first_names, 
+			middle_name, 
+			title, 
+			id_type, 
+			id_number, 
+			date_of_birth AS dob, 
+			sex AS gender, 
+			nationality AS country, 
+			place_of_birth, 
+			country_of_birth, 
+			residence_status, 
+			qualification_level, 
+			has_multiple_citizenships, 
+			is_us_citizen, 
+			has_foreign_tax_obligations, 
+			compliance_details, 
+			passport_issue_date, 
+			passport_expiry_date, 
+			passport_issue_place, 
+			passport_issue_country, 
+			verification_source, 
+			verified_at, 
+			verified_by_agent_id, 
+			confidence_score, 
+			marital_status, 
+			married_in_community_of_property, 
+			spouse_first_name, 
+			spouse_last_name, 
+			spouse_id_number, 
+			spouse_date_of_birth, 
+			kyc_session_id, 
+			created_at, 
+			updated_at 
+		FROM identities 
+		WHERE user_id=@0 
+		ORDER BY id DESC`,
+		[userId]
+	);
+}
+
+/**
+ * Get identity for profile (normalized fields)
+ */
+export async function getIdentityForProfile(userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT TOP 1
+			id, title, first_name, middle_name, last_name, date_of_birth, sex,
+			nationality, place_of_birth, country_of_birth, residence_status,
+			id_type, id_number, passport_issue_date, passport_expiry_date,
+			passport_issue_place, passport_issue_country,
+			verification_source, verified_at, confidence_score, created_at, updated_at
+		FROM identities 
+		WHERE user_id=@0
+		ORDER BY created_at DESC`,
+		[userId]
+	);
+}
+

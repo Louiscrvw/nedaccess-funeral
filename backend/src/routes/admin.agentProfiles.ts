@@ -105,7 +105,17 @@ router.patch('/agent-profile-fields/:id', requireAuth, requireRole('admin'), asy
       return res.status(404).json({ error: 'field_not_found' });
     }
 
-    await QAgentProfiles.updateFieldDefinition(id, parsed.data);
+    // Filter out undefined values for exactOptionalPropertyTypes compliance
+    const updateData: any = {};
+    if (parsed.data.field_label !== undefined) updateData.field_label = parsed.data.field_label;
+    if (parsed.data.field_type !== undefined) updateData.field_type = parsed.data.field_type;
+    if (parsed.data.options_category !== undefined) updateData.options_category = parsed.data.options_category;
+    if (parsed.data.required !== undefined) updateData.required = parsed.data.required;
+    if (parsed.data.helper_text !== undefined) updateData.helper_text = parsed.data.helper_text;
+    if (parsed.data.display_order !== undefined) updateData.display_order = parsed.data.display_order;
+    if (parsed.data.active !== undefined) updateData.active = parsed.data.active;
+
+    await QAgentProfiles.updateFieldDefinition(id, updateData);
 
     console.log('[ADMIN_AGENT_PROFILES] Updated field definition:', { 
       fieldId: id, 

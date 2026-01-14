@@ -11,8 +11,8 @@ export async function getLatestActiveFormSchemaByProductKey(productKey: string) 
 export async function findWorkflowInstance(productKey: string, applicationId?: number, userId?: string, isAgentApplication: boolean = false) {
 	return runQuery<any>(
 		'SELECT TOP 1 * FROM workflow_instances WHERE product_key=@0 AND application_id ' +
-			(applicationId ? '= @1 AND is_agent_application = @2' : 'IS NULL AND user_id=@1'),
-		applicationId ? [productKey, applicationId, isAgentApplication ? 1 : 0] : [productKey, userId ?? null]
+			(applicationId ? '= @1' : 'IS NULL AND user_id=@1'),
+		applicationId ? [productKey, applicationId] : [productKey, userId ?? null]
 	);
 }
 
@@ -32,8 +32,8 @@ export async function insertWorkflowInstance(params: {
 export async function lockWorkflowInstance(productKey: string, applicationId?: number, userId?: string, runner?: QueryRunner, isAgentApplication: boolean = false) {
 	return runQuery<any>(
 		'SELECT TOP 1 * FROM workflow_instances WITH (UPDLOCK, ROWLOCK) WHERE product_key=@0 AND application_id ' +
-			(applicationId ? '= @1 AND is_agent_application = @2' : 'IS NULL AND user_id=@1'),
-		applicationId ? [productKey, applicationId, isAgentApplication ? 1 : 0] : [productKey, userId ?? null],
+			(applicationId ? '= @1' : 'IS NULL AND user_id=@1'),
+		applicationId ? [productKey, applicationId] : [productKey, userId ?? null],
 		runner
 	);
 }
@@ -81,6 +81,26 @@ export async function updateApplicationStatus(applicationId: number, toState: st
 
 export async function listWorkflowEvents(instanceId: number) {
 	return runQuery<any>('SELECT * FROM workflow_events WHERE workflow_instance_id=@0 ORDER BY id ASC', [instanceId]);
+}
+
+/**
+ * Get product key by application ID
+ */
+export async function getProductKeyByApplicationId(applicationId: number): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 p.key_slug as product_key FROM applications a JOIN products p ON p.id=a.product_id WHERE a.id=@0',
+		[applicationId]
+	);
+}
+
+/**
+ * Get workflow instance ID by application ID
+ */
+export async function getWorkflowInstanceIdByApplicationId(applicationId: number): Promise<any[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 wi.id as instance_id FROM workflow_instances wi JOIN applications a ON a.id=wi.application_id WHERE a.id=@0',
+		[applicationId]
+	);
 }
 
 

@@ -221,210 +221,6 @@
       ]
     },
     {
-      "key": "agent_info",
-      "title": "Agent Information",
-      "fields": [
-        {
-          "key": "agent_number",
-          "label": "Agent Number",
-          "type": "alphanumeric",
-          "required": false,
-          "readonly": true,
-          "prefillFromKyc": "users.agent_number",
-          "userside": false
-        }
-      ]
-    },
-    {
-      "key": "applicant",
-      "title": "Applicant Details",
-      "description": "Details of the person applying (if different from Main Insured)",
-      "fields": [
-        {
-          "key": "different_from_insured",
-          "label": "Is the applicant different from the Main Insured?",
-          "type": "dropdown",
-          "required": true,
-          "optionsCategory": "yes_no"
-        },
-        {
-          "key": "title",
-          "label": "Title",
-          "type": "dropdown",
-          "optionsCategory": "title",
-          "prefillFromKyc": "identities.title",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "initials",
-          "label": "Initials",
-          "type": "text",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "first_name",
-          "label": "First Name",
-          "type": "text",
-          "prefillFromKyc": "identities.first_name",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "surname",
-          "label": "Surname",
-          "type": "text",
-          "prefillFromKyc": "identities.last_name",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "id_passport",
-          "label": "ID/Passport Number",
-          "type": "text",
-          "prefillFromKyc": "identities.id_number",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "validation": {
-            "pattern": "^[0-9]{11}$",
-            "message": "ID number must be exactly 11 digits"
-          }
-        },
-        {
-          "key": "date_of_birth",
-          "label": "Date of Birth",
-          "type": "date",
-          "prefillFromKyc": "identities.date_of_birth",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "gender",
-          "label": "Gender",
-          "type": "dropdown",
-          "optionsCategory": "gender",
-          "prefillFromKyc": "identities.sex",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "marital_status",
-          "label": "Marital Status",
-          "type": "dropdown",
-          "optionsCategory": "marital_status",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "cell",
-          "label": "Cell Number",
-          "type": "text",
-          "prefillFromKyc": "contact_details.mobile_number",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "email",
-          "label": "Email Address",
-          "type": "text",
-          "prefillFromKyc": "contact_details.email",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "relationship_to_insured",
-          "label": "Relationship to Insured",
-          "type": "text",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "applicant.different_from_insured", "operator": "eq", "value": "yes" }
-            ]
-          }
-        }
-      ]
-    },
-    {
       "key": "main_insured",
       "title": "Main Insured Life",
       "description": "Details of the main person to be insured",
@@ -437,143 +233,306 @@
       },
       "fields": [
         {
+          "key": "different_from_applicant",
+          "label": "Is the Main Insured different from the Applicant?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        },
+        {
           "key": "title",
           "label": "Title",
           "type": "dropdown",
           "optionsCategory": "title",
-          "required": true,
-          "prefillFromKyc": "identities.title"
+          "prefillFromKyc": "identities.title",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "initials",
           "label": "Initials",
           "type": "text",
-          "required": true
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "first_name",
           "label": "First Name",
           "type": "text",
-          "required": true,
-          "prefillFromKyc": "identities.first_name"
+          "prefillFromKyc": "identities.first_name",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "surname",
           "label": "Surname",
           "type": "text",
-          "required": true,
-          "prefillFromKyc": "identities.last_name"
+          "prefillFromKyc": "identities.last_name",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "id_passport",
           "label": "ID/Passport Number",
           "type": "text",
-          "required": true,
           "prefillFromKyc": "identities.id_number",
           "validation": {
             "pattern": "^[0-9]{11}$",
             "message": "ID number must be exactly 11 digits"
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
           }
         },
         {
           "key": "date_of_birth",
           "label": "Date of Birth",
           "type": "date",
-          "required": true,
-          "prefillFromKyc": "identities.date_of_birth"
+          "prefillFromKyc": "identities.date_of_birth",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "gender",
           "label": "Gender",
           "type": "dropdown",
           "optionsCategory": "gender",
-          "required": true,
-          "prefillFromKyc": "identities.sex"
+          "prefillFromKyc": "identities.sex",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "marital_status",
           "label": "Marital Status",
           "type": "dropdown",
           "optionsCategory": "marital_status",
-          "required": true
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "cell",
           "label": "Cell Number",
           "type": "text",
-          "required": true,
-          "prefillFromKyc": "contact_details.mobile_number"
+          "prefillFromKyc": "contact_details.mobile_number",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "email",
           "label": "Email Address",
           "type": "text",
-          "prefillFromKyc": "contact_details.email"
+          "prefillFromKyc": "contact_details.email",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "postal_address_line1",
           "label": "Postal Address Line 1",
           "type": "text",
-          "required": true,
-          "prefillFromKyc": "addresses.postal.address_line_1"
+          "prefillFromKyc": "addresses.postal.address_line_1",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "postal_address_line2",
           "label": "Postal Address Line 2",
           "type": "text",
-          "prefillFromKyc": "addresses.postal.address_line_2"
+          "prefillFromKyc": "addresses.postal.address_line_2",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "town",
           "label": "Town",
           "type": "text",
-          "required": true,
-          "prefillFromKyc": "addresses.postal.city"
+          "prefillFromKyc": "addresses.postal.city",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "suburb",
           "label": "Suburb",
           "type": "text",
-          "prefillFromKyc": "addresses.residential.suburb"
+          "prefillFromKyc": "addresses.residential.suburb",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "postal_code",
           "label": "Postal Code",
           "type": "text",
-          "prefillFromKyc": "addresses.postal.postal_code"
+          "prefillFromKyc": "addresses.postal.postal_code",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "employer",
           "label": "Employer",
           "type": "text",
-          "required": true,
-          "prefillFromKyc": "employment.employer_name"
+          "prefillFromKyc": "employment.employer_name",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "occupation",
           "label": "Occupation",
           "type": "text",
-          "required": true,
-          "prefillFromKyc": "employment.occupation"
+          "prefillFromKyc": "employment.occupation",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "language",
           "label": "Preferred Language",
           "type": "dropdown",
           "optionsCategory": "languages",
-          "required": true
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "tel_work",
           "label": "Work Phone",
           "type": "text",
-          "prefillFromKyc": "contact_details.work_phone"
+          "prefillFromKyc": "contact_details.work_phone",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         },
         {
           "key": "tel_home",
           "label": "Home Phone",
           "type": "text",
-          "prefillFromKyc": "contact_details.home_phone"
+          "prefillFromKyc": "contact_details.home_phone",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+            ]
+          }
         }
       ]
     },
@@ -710,13 +669,13 @@
         },
         {
           "key": "id_number",
-          "label": "ID Number",
+          "label": "ID Number or Birth Certificate Number",
           "type": "text",
           "required": true,
-          "helperText": "11-digit Namibian ID number",
+          "helperText": "11-digit Namibian ID number or 13-digit birth certificate number",
           "validation": {
-            "pattern": "^[0-9]{11}$",
-            "message": "ID number must be exactly 11 digits"
+            "pattern": "^[0-9]{11}$|^[0-9]{13}$",
+            "message": "ID number or birth certificate number must be exactly 11 or 13 digits"
           }
         },
         {
@@ -1523,27 +1482,19 @@
       "description": "Agent/consultant information",
       "fields": [
         {
-          "key": "surname",
-          "label": "Consultant Surname",
+          "key": "consultant_name",
+          "label": "Consultant Name",
           "type": "text",
           "required": true,
           "userside": false,
-          "prefillFromKyc": "identities.surname"
-        },
-        {
-          "key": "first_names",
-          "label": "Consultant First Name(s)",
-          "type": "text",
-          "required": true,
-          "userside": false,
-          "prefillFromKyc": "identities.first_names"
+          "prefillFrom": "agent_profile.consultant_name"
         },
         {
           "key": "staff_code",
           "label": "Staff Code",
           "type": "text",
           "userside": false,
-          "prefillFromKyc": "user.agent_number"
+          "prefillFrom": "agent_profile.cc_number"
         },
         {
           "key": "phone",
@@ -1639,18 +1590,6 @@
       { "value": "ms", "label": "Ms" },
       { "value": "dr", "label": "Dr" },
       { "value": "prof", "label": "Prof" }
-    ],
-    "gender": [
-      { "value": "male", "label": "Male" },
-      { "value": "female", "label": "Female" }
-    ],
-    "marital_status": [
-      { "value": "single", "label": "Single" },
-      { "value": "married", "label": "Married" },
-      { "value": "divorced", "label": "Divorced" },
-      { "value": "separated", "label": "Separated" },
-      { "value": "widowed", "label": "Widowed" },
-      { "value": "other", "label": "Other" }
     ],
     "cover_amounts": [
       { "value": "5000", "label": "N$ 5,000" },
@@ -1748,8 +1687,18 @@
   "documents": [
     {
       "key": "id_document",
-      "label": "Certified Copy of ID/Passport",
-      "required": true
+      "label": "Certified Copy of ID/Passport (Main Insured)",
+      "required": true,
+      "visibleWhen": {
+        "all": [
+          { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+        ]
+      },
+      "requiredWhen": {
+        "all": [
+          { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
+        ]
+      }
     },
     {
       "key": "banking_details",

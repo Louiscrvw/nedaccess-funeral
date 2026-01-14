@@ -4,11 +4,11 @@ import { requireAuth } from '../middleware/auth';
 import { requireAgentOrOwner } from '../middleware/agent';
 import { AgentKycService, KycDocument } from '../services/agentKycService';
 import { audit } from '../services/audit';
-import { AppDataSource } from '../config/typeorm.ops';
 import { validateCountry } from '../services/dropdownValidation';
 import { validateFileType } from '../utils/fileValidation';
 import { sanitizeFilename } from '../utils/filenameSanitizer';
 import { scanFileContent } from '../utils/contentScanner';
+import { users as QUsers, agentKyc as QAgentKyc, identities as QIdentities } from '../queries';
 
 const router = Router();
 
@@ -150,35 +150,26 @@ router.post('/agents/kyc/run', requireAuth, requireAgentOrOwner(), async (req, r
   try {
     const agentId = req.user?.id;
     
+    if (!agentId) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+    
     // Verify client belongs to agent
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const clientRows = await AppDataSource.query(
-      'SELECT TOP 1 id FROM users WHERE id=@0 AND onboarded_by_agent_id=@1', 
-      [clientUserId, agentId]
-    );
+    const clientRows = await QUsers.verifyClientBelongsToAgent(String(clientUserId), String(agentId));
     if (!clientRows.length) {
       return res.status(404).json({ error: 'client_not_found_or_not_yours' });
     }
     
     // Verify temp uploads exist and belong to client
     for (const doc of documents) {
-      const tempDoc = await AppDataSource.query(
-        'SELECT TOP 1 id FROM kyc_documents WHERE id=@0 AND user_id=@1 AND doc_key=@2',
-        [doc.tempId, clientUserId, 'temp_upload']
-      );
+      const tempDoc = await QAgentKyc.verifyTempUploadBelongsToClient(doc.tempId, clientUserId);
       if (!tempDoc.length) {
         return res.status(404).json({ error: 'temp_upload_not_found', tempId: doc.tempId });
       }
     }
     
     // Check if ID number already exists for a different user
-    const existingIdentity = await AppDataSource.query(
-      `SELECT i.id, i.user_id, u.email, u.first_name, u.last_name, u.kyc_status
-       FROM identities i 
-       JOIN users u ON i.user_id = u.id 
-       WHERE i.id_number = @0 AND i.user_id != @1`,
-      [identity.idNumber, clientUserId]
-    );
+    const existingIdentity = await QAgentKyc.checkIdNumberExistsForDifferentUser(identity.idNumber, clientUserId);
 
     if (existingIdentity.length > 0) {
       const existing = existingIdentity[0];
@@ -303,6 +294,10 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
   
   try {
     const agentId = req.user?.id;
+    
+    if (!agentId) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
     
     console.log('[AGENT_KYC_UPLOAD] Starting upload:', {
       agentId,
@@ -455,11 +450,7 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
     console.log('[AGENT_KYC_UPLOAD] All validations passed');
     
     // Verify client belongs to agent
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const clientRows = await AppDataSource.query(
-      'SELECT TOP 1 id FROM users WHERE id=@0 AND onboarded_by_agent_id=@1', 
-      [clientUserId, agentId]
-    );
+    const clientRows = await QUsers.verifyClientBelongsToAgent(String(clientUserId), String(agentId));
     if (!clientRows.length) {
       return res.status(404).json({ error: 'client_not_found_or_not_yours' });
     }
@@ -470,11 +461,15 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
     // Store file content directly in database as blob
     // Use temp_upload as doc_key - will be updated when KYC is run
     // Store role in capture_metadata for retrieval
-    const result = await AppDataSource.query(`
-      INSERT INTO kyc_documents (user_id, doc_key, file_path, file_content, mime_type, size_bytes, capture_metadata, created_at)
-      OUTPUT INSERTED.id
-      VALUES (@0, @1, @2, @3, @4, @5, @6, GETUTCDATE())
-    `, [clientUserId, 'temp_upload', '', fileBuffer, trustedMimeType, sizeBytes, JSON.stringify({ role })]);
+    const result = await QAgentKyc.insertKycDocumentWithContent({
+      userId: clientUserId,
+      docKey: 'temp_upload',
+      filePath: '',
+      fileContent: fileBuffer,
+      mimeType: trustedMimeType,
+      sizeBytes,
+      captureMetadata: JSON.stringify({ role })
+    });
     
     const tempId = result[0]?.id;
     
@@ -517,31 +512,19 @@ router.get('/agents/kyc/documents/:clientUserId', requireAuth, requireAgentOrOwn
   try {
     const agentId = req.user?.id;
     
+    if (!agentId) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+    
     // Verify client belongs to agent
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const clientRows = await AppDataSource.query(
-      'SELECT TOP 1 id FROM users WHERE id=@0 AND onboarded_by_agent_id=@1', 
-      [clientUserId, agentId]
-    );
+    const clientRows = await QUsers.verifyClientBelongsToAgent(String(clientUserId), String(agentId));
     if (!clientRows.length) {
       return res.status(404).json({ error: 'client_not_found_or_not_yours' });
     }
     
     // Get temp uploads that haven't been used in a KYC session yet
     // Only return recent uploads (last 24 hours)
-    const documents = await AppDataSource.query(`
-      SELECT 
-        id as tempId,
-        mime_type as mimeType,
-        size_bytes as sizeBytes,
-        capture_metadata as metadata,
-        created_at as createdAt
-      FROM kyc_documents
-      WHERE user_id = @0 
-        AND doc_key = 'temp_upload'
-        AND created_at > DATEADD(hour, -24, GETUTCDATE())
-      ORDER BY created_at DESC
-    `, [clientUserId]);
+    const documents = await QAgentKyc.getTempUploadsByClientUserId(String(clientUserId));
     
     // Parse metadata and extract role
     const parsedDocs = documents.map((doc: any) => {

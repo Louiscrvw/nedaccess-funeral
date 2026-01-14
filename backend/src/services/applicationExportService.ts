@@ -1,4 +1,3 @@
-import { AppDataSource } from '../config/typeorm.ops';
 import { logger } from '../utils/logger';
 import { SftpService } from './sftpService';
 import { createObjectCsvStringifier } from 'csv-writer';
@@ -116,35 +115,18 @@ export class ApplicationExportService {
    */
   private async fetchApplicationData(applicationId: string): Promise<ApplicationData | null> {
     // Determine which table to query
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId);
     
     if (!result) {
       return null;
     }
     
+    const { applications: QApps } = await import('../queries');
     const tableName = result.isAgentApplication ? 'agent_applications' : 'applications';
     const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
     
-    const apps = await AppDataSource.query(
-      `SELECT 
-        a.id as application_id,
-        a.user_id,
-        u.email as user_email,
-        a.product_key,
-        p.name as product_name,
-        a.status,
-        a.submitted_at,
-        a.created_at,
-        k.status as kyc_status,
-        k.passed_at as kyc_passed_at
-       FROM ${tableName} a
-       INNER JOIN users u ON a.user_id = u.id
-       LEFT JOIN products p ON a.product_key = p.key_slug
-       LEFT JOIN kyc_sessions k ON a.kyc_session_id = k.id
-       WHERE a.id = @0`,
-      [applicationId]
-    );
+    const apps = await QApps.getApplicationForSftpExport(Number(applicationId), tableName);
 
     if (apps.length === 0) {
       return null;
@@ -153,10 +135,7 @@ export class ApplicationExportService {
     const app = apps[0];
 
     // Fetch answers from correct table
-    const answers = await AppDataSource.query(
-      `SELECT field_key, field_value as value_json FROM ${answersTable} WHERE application_id = @0`,
-      [applicationId]
-    );
+    const answers = await QApps.getApplicationAnswersForExport(Number(applicationId), answersTable);
 
     const answersMap: Record<string, any> = {};
     for (const ans of answers) {
@@ -168,10 +147,7 @@ export class ApplicationExportService {
     }
 
     // Fetch documents
-    const documents = await AppDataSource.query(
-      `SELECT doc_key, file_path, mime_type, size_bytes FROM application_documents WHERE application_id = @0`,
-      [applicationId]
-    );
+    const documents = await QApps.getApplicationDocumentsForExport(Number(applicationId));
 
     return {
       ...app,
@@ -301,12 +277,14 @@ export class ApplicationExportService {
     zipFilename: string,
     maxAttempts: number
   ): Promise<string> {
-    const result = await AppDataSource.query(
-      `INSERT INTO sftp_exports 
-       (application_id, product_key, status, csv_filename, zip_filename, max_attempts, attempt_count)
-       OUTPUT INSERTED.id
-       VALUES (@0, @1, @2, @3, @4, @5, 0)`,
-      [applicationId, productKey, 'PENDING', csvFilename, zipFilename, maxAttempts]
+    const { sftpExports: QSftpExports } = await import('../queries');
+    const result = await QSftpExports.insertSftpExport(
+      Number(applicationId),
+      productKey,
+      'PENDING',
+      csvFilename,
+      zipFilename,
+      maxAttempts
     );
     return String(result[0].id);
   }
@@ -319,12 +297,8 @@ export class ApplicationExportService {
     status: string,
     errorMessage: string | null
   ): Promise<void> {
-    await AppDataSource.query(
-      `UPDATE sftp_exports 
-       SET status = @0, error_message = @1, last_attempt_at = GETUTCDATE(), updated_at = GETUTCDATE()
-       WHERE id = @2`,
-      [status, errorMessage, exportId]
-    );
+    const { sftpExports: QSftpExports } = await import('../queries');
+    await QSftpExports.updateSftpExportStatus(exportId, status, errorMessage);
   }
 
   /**
@@ -336,16 +310,13 @@ export class ApplicationExportService {
     remoteZipPath: string,
     fileSize: number
   ): Promise<void> {
-    await AppDataSource.query(
-      `UPDATE sftp_exports 
-       SET status = @0, 
-           remote_csv_path = @1, 
-           remote_zip_path = @2, 
-           file_size_bytes = @3,
-           exported_at = GETUTCDATE(),
-           updated_at = GETUTCDATE()
-       WHERE id = @4`,
-      ['SUCCESS', remoteCsvPath, remoteZipPath, fileSize, exportId]
+    const { sftpExports: QSftpExports } = await import('../queries');
+    await QSftpExports.updateSftpExportWithPaths(
+      exportId,
+      'SUCCESS',
+      remoteCsvPath,
+      remoteZipPath,
+      fileSize
     );
   }
 
@@ -353,16 +324,11 @@ export class ApplicationExportService {
    * Handle export failure
    */
   async handleExportFailure(exportId: string, error: any): Promise<void> {
+    const { sftpExports: QSftpExports } = await import('../queries');
     const errorMessage = error.message || String(error);
 
     // Get current export record
-    const exports = await AppDataSource.query(
-      `SELECT attempt_count, max_attempts, retry_interval_minutes, sftp_config_id
-       FROM sftp_exports e
-       LEFT JOIN sftp_configurations c ON e.sftp_config_id = c.id
-       WHERE e.id = @0`,
-      [exportId]
-    );
+    const exports = await QSftpExports.getSftpExportRetryInfo(exportId);
 
     if (exports.length === 0) {
       logger.error('Export record not found for failure handling', { exportId });
@@ -378,16 +344,12 @@ export class ApplicationExportService {
       // Schedule retry
       const nextRetryAt = new Date(Date.now() + retryIntervalMinutes * 60 * 1000);
       
-      await AppDataSource.query(
-        `UPDATE sftp_exports 
-         SET status = @0, 
-             attempt_count = @1, 
-             error_message = @2,
-             next_retry_at = @3,
-             last_attempt_at = GETUTCDATE(),
-             updated_at = GETUTCDATE()
-         WHERE id = @4`,
-        ['RETRYING', attemptCount, errorMessage, nextRetryAt, exportId]
+      await QSftpExports.updateSftpExportRetryAttempt(
+        exportId,
+        'RETRYING',
+        attemptCount,
+        errorMessage,
+        nextRetryAt
       );
 
       logger.info(`Scheduled export retry`, {
@@ -398,15 +360,12 @@ export class ApplicationExportService {
       });
     } else {
       // Max attempts reached, mark as failed
-      await AppDataSource.query(
-        `UPDATE sftp_exports 
-         SET status = @0, 
-             attempt_count = @1, 
-             error_message = @2,
-             last_attempt_at = GETUTCDATE(),
-             updated_at = GETUTCDATE()
-         WHERE id = @3`,
-        ['FAILED', attemptCount, errorMessage, exportId]
+      await QSftpExports.updateSftpExportRetryAttempt(
+        exportId,
+        'FAILED',
+        attemptCount,
+        errorMessage,
+        null
       );
 
       logger.error(`Export failed after max attempts`, {
@@ -425,21 +384,17 @@ export class ApplicationExportService {
    * Send failure notification email
    */
   private async sendFailureNotification(exportId: string): Promise<void> {
+    const { sftpExports: QSftpExports } = await import('../queries');
     // Mark notification as sent (email sending will be handled by worker)
-    await AppDataSource.query(
-      `UPDATE sftp_exports SET notification_sent = 1 WHERE id = @0`,
-      [exportId]
-    );
+    await QSftpExports.markSftpExportNotificationSent(exportId);
   }
 
   /**
    * Get export status
    */
   async getExportStatus(exportId: string): Promise<any> {
-    const exports = await AppDataSource.query(
-      `SELECT * FROM sftp_exports WHERE id = @0`,
-      [exportId]
-    );
+    const { sftpExports: QSftpExports } = await import('../queries');
+    const exports = await QSftpExports.getSftpExportStatus(exportId);
     return exports[0] || null;
   }
 
@@ -447,10 +402,8 @@ export class ApplicationExportService {
    * Retry export manually
    */
   async retryExport(exportId: string): Promise<void> {
-    const exports = await AppDataSource.query(
-      `SELECT application_id FROM sftp_exports WHERE id = @0`,
-      [exportId]
-    );
+    const { sftpExports: QSftpExports } = await import('../queries');
+    const exports = await QSftpExports.getApplicationIdFromSftpExport(exportId);
 
     if (exports.length === 0) {
       throw new Error(`Export ${exportId} not found`);
@@ -459,15 +412,7 @@ export class ApplicationExportService {
     const applicationId = exports[0].application_id;
     
     // Reset export record
-    await AppDataSource.query(
-      `UPDATE sftp_exports 
-       SET status = @0, 
-           error_message = NULL,
-           next_retry_at = NULL,
-           updated_at = GETUTCDATE()
-       WHERE id = @1`,
-      ['PENDING', exportId]
-    );
+    await QSftpExports.resetSftpExportForRetry(exportId, 'PENDING');
 
     // Trigger export
     await this.exportApplicationToSftp(applicationId);

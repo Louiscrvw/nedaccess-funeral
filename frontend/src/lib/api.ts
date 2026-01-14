@@ -187,9 +187,8 @@ api.interceptors.response.use(
     // These endpoints can return 403 for ownership/permission issues, not authentication issues
     const isPermissionError = status === 403 && (
       url?.includes('/forms/') && url?.includes('/prefill') ||  // Prefill endpoint
-      url?.includes('/agent-applications') ||                     // Agent application CRUD
+      url?.includes('/applications/') ||                          // Application resources (ownership check) - unified endpoint
       url?.includes('/agents/') ||                                // Agent client management
-      url?.includes('/applications/') ||                          // Application resources (ownership check)
       errorData?.error === 'forbidden'                            // Generic permission denied
     );
     
@@ -1415,7 +1414,7 @@ export const AgentApi = {
   // Client Management
   searchClient: (params: { email?: string; phone?: string; id_number?: string; id_type?: 'NATIONAL_ID' | 'PASSPORT' | 'DRIVER_LICENSE' }) =>
     api.get('/agents/clients/search', { params }),
-  createClient: (body: { email?: string; firstName: string; lastName: string; mobile?: string; metadata?: any }) =>
+  createClient: (body: { email?: string; firstName: string; lastName: string; mobile?: string; idNumber?: string; metadata?: any }) =>
     api.post('/agents/clients', body),
   listClients: () => api.get('/agents/clients', {
     headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
@@ -1517,11 +1516,12 @@ export const AgentApi = {
   getKycDocuments: (clientUserId: string) => api.get(`/agents/kyc/documents/${clientUserId}`),
   
   // Agent Application Management
-  listApplications: () => api.get('/agents/applications'),
+  listApplications: () => api.get('/agents/applications'), // Still works - agents.ts route kept
   getClientApplications: (clientId: string) => api.get(`/agents/clients/${clientId}/applications`),
   createApplication: (clientId: string, body: { productKey?: string; productId?: number }) =>
     api.post('/agents/applications', { clientUserId: clientId, ...body }),
-  getApplication: (applicationId: string) => api.get(`/agent-applications/${applicationId}`),
+  // Get full application details (answers, sections) for agent-created apps
+  getApplication: (applicationId: string) => api.get(`/agents/applications/${applicationId}`),
   updateApplication: (applicationId: string, body: { answers?: any; status?: string; notes?: string }) => {
     // Normalize payload: if callers pass flat fields instead of { answers: {...} }, wrap them
     const allowedTopLevelKeys = new Set(['answers', 'status', 'notes']);
@@ -1535,17 +1535,18 @@ export const AgentApi = {
       }
     }
 
-    return api.put(`/agent-applications/${applicationId}`, payload);
+    // Changed: /agent-applications route deleted, now uses unified /applications
+    return api.put(`/applications/${applicationId}`, payload);
   },
   updateApplicationAnswers: (clientId: string, applicationId: string, body: { section_key: string; answers: any }) =>
     api.put(`/agents/applications/${applicationId}/answers`, { clientUserId: clientId, ...body }),
-  // Agent submit uses agent-applications PUT with status
+  // Agent submit uses unified /applications PUT with status
   submitApplication: (clientId: string, applicationId: string, body?: { notes?: string; answers?: Record<string, any> }) =>
-    api.put(`/agent-applications/${applicationId}`, { status: 'SUBMITTED', clientUserId: clientId, ...(body || {}) }),
-  
-  // Agent cancel application
+    api.put(`/applications/${applicationId}`, { status: 'SUBMITTED', clientUserId: clientId, ...(body || {}) }),
+
+  // Agent cancel application - now uses unified endpoint
   cancelApplication: (applicationId: string, body?: { reason?: string; notes?: string }) =>
-    api.post<{ success: boolean; applicationId: number; status: string; message: string }>(`/agent-applications/${applicationId}/cancel`, body || {}),
+    api.post<{ success: boolean; applicationId: number; status: string; message: string }>(`/applications/${applicationId}/cancel`, body || {}),
   
   // Agent Form Definitions
   listForms: () => api.get('/agents/forms'),

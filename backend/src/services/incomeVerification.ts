@@ -48,7 +48,7 @@ async function getApplicationData(applicationId: number): Promise<{
   incomeType: 'salary' | 'commission';
 } | null> {
   // Check which table this application is in
-  const { lookupApplication } = await import('../utils/applicationLookup');
+  const { lookupApplication } = await import('../queries/applications');
   const appLookup = await lookupApplication(applicationId, 'id');
   
   if (!appLookup) {
@@ -129,7 +129,7 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
   queryResults: Record<string, any>;
 } | null> {
   // Check which table this application is in
-  const { lookupApplication } = await import('../utils/applicationLookup');
+  const { lookupApplication } = await import('../queries/applications');
   const appLookup = await lookupApplication(applicationId, 'id');
   
   if (!appLookup) {
@@ -290,7 +290,7 @@ async function saveVerificationResult(
   }
   
   // Determine if this is an agent application
-  const { lookupApplication } = await import('../utils/applicationLookup');
+  const { lookupApplication } = await import('../queries/applications');
   const appLookup = await lookupApplication(applicationId, 'id');
   
   if (!appLookup) {
@@ -455,7 +455,7 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       status = 'FLAGGED';
     }
     
-    const result: IncomeVerificationResult = {
+    const result: any = {
       status,
       declaredIncome: appData.declaredIncome,
       extractedAverage: Math.round(parsed.averageIncome * 100) / 100,
@@ -471,8 +471,10 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       flags,
       rawTransactions: parsed.transactions,
       rawTableBlocks: ocrData.tableBlocks,
-      unpaidDebitOrders: unpaidDebitCheck.count > 0 ? unpaidDebitCheck : undefined,
     };
+    if (unpaidDebitCheck.count > 0) {
+      result.unpaidDebitOrders = unpaidDebitCheck;
+    }
     
     // Save to database
     const verificationId = await saveVerificationResult(
@@ -634,7 +636,7 @@ export async function verifyIncomeFromOcrResults(
     
     console.log(`[INCOME_VERIFY] Creating result with ${tableBlocks.length} table blocks and ${parsed.transactions.length} transactions`);
     
-    const result: IncomeVerificationResult = {
+    const result: any = {
       status,
       declaredIncome: appData.declaredIncome,
       extractedAverage: Math.round(parsed.averageIncome * 100) / 100,
@@ -650,8 +652,10 @@ export async function verifyIncomeFromOcrResults(
       flags,
       rawTransactions: parsed.transactions,
       rawTableBlocks: tableBlocks, // Include raw Textract blocks
-      unpaidDebitOrders: unpaidDebitCheck.count > 0 ? unpaidDebitCheck : undefined,
     };
+    if (unpaidDebitCheck.count > 0) {
+      result.unpaidDebitOrders = unpaidDebitCheck;
+    }
     
     console.log(`[INCOME_VERIFY] Result object has rawTableBlocks:`, !!result.rawTableBlocks, 'length:', result.rawTableBlocks?.length);
     

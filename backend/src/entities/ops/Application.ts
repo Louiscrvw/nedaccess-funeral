@@ -30,6 +30,19 @@ export class Application {
   @Column({ name: 'api_metadata', type: 'text', nullable: true })
   apiMetadata!: string | null;
 
+  @Index('idx_app_created_by_agent')
+  @Column({ name: 'created_by_agent_id', type: 'bigint', nullable: true })
+  createdByAgentId!: string | null;
+
+  @Index('idx_app_type')
+  @Column({ 
+    name: 'application_type', 
+    type: 'varchar', 
+    length: 10, 
+    default: 'USER'
+  })
+  applicationType!: 'USER' | 'AGENT';
+
   @CreateDateColumn({ name: 'created_at', type: 'datetime2', default: () => 'GETUTCDATE()' })
   createdAt!: Date;
 
@@ -40,6 +53,10 @@ export class Application {
   @ManyToOne('Product', 'applications')
   @JoinColumn({ name: 'product_id' })
   product!: any;
+
+  @ManyToOne('User', 'agentApplications', { nullable: true })
+  @JoinColumn({ name: 'created_by_agent_id' })
+  creatingAgent!: any;
 
   @OneToMany('ApplicationAnswer', 'application')
   answers!: any[];

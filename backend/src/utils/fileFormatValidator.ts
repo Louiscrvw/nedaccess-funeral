@@ -264,11 +264,12 @@ export function validateUploadSecurity(
   // 4. Validate magic bytes match claimed type
   const formatValidation = validateFileFormatForTextract(buffer, claimedMimeType);
   if (!formatValidation.isValid) {
-    return {
+    const result: any = {
       isValid: false,
-      error: formatValidation.error,
-      suggestion: formatValidation.suggestion,
     };
+    if (formatValidation.error) result.error = formatValidation.error;
+    if (formatValidation.suggestion) result.suggestion = formatValidation.suggestion;
+    return result;
   }
 
   return { isValid: true };

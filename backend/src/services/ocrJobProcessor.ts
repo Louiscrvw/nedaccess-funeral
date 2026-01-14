@@ -31,7 +31,7 @@ export async function processOcrJob(job: Job<OcrJobData>): Promise<OcrJobResult>
   console.log('[OCR Job] Processing document ' + applicationDocumentId + ' (' + docKey + ') mode=' + mode + ' isAgent=' + !!isAgentDocument + ' attempt=' + (job.attemptsMade + 1));
 
   try {
-    const ocrConfig: OcrConfig = { mode, queries };
+    const ocrConfig: OcrConfig = { mode, ...(queries && { queries }) };
     await processDocument(applicationDocumentId, ocrConfig, isAgentDocument);
 
     const statusResult = await AppDataSource.query(

@@ -4,7 +4,11 @@ import { z } from 'zod';
 import { requireAuth, requireOwnerOrRole } from '../middleware/auth';
 import { verifyApplicationOwnership } from '../middleware/applicationOwnership';
 import { idempotency } from '../middleware/idempotency';
-import { AppDataSource } from '../config/typeorm.ops';
+import { 
+	applications as QApplications,
+	documents as QDocuments,
+	tempUploads as QTempUploads
+} from '../queries';
 import { fetchFormByProductId } from '../services/forms';
 import { audit } from '../services/audit';
 import rateLimit from 'express-rate-limit';
@@ -33,8 +37,6 @@ router.post('/applications/:id/documents', requireAuth, verifyApplicationOwnersh
   const { docKey, tempId, filePath, mimeType, sizeBytes, s3: s3ref } = parse.data as any;
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     console.log('[DOCUMENT_REGISTER] Starting registration:', {
       applicationId,
       docKey,
@@ -51,10 +53,8 @@ router.post('/applications/:id/documents', requireAuth, verifyApplicationOwnersh
     if (tempId) {
       console.log('[DOCUMENT_REGISTER] Fetching temp upload:', { tempId, userId: req.user!.id });
       
-      const tempDoc = await AppDataSource.query(
-        'SELECT file_content, mime_type, size_bytes, user_id, original_name FROM temporary_uploads WHERE id = @0',
-        [tempId]
-      );
+      const tempDocResult = await QTempUploads.getTempUploadById(tempId);
+      const tempDoc = tempDocResult || [];
       
       console.log('[DOCUMENT_REGISTER] Temp upload query result:', {
         found: tempDoc.length > 0,
@@ -210,18 +210,14 @@ router.post('/applications/:id/documents', requireAuth, verifyApplicationOwnersh
     }
     
     // Try regular applications first
-    let apps = await AppDataSource.query('SELECT TOP 1 id, product_id FROM applications WHERE id=@0', [applicationId]);
-    let isAgentApplication = false;
-    
-    // Fallback to agent_applications if not found
-    if (!apps.length) {
-      apps = await AppDataSource.query('SELECT TOP 1 id, product_id FROM agent_applications WHERE id=@0', [applicationId]);
-      isAgentApplication = true;
+    // Check application exists (unified table)
+    const appResult = await QApplications.getApplicationById(applicationId);
+    if (!appResult || appResult.length === 0) {
+      return res.status(404).json({ error: 'application_not_found' });
     }
-    
-    if (!apps.length) return res.status(404).json({ error: 'application_not_found' });
+    const isAgentApplication = appResult[0]?.application_type === 'AGENT';
 
-    const form = await fetchFormByProductId(Number(apps[0].product_id));
+    const form = await fetchFormByProductId(Number(appResult[0].product_id));
     if (!form || !Array.isArray(form.documents)) return res.status(400).json({ error: 'form_documents_not_configured' });
 
     const docDef = form.documents.find((d) => d.key === docKey);
@@ -237,79 +233,87 @@ router.post('/applications/:id/documents', requireAuth, verifyApplicationOwnersh
 
     // No content validation at upload time; defer to KYC run
 
+    // storedPath is only needed if we're NOT storing file content directly (blob)
+    // If we have fileContent (from tempId), we don't need a storedPath
     const storedPath = filePath ? encryptPath(filePath) : (s3ref ? JSON.stringify({ kind: 's3', bucket: s3ref.bucket, key: s3ref.key }) : null);
     
-    // Use correct documents table based on application type
-    const docsTable = isAgentApplication ? 'agent_application_documents' : 'application_documents';
+    // Only require storedPath if we don't have fileContent
+    if (!storedPath && !fileContent) {
+      return res.status(400).json({ error: 'file_path_or_s3ref_required' });
+    }
     
-    // Insert always; if doc for same key exists, update instead and return its id
-    const existing = await AppDataSource.query(`SELECT TOP 1 id FROM ${docsTable} WHERE application_id=@0 AND doc_key=@1`, [applicationId, docKey]);
+    // Check if document exists (always use unified table)
+    const existingResult = await QDocuments.checkApplicationDocumentExistsByKey(applicationId, docKey);
+    const [existing] = existingResult || [];
     let applicationDocumentId: number;
     let isDocumentReplacement = false;
     
-    if (existing && existing.length) {
+    if (existing) {
       isDocumentReplacement = true;
+      const existingDocId = existing.id;
       
       // Delete existing OCR record so fresh OCR can be triggered for the new file
       // This is necessary because createPendingOcrRecord returns early if a record exists
       try {
         // First get the OCR record ID (if exists) - check correct FK column based on app type
         const fkColumn = isAgentApplication ? 'agent_application_document_id' : 'application_document_id';
-        const ocrRecord = await AppDataSource.query(
-          `SELECT id FROM document_ocr WHERE ${fkColumn}=@0`,
-          [existing[0].id]
-        );
+        const ocrRecordResult = await QDocuments.getDocumentOcrByFkColumn(fkColumn, existingDocId);
+        const ocrRecord = ocrRecordResult || [];
         
         if (ocrRecord && ocrRecord.length > 0) {
           // Delete related income_verifications first (FK constraint)
-          await AppDataSource.query(
-            'DELETE FROM income_verifications WHERE document_ocr_id=@0',
-            [ocrRecord[0].id]
-          );
+          await QDocuments.deleteIncomeVerificationsByOcrId(ocrRecord[0].id);
           
           // Now delete the OCR record
-          await AppDataSource.query(
-            'DELETE FROM document_ocr WHERE id=@0',
-            [ocrRecord[0].id]
-          );
-          console.log(`[UPLOAD] Deleted existing OCR record ${ocrRecord[0].id} for document ${existing[0].id} (replacing document)`);
+          await QDocuments.deleteDocumentOcrById(ocrRecord[0].id);
+          console.log(`[UPLOAD] Deleted existing OCR record ${ocrRecord[0].id} for document ${existingDocId} (replacing document)`);
         }
       } catch (ocrDeleteErr) {
         // Log but don't fail - OCR record might not exist
-        console.log(`[UPLOAD] Error deleting OCR record for document ${existing[0].id}:`, ocrDeleteErr);
+        console.log(`[UPLOAD] Error deleting OCR record for document ${existingDocId}:`, ocrDeleteErr);
       }
       
       if (fileContent) {
         // Update with file content (blob)
-        await AppDataSource.query(
-          `UPDATE ${docsTable} SET file_path=@1, file_content=@2, mime_type=@3, size_bytes=@4 WHERE id=@0`,
-          [existing[0].id, storedPath, fileContent, actualMimeType, actualSizeBytes]
-        );
+        await QDocuments.updateApplicationDocumentWithContent({
+          documentId: existingDocId,
+          filePath: storedPath,
+          fileContent,
+          mimeType: actualMimeType,
+          sizeBytes: actualSizeBytes
+        });
       } else {
         // Update with file path reference only
-        await AppDataSource.query(
-          `UPDATE ${docsTable} SET file_path=@1, mime_type=@2, size_bytes=@3 WHERE id=@0`,
-          [existing[0].id, storedPath, actualMimeType, actualSizeBytes]
-        );
+        await QDocuments.updateApplicationDocument({
+          documentId: existingDocId,
+          filePath: storedPath,
+          mimeType: actualMimeType,
+          sizeBytes: actualSizeBytes
+        });
       }
-      applicationDocumentId = Number(existing[0].id);
+      applicationDocumentId = Number(existingDocId);
     } else {
       if (fileContent) {
         // Insert with file content (blob)
-        const ins = await AppDataSource.query(
-          `INSERT INTO ${docsTable} (application_id, doc_key, file_path, file_content, mime_type, size_bytes) OUTPUT INSERTED.id
-           VALUES (@0, @1, @2, @3, @4, @5)`,
-          [applicationId, docKey, storedPath, fileContent, actualMimeType, actualSizeBytes]
-        );
-        applicationDocumentId = Number((ins as any)[0]?.id);
+        const ins = await QDocuments.insertApplicationDocumentWithContent({
+          applicationId,
+          docKey,
+          filePath: storedPath,
+          fileContent,
+          mimeType: actualMimeType,
+          sizeBytes: actualSizeBytes
+        });
+        applicationDocumentId = Number(ins[0]?.id);
       } else {
         // Insert with file path reference only
-        const ins = await AppDataSource.query(
-          `INSERT INTO ${docsTable} (application_id, doc_key, file_path, mime_type, size_bytes) OUTPUT INSERTED.id
-           VALUES (@0, @1, @2, @3, @4)`,
-          [applicationId, docKey, storedPath, actualMimeType, actualSizeBytes]
-        );
-        applicationDocumentId = Number((ins as any)[0]?.id);
+        const ins = await QDocuments.insertApplicationDocument({
+          applicationId,
+          docKey,
+          filePath: storedPath,
+          mimeType: actualMimeType,
+          sizeBytes: actualSizeBytes
+        });
+        applicationDocumentId = Number(ins[0]?.id);
       }
     }
 
@@ -414,7 +418,7 @@ router.post('/applications/:id/documents', requireAuth, verifyApplicationOwnersh
     // Clean up temporary upload if it was used
     if (tempId) {
       try {
-        await AppDataSource.query('DELETE FROM temporary_uploads WHERE id = @0', [tempId]);
+        await QTempUploads.deleteTempUploadById(tempId);
       } catch (cleanupErr) {
         // Log but don't fail the request if cleanup fails
         console.warn(`Failed to cleanup temp upload ${tempId}:`, cleanupErr);
@@ -473,15 +477,12 @@ if (config.server.nodeEnv !== 'production') {
 // POST /applications/:id/documents/:docId/link — owner-scoped signed download link
 router.post('/applications/:id/documents/:docId/link', requireAuth, requireOwnerOrRole(), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const id = Number(req.params.id);
     const docId = Number(req.params.docId);
     const ttlSec = Math.max(30, Math.min(86400, Number((req.body?.ttlSec as number) || 600)));
 
-    const exists = await AppDataSource.query(
-      'SELECT TOP 1 id FROM application_documents WHERE id=@0 AND application_id=@1',
-      [docId, id]
-    );
+    const existsResult = await QDocuments.checkApplicationDocumentExistsByIdAndAppId(docId, id);
+    const exists = existsResult || [];
     if (!exists.length) return res.status(404).json({ error: 'document_not_found' });
 
     const exp = Math.floor(Date.now() / 1000) + ttlSec;
@@ -502,17 +503,14 @@ router.post('/applications/:id/documents/:docId/link', requireAuth, requireOwner
 // Uses requireOwnerOrRole() to allow: application owners, agents, clients, admin/ops
 router.get('/applications/:id/documents/:docId/ocr', requireAuth, requireOwnerOrRole(), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
     const docId = Number(req.params.docId);
 
     // Verify document belongs to application
-    const docExists = await AppDataSource.query(
-      'SELECT TOP 1 id, doc_key FROM application_documents WHERE id=@0 AND application_id=@1',
-      [docId, applicationId]
-    );
+    const { documents: QDocuments } = await import('../queries');
+    const docExists = await QDocuments.checkApplicationDocumentExistsByIdAndAppId(docId, applicationId);
     
-    if (!docExists.length) {
+    if (!docExists || docExists.length === 0) {
       return res.status(404).json({ error: 'document_not_found' });
     }
 
@@ -549,35 +547,13 @@ router.get('/applications/:id/documents/:docId/ocr', requireAuth, requireOwnerOr
 // Uses requireOwnerOrRole() to allow: application owners, agents, clients, admin/ops
 router.get('/applications/:id/ocr', requireAuth, requireOwnerOrRole(), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
 
     // Get all documents with OCR results
-    const rows = await AppDataSource.query(
-      `SELECT 
-         ad.id as document_id,
-         ad.doc_key,
-         ad.mime_type,
-         ad.created_at as uploaded_at,
-         ocr.id as ocr_id,
-         ocr.textract_mode,
-         ocr.status,
-         ocr.page_count,
-         ocr.text,
-         ocr.kv_pairs,
-         ocr.query_results,
-         ocr.error_message,
-         ocr.processed_at,
-         ocr.created_at as ocr_created_at
-       FROM application_documents ad
-       LEFT JOIN document_ocr ocr ON ocr.application_document_id = ad.id
-       WHERE ad.application_id=@0
-       ORDER BY ad.created_at DESC`,
-      [applicationId]
-    );
+    const rows = await QDocuments.getApplicationDocumentsWithOcr(applicationId);
 
     const results = rows.map((row: any) => ({
-      documentId: row.document_id,
+      documentId: row.document_id || row.documentId,
       documentKey: row.doc_key,
       mimeType: row.mime_type,
       uploadedAt: row.uploaded_at,
@@ -613,25 +589,20 @@ router.get('/applications/:id/ocr', requireAuth, requireOwnerOrRole(), async (re
 // Uses requireOwnerOrRole() to allow: application owners, agents, clients, admin/ops
 router.post('/applications/:id/documents/:docId/ocr/retry', requireAuth, requireOwnerOrRole(), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
     const docId = Number(req.params.docId);
 
     // Verify document belongs to application
-    const docExists = await AppDataSource.query(
-      'SELECT TOP 1 id FROM application_documents WHERE id=@0 AND application_id=@1',
-      [docId, applicationId]
-    );
+    const docExistsResult = await QDocuments.checkApplicationDocumentExistsByIdAndAppId(docId, applicationId);
+    const docExists = docExistsResult || [];
     
     if (!docExists.length) {
       return res.status(404).json({ error: 'document_not_found' });
     }
 
     // Get OCR record
-    const ocrRows = await AppDataSource.query(
-      'SELECT TOP 1 id, status FROM document_ocr WHERE application_document_id=@0',
-      [docId]
-    );
+    const ocrRowsResult = await QDocuments.getDocumentOcrStatusByDocId(docId);
+    const ocrRows = ocrRowsResult || [];
 
     if (!ocrRows.length) {
       return res.status(404).json({ error: 'ocr_not_found' });

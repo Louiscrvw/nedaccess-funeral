@@ -13,7 +13,7 @@ router.post('/applications/:id/prefill-from-kyc', requireAuth, requireOwnerOrRol
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   try {
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(params.data.id, 'id, product_id');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const form = await fetchFormByProductId(Number(result.app.product_id));

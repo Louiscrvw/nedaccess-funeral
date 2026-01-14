@@ -126,4 +126,75 @@ export async function getLatestPassedSession(userId: string) {
 	);
 }
 
+/**
+ * Verify temp upload belongs to client
+ */
+export async function verifyTempUploadBelongsToClient(tempId: number, userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT TOP 1 id FROM kyc_documents WHERE id=@0 AND user_id=@1 AND doc_key=@2`,
+		[tempId, userId, 'temp_upload']
+	);
+}
+
+/**
+ * Get temp uploads for client (last 24 hours)
+ */
+export async function getTempUploadsByClientUserId(userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT 
+			id as tempId,
+			mime_type as mimeType,
+			size_bytes as sizeBytes,
+			capture_metadata as metadata,
+			created_at as createdAt
+		FROM kyc_documents
+		WHERE user_id = @0 
+			AND doc_key = 'temp_upload'
+			AND created_at > DATEADD(hour, -24, GETUTCDATE())
+		ORDER BY created_at DESC`,
+		[userId]
+	);
+}
+
+/**
+ * Insert KYC document with file content (for agent uploads)
+ */
+export async function insertKycDocumentWithContent(params: {
+	userId: number | string;
+	docKey: string;
+	filePath: string;
+	fileContent: Buffer;
+	mimeType: string;
+	sizeBytes: number;
+	captureMetadata: string;
+}): Promise<{ id: number }[]> {
+	return runQuery<any>(
+		`INSERT INTO kyc_documents (user_id, doc_key, file_path, file_content, mime_type, size_bytes, capture_metadata, created_at)
+		OUTPUT INSERTED.id
+		VALUES (@0, @1, @2, @3, @4, @5, @6, GETUTCDATE())`,
+		[
+			params.userId,
+			params.docKey,
+			params.filePath,
+			params.fileContent,
+			params.mimeType,
+			params.sizeBytes,
+			params.captureMetadata
+		] as any
+	);
+}
+
+/**
+ * Check if ID number exists for different user
+ */
+export async function checkIdNumberExistsForDifferentUser(idNumber: string, excludeUserId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT i.id, i.user_id, u.email, u.first_name, u.last_name, u.kyc_status
+		FROM identities i 
+		JOIN users u ON i.user_id = u.id 
+		WHERE i.id_number = @0 AND i.user_id != @1`,
+		[idNumber, excludeUserId]
+	);
+}
+
 

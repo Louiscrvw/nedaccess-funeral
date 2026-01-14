@@ -185,7 +185,8 @@ export default function AgentKycWizardPage() {
     email: '',
     firstName: '',
     lastName: '',
-    mobile: '+264' // Pre-fill with default country code
+    mobile: '+264', // Pre-fill with default country code
+    idNumber: '' // Optional ID number for early conflict detection
   });
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   
@@ -607,7 +608,8 @@ export default function AgentKycWizardPage() {
         email: clientData.email || undefined,
         mobile: (clientData.mobile && clientData.mobile !== '+264') ? clientData.mobile : undefined,
         firstName: clientData.firstName,
-        lastName: clientData.lastName
+        lastName: clientData.lastName,
+        idNumber: clientData.idNumber || undefined // Pass ID number for early conflict detection
       });
       
       const data = response.data;
@@ -1226,6 +1228,24 @@ export default function AgentKycWizardPage() {
                       countryCode="+264"
                     />
                   </Stack>
+                  
+                  <TextField
+                    fullWidth
+                    label="ID Number (Optional)"
+                    value={clientData.idNumber}
+                    onChange={(e) => {
+                      setClientData({ ...clientData, idNumber: e.target.value });
+                      formErrors.clearFieldError('idNumber');
+                    }}
+                    placeholder="Enter ID number to check for duplicates"
+                    helperText={
+                      formErrors.getFieldError('idNumber') || 
+                      "Recommended: Enter ID number now to avoid duplicate users"
+                    }
+                    error={!!formErrors.getFieldError('idNumber')}
+                    name="idNumber"
+                    inputProps={{ maxLength: 50 }}
+                  />
                   
                   <Alert severity="info">
                     Either email or mobile number is required. Both can be provided.
@@ -2511,9 +2531,16 @@ export default function AgentKycWizardPage() {
             setConflictUser(null);
           }}
           existingUser={conflictUser}
-          onLinkSuccess={() => {
-            showSuccess('User Linked', 'Existing user linked to your client list successfully');
-            navigate('/agent/clients');
+          onLinkSuccess={(data) => {
+            // Check if KYC is already passed
+            if (data.kycStatus === 'PASSED') {
+              showSuccess('User Linked', 'Existing user with completed KYC linked to your client list');
+              navigate('/agent/clients');
+            } else {
+              // KYC not complete - redirect to continue KYC with the existing user
+              showSuccess('User Linked', 'User linked successfully. Continue completing their KYC.');
+              navigate(`/agent/kyc?clientId=${data.clientUserId}`);
+            }
           }}
         />
       )}

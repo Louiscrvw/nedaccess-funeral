@@ -2,8 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import { requireAuth } from '../middleware/auth';
-import { AppDataSource } from '../config/typeorm.ops';
 import { getApiKeyLogs, getApiKeyStats } from '../services/apiKeyLogger';
+import { apiKeys as QApiKeys } from '../queries';
 
 const router = Router();
 
@@ -62,18 +62,22 @@ router.post('/api-keys', requireAuth, async (req, res) => {
       expiresAt.setDate(expiresAt.getDate() + expiresInDays);
     }
 
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // Insert into database
-    const [result] = await AppDataSource.query(
-      `INSERT INTO api_keys (name, key_hash, key_prefix, scopes, is_active, expires_at, created_by)
-       OUTPUT INSERTED.id
-       VALUES (@0, @1, @2, @3, 1, @4, @5)`,
-      [name, hash, prefix, JSON.stringify(scopes), expiresAt, user.id]
-    );
+    const result = await QApiKeys.createApiKey({
+      name,
+      keyHash: hash,
+      keyPrefix: prefix,
+      scopes: JSON.stringify(scopes),
+      expiresAt,
+      createdBy: user.id
+    });
+
+    if (!result || result.length === 0 || !result[0]) {
+      return res.status(500).json({ error: 'api_key_creation_failed' });
+    }
 
     return res.status(201).json({
-      id: result.id,
+      id: result[0].id,
       name,
       key, // ⚠️ ONLY returned once during creation
       keyPrefix: prefix,
@@ -97,25 +101,7 @@ router.get('/api-keys', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'admin_required' });
     }
 
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-    const keys = await AppDataSource.query(`
-      SELECT 
-        id,
-        name,
-        key_prefix,
-        scopes,
-        is_active,
-        last_used_at,
-        expires_at,
-        created_by,
-        created_at,
-        revoked_at,
-        revoked_by,
-        revoked_reason
-      FROM api_keys
-      ORDER BY created_at DESC
-    `);
+    const keys = await QApiKeys.listApiKeys();
 
     // Parse scopes and add status
     const keysWithStatus = keys.map((k: any) => {
@@ -163,26 +149,8 @@ router.get('/api-keys/:id', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'invalid_id' });
     }
 
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-    const [key] = await AppDataSource.query(
-      `SELECT 
-        id,
-        name,
-        key_prefix,
-        scopes,
-        is_active,
-        last_used_at,
-        expires_at,
-        created_by,
-        created_at,
-        revoked_at,
-        revoked_by,
-        revoked_reason
-      FROM api_keys
-      WHERE id = @0`,
-      [id]
-    );
+    const keyRows = await QApiKeys.getApiKeyById(id);
+    const key = keyRows[0];
 
     if (!key) {
       return res.status(404).json({ error: 'api_key_not_found' });
@@ -240,13 +208,9 @@ router.patch('/api-keys/:id/revoke', requireAuth, async (req, res) => {
 
     const { reason } = parsed.data;
 
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // Check if key exists
-    const [key] = await AppDataSource.query(
-      'SELECT id, name, revoked_at FROM api_keys WHERE id = @0',
-      [id]
-    );
+    const keyRows = await QApiKeys.getApiKeyForRevocation(id);
+    const key = keyRows[0];
 
     if (!key) {
       return res.status(404).json({ error: 'api_key_not_found' });
@@ -257,15 +221,11 @@ router.patch('/api-keys/:id/revoke', requireAuth, async (req, res) => {
     }
 
     // Revoke the key
-    await AppDataSource.query(
-      `UPDATE api_keys 
-       SET revoked_at = GETUTCDATE(), 
-           revoked_by = @1, 
-           revoked_reason = @2,
-           is_active = 0
-       WHERE id = @0`,
-      [id, user.id, reason || null]
-    );
+    await QApiKeys.revokeApiKey({
+      id,
+      revokedBy: user.id,
+      reason: reason || null
+    });
 
     return res.json({
       ok: true,
@@ -293,13 +253,9 @@ router.patch('/api-keys/:id/activate', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'invalid_id' });
     }
 
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // Check if key exists and is not revoked
-    const [key] = await AppDataSource.query(
-      'SELECT id, name, is_active, revoked_at FROM api_keys WHERE id = @0',
-      [id]
-    );
+    const keyRows = await QApiKeys.getApiKeyForActivation(id);
+    const key = keyRows[0];
 
     if (!key) {
       return res.status(404).json({ error: 'api_key_not_found' });
@@ -317,10 +273,7 @@ router.patch('/api-keys/:id/activate', requireAuth, async (req, res) => {
     }
 
     // Activate the key
-    await AppDataSource.query(
-      'UPDATE api_keys SET is_active = 1, updated_at = GETUTCDATE() WHERE id = @0',
-      [id]
-    );
+    await QApiKeys.activateApiKey(id);
 
     return res.json({
       ok: true,
@@ -346,13 +299,9 @@ router.patch('/api-keys/:id/deactivate', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'invalid_id' });
     }
 
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // Check if key exists
-    const [key] = await AppDataSource.query(
-      'SELECT id, name, is_active FROM api_keys WHERE id = @0',
-      [id]
-    );
+    const keyRows = await QApiKeys.getApiKeyForDeactivation(id);
+    const key = keyRows[0];
 
     if (!key) {
       return res.status(404).json({ error: 'api_key_not_found' });
@@ -363,10 +312,7 @@ router.patch('/api-keys/:id/deactivate', requireAuth, async (req, res) => {
     }
 
     // Deactivate the key
-    await AppDataSource.query(
-      'UPDATE api_keys SET is_active = 0, updated_at = GETUTCDATE() WHERE id = @0',
-      [id]
-    );
+    await QApiKeys.deactivateApiKey(id);
 
     return res.json({
       ok: true,
@@ -395,8 +341,8 @@ router.get('/api-keys/:id/logs', requireAuth, async (req, res) => {
     }
 
     // Validate API key exists
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const [key] = await AppDataSource.query('SELECT TOP 1 id, name FROM api_keys WHERE id = @0', [id]);
+    const keyRows = await QApiKeys.getApiKeyBasicById(id);
+    const key = keyRows[0];
     if (!key) {
       return res.status(404).json({ error: 'api_key_not_found' });
     }
@@ -464,8 +410,8 @@ router.get('/api-keys/:id/stats', requireAuth, async (req, res) => {
     }
 
     // Validate API key exists
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const [key] = await AppDataSource.query('SELECT TOP 1 id, name FROM api_keys WHERE id = @0', [id]);
+    const keyRows = await QApiKeys.getApiKeyBasicById(id);
+    const key = keyRows[0];
     if (!key) {
       return res.status(404).json({ error: 'api_key_not_found' });
     }

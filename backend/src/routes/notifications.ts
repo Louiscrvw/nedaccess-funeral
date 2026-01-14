@@ -8,17 +8,9 @@ const router = Router();
 // GET /notifications — list for current user
 router.get('/notifications', requireAuth, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const QNotifications = (await import('../queries')).notifications;
     const userId = String((req as any).user.id);
-    const rows = await AppDataSource.query(
-      `SELECT d.id, n.title, n.body, d.status, d.sent_at, d.read_at, n.created_at
-       FROM notification_deliveries d
-       JOIN notifications n ON n.id = d.notification_id
-       WHERE d.user_id=@0
-       ORDER BY COALESCE(d.read_at, d.sent_at, n.created_at) DESC
-       OFFSET 0 ROWS FETCH NEXT 200 ROWS ONLY`,
-      [userId]
-    );
+    const rows = await QNotifications.getUserNotifications(userId, 200);
     res.json({ items: rows });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -32,9 +24,9 @@ router.post('/notifications/:deliveryId/read', requireAuth, async (req, res) => 
   const params = z.object({ deliveryId: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const QNotifications = (await import('../queries')).notifications;
     const userId = String((req as any).user.id);
-    const r = await AppDataSource.query('UPDATE notification_deliveries SET status=\'READ\', read_at=GETUTCDATE() WHERE id=@0 AND user_id=@1', [params.data.deliveryId, userId]);
+    const r = await QNotifications.markNotificationAsRead(params.data.deliveryId, userId);
     if ((r as any).affectedRows === 0) return res.status(404).json({ error: 'not_found' });
     res.json({ ok: true });
   } catch (err) {

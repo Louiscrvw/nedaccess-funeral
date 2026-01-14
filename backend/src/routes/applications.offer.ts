@@ -144,16 +144,17 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 				
 				if (decision === 'ACCEPT') {
 					const { renderOfferAccepted } = await import('../services/emailTemplates');
-					const emailContent = await renderOfferAccepted({
+					const emailData: any = {
 						email: userEmail,
 						applicationId,
 						productName,
-						approvedAmount: offer.approved_amount ? `N$ ${offer.approved_amount.toLocaleString()}` : undefined,
-						interestRate: offer.interest_rate ? offer.interest_rate.toString() : undefined,
-						loanTerm: offer.loan_term_months ? offer.loan_term_months.toString() : undefined,
-						monthlyPayment: offer.monthly_payment ? `N$ ${offer.monthly_payment.toLocaleString()}` : undefined,
 						frontendUrl: config.urls.frontend || 'https://nedaccess.today-ww.net',
-					});
+					};
+					if (offer.approved_amount) emailData.approvedAmount = `N$ ${offer.approved_amount.toLocaleString()}`;
+					if (offer.interest_rate) emailData.interestRate = offer.interest_rate.toString();
+					if (offer.loan_term_months) emailData.loanTerm = offer.loan_term_months.toString();
+					if (offer.monthly_payment) emailData.monthlyPayment = `N$ ${offer.monthly_payment.toLocaleString()}`;
+					const emailContent = await renderOfferAccepted(emailData);
 					
 					await sendMail({
 						to: userEmail,

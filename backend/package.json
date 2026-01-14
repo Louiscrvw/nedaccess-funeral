@@ -28,6 +28,7 @@
     "rerender:kyc:certs": "ts-node src/scripts/rerenderKycCertificates.ts",
     "clear:computed": "ts-node src/scripts/clearComputedSnapshots.ts",
     "ensure:user_profiles": "ts-node src/scripts/createUserProfilesTable.ts",
+    "cleanup:orphaned-users": "node dist/scripts/cleanupOrphanedAgentUsers.js",
     "test:endpoints": "node test-endpoints.js",
     "test:basic": "node test-runner.js",
     "test:auth": "node test-authenticated.js",

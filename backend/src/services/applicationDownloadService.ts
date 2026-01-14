@@ -99,7 +99,7 @@ export class ApplicationDownloadService {
    */
   private async fetchApplicationData(applicationId: string): Promise<ApplicationData | null> {
     // Determine which table to query
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId);
     
     if (!result) {

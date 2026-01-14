@@ -222,21 +222,27 @@ export const standardBankParser: BankParser = {
           const credit = parseStandardBankAmount(creditStr);
           
           if (credit && credit > 0) {
-            transactions.push({
+            const transaction: any = {
               date,
               description,
               amount: credit,
               type: 'credit',
-              balance: balance ?? undefined,
-            });
+            };
+            if (balance !== undefined && balance !== null) {
+              transaction.balance = balance;
+            }
+            transactions.push(transaction);
           } else if (debit && debit > 0) {
-            transactions.push({
+            const transaction: any = {
               date,
               description,
               amount: debit,
               type: 'debit',
-              balance: balance ?? undefined,
-            });
+            };
+            if (balance !== undefined && balance !== null) {
+              transaction.balance = balance;
+            }
+            transactions.push(transaction);
           }
         } else {
           // Single amount column
@@ -244,13 +250,16 @@ export const standardBankParser: BankParser = {
           const amount = parseStandardBankAmount(amountStr);
           
           if (amount !== null && amount !== 0) {
-            transactions.push({
+            const transaction: any = {
               date,
               description,
               amount: Math.abs(amount),
               type: amount > 0 ? 'credit' : 'debit',
-              balance: balance ?? undefined,
-            });
+            };
+            if (balance !== undefined && balance !== null) {
+              transaction.balance = balance;
+            }
+            transactions.push(transaction);
           }
         }
       }

@@ -27,7 +27,7 @@ router.get('/applications/:id/download/package', requireAuth, requireRole('admin
     }
 
     // Verify application exists and is SUBMITTED
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, 'id, status');
     
     if (!result) {

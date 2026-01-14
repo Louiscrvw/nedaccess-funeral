@@ -7,7 +7,6 @@
 
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { AppDataSource } from '../config/typeorm.ops';
 import { sendOtpVerification } from './email';
 
 // Configuration
@@ -32,12 +31,9 @@ export function generateOtpCode(): string {
  * Check if a user is considered inactive (hasn't logged in for 30+ days)
  */
 export async function isUserInactive(userId: string): Promise<boolean> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const { otpCodes: QOtpCodes } = await import('../queries');
   
-  const result = await AppDataSource.query(
-    `SELECT last_login_at FROM users WHERE id = @0`,
-    [userId]
-  );
+  const result = await QOtpCodes.getUserLastLogin(userId);
   
   if (!result.length || !result[0].last_login_at) {
     // No last login recorded - consider inactive for safety
@@ -55,12 +51,9 @@ export async function isUserInactive(userId: string): Promise<boolean> {
  * Check user inactivity by email (for login flow before we have userId)
  */
 export async function isUserInactiveByEmail(email: string): Promise<{ inactive: boolean; userId?: string }> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const { otpCodes: QOtpCodes } = await import('../queries');
   
-  const result = await AppDataSource.query(
-    `SELECT id, last_login_at FROM users WHERE email = @0`,
-    [email.toLowerCase()]
-  );
+  const result = await QOtpCodes.getUserByEmailWithLogin(email);
   
   if (!result.length) {
     return { inactive: false };
@@ -86,20 +79,14 @@ export async function isUserInactiveByEmail(email: string): Promise<{ inactive: 
  * Generate OTP for a user and store it in the database
  */
 export async function generateAndStoreOtp(userId: string): Promise<string> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  
   const otp = generateOtpCode();
   const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
   
   // Hash the OTP before storing (defense in depth)
   const hashedOtp = await bcrypt.hash(otp, 10);
+  const { otpCodes: QOtpCodes } = await import('../queries');
   
-  await AppDataSource.query(
-    `UPDATE users 
-     SET otp_code = @1, otp_expires_at = @2, otp_attempts = 0 
-     WHERE id = @0`,
-    [userId, hashedOtp, expiresAt]
-  );
+  await QOtpCodes.setUserOtpCode(userId, hashedOtp, expiresAt);
   
   console.log('[OTP] Generated OTP for user:', { userId, expiresAt });
   
@@ -123,69 +110,54 @@ export async function sendOtpEmail(email: string, otp: string): Promise<void> {
  * Verify OTP code for a user
  */
 export async function verifyOtp(userId: string, submittedOtp: string): Promise<{ valid: boolean; reason?: string }> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const { otpCodes: QOtpCodes } = await import('../queries');
   
   // Get stored OTP info
-  const result = await AppDataSource.query(
-    `SELECT otp_code, otp_expires_at, otp_attempts FROM users WHERE id = @0`,
-    [userId]
-  );
-  
+  const result = await QOtpCodes.getUserOtpInfo(userId);
+
   if (!result.length) {
     return { valid: false, reason: 'user_not_found' };
   }
-  
+
   const { otp_code, otp_expires_at, otp_attempts } = result[0];
-  
+
   // Check if OTP exists
   if (!otp_code || !otp_expires_at) {
     return { valid: false, reason: 'no_otp_pending' };
   }
-  
+
   // Check max attempts
   if (otp_attempts >= MAX_OTP_ATTEMPTS) {
     // Clear OTP after max attempts
-    await AppDataSource.query(
-      `UPDATE users SET otp_code = NULL, otp_expires_at = NULL, otp_attempts = 0 WHERE id = @0`,
-      [userId]
-    );
+    await QOtpCodes.clearUserOtp(userId);
     return { valid: false, reason: 'max_attempts_exceeded' };
   }
-  
+
   // Check expiration
   if (new Date() > new Date(otp_expires_at)) {
     // Clear expired OTP
-    await AppDataSource.query(
-      `UPDATE users SET otp_code = NULL, otp_expires_at = NULL, otp_attempts = 0 WHERE id = @0`,
-      [userId]
-    );
+    await QOtpCodes.clearUserOtp(userId);
     return { valid: false, reason: 'otp_expired' };
   }
-  
+
   // Verify OTP
   const isValid = await bcrypt.compare(submittedOtp, otp_code);
-  
+
   if (!isValid) {
     // Increment attempts
-    await AppDataSource.query(
-      `UPDATE users SET otp_attempts = otp_attempts + 1 WHERE id = @0`,
-      [userId]
-    );
-    
+    await QOtpCodes.incrementOtpAttempts(userId);
+
     const remainingAttempts = MAX_OTP_ATTEMPTS - otp_attempts - 1;
     console.log('[OTP] Invalid OTP attempt for user:', { userId, remainingAttempts });
-    
+
     return { 
       valid: false, 
       reason: remainingAttempts > 0 ? 'invalid_otp' : 'max_attempts_exceeded'
     };
   }
-  
+
   // Clear OTP on successful verification
-  await AppDataSource.query(
-    `UPDATE users SET otp_code = NULL, otp_expires_at = NULL, otp_attempts = 0 WHERE id = @0`,
-    [userId]
-  );
+  await QOtpCodes.clearUserOtp(userId);
   
   console.log('[OTP] OTP verified successfully for user:', userId);
   
@@ -196,23 +168,17 @@ export async function verifyOtp(userId: string, submittedOtp: string): Promise<{
  * Update user's last login timestamp
  */
 export async function updateLastLogin(userId: string): Promise<void> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const { otpCodes: QOtpCodes } = await import('../queries');
   
-  await AppDataSource.query(
-    `UPDATE users SET last_login_at = GETUTCDATE() WHERE id = @0`,
-    [userId]
-  );
+  await QOtpCodes.updateUserLastLogin(userId);
 }
 
 /**
  * Clear pending OTP for a user (e.g., on logout)
  */
 export async function clearOtp(userId: string): Promise<void> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  
-  await AppDataSource.query(
-    `UPDATE users SET otp_code = NULL, otp_expires_at = NULL, otp_attempts = 0 WHERE id = @0`,
-    [userId]
-  );
+  const { otpCodes: QOtpCodes } = await import('../queries');
+
+  await QOtpCodes.clearUserOtp(userId);
 }
 

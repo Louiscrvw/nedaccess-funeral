@@ -9,7 +9,6 @@ import { fetchAllApplicationsForExport, applicationsToCSV } from '../services/cs
 import { transformAnswers } from '../services/answerTransformer';
 import { getDocument, streamDocument, generateSignedUrl, getDocumentFilename } from '../services/documentDownloadService';
 import { logDocumentAccess, logDocumentAccessFailure } from '../services/documentAuditLog';
-import { AppDataSource } from '../config/typeorm.ops';
 
 const router: ExpressRouter = Router();
 
@@ -36,8 +35,6 @@ const documentDownloadLimiter = rateLimit({
 // GET /integrations/applications - List and search applications
 router.get('/applications', requireApiKey(['applications:read']), logApiKeyRequest, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     // Parse query parameters
     const status = req.query.status as string | undefined;
     const productId = req.query.product_id ? Number(req.query.product_id) : undefined;
@@ -50,125 +47,27 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
     
     const offset = (page - 1) * limit;
     
-    // Build WHERE clauses
-    const whereClauses: string[] = [];
-    const params: any[] = [];
-    let paramIndex = 0;
+    const { applications: QApplications } = await import('../queries');
     
-    if (status) {
-      whereClauses.push(`a.status = @${paramIndex}`);
-      params.push(status);
-      paramIndex++;
-    }
+    // Build params object conditionally for exactOptionalPropertyTypes
+    const params: { offset: number; limit: number; status?: string; productId?: number; productKey?: string; userEmail?: string; dateFrom?: string; dateTo?: string } = { offset, limit };
+    if (status) params.status = status;
+    if (productId) params.productId = productId;
+    if (productKey) params.productKey = productKey;
+    if (userEmail) params.userEmail = userEmail;
+    if (dateFrom) params.dateFrom = dateFrom;
+    if (dateTo) params.dateTo = dateTo;
     
-    if (productId) {
-      whereClauses.push(`a.product_id = @${paramIndex}`);
-      params.push(productId);
-      paramIndex++;
-    }
-    
-    if (productKey) {
-      whereClauses.push(`p.key_slug = @${paramIndex}`);
-      params.push(productKey);
-      paramIndex++;
-    }
-    
-    if (userEmail) {
-      whereClauses.push(`u.email = @${paramIndex}`);
-      params.push(userEmail);
-      paramIndex++;
-    }
-    
-    if (dateFrom) {
-      whereClauses.push(`a.created_at >= @${paramIndex}`);
-      params.push(dateFrom);
-      paramIndex++;
-    }
-    
-    if (dateTo) {
-      whereClauses.push(`a.created_at <= @${paramIndex}`);
-      params.push(dateTo);
-      paramIndex++;
-    }
-    
-    const whereClause = whereClauses.length > 0 ? 'WHERE ' + whereClauses.join(' AND ') : '';
-    
-    // Query both applications and agent_applications tables
-    // Note: agent_applications.client_id references users.id (the client user account)
-    // Note: MS SQL Server reuses the same @N parameter values, so no need to duplicate params for UNION
-    const countQuery = `
-      SELECT COUNT(*) as total FROM (
-        SELECT a.id
-        FROM applications a
-        LEFT JOIN users u ON u.id = a.user_id
-        LEFT JOIN products p ON p.id = a.product_id
-        ${whereClause}
-        UNION ALL
-        SELECT a.id
-        FROM agent_applications a
-        LEFT JOIN users uc ON uc.id = a.client_id
-        LEFT JOIN products p ON p.id = a.product_id
-        ${whereClause.replace(/u\.email/g, 'uc.email')}
-      ) combined
-    `;
-    
-    const [countResult] = await AppDataSource.query(countQuery, params);
-    const total = Number(countResult.total);
-    
-    // Get paginated results from both tables
-    // Add offset and limit to params for the pagination clause
-    const offsetParamIdx = paramIndex;
-    const limitParamIdx = paramIndex + 1;
-    
-    const dataQuery = `
-      SELECT * FROM (
-        SELECT 
-          a.id, 
-          a.user_id, 
-          a.product_id, 
-          a.status, 
-          a.created_at, 
-          a.updated_at,
-          u.email as user_email,
-          p.name as product_name,
-          p.key_slug as product_key,
-          'regular' as application_type
-        FROM applications a
-        LEFT JOIN users u ON u.id = a.user_id
-        LEFT JOIN products p ON p.id = a.product_id
-        ${whereClause}
-        UNION ALL
-        SELECT 
-          a.id, 
-          a.client_id as user_id,
-          a.product_id, 
-          a.status, 
-          a.created_at, 
-          a.updated_at,
-          uc.email as user_email,
-          p.name as product_name,
-          p.key_slug as product_key,
-          'agent' as application_type
-        FROM agent_applications a
-        LEFT JOIN users uc ON uc.id = a.client_id
-        LEFT JOIN products p ON p.id = a.product_id
-        ${whereClause.replace(/u\.email/g, 'uc.email')}
-      ) combined
-      ORDER BY created_at DESC
-      OFFSET @${offsetParamIdx} ROWS
-      FETCH NEXT @${limitParamIdx} ROWS ONLY
-    `;
-    
-    const items = await AppDataSource.query(dataQuery, [...params, offset, limit]);
+    const result = await QApplications.listApplicationsForIntegration(params);
     
     return res.json({
-      items,
+      items: result.items,
       pagination: {
         page,
         limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-        hasMore: offset + limit < total
+        total: result.total,
+        totalPages: Math.ceil(result.total / limit),
+        hasMore: offset + limit < result.total
       }
     });
   } catch (err) {
@@ -181,32 +80,14 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
 router.get('/applications/:id/details', requireApiKey(['applications:read']), logApiKeyRequest, async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication, getApplicationDetailsForIntegration } = await import('../queries/applications');
     const result = await lookupApplication(id, 'id, user_id, product_id, status, created_at');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
-    const appRows = [result.app];
-    const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
-    const sectionsTable = result.isAgentApplication ? 'agent_application_section_answers' : 'application_section_answers';
-    const documentsTable = result.isAgentApplication ? 'agent_application_documents' : 'application_documents';
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-    // Get user_id from application for KYC queries
-    const userId = result.app.user_id;
     
-    const [answers, sections, documents, kycSession, identities, comparisons, addresses, employmentDetails, contactDetails] = await Promise.all([
-      AppDataSource.query(`SELECT field_key, field_value FROM ${answersTable} WHERE application_id=@0`, [id]),
-      AppDataSource.query(`SELECT section_key, section_data FROM ${sectionsTable} WHERE application_id=@0`, [id]),
-      AppDataSource.query(`SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM ${documentsTable} WHERE application_id=@0`, [id]),
-      userId ? AppDataSource.query('SELECT TOP 1 id, status, notes, created_at FROM kyc_sessions WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
-      userId ? AppDataSource.query('SELECT TOP 1 last_name AS surname, first_name AS first_names, middle_name, title, id_type, id_number, date_of_birth AS dob, sex AS gender, nationality AS country, place_of_birth, country_of_birth, residence_status, qualification_level, has_multiple_citizenships, is_us_citizen, has_foreign_tax_obligations, compliance_details, passport_issue_date, passport_expiry_date, passport_issue_place, passport_issue_country, verification_source, verified_at, verified_by_agent_id, confidence_score, marital_status, married_in_community_of_property, spouse_first_name, spouse_last_name, spouse_id_number, spouse_date_of_birth, kyc_session_id, created_at, updated_at FROM identities WHERE user_id=@0 ORDER BY id DESC', [userId]) : Promise.resolve([]),
-      userId ? AppDataSource.query('SELECT compared_to, similarity, threshold, passed FROM selfie_comparisons WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE user_id=@0) ORDER BY id DESC', [userId]) : Promise.resolve([]),
-      userId ? AppDataSource.query('SELECT * FROM addresses WHERE user_id=@0 ORDER BY is_primary DESC, created_at DESC', [userId]) : Promise.resolve([]),
-      userId ? AppDataSource.query('SELECT TOP 1 * FROM employment_details WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
-      userId ? AppDataSource.query('SELECT TOP 1 mobile_country_code, mobile_number, email, allow_email, allow_sms, allow_phone, allow_direct_mail, created_at, updated_at FROM contact_details WHERE user_id=@0', [userId]) : Promise.resolve([]),
-    ]);
+    const detailsData = await getApplicationDetailsForIntegration(id);
 
     // Parse section_data JSON strings into objects
-    const parsedSections = sections.map((section: any) => {
+    const parsedSections = detailsData.sections.map((section: any) => {
       try {
         return {
           section_key: section.section_key,
@@ -219,18 +100,18 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
     });
 
     const details = {
-      application: appRows[0],
-      answers: transformAnswers(answers),
+      application: result.app,
+      answers: transformAnswers(detailsData.answers),
       sections: parsedSections,
-      documents,
+      documents: detailsData.documents,
       kyc: {
-        session: kycSession[0] || null,
-        identity: identities[0] || null,
-        comparisons,
+        session: detailsData.kycSession[0] || null,
+        identity: detailsData.identity[0] || null,
+        comparisons: detailsData.selfieComparisons,
       },
-      addresses: addresses || [],
-      employment: employmentDetails[0] || null,
-      contact: contactDetails[0] || null,
+      addresses: detailsData.addresses || [],
+      employment: detailsData.employment[0] || null,
+      contact: detailsData.contact[0] || null,
       snapshot: null,
     };
     return res.json(details);
@@ -434,7 +315,7 @@ router.get(
 			}
 
 			// Verify application exists
-			const { lookupApplication } = await import('../utils/applicationLookup');
+			const { lookupApplication } = await import('../queries/applications');
 			const result = await lookupApplication(applicationId, 'id, status');
 			if (!result) {
 				return res.status(404).json({ error: 'application_not_found' });
@@ -505,34 +386,31 @@ export default router;
 // POST /integrations/applications/:id/edit-answers { edits: [{ key, value }], reason }
 router.post('/applications/:id/edit-answers', requireApiKey(['applications:edit']), logApiKeyRequest, validateEditAnswersRequest, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_request' });
     const body = req.body as { edits: Array<{ key: string; value: unknown }>; reason?: string };
     if (!body?.edits || !Array.isArray(body.edits) || body.edits.length === 0) return res.status(400).json({ error: 'invalid_body' });
     
-    // Check if this is a regular application or agent application
-    const isAgentApp = await AppDataSource.query('SELECT TOP 1 1 FROM agent_applications WHERE id=@0', [id]);
-    const isRegularApp = await AppDataSource.query('SELECT TOP 1 1 FROM applications WHERE id=@0', [id]);
+    // Check if application exists
+    const { applications: QApplications } = await import('../queries');
+    const app = await QApplications.checkApplicationExists(id);
     
-    if (!isAgentApp.length && !isRegularApp.length) {
+    if (!app.length) {
       return res.status(404).json({ error: 'application_not_found', message: 'Application does not exist' });
     }
     
-    const isAgent = isAgentApp.length > 0;
-    const answersTable = isAgent ? 'agent_application_answers' : 'application_answers';
-    
-    // Import audit service
+    // Import query functions and audit service
+    const { applicationAnswers: QAnswers } = await import('../queries');
     const { audit } = await import('../services/audit');
 
     for (const e of body.edits) {
-      const prev = await AppDataSource.query(`SELECT TOP 1 field_value FROM ${answersTable} WHERE application_id=@0 AND field_key=@1`, [id, e.key]);
+      const prev = await QAnswers.getPreviousAnswerValue(id, e.key);
 
       // Log the edit in audit trail
       await audit({
         actorId: String((req as any).apiKey?.id || 'api'),
         action: 'application.answer.edited',
-        resourceType: isAgent ? 'agent_application' : 'application',
+        resourceType: 'application',
         resourceId: String(id),
         applicationId: String(id),
         ip: (req as any).clientIp || req.ip,
@@ -542,29 +420,17 @@ router.post('/applications/:id/edit-answers', requireApiKey(['applications:edit'
           newValue: e.value,
           reason: body.reason,
           apiKeyName: (req as any).apiKey?.name,
-          applicationType: isAgent ? 'agent' : 'regular',
         },
       });
 
-      const exists = await AppDataSource.query(`SELECT TOP 1 1 FROM ${answersTable} WHERE application_id=@0 AND field_key=@1`, [id, e.key]);
       const val = String(typeof e.value === 'string' ? e.value : JSON.stringify(e.value));
-      if (exists && exists.length) {
-        await AppDataSource.query(
-          `UPDATE ${answersTable} SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1`,
-          [id, e.key, val]
-        );
-      } else {
-        await AppDataSource.query(
-          `INSERT INTO ${answersTable} (application_id, field_key, field_value) VALUES (@0, @1, @2)`,
-          [id, e.key, val]
-        );
-      }
+      await QAnswers.upsertApplicationAnswer(id, e.key, val);
     }
     return res.json({
       success: true,
       answersUpdated: body.edits.length,
       fieldsUpdated: body.edits.map(e => e.key),
-      applicationType: isAgent ? 'agent_application' : 'application',
+      applicationType: 'application',
       message: `Successfully updated ${body.edits.length} answer(s) via API integration`
     });
   } catch (err) {
@@ -577,31 +443,30 @@ router.post('/applications/:id/edit-answers', requireApiKey(['applications:edit'
 // POST /integrations/applications/:id/edit-section { sectionKey, json, reason }
 router.post('/applications/:id/edit-section', requireApiKey(['applications:edit']), logApiKeyRequest, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_request' });
     const { sectionKey, json, reason } = req.body || {};
     if (!sectionKey || json === undefined) return res.status(400).json({ error: 'invalid_body' });
     
-    // Check if this is a regular application or agent application
-    const isAgentApp = await AppDataSource.query('SELECT TOP 1 1 FROM agent_applications WHERE id=@0', [id]);
-    const isRegularApp = await AppDataSource.query('SELECT TOP 1 1 FROM applications WHERE id=@0', [id]);
+    // Check if application exists
+    const { applications: QApplications } = await import('../queries');
+    const app = await QApplications.checkApplicationExists(id);
     
-    if (!isAgentApp.length && !isRegularApp.length) {
+    if (!app.length) {
       return res.status(404).json({ error: 'application_not_found', message: 'Application does not exist' });
     }
     
-    const isAgent = isAgentApp.length > 0;
-    const sectionTable = isAgent ? 'agent_application_section_answers' : 'application_section_answers';
-    
-    const prev = await AppDataSource.query(`SELECT TOP 1 section_data FROM ${sectionTable} WHERE application_id=@0 AND section_key=@1`, [id, sectionKey]);
-
-    // Import audit service and log the section edit
+    // Import query functions and audit service
+    const { applicationSections: QSections } = await import('../queries');
     const { audit } = await import('../services/audit');
+    
+    const prev = await QSections.getPreviousSectionData(id, sectionKey);
+
+    // Log the section edit
     await audit({
       actorId: String((req as any).apiKey?.id || 'api'),
       action: 'application.section.edited',
-      resourceType: isAgent ? 'agent_application' : 'application',
+      resourceType: 'application',
       resourceId: String(id),
       applicationId: String(id),
       ip: (req as any).clientIp || req.ip,
@@ -611,27 +476,16 @@ router.post('/applications/:id/edit-section', requireApiKey(['applications:edit'
         newValue: json,
         reason,
         apiKeyName: (req as any).apiKey?.name,
-        applicationType: isAgent ? 'agent' : 'regular',
       },
     });
 
-    const secExists = await AppDataSource.query(`SELECT TOP 1 1 FROM ${sectionTable} WHERE application_id=@0 AND section_key=@1`, [id, sectionKey]);
     const secVal = JSON.stringify(json);
-    if (secExists && secExists.length) {
-      await AppDataSource.query(
-        `UPDATE ${sectionTable} SET section_data=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND section_key=@1`,
-        [id, sectionKey, secVal]
-      );
-    } else {
-      await AppDataSource.query(
-        `INSERT INTO ${sectionTable} (application_id, section_key, section_data) VALUES (@0, @1, @2)`,
-        [id, sectionKey, secVal]
-      );
-    }
+    await QSections.upsertSectionAnswer(id, sectionKey, secVal);
+    
     return res.json({ 
       ok: true, 
       sectionKey,
-      applicationType: isAgent ? 'agent_application' : 'application'
+      applicationType: 'application'
     });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -643,7 +497,6 @@ router.post('/applications/:id/edit-section', requireApiKey(['applications:edit'
 // PATCH /integrations/applications/:id/status - Update application status
 router.patch('/applications/:id/status', requireApiKey(['applications:write']), logApiKeyRequest, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_request' });
     
@@ -674,40 +527,23 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
     const { status, reason, notes } = parsed.data;
     
     // Check if application exists
-    const { lookupApplication, getApplicationTableName } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(id, 'id, status, product_id');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const app = result.app;
-    const isAgentApp = result.isAgentApplication;
-    const tableName = isAgentApp ? 'agent_applications' : 'applications';
-    const answersTable = isAgentApp ? 'agent_application_answers' : 'application_answers';
     
     const oldStatus = app.status;
     
+    // Import query functions
+    const { applications: QApplications } = await import('../queries');
+    const { applicationAnswers: QAnswers } = await import('../queries');
+    
     // Update status
-    await AppDataSource.query(
-      `UPDATE ${tableName} SET status=@1, updated_at=GETUTCDATE() WHERE id=@0`,
-      [id, status]
-    );
+    await QApplications.updateApplicationStatusForIntegration(id, status);
     
-    // Update status in answers for visibility (use correct table based on application type)
+    // Update status in answers for visibility
     const statusValue = JSON.stringify(status);
-    const existingAnswer = await AppDataSource.query(
-      `SELECT TOP 1 1 FROM ${answersTable} WHERE application_id=@0 AND field_key=@1`,
-      [id, 'app.status']
-    );
-    
-    if (existingAnswer && existingAnswer.length) {
-      await AppDataSource.query(
-        `UPDATE ${answersTable} SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1`,
-        [id, 'app.status', statusValue]
-      );
-    } else {
-      await AppDataSource.query(
-        `INSERT INTO ${answersTable} (application_id, field_key, field_value) VALUES (@0, @1, @2)`,
-        [id, 'app.status', statusValue]
-      );
-    }
+    await QAnswers.upsertApplicationAnswer(id, 'app.status', statusValue);
     
     // Log the status change in audit trail
     const { audit } = await import('../services/audit');
@@ -723,7 +559,7 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
         newStatus: status,
         reason: reason || notes,
         apiKeyName: (req as any).apiKey?.name,
-        isAgentApplication: isAgentApp,
+        applicationType: result.app.application_type || 'USER',
       },
     });
     
@@ -743,32 +579,23 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
 // GET /integrations/users/:userId - Get user profile and KYC data
 router.get('/users/:userId', requireApiKey(['users:read']), logApiKeyRequest, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const userId = req.params.userId;
     
-    // Get user data
-    const [user] = await AppDataSource.query(
-      'SELECT TOP 1 id, email, cell_phone, kyc_status, kyc_passed_at, kyc_valid_until, created_at FROM users WHERE id=@0',
-      [userId]
-    );
+    // Import query functions
+    const { users: QUsers } = await import('../queries');
+    const { identities: QIdentities } = await import('../queries');
+    const { contactDetails: QContactDetails } = await import('../queries');
+    const { addresses: QAddresses } = await import('../queries');
     
-    if (!user) return res.status(404).json({ error: 'user_not_found' });
+    // Get user data
+    const userRows = await QUsers.getUserForIntegration(String(userId));
+    if (!userRows || userRows.length === 0) return res.status(404).json({ error: 'user_not_found' });
+    const user = userRows[0];
     
     // Get normalized KYC data from structured tables
-    const [identity] = await AppDataSource.query(
-      'SELECT TOP 1 * FROM identities WHERE user_id=@0 ORDER BY created_at DESC',
-      [userId]
-    );
-    
-    const [contact] = await AppDataSource.query(
-      'SELECT TOP 1 * FROM contact_details WHERE user_id=@0 ORDER BY created_at DESC',
-      [userId]
-    );
-    
-    const [address] = await AppDataSource.query(
-      'SELECT TOP 1 * FROM addresses WHERE user_id=@0 AND address_type=@1 ORDER BY created_at DESC',
-      [userId, 'residential']
-    );
+    const identityRows = await QIdentities.getIdentityForIntegration(String(userId));
+    const contactRows = await QContactDetails.getContactDetailsForIntegration(String(userId));
+    const addressRows = await QAddresses.getAddressByType(Number(userId), 'RESIDENTIAL');
     
     return res.json({
       id: user.id,
@@ -779,9 +606,9 @@ router.get('/users/:userId', requireApiKey(['users:read']), logApiKeyRequest, as
       kycValidUntil: user.kyc_valid_until,
       createdAt: user.created_at,
       kyc: {
-        identity: identity || null,
-        contact: contact || null,
-        address: address || null,
+        identity: identityRows[0] || null,
+        contact: contactRows[0] || null,
+        address: addressRows || null,
       }
     });
   } catch (err) {
@@ -793,8 +620,6 @@ router.get('/users/:userId', requireApiKey(['users:read']), logApiKeyRequest, as
 // POST /integrations/applications - Create a new application
 router.post('/applications', requireApiKey(['applications:write']), logApiKeyRequest, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const bodySchema = z.object({
       user_email: z.string().email(),
       product_id: z.number(),
@@ -809,59 +634,52 @@ router.post('/applications', requireApiKey(['applications:write']), logApiKeyReq
     
     const { user_email, product_id, answers, sections } = parsed.data;
     
-    // Find or create user
-    let [user] = await AppDataSource.query('SELECT TOP 1 id FROM users WHERE email=@0', [user_email]);
+    // Import query functions
+    const { users: QUsers } = await import('../queries');
+    const { products: QProducts } = await import('../queries');
+    const { forms: QForms } = await import('../queries');
+    const { applications: QApplications } = await import('../queries');
+    const { applicationAnswers: QAnswers } = await import('../queries');
+    const { applicationSections: QSections } = await import('../queries');
     
-    if (!user) {
+    // Find user
+    const userRows = await QUsers.findUserIdByEmail(user_email);
+    if (!userRows || userRows.length === 0) {
       return res.status(400).json({ 
         error: 'user_not_found', 
         message: 'User must be created first. Use the registration endpoint or admin panel.' 
       });
     }
-    
-    const userId = user.id;
+    const userId = userRows[0].id;
     
     // Verify product exists
-    const [product] = await AppDataSource.query('SELECT TOP 1 id FROM products WHERE id=@0', [product_id]);
-    if (!product) {
+    const productRows = await QProducts.getProductKeyById(product_id);
+    if (!productRows || productRows.length === 0) {
       return res.status(404).json({ error: 'product_not_found' });
     }
     
     // Get the active form definition for this product
-    const [formDef] = await AppDataSource.query(
-      'SELECT TOP 1 id FROM form_definitions WHERE product_id=@0 AND is_active=1 ORDER BY created_at DESC',
-      [product_id]
-    );
-    
-    if (!formDef) {
+    const formDefRows = await QForms.getActiveFormDefinitionByProductId(product_id);
+    if (!formDefRows || formDefRows.length === 0) {
       return res.status(400).json({ error: 'no_active_form_definition' });
     }
+    const formDefId = formDefRows[0].id;
     
     // Create application
-    const [result] = await AppDataSource.query(
-      'INSERT INTO applications (user_id, product_id, form_definition_id, status) OUTPUT INSERTED.id VALUES (@0, @1, @2, @3)',
-      [userId, product_id, formDef.id, 'DRAFT']
-    );
-    
-    const applicationId = result.id;
+    const result = await QApplications.insertDraftApplication(String(userId), product_id, formDefId);
+    const applicationId = result[0].id;
     
     // Insert answers if provided
     if (answers && Object.keys(answers).length > 0) {
       for (const [key, value] of Object.entries(answers)) {
-        await AppDataSource.query(
-          'INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)',
-          [applicationId, key, JSON.stringify(value)]
-        );
+        await QAnswers.insertApplicationAnswer(applicationId, key, JSON.stringify(value));
       }
     }
     
     // Insert sections if provided
     if (sections && Object.keys(sections).length > 0) {
       for (const [key, value] of Object.entries(sections)) {
-        await AppDataSource.query(
-          'INSERT INTO application_section_answers (application_id, section_key, section_data) VALUES (@0, @1, @2)',
-          [applicationId, key, JSON.stringify(value)]
-        );
+        await QSections.insertSectionAnswer(applicationId, key, JSON.stringify(value));
       }
     }
     
@@ -881,27 +699,23 @@ router.post('/applications', requireApiKey(['applications:write']), logApiKeyReq
 // GET /integrations/applications/:id/documents - List documents
 router.get('/applications/:id/documents', requireApiKey(['documents:read']), logApiKeyRequest, async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const id = Number(req.params.id);
     
-    // Check if this application exists (in either applications or agent_applications)
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    // Check if this application exists
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(id, 'id');
     
     if (!result) {
       return res.status(404).json({ error: 'application_not_found' });
     }
     
-    // Use correct documents table based on application type
-    const docsTable = result.isAgentApplication ? 'agent_application_documents' : 'application_documents';
-    const documents = await AppDataSource.query(
-      `SELECT id, doc_key, mime_type, size_bytes, created_at FROM ${docsTable} WHERE application_id=@0 ORDER BY created_at DESC`,
-      [id]
-    );
+    // Get documents
+    const { documents: QDocuments } = await import('../queries');
+    const documents = await QDocuments.getApplicationDocuments(id);
     
     return res.json({ 
       documents,
-      application_type: result.isAgentApplication ? 'agent' : 'regular'
+      application_type: result.app.application_type || 'USER'
     });
   } catch (err) {
     console.error('[INTEGRATION] List documents failed:', err);
@@ -926,18 +740,16 @@ router.get(
         return res.status(400).json({ error: 'invalid_parameters' });
       }
 
-      if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-      // Check if application exists (in either applications or agent_applications)
-      const { lookupApplication } = await import('../utils/applicationLookup');
+      // Check if application exists
+      const { lookupApplication } = await import('../queries/applications');
       const result = await lookupApplication(appId, 'id');
       
       if (!result) {
         return res.status(404).json({ error: 'application_not_found' });
       }
 
-      // Use correct document type based on application type
-      const documentType = result.isAgentApplication ? 'agent_application_document' : 'application_document';
+      // Always use unified document type
+      const documentType = 'application_document';
       const document = await getDocument(documentType, docId, undefined, true);
       
       if (!document) {
@@ -998,36 +810,30 @@ router.post(
         return res.status(400).json({ error: 'invalid_parameters' });
       }
 
-      if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-      // Check if application exists (in either applications or agent_applications)
-      const { lookupApplication } = await import('../utils/applicationLookup');
+      // Check if application exists
+      const { lookupApplication } = await import('../queries/applications');
       const result = await lookupApplication(appId, 'id');
       
       if (!result) {
         return res.status(404).json({ error: 'application_not_found' });
       }
 
-      // Use correct documents table based on application type
-      const docsTable = result.isAgentApplication ? 'agent_application_documents' : 'application_documents';
-      const documentType = result.isAgentApplication ? 'agent_application_document' : 'application_document';
-      
       // Verify document exists and belongs to application
-      const doc = await AppDataSource.query(
-        `SELECT id, application_id FROM ${docsTable} WHERE id=@0`,
-        [docId]
-      );
-
-      if (!doc.length) {
+      const { documents: QDocuments } = await import('../queries');
+      const docRows = await QDocuments.checkApplicationDocumentExistsByIdAndAppId(docId, appId);
+      
+      if (!docRows || docRows.length === 0) {
         return res.status(404).json({ error: 'document_not_found' });
       }
+      
+      const doc = docRows[0];
 
-      if (Number(doc[0].application_id) !== appId) {
+      if (Number(doc.application_id) !== appId) {
         return res.status(403).json({ error: 'document_wrong_application' });
       }
 
       // Generate signed URL (10 min expiry)
-      const filename = await getDocumentFilename(documentType, docId);
+      const filename = await getDocumentFilename('application_document', docId);
       const signedUrlOpts: any = {
         ttlSec: 600,
         disposition: 'attachment',
@@ -1036,7 +842,7 @@ router.post(
       if (filename !== undefined && filename !== null) {
         signedUrlOpts.filename = filename;
       }
-      const { url, expiresAt } = generateSignedUrl(documentType, docId, signedUrlOpts);
+      const { url, expiresAt } = generateSignedUrl('application_document', docId, signedUrlOpts);
 
       return res.json({
         download_url: url,
@@ -1064,8 +870,6 @@ router.post(
       if (!userId) {
         return res.status(400).json({ error: 'invalid_parameters' });
       }
-
-      if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
       // Import query function
       const { kycDocuments: QKycDocuments } = await import('../queries');

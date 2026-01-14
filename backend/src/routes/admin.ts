@@ -25,10 +25,47 @@ import {
 	applications as QApplications,
 	applicationAnswers as QApplicationAnswers,
 	documents as QDocuments,
-	kycDocuments as QKycDocuments
+	kycDocuments as QKycDocuments,
+	addresses as QAddresses,
+	employmentDetails as QEmploymentDetails
 } from '../queries';
 
 const router = Router();
+
+/**
+ * Convert flat dot-notation keys to nested object structure
+ * Example: { 'main_insured.first_name': 'John' } => { main_insured: { first_name: 'John' } }
+ */
+function convertDotNotationToNested(flat: Record<string, any>): Record<string, any> {
+  const nested: Record<string, any> = {};
+  
+  for (const [key, value] of Object.entries(flat)) {
+    if (key.includes('.')) {
+      // Split on first dot only to handle nested sections
+      const parts = key.split('.');
+      const section = parts[0];
+      const rest = parts.slice(1);
+      const fieldKey = rest.join('.');
+      
+      if (!section) continue; // Skip if no section name
+      
+      if (!nested[section]) {
+        nested[section] = {};
+      }
+      
+      if (fieldKey) {
+        nested[section][fieldKey] = value;
+      } else {
+        nested[section] = value;
+      }
+    } else {
+      // No dot, keep as-is
+      nested[key] = value;
+    }
+  }
+  
+  return nested;
+}
 
 // Mount API Keys management routes
 router.use('/', apiKeysRouter);
@@ -479,7 +516,7 @@ router.post('/applications/:id/cancel', requireAuth, requireRole('admin', 'ops')
   const { reason, notes } = body.data;
   
   try {
-    const { lookupApplication, getApplicationTableName } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, 'id, status, user_id');
     
     if (!result) {
@@ -487,7 +524,8 @@ router.post('/applications/:id/cancel', requireAuth, requireRole('admin', 'ops')
     }
     
     const app = result.app;
-    const tableName = result.isAgentApplication ? 'agent_applications' : 'applications';
+    // Always use unified applications table
+    const tableName = 'applications';
     
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
@@ -694,7 +732,7 @@ router.get('/applications/:id/workflow-actions', requireAuth, requireRole('admin
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   
   try {
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(params.data.id, 'id, product_id, status');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     
@@ -730,11 +768,16 @@ router.get('/applications/:id/workflow-actions', requireAuth, requireRole('admin
         if (canEdit) {
           availableTransitions = state.transitions
             .filter(t => !t.when) // Only show manual transitions (those without conditions)
-            .map(t => ({
-              action: t.action,
-              to: t.to,
-              label: t.action ? t.action.charAt(0).toUpperCase() + t.action.slice(1).replace(/_/g, ' ') : t.to
-            }));
+            .map(t => {
+              const result: { to: string; label: string; action?: string } = {
+                to: t.to,
+                label: t.action ? t.action.charAt(0).toUpperCase() + t.action.slice(1).replace(/_/g, ' ') : t.to
+              };
+              if (t.action !== undefined) {
+                result.action = t.action;
+              }
+              return result;
+            });
         }
       }
       
@@ -775,7 +818,7 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
   if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request' });
   
   try {
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(params.data.id, 'id, product_id, status, user_id');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     
@@ -801,11 +844,7 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
     // Mirror status into answers for visibility (use correct table based on application type)
     const val = JSON.stringify(transition.to);
     if (result.isAgentApplication) {
-      await AppDataSource.query(
-        `UPDATE agent_application_answers SET field_value = @0 WHERE application_id = @1 AND field_key = 'app.status'
-         IF @@ROWCOUNT = 0 INSERT INTO agent_application_answers (application_id, field_key, field_value) VALUES (@1, 'app.status', @0)`,
-        [val, params.data.id]
-      );
+      await QApplicationAnswers.upsertAgentApplicationAnswer(params.data.id, 'app.status', val);
     } else {
       await QApplicationAnswers.upsertApplicationAnswer(params.data.id, 'app.status', val);
     }
@@ -906,15 +945,15 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 		const { calculateMonthlyPayment } = await import('../services/loanCalculations');
 		const monthly_payment = calculateMonthlyPayment(approved_amount, interest_rate, loan_term_months);
 		
-		// Check application exists and determine table type
-		const { lookupApplication } = await import('../utils/applicationLookup');
+		// Check application exists
+		const { lookupApplication } = await import('../queries/applications');
 		const result = await lookupApplication(applicationId, 'id, user_id, product_id, status, created_at, updated_at');
 		if (!result) {
 			return res.status(404).json({ error: 'application_not_found' });
 		}
 		
 		const app = result.app;
-		const isAgentApplication = result.isAgentApplication;
+		const isAgentApplication = result.isAgentApplication; // Will be false after migration
 		
 		// Save offer to application_answers
 		await QApplications.saveOfferToApplication(applicationId, {
@@ -1044,7 +1083,7 @@ router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops')
   const body = z.object({ status: z.enum(['UNDER_REVIEW','APPROVED','REJECTED','OFFERED','CANCELLED']) }).safeParse(req.body);
   if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request' });
   try {
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(params.data.id, 'id, product_id');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const appRows = [result.app];
@@ -1199,8 +1238,8 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), a
     // Fetch addresses and employment for the user
     const userId = appRows[0].user_id;
     const [addresses, employment] = await Promise.all([
-      userId ? AppDataSource.query('SELECT * FROM addresses WHERE user_id=@0 ORDER BY is_primary DESC, created_at DESC', [userId]) : Promise.resolve([]),
-      userId ? AppDataSource.query('SELECT TOP 1 * FROM employment_details WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
+      userId ? QAddresses.getAddressesByUserId(userId) : Promise.resolve([]),
+      userId ? QEmploymentDetails.getEmploymentDetailsByUserId(userId).then(r => r ? [r] : []) : Promise.resolve([]),
     ]);
     
     // Add addresses and employment to application object
@@ -1229,7 +1268,7 @@ router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRol
     }
 
     // Fetch full application data
-    const { lookupApplication } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, '*');
     
     if (!result) {
@@ -1245,14 +1284,9 @@ router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRol
       });
     }
 
-    // Fetch scalar answers
-    const answersTable = result.isAgentApplication 
-      ? 'agent_application_answers' 
-      : 'application_answers';
-      
-    const sectionsTable = result.isAgentApplication
-      ? 'agent_application_section_answers'
-      : 'application_section_answers';
+    // Always use unified tables (agent tables are deprecated)
+    const answersTable = 'application_answers';
+    const sectionsTable = 'application_section_answers';
     
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
@@ -1280,15 +1314,59 @@ router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRol
       }
     }
     
+    // Fetch application with joined identity data (same as bulk export)
+    const appRows = await QApplications.getApplicationFullWithIdentity(applicationId);
+    
+    if (!appRows || appRows.length === 0) {
+      return res.status(404).json({ error: 'application_not_found_with_identity' });
+    }
+    
+    const appRow = appRows[0];
+    const userId = appRow.user_id;
+    
+    // Fetch addresses and employment (not in the joined query)
+    const [addresses, employment] = await Promise.all([
+      userId ? QAddresses.getAddressesByUserId(userId) : Promise.resolve([]),
+      userId ? QEmploymentDetails.getEmploymentDetailsByUserId(Number(userId)).then(r => r ? [r] : []) : Promise.resolve([]),
+    ]);
+    
+    // Get contact details from the joined query
+    const contact = appRow.user_email || appRow.user_cell_phone ? [{
+      email: appRow.user_email,
+      mobile_number: appRow.user_cell_phone
+    }] : [];
+    
+    // Build identity object from joined query fields
+    const identity = appRow.first_name ? [{
+      first_name: appRow.first_name,
+      last_name: appRow.last_name,
+      middle_name: appRow.middle_name,
+      id_number: appRow.id_number,
+      id_type: appRow.id_type,
+      date_of_birth: appRow.date_of_birth,
+      sex: appRow.sex,
+      nationality: appRow.nationality,
+      title: appRow.title
+    }] : [];
+    
+    // Convert flat dot-notation keys to nested structure for transformer
+    const nestedAnswers = convertDotNotationToNested(answersMap);
+    
     const appData = {
-      application_id: result.app.id,
-      user_id: result.app.client_id || result.app.user_id,
-      product_key: result.app.product_key,
-      status: result.app.status,
-      submitted_at: result.app.submitted_at,
-      created_at: result.app.created_at,
-      answers: answersMap,
-      documents: documents || []
+      application_id: appRow.id,
+      user_id: userId,
+      product_key: appRow.product_key,
+      status: appRow.status,
+      submitted_at: appRow.submitted_at,
+      created_at: appRow.created_at,
+      answers: nestedAnswers,
+      documents: documents || [],
+      applicant: {
+        identity: identity[0] || null,
+        contact: contact[0] || null,
+        address: addresses || [],
+        employment: employment[0] || null
+      }
     };
 
     // Transform to CSV
@@ -1319,8 +1397,8 @@ router.post('/forms/:product/upsert', requireAuth, requireRole('admin'), idempot
     const prod = await QProducts.getProductIdByKey(productKey);
     if (!prod.length) return res.status(404).json({ error: 'product_not_found' });
     const productId = Number(prod[0].id);
-    let version = parsed.data.version;
-    if (!version) {
+    let version: number = parsed.data.version || 0;
+    if (!version || version <= 0) {
       version = await QForms.getNextFormVersion(productId);
     }
     const isActive = parsed.data.activate ? 1 : 0;
@@ -1527,7 +1605,158 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
     const productKey = req.query.product as string | undefined;
     const agentId = req.query.agentId as string | undefined;
 
-    // Fetch applications with answers
+    // Special handling for funeral_cover - use specialized transformer
+    if (productKey === 'funeral_cover') {
+      const { transformFuneralCoverToRows } = await import('../services/funeralCoverExportTransformer');
+      const { createObjectCsvStringifier } = await import('csv-writer');
+      const { lookupApplication } = await import('../queries/applications');
+      const { identities: QIdentities } = await import('../queries');
+      const { contactDetails: QContactDetails } = await import('../queries');
+      const { addresses: QAddresses } = await import('../queries');
+      const { employmentDetails: QEmployment } = await import('../queries');
+      
+      const { applications } = await fetchAllApplicationsForExport(productKey, agentId);
+      
+      if (applications.length === 0) {
+        return res.status(404).json({ 
+          error: 'no_applications_found',
+          message: 'No funeral cover applications found'
+        });
+      }
+      
+      console.log(`[CSV_EXPORT] Processing ${applications.length} funeral cover applications for bulk export`);
+      
+      // Transform each application and collect all rows
+      const allRows: any[] = [];
+      let headers: any[] = [];
+      let totalPolicies = 0;
+      
+      for (const app of applications) {
+        try {
+          // Fetch full application data with joined identity (same as /admin/applications/:id/full endpoint)
+          const appRows = await QApplications.getApplicationFullWithIdentity(Number(app.id));
+          
+          if (!appRows || appRows.length === 0) {
+            console.error(`[CSV_EXPORT] Application ${app.id} not found, skipping`);
+            continue;
+          }
+          
+          const appRow = appRows[0];
+          const userId = appRow.user_id;
+          
+          const answersTable = 'application_answers';
+          const sectionsTable = 'application_section_answers';
+          
+          if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+          
+          const { answers: answerRows, sections: sectionRows, documents } = await QApplications.getApplicationFullData(answersTable, sectionsTable, Number(app.id));
+          
+          // Build answers object
+          const answersMap: Record<string, any> = {};
+          for (const ans of answerRows) {
+            try {
+              answersMap[ans.field_key] = JSON.parse(ans.field_value);
+            } catch {
+              answersMap[ans.field_key] = ans.field_value;
+            }
+          }
+          
+          // Add sections to answers
+          for (const sec of sectionRows) {
+            try {
+              answersMap[sec.section_key] = JSON.parse(sec.section_data);
+            } catch {
+              answersMap[sec.section_key] = sec.section_data;
+            }
+          }
+          
+          // Fetch addresses and employment (not in the joined query)
+          const [addresses, employment] = await Promise.all([
+            userId ? QAddresses.getAddressesByUserId(userId) : Promise.resolve([]),
+            userId ? QEmployment.getEmploymentDetailsByUserId(Number(userId)).then(r => r ? [r] : []) : Promise.resolve([]),
+          ]);
+          
+          // Get contact details from the joined query or fetch separately
+          const contact = appRow.user_email || appRow.user_cell_phone ? [{
+            email: appRow.user_email,
+            mobile_number: appRow.user_cell_phone
+          }] : [];
+          
+          // Build identity object from joined query fields
+          const identity = appRow.first_name ? [{
+            first_name: appRow.first_name,
+            last_name: appRow.last_name,
+            middle_name: appRow.middle_name,
+            id_number: appRow.id_number,
+            id_type: appRow.id_type,
+            date_of_birth: appRow.date_of_birth,
+            sex: appRow.sex,
+            nationality: appRow.nationality,
+            title: appRow.title
+          }] : [];
+          
+          // Convert flat dot-notation keys to nested structure for transformer
+          const nestedAnswers = convertDotNotationToNested(answersMap);
+          
+          const appData = {
+            application_id: appRow.id,
+            user_id: userId,
+            product_key: appRow.product_key,
+            status: appRow.status,
+            submitted_at: appRow.submitted_at,
+            created_at: appRow.created_at,
+            answers: nestedAnswers,
+            documents: documents || [],
+            applicant: {
+              identity: identity[0] || null,
+              contact: contact[0] || null,
+              address: addresses || [],
+              employment: employment[0] || null
+            }
+          };
+          
+          // Transform this application to rows
+          const { rows, headers: h } = await transformFuneralCoverToRows(appData);
+          if (headers.length === 0) headers = h;
+          allRows.push(...rows); // Each app may have multiple policies (rows)
+          totalPolicies += rows.length;
+          console.log(`[CSV_EXPORT] App ${app.id}: ${rows.length} policies`);
+        } catch (appError: any) {
+          console.error(`[CSV_EXPORT] Error transforming app ${app.id}:`, appError.message);
+          // Continue with other applications
+        }
+      }
+      
+      if (allRows.length === 0) {
+        return res.status(404).json({ 
+          error: 'no_policies_found',
+          message: 'No policies found in funeral cover applications'
+        });
+      }
+      
+      console.log(`[CSV_EXPORT] Total rows for CSV: ${allRows.length} (from ${applications.length} applications)`);
+      
+      // Generate CSV
+      const csvStringifier = createObjectCsvStringifier({ header: headers });
+      const csv = '\uFEFF' + csvStringifier.getHeaderString() + csvStringifier.stringifyRecords(allRows);
+      
+      // Return CSV
+      const timestamp = new Date().toISOString().split('T')[0];
+      const filename = agentId 
+        ? `agent_${agentId}_funeral_cover_${timestamp}.csv`
+        : `funeral_cover_${timestamp}.csv`;
+      
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('X-Product-Name', 'Funeral Cover');
+      res.setHeader('X-Total-Records', allRows.length.toString());
+      res.setHeader('X-Total-Applications', applications.length.toString());
+      
+      console.log(`[CSV_EXPORT] Funeral cover CSV export complete: ${filename}`);
+      return res.send(csv);
+    }
+
+    // Generic export for other products
     const { applications, columns, productName } = await fetchAllApplicationsForExport(productKey, agentId);
 
     if (applications.length === 0) {

@@ -1,33 +1,38 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { AppDataSource } from '../config/typeorm.ops';
 import { requireAuth } from '../middleware/auth';
 import { requireAgentOrOwner } from '../middleware/agent';
 import { audit } from '../services/audit';
+import { users as QUsers, applications as QApplications } from '../queries';
 
 const router = Router();
 
-// GET /agent-clients - List agent's clients
+// GET /agent-clients - List agent's clients with optional search
 // Now queries the users table where onboarded_by_agent_id matches the agent
+// Supports ?search= parameter to search ALL users (not just agent's clients)
 router.get('/agent-clients', requireAuth, requireAgentOrOwner(), async (req, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const agentId = req.user!.id;
-    const clients = await AppDataSource.query(`
-      SELECT 
-        id,
-        CONCAT(ISNULL(first_name, ''), ' ', ISNULL(last_name, '')) as client_name,
-        email as client_email,
-        cell_phone as client_phone,
-        id_number as client_id_number,
-        NULL as notes,
-        created_at,
-        updated_at
-      FROM users 
-      WHERE onboarded_by_agent_id = @0 
-      ORDER BY created_at DESC
-    `, [agentId]);
+    const searchQuery = req.query.search as string | undefined;
+
+    // If search parameter provided, search ALL users in system
+    if (searchQuery && searchQuery.trim().length > 0) {
+      const searchResults = await QUsers.searchUsersForAgent(searchQuery.trim(), agentId);
+      return res.json(searchResults);
+    }
+
+    // Default: list only agent's linked clients
+    const clientsRaw = await QUsers.listAgentClients(agentId);
+    const clients = clientsRaw.map((c: any) => ({
+      id: c.id,
+      client_name: `${c.first_name || ''} ${c.last_name || ''}`.trim() || null,
+      client_email: c.email,
+      client_phone: c.cell_phone,
+      client_id_number: c.id_number || null,
+      notes: null,
+      created_at: c.created_at,
+      updated_at: c.updated_at
+    }));
 
     return res.json({ clients });
   } catch (error) {
@@ -53,25 +58,19 @@ router.post('/agent-clients', requireAuth, requireAgentOrOwner(), async (req, re
   const { clientName, clientEmail, clientPhone, clientIdNumber } = parse.data;
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const agentId = req.user!.id;
     
     // Check if user already exists with this email
-    const existing = await AppDataSource.query(`
-      SELECT TOP 1 id, onboarded_by_agent_id FROM users 
-      WHERE email = @0
-    `, [clientEmail.toLowerCase()]);
+    const existing = await QUsers.checkEmailExists(clientEmail.toLowerCase());
     
     if (existing.length) {
-      // If user exists but isn't linked to this agent, link them
-      if (existing[0].onboarded_by_agent_id === null) {
-        await AppDataSource.query(`
-          UPDATE users SET onboarded_by_agent_id = @0 WHERE id = @1
-        `, [agentId, existing[0].id]);
+      // Get full user to check onboarded_by_agent_id
+      const userFull = await QUsers.getUserByEmailForLogin(clientEmail.toLowerCase());
+      if (userFull.length && userFull[0].onboarded_by_agent_id === null) {
+        await QUsers.linkUserToAgent(userFull[0].id, agentId);
         
         return res.status(200).json({ 
-          id: existing[0].id, 
+          id: userFull[0].id, 
           clientName, 
           clientEmail: clientEmail.toLowerCase(), 
           clientPhone, 
@@ -94,11 +93,17 @@ router.post('/agent-clients', requireAuth, requireAgentOrOwner(), async (req, re
     const roles = JSON.stringify(['user']);
     const passwordHash = '-'; // No password for agent-created users
     
-    const result = await AppDataSource.query(`
-      INSERT INTO users (email, username, password_hash, roles, first_name, last_name, cell_phone, id_number, email_verified_at, onboarded_by_agent_id)
-      OUTPUT INSERTED.id
-      VALUES (@0, @1, @2, @3, @4, @5, @6, @7, GETUTCDATE(), @8)
-    `, [clientEmail.toLowerCase(), username, passwordHash, roles, firstName, lastName, clientPhone || null, clientIdNumber || null, agentId]);
+    const result = await QUsers.insertUserForAgent({
+      email: clientEmail.toLowerCase(),
+      username,
+      passwordHash,
+      rolesJson: roles,
+      cellPhone: clientPhone || null,
+      firstName,
+      lastName,
+      idNumber: clientIdNumber || null,
+      onboardedByAgentId: agentId
+    });
     
     const clientId = result[0]?.id;
     
@@ -148,77 +153,54 @@ router.put('/agent-clients/:id', requireAuth, requireAgentOrOwner(), async (req,
   const clientId = req.params.id;
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const agentId = req.user!.id;
     
     // Check if user exists and belongs to agent
-    const existing = await AppDataSource.query(`
-      SELECT TOP 1 id FROM users 
-      WHERE id = @0 AND onboarded_by_agent_id = @1
-    `, [clientId, agentId]);
+    const { users: QUsers } = await import('../queries');
+    const existing = await QUsers.verifyClientBelongsToAgent(String(clientId), String(agentId));
     
-    if (!existing.length) {
+    if (!existing || existing.length === 0) {
       return res.status(404).json({ error: 'client_not_found' });
     }
     
     // Check for email conflicts if email is being updated
     if (clientEmail) {
-      const emailConflict = await AppDataSource.query(`
-        SELECT TOP 1 id FROM users 
-        WHERE email = @0 AND id != @1
-      `, [clientEmail.toLowerCase(), clientId]);
+      const emailConflict = await QUsers.checkEmailExistsExcludingUserId(clientEmail, String(clientId));
       
-      if (emailConflict.length) {
+      if (emailConflict && emailConflict.length > 0) {
         return res.status(409).json({ error: 'client_email_already_exists' });
       }
     }
     
-    const updateFields: string[] = [];
-    const updateValues: (string | null | undefined)[] = [];
-    let paramIndex = 0;
+    // Prepare update fields
+    const updateFields: {
+      firstName?: string;
+      lastName?: string;
+      email?: string;
+      cellPhone?: string | null;
+      idNumber?: string | null;
+    } = {};
     
     if (clientName) {
       const nameParts = clientName.trim().split(' ');
-      const firstName = nameParts[0] || '';
-      const lastName = nameParts.slice(1).join(' ') || '';
-      
-      updateFields.push(`first_name = @${paramIndex}`);
-      updateValues.push(firstName);
-      paramIndex++;
-      
-      updateFields.push(`last_name = @${paramIndex}`);
-      updateValues.push(lastName);
-      paramIndex++;
+      updateFields.firstName = nameParts[0] || '';
+      updateFields.lastName = nameParts.slice(1).join(' ') || '';
     }
     if (clientEmail) {
-      updateFields.push(`email = @${paramIndex}`);
-      updateValues.push(clientEmail.toLowerCase());
-      paramIndex++;
+      updateFields.email = clientEmail;
     }
     if (clientPhone !== undefined) {
-      updateFields.push(`cell_phone = @${paramIndex}`);
-      updateValues.push(clientPhone);
-      paramIndex++;
+      updateFields.cellPhone = clientPhone;
     }
     if (clientIdNumber !== undefined) {
-      updateFields.push(`id_number = @${paramIndex}`);
-      updateValues.push(clientIdNumber);
-      paramIndex++;
+      updateFields.idNumber = clientIdNumber;
     }
     
-    if (updateFields.length === 0) {
+    if (Object.keys(updateFields).length === 0) {
       return res.status(400).json({ error: 'no_fields_to_update' });
     }
     
-    updateFields.push(`updated_at = GETUTCDATE()`);
-    updateValues.push(clientId, agentId);
-    
-    await AppDataSource.query(`
-      UPDATE users 
-      SET ${updateFields.join(', ')}
-      WHERE id = @${paramIndex} AND onboarded_by_agent_id = @${paramIndex + 1}
-    `, updateValues);
+    await QUsers.updateClientFields(String(clientId), String(agentId), updateFields);
     
     await audit({ 
       actorId: String(agentId), 
@@ -242,36 +224,24 @@ router.delete('/agent-clients/:id', requireAuth, requireAgentOrOwner(), async (r
   const clientId = req.params.id;
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const agentId = req.user!.id;
     
     // Check if user exists and belongs to agent
-    const existing = await AppDataSource.query(`
-      SELECT TOP 1 id FROM users 
-      WHERE id = @0 AND onboarded_by_agent_id = @1
-    `, [clientId, agentId]);
+    const existing = await QUsers.verifyClientBelongsToAgent(String(clientId), String(agentId));
     
     if (!existing.length) {
       return res.status(404).json({ error: 'client_not_found' });
     }
     
-    // Check if client has applications
-    const applications = await AppDataSource.query(`
-      SELECT TOP 1 id FROM agent_applications 
-      WHERE client_id = @0
-    `, [clientId]);
+    // Check if client has applications (using unified applications table)
+    const applications = await QApplications.getApplicationsByClientId(String(agentId), String(clientId));
     
     if (applications.length) {
       return res.status(409).json({ error: 'client_has_applications', message: 'Cannot unlink client with existing applications' });
     }
     
     // Unlink the client from the agent (don't delete the user)
-    await AppDataSource.query(`
-      UPDATE users 
-      SET onboarded_by_agent_id = NULL, updated_at = GETUTCDATE()
-      WHERE id = @0 AND onboarded_by_agent_id = @1
-    `, [clientId, agentId]);
+    await QUsers.unlinkClientFromAgent(String(clientId), String(agentId));
     
     await audit({ 
       actorId: String(agentId), 
@@ -303,32 +273,20 @@ router.post('/agent-clients/link', requireAuth, requireAgentOrOwner(), async (re
   const agentId = req.user!.id;
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-    // Verify user exists and has passed KYC
-    const [user] = await AppDataSource.query(
-      'SELECT id, email, kyc_status FROM users WHERE id = @0',
-      [userIdToLink]
-    );
-
-    if (!user) {
+    // Verify user exists
+    const userRows = await QUsers.getUserById(userIdToLink);
+    if (!userRows || userRows.length === 0) {
       return res.status(404).json({ error: 'user_not_found' });
     }
+    const user = userRows[0];
 
-    if (user.kyc_status !== 'PASSED') {
-      return res.status(400).json({ 
-        error: 'user_kyc_not_passed',
-        message: 'User must complete KYC before linking'
-      });
-    }
+    // REMOVED: KYC status check - allow linking regardless of KYC status
+    // The agent will complete KYC after linking if needed
 
     // Check if user already belongs to this agent
-    const [existing] = await AppDataSource.query(
-      'SELECT id FROM users WHERE id = @0 AND onboarded_by_agent_id = @1',
-      [userIdToLink, agentId]
-    );
+    const existing = await QUsers.verifyClientBelongsToAgent(userIdToLink, agentId);
 
-    if (existing) {
+    if (existing.length) {
       return res.status(409).json({ 
         error: 'already_linked',
         message: 'This user is already your client'
@@ -336,12 +294,7 @@ router.post('/agent-clients/link', requireAuth, requireAgentOrOwner(), async (re
     }
 
     // Link user to agent by updating onboarded_by_agent_id
-    await AppDataSource.query(
-      `UPDATE users 
-       SET onboarded_by_agent_id = @0, updated_at = GETUTCDATE()
-       WHERE id = @1`,
-      [agentId, userIdToLink]
-    );
+    await QUsers.linkUserToAgent(userIdToLink, agentId);
 
     // Audit log
     await audit({
@@ -353,14 +306,16 @@ router.post('/agent-clients/link', requireAuth, requireAgentOrOwner(), async (re
       ip: req.ip || null,
       meta: {
         userEmail: user.email,
-        linkType: 'existing_user'
+        linkType: 'existing_user',
+        previousKycStatus: user.kyc_status
       }
     });
 
     return res.status(200).json({
       success: true,
       message: 'User linked successfully',
-      clientUserId: userIdToLink
+      clientUserId: userIdToLink,
+      kycStatus: user.kyc_status
     });
 
   } catch (error) {

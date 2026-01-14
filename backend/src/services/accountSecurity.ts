@@ -1,4 +1,3 @@
-import { AppDataSource } from '../config/typeorm.ops';
 import { sendAccountLockoutEmail } from './email';
 
 /**
@@ -19,16 +18,13 @@ interface LockoutInfo {
  */
 export async function trackFailedLogin(email: string, ip: string): Promise<LockoutInfo> {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const { securityEvents: QSecurity } = await import('../queries');
 
     const emailLower = email.toLowerCase();
     const now = new Date();
 
     // Check if user exists
-    const [user] = await AppDataSource.query(
-      'SELECT TOP 1 id, failed_login_attempts, failed_login_window_start, account_locked_until FROM users WHERE email=@0',
-      [emailLower]
-    );
+    const [user] = await QSecurity.getUserSecurityInfo(emailLower);
 
     if (!user) {
       // Don't reveal if user exists or not - return generic response
@@ -51,10 +47,7 @@ export async function trackFailedLogin(email: string, ip: string): Promise<Locko
 
     // If locked period has expired, reset the lockout
     if (lockedUntil && lockedUntil <= now) {
-      await AppDataSource.query(
-        'UPDATE users SET account_locked_until=NULL, failed_login_attempts=0, failed_login_window_start=NULL WHERE id=@0',
-        [userId]
-      );
+      await QSecurity.resetAccountLockout(userId);
       // Now proceed to track this new failed attempt
     }
 
@@ -62,10 +55,7 @@ export async function trackFailedLogin(email: string, ip: string): Promise<Locko
     const windowDuration = 15 * 60 * 1000; // 15 minutes
     if (windowStart && now.getTime() - windowStart.getTime() > windowDuration) {
       // Reset the counter and start a new window
-      await AppDataSource.query(
-        'UPDATE users SET failed_login_attempts=1, failed_login_window_start=@1 WHERE id=@0',
-        [userId, now]
-      );
+      await QSecurity.resetFailedLoginWindow(userId, now);
       return { isLocked: false, attemptsRemaining: 4 }; // 5 attempts allowed, 1 used
     }
 
@@ -79,15 +69,13 @@ export async function trackFailedLogin(email: string, ip: string): Promise<Locko
       const lockoutDuration = 15 * 60 * 1000; // 15 minutes for first lockout
       const lockoutUntil = new Date(now.getTime() + lockoutDuration);
 
-      await AppDataSource.query(
-        `UPDATE users 
-         SET failed_login_attempts=@1, 
-             failed_login_window_start=@2, 
-             account_locked_until=@3,
-             last_failed_login_ip=@4,
-             last_failed_login_at=@5
-         WHERE id=@0`,
-        [userId, newAttempts, newWindowStart, lockoutUntil, ip, now]
+      await QSecurity.lockUserAccount(
+        userId,
+        newAttempts,
+        newWindowStart,
+        lockoutUntil,
+        ip,
+        now
       );
 
       // Send lockout notification email (async, don't wait)
@@ -105,14 +93,12 @@ export async function trackFailedLogin(email: string, ip: string): Promise<Locko
     }
 
     // Update attempt count but don't lock yet
-    await AppDataSource.query(
-      `UPDATE users 
-       SET failed_login_attempts=@1, 
-           failed_login_window_start=@2,
-           last_failed_login_ip=@3,
-           last_failed_login_at=@4
-       WHERE id=@0`,
-      [userId, newAttempts, newWindowStart, ip, now]
+    await QSecurity.updateFailedLoginAttemptsWithTimestamp(
+      userId,
+      newAttempts,
+      newWindowStart,
+      ip,
+      now
     );
 
     return {
@@ -131,17 +117,8 @@ export async function trackFailedLogin(email: string, ip: string): Promise<Locko
  */
 export async function resetFailedLoginAttempts(email: string): Promise<void> {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-    const emailLower = email.toLowerCase();
-    await AppDataSource.query(
-      `UPDATE users 
-       SET failed_login_attempts=0, 
-           failed_login_window_start=NULL,
-           account_locked_until=NULL
-       WHERE email=@0`,
-      [emailLower]
-    );
+    const { users: QUsers } = await import('../queries');
+    await QUsers.resetFailedLoginAttempts(email);
   } catch (err) {
     console.error('[RESET_FAILED_LOGIN_ERROR]', err);
     // Non-critical error, log and continue
@@ -153,13 +130,9 @@ export async function resetFailedLoginAttempts(email: string): Promise<void> {
  */
 export async function isAccountLocked(email: string): Promise<LockoutInfo> {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const { securityEvents: QSecurity } = await import('../queries');
 
-    const emailLower = email.toLowerCase();
-    const [user] = await AppDataSource.query(
-      'SELECT TOP 1 account_locked_until FROM users WHERE email=@0',
-      [emailLower]
-    );
+    const [user] = await QSecurity.getUserLockoutStatus(email);
 
     if (!user) {
       return { isLocked: false };
@@ -188,20 +161,13 @@ export async function isAccountLocked(email: string): Promise<LockoutInfo> {
  */
 export async function unlockAccount(email: string, adminUserId: string): Promise<boolean> {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const { securityEvents: QSecurity } = await import('../queries');
 
     const emailLower = email.toLowerCase();
-    await AppDataSource.query(
-      `UPDATE users 
-       SET account_locked_until=NULL, 
-           failed_login_attempts=0, 
-           failed_login_window_start=NULL 
-       WHERE email=@0`,
-      [emailLower]
-    );
+    await QSecurity.unlockUserAccount(emailLower);
 
     // Log the unlock action for audit
-    const [user] = await AppDataSource.query('SELECT TOP 1 id FROM users WHERE email=@0', [emailLower]);
+    const [user] = await QSecurity.getUserIdByEmail(emailLower);
     if (user) {
       const { audit } = await import('./audit');
       await audit({

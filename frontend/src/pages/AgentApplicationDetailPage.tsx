@@ -30,16 +30,16 @@ import logger from '../lib/logger';
 interface ApplicationDetail {
   id: string;
   status: string;
-  submitted_at?: string;
-  created_at: string;
-  updated_at: string;
+  submittedAt?: string;
+  createdAt: string;
+  updatedAt: string;
   notes?: string;
-  client_id: string;
-  client_email: string;
-  client_phone: string;
-  product_id: string;
-  product_name: string;
-  product_key: string;
+  clientId?: string;
+  clientEmail?: string;
+  clientPhone?: string;
+  productId: string;
+  productName: string;
+  productKey: string;
 }
 
 export default function AgentApplicationDetailPage() {
@@ -107,7 +107,7 @@ export default function AgentApplicationDetailPage() {
       setCancelDialog({ open: false, reason: '' });
       queryClient.invalidateQueries({ queryKey: ['agentApplication', id] });
       queryClient.invalidateQueries({ queryKey: ['agentApplications'] });
-      navigate('/agent/applications');
+      navigate('/agent'); // Navigate to agent dashboard after cancel
     } catch (error: any) {
       showError(error?.message || 'Failed to cancel application', 'cancel');
       logger.application('Failed to cancel application', { id, error: String(error) });
@@ -153,7 +153,7 @@ export default function AgentApplicationDetailPage() {
           <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', mb: 3 }}>
             <Box>
               <Typography variant="h5" gutterBottom>
-                {app.product_name}
+                {app.productName}
               </Typography>
               <Typography variant="body2" color="text.secondary">
             Application #{app.id}
@@ -172,29 +172,29 @@ export default function AgentApplicationDetailPage() {
                 <Stack spacing={2}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
               <Typography variant="body2" color="text.secondary">Client Email</Typography>
-              <Typography variant="body2" fontWeight={500}>{app.client_email}</Typography>
+              <Typography variant="body2" fontWeight={500}>{app.clientEmail || 'N/A'}</Typography>
             </Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
               <Typography variant="body2" color="text.secondary">Client Phone</Typography>
-              <Typography variant="body2" fontWeight={500}>{app.client_phone}</Typography>
+              <Typography variant="body2" fontWeight={500}>{app.clientPhone || 'N/A'}</Typography>
                   </Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
               <Typography variant="body2" color="text.secondary">Created</Typography>
               <Typography variant="body2" fontWeight={500}>
-                      {new Date(app.created_at).toLocaleString()}
+                      {new Date(app.createdAt).toLocaleString()}
                     </Typography>
                   </Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
               <Typography variant="body2" color="text.secondary">Last Updated</Typography>
               <Typography variant="body2" fontWeight={500}>
-                {new Date(app.updated_at).toLocaleString()}
+                {new Date(app.updatedAt).toLocaleString()}
               </Typography>
             </Box>
-                  {app.submitted_at && (
+                  {app.submittedAt && (
               <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                 <Typography variant="body2" color="text.secondary">Submitted</Typography>
                 <Typography variant="body2" fontWeight={500}>
-                        {new Date(app.submitted_at).toLocaleString()}
+                        {new Date(app.submittedAt).toLocaleString()}
                       </Typography>
                     </Box>
                   )}
@@ -239,9 +239,16 @@ export default function AgentApplicationDetailPage() {
                 )}
               </>
             ) : (
-              <Alert severity="info" sx={{ width: '100%' }}>
-                This application has been submitted and can no longer be edited.
-                {app.status === 'RETURNED' && ' It has been returned for corrections.'}
+              <Alert 
+                severity={app.status === 'CANCELLED' ? 'error' : 'info'} 
+                sx={{ width: '100%' }}
+              >
+                {app.status === 'CANCELLED' 
+                  ? 'This application has been cancelled and can no longer be edited.'
+                  : app.status === 'RETURNED'
+                  ? 'This application has been returned for corrections.'
+                  : 'This application has been submitted and can no longer be edited.'
+                }
               </Alert>
             )}
           </Stack>

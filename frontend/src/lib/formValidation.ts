@@ -211,7 +211,7 @@ export function validateFormSubmission(
     }
 
     // Handle repeater sections specially
-    if (section.repeater === true) {
+    if (section.type === 'repeater') {
       const repeaterErrors = validateRepeaterSection(section, formData, userRoles);
       errors.push(...repeaterErrors);
       continue;
@@ -237,15 +237,23 @@ export function validateFormSubmission(
     const uploadedDocKeys = new Set((uploadedDocuments || []).map((d: any) => d.doc_key));
 
     for (const docDef of formDefinition.documents) {
+      // Check if document is visible first
+      const isVisible = !docDef.visibleWhen || evaluateVisibilityCondition(docDef.visibleWhen, formData);
+      
+      // Skip if not visible
+      if (!isVisible) {
+        continue;
+      }
+
       // Check if document is required
       let isRequired = docDef.required === true;
 
-      // Check conditional requirement
-      if (!isRequired && docDef.requiredWhen) {
+      // Also check conditional requirement (requiredWhen)
+      if (docDef.requiredWhen) {
         isRequired = evaluateVisibilityCondition(docDef.requiredWhen, formData);
       }
 
-      // If required, check if uploaded
+      // If required and visible, check if uploaded
       if (isRequired && !uploadedDocKeys.has(docDef.key)) {
         errors.push({
           path: `documents.${docDef.key}`,

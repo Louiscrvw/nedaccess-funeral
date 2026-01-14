@@ -28,15 +28,15 @@ const addressSchema = z.object({
 
 // POST /agents/clients/:userId/address - Save address for client
 router.post('/agents/clients/:userId/address', requireAuth, requireAgentOrOwner(), async (req, res) => {
-  const { userId } = req.params;
+  const userId = String(req.params.userId);
   const agentId = req.user?.id;
   
   // Verify client belongs to agent
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  const clientRows = await AppDataSource.query(
-    'SELECT TOP 1 id FROM users WHERE id=@0 AND onboarded_by_agent_id=@1',
-    [userId, agentId]
-  );
+  if (!agentId) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  const QUsers = (await import('../queries')).users;
+  const clientRows = await QUsers.verifyClientBelongsToAgent(userId, Number(agentId));
   
   if (!clientRows.length) {
     return res.status(404).json({ error: 'client_not_found_or_not_yours' });
@@ -49,7 +49,23 @@ router.post('/agents/clients/:userId/address', requireAuth, requireAgentOrOwner(
   
   try {
     const { upsertAddress } = await import('../services/addressService');
-    await upsertAddress(String(userId), parse.data);
+    // Filter out undefined values for exactOptionalPropertyTypes compliance
+    const addressData: any = {
+      addressType: parse.data.addressType,
+      city: parse.data.city,
+      region: parse.data.region,
+      country: parse.data.country,
+    };
+    if (parse.data.unitNumber !== undefined) addressData.unitNumber = parse.data.unitNumber;
+    if (parse.data.buildingName !== undefined) addressData.buildingName = parse.data.buildingName;
+    if (parse.data.streetNumber !== undefined) addressData.streetNumber = parse.data.streetNumber;
+    if (parse.data.streetName !== undefined) addressData.streetName = parse.data.streetName;
+    if (parse.data.addressLine1 !== undefined) addressData.addressLine1 = parse.data.addressLine1;
+    if (parse.data.addressLine2 !== undefined) addressData.addressLine2 = parse.data.addressLine2;
+    if (parse.data.suburb !== undefined) addressData.suburb = parse.data.suburb;
+    if (parse.data.postalCode !== undefined) addressData.postalCode = parse.data.postalCode;
+    if (parse.data.isPrimary !== undefined) addressData.isPrimary = parse.data.isPrimary;
+    await upsertAddress(String(userId), addressData);
     
     res.json({ success: true });
   } catch (error: any) {

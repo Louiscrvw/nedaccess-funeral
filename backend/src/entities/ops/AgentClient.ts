@@ -2,8 +2,9 @@ import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateCol
 import { User } from './User';
 
 /**
- * @deprecated This entity is deprecated. Client relationships are now tracked via users.onboarded_by_agent_id.
- * This entity is kept for backwards compatibility with existing data but should not be used for new code.
+ * Agent-Client relationship table for multi-agent support.
+ * Enables multiple agents to serve the same client.
+ * Auto-populated when agent creates first application for a client.
  */
 @Entity('agent_clients')
 @Index(['agentId', 'clientEmail'], { unique: true })

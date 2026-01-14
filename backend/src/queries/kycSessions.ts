@@ -304,6 +304,45 @@ export async function updateKycSessionStatusSimple(
 }
 
 /**
+ * Get selfie comparisons by user ID (for integration)
+ */
+export async function getSelfieComparisonsByUserId(userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT compared_to, similarity, threshold, passed 
+		FROM selfie_comparisons 
+		WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE user_id=@0) 
+		ORDER BY id DESC`,
+		[userId]
+	);
+}
+
+/**
+ * Get KYC session by ID and user ID (for liveness)
+ */
+export async function getKycSessionByIdAndUserId(kycSessionId: number | string, userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT TOP 1 * FROM kyc_sessions WHERE id=@0 AND user_id=@1 AND kind='LIVENESS'`,
+		[kycSessionId, userId]
+	);
+}
+
+/**
+ * Insert KYC session for liveness
+ */
+export async function insertKycSessionForLiveness(params: {
+	userId: string | number;
+	sessionId: string;
+	status: string;
+	expiresAt: Date;
+}): Promise<{ id: number }[]> {
+	return runQuery<any>(
+		`INSERT INTO kyc_sessions (user_id, session_id, kind, status, expires_at) OUTPUT INSERTED.id
+		VALUES (@0, @1, 'LIVENESS', @2, @3)`,
+		[params.userId, params.sessionId, params.status, params.expiresAt]
+	);
+}
+
+/**
  * Get KYC session with user_id
  * @param sessionId - Session ID
  * @returns Session row with id, user_id
@@ -315,3 +354,300 @@ export async function getKycSessionWithUserId(sessionId: number | string) {
   );
 }
 
+/**
+ * Get KYC session with full details for processing
+ * @param sessionId - Session ID
+ * @returns Session row with id, user_id, selfie_doc_id, id_front_doc_id, id_back_doc_id, id_hold_doc_id, document_type
+ */
+export async function getKycSessionFullDetails(sessionId: number | string) {
+  return runQuery<any>(
+    `SELECT TOP 1 id, user_id, selfie_doc_id, id_front_doc_id, id_back_doc_id, id_hold_doc_id, document_type
+     FROM kyc_sessions WHERE id=@0`,
+    [sessionId]
+  );
+}
+
+/**
+ * Get KYC session basic info (user_id and document_type)
+ * @param sessionId - Session ID
+ * @returns Session row with user_id, document_type
+ */
+export async function getKycSessionBasicInfo(sessionId: number | string) {
+  return runQuery<any>(
+    'SELECT TOP 1 user_id, document_type FROM kyc_sessions WHERE id=@0',
+    [sessionId]
+  );
+}
+
+/**
+ * Update KYC session status to PROCESSING
+ * @param sessionId - Session ID
+ * @returns Update result
+ */
+export async function updateKycSessionToProcessing(sessionId: number | string) {
+  return runQuery<any>(
+    `UPDATE kyc_sessions SET status='PROCESSING' WHERE id=@0`,
+    [sessionId]
+  );
+}
+
+/**
+ * Update KYC session status to FAILED with notes
+ * @param sessionId - Session ID
+ * @param notes - Failure notes/reason
+ * @returns Update result
+ */
+export async function updateKycSessionToFailedWithNotes(sessionId: number | string, notes: string) {
+  return runQuery<any>(
+    `UPDATE kyc_sessions SET status='FAILED', notes=@1, updated_at=GETUTCDATE() WHERE id=@0`,
+    [sessionId, notes]
+  );
+}
+
+/**
+ * Insert selfie comparison result
+ * @param sessionId - KYC session ID
+ * @param comparedTo - What was compared (e.g., 'id_front', 'id_back')
+ * @param similarity - Similarity score (0-100)
+ * @param threshold - Threshold used for pass/fail
+ * @param passed - Whether comparison passed (boolean converted to 0/1)
+ * @returns Insert result
+ */
+export async function insertSelfieComparison(
+  sessionId: number,
+  comparedTo: string,
+  similarity: number,
+  threshold: number,
+  passed: boolean
+) {
+  return runQuery<any>(
+    `INSERT INTO selfie_comparisons (kyc_session_id, compared_to, similarity, threshold, passed)
+     VALUES (@0, @1, @2, @3, @4)`,
+    [sessionId, comparedTo, similarity, threshold, passed ? 1 : 0]
+  );
+}
+
+/**
+ * Clear specific document reference from KYC session (set to NULL)
+ * @param sessionId - Session ID
+ * @param columnName - Document column (id_front_doc_id, id_back_doc_id, selfie_doc_id, id_hold_doc_id)
+ * @param documentId - Document ID to clear
+ * @returns Update result
+ */
+export async function clearKycSessionDocumentReference(
+  sessionId: number | string,
+  columnName: 'id_front_doc_id' | 'id_back_doc_id' | 'selfie_doc_id' | 'id_hold_doc_id',
+  documentId: number
+) {
+  // Note: Using dynamic column name with validation
+  const validColumns = ['id_front_doc_id', 'id_back_doc_id', 'selfie_doc_id', 'id_hold_doc_id'];
+  if (!validColumns.includes(columnName)) {
+    throw new Error(`Invalid column name: ${columnName}`);
+  }
+  return runQuery<any>(
+    `UPDATE kyc_sessions SET ${columnName} = NULL WHERE ${columnName} = @0`,
+    [documentId]
+  );
+}
+
+/**
+ * Get selfie comparisons for KYC session
+ * @param sessionId - KYC session ID
+ * @returns Array of comparison rows with compared_to, similarity, threshold, passed
+ */
+export async function getSelfieComparisons(sessionId: number) {
+  return runQuery<any>(
+    `SELECT compared_to, similarity, threshold, passed FROM selfie_comparisons WHERE kyc_session_id=@0 ORDER BY id DESC`,
+    [sessionId]
+  );
+}
+
+/**
+ * Insert certificate into certificate registry
+ * @param certificateId - Certificate ID (UUID)
+ * @param userId - User ID
+ * @param kycSessionId - KYC session ID
+ * @param signatureHash - Certificate signature hash
+ * @param validUntil - Certificate valid until date
+ * @returns Insert result
+ */
+export async function insertCertificateRegistry(
+  certificateId: string,
+  userId: number,
+  kycSessionId: number,
+  signatureHash: string,
+  validUntil: Date
+) {
+  return runQuery<any>(
+    `INSERT INTO certificate_registry
+     (certificate_id, user_id, kyc_session_id, signature_hash, issued_at, valid_until)
+     VALUES (@0, @1, @2, @3, GETUTCDATE(), @4)`,
+    [certificateId, userId, kycSessionId, signatureHash, validUntil]
+  );
+}
+
+/**
+ * Check if liveness verification exists for KYC session
+ * @param kycSessionId - KYC session ID
+ * @returns Liveness verification record with id if exists
+ */
+export async function checkLivenessVerificationExists(kycSessionId: number) {
+  return runQuery<any>(
+    'SELECT TOP 1 id FROM liveness_verifications WHERE kyc_session_id=@0',
+    [kycSessionId]
+  );
+}
+
+/**
+ * Update liveness verification record
+ * @param params - Update parameters
+ * @returns Update result
+ */
+export async function updateLivenessVerification(params: {
+  kycSessionId: number;
+  status: string;
+  confidenceScore: number;
+  confidenceThreshold: number;
+  selfieSimilarity: number | null;
+  idFrontSimilarity: number | null;
+  metadata: string;
+  verifiedAt?: boolean;
+}) {
+  const sql = `UPDATE liveness_verifications
+     SET status=@0, confidence_score=@1, confidence_threshold=@2,
+         selfie_similarity=@3, id_front_similarity=@4,
+         liveness_metadata=@5, ${params.verifiedAt ? 'verified_at=GETUTCDATE(),' : ''}
+         updated_at=GETUTCDATE()
+     WHERE kyc_session_id=@6`;
+  return runQuery<any>(
+    sql,
+    [
+      params.status,
+      params.confidenceScore,
+      params.confidenceThreshold,
+      params.selfieSimilarity,
+      params.idFrontSimilarity,
+      params.metadata,
+      params.kycSessionId
+    ]
+  );
+}
+
+/**
+ * Insert liveness verification record
+ * @param params - Insert parameters
+ * @returns Insert result
+ */
+export async function insertLivenessVerification(params: {
+  kycSessionId: number;
+  awsSessionId: string;
+  status: string;
+  confidenceScore: number;
+  confidenceThreshold: number;
+  selfieSimilarity: number | null;
+  idFrontSimilarity: number | null;
+  metadata: string;
+  verifiedAt: boolean;
+}) {
+  return runQuery<any>(
+    `INSERT INTO liveness_verifications
+     (kyc_session_id, aws_session_id, status, confidence_score, confidence_threshold,
+      selfie_similarity, id_front_similarity, liveness_metadata, verified_at)
+     VALUES (@0, @1, @2, @3, @4, @5, @6, @7, ${params.verifiedAt ? 'GETUTCDATE()' : 'NULL'})`,
+    [
+      params.kycSessionId,
+      params.awsSessionId,
+      params.status,
+      params.confidenceScore,
+      params.confidenceThreshold,
+      params.selfieSimilarity,
+      params.idFrontSimilarity,
+      params.metadata
+    ]
+  );
+}
+
+/**
+ * Get liveness verification by KYC session ID
+ * @param kycSessionId - KYC session ID
+ * @returns Liveness verification record
+ */
+export async function getLivenessVerificationBySessionId(kycSessionId: number) {
+  return runQuery<any>(
+    'SELECT TOP 1 * FROM liveness_verifications WHERE kyc_session_id=@0',
+    [kycSessionId]
+  );
+}
+
+/**
+ * Count old KYC sessions for cleanup
+ * @param olderThanDate - Date threshold
+ * @returns Count result
+ */
+export async function countOldKycSessions(olderThanDate: Date) {
+  return runQuery<any>(
+    `SELECT COUNT(*) as count
+     FROM kyc_sessions
+     WHERE status IN ('PASSED', 'FAILED', 'REJECTED')
+       AND updated_at < @0`,
+    [olderThanDate]
+  );
+}
+
+/**
+ * Delete old KYC sessions
+ * @param olderThanDate - Date threshold
+ * @returns Delete result
+ */
+export async function deleteOldKycSessions(olderThanDate: Date) {
+  return runQuery<any>(
+    `DELETE FROM kyc_sessions
+     WHERE status IN ('PASSED', 'FAILED', 'REJECTED')
+       AND updated_at < @0`,
+    [olderThanDate]
+  );
+}
+
+/**
+ * Update stuck KYC sessions to FAILED (processing too long)
+ * @param olderThanDate - Date threshold for stuck sessions
+ * @returns Update result
+ */
+export async function updateStuckKycSessions(olderThanDate: Date) {
+  return runQuery<any>(
+    `UPDATE kyc_sessions
+     SET status = 'FAILED'
+     WHERE status = 'PROCESSING'
+       AND updated_at < @0`,
+    [olderThanDate]
+  );
+}
+
+/**
+ * Count stuck KYC sessions
+ * @param olderThanDate - Date threshold
+ * @returns Count result
+ */
+export async function countStuckKycSessions(olderThanDate: Date) {
+  return runQuery<any>(
+    `SELECT COUNT(*) as count
+     FROM kyc_sessions
+     WHERE status = 'PROCESSING'
+       AND updated_at < @0`,
+    [olderThanDate]
+  );
+}
+
+/**
+ * Count expired KYC sessions (for preview)
+ * @returns Count result
+ */
+export async function countExpiredKycSessionsForPreview() {
+  return runQuery<any>(
+    `SELECT COUNT(*) as count
+     FROM kyc_sessions
+     WHERE status IN ('CREATED', 'PENDING', 'PROCESSING')
+       AND expires_at IS NOT NULL
+       AND expires_at <= GETUTCDATE()`
+  );
+}

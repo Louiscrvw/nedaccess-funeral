@@ -36,7 +36,7 @@ export async function updateApplicationAnswer(applicationId: number, fieldKey: s
  */
 export async function insertApplicationAnswer(applicationId: number, fieldKey: string, fieldValue: string) {
 	return runQuery<any>(
-		'INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)',
+		'INSERT INTO application_answers (application_id, field_key, field_value, created_at, updated_at) VALUES (@0, @1, @2, GETUTCDATE(), GETUTCDATE())',
 		[applicationId, fieldKey, fieldValue]
 	);
 }
@@ -57,3 +57,84 @@ export async function upsertApplicationAnswer(applicationId: number, fieldKey: s
 	}
 }
 
+/**
+ * Get application answer by ID (for update)
+ */
+export async function getApplicationAnswerById(applicationId: number, fieldKey: string): Promise<{ id: number }[]> {
+	return runQuery<{ id: number }[]>(
+		'SELECT TOP 1 id FROM application_answers WHERE application_id=@0 AND field_key=@1',
+		[applicationId, fieldKey]
+	);
+}
+
+/**
+ * Upsert agent application answer (using MS SQL IF @@ROWCOUNT pattern)
+ * This is a special case that uses MS SQL Server's IF @@ROWCOUNT pattern
+ */
+export async function upsertAgentApplicationAnswer(applicationId: number, fieldKey: string, fieldValue: string): Promise<void> {
+	// MS SQL Server pattern: UPDATE ... IF @@ROWCOUNT = 0 INSERT ...
+	const sql = `
+		UPDATE agent_application_answers SET field_value = @0 WHERE application_id = @1 AND field_key = @2
+		IF @@ROWCOUNT = 0 INSERT INTO agent_application_answers (application_id, field_key, field_value) VALUES (@1, @2, @0)
+	`;
+	return runQuery<void>(sql, [fieldValue, applicationId, fieldKey]);
+}
+
+/**
+ * Get all scalar answers for an application
+ * @param applicationId - Application ID
+ * @param tableName - Table name (application_answers or agent_application_answers)
+ * @returns Array of field_key and field_value rows
+ */
+export async function getApplicationScalarAnswers(applicationId: number, tableName: string = 'application_answers'): Promise<any[]> {
+	return runQuery<any[]>(`SELECT field_key, field_value FROM ${tableName} WHERE application_id=@0`, [applicationId]);
+}
+
+/**
+ * Get application documents
+ * @param applicationId - Application ID
+ * @param tableName - Documents table name
+ * @returns Array of document rows
+ */
+export async function getApplicationDocuments(applicationId: number, tableName: string = 'application_documents'): Promise<any[]> {
+	return runQuery<any[]>(`SELECT doc_key, mime_type, size_bytes FROM ${tableName} WHERE application_id=@0`, [applicationId]);
+}
+
+/**
+ * Check if application answer exists
+ * @param applicationId - Application ID
+ * @param fieldKey - Field key
+ * @returns Answer row with id if exists
+ */
+export async function checkApplicationAnswerExists(applicationId: number, fieldKey: string) {
+	return runQuery<any>(
+		'SELECT TOP 1 id FROM application_answers WHERE application_id=@0 AND field_key=@1',
+		[applicationId, fieldKey]
+	);
+}
+
+/**
+ * Update application answer by ID
+ * @param answerId - Answer ID
+ * @param fieldValue - New field value
+ * @returns Update result
+ */
+export async function updateApplicationAnswerById(answerId: number, fieldValue: string) {
+	return runQuery<any>(
+		'UPDATE application_answers SET field_value=@0 WHERE id=@1',
+		[fieldValue, answerId]
+	);
+}
+
+/**
+ * Get previous answer value (for audit trail)
+ * @param applicationId - Application ID
+ * @param fieldKey - Field key
+ * @returns Answer row with field_value
+ */
+export async function getPreviousAnswerValue(applicationId: number, fieldKey: string) {
+	return runQuery<any>(
+		'SELECT TOP 1 field_value FROM application_answers WHERE application_id=@0 AND field_key=@1',
+		[applicationId, fieldKey]
+	);
+}

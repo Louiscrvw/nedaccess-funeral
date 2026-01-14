@@ -1,5 +1,3 @@
-import { AppDataSource } from '../config/typeorm.ops';
-
 /**
  * Cleanup Service for Old KYC Sessions and Expired Tokens
  * 
@@ -41,19 +39,11 @@ export async function cleanupOldKycAndTokens(maxKycAgeDays: number = 90): Promis
   };
 
   try {
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
+    const { kycSessions: QKycSessions, users: QUsers } = await import('../queries');
 
     // Clean up expired KYC sessions
     try {
-      const expiredResult = await AppDataSource.query(`
-        UPDATE kyc_sessions 
-        SET status = 'FAILED' 
-        WHERE status IN ('CREATED', 'PENDING', 'PROCESSING') 
-          AND expires_at IS NOT NULL 
-          AND expires_at <= GETUTCDATE()
-      `);
+      const expiredResult = await QKycSessions.updateExpiredKycSessions();
       // SQL Server returns rowCount directly as a number
       result.kycSessions.expired = typeof expiredResult === 'number' ? expiredResult : (expiredResult?.rowsAffected || expiredResult?.affected || 0);
       console.log(`[CLEANUP] Marked ${result.kycSessions.expired} expired KYC sessions as FAILED`);
@@ -68,23 +58,14 @@ export async function cleanupOldKycAndTokens(maxKycAgeDays: number = 90): Promis
       const oldDate = new Date(Date.now() - maxKycAgeDays * 24 * 60 * 60 * 1000);
       
       // First, get count of old sessions for logging
-      const [countResult] = await AppDataSource.query(`
-        SELECT COUNT(*) as count
-        FROM kyc_sessions
-        WHERE status IN ('PASSED', 'FAILED', 'REJECTED')
-          AND updated_at < @0
-      `, [oldDate]);
+      const [countResult] = await QKycSessions.countOldKycSessions(oldDate);
       
       const oldCount = parseInt(countResult?.count || '0');
       
       if (oldCount > 0) {
         // Delete old KYC sessions and related data
         // Note: This is a cascading delete - foreign keys will handle related records
-        const deleteResult = await AppDataSource.query(`
-          DELETE FROM kyc_sessions
-          WHERE status IN ('PASSED', 'FAILED', 'REJECTED')
-            AND updated_at < @0
-        `, [oldDate]);
+        const deleteResult = await QKycSessions.deleteOldKycSessions(oldDate);
         
         // SQL Server returns rowCount directly as a number
         result.kycSessions.old = typeof deleteResult === 'number' ? deleteResult : (deleteResult?.rowsAffected || deleteResult?.affected || 0);
@@ -98,15 +79,7 @@ export async function cleanupOldKycAndTokens(maxKycAgeDays: number = 90): Promis
 
     // Clean up expired email verification tokens
     try {
-      const tokenResult = await AppDataSource.query(`
-        UPDATE users 
-        SET email_verification_token = NULL,
-            email_verification_expires_at = NULL
-        WHERE email_verification_token IS NOT NULL
-          AND email_verification_expires_at IS NOT NULL
-          AND email_verification_expires_at < GETUTCDATE()
-          AND email_verified_at IS NULL
-      `);
+      const tokenResult = await QUsers.clearExpiredEmailVerificationTokens();
       // SQL Server returns rowCount directly as a number
       result.expiredTokens.emailVerification = typeof tokenResult === 'number' ? tokenResult : (tokenResult?.rowsAffected || tokenResult?.affected || 0);
       console.log(`[CLEANUP] Cleaned up ${result.expiredTokens.emailVerification} expired email verification tokens`);
@@ -119,12 +92,7 @@ export async function cleanupOldKycAndTokens(maxKycAgeDays: number = 90): Promis
     // Mark failed sessions that have been stuck in processing for too long (24 hours)
     try {
       const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const stuckResult = await AppDataSource.query(`
-        UPDATE kyc_sessions 
-        SET status = 'FAILED'
-        WHERE status = 'PROCESSING'
-          AND updated_at < @0
-      `, [oneDayAgo]);
+      const stuckResult = await QKycSessions.updateStuckKycSessions(oneDayAgo);
       // SQL Server returns rowCount directly as a number
       result.kycSessions.failed = typeof stuckResult === 'number' ? stuckResult : (stuckResult?.rowsAffected || stuckResult?.affected || 0);
       if (result.kycSessions.failed > 0) {
@@ -202,46 +170,21 @@ export async function getCleanupStats(): Promise<{
   };
 }> {
   try {
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
+    const { kycSessions: QKycSessions, users: QUsers } = await import('../queries');
 
     // Count expired sessions
-    const [expiredResult] = await AppDataSource.query(`
-      SELECT COUNT(*) as count
-      FROM kyc_sessions
-      WHERE status IN ('CREATED', 'PENDING', 'PROCESSING')
-        AND expires_at IS NOT NULL
-        AND expires_at <= GETUTCDATE()
-    `);
+    const [expiredResult] = await QKycSessions.countExpiredKycSessionsForPreview();
 
     // Count old sessions (older than 90 days)
     const oldDate = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
-    const [oldResult] = await AppDataSource.query(`
-      SELECT COUNT(*) as count
-      FROM kyc_sessions
-      WHERE status IN ('PASSED', 'FAILED', 'REJECTED')
-        AND updated_at < @0
-    `, [oldDate]);
+    const [oldResult] = await QKycSessions.countOldKycSessions(oldDate);
 
     // Count stuck sessions (processing for more than 24 hours)
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const [stuckResult] = await AppDataSource.query(`
-      SELECT COUNT(*) as count
-      FROM kyc_sessions
-      WHERE status = 'PROCESSING'
-        AND updated_at < @0
-    `, [oneDayAgo]);
+    const [stuckResult] = await QKycSessions.countStuckKycSessions(oneDayAgo);
 
     // Count expired email verification tokens
-    const [tokenResult] = await AppDataSource.query(`
-      SELECT COUNT(*) as count
-      FROM users
-      WHERE email_verification_token IS NOT NULL
-        AND email_verification_expires_at IS NOT NULL
-        AND email_verification_expires_at < GETUTCDATE()
-        AND email_verified_at IS NULL
-    `);
+    const [tokenResult] = await QUsers.countExpiredEmailVerificationTokens();
 
     return {
       kycSessions: {

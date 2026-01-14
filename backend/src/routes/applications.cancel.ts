@@ -1,14 +1,15 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuth, blockAgents } from '../middleware/auth';
+import { requireAuth } from '../middleware/auth';
 import { verifyApplicationOwnership, verifyApplicationStatus } from '../middleware/applicationOwnership';
 import { audit } from '../services/audit';
 import { applications as QApplications } from '../queries';
 
 const router = Router();
 
-// POST /applications/:id/cancel - User self-cancel (DRAFT/SUBMITTED only)
-router.post('/:id/cancel', requireAuth, verifyApplicationOwnership, verifyApplicationStatus(['DRAFT', 'SUBMITTED']), blockAgents, async (req, res) => {
+// POST /applications/:id/cancel - Cancel application (DRAFT/SUBMITTED only)
+// Available to both users (self-cancel) and agents (cancel client applications they created)
+router.post('/:id/cancel', requireAuth, verifyApplicationOwnership, verifyApplicationStatus(['DRAFT', 'SUBMITTED']), async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   
   if (!params.success) {
@@ -17,8 +18,12 @@ router.post('/:id/cancel', requireAuth, verifyApplicationOwnership, verifyApplic
   
   const applicationId = params.data.id;
   
+  // Determine if user is an agent
+  const userRoles = req.user?.roles || [];
+  const isAgent = userRoles.includes('agent');
+  
   try {
-    const { lookupApplication, getApplicationTableName } = await import('../utils/applicationLookup');
+    const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, 'id, status, user_id');
     
     if (!result) {
@@ -26,10 +31,8 @@ router.post('/:id/cancel', requireAuth, verifyApplicationOwnership, verifyApplic
     }
     
     const app = result.app;
-    // Verify ownership
-    if (String(app.user_id) !== String(req.user!.id)) {
-      return res.status(403).json({ error: 'forbidden' });
-    }
+    // Note: Ownership is already verified by verifyApplicationOwnership middleware
+    // (which correctly handles both direct user ownership and agent ownership)
     
     // Only allow cancelling DRAFT or SUBMITTED applications
     if (!['DRAFT', 'SUBMITTED'].includes(app.status)) {
@@ -71,7 +74,7 @@ router.post('/:id/cancel', requireAuth, verifyApplicationOwnership, verifyApplic
     const cancellationData = JSON.stringify({ 
       cancelled_at: new Date().toISOString(), 
       cancelled_by: req.user!.id,
-      cancelled_by_role: 'user',
+      cancelled_by_role: isAgent ? 'agent' : 'user',
       old_status: app.status
     });
     
@@ -98,14 +101,15 @@ router.post('/:id/cancel', requireAuth, verifyApplicationOwnership, verifyApplic
     }
     
     // Audit log
+    const action = isAgent ? 'application.agent_cancel' : 'application.self_cancel';
     await audit({
       actorId: req.user!.id,
-      action: 'application.self_cancel',
+      action,
       resourceType: 'application',
       resourceId: String(applicationId),
       applicationId: String(applicationId),
       ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
-      meta: { oldStatus: app.status }
+      meta: { oldStatus: app.status, cancelledBy: isAgent ? 'agent' : 'user' }
     });
     
     return res.json({ 

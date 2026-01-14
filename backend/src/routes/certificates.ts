@@ -2,7 +2,6 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { config } from '../config/config';
 import { certificates as QCertificates } from '../queries';
-import { AppDataSource } from '../config/typeorm.ops';
 import { requireAuth } from '../middleware/auth';
 
 const router = Router();
@@ -31,8 +30,6 @@ router.get('/verify/:certificateId', async (req: Request, res: Response) => {
   }
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     // Lookup certificate
     const certs = await QCertificates.getCertificateForVerification(certificateId);
     
@@ -102,10 +99,16 @@ router.get('/verify/:certificateId', async (req: Request, res: Response) => {
  * Requires authentication - user can only download their own certificate
  */
 router.get('/download/:userId', requireAuth, async (req: Request, res: Response) => {
-  const { userId } = req.params;
+  const userIdParam = req.params.userId;
+  const userId = Number(userIdParam);
+  
+  if (!Number.isFinite(userId) || userId <= 0) {
+    return res.status(400).json({ error: 'invalid_user_id' });
+  }
   
   // Security check: user can only download their own certificate
-  if (req.user?.id !== userId && req.user?.roles?.includes('admin') === false) {
+  const currentUserId = req.user?.id ? Number(req.user.id) : undefined;
+  if (currentUserId !== userId && req.user?.roles?.includes('admin') === false) {
     return res.status(403).json({ 
       error: 'forbidden',
       message: 'You can only download your own certificate'
@@ -113,16 +116,8 @@ router.get('/download/:userId', requireAuth, async (req: Request, res: Response)
   }
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     // Fetch certificate from database
-    const certs = await AppDataSource.query(
-      `SELECT TOP 1 id, file_content, mime_type, size_bytes, created_at
-       FROM kyc_documents
-       WHERE user_id = @0 AND doc_key = 'kyc_certificate'
-       ORDER BY created_at DESC`,
-      [userId]
-    );
+    const certs = await QCertificates.getKycCertificateDocument(userId);
     
     if (certs.length === 0 || !certs[0].file_content) {
       return res.status(404).json({ 

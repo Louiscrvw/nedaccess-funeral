@@ -1,12 +1,17 @@
 import { Router, type Request, type Router as ExpressRouter } from 'express';
 import { z } from 'zod';
-import { AppDataSource } from '../config/typeorm.ops';
 import { requireAuth } from '../middleware/auth';
 import { requireAgentOrOwner } from '../middleware/agent';
 import { audit } from '../services/audit';
 import { env } from '../config/env';
 import { createOrUpdateIdentity } from '../services/identityService';
 import { normalizeIdentityData } from '../services/normalizeIdentity';
+import { 
+	users as QUsers, 
+	identities as QIdentities, 
+	employmentDetails as QEmploymentDetails,
+	addresses as QAddresses
+} from '../queries';
 
 // Extend Request interface to include user property
 interface AuthenticatedRequest extends Request {
@@ -25,6 +30,7 @@ const createClientSchema = z.object({
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
   mobile: z.string().regex(/^\+[1-9]\d{1,14}$/, 'Invalid E.164 format').optional(),
+  idNumber: z.string().optional(), // Optional ID number for early conflict detection
   metadata: z.record(z.string(), z.any()).optional()
 }).refine((data) => data.email || data.mobile, {
   message: 'Either email or mobile must be provided',
@@ -35,40 +41,38 @@ router.post('/agents/clients', requireAuth, requireAgentOrOwner(), async (req: A
   const parse = createClientSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
-  const { email, firstName, lastName, mobile, metadata } = parse.data;
+  const { email, firstName, lastName, mobile, idNumber, metadata } = parse.data;
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const agentId = req.user?.id;
     const emailLower = email ? email.toLowerCase() : null;
     
-    // Check if user already exists (by email if provided, or by phone)
+    // Check if user already exists (by email, phone, OR ID number)
     let existingUser;
     if (emailLower) {
-      existingUser = await AppDataSource.query(`
-        SELECT TOP 1 id, email FROM users WHERE email = @0
-      `, [emailLower]);
+      existingUser = await QUsers.checkEmailExists(emailLower);
     } else if (mobile) {
-      existingUser = await AppDataSource.query(`
-        SELECT TOP 1 id, email FROM users WHERE cell_phone = @0
-      `, [mobile]);
+      existingUser = await QUsers.getUserByPhone(mobile);
+    } else if (idNumber) {
+      // Check by ID number (early detection before KYC submission)
+      existingUser = await QUsers.getUserByIdNumber(idNumber);
     } else {
       existingUser = [];
     }
     
     if (existingUser.length) {
-      const user = existingUser[0];
+      const userId = existingUser[0].id;
+      const userEmail = existingUser[0].email || emailLower;
       
     await audit({ 
         actorId: String(agentId), 
         action: 'agent_client_upsert', 
         resourceType: 'user', 
-        resourceId: String(user.id), 
+        resourceId: String(userId), 
         applicationId: null, 
         ip: req.ip || null, 
         meta: { 
-          target_user_id: String(user.id),
+          target_user_id: String(userId),
           created: false,
           email: emailLower,
           metadata 
@@ -77,16 +81,15 @@ router.post('/agents/clients', requireAuth, requireAgentOrOwner(), async (req: A
 
     // Ensure ownership is recorded on users table for listing endpoint
     // (agent_clients table is deprecated - clients are tracked via users.onboarded_by_agent_id)
-    await AppDataSource.query(`
-      UPDATE users 
-      SET onboarded_by_agent_id = @0
-      WHERE id = @1 AND onboarded_by_agent_id IS NULL
-    `, [agentId, user.id]);
+    if (!agentId) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+    await QUsers.linkUserToAgent(userId, agentId);
       
       return res.status(200).json({ 
-        userId: user.id, 
+        userId: userId, 
         created: false,
-        email: user.email,
+        email: userEmail,
         firstName: firstName,
         lastName: lastName
       });
@@ -109,16 +112,30 @@ router.post('/agents/clients', requireAuth, requireAgentOrOwner(), async (req: A
     // Try to insert user, handle duplicate username by adding suffix
     let userId;
     let attempts = 0;
-    let finalUsername = username;
+    let finalUsername: string = username || '';
     const maxAttempts = 10;
+    
+    if (!finalUsername) {
+      return res.status(400).json({ error: 'invalid_request', message: 'Cannot generate username' });
+    }
     
     while (attempts < maxAttempts) {
       try {
-        const result = await AppDataSource.query(`
-          INSERT INTO users (email, username, password_hash, roles, cell_phone, email_verified_at, onboarded_by_agent_id)
-          OUTPUT INSERTED.id
-          VALUES (@0, @1, @2, @3, @4, GETUTCDATE(), @5)
-        `, [emailLower, finalUsername, passwordHash, roles, mobile || null, agentId]);
+        if (!agentId) {
+          return res.status(401).json({ error: 'unauthorized' });
+        }
+        
+        const result = await QUsers.insertUserForAgent({
+          email: emailLower || null,
+          username: finalUsername,
+          passwordHash,
+          rolesJson: roles,
+          cellPhone: mobile || null,
+          firstName,
+          lastName,
+          idNumber: null,
+          onboardedByAgentId: agentId
+        });
         
         userId = result[0]?.id;
         break; // Success, exit loop
@@ -202,8 +219,6 @@ router.post('/agents/clients', requireAuth, requireAgentOrOwner(), async (req: A
 // IMPORTANT: This route MUST come BEFORE /agents/clients/:userId to avoid "search" being treated as :userId
 router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (req: AuthenticatedRequest, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const email = req.query.email as string | undefined;
     const phone = req.query.phone as string | undefined;
     const idNumber = req.query.id_number as string | undefined;
@@ -213,86 +228,13 @@ router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (
       return res.status(400).json({ error: 'email_phone_or_id_number_required' });
     }
     
-    let user;
-    if (email) {
-      const emailLower = email.toLowerCase();
-      user = await AppDataSource.query(`
-        SELECT TOP 1 
-          id,
-          email,
-          cell_phone,
-          username,
-          onboarded_by_agent_id,
-          kyc_status,
-          created_at
-        FROM users 
-        WHERE email = @0
-      `, [emailLower]);
-    } else if (phone) {
-      user = await AppDataSource.query(`
-        SELECT TOP 1 
-          id,
-          email,
-          cell_phone,
-          username,
-          onboarded_by_agent_id,
-          kyc_status,
-          created_at
-        FROM users 
-        WHERE cell_phone = @0
-      `, [phone]);
-    } else if (idNumber) {
-      // Search by ID number with optional ID type filter
-      if (idType) {
-        // For NATIONAL_ID, also match ID_CARD (both represent Namibian National ID)
-        // Database may have ID_CARD or NATIONAL_ID depending on how identity was created
-        if (idType === 'NATIONAL_ID') {
-          user = await AppDataSource.query(`
-            SELECT TOP 1 
-              u.id,
-              u.email,
-              u.cell_phone,
-              u.username,
-              u.onboarded_by_agent_id,
-              u.kyc_status,
-              u.created_at
-            FROM users u
-            INNER JOIN identities i ON i.user_id = u.id
-            WHERE i.id_number = @0 AND i.id_type IN ('NATIONAL_ID', 'ID_CARD')
-          `, [idNumber]);
-        } else {
-          // Search with specific ID type for other types (PASSPORT, DRIVER_LICENCE)
-          user = await AppDataSource.query(`
-            SELECT TOP 1 
-              u.id,
-              u.email,
-              u.cell_phone,
-              u.username,
-              u.onboarded_by_agent_id,
-              u.kyc_status,
-              u.created_at
-            FROM users u
-            INNER JOIN identities i ON i.user_id = u.id
-            WHERE i.id_number = @0 AND i.id_type = @1
-          `, [idNumber, idType]);
-        }
-      } else {
-        // Search across all ID types (backward compatibility)
-        user = await AppDataSource.query(`
-          SELECT TOP 1 
-            u.id,
-            u.email,
-            u.cell_phone,
-            u.username,
-            u.onboarded_by_agent_id,
-            u.kyc_status,
-            u.created_at
-          FROM users u
-          INNER JOIN identities i ON i.user_id = u.id
-          WHERE i.id_number = @0
-        `, [idNumber]);
-      }
-    }
+    const searchParams: { email?: string; phone?: string; idNumber?: string; idType?: string } = {};
+    if (email) searchParams.email = email.toLowerCase();
+    if (phone) searchParams.phone = phone;
+    if (idNumber) searchParams.idNumber = idNumber;
+    if (idType) searchParams.idType = idType;
+    
+    const user = await QUsers.getUserForAgentClientManagement(searchParams);
     
     if (!user || !user.length) {
       return res.json({ exists: false, user: null, identity: null, employment: null, address: null });
@@ -301,33 +243,7 @@ router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (
     const userId = user[0].id;
     
     // Fetch identity data if exists (including extracted_data_json for any extra fields)
-    const identityRows = await AppDataSource.query(`
-      SELECT TOP 1
-        title,
-        first_name,
-        middle_name,
-        last_name,
-        date_of_birth,
-        sex,
-        nationality,
-        place_of_birth,
-        country_of_birth,
-        residence_status,
-        marital_status,
-        married_in_community_of_property,
-        spouse_first_name,
-        spouse_last_name,
-        spouse_id_number,
-        spouse_date_of_birth,
-        id_type,
-        id_number,
-        verification_source,
-        verified_at,
-        extracted_data_json
-      FROM identities
-      WHERE user_id = @0
-      ORDER BY created_at DESC
-    `, [userId]);
+    const identityRows = await QIdentities.getIdentityDetailsByUserId(userId);
     
     // Parse extracted_data_json if exists (for any additional fields not in columns)
     let extractedData: any = null;
@@ -369,73 +285,40 @@ router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (
     } : null;
     
     // Fetch employment details if exists
-    const employmentRows = await AppDataSource.query(`
-      SELECT TOP 1
-        employment_status,
-        occupation,
-        employer_name,
-        income_frequency,
-        total_monthly_income,
-        married_in_community_of_property,
-        srcfunds_salary,
-        srcfunds_business,
-        srcfunds_investment,
-        srcfunds_pension,
-        srcfunds_other,
-        srcfunds_other_description
-      FROM employment_details
-      WHERE user_id = @0
-      ORDER BY created_at DESC
-    `, [userId]);
+    const employmentData = await QEmploymentDetails.getEmploymentDetailsByUserId(userId);
     
-    const employment = employmentRows.length > 0 ? {
-      employmentStatus: employmentRows[0].employment_status,
-      occupation: employmentRows[0].occupation,
-      employerName: employmentRows[0].employer_name,
-      incomeFrequency: employmentRows[0].income_frequency,
-      totalMonthlyIncome: employmentRows[0].total_monthly_income,
-      marriedInCommunityOfProperty: employmentRows[0].married_in_community_of_property,
-      srcfundsSalary: employmentRows[0].srcfunds_salary,
-      srcfundsBusiness: employmentRows[0].srcfunds_business,
-      srcfundsInvestment: employmentRows[0].srcfunds_investment,
-      srcfundsPension: employmentRows[0].srcfunds_pension,
-      srcfundsOther: employmentRows[0].srcfunds_other,
-      srcfundsOtherDescription: employmentRows[0].srcfunds_other_description
+    const employment = employmentData ? {
+      employmentStatus: employmentData.employment_status,
+      occupation: employmentData.occupation,
+      employerName: employmentData.employer_name,
+      incomeFrequency: employmentData.income_frequency,
+      totalMonthlyIncome: employmentData.total_monthly_income,
+      marriedInCommunityOfProperty: employmentData.married_in_community_of_property,
+      srcfundsSalary: employmentData.srcfunds_salary,
+      srcfundsBusiness: employmentData.srcfunds_business,
+      srcfundsInvestment: employmentData.srcfunds_investment,
+      srcfundsPension: employmentData.srcfunds_pension,
+      srcfundsOther: employmentData.srcfunds_other,
+      srcfundsOtherDescription: employmentData.srcfunds_other_description
     } : null;
     
     // Fetch primary address if exists
-    const addressRows = await AppDataSource.query(`
-      SELECT TOP 1
-        address_type,
-        unit_number,
-        building_name,
-        street_number,
-        street_name,
-        address_line_1,
-        address_line_2,
-        suburb,
-        city,
-        region,
-        postal_code,
-        country
-      FROM addresses
-      WHERE user_id = @0
-      ORDER BY is_primary DESC, created_at DESC
-    `, [userId]);
+    const addresses = await QAddresses.getAddressesByUserId(userId);
+    const primaryAddress = addresses.find((a: any) => a.is_primary) || addresses[0] || null;
     
-    const address = addressRows.length > 0 ? {
-      addressType: addressRows[0].address_type,
-      unitNumber: addressRows[0].unit_number,
-      buildingName: addressRows[0].building_name,
-      streetNumber: addressRows[0].street_number,
-      streetName: addressRows[0].street_name,
-      addressLine1: addressRows[0].address_line_1,
-      addressLine2: addressRows[0].address_line_2,
-      suburb: addressRows[0].suburb,
-      city: addressRows[0].city,
-      region: addressRows[0].region,
-      postalCode: addressRows[0].postal_code,
-      country: addressRows[0].country
+    const address = primaryAddress ? {
+      addressType: primaryAddress.address_type,
+      unitNumber: primaryAddress.unit_number,
+      buildingName: primaryAddress.building_name,
+      streetNumber: primaryAddress.street_number,
+      streetName: primaryAddress.street_name,
+      addressLine1: primaryAddress.address_line_1,
+      addressLine2: primaryAddress.address_line_2,
+      suburb: primaryAddress.suburb,
+      city: primaryAddress.city,
+      region: primaryAddress.region,
+      postalCode: primaryAddress.postal_code,
+      country: primaryAddress.country
     } : null;
     
     return res.json({ 
@@ -462,57 +345,15 @@ router.get('/agents/clients/search', requireAuth, requireAgentOrOwner(), async (
 // GET /agents/clients - List agent's clients (with KYC status)
 router.get('/agents/clients', requireAuth, requireAgentOrOwner(), async (req: AuthenticatedRequest, res) => {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const agentId = req.user?.id;
     const isOpsOrAdmin = req.user?.roles?.some(r => r === 'ops' || r === 'admin');
+    const searchQuery = req.query.search as string | undefined;
     
     // OPS and ADMIN users see ALL agent-onboarded clients
     // Regular agents see only their own clients
-    let query: string;
-    let params: any[];
-    
-    if (isOpsOrAdmin) {
-      // Show ALL agent-onboarded clients (no agent filter)
-      query = `
-        SELECT 
-          u.id,
-          u.email,
-          u.cell_phone,
-          u.onboarded_by_agent_id,
-          u.kyc_status,
-          CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
-          CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
-          u.last_kyc_session_id,
-          CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-          CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
-        FROM users u
-        WHERE u.onboarded_by_agent_id IS NOT NULL
-        ORDER BY u.created_at DESC
-      `;
-      params = [];
-    } else {
-      // Show only this agent's clients
-      query = `
-        SELECT 
-          u.id,
-          u.email,
-          u.cell_phone,
-          u.onboarded_by_agent_id,
-          u.kyc_status,
-          CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
-          CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
-          u.last_kyc_session_id,
-          CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-          CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
-        FROM users u
-        WHERE u.onboarded_by_agent_id = @0
-        ORDER BY u.created_at DESC
-      `;
-      params = [agentId];
-    }
-    
-    const clients = await AppDataSource.query(query, params);
+    // Note: For ops/admin, we still filter by agentId - they should use admin endpoints for full access
+    // This endpoint is agent-scoped
+    const clients = await QUsers.getAgentClientsFull(agentId!, searchQuery);
 
     // Map to camelCase for consistency
     const formattedClients = clients.map((c: any) => ({
@@ -546,27 +387,15 @@ router.get('/agents/clients/:userId', requireAuth, requireAgentOrOwner(), async 
   const userId = req.params.userId;
   
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const agentId = req.user?.id;
     
-    const client = await AppDataSource.query(`
-      SELECT 
-        u.id,
-        u.email,
-        u.cell_phone,
-        u.onboarded_by_agent_id,
-        u.kyc_status,
-        CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
-        CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
-        u.last_kyc_session_id,
-        CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-        CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
-      FROM users u
-      WHERE u.id = @0 AND u.onboarded_by_agent_id = @1
-    `, [userId, agentId]);
+    if (!agentId) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
     
-    if (!client.length) {
+    const clientResults = await QUsers.getClientDetailsById(String(userId), String(agentId));
+    
+    if (!clientResults.length) {
       return res.status(404).json({ error: 'client_not_found' });
     }
     
@@ -576,7 +405,7 @@ router.get('/agents/clients/:userId', requireAuth, requireAgentOrOwner(), async 
         'Pragma': 'no-cache',
         'Expires': '0'
       })
-      .json({ client: client[0] });
+      .json({ client: clientResults[0] });
   } catch (error) {
     console.error('Error fetching agent client:', error);
     return res.status(500).json({ error: 'internal_error' });
@@ -613,16 +442,14 @@ router.put('/agents/clients/:userId/identity', requireAuth, requireAgentOrOwner(
   }
 
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
     const agentId = req.user?.id;
     
+    if (!agentId) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+    
     // Verify this client belongs to this agent
-    const client = await AppDataSource.query(`
-      SELECT TOP 1 id 
-      FROM users 
-      WHERE id = @0 AND onboarded_by_agent_id = @1
-    `, [userId, agentId]);
+    const client = await QUsers.verifyClientBelongsToAgent(String(userId), String(agentId));
     
     if (!client.length) {
       return res.status(404).json({ error: 'client_not_found' });

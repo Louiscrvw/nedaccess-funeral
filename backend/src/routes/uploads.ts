@@ -180,11 +180,14 @@ router.post('/uploads', requireAuth, uploadsLimiter, upload.single('file'), asyn
     // Use detected MIME type (trusted) instead of claimed MIME type
     const trustedMimeType = fileTypeValidation.detectedMime!;
     
-    const result = await AppDataSource.query(`
-      INSERT INTO temporary_uploads (user_id, file_content, mime_type, size_bytes, original_name, created_at, expires_at)
-      OUTPUT INSERTED.id
-      VALUES (@0, @1, @2, @3, @4, GETUTCDATE(), DATEADD(HOUR, 24, GETUTCDATE()))
-    `, [req.user!.id, fileBuffer, trustedMimeType, sizeBytes, sanitizedName]);
+    const QTempUploads = (await import('../queries')).tempUploads;
+    const result = await QTempUploads.insertTemporaryUpload(
+      Number(req.user!.id),
+      fileBuffer,
+      trustedMimeType,
+      sizeBytes,
+      sanitizedName
+    );
     
     const tempId = result[0]?.id;
     
