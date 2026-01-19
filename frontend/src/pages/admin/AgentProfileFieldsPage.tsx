@@ -282,7 +282,7 @@ export default function AgentProfileFieldsPage() {
                           {field.options_category ? (
                             <code style={{ fontSize: '0.85em' }}>{field.options_category}</code>
                           ) : (
-                            <Typography color="text.secondary" variant="caption">—</Typography>
+                            <Typography color="text.secondary" variant="caption">â€”</Typography>
                           )}
                         </TableCell>
                         <TableCell>
@@ -296,7 +296,7 @@ export default function AgentProfileFieldsPage() {
                           <Chip
                             size="small"
                             label={field.active ? 'Active' : 'Inactive'}
-                            color={field.active ? 'success' : 'default'}
+                            color={field.active ? 'success' : 'secondary' }
                           />
                         </TableCell>
                         <TableCell>

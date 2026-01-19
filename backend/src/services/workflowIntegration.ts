@@ -1,0 +1,201 @@
+/**
+ * Workflow Integration Service
+ * Helper functions for third-party integrations to properly transition applications through workflow
+ */
+
+import { transitionWorkflow } from './workflow';
+
+export interface StatusTransitionOptions {
+  applicationId: number;
+  targetStatus: string;
+  actorId: string;
+  productKey: string;
+  notes?: string;
+  force?: boolean; // Allow force mode for backward compatibility
+  isAgentApplication?: boolean;
+}
+
+export interface StatusTransitionResult {
+  success: boolean;
+  fromState: string;
+  toState: string;
+  workflowInstanceId: number;
+  message?: string;
+  warnings?: string[];
+}
+
+/**
+ * Map status to workflow action based on form definition
+ * Infers the correct workflow action by examining the workflow definition
+ */
+async function inferWorkflowAction(
+  productKey: string,
+  currentState: string,
+  targetStatus: string
+): Promise<{ action?: string; to?: string } | null> {
+  const { getWorkflowDefinition } = await import('./workflow');
+  const def = await getWorkflowDefinition(productKey);
+
+  // Find current state
+  const state = def.states.find((s) => s.key === currentState);
+  if (!state || !state.transitions) return null;
+
+  // Find transition that leads to target status
+  const transition = state.transitions.find((t) => t.to === targetStatus);
+  if (!transition) return null;
+
+  return {
+    action: transition.action,
+    to: transition.to,
+  };
+}
+
+/**
+ * Transition application through workflow for integration API
+ * This is the main entry point for third-party integrations to update application status
+ * It ensures workflow instances stay synchronized and validates transitions
+ */
+export async function transitionApplicationStatus(
+  options: StatusTransitionOptions
+): Promise<StatusTransitionResult> {
+  const {
+    applicationId,
+    targetStatus,
+    actorId,
+    productKey,
+    notes,
+    force = false,
+    isAgentApplication = false,
+  } = options;
+
+  const warnings: string[] = [];
+
+  try {
+    // Get current workflow state
+    const { getOrInitWorkflowInstance } = await import('./workflow');
+    const instance = await getOrInitWorkflowInstance(
+      productKey,
+      applicationId,
+      undefined,
+      isAgentApplication
+    );
+
+    const currentState = instance.current_state;
+
+    // Check if already in target state
+    if (currentState === targetStatus) {
+      return {
+        success: true,
+        fromState: currentState,
+        toState: targetStatus,
+        workflowInstanceId: instance.id,
+        message: `Application already in ${targetStatus} state`,
+      };
+    }
+
+    // Infer workflow action
+    const transition = await inferWorkflowAction(productKey, currentState, targetStatus);
+
+    if (!transition && !force) {
+      // Provide helpful error message with valid next states
+      const { getWorkflowDefinition } = await import('./workflow');
+      const def = await getWorkflowDefinition(productKey);
+      const state = def.states.find((s) => s.key === currentState);
+      const validTransitions = state?.transitions?.map((t) => t.to) || [];
+
+      throw new Error(
+        `Invalid transition: Cannot move from ${currentState} to ${targetStatus}. ` +
+          `Valid next states: ${validTransitions.join(', ') || 'none'}. ` +
+          `Use force=true query parameter to override (not recommended).`
+      );
+    }
+
+    if (force && !transition) {
+      warnings.push(
+        `FORCED transition ${currentState} -> ${targetStatus} bypasses workflow validation. ` +
+          `This may cause data inconsistencies.`
+      );
+
+      // Force update (fallback to old behavior with warning)
+      const { applications: QApplications } = await import('../queries');
+      const { applicationAnswers: QAnswers } = await import('../queries');
+
+      await QApplications.updateApplicationStatusForIntegration(applicationId, targetStatus);
+      await QAnswers.upsertApplicationAnswer(applicationId, 'app.status', JSON.stringify(targetStatus));
+
+      // Manually update workflow instance
+      const { workflow: QWorkflow } = await import('../queries');
+      const { AppDataSource } = await import('../config/typeorm.ops');
+      if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+      const qr = AppDataSource.createQueryRunner();
+      await qr.connect();
+      await qr.startTransaction();
+      try {
+        await QWorkflow.updateWorkflowInstanceState(instance.id, targetStatus, qr);
+        
+        // Update context_json to track force mode usage
+        await AppDataSource.query(
+          'UPDATE workflow_instances SET context_json = @0, updated_at = GETUTCDATE() WHERE id = @1',
+          [
+            JSON.stringify({ 
+              lastForceUpdate: new Date().toISOString(),
+              forceUpdateCount: (instance.context_json ? JSON.parse(instance.context_json).forceUpdateCount || 0 : 0) + 1,
+              notes 
+            }),
+            instance.id
+          ]
+        );
+        
+        await QWorkflow.insertWorkflowEvent(
+          {
+            instanceId: instance.id,
+            fromState: currentState,
+            toState: targetStatus,
+            action: 'force_update',
+            actorId,
+            actorRolesJson: JSON.stringify(['integration_api']),
+            snapshotJson: JSON.stringify({ notes, forced: true }),
+          },
+          qr
+        );
+        await qr.commitTransaction();
+      } catch (err) {
+        await qr.rollbackTransaction();
+        throw err;
+      } finally {
+        await qr.release();
+      }
+
+      return {
+        success: true,
+        fromState: currentState,
+        toState: targetStatus,
+        workflowInstanceId: instance.id,
+        warnings,
+        message: `Forced transition completed with warnings`,
+      };
+    }
+
+    // Use proper workflow transition
+    await transitionWorkflow({
+      productKey,
+      applicationId,
+      actorId,
+      actorRoles: ['integration_api', 'admin'], // Integration API acts as admin
+      action: transition!.action,
+      to: transition!.to,
+      payload: { notes, via: 'integration_api' },
+      isAgentApplication,
+    });
+
+    return {
+      success: true,
+      fromState: currentState,
+      toState: targetStatus,
+      workflowInstanceId: instance.id,
+      message: `Successfully transitioned from ${currentState} to ${targetStatus}`,
+    };
+  } catch (err: any) {
+    throw new Error(`Workflow transition failed: ${err.message}`);
+  }
+}

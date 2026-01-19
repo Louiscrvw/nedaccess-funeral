@@ -299,7 +299,7 @@ export function AwsCredentialsPage() {
                         <Chip
                           icon={cred.isActive ? <CheckCircleIcon /> : <CancelIcon />}
                           label={cred.isActive ? 'Active' : 'Inactive'}
-                          color={cred.isActive ? 'success' : 'default'}
+                          color={cred.isActive ? 'success' : 'secondary' }
                           size="small"
                         />
                       </TableCell>

@@ -128,7 +128,11 @@ export async function getIdentityForProfile(userId: number | string): Promise<an
 			nationality, place_of_birth, country_of_birth, residence_status,
 			id_type, id_number, passport_issue_date, passport_expiry_date,
 			passport_issue_place, passport_issue_country,
-			verification_source, verified_at, confidence_score, created_at, updated_at
+			verification_source, verified_at, confidence_score, created_at, updated_at,
+			marital_status, married_in_community_of_property,
+			spouse_first_name, spouse_last_name, spouse_id_number, spouse_date_of_birth,
+			qualification_level, has_multiple_citizenships, is_us_citizen,
+			has_foreign_tax_obligations, compliance_details
 		FROM identities 
 		WHERE user_id=@0
 		ORDER BY created_at DESC`,

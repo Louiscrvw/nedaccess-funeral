@@ -43,7 +43,7 @@ export function FormTemplatePreview({
       {/* App Bar with Actions */}
       <AppBar
         position="sticky"
-        color="default"
+        color="inherit"
         elevation={1}
         sx={{
           '@media print': {

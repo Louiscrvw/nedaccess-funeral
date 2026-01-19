@@ -1,6 +1,7 @@
 {
   "version": 1,
   "productKey": "casa_account",
+  "icon": "AccountBalanceWallet",
   "title": "Transactional Account",
   "description": "Open a current or savings account for your daily banking needs. Includes digital banking, SMS notifications, and convenient branch access.",
   "shortDescription": "Full-service transactional banking account",

@@ -56,9 +56,17 @@ export async function lookupApplication(
  * @param agentId - Agent's user ID
  * @returns Array of applications created by the agent with product name and client info
  */
-export async function getAgentCreatedApplications(agentId: number | string) {
-	return runQuery<any>(
-		`SELECT 
+export async function getAgentCreatedApplications(
+	agentId: number | string,
+	filters?: {
+		productKey?: string;
+		status?: string;
+		fromDate?: string;
+		toDate?: string;
+		clientName?: string;
+	}
+) {
+	let sql = `SELECT 
 			a.id,
 			a.user_id,
 			a.product_id,
@@ -81,10 +89,44 @@ export async function getAgentCreatedApplications(agentId: number | string) {
 		FROM applications a
 		LEFT JOIN products p ON p.id = a.product_id
 		LEFT JOIN users u ON u.id = a.user_id
-		WHERE a.created_by_agent_id = @0
-		ORDER BY a.created_at DESC`,
-		[agentId]
-	);
+		WHERE a.created_by_agent_id = @0`;
+	
+	const params: any[] = [agentId];
+	let paramIndex = 1;
+	
+	if (filters?.productKey) {
+		sql += ` AND p.key_slug = @${paramIndex}`;
+		params.push(filters.productKey);
+		paramIndex++;
+	}
+	
+	if (filters?.status) {
+		sql += ` AND a.status = @${paramIndex}`;
+		params.push(filters.status);
+		paramIndex++;
+	}
+	
+	if (filters?.fromDate) {
+		sql += ` AND a.created_at >= @${paramIndex}`;
+		params.push(filters.fromDate);
+		paramIndex++;
+	}
+	
+	if (filters?.toDate) {
+		sql += ` AND a.created_at <= @${paramIndex}`;
+		params.push(filters.toDate);
+		paramIndex++;
+	}
+	
+	if (filters?.clientName) {
+		sql += ` AND (u.first_name LIKE @${paramIndex} OR u.last_name LIKE @${paramIndex} OR u.email LIKE @${paramIndex})`;
+		params.push(`%${filters.clientName}%`);
+		paramIndex++;
+	}
+	
+	sql += ` ORDER BY a.created_at DESC`;
+	
+	return runQuery<any>(sql, params);
 }
 
 export async function getApplicationById(applicationId: number | string) {
@@ -352,7 +394,11 @@ export async function createApplicationForIntegration(params: {
  */
 export async function updateApplicationStatusForIntegration(applicationId: number, status: string): Promise<void> {
 	return runQuery<void>(
-		'UPDATE applications SET status=@1, updated_at=GETUTCDATE() WHERE id=@0',
+		`UPDATE applications 
+		 SET status=@1, 
+		     submitted_at = CASE WHEN @1 = 'SUBMITTED' THEN COALESCE(submitted_at, GETUTCDATE()) ELSE submitted_at END,
+		     updated_at=GETUTCDATE() 
+		 WHERE id=@0`,
 		[applicationId, status]
 	);
 }
@@ -521,7 +567,12 @@ export async function updateApplicationSubmission(
 ) {
 	// Always use unified applications table (isAgentApplication kept for backward compatibility but ignored)
 	return runQuery<any>(
-		`UPDATE applications SET status='SUBMITTED', computed_snapshot = @0, updated_at = GETUTCDATE() WHERE id=@1`,
+		`UPDATE applications 
+		 SET status='SUBMITTED', 
+		     computed_snapshot = @0, 
+		     submitted_at = GETUTCDATE(),
+		     updated_at = GETUTCDATE() 
+		 WHERE id=@1`,
 		[snapshot, applicationId],
 		runner
 	);
@@ -744,7 +795,11 @@ export async function updateApplicationStatus(
 ) {
 	// Always use unified applications table (isAgentApplication kept for backward compatibility but ignored)
 	return runQuery<any>(
-		`UPDATE applications SET status=@1, updated_at=GETUTCDATE() WHERE id=@0`,
+		`UPDATE applications 
+		 SET status=@1, 
+		     submitted_at = CASE WHEN @1 = 'SUBMITTED' THEN COALESCE(submitted_at, GETUTCDATE()) ELSE submitted_at END,
+		     updated_at=GETUTCDATE() 
+		 WHERE id=@0`,
 		[applicationId, status],
 		runner
 	);
@@ -1287,7 +1342,7 @@ export async function getApplicationExportData(applicationId: number) {
  * @param filters - Filter options (productKey, agentId)
  * @returns Array of agent application rows with client and product details
  */
-export async function getAgentApplicationsForExport(filters: { productKey?: string; agentId?: number | string }) {
+export async function getAgentApplicationsForExport(filters: { productKey?: string; agentId?: number | string; fromDate?: string; toDate?: string }) {
 	const params: any[] = [];
 	const whereClauses: string[] = ["aa.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')"];
 	
@@ -1300,6 +1355,16 @@ export async function getAgentApplicationsForExport(filters: { productKey?: stri
 	if (filters.agentId) {
 		whereClauses.push(`aa.agent_id = @${paramIdx}`);
 		params.push(filters.agentId);
+		paramIdx++;
+	}
+	if (filters.fromDate) {
+		whereClauses.push(`COALESCE(aa.submitted_at, aa.created_at) >= @${paramIdx}`);
+		params.push(filters.fromDate);
+		paramIdx++;
+	}
+	if (filters.toDate) {
+		whereClauses.push(`COALESCE(aa.submitted_at, aa.created_at) <= @${paramIdx}`);
+		params.push(filters.toDate);
 		paramIdx++;
 	}
 	
@@ -1332,7 +1397,7 @@ export async function getAgentApplicationsForExport(filters: { productKey?: stri
  * @param filters - Filter options (productKey)
  * @returns Array of user application rows with client and product details
  */
-export async function getUserApplicationsForExport(filters: { productKey?: string }) {
+export async function getUserApplicationsForExport(filters: { productKey?: string; fromDate?: string; toDate?: string }) {
 	const params: any[] = [];
 	const whereClauses: string[] = ["a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')"];
 	
@@ -1340,6 +1405,16 @@ export async function getUserApplicationsForExport(filters: { productKey?: strin
 	if (filters.productKey) {
 		whereClauses.push(`p.key_slug = @${paramIdx}`);
 		params.push(filters.productKey);
+		paramIdx++;
+	}
+	if (filters.fromDate) {
+		whereClauses.push(`COALESCE(a.submitted_at, a.created_at) >= @${paramIdx}`);
+		params.push(filters.fromDate);
+		paramIdx++;
+	}
+	if (filters.toDate) {
+		whereClauses.push(`COALESCE(a.submitted_at, a.created_at) <= @${paramIdx}`);
+		params.push(filters.toDate);
 		paramIdx++;
 	}
 	
@@ -1544,4 +1619,163 @@ export async function getApplicationForSftpExport(applicationId: number, tableNa
 		 WHERE a.id = @0`,
 		[applicationId]
 	);
+}
+
+/**
+ * Get submitted applications with filters
+ * @param filters - Filter object
+ * @param offset - Pagination offset
+ * @param size - Page size
+ * @returns Array of application rows
+ */
+export async function getSubmittedApplicationsWithFilters(
+	filters: {
+		searchQuery?: string | null;
+		status?: string;
+		productKey?: string;
+		agentId?: string;
+		clientName?: string;
+		fromDate?: string;
+		toDate?: string;
+	},
+	offset: number,
+	size: number
+) {
+	const params: any[] = [];
+	const whereClauses: string[] = ["a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'OFFERED', 'COMPLETED', 'ONBOARDED', 'CANCELLED')"];
+	let paramIdx = 0;
+	
+	if (filters.status) {
+		whereClauses.push(`a.status = @${paramIdx}`);
+		params.push(filters.status);
+		paramIdx++;
+	}
+	
+	if (filters.productKey) {
+		whereClauses.push(`p.key_slug = @${paramIdx}`);
+		params.push(filters.productKey);
+		paramIdx++;
+	}
+	
+	if (filters.agentId) {
+		whereClauses.push(`a.created_by_agent_id = @${paramIdx}`);
+		params.push(filters.agentId);
+		paramIdx++;
+	}
+	
+	if (filters.clientName) {
+		whereClauses.push(`(u.first_name LIKE @${paramIdx} OR u.last_name LIKE @${paramIdx} OR u.email LIKE @${paramIdx})`);
+		params.push(`%${filters.clientName}%`);
+		paramIdx++;
+	}
+	
+	if (filters.fromDate) {
+		whereClauses.push(`COALESCE(a.submitted_at, a.created_at) >= @${paramIdx}`);
+		params.push(filters.fromDate);
+		paramIdx++;
+	}
+	
+	if (filters.toDate) {
+		whereClauses.push(`COALESCE(a.submitted_at, a.created_at) <= @${paramIdx}`);
+		params.push(filters.toDate);
+		paramIdx++;
+	}
+	
+	if (filters.searchQuery) {
+		whereClauses.push(`(u.email LIKE @${paramIdx} OR u.first_name LIKE @${paramIdx} OR u.last_name LIKE @${paramIdx})`);
+		params.push(filters.searchQuery);
+		paramIdx++;
+	}
+	
+	params.push(offset, size);
+	
+	return runQuery<any>(`
+		SELECT a.id, a.user_id, a.product_id, a.status,
+		       COALESCE(a.submitted_at, a.created_at) as submitted_at,
+		       a.created_at, a.updated_at,
+		       u.email AS user_email,
+		       u.first_name AS user_first_name,
+		       u.last_name AS user_last_name,
+		       p.key_slug AS product_key, p.name AS product_name,
+		       CASE WHEN a.application_type = 'AGENT' THEN 'agent' ELSE 'user' END as source,
+		       ag.email as agent_email,
+		       ag.first_name as agent_first_name,
+		       ag.last_name as agent_last_name
+		FROM applications a
+		LEFT JOIN users u ON u.id = a.user_id
+		LEFT JOIN products p ON p.id = a.product_id
+		LEFT JOIN users ag ON ag.id = a.created_by_agent_id
+		WHERE ${whereClauses.join(' AND ')}
+		ORDER BY a.id DESC
+		OFFSET @${paramIdx} ROWS FETCH NEXT @${paramIdx + 1} ROWS ONLY
+	`, params);
+}
+
+/**
+ * Count submitted applications with filters
+ * @param filters - Filter object
+ * @returns Count result
+ */
+export async function countSubmittedApplicationsWithFilters(filters: {
+	searchQuery?: string | null;
+	status?: string;
+	productKey?: string;
+	agentId?: string;
+	clientName?: string;
+	fromDate?: string;
+	toDate?: string;
+}) {
+	const params: any[] = [];
+	const whereClauses: string[] = ["a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'OFFERED', 'COMPLETED', 'ONBOARDED', 'CANCELLED')"];
+	let paramIdx = 0;
+	
+	if (filters.status) {
+		whereClauses.push(`a.status = @${paramIdx}`);
+		params.push(filters.status);
+		paramIdx++;
+	}
+	
+	if (filters.productKey) {
+		whereClauses.push(`p.key_slug = @${paramIdx}`);
+		params.push(filters.productKey);
+		paramIdx++;
+	}
+	
+	if (filters.agentId) {
+		whereClauses.push(`a.created_by_agent_id = @${paramIdx}`);
+		params.push(filters.agentId);
+		paramIdx++;
+	}
+	
+	if (filters.clientName) {
+		whereClauses.push(`(u.first_name LIKE @${paramIdx} OR u.last_name LIKE @${paramIdx} OR u.email LIKE @${paramIdx})`);
+		params.push(`%${filters.clientName}%`);
+		paramIdx++;
+	}
+	
+	if (filters.fromDate) {
+		whereClauses.push(`COALESCE(a.submitted_at, a.created_at) >= @${paramIdx}`);
+		params.push(filters.fromDate);
+		paramIdx++;
+	}
+	
+	if (filters.toDate) {
+		whereClauses.push(`COALESCE(a.submitted_at, a.created_at) <= @${paramIdx}`);
+		params.push(filters.toDate);
+		paramIdx++;
+	}
+	
+	if (filters.searchQuery) {
+		whereClauses.push(`(u.email LIKE @${paramIdx} OR u.first_name LIKE @${paramIdx} OR u.last_name LIKE @${paramIdx})`);
+		params.push(filters.searchQuery);
+		paramIdx++;
+	}
+	
+	return runQuery<any>(`
+		SELECT COUNT(*) as cnt
+		FROM applications a
+		LEFT JOIN users u ON u.id = a.user_id
+		LEFT JOIN products p ON p.id = a.product_id
+		WHERE ${whereClauses.join(' AND ')}
+	`, params);
 }

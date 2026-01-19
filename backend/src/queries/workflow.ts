@@ -22,10 +22,18 @@ export async function insertWorkflowInstance(params: {
 	userId?: string;
 	currentState: string;
 	isAgentApplication?: boolean;
+	contextJson?: string;
 }) {
 	return runQuery<any>(
-		'INSERT INTO workflow_instances (product_key, application_id, user_id, current_state, is_agent_application) OUTPUT INSERTED.* VALUES (@0,@1,@2,@3,@4)',
-		[params.productKey, params.applicationId ?? null, params.userId ?? null, params.currentState, params.isAgentApplication ? 1 : 0]
+		'INSERT INTO workflow_instances (product_key, application_id, user_id, current_state, is_agent_application, context_json) OUTPUT INSERTED.* VALUES (@0,@1,@2,@3,@4,@5)',
+		[
+			params.productKey, 
+			params.applicationId ?? null, 
+			params.userId ?? null, 
+			params.currentState, 
+			params.isAgentApplication ? 1 : 0,
+			params.contextJson ?? null
+		]
 	);
 }
 
@@ -73,7 +81,11 @@ export async function insertWorkflowEvent(params: {
 export async function updateApplicationStatus(applicationId: number, toState: string, runner?: QueryRunner, isAgentApplication: boolean = false) {
 	const tableName = isAgentApplication ? 'agent_applications' : 'applications';
 	return runQuery<any>(
-		`UPDATE ${tableName} SET status=@0, updated_at=GETUTCDATE() WHERE id=@1`,
+		`UPDATE ${tableName} 
+		 SET status=@0, 
+		     submitted_at = CASE WHEN @0 = 'SUBMITTED' THEN COALESCE(submitted_at, GETUTCDATE()) ELSE submitted_at END,
+		     updated_at=GETUTCDATE() 
+		 WHERE id=@1`,
 		[toState, applicationId],
 		runner
 	);

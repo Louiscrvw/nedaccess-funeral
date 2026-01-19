@@ -179,12 +179,33 @@ export function isRequired(
 }
 
 /**
- * Check if a section is visible based on form data
+ * Check if a section is visible based on role restrictions
+ */
+export function isSectionVisibleToRole(
+  section: SectionLike & { restrictedToRoles?: string[] },
+  userRoles: string[],
+): boolean {
+  // If no role restriction, visible to all
+  if (!section.restrictedToRoles || section.restrictedToRoles.length === 0) {
+    return true;
+  }
+  
+  // Check if user has at least one of the required roles
+  return userRoles.some(role => section.restrictedToRoles!.includes(role));
+}
+
+/**
+ * Check if a section is visible based on form data and user roles
  */
 export function isSectionVisible(
-  section: SectionLike,
-  ctx: { answers: Answers; sectionJson?: unknown },
+  section: SectionLike & { restrictedToRoles?: string[] },
+  ctx: { answers: Answers; sectionJson?: unknown; userRoles?: string[] },
 ): boolean {
-  // Check section-level visibleWhen condition
-  return evaluateWhen(section.visibleWhen, ctx);
+  // Layer 1: Check visibleWhen condition
+  const conditionMet = evaluateWhen(section.visibleWhen, ctx);
+  
+  // Layer 2: Check role restrictions
+  const roleAllowed = isSectionVisibleToRole(section, ctx.userRoles || []);
+  
+  return conditionMet && roleAllowed;
 }

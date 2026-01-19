@@ -186,6 +186,7 @@ router.post('/:id/submit', requireAuth, verifyApplicationOwnership, verifyApplic
       });
 
       // Initialize or transition workflow for this application (after commit)
+      let workflowTransitionSucceeded = false;
       try {
         const prod = await QApplications.getProductKeyById(app.product_id);
         if (prod.length) {
@@ -197,9 +198,24 @@ router.post('/:id/submit', requireAuth, verifyApplicationOwnership, verifyApplic
             actorRoles: req.user!.roles || [],
             action: 'submit',
           });
+          workflowTransitionSucceeded = true;
+          console.log(`[WORKFLOW] Successfully transitioned application ${applicationId} to SUBMITTED`);
         }
       } catch (wfErr) {
-        console.warn('[WORKFLOW] Transition on submit failed:', wfErr);
+        console.error('[WORKFLOW] Transition on submit failed:', wfErr);
+        console.error('[WORKFLOW] Application marked as SUBMITTED but workflow stuck!');
+        
+        // FALLBACK: Trigger OCR directly even if workflow fails
+        // This ensures critical OCR processing happens despite workflow issues
+        if (productKey) {
+          try {
+            const { triggerDocumentOcr } = await import('../services/documentOcrTrigger');
+            await triggerDocumentOcr(applicationId, 'SUBMITTED');
+            console.log(`[OCR_FALLBACK] Triggered OCR directly after workflow failure for app ${applicationId}`);
+          } catch (ocrErr) {
+            console.error('[OCR_FALLBACK] Failed to trigger OCR:', ocrErr);
+          }
+        }
       }
 
       // Generate signature documents (after workflow, before SFTP)

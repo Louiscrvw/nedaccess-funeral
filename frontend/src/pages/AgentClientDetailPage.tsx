@@ -123,7 +123,7 @@ export function AgentClientDetailPage() {
         return 'warning';
       case 'NONE':
       default: 
-        return 'default';
+        return 'secondary';
     }
   };
 
@@ -144,13 +144,13 @@ export function AgentClientDetailPage() {
 
   const getApplicationStatusColor = (status: string) => {
     switch (status.toUpperCase()) {
-      case 'DRAFT': return 'default';
+      case 'DRAFT': return 'secondary';
       case 'SUBMITTED': return 'info';
       case 'UNDER_REVIEW': return 'warning';
       case 'APPROVED': return 'success';
       case 'REJECTED': return 'error';
       case 'CANCELLED': return 'error';
-      default: return 'default';
+      default: return 'secondary';
     }
   };
 
@@ -345,7 +345,7 @@ export function AgentClientDetailPage() {
                   )}
                   {client.kyc_status === 'PASSED' && (
                     <Typography variant="body2" color="success.main" sx={{ mt: 1 }}>
-                      ✓ KYC verification completed successfully
+                      âœ“ KYC verification completed successfully
                     </Typography>
                   )}
                 </Stack>

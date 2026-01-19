@@ -683,9 +683,11 @@ export async function resetFailedLoginAttempts(email: string) {
 /**
  * List agent's clients (simple version - for agents.ts)
  */
-export async function listAgentClients(agentId: number | string): Promise<any[]> {
-	return runQuery<any>(
-		`SELECT 
+export async function listAgentClients(
+	agentId: number | string,
+	filters?: { search?: string; kycStatus?: string }
+): Promise<any[]> {
+	let sql = `SELECT
 			u.id,
 			u.email,
 			u.cell_phone,
@@ -695,12 +697,31 @@ export async function listAgentClients(agentId: number | string): Promise<any[]>
 			CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
 			u.last_kyc_session_id,
 			CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-			CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+			CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
+			i.first_name,
+			i.last_name
 		FROM users u
-		WHERE u.onboarded_by_agent_id = @0
-		ORDER BY u.created_at DESC`,
-		[agentId]
-	);
+		LEFT JOIN identities i ON i.user_id = u.id
+		WHERE u.onboarded_by_agent_id = @0`;
+	
+	const params: any[] = [agentId];
+	let paramIndex = 1;
+	
+	if (filters?.search) {
+		sql += ` AND (i.first_name LIKE @${paramIndex} OR i.last_name LIKE @${paramIndex} OR u.email LIKE @${paramIndex})`;
+		params.push(`%${filters.search}%`);
+		paramIndex++;
+	}
+	
+	if (filters?.kycStatus) {
+		sql += ` AND u.kyc_status = @${paramIndex}`;
+		params.push(filters.kycStatus);
+		paramIndex++;
+	}
+	
+	sql += ` ORDER BY u.created_at DESC`;
+	
+	return runQuery<any>(sql, params);
 }
 
 /**
@@ -851,10 +872,13 @@ export async function getAgentClientsFull(agentId: number | string, searchQuery?
 					CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
 					u.last_kyc_session_id,
 					CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
+					i.first_name,
+					i.last_name
 				FROM users u
+				LEFT JOIN identities i ON i.user_id = u.id
 				WHERE u.onboarded_by_agent_id IS NOT NULL
-					AND (u.email LIKE @0 OR u.cell_phone LIKE @0)
+					AND (u.email LIKE @0 OR u.cell_phone LIKE @0 OR i.first_name LIKE @0 OR i.last_name LIKE @0)
 				ORDER BY u.created_at DESC`,
 				[search]
 			);
@@ -870,8 +894,11 @@ export async function getAgentClientsFull(agentId: number | string, searchQuery?
 					CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
 					u.last_kyc_session_id,
 					CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
+					i.first_name,
+					i.last_name
 				FROM users u
+				LEFT JOIN identities i ON i.user_id = u.id
 				WHERE u.onboarded_by_agent_id IS NOT NULL
 				ORDER BY u.created_at DESC`
 			);
@@ -891,10 +918,13 @@ export async function getAgentClientsFull(agentId: number | string, searchQuery?
 					CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
 					u.last_kyc_session_id,
 					CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
+					i.first_name,
+					i.last_name
 				FROM users u
+				LEFT JOIN identities i ON i.user_id = u.id
 				WHERE u.onboarded_by_agent_id = @0
-					AND (u.email LIKE @1 OR u.cell_phone LIKE @1)
+					AND (u.email LIKE @1 OR u.cell_phone LIKE @1 OR i.first_name LIKE @1 OR i.last_name LIKE @1)
 				ORDER BY u.created_at DESC`,
 				[agentId, search]
 			);
@@ -910,8 +940,11 @@ export async function getAgentClientsFull(agentId: number | string, searchQuery?
 					CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
 					u.last_kyc_session_id,
 					CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
+					i.first_name,
+					i.last_name
 				FROM users u
+				LEFT JOIN identities i ON i.user_id = u.id
 				WHERE u.onboarded_by_agent_id = @0
 				ORDER BY u.created_at DESC`,
 				[agentId]

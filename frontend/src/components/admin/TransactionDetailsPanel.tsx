@@ -48,9 +48,9 @@ export function TransactionDetailsPanel({ verificationId }: Props) {
           <Typography><strong>Months with Credits:</strong> {calculationBreakdown.monthsFound}</Typography>
           <Divider sx={{ my: 2 }} />
           <Typography variant="subtitle2" gutterBottom>Income Calculation Formula:</Typography>
-          <Typography>Average = (Sum of Largest Monthly Credits) ÷ (Number of Months)</Typography>
+          <Typography>Average = (Sum of Largest Monthly Credits) Ã· (Number of Months)</Typography>
           <Typography>
-            Average = {formatCurrency(calculationBreakdown.averageCalculation.sum)} ÷ {calculationBreakdown.averageCalculation.count}
+            Average = {formatCurrency(calculationBreakdown.averageCalculation.sum)} Ã· {calculationBreakdown.averageCalculation.count}
           </Typography>
           <Typography fontWeight={700}>
             Average = {formatCurrency(calculationBreakdown.averageCalculation.average)}
@@ -108,7 +108,7 @@ export function TransactionDetailsPanel({ verificationId }: Props) {
                           <Chip 
                             label={t.type.toUpperCase()} 
                             size="small" 
-                            color={t.type === 'credit' ? 'success' : 'default'} 
+                            color={t.type === 'credit' ? 'success' : 'secondary' } 
                           />
                         </TableCell>
                         <TableCell align="right">

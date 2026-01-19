@@ -542,3 +542,36 @@ async function checkAndCreateOcrReview(
   // await sendOcrReviewNotification(applicationId, avgConfidence);
 }
 
+/**
+ * Clear existing OCR results for an application (for retry)
+ * Marks OCR records as SUPERSEDED and deletes income verifications
+ * 
+ * @param applicationId - Application ID
+ * @param docKeys - Optional array of doc_keys to filter (only clear specific documents)
+ * @returns Stats about records cleared
+ */
+export async function clearExistingOcrResults(
+  applicationId: number,
+  docKeys?: string[]
+): Promise<{ ocrCleared: number; verificationsCleared: number }> {
+  const { documents: QDocs } = await import('../queries');
+  
+  console.log(`[OCR_CLEAR] Clearing OCR results for application ${applicationId}${docKeys ? ` (docKeys: ${docKeys.join(', ')})` : ''}`);
+  
+  // Delete OCR records and reviews to allow retry
+  const ocrResult = await QDocs.supersedeOcrRecords(applicationId, docKeys);
+  console.log(`[OCR_CLEAR] Deleted ${ocrResult.rowsAffected} OCR records (and dependent reviews)`);
+  
+  // Delete income verifications (only if not filtering by doc_key, or if bank_statement is included)
+  let verificationResult = { rowsAffected: 0 };
+  if (!docKeys || docKeys.includes('bank_statement')) {
+    verificationResult = await QDocs.deleteIncomeVerifications(applicationId);
+    console.log(`[OCR_CLEAR] Deleted ${verificationResult.rowsAffected} income verification records`);
+  }
+  
+  return {
+    ocrCleared: ocrResult.rowsAffected,
+    verificationsCleared: verificationResult.rowsAffected
+  };
+}
+

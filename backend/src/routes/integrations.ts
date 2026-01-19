@@ -239,24 +239,202 @@ router.put(
 			
 			const { status } = parsed.data;
 			
-			// Check application exists
-			const { applications: QApplications } = await import('../queries');
-			const app = await QApplications.getApplicationById(applicationId);
-			if (!app || app.length === 0) {
+			// Check application exists and get isAgentApplication flag
+			const { lookupApplication } = await import('../queries/applications');
+			const result = await lookupApplication(applicationId, 'id, status, product_id');
+			if (!result) {
 				return res.status(404).json({ error: 'application_not_found' });
 			}
+			const app = result.app;
+			const isAgentApplication = result.isAgentApplication;  // CRITICAL FIX: Extract flag!
 			
-			// Update status (assuming regular application)
-			await QApplications.updateApplicationStatus(applicationId, status, false);
+			const oldStatus = app.status;
+			
+			// Get product key for workflow
+			const { products: QProducts } = await import('../queries');
+			const productKeyRows = await QProducts.getProductKeyById(app.product_id);
+			if (!productKeyRows || productKeyRows.length === 0) {
+				return res.status(400).json({ error: 'product_not_found' });
+			}
+			const productKey = productKeyRows[0].key_slug;
+			
+			// Check if force mode requested
+			const force = req.query.force === 'true';
+			
+			// Log deprecation warning if force mode is used
+			if (force) {
+				console.warn(
+					`[INTEGRATION] DEPRECATION WARNING: Force mode used for application ${applicationId}. ` +
+					`This bypasses workflow validation and may cause data inconsistencies. ` +
+					`Please update integration to use proper workflow transitions.`
+				);
+			}
+			
+			// Use workflow transition helper with correct isAgentApplication flag
+			const { transitionApplicationStatus } = await import('../services/workflowIntegration');
+			const transitionResult = await transitionApplicationStatus({
+				applicationId,
+				targetStatus: status,
+				actorId: String((req as any).apiKey?.id || 'integration_api'),
+				productKey,
+				force,
+				isAgentApplication  // FIXED: Now passes correct flag!
+			});
+			
+			// Log warnings if present
+			if (transitionResult.warnings && transitionResult.warnings.length > 0) {
+				console.warn('[INTEGRATION] Status transition warnings:', transitionResult.warnings);
+			}
 			
 			return res.json({
 				success: true,
 				application_id: applicationId,
 				status,
+				old_status: oldStatus,
+				application_type: isAgentApplication ? 'AGENT' : 'USER',
+				workflow_instance_id: transitionResult.workflowInstanceId,
+				message: transitionResult.message,
+				warnings: transitionResult.warnings,
+				from_state: transitionResult.fromState,
+				to_state: transitionResult.toState
 			});
 		} catch (err: any) {
 			console.error('[INTEGRATION] Update status failed:', err);
 			return res.status(500).json({ error: 'status_update_failed', message: err.message });
+		}
+	}
+);
+
+/**
+ * POST /integrations/applications/:id/approve
+ * Approve application with loan terms (third-party integration)
+ */
+router.post(
+	'/applications/:id/approve',
+	requireApiKey(['applications:write']),
+	logApiKeyRequest,
+	rateLimit({ windowMs: 15 * 60 * 1000, max: 50, message: 'Too many approval requests, please try again later.' }),
+	async (req: Request, res: Response) => {
+		try {
+			const applicationId = Number(req.params.id);
+			if (isNaN(applicationId) || applicationId <= 0) {
+				return res.status(400).json({ error: 'invalid_id' });
+			}
+			
+			// Validate request body
+			const approvalSchema = z.object({
+				interest_rate: z.number().min(0).max(100),
+				monthly_payment: z.number().positive(),
+				approved_amount: z.number().positive().optional(),
+				loan_term_months: z.number().int().positive().optional(),
+				notes: z.string().optional(),
+			});
+			
+			const parsed = approvalSchema.safeParse(req.body);
+			if (!parsed.success) {
+				return res.status(400).json({ error: 'invalid_body', issues: parsed.error.issues });
+			}
+			
+			const { interest_rate, monthly_payment, approved_amount, loan_term_months, notes } = parsed.data;
+			
+			// Check application exists
+			const { lookupApplication, saveOfferToApplication, updateApplicationStatus } = await import('../queries/applications');
+			const { applications: QApplications } = await import('../queries');
+			const result = await lookupApplication(applicationId, 'id, user_id, product_id, status, created_at, updated_at');
+			if (!result) {
+				return res.status(404).json({ error: 'application_not_found' });
+			}
+			
+			const app = result.app;
+			const isAgentApplication = result.isAgentApplication;
+			
+			// Get user email for notifications
+			const { users: QUsers } = await import('../queries');
+			const userRows = await QUsers.getUserById(app.user_id);
+			const userEmail = userRows.length > 0 ? userRows[0].email : null;
+			
+			// Get product details
+			const { products: QProducts } = await import('../queries');
+			const productKeyRows = await QProducts.getProductKeyById(app.product_id);
+			const productKey = productKeyRows.length > 0 ? productKeyRows[0].key_slug : 'personal_loan';
+			const productRows = await QProducts.getProductByKey(productKey);
+			const productName = productRows.length > 0 ? productRows[0].name : 'Personal Loan';
+			
+			// Save loan terms to application_answers as offer.* fields
+			const offerData = {
+				approved_amount: approved_amount || 0,
+				interest_rate,
+				loan_term_months: loan_term_months || 12,
+				monthly_payment,
+				expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+			};
+			
+			await saveOfferToApplication(applicationId, offerData);
+			
+			// Save admin notes if provided
+			if (notes) {
+				const { applicationAnswers: QApplicationAnswers } = await import('../queries');
+				if (isAgentApplication) {
+					await QApplicationAnswers.upsertAgentApplicationAnswer(applicationId, 'admin_decision.admin_notes', JSON.stringify(notes));
+				} else {
+					await QApplicationAnswers.upsertApplicationAnswer(applicationId, 'admin_decision.admin_notes', JSON.stringify(notes));
+				}
+			}
+			
+			// Transition to APPROVED status using workflow
+			const { transitionApplicationStatus } = await import('../services/workflowIntegration');
+			await transitionApplicationStatus({
+				applicationId,
+				targetStatus: 'APPROVED',
+				actorId: String((req as any).apiKey?.id || 'integration_api'),
+				productKey,
+				notes,
+				isAgentApplication
+			});
+			
+			// Send approval email
+			if (userEmail) {
+				try {
+					const { sendMail } = await import('../services/mailer');
+					const { renderApplicationApproved } = await import('../services/emailTemplates');
+					const { config } = await import('../config/config');
+					
+					const emailData: any = {
+						email: userEmail,
+						applicationId,
+						productName,
+						frontendUrl: config.urls.frontend || 'https://nedaccess.today-ww.net',
+					};
+					if (approved_amount) emailData.approvedAmount = `N$ ${approved_amount.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+					if (interest_rate) emailData.interestRate = interest_rate.toString();
+					if (loan_term_months) emailData.loanTerm = loan_term_months.toString();
+					if (monthly_payment) emailData.monthlyPayment = `N$ ${monthly_payment.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+					
+					const emailContent = await renderApplicationApproved(emailData);
+					
+					await sendMail({
+						to: userEmail,
+						subject: emailContent.subject,
+						html: emailContent.html,
+						text: emailContent.text,
+					});
+					
+					console.log(`[INTEGRATION] Approval email sent to ${userEmail} for application ${applicationId}`);
+				} catch (emailErr) {
+					console.error('[INTEGRATION] Failed to send approval email:', emailErr);
+					// Don't fail the request if email fails
+				}
+			}
+			
+			return res.json({
+				success: true,
+				applicationId,
+				newStatus: 'APPROVED',
+				offer: offerData,
+			});
+		} catch (err: any) {
+			console.error('[INTEGRATION] Approval failed:', err);
+			return res.status(500).json({ error: 'approval_failed', message: err.message });
 		}
 	}
 );
@@ -531,19 +709,46 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
     const result = await lookupApplication(id, 'id, status, product_id');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
     const app = result.app;
+    const isAgentApplication = result.isAgentApplication;  // CRITICAL FIX: Extract flag!
     
     const oldStatus = app.status;
     
-    // Import query functions
-    const { applications: QApplications } = await import('../queries');
-    const { applicationAnswers: QAnswers } = await import('../queries');
+    // Get product key for workflow
+    const { products: QProducts } = await import('../queries');
+    const productKeyRows = await QProducts.getProductKeyById(app.product_id);
+    if (!productKeyRows || productKeyRows.length === 0) {
+      return res.status(400).json({ error: 'product_not_found' });
+    }
+    const productKey = productKeyRows[0].key_slug;
     
-    // Update status
-    await QApplications.updateApplicationStatusForIntegration(id, status);
+    // Check if force mode requested
+    const force = req.query.force === 'true' || req.body.force === true;
     
-    // Update status in answers for visibility
-    const statusValue = JSON.stringify(status);
-    await QAnswers.upsertApplicationAnswer(id, 'app.status', statusValue);
+    // Log deprecation warning if force mode is used
+    if (force) {
+      console.warn(
+        `[INTEGRATION] DEPRECATION WARNING: Force mode used for application ${id}. ` +
+        `This bypasses workflow validation and may cause data inconsistencies. ` +
+        `Please update integration to use proper workflow transitions.`
+      );
+    }
+    
+    // Use workflow transition helper with correct isAgentApplication flag
+    const { transitionApplicationStatus } = await import('../services/workflowIntegration');
+    const transitionResult = await transitionApplicationStatus({
+      applicationId: id,
+      targetStatus: status,
+      actorId: String((req as any).apiKey?.id || 'integration_api'),
+      productKey,
+      notes: reason || notes,
+      force,
+      isAgentApplication  // FIXED: Now passes correct flag!
+    });
+    
+    // Log warnings if present
+    if (transitionResult.warnings && transitionResult.warnings.length > 0) {
+      console.warn('[INTEGRATION] Status transition warnings:', transitionResult.warnings);
+    }
     
     // Log the status change in audit trail
     const { audit } = await import('../services/audit');
@@ -559,7 +764,9 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
         newStatus: status,
         reason: reason || notes,
         apiKeyName: (req as any).apiKey?.name,
-        applicationType: result.app.application_type || 'USER',
+        applicationType: isAgentApplication ? 'AGENT' : 'USER',
+        workflowTransition: true,
+        forced: force,
       },
     });
     
@@ -568,7 +775,12 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
       application_id: id,
       status,
       old_status: oldStatus,
-      message: `Application ${id} status updated from ${oldStatus} to ${status}`
+      application_type: isAgentApplication ? 'AGENT' : 'USER',
+      workflow_instance_id: transitionResult.workflowInstanceId,
+      message: transitionResult.message,
+      warnings: transitionResult.warnings,
+      from_state: transitionResult.fromState,
+      to_state: transitionResult.toState
     });
   } catch (err) {
     console.error('[INTEGRATION] Update status failed:', err);

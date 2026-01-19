@@ -23,6 +23,9 @@ export class Product {
   @Column({ name: 'show_in_listing', type: 'bit', default: true })
   showInListing!: boolean;
 
+  @Column({ name: 'target_audience', type: 'varchar', length: 20, default: 'both' })
+  targetAudience!: string;
+
   @Column({ name: 'is_active', type: 'bit', default: true })
   isActive!: boolean;
 

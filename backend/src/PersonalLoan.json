@@ -1,6 +1,7 @@
 {
   "version": 1,
   "productKey": "personal_loan",
+  "icon": "AccountBalance",
   "title": "Personal Loan Application",
   "description": "Apply for a personal loan to finance your needs. Complete the application with your financial details and receive a credit decision.",
   "shortDescription": "Quick and easy personal loan application process",
@@ -16,13 +17,13 @@
       {
         "key": "APPLICATION",
         "label": "Application",
-        "editableBy": ["user", "agent"],
+        "editableBy": ["user", "agent", "admin", "ops"],
         "transitions": [{ "to": "SUBMITTED", "action": "submit" }]
       },
       {
         "key": "SUBMITTED",
         "label": "Submitted",
-        "editableBy": [],
+        "editableBy": ["admin", "ops"],
         "transitions": [{ "to": "UNDER_REVIEW", "action": "start_review" }]
       },
       {
@@ -109,9 +110,28 @@
     },
 
     {
+      "key": "payslip",
+      "title": "Payslip Details",
+      "description": "Enter the deductions shown on your latest payslip. These will be used to calculate your net salary. If a line does not apply, leave it at 0.",
+      "fields": [
+        { "key": "taxation", "label": "Taxation", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
+        { "key": "union_fees", "label": "Union Fees", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
+        { "key": "pension_provident", "label": "Pension/Provident", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
+        { "key": "medical_aid", "label": "Medical Aid", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
+        { "key": "assurance", "label": "Assurance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
+        { "key": "payslip_admin_orders", "label": "Admin Orders", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
+        { "key": "garnishee_orders", "label": "Garnishee Orders", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
+        { "key": "other_deductions", "label": "Other Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
+        { "key": "housing_deductions", "label": "Housing Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
+        { "key": "vehicle_deductions", "label": "Vehicle Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
+        { "key": "non_current_month_deductions", "label": "Non-current Month Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 }
+      ]
+    },
+
+    {
       "key": "income",
       "title": "Income",
-      "description": "Provide your monthly income details. Enter 0 for items that do not apply.",
+      "description": "Provide your monthly income details. Your net salary will be automatically calculated based on your gross income, allowances, and payslip deductions entered in the previous section.",
       "fields": [
         { "key": "income_type", "label": "Income Type", "type": "dropdown", "optionsCategory": "income_type", "required": true, "userside": true, "help": "Salary earners require 3-month bank statement. Commission/variable income requires 6-month statement." },
         { "key": "gross_monthly_salary", "label": "Gross Monthly Salary", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
@@ -122,8 +142,8 @@
         { "key": "overtime_and_non_recurring_income", "label": "Overtime & Non-recurring Income", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
         { "key": "commission_six_months_average", "label": "Commission (6-month average)", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
         { "key": "maintenance", "label": "Maintenance Income", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "deductions", "label": "Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "net_salary", "label": "Net Salary", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "prefillFromKyc": "employment.total_monthly_income" },
+        { "key": "net_salary_info", "label": "Net Salary Calculation", "type": "info", "content": "Your net salary is automatically calculated as: Gross Salary + All Allowances - Total Payslip Deductions", "userside": true },
+        { "key": "net_salary", "label": "Net Salary (Auto-calculated)", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "readonly": true, "calculated": true, "prefillFromKyc": "employment.total_monthly_income" },
         { "key": "rental_income", "label": "Rental Income", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
         { "key": "other_income", "label": "Other Income", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
       ]
@@ -187,7 +207,8 @@
         { 
           "key": "outstanding_balance", 
           "label": "Outstanding Balance", 
-          "type": "numeric", 
+          "type": "numeric",
+          "format": "currency",
           "min": 0, 
           "required": true, 
           "userside": true,
@@ -201,7 +222,8 @@
         { 
           "key": "monthly_repayments", 
           "label": "Monthly Repayments", 
-          "type": "numeric", 
+          "type": "numeric",
+          "format": "currency",
           "min": 0, 
           "required": true, 
           "userside": true,
@@ -215,7 +237,8 @@
         { 
           "key": "total_value_credit", 
           "label": "Total Value of Credit", 
-          "type": "numeric", 
+          "type": "numeric",
+          "format": "currency",
           "min": 0, 
           "required": true, 
           "userside": true,
@@ -262,7 +285,8 @@
         { 
           "key": "market_value", 
           "label": "Market Value", 
-          "type": "numeric", 
+          "type": "numeric",
+          "format": "currency",
           "min": 0, 
           "required": true, 
           "userside": true,
@@ -302,7 +326,8 @@
         { 
           "key": "insurance_surrender_value", 
           "label": "Surrender Value", 
-          "type": "numeric", 
+          "type": "numeric",
+          "format": "currency",
           "min": 0, 
           "required": true, 
           "userside": true,
@@ -379,24 +404,6 @@
         { "key": "retail_credit_monthly_payment", "label": "Retail Credit - Monthly Payment", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
       ]
     },
-    {
-      "key": "payslip",
-      "title": "Payslip Details",
-      "description": "Enter the deductions shown on your payslip. If a line does not apply, leave it at 0.",
-      "fields": [
-        { "key": "taxation", "label": "Taxation", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
-        { "key": "union_fees", "label": "Union Fees", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
-        { "key": "pension_provident", "label": "Pension/Provident", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
-        { "key": "medical_aid", "label": "Medical Aid", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
-        { "key": "assurance", "label": "Assurance", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
-        { "key": "payslip_admin_orders", "label": "Admin Orders", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
-        { "key": "garnishee_orders", "label": "Garnishee Orders", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
-        { "key": "other_deductions", "label": "Other Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
-        { "key": "housing_deductions", "label": "Housing Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
-        { "key": "vehicle_deductions", "label": "Vehicle Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 },
-        { "key": "non_current_month_deductions", "label": "Non-current Month Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "defaultValue": 0 }
-      ]
-    },
     
     {
       "key": "consent",
@@ -408,6 +415,66 @@
           "type": "boolean",
           "required": true,
           "userside": true
+        }
+      ]
+    },
+    {
+      "key": "admin_decision",
+      "title": "Admin Decision",
+      "description": "Approval or rejection details (Admin/Ops only)",
+      "restrictedToRoles": ["admin", "ops"],
+      "visibleWhen": {
+        "any": [
+          { "fieldKey": "app.status", "operator": "in", "value": ["UNDER_REVIEW", "APPROVED", "REJECTED", "REFERRED", "ACCEPTED", "PROCESSING", "FULFILLMENT"] }
+        ]
+      },
+      "fields": [
+        {
+          "key": "approved_amount",
+          "label": "Approved Loan Amount (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "interest_rate",
+          "label": "Interest Rate (%)",
+          "type": "numeric",
+          "min": 0,
+          "max": 100,
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "loan_term_months",
+          "label": "Loan Term (Months)",
+          "type": "numeric",
+          "min": 1,
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "monthly_payment",
+          "label": "Monthly Instalment (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "rejection_reason",
+          "label": "Rejection Reason",
+          "type": "text",
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "admin_notes",
+          "label": "Admin Notes",
+          "type": "text",
+          "required": false,
+          "userside": false
         }
       ]
     }

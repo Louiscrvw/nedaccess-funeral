@@ -1,0 +1,117 @@
+﻿CURRENT,TO BE
+Title,Title
+Applicant name,Language
+Applicant surname,Surname
+Applicant ID,Gender
+Applicant Gender,First Name
+Applicant Cell,Initials
+Applicant Email,ID Number
+Applicant Address Line 1,Date of Birth
+Applicant Address Line 2,Tel W
+Applicant Suburb,Cell
+Applicant City,Tel H
+Applicant Postal Code,Email
+Applicant Employer,Postal Address1
+Applicant Occupation,Postal Address2
+Main Insured Title,Suburb
+Main Insured Language,Town
+Main Insured Surname,Code
+Main Insured Gender,Employer
+Main Insured First Name,Oupation
+Main Insured Initials,Plan
+Main Insured ID Number,Cover Amount A
+Main Insured Date of Birth,Cover Amount B
+Main Insured Tel W,Cover Amount C
+Main Insured Cell,Spouse Surname
+Main Insured Tel H,Spouse first name
+Main Insured Email,Spouse ID
+Main Insured Postal Address1,Spouse DOB
+Main Insured Postal Address2,Child Surname
+Main Insured Suburb,Child first name
+Main Insured Town,Child ID
+Main Insured Code,Child DOB
+Main Insured Employer,Child 2 Surname
+Main Insured Occupation,Child 2 first name
+Plan,Child 2 ID
+Cover Amount A,Child 2 DOB
+Cover Amount B,Child 3 Surname
+Cover Amount C,Child 3 first name
+Spouse Surname,Child 3 ID
+Spouse first name,Child 3 DOB
+Spouse ID,Child 4 Surname
+Spouse DOB,Child 4 first name
+Child Surname,Child 4 ID
+Child first name,Child 4 DOB
+Child ID,Child 5 Surname
+Child DOB,Child 5 first name
+Child 2 Surname,Child 5 ID
+Child 2 first name,Child 5DOB
+Child 2 ID,Child 6 Surname
+Child 2 DOB,Child 6 first name
+Child 3 Surname,Child 6 ID
+Child 3 first name,Child 6 DOB
+Child 3 ID,Child 7 Surname
+Child 3 DOB,Child 7 first name
+Child 4 Surname,Child 7 ID
+Child 4 first name,Child 7 DOB
+Child 4 ID,Child 8 Surname
+Child 4 DOB,Child 8 first name
+Child 5 Surname,Child 8 ID
+Child 5 first name,Child 8 DOB
+Child 5 ID,Child 9 Surname
+Child 5DOB,Child 9 first name
+,Child 9 ID
+Child 6 Surname,Child 9 DOB
+Child 6 first name,Father Surname
+Child 6 ID,Father first name
+Child 6 DOB,Father ID
+Child 7 Surname,Father DOB
+Child 7 first name,Mother Surname
+Child 7 ID,Mother first name
+Child 7 DOB,Mother ID
+Child 8 Surname,Mother DOB
+Child 8 first name,Father-inlaw Surname
+Child 8 ID,Father-Inlaw first name
+Child 8 DOB,Father-Inlaw ID
+Child 9 Surname,Father-Inlaw DOB
+Child 9 first name,Mother-Inlaw Surname
+Child 9 ID,Mother-Inlaw first name
+Child 9 DOB,Mother-Inlaw ID
+Father Surname,Mother-Inlaw DOB
+Father first name,Beneficiary Relation
+Father ID,Beneficiary Surname
+Father DOB,Beneficiary First name
+Mother Surname,Beneficiary ID
+Mother first name,Beneficiary DOB
+Mother ID,Bank
+Mother DOB,Branch
+Father-inlaw Surname,Branch Code
+Father-Inlaw first name,Aount Number
+Father-Inlaw ID,Type of Aount
+Father-Inlaw DOB,Debit Order Date
+Mother-Inlaw Surname,Consultant Surname
+Mother-Inlaw first name,Consultant First name
+Mother-Inlaw ID,Staff Number
+Mother-Inlaw DOB,Premium
+Beneficiary Relation,Ppayer Surname
+Beneficiary Surname,Ppayer First name
+Beneficiary First name,Ppayer ID
+Beneficiary ID,Date Captured
+Beneficiary DOB,Unique code
+Bank,Bank confirmation attachment URL
+Branch,Passport/ID attatchment URL
+Branch Code,
+Account Number,
+Type of Account,
+Debit Order Date,
+Consultant Surname,
+Consultant First name,
+Staff Number,
+Premium,
+Ppayer Surname,
+Ppayer First name,
+Ppayer ID,
+Date Captured,
+Unique code,
+Bank confirmation attachment URL,
+Passport/ID attatchment URL,

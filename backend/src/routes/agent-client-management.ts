@@ -360,6 +360,8 @@ router.get('/agents/clients', requireAuth, requireAgentOrOwner(), async (req: Au
       id: c.id,
       email: c.email,
       cellPhone: c.cell_phone,
+      firstName: c.first_name,
+      lastName: c.last_name,
       onboardedByAgentId: c.onboarded_by_agent_id,
       kycStatus: c.kyc_status,
       kycPassedAt: c.kyc_passed_at,

@@ -48,14 +48,21 @@ export async function getOrInitWorkflowInstance(productKey: string, applicationI
   // For new workflow instances, check the actual application status
   // This handles cases where applications were submitted before workflow was properly integrated
   let initialState = def.initial;
+  let actualUserId = userId;
+  
   if (applicationId) {
     try {
       const tableName = isAgentApplication ? 'agent_applications' : 'applications';
       const statusRows = await AppDataSource.query(
-        `SELECT status FROM ${tableName} WHERE id=@0`,
+        `SELECT status, user_id FROM ${tableName} WHERE id=@0`,
         [applicationId]
       );
       const appStatus = statusRows[0]?.status;
+      
+      // Extract user_id from application if not provided
+      if (!actualUserId && statusRows[0]?.user_id) {
+        actualUserId = String(statusRows[0].user_id);
+      }
       
       // If the application has a status that's a valid workflow state, use that
       if (appStatus && def.states.some(s => s.key === appStatus)) {
@@ -71,9 +78,10 @@ export async function getOrInitWorkflowInstance(productKey: string, applicationI
   const result = await QWorkflow.insertWorkflowInstance({
     productKey,
     ...(applicationId !== undefined ? { applicationId } : {}),
-    ...(userId !== undefined ? { userId } : {}),
+    ...(actualUserId !== undefined ? { userId: actualUserId } : {}),
     currentState: initialState,
     isAgentApplication,
+    contextJson: JSON.stringify({ createdAt: new Date().toISOString(), productKey }), // Initialize context
   });
   return result[0];
 }
@@ -392,14 +400,25 @@ async function sendWorkflowTransitionEmail(params: {
         break;
         
       case 'APPROVED':
+        // Get offer details from application_answers if available
+        const { applications: QApplications } = await import('../queries');
+        const approvedOffer = await QApplications.getOfferFromApplication(applicationId);
+        
         const approvedData: any = {
           email,
           applicationId,
           productName: productName || productKey,
         };
+        
+        // Include loan terms if available
+        if (approvedOffer?.interest_rate) approvedData.interestRate = approvedOffer.interest_rate.toString();
+        if (approvedOffer?.monthly_payment) approvedData.monthlyPayment = `N$ ${approvedOffer.monthly_payment.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        if (approvedOffer?.approved_amount) approvedData.approvedAmount = `N$ ${approvedOffer.approved_amount.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        if (approvedOffer?.loan_term_months) approvedData.loanTerm = approvedOffer.loan_term_months.toString();
         if (notes) approvedData.adminNotes = notes;
+        
         await emailModule.sendApplicationApproved(approvedData);
-        console.log(`[WORKFLOW_EMAIL] Sent APPROVED notification to ${email} for app ${applicationId}`);
+        console.log(`[WORKFLOW_EMAIL] Sent APPROVED notification to ${email} for app ${applicationId} with offer details`);
         break;
         
       case 'REJECTED':

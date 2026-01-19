@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AdminApi } from '../../lib/api';
+import { AdminApi, ProductsApi } from '../../lib/api';
 import { 
   Box, 
   Typography, 
@@ -21,7 +21,13 @@ import {
   CircularProgress,
   Alert,
   Tabs,
-  Tab
+  Tab,
+  TextField,
+  Button,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem
 } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import AdminLayout from '../../components/AdminLayout';
@@ -47,17 +53,38 @@ export function SubmittedApplicationsPage() {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [filters, setFilters] = useState({
+    productKey: '',
+    agentId: '',
+    clientName: '',
+    fromDate: '',
+    toDate: '',
+  });
 
   const { data, isLoading, error } = useQuery({ 
-    queryKey: ['adminSubmitted', page + 1, rowsPerPage, statusFilter], 
+    queryKey: ['adminSubmitted', page + 1, rowsPerPage, statusFilter, filters], 
     queryFn: () => {
-      const status = statusFilter === 'all' ? undefined : statusFilter;
-      return AdminApi.listSubmittedApplications(page + 1, rowsPerPage, status).then(r => r.data);
+      const apiFilters: any = {
+        status: statusFilter === 'all' ? undefined : statusFilter,
+      };
+      if (filters.productKey) apiFilters.productKey = filters.productKey;
+      if (filters.agentId) apiFilters.agentId = filters.agentId;
+      if (filters.clientName) apiFilters.clientName = filters.clientName;
+      if (filters.fromDate) apiFilters.fromDate = filters.fromDate;
+      if (filters.toDate) apiFilters.toDate = filters.toDate;
+      
+      return AdminApi.listSubmittedApplications(page + 1, rowsPerPage, apiFilters).then(r => r.data);
     }
+  });
+
+  const { data: productsData } = useQuery({
+    queryKey: ['products'],
+    queryFn: () => ProductsApi.list()
   });
 
   const items: Application[] = data?.items ?? [];
   const total = data?.total ?? 0;
+  const products = productsData ?? [];
 
   const handleChangePage = (_event: unknown, newPage: number) => {
     setPage(newPage);
@@ -89,7 +116,7 @@ export function SubmittedApplicationsPage() {
   const getSourceBadge = (source: string) => {
     return source === 'agent' 
       ? <Chip size="small" label="Agent" color="primary" variant="outlined" />
-      : <Chip size="small" label="Self-Service" color="default" variant="outlined" />;
+      : <Chip size="small" label="Self-Service" color="info" variant="outlined" />;
   };
 
   const getStatusColor = (status: string): 'default' | 'primary' | 'secondary' | 'success' | 'warning' | 'error' | 'info' => {
@@ -111,7 +138,7 @@ export function SubmittedApplicationsPage() {
       case 'PENDING_INFORMATION':
         return 'warning';
       default:
-        return 'default';
+        return 'secondary';
     }
   };
 
@@ -138,6 +165,71 @@ export function SubmittedApplicationsPage() {
               />
             ))}
           </Tabs>
+        </Card>
+
+        {/* Filter Panel */}
+        <Card sx={{ mb: 2, p: 2 }}>
+          <Stack spacing={2}>
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+              <TextField
+                label="Client Name"
+                value={filters.clientName}
+                onChange={(e) => setFilters({ ...filters, clientName: e.target.value })}
+                fullWidth
+                size="small"
+                placeholder="Search by name or email"
+                sx={{ flex: 1 }}
+              />
+              <FormControl fullWidth size="small" sx={{ flex: 1 }}>
+                <InputLabel>Product</InputLabel>
+                <Select
+                  value={filters.productKey}
+                  onChange={(e) => setFilters({ ...filters, productKey: e.target.value })}
+                  label="Product"
+                >
+                  <MenuItem value="">All Products</MenuItem>
+                  {products.map((product) => (
+                    <MenuItem key={product.key} value={product.key}>
+                      {product.name}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <TextField
+                label="From Date"
+                type="date"
+                value={filters.fromDate}
+                onChange={(e) => setFilters({ ...filters, fromDate: e.target.value })}
+                InputLabelProps={{ shrink: true }}
+                fullWidth
+                size="small"
+                sx={{ flex: 0.8 }}
+              />
+              <TextField
+                label="To Date"
+                type="date"
+                value={filters.toDate}
+                onChange={(e) => setFilters({ ...filters, toDate: e.target.value })}
+                InputLabelProps={{ shrink: true }}
+                fullWidth
+                size="small"
+                sx={{ flex: 0.8 }}
+              />
+              <Button
+                variant="outlined"
+                onClick={() => setFilters({
+                  productKey: '',
+                  agentId: '',
+                  clientName: '',
+                  fromDate: '',
+                  toDate: '',
+                })}
+                sx={{ minWidth: 120 }}
+              >
+                Clear Filters
+              </Button>
+            </Stack>
+          </Stack>
         </Card>
 
         <Card>

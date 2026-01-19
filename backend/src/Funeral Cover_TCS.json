@@ -1,6 +1,7 @@
 {
   "version": 1,
   "productKey": "funeral_cover_tcs",
+  "icon": "Shield",
   "title": "MyCover - Funeral Cover",
   "description": "Application for MyCover Funeral with dynamic plan selection and dependant capture",
 

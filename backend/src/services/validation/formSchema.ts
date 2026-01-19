@@ -90,6 +90,7 @@ export const sectionSchema = z.object({
   itemLabel: z.string().optional(),
   maxItems: z.number().int().positive().optional(), // Max number of repeater items
   visibleWhen: conditionSchema.optional(), // Conditional section visibility
+  restrictedToRoles: z.array(z.string()).optional(), // Role-based access control
   fields: z.array(fieldSchema).optional()
 }).refine(s => s.type === 'repeater' ? !s.fields || Array.isArray(s.fields) : true, {
   message: 'Repeater sections can include fields; regular sections must include fields array'
@@ -169,6 +170,31 @@ export function validateFormJson(json: unknown) {
   for (const st of wf.states) {
     if (st.editableBy && st.editableBy.some((r) => typeof r !== 'string' || r.trim().length === 0)) {
       return { valid: false, issues: { workflow: { state: st.key, editableBy: { _errors: ['editableBy must contain non-empty role strings'] } } } } as any;
+    }
+  }
+  // Strengthen: ensure restrictedToRoles contains only valid role values
+  const validRoles = ['user', 'agent', 'admin', 'ops'];
+  if (res.data.sections) {
+    for (const section of res.data.sections) {
+      if ('restrictedToRoles' in section && section.restrictedToRoles) {
+        const invalidRoles = section.restrictedToRoles.filter(
+          (r: string) => !validRoles.includes(r)
+        );
+        if (invalidRoles.length > 0) {
+          return {
+            valid: false,
+            issues: {
+              sections: {
+                [section.key]: {
+                  restrictedToRoles: {
+                    _errors: [`Invalid roles: ${invalidRoles.join(', ')}. Valid roles are: ${validRoles.join(', ')}`]
+                  }
+                }
+              }
+            }
+          } as any;
+        }
+      }
     }
   }
   // Strengthen: ensure each field key is unique across sections

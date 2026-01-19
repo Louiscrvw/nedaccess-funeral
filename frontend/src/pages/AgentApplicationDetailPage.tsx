@@ -61,10 +61,10 @@ export default function AgentApplicationDetailPage() {
     enabled: !!id,
   });
 
-  function getStatusColor(status: string): 'default' | 'primary' | 'success' | 'warning' | 'error' {
+  function getStatusColor(status: string): 'secondary' | 'primary' | 'success' | 'warning' | 'error' {
     switch (status?.toUpperCase()) {
       case 'DRAFT':
-        return 'default';
+        return 'secondary';
       case 'SUBMITTED':
       case 'PENDING_REVIEW':
         return 'primary';
@@ -76,7 +76,7 @@ export default function AgentApplicationDetailPage() {
       case 'CANCELLED':
         return 'error';
       default:
-        return 'default';
+        return 'secondary';
     }
   }
 

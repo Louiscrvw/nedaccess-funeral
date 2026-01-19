@@ -1,6 +1,7 @@
 {
   "version": 5,
   "productKey": "funeral_cover",
+  "icon": "Favorite",
   "title": "NNLA Funeral Plan Application Form",
   "description": "Application for Funeral Plan coverage with multiple plan options",
   "userside": false,
@@ -82,64 +83,6 @@
           "type": "dropdown",
           "required": true,
           "optionsCategory": "yes_no"
-        }
-      ]
-    },
-    {
-      "key": "policy_split_preview",
-      "title": "Policy Generation Preview",
-      "description": "Based on your cover amount selection, the following policies will be generated",
-      "fields": [
-        {
-          "key": "total_policies_count",
-          "label": "Total Policies to Generate",
-          "type": "numeric",
-          "readonly": true,
-          "helperText": "Calculated automatically based on cover amounts selected"
-        },
-        {
-          "key": "policy_breakdown",
-          "label": "Policy Breakdown",
-          "type": "text",
-          "readonly": true,
-          "helperText": "Shows how the total cover will be split across policies"
-        }
-      ]
-    },
-    {
-      "key": "generated_policies",
-      "title": "Generated Policies",
-      "description": "Each policy entry below represents a separate policy submission",
-      "type": "repeater",
-      "itemLabel": "Policy",
-      "fields": [
-        {
-          "key": "policy_number",
-          "label": "Policy Number",
-          "type": "text",
-          "required": true,
-          "helperText": "Unique policy number for this submission"
-        },
-        {
-          "key": "cover_amount",
-          "label": "Cover Amount (N$)",
-          "type": "numeric",
-          "required": true,
-          "readonly": true
-        },
-        {
-          "key": "plan_type",
-          "label": "Plan Type",
-          "type": "text",
-          "required": true,
-          "readonly": true
-        },
-        {
-          "key": "policy_status",
-          "label": "Status",
-          "type": "dropdown",
-          "optionsCategory": "policy_status",
-          "required": true
         }
       ]
     },
@@ -485,22 +428,6 @@
           "label": "Occupation",
           "type": "text",
           "prefillFromKyc": "employment.occupation",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "language",
-          "label": "Preferred Language",
-          "type": "dropdown",
-          "optionsCategory": "languages",
           "visibleWhen": {
             "all": [
               { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
@@ -1239,62 +1166,6 @@
       "description": "Banking details for debit order",
       "fields": [
         {
-          "key": "payer_different",
-          "label": "Is Premium Payer different from Account Holder?",
-          "type": "dropdown",
-          "optionsCategory": "yes_no",
-          "required": true
-        },
-        {
-          "key": "payer_surname",
-          "label": "Premium Payer Surname",
-          "type": "text",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "payment.payer_different", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "payment.payer_different", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "payer_first_name",
-          "label": "Premium Payer First Name",
-          "type": "text",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "payment.payer_different", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "payment.payer_different", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "payer_id",
-          "label": "Premium Payer ID Number",
-          "type": "text",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "payment.payer_different", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "payment.payer_different", "operator": "eq", "value": "yes" }
-            ]
-          },
-          "validation": {
-            "pattern": "^[0-9]{11}$",
-            "message": "ID number must be exactly 11 digits"
-          }
-        },
-        {
           "key": "account_holder",
           "label": "Account Holder Name",
           "type": "text",
@@ -1309,24 +1180,22 @@
         {
           "key": "bank",
           "label": "Bank Name",
-          "type": "text",
+          "type": "dropdown",
+          "optionsCategory": "bank_name",
           "required": true
         },
         {
           "key": "branch",
           "label": "Branch Name",
-          "type": "text",
-          "required": true
+          "type": "dropdown",
+          "optionsCategory": "bank_branch",
+          "dependsOn": "payment.bank",
+          "required": true,
+          "helperText": "Select your bank first to see available branches"
         },
         {
           "key": "account_number",
           "label": "Account Number",
-          "type": "text",
-          "required": true
-        },
-        {
-          "key": "branch_code",
-          "label": "Branch Code",
           "type": "text",
           "required": true
         },
@@ -1355,6 +1224,7 @@
           "key": "individual_premium",
           "label": "Individual Plan Premium (N$)",
           "type": "numeric",
+          "format": "currency",
           "readonly": true,
           "visibleWhen": {
             "all": [
@@ -1367,6 +1237,7 @@
           "key": "family_premium",
           "label": "Family Plan Premium (N$)",
           "type": "numeric",
+          "format": "currency",
           "readonly": true,
           "visibleWhen": {
             "all": [
@@ -1379,6 +1250,7 @@
           "key": "parents_premium",
           "label": "Parents Plan Premium (N$)",
           "type": "numeric",
+          "format": "currency",
           "readonly": true,
           "visibleWhen": {
             "all": [
@@ -1403,6 +1275,7 @@
           "key": "extended_premium",
           "label": "Extended Family Premium (N$)",
           "type": "numeric",
+          "format": "currency",
           "readonly": true,
           "visibleWhen": {
             "all": [
@@ -1427,9 +1300,69 @@
           "key": "total_monthly_premium",
           "label": "Total Monthly Premium (N$)",
           "type": "numeric",
+          "format": "currency",
           "readonly": true,
           "required": true,
           "helperText": "Total of all selected plans"
+        }
+      ]
+    },
+    {
+      "key": "policy_split_preview",
+      "title": "Policy Generation Preview",
+      "description": "Based on your cover amount selection, the following policies will be generated",
+      "fields": [
+        {
+          "key": "total_policies_count",
+          "label": "Total Policies to Generate",
+          "type": "numeric",
+          "readonly": true,
+          "helperText": "Calculated automatically based on cover amounts selected"
+        },
+        {
+          "key": "policy_breakdown",
+          "label": "Policy Breakdown",
+          "type": "text",
+          "readonly": true,
+          "helperText": "Shows how the total cover will be split across policies"
+        }
+      ]
+    },
+    {
+      "key": "generated_policies",
+      "title": "Generated Policies",
+      "description": "Each policy entry below represents a separate policy submission",
+      "type": "repeater",
+      "itemLabel": "Policy",
+      "fields": [
+        {
+          "key": "policy_number",
+          "label": "Policy Number",
+          "type": "text",
+          "required": true,
+          "helperText": "Unique policy number for this submission"
+        },
+        {
+          "key": "cover_amount",
+          "label": "Cover Amount (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": true,
+          "readonly": true
+        },
+        {
+          "key": "plan_type",
+          "label": "Plan Type",
+          "type": "text",
+          "required": true,
+          "readonly": true
+        },
+        {
+          "key": "policy_status",
+          "label": "Status",
+          "type": "dropdown",
+          "optionsCategory": "policy_status",
+          "required": true
         }
       ]
     },
@@ -1685,21 +1618,7 @@
   },
   
   "documents": [
-    {
-      "key": "id_document",
-      "label": "Certified Copy of ID/Passport (Main Insured)",
-      "required": true,
-      "visibleWhen": {
-        "all": [
-          { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
-        ]
-      },
-      "requiredWhen": {
-        "all": [
-          { "fieldKey": "main_insured.different_from_applicant", "operator": "eq", "value": "yes" }
-        ]
-      }
-    },
+
     {
       "key": "banking_details",
       "label": "Proof of Banking Details",

@@ -103,6 +103,24 @@ function formatSectionName(section: string): string {
     .join(' ');
 }
 
+/**
+ * Format document key for display
+ * Maps technical doc_key values to user-friendly labels
+ */
+function formatDocKeyLabel(docKey: string): string {
+  const labels: Record<string, string> = {
+    'id_document_front': 'ID Document (Front)',
+    'id_document_back': 'ID Document (Back)',
+    'selfie': 'Selfie Photo',
+    'liveness_video': 'Liveness Video',
+    'proof_of_residence': 'Proof of Residence',
+    'passport': 'Passport',
+    'drivers_license_front': 'Driver\'s License (Front)',
+    'drivers_license_back': 'Driver\'s License (Back)',
+  };
+  return labels[docKey] || docKey?.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) || 'Unknown';
+}
+
 export function ApplicationReviewPage() {
   const { applicationId } = useParams<{ applicationId: string }>();
   const queryClient = useQueryClient();
@@ -250,7 +268,7 @@ export function ApplicationReviewPage() {
     },
   });
 
-  // OCR retry mutation
+  // OCR retry mutation (per-document)
   const retryOcrMutation = useMutation({
     mutationFn: async ({ documentId }: { documentId: number }) => {
       await AdminApi.retryDocumentOcr(applicationId!, documentId);
@@ -261,6 +279,24 @@ export function ApplicationReviewPage() {
     },
     onError: (error: any) => {
       logger.error('ADMIN', 'Failed to retry OCR', { applicationId, error });
+      showError('OCR Retry Failed', error?.response?.data?.message || error.message);
+    },
+  });
+
+  // OCR retry mutation (all documents)
+  const retryAllOcrMutation = useMutation({
+    mutationFn: async () => {
+      const response = await AdminApi.retryOcr(applicationId!, { clearExisting: true });
+      return response.data;
+    },
+    onSuccess: (result) => {
+      logger.info('ADMIN', 'OCR retry for all documents queued', { applicationId, stats: result.stats });
+      showInfo('OCR Retry Queued', `Processing queued for ${result.stats.documentsQueued} document(s). Cleared ${result.stats.ocrRecordsCleared} old record(s).`);
+      refetchOcr();
+      queryClient.invalidateQueries({ queryKey: ['incomeVerification', applicationId] });
+    },
+    onError: (error: any) => {
+      logger.error('ADMIN', 'Failed to retry all OCR', { applicationId, error });
       showError('OCR Retry Failed', error?.response?.data?.message || error.message);
     },
   });
@@ -288,6 +324,21 @@ export function ApplicationReviewPage() {
     transitionMutation.mutate({ action, notes: transitionNotes || undefined });
   };
 
+  const handleDownloadKycDocument = async (documentId: number) => {
+    try {
+      const response = await AdminApi.issueKycDocumentDownload({ documentId });
+      const downloadUrl = response.data.url;
+      
+      // Open download in new tab
+      window.open(downloadUrl, '_blank');
+      
+      showInfo('Download Ready', 'Document download initiated');
+    } catch (error: any) {
+      logger.error('ADMIN', 'Failed to download KYC document', { documentId, error });
+      showError('Download Failed', error?.response?.data?.message || 'Failed to generate download link');
+    }
+  };
+
   if (isLoading) {
     return (
       <AdminLayout>
@@ -311,6 +362,7 @@ export function ApplicationReviewPage() {
   const sections = data.sections || [];
   const documents = data.documents || [];
   const kyc = data.kyc || {};
+  const kycDocuments = data.kycDocuments || [];
   const status = application?.status || 'UNKNOWN';
   
   // Use workflow actions to determine available transitions
@@ -535,19 +587,19 @@ export function ApplicationReviewPage() {
                             <Chip
                               label={application.kyc_session_status}
                               size="small"
-                              color={application.kyc_session_status === 'PASSED' ? 'success' : 'default'}
+                              color={application.kyc_session_status === 'PASSED' ? 'success' : 'secondary' }
                             />
                           ) : application?.kyc_status ? (
                             <Chip
                               label={application.kyc_status}
                               size="small"
-                              color={application.kyc_status === 'VERIFIED' || application.kyc_status === 'PASSED' ? 'success' : 'default'}
+                              color={application.kyc_status === 'VERIFIED' || application.kyc_status === 'PASSED' ? 'success' : 'secondary' }
                             />
                           ) : kyc?.session?.status ? (
                             <Chip
                               label={kyc.session.status}
                               size="small"
-                              color={kyc.session.status === 'PASSED' ? 'success' : 'default'}
+                              color={kyc.session.status === 'PASSED' ? 'success' : 'secondary' }
                             />
                           ) : (data?.application?.user?.kyc || data?.application?.user?.profile?.kyc_data) ? (
                             <Chip
@@ -650,7 +702,7 @@ export function ApplicationReviewPage() {
                                     width: '40%',
                                     pl: 2
                                   }}>
-                                    {fieldName.replace(/_/g, ' ')}
+                                    {fieldName?.replace(/_/g, ' ') || 'N/A'}
                                   </TableCell>
                                   <TableCell>
                                     {formattedValue}
@@ -682,7 +734,7 @@ export function ApplicationReviewPage() {
                       return (
                         <Box key={index} sx={{ mb: 3 }}>
                           <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 2, textTransform: 'capitalize' }}>
-                            {section.section_key.replace(/_/g, ' ')}
+                            {section.section_key?.replace(/_/g, ' ') || 'Unknown Section'}
                           </Typography>
                           
                           {sectionData.length === 0 ? (
@@ -704,7 +756,7 @@ export function ApplicationReviewPage() {
                                         {Object.entries(item).map(([key, value]) => (
                                           <TableRow key={key}>
                                             <TableCell sx={{ fontWeight: 600, textTransform: 'capitalize', width: '40%' }}>
-                                              {key.replace(/_/g, ' ')}
+                                              {key?.replace(/_/g, ' ') || 'N/A'}
                                             </TableCell>
                                             <TableCell>
                                               {typeof value === 'number' && (key.includes('amount') || key.includes('value') || key.includes('installment') || key.includes('outstanding'))
@@ -744,7 +796,7 @@ export function ApplicationReviewPage() {
                             {doc.doc_key?.replace(/_/g, ' ').toUpperCase()}
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {doc.mime_type} • {(doc.size_bytes / 1024).toFixed(2)} KB
+                            {doc.mime_type} â€¢ {(doc.size_bytes / 1024).toFixed(2)} KB
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
                             Uploaded: {formatDateTimeDMY(doc.created_at)}
@@ -808,7 +860,7 @@ export function ApplicationReviewPage() {
                             <Chip
                               label={kyc.session.status}
                               size="small"
-                              color={kyc.session.status === 'PASSED' ? 'success' : kyc.session.status === 'FAILED' ? 'error' : 'default'}
+                              color={kyc.session.status === 'PASSED' ? 'success' : kyc.session.status === 'FAILED' ? 'error' : 'secondary' }
                             />
                           ) : (
                             <Chip
@@ -822,11 +874,11 @@ export function ApplicationReviewPage() {
                       <TableRow>
                         <TableCell sx={{ fontWeight: 600 }}>Verification Type</TableCell>
                         <TableCell>
-                          {application?.onboarded_by_agent_id ? (
-                            <Chip label="Agent Verified" size="small" color="primary" />
-                          ) : (
-                            <Chip label="Self-Service" size="small" color="default" />
-                          )}
+                        {application?.onboarded_by_agent_id ? (
+                          <Chip label="Agent Verified" size="small" color="primary" />
+                        ) : (
+                          <Chip label="Self-Service" size="small" color="info" />
+                        )}
                         </TableCell>
                       </TableRow>
                       {application?.agent_email && (
@@ -1159,6 +1211,49 @@ export function ApplicationReviewPage() {
                   </CardContent>
                 </Card>
               )}
+
+              {/* KYC Documents */}
+              {kycDocuments && kycDocuments.length > 0 && (
+                <Card variant="outlined">
+                  <CardContent>
+                    <Typography variant="h6" sx={{ mb: 2 }}>KYC Documents</Typography>
+                    <Stack spacing={2}>
+                      {kycDocuments.map((doc: any) => (
+                        <Box
+                          key={doc.id}
+                          sx={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            p: 2,
+                            border: 1,
+                            borderColor: 'divider',
+                            borderRadius: 1,
+                          }}
+                        >
+                          <Box>
+                            <Typography variant="body1" sx={{ fontWeight: 600 }}>
+                              {formatDocKeyLabel(doc.docKey)}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              Uploaded: {formatDateTimeDMY(doc.createdAt)}
+                            </Typography>
+                          </Box>
+                          <Tooltip title="Download Document">
+                            <IconButton
+                              size="small"
+                              color="primary"
+                              onClick={() => handleDownloadKycDocument(doc.id)}
+                            >
+                              <DownloadIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
+                      ))}
+                    </Stack>
+                  </CardContent>
+                </Card>
+              )}
             </Stack>
           </TabPanel>
 
@@ -1186,9 +1281,7 @@ export function ApplicationReviewPage() {
                           label={incomeVerificationData.verification.status} 
                           color={
                             incomeVerificationData.verification.status === 'PASSED' ? 'success' :
-                            incomeVerificationData.verification.status === 'FLAGGED' ? 'warning' :
-                            'default'
-                          }
+                            incomeVerificationData.verification.status === 'FLAGGED' ? 'warning' : 'secondary' }
                           sx={{ fontWeight: 600 }}
                         />
                       </Box>
@@ -1354,7 +1447,18 @@ export function ApplicationReviewPage() {
           {/* Tab 7: OCR Results */}
           {canAccessOcr && (
             <TabPanel value={currentTab} index={6}>
-              <Typography variant="h6" sx={{ mb: 2 }}>OCR Results</Typography>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+                <Typography variant="h6">OCR Results</Typography>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  startIcon={<PlayArrowIcon />}
+                  onClick={() => retryAllOcrMutation.mutate()}
+                  disabled={retryAllOcrMutation.isPending || !application}
+                >
+                  Retry All OCR
+                </Button>
+              </Stack>
               
               {ocrLoading ? (
                 <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>

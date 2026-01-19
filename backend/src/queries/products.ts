@@ -9,18 +9,16 @@ export async function listProducts(filters?: {
   active?: boolean;
   listed?: boolean;
 }) {
-  const active = filters?.active ?? true;
-  const listed = filters?.listed ?? true;
-  
-  let sql = 'SELECT id, key_slug as product_key, name, short_description, is_active, show_in_listing FROM products';
+  let sql = 'SELECT id, key_slug as product_key, name, COALESCE(short_description, description) as short_description, is_active, show_in_listing, target_audience FROM products';
   const where: string[] = [];
-  
-  if (active) where.push('is_active=1');
-  if (listed) where.push('show_in_listing=1');
-  
+
+  // Only apply filters if explicitly set to true
+  if (filters?.active === true) where.push('is_active=1');
+  if (filters?.listed === true) where.push('show_in_listing=1');
+
   if (where.length) sql += ' WHERE ' + where.join(' AND ');
   sql += ' ORDER BY name';
-  
+
   return runQuery<any>(sql, []);
 }
 

@@ -18,31 +18,36 @@ router.get('/', requireAuth, async (req, res) => {
   try {
     const rows = await QProducts.listProducts({ active, listed });
     
-    // Filter products based on user role and userside property
-    const isAgent = req.user?.roles?.includes('agent') || req.user?.roles?.includes('admin');
+    // Determine user role
+    const userRoles = req.user?.roles || [];
+    const isUser = userRoles.includes('user');
+    const isAgent = userRoles.includes('agent');
+    const isAdmin = userRoles.includes('admin');
+    const isOps = userRoles.includes('ops');
     
-    // Load form schemas to check userside property
-    const filteredProducts = [];
-    for (const product of rows) {
-      try {
-        const form = await fetchForm(product.product_key);
-        
-        // If product is marked agent-only (userside: false), only show to agents
-        if (form && (form as any).userside === false && !isAgent) {
-          continue; // Skip this product for non-agents
-        }
-        
-        filteredProducts.push(product);
-      } catch (err) {
-        // If form fetch fails, include the product anyway (fail open)
-        filteredProducts.push(product);
+    // Filter products based on target_audience (consolidated filtering - no form fetching needed!)
+    const filteredProducts = rows.filter((product: any) => {
+      const audience = product.target_audience || 'both';
+      
+      switch (audience) {
+        case 'user':
+          // User-only products visible to everyone
+          return true;
+        case 'agent':
+          // Agent-only products visible to agents/admins/ops
+          return isAgent || isAdmin || isOps;
+        case 'both':
+          // Available to everyone
+          return true;
+        default:
+          return true;
       }
-    }
+    });
     
     res.json({ products: filteredProducts });
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error(err);
+    console.error('[PRODUCTS] List failed:', err);
     res.status(500).json({ error: 'products_fetch_failed' });
   }
 });

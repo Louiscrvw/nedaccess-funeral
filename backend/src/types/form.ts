@@ -173,6 +173,7 @@ export interface BaseSection {
   title: string;
   description?: string;
   visibleWhen?: Condition | SimpleWhen;
+  restrictedToRoles?: string[];
   fields: Field[];
   apiConfig?: SectionApiConfig;
 }
@@ -183,6 +184,7 @@ export interface RepeaterSection {
   type: 'repeater';
   itemLabel?: string;
   visibleWhen?: Condition | SimpleWhen;
+  restrictedToRoles?: string[];
   fields: Field[];
 }
 

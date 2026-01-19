@@ -1,6 +1,7 @@
 {
   "version": 1,
   "productKey": "test_income_verification",
+  "icon": "Assessment",
   "title": "Income Verification Test",
   "description": "Minimal test form for income verification testing",
   "shortDescription": "Test form for income verification",

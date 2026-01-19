@@ -73,13 +73,22 @@ router.get('/forms/:productKey', requireAuth, requireRole('agent', 'admin', 'ops
 router.get('/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   try {
     const agentId = req.user?.id;
-    const clients = await QUsers.listAgentClients(agentId!);
+    const { search, kycStatus } = req.query;
+    
+    // Build filters object only with defined values
+    const filters: { search?: string; kycStatus?: string } = {};
+    if (search) filters.search = search as string;
+    if (kycStatus) filters.kycStatus = kycStatus as string;
+    
+    const clients = await QUsers.listAgentClients(agentId!, Object.keys(filters).length > 0 ? filters : undefined);
     
     // Map to camelCase for consistency (matching old format)
     const formattedClients = clients.map((c: any) => ({
       id: c.id,
       email: c.email,
       cellPhone: c.cell_phone,
+      firstName: c.first_name,
+      lastName: c.last_name,
       onboardedByAgentId: c.onboarded_by_agent_id,
       kycStatus: c.kyc_status,
       kycPassedAt: c.kyc_passed_at,
@@ -105,7 +114,17 @@ router.get('/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async 
 // GET /agents/applications - List applications created by agent
 router.get('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   try {
-    const applications = await QApplications.getAgentCreatedApplications(req.user!.id);
+    const { productKey, status, fromDate, toDate, clientName } = req.query;
+    
+    // Build filters object only with defined values
+    const filters: { productKey?: string; status?: string; fromDate?: string; toDate?: string; clientName?: string } = {};
+    if (productKey) filters.productKey = productKey as string;
+    if (status) filters.status = status as string;
+    if (fromDate) filters.fromDate = fromDate as string;
+    if (toDate) filters.toDate = toDate as string;
+    if (clientName) filters.clientName = clientName as string;
+    
+    const applications = await QApplications.getAgentCreatedApplications(req.user!.id, Object.keys(filters).length > 0 ? filters : undefined);
     return res.json({ applications });
   } catch (err) {
     console.error(err);

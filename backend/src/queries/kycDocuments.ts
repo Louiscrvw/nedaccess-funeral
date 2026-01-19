@@ -216,7 +216,7 @@ export async function deleteUserKycDocuments(userId: string | number, runner?: Q
  */
 export async function getKycDocumentById(documentId: number | string) {
   return runQuery<any>(
-    'SELECT TOP 1 id, user_id FROM kyc_documents WHERE id=@0 ORDER BY id',
+    'SELECT TOP 1 id, user_id, file_content, file_path, mime_type, size_bytes FROM kyc_documents WHERE id=@0 ORDER BY id',
     [documentId]
   );
 }

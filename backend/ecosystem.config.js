@@ -21,15 +21,6 @@ module.exports = {
       }
     },
     {
-      name: 'textract-worker-staging',
-      cwd: '/var/www/backend-staging/current',
-      script: 'node dist/workers/textractWorker.js',
-      instances: 1,
-      env: {
-        NODE_ENV: 'production'
-      }
-    },
-    {
       name: 'textract-polling-worker-staging',
       cwd: '/var/www/backend-staging/current',
       script: 'node dist/workers/textractPollingWorker.js',

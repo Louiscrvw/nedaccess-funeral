@@ -18,7 +18,18 @@ const router = Router();
  * Token format: kind=appdoc|kycdoc&id=<id>&exp=<unix>&disp=inline|attachment&fn=<filename>&req=<userId>&ak=<apiKeyId>&sig=<hmac>
  */
 router.get('/:token', async (req, res) => {
-  const token = String(req.params.token || '');
+  const encodedToken = String(req.params.token || '');
+  let token: string;
+  try {
+    // Decode base64url token
+    token = Buffer.from(encodedToken, 'base64url').toString('utf-8');
+  } catch (err) {
+    return res.status(400).json({
+      error: 'invalid_token_encoding',
+      message: 'Token must be base64url encoded',
+    });
+  }
+
   let documentType: DocumentType | undefined;
   let documentId: number | undefined;
 

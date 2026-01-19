@@ -323,7 +323,7 @@ export function SftpConfigurationsPage() {
                         <Chip
                           icon={config.enabled ? <CheckCircleIcon /> : undefined}
                           label={config.enabled ? 'Enabled' : 'Disabled'}
-                          color={config.enabled ? 'success' : 'default'}
+                          color={config.enabled ? 'success' : 'secondary' }
                           size="small"
                         />
                       </TableCell>

@@ -47,12 +47,12 @@ import { AdminIncomeVerificationApi, type IncomeVerification } from '../../lib/a
 import AdminLayout from '../../components/AdminLayout';
 import { TransactionDetailsPanel } from '../../components/admin/TransactionDetailsPanel';
 
-const STATUS_COLORS: Record<string, 'success' | 'error' | 'warning' | 'info' | 'default'> = {
+const STATUS_COLORS: Record<string, 'success' | 'error' | 'warning' | 'info' | 'secondary'> = {
   PASSED: 'success',
   FLAGGED: 'error',
   REVIEWED: 'info',
   PENDING: 'warning',
-  ERROR: 'default',
+  ERROR: 'secondary',
 };
 
 const STATUS_ICONS: Record<string, ReactElement> = {

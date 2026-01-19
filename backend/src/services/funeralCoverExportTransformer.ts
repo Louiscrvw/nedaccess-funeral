@@ -57,6 +57,7 @@ interface StandardFuneralCoverRow {
   applicant_occupation: string;
   
   // Core fields (Main Insured - if different from applicant)
+  title: string;
   language: string;
   surname: string;
   gender: string;
@@ -270,6 +271,15 @@ interface ExtendedFuneralCoverRow {
 // ========================================
 
 /**
+ * Convert value to uppercase string
+ * Used for capitalizing all text values in the export
+ */
+function toUpperCase(value: any): string {
+  if (!value) return '';
+  return String(value).toUpperCase();
+}
+
+/**
  * Determine plan type based on answers
  */
 function determinePlanType(answers: Record<string, any>): 'extended' | 'standard' {
@@ -327,11 +337,11 @@ function mapDependantsToMembers(dependants: any[]): MembersData {
     const dep = dependants[i];
     
     if (dep) {
-      members[`member_${idx}_relation`] = String(dep.relationship || '');
-      members[`member_${idx}_surname`] = String(dep.surname || '');
-      members[`member_${idx}_first`] = String(dep.first_name || '');
-      members[`member_${idx}_id`] = String(dep.id_number || '');
-      members[`member_${idx}_dob`] = String(dep.date_of_birth || '');
+      members[`member_${idx}_relation`] = toUpperCase(dep.relationship || '');
+      members[`member_${idx}_surname`] = toUpperCase(dep.surname || '');
+      members[`member_${idx}_first`] = toUpperCase(dep.first_name || '');
+      members[`member_${idx}_id`] = toUpperCase(dep.id_number || '');
+      members[`member_${idx}_dob`] = toUpperCase(dep.date_of_birth || '');
     } else {
       members[`member_${idx}_relation`] = '';
       members[`member_${idx}_surname`] = '';
@@ -436,10 +446,10 @@ function mapChildrenToColumns(children: Array<{
     const child = children[i];
     
     if (child) {
-      cols[`child${idx}_surname`] = child.surname;
-      cols[`child${idx}_first_name`] = child.first_name;
-      cols[`child${idx}_id`] = child.id;
-      cols[`child${idx}_dob`] = child.dob;
+      cols[`child${idx}_surname`] = toUpperCase(child.surname);
+      cols[`child${idx}_first_name`] = toUpperCase(child.first_name);
+      cols[`child${idx}_id`] = toUpperCase(child.id);
+      cols[`child${idx}_dob`] = toUpperCase(child.dob);
     } else {
       cols[`child${idx}_surname`] = '';
       cols[`child${idx}_first_name`] = '';
@@ -538,68 +548,69 @@ function transformForIndividualFamilyParent(
   for (const policy of policies) {
     const row: StandardFuneralCoverRow = {
       // Applicant KYC data (using database column names from getApplicationFullWithIdentity)
-      applicant_title: String(appData.applicant?.identity?.title || ''),
-      applicant_first_name: String(appData.applicant?.identity?.first_name || ''),
-      applicant_surname: String(appData.applicant?.identity?.last_name || ''),
-      applicant_id_number: String(appData.applicant?.identity?.id_number || ''),
+      applicant_title: toUpperCase(appData.applicant?.identity?.title || ''),
+      applicant_first_name: toUpperCase(appData.applicant?.identity?.first_name || ''),
+      applicant_surname: toUpperCase(appData.applicant?.identity?.last_name || ''),
+      applicant_id_number: toUpperCase(appData.applicant?.identity?.id_number || ''),
       applicant_date_of_birth: formatDate(appData.applicant?.identity?.date_of_birth),
-      applicant_gender: String(appData.applicant?.identity?.sex || ''),
-      applicant_cell: String(appData.applicant?.contact?.mobile_number || appData.applicant?.contact?.user_cell_phone || ''),
-      applicant_email: String(appData.applicant?.contact?.email || appData.applicant?.contact?.user_email || ''),
-      applicant_postal_address1: String(appData.applicant?.address?.[0]?.address_line_1 || ''),
-      applicant_postal_address2: String(appData.applicant?.address?.[0]?.address_line_2 || ''),
-      applicant_suburb: String(appData.applicant?.address?.[0]?.suburb || ''),
-      applicant_city: String(appData.applicant?.address?.[0]?.city || ''),
-      applicant_postal_code: String(appData.applicant?.address?.[0]?.postal_code || ''),
-      applicant_employer: String(appData.applicant?.employment?.employer_name || ''),
-      applicant_occupation: String(appData.applicant?.employment?.occupation || ''),
+      applicant_gender: toUpperCase(appData.applicant?.identity?.sex || ''),
+      applicant_cell: toUpperCase(appData.applicant?.contact?.mobile_number || appData.applicant?.contact?.user_cell_phone || ''),
+      applicant_email: toUpperCase(appData.applicant?.contact?.email || appData.applicant?.contact?.user_email || ''),
+      applicant_postal_address1: toUpperCase(appData.applicant?.address?.[0]?.address_line_1 || ''),
+      applicant_postal_address2: toUpperCase(appData.applicant?.address?.[0]?.address_line_2 || ''),
+      applicant_suburb: toUpperCase(appData.applicant?.address?.[0]?.suburb || ''),
+      applicant_city: toUpperCase(appData.applicant?.address?.[0]?.city || ''),
+      applicant_postal_code: toUpperCase(appData.applicant?.address?.[0]?.postal_code || ''),
+      applicant_employer: toUpperCase(appData.applicant?.employment?.employer_name || ''),
+      applicant_occupation: toUpperCase(appData.applicant?.employment?.occupation || ''),
       
       // Core fields (Main Insured)
-      language: String(mainInsured.language || ''),
-      surname: String(mainInsured.surname || ''),
-      gender: String(mainInsured.gender || ''),
-      firstname: String(mainInsured.first_name || ''),
-      initials: String(mainInsured.initials || ''),
-      id_number: String(mainInsured.id_passport || ''),
+      title: toUpperCase(mainInsured.title || ''),
+      language: 'EN', // Hardcoded to EN as per requirements
+      surname: toUpperCase(mainInsured.surname || ''),
+      gender: toUpperCase(mainInsured.gender || ''),
+      firstname: toUpperCase(mainInsured.first_name || ''),
+      initials: toUpperCase(mainInsured.initials || ''),
+      id_number: toUpperCase(mainInsured.id_passport || ''),
       date_of_birth: formatDate(mainInsured.date_of_birth),
-      tel_w: String(mainInsured.tel_work || ''),
-      cell: String(mainInsured.cell || ''),
-      tel_h: String(mainInsured.tel_home || ''),
-      email: String(mainInsured.email || ''),
-      postal_address1: String(mainInsured.postal_address_line1 || ''),
-      postal2: String(mainInsured.postal_address_line2 || ''),
-      suburb: String(mainInsured.suburb || ''),
-      town: String(mainInsured.town || ''),
-      code: String(mainInsured.postal_code || ''),
-      employer: String(mainInsured.employer || ''),
-      occupation: String(mainInsured.occupation || ''),
+      tel_w: toUpperCase(mainInsured.tel_work || ''),
+      cell: toUpperCase(mainInsured.cell || ''),
+      tel_h: toUpperCase(mainInsured.tel_home || ''),
+      email: toUpperCase(mainInsured.email || ''),
+      postal_address1: toUpperCase(mainInsured.postal_address_line1 || ''),
+      postal2: toUpperCase(mainInsured.postal_address_line2 || ''),
+      suburb: toUpperCase(mainInsured.suburb || ''),
+      town: toUpperCase(mainInsured.town || ''),
+      code: toUpperCase(mainInsured.postal_code || ''),
+      employer: toUpperCase(mainInsured.employer || ''),
+      occupation: toUpperCase(mainInsured.occupation || ''),
       cover_amount: Number(policy.cover_amount) || 0,
       
       // Members 1-4
       ...members,
       
       // Banking
-      bank: String(payment.bank || ''),
-      branch: String(payment.branch || ''),
-      branch_code: String(payment.branch_code || ''),
-      account_number: String(payment.account_number || ''),
-      type_of_account: String(payment.account_type || ''),
-      debit_date: String(payment.deduction_date || ''),
+      bank: toUpperCase(payment.bank || ''),
+      branch: toUpperCase(payment.branch || ''),
+      branch_code: toUpperCase(payment.branch_code || ''),
+      account_number: toUpperCase(payment.account_number || ''),
+      type_of_account: toUpperCase(payment.account_type || ''),
+      debit_date: toUpperCase(payment.deduction_date || ''),
       
       // Consultant
-      consultant_surname: String(consultant.surname || ''),
-      consultant_name: String(consultant.first_names || ''),
-      staff_number: String(consultant.staff_code || ''),
+      consultant_surname: toUpperCase(consultant.surname || ''),
+      consultant_name: toUpperCase(consultant.first_names || ''),
+      staff_number: toUpperCase(consultant.staff_code || ''),
       
       // Premium and payer
       premium: Number(payment.premium) || 0,
-      ppayer_surname: ppayerSurname,
-      ppayer_name: ppayerName,
-      ppayer_id: ppayerId,
+      ppayer_surname: toUpperCase(ppayerSurname),
+      ppayer_name: toUpperCase(ppayerName),
+      ppayer_id: toUpperCase(ppayerId),
       
       // Meta
       date_captured: formatDate(created_at),
-      unique_code: String(policy.policy_number)
+      unique_code: toUpperCase(policy.policy_number)
     };
     
     rows.push(row);
@@ -652,101 +663,101 @@ function transformForExtended(
   for (const policy of policies) {
     const row: ExtendedFuneralCoverRow = {
       // Applicant KYC data (using database column names from getApplicationFullWithIdentity)
-      applicant_title: String(appData.applicant?.identity?.title || ''),
-      applicant_first_name: String(appData.applicant?.identity?.first_name || ''),
-      applicant_surname: String(appData.applicant?.identity?.last_name || ''),
-      applicant_id_number: String(appData.applicant?.identity?.id_number || ''),
+      applicant_title: toUpperCase(appData.applicant?.identity?.title || ''),
+      applicant_first_name: toUpperCase(appData.applicant?.identity?.first_name || ''),
+      applicant_surname: toUpperCase(appData.applicant?.identity?.last_name || ''),
+      applicant_id_number: toUpperCase(appData.applicant?.identity?.id_number || ''),
       applicant_date_of_birth: formatDate(appData.applicant?.identity?.date_of_birth),
-      applicant_gender: String(appData.applicant?.identity?.sex || ''),
-      applicant_cell: String(appData.applicant?.contact?.mobile_number || appData.applicant?.contact?.user_cell_phone || ''),
-      applicant_email: String(appData.applicant?.contact?.email || appData.applicant?.contact?.user_email || ''),
-      applicant_postal_address1: String(appData.applicant?.address?.[0]?.address_line_1 || ''),
-      applicant_postal_address2: String(appData.applicant?.address?.[0]?.address_line_2 || ''),
-      applicant_suburb: String(appData.applicant?.address?.[0]?.suburb || ''),
-      applicant_city: String(appData.applicant?.address?.[0]?.city || ''),
-      applicant_postal_code: String(appData.applicant?.address?.[0]?.postal_code || ''),
-      applicant_employer: String(appData.applicant?.employment?.employer_name || ''),
-      applicant_occupation: String(appData.applicant?.employment?.occupation || ''),
+      applicant_gender: toUpperCase(appData.applicant?.identity?.sex || ''),
+      applicant_cell: toUpperCase(appData.applicant?.contact?.mobile_number || appData.applicant?.contact?.user_cell_phone || ''),
+      applicant_email: toUpperCase(appData.applicant?.contact?.email || appData.applicant?.contact?.user_email || ''),
+      applicant_postal_address1: toUpperCase(appData.applicant?.address?.[0]?.address_line_1 || ''),
+      applicant_postal_address2: toUpperCase(appData.applicant?.address?.[0]?.address_line_2 || ''),
+      applicant_suburb: toUpperCase(appData.applicant?.address?.[0]?.suburb || ''),
+      applicant_city: toUpperCase(appData.applicant?.address?.[0]?.city || ''),
+      applicant_postal_code: toUpperCase(appData.applicant?.address?.[0]?.postal_code || ''),
+      applicant_employer: toUpperCase(appData.applicant?.employment?.employer_name || ''),
+      applicant_occupation: toUpperCase(appData.applicant?.employment?.occupation || ''),
       
       // Core fields (Main Insured)
-      title: String(mainInsured.title || ''),
-      language: String(mainInsured.language || ''),
-      surname: String(mainInsured.surname || ''),
-      gender: String(mainInsured.gender || ''),
-      firstname: String(mainInsured.first_name || ''),
-      initials: String(mainInsured.initials || ''),
-      id_number: String(mainInsured.id_passport || ''),
+      title: toUpperCase(mainInsured.title || ''),
+      language: 'EN', // Hardcoded to EN as per requirements
+      surname: toUpperCase(mainInsured.surname || ''),
+      gender: toUpperCase(mainInsured.gender || ''),
+      firstname: toUpperCase(mainInsured.first_name || ''),
+      initials: toUpperCase(mainInsured.initials || ''),
+      id_number: toUpperCase(mainInsured.id_passport || ''),
       date_of_birth: formatDate(mainInsured.date_of_birth),
-      tel_w: String(mainInsured.tel_work || ''),
-      cell: String(mainInsured.cell || ''),
-      tel_h: String(mainInsured.tel_home || ''),
-      email: String(mainInsured.email || ''),
-      postal_address1: String(mainInsured.postal_address_line1 || ''),
-      postal2: String(mainInsured.postal_address_line2 || ''),
-      suburb: String(mainInsured.suburb || ''),
-      town: String(mainInsured.town || ''),
-      code: String(mainInsured.postal_code || ''),
-      employer: String(mainInsured.employer || ''),
-      occupation: String(mainInsured.occupation || ''),
+      tel_w: toUpperCase(mainInsured.tel_work || ''),
+      cell: toUpperCase(mainInsured.cell || ''),
+      tel_h: toUpperCase(mainInsured.tel_home || ''),
+      email: toUpperCase(mainInsured.email || ''),
+      postal_address1: toUpperCase(mainInsured.postal_address_line1 || ''),
+      postal2: toUpperCase(mainInsured.postal_address_line2 || ''),
+      suburb: toUpperCase(mainInsured.suburb || ''),
+      town: toUpperCase(mainInsured.town || ''),
+      code: toUpperCase(mainInsured.postal_code || ''),
+      employer: toUpperCase(mainInsured.employer || ''),
+      occupation: toUpperCase(mainInsured.occupation || ''),
       
       // Plan and cover amounts
-      plan: extendedPlanType,
+      plan: toUpperCase(extendedPlanType),
       cover_amount_a: Number(policy.cover_amount) || 0,
       cover_amount_b: 0, // TODO: Determine logic for split cover amounts
       cover_amount_c: 0,
       
       // Spouse
-      spouse_surname: String(familyMembers.spouse_surname || ''),
-      spouse_first_name: String(familyMembers.spouse_first_name || ''),
-      spouse_id: String(familyMembers.spouse_id_passport || ''),
+      spouse_surname: toUpperCase(familyMembers.spouse_surname || ''),
+      spouse_first_name: toUpperCase(familyMembers.spouse_first_name || ''),
+      spouse_id: toUpperCase(familyMembers.spouse_id_passport || ''),
       spouse_dob: formatDate(familyMembers.spouse_date_of_birth),
       
       // Children 1-9
       ...childrenCols,
       
       // Parents
-      father_surname: father.surname,
-      father_first_name: father.first_name,
-      father_id: father.id,
-      father_dob: father.dob,
-      mother_surname: mother.surname,
-      mother_first_name: mother.first_name,
-      mother_id: mother.id,
-      mother_dob: mother.dob,
-      father_inlaw_surname: fatherInLaw.surname,
-      father_inlaw_first_name: fatherInLaw.first_name,
-      father_inlaw_id: fatherInLaw.id,
-      father_inlaw_dob: fatherInLaw.dob,
-      mother_inlaw_surname: motherInLaw.surname,
-      mother_inlaw_first_name: motherInLaw.first_name,
-      mother_inlaw_id: motherInLaw.id,
-      mother_inlaw_dob: motherInLaw.dob,
+      father_surname: toUpperCase(father.surname),
+      father_first_name: toUpperCase(father.first_name),
+      father_id: toUpperCase(father.id),
+      father_dob: toUpperCase(father.dob),
+      mother_surname: toUpperCase(mother.surname),
+      mother_first_name: toUpperCase(mother.first_name),
+      mother_id: toUpperCase(mother.id),
+      mother_dob: toUpperCase(mother.dob),
+      father_inlaw_surname: toUpperCase(fatherInLaw.surname),
+      father_inlaw_first_name: toUpperCase(fatherInLaw.first_name),
+      father_inlaw_id: toUpperCase(fatherInLaw.id),
+      father_inlaw_dob: toUpperCase(fatherInLaw.dob),
+      mother_inlaw_surname: toUpperCase(motherInLaw.surname),
+      mother_inlaw_first_name: toUpperCase(motherInLaw.first_name),
+      mother_inlaw_id: toUpperCase(motherInLaw.id),
+      mother_inlaw_dob: toUpperCase(motherInLaw.dob),
       
       // Beneficiary
-      beneficiary_relation: String(beneficiary.relationship || ''),
-      beneficiary_surname: String(beneficiary.surname || ''),
-      beneficiary_first_name: String(beneficiary.first_name || ''),
-      beneficiary_id: String(beneficiary.id_number || ''),
+      beneficiary_relation: toUpperCase(beneficiary.relationship || ''),
+      beneficiary_surname: toUpperCase(beneficiary.surname || ''),
+      beneficiary_first_name: toUpperCase(beneficiary.first_name || ''),
+      beneficiary_id: toUpperCase(beneficiary.id_number || ''),
       beneficiary_dob: '', // Not collected in form
       
       // Banking
-      bank: String(payment.bank || ''),
-      branch: String(payment.branch || ''),
-      branch_code: String(payment.branch_code || ''),
-      account_number: String(payment.account_number || ''),
-      type_of_account: String(payment.account_type || ''),
-      debit_date: String(payment.deduction_date || ''),
+      bank: toUpperCase(payment.bank || ''),
+      branch: toUpperCase(payment.branch || ''),
+      branch_code: toUpperCase(payment.branch_code || ''),
+      account_number: toUpperCase(payment.account_number || ''),
+      type_of_account: toUpperCase(payment.account_type || ''),
+      debit_date: toUpperCase(payment.deduction_date || ''),
       
       // Consultant
-      consultant_surname: String(consultant.surname || ''),
-      consultant_name: String(consultant.first_names || ''),
-      staff_number: String(consultant.staff_code || ''),
+      consultant_surname: toUpperCase(consultant.surname || ''),
+      consultant_name: toUpperCase(consultant.first_names || ''),
+      staff_number: toUpperCase(consultant.staff_code || ''),
       
       // Premium and payer
       premium: Number(payment.premium) || 0,
-      ppayer_surname: ppayerSurname,
-      ppayer_name: ppayerName,
-      ppayer_id: ppayerId,
+      ppayer_surname: toUpperCase(ppayerSurname),
+      ppayer_name: toUpperCase(ppayerName),
+      ppayer_id: toUpperCase(ppayerId),
       
       // Documents
       bank_confirmation_attachment_url: docUrls.bank_confirmation,
@@ -754,7 +765,7 @@ function transformForExtended(
       
       // Meta
       date_captured: formatDate(created_at),
-      unique_code: String(policy.policy_number)
+      unique_code: toUpperCase(policy.policy_number)
     };
     
     rows.push(row);
@@ -792,42 +803,26 @@ export async function transformFuneralCoverToRows(appData: ApplicationData): Pro
   if (planType === 'extended') {
     rows = transformForExtended(appData, policies);
     headers = [
-      // Applicant KYC columns
-      { id: 'applicant_title', title: 'Applicant Title' },
-      { id: 'applicant_first_name', title: 'Applicant First Name' },
-      { id: 'applicant_surname', title: 'Applicant Surname' },
-      { id: 'applicant_id_number', title: 'Applicant ID Number' },
-      { id: 'applicant_date_of_birth', title: 'Applicant Date of Birth' },
-      { id: 'applicant_gender', title: 'Applicant Gender' },
-      { id: 'applicant_cell', title: 'Applicant Cell' },
-      { id: 'applicant_email', title: 'Applicant Email' },
-      { id: 'applicant_postal_address1', title: 'Applicant Address Line 1' },
-      { id: 'applicant_postal_address2', title: 'Applicant Address Line 2' },
-      { id: 'applicant_suburb', title: 'Applicant Suburb' },
-      { id: 'applicant_city', title: 'Applicant City' },
-      { id: 'applicant_postal_code', title: 'Applicant Postal Code' },
-      { id: 'applicant_employer', title: 'Applicant Employer' },
-      { id: 'applicant_occupation', title: 'Applicant Occupation' },
-      // Main Insured columns (if different from applicant)
-      { id: 'title', title: 'Main Insured Title' },
-      { id: 'language', title: 'Main Insured Language' },
-      { id: 'surname', title: 'Main Insured Surname' },
-      { id: 'gender', title: 'Main Insured Gender' },
-      { id: 'firstname', title: 'Main Insured First Name' },
-      { id: 'initials', title: 'Main Insured Initials' },
-      { id: 'id_number', title: 'Main Insured ID Number' },
-      { id: 'date_of_birth', title: 'Main Insured Date of Birth' },
-      { id: 'tel_w', title: 'Main Insured Tel W' },
-      { id: 'cell', title: 'Main Insured Cell' },
-      { id: 'tel_h', title: 'Main Insured Tel H' },
-      { id: 'email', title: 'Main Insured Email' },
-      { id: 'postal_address1', title: 'Main Insured Postal Address1' },
-      { id: 'postal2', title: 'Main Insured Postal Address2' },
-      { id: 'suburb', title: 'Main Insured Suburb' },
-      { id: 'town', title: 'Main Insured Town' },
-      { id: 'code', title: 'Main Insured Code' },
-      { id: 'employer', title: 'Main Insured Employer' },
-      { id: 'occupation', title: 'Main Insured Occupation' },
+      // Main Insured columns (new order - no prefixes)
+      { id: 'title', title: 'Title' },
+      { id: 'language', title: 'Language' },
+      { id: 'surname', title: 'Surname' },
+      { id: 'gender', title: 'Gender' },
+      { id: 'firstname', title: 'First Name' },
+      { id: 'initials', title: 'Initials' },
+      { id: 'id_number', title: 'ID Number' },
+      { id: 'date_of_birth', title: 'Date of Birth' },
+      { id: 'tel_w', title: 'Tel W' },
+      { id: 'cell', title: 'Cell' },
+      { id: 'tel_h', title: 'Tel H' },
+      { id: 'email', title: 'Email' },
+      { id: 'postal_address1', title: 'Postal Address1' },
+      { id: 'postal2', title: 'Postal Address2' },
+      { id: 'suburb', title: 'Suburb' },
+      { id: 'town', title: 'Town' },
+      { id: 'code', title: 'Code' },
+      { id: 'employer', title: 'Employer' },
+      { id: 'occupation', title: 'Oupation' }, // Note: typo matches CSV
       { id: 'plan', title: 'Plan' },
       { id: 'cover_amount_a', title: 'Cover Amount A' },
       { id: 'cover_amount_b', title: 'Cover Amount B' },
@@ -871,8 +866,8 @@ export async function transformFuneralCoverToRows(appData: ApplicationData): Pro
       { id: 'bank', title: 'Bank' },
       { id: 'branch', title: 'Branch' },
       { id: 'branch_code', title: 'Branch Code' },
-      { id: 'account_number', title: 'Account Number' },
-      { id: 'type_of_account', title: 'Type of Account' },
+      { id: 'account_number', title: 'Aount Number' }, // Note: typo matches CSV
+      { id: 'type_of_account', title: 'Type of Aount' }, // Note: typo matches CSV
       { id: 'debit_date', title: 'Debit Order Date' },
       { id: 'consultant_surname', title: 'Consultant Surname' },
       { id: 'consultant_name', title: 'Consultant First name' },
@@ -889,41 +884,26 @@ export async function transformFuneralCoverToRows(appData: ApplicationData): Pro
   } else {
     rows = transformForIndividualFamilyParent(appData, policies);
     headers = [
-      // Applicant KYC columns
-      { id: 'applicant_title', title: 'Applicant Title' },
-      { id: 'applicant_first_name', title: 'Applicant First Name' },
-      { id: 'applicant_surname', title: 'Applicant Surname' },
-      { id: 'applicant_id_number', title: 'Applicant ID Number' },
-      { id: 'applicant_date_of_birth', title: 'Applicant Date of Birth' },
-      { id: 'applicant_gender', title: 'Applicant Gender' },
-      { id: 'applicant_cell', title: 'Applicant Cell' },
-      { id: 'applicant_email', title: 'Applicant Email' },
-      { id: 'applicant_postal_address1', title: 'Applicant Address Line 1' },
-      { id: 'applicant_postal_address2', title: 'Applicant Address Line 2' },
-      { id: 'applicant_suburb', title: 'Applicant Suburb' },
-      { id: 'applicant_city', title: 'Applicant City' },
-      { id: 'applicant_postal_code', title: 'Applicant Postal Code' },
-      { id: 'applicant_employer', title: 'Applicant Employer' },
-      { id: 'applicant_occupation', title: 'Applicant Occupation' },
-      // Main Insured columns (if different from applicant)
-      { id: 'language', title: 'Main Insured Language' },
-      { id: 'surname', title: 'Main Insured Surname' },
-      { id: 'gender', title: 'Main Insured Gender' },
-      { id: 'firstname', title: 'Main Insured First Name' },
-      { id: 'initials', title: 'Main Insured Initials' },
-      { id: 'id_number', title: 'Main Insured ID Number' },
-      { id: 'date_of_birth', title: 'Main Insured Date of Birth' },
-      { id: 'tel_w', title: 'Main Insured Tel W' },
-      { id: 'cell', title: 'Main Insured Cell' },
-      { id: 'tel_h', title: 'Main Insured Tel H' },
-      { id: 'email', title: 'Main Insured Email' },
-      { id: 'postal_address1', title: 'Main Insured Postal Address1' },
-      { id: 'postal2', title: 'Main Insured Postal Address2' },
-      { id: 'suburb', title: 'Main Insured Suburb' },
-      { id: 'town', title: 'Main Insured Town' },
-      { id: 'code', title: 'Main Insured Code' },
-      { id: 'employer', title: 'Main Insured Employer' },
-      { id: 'occupation', title: 'Main Insured Occupation' },
+      // Main Insured columns (new order - no prefixes, Title first)
+      { id: 'title', title: 'Title' },
+      { id: 'language', title: 'Language' },
+      { id: 'surname', title: 'Surname' },
+      { id: 'gender', title: 'Gender' },
+      { id: 'firstname', title: 'First Name' },
+      { id: 'initials', title: 'Initials' },
+      { id: 'id_number', title: 'ID Number' },
+      { id: 'date_of_birth', title: 'Date of Birth' },
+      { id: 'tel_w', title: 'Tel W' },
+      { id: 'cell', title: 'Cell' },
+      { id: 'tel_h', title: 'Tel H' },
+      { id: 'email', title: 'Email' },
+      { id: 'postal_address1', title: 'Postal Address1' },
+      { id: 'postal2', title: 'Postal Address2' },
+      { id: 'suburb', title: 'Suburb' },
+      { id: 'town', title: 'Town' },
+      { id: 'code', title: 'Code' },
+      { id: 'employer', title: 'Employer' },
+      { id: 'occupation', title: 'Oupation' }, // Note: typo matches CSV
       { id: 'cover_amount', title: 'Cover Amount' },
       ...Array.from({ length: 4 }, (_, i) => {
         const idx = i + 1;
@@ -938,17 +918,17 @@ export async function transformFuneralCoverToRows(appData: ApplicationData): Pro
       { id: 'bank', title: 'Bank' },
       { id: 'branch', title: 'Branch' },
       { id: 'branch_code', title: 'Branch Code' },
-      { id: 'account_number', title: 'Account Number' },
-      { id: 'type_of_account', title: 'Type of Account' },
-      { id: 'debit_date', title: 'Debit Date' },
+      { id: 'account_number', title: 'Aount Number' }, // Note: typo matches CSV
+      { id: 'type_of_account', title: 'Type of Aount' }, // Note: typo matches CSV
+      { id: 'debit_date', title: 'Debit Order Date' },
       { id: 'consultant_surname', title: 'Consultant Surname' },
-      { id: 'consultant_name', title: 'Consultant Name' },
+      { id: 'consultant_name', title: 'Consultant First name' },
       { id: 'staff_number', title: 'Staff Number' },
       { id: 'premium', title: 'Premium' },
       { id: 'ppayer_surname', title: 'Ppayer Surname' },
-      { id: 'ppayer_name', title: 'Ppayer Name' },
-      { id: 'ppayer_id', title: 'Ppayer Id' },
-      { id: 'date_captured', title: 'Date captured' },
+      { id: 'ppayer_name', title: 'Ppayer First name' },
+      { id: 'ppayer_id', title: 'Ppayer ID' },
+      { id: 'date_captured', title: 'Date Captured' },
       { id: 'unique_code', title: 'Unique code' }
     ];
   }

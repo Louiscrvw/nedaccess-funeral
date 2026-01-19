@@ -48,21 +48,24 @@ async function loadProduct(productFile: string): Promise<void> {
 
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
+  // Determine target_audience from form JSON
+  const targetAudience = json.userside === false ? 'agent' : 'both';
+
   // Upsert product
   let prod = await AppDataSource.query('SELECT TOP 1 id FROM products WHERE key_slug=@0', [productKey]);
   if (!prod.length) {
     await AppDataSource.query(
-      'INSERT INTO products (key_slug, name, description, is_active, show_in_listing, short_description) VALUES (@0,@1,@2,@3,@4,@5)',
-      [productKey, name, description || null, 1, showInListing ? 1 : 0, shortDescription || null]
+      'INSERT INTO products (key_slug, name, description, is_active, show_in_listing, short_description, target_audience) VALUES (@0,@1,@2,@3,@4,@5,@6)',
+      [productKey, name, description || null, 1, showInListing ? 1 : 0, shortDescription || null, targetAudience]
     );
     prod = await AppDataSource.query('SELECT TOP 1 id FROM products WHERE key_slug=@0', [productKey]);
-    console.log(`Created product: ${productKey}`);
+    console.log(`Created product: ${productKey} (target_audience: ${targetAudience})`);
   } else {
     await AppDataSource.query(
-      'UPDATE products SET name=@0, description=@1, show_in_listing=@2, short_description=@3, updated_at=GETUTCDATE() WHERE id=@4', 
-      [name, description || null, showInListing ? 1 : 0, shortDescription || null, prod[0].id]
+      'UPDATE products SET name=@0, description=@1, show_in_listing=@2, short_description=@3, target_audience=@4, updated_at=GETUTCDATE() WHERE id=@5',
+      [name, description || null, showInListing ? 1 : 0, shortDescription || null, targetAudience, prod[0].id]
     );
-    console.log(`Updated product: ${productKey}`);
+    console.log(`Updated product: ${productKey} (target_audience: ${targetAudience})`);
   }
   const productId = Number(prod[0].id);
 

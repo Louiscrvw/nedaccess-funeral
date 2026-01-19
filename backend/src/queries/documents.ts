@@ -611,3 +611,117 @@ export async function checkApplicationDocumentExistsByIdAndAppId(documentId: num
 		[documentId, applicationId]
 	);
 }
+
+/**
+ * Mark OCR records as superseded for an application
+ * @param applicationId - Application ID
+ * @param docKeys - Optional array of doc_keys to filter
+ * @returns Number of rows affected
+ */
+export async function supersedeOcrRecords(
+  applicationId: number,
+  docKeys?: string[]
+): Promise<{ rowsAffected: number }> {
+  // First get the OCR record IDs that will be deleted
+  const checkSql = `
+    SELECT COUNT(*) as count
+    FROM document_ocr 
+    WHERE application_document_id IN (
+      SELECT id FROM application_documents 
+      WHERE application_id = @0
+      ${docKeys && docKeys.length > 0 ? `AND doc_key IN (${docKeys.map((_, i) => `@${i + 1}`).join(',')})` : ''}
+    )
+  `;
+  
+  const params = docKeys && docKeys.length > 0 ? [applicationId, ...docKeys] : [applicationId];
+  const countResult = await runQuery<any>(checkSql, params);
+  const rowCount = countResult.length > 0 ? parseInt(countResult[0].count) : 0;
+  
+  if (rowCount > 0) {
+    // First delete income_verifications that reference document_ocr (foreign key constraint)
+    const deleteIncomeVerificationsSql = `
+      DELETE FROM income_verifications
+      WHERE document_ocr_id IN (
+        SELECT ocr.id
+        FROM document_ocr ocr
+        JOIN application_documents ad ON ad.id = ocr.application_document_id
+        WHERE ad.application_id = @0
+        ${docKeys && docKeys.length > 0 ? `AND ad.doc_key IN (${docKeys.map((_, i) => `@${i + 1}`).join(',')})` : ''}
+      )
+    `;
+    await runQuery<any>(deleteIncomeVerificationsSql, params);
+    
+    // Second, delete dependent OCR review records (foreign key constraint)
+    const deleteReviewsSql = `
+      DELETE FROM application_ocr_reviews
+      WHERE document_ocr_id IN (
+        SELECT ocr.id
+        FROM document_ocr ocr
+        JOIN application_documents ad ON ad.id = ocr.application_document_id
+        WHERE ad.application_id = @0
+        ${docKeys && docKeys.length > 0 ? `AND ad.doc_key IN (${docKeys.map((_, i) => `@${i + 1}`).join(',')})` : ''}
+      )
+    `;
+    await runQuery<any>(deleteReviewsSql, params);
+    
+    // Finally, DELETE old OCR records to allow new PENDING records to be created
+    const deleteOcrSql = `
+      DELETE FROM document_ocr 
+      WHERE application_document_id IN (
+        SELECT id FROM application_documents 
+        WHERE application_id = @0
+        ${docKeys && docKeys.length > 0 ? `AND doc_key IN (${docKeys.map((_, i) => `@${i + 1}`).join(',')})` : ''}
+      )
+    `;
+    await runQuery<any>(deleteOcrSql, params);
+  }
+  
+  return { rowsAffected: rowCount };
+}
+
+/**
+ * Delete income verifications for an application
+ * @param applicationId - Application ID
+ * @returns Number of rows affected
+ */
+export async function deleteIncomeVerifications(
+  applicationId: number
+): Promise<{ rowsAffected: number }> {
+  // First check how many will be deleted
+  const countResult = await runQuery<any>(
+    `SELECT COUNT(*) as count FROM income_verifications WHERE application_id = @0`,
+    [applicationId]
+  );
+  const rowCount = countResult.length > 0 ? parseInt(countResult[0].count) : 0;
+  
+  if (rowCount > 0) {
+    // Perform the delete
+    await runQuery<any>(
+      `DELETE FROM income_verifications WHERE application_id = @0`,
+      [applicationId]
+    );
+  }
+  
+  return { rowsAffected: rowCount };
+}
+
+/**
+ * Get OCR statistics for an application
+ * @param applicationId - Application ID
+ * @returns Array of OCR records with doc_key, status, and updated_at
+ */
+export async function getOcrStatsByApplication(
+  applicationId: number
+): Promise<Array<{ doc_key: string; status: string; updated_at: Date }>> {
+  return runQuery<any>(
+    `SELECT 
+      ad.doc_key,
+      ocr.status,
+      ocr.updated_at
+    FROM document_ocr ocr
+    JOIN application_documents ad ON ad.id = ocr.application_document_id
+    WHERE ad.application_id = @0
+    ORDER BY ocr.created_at DESC`,
+    [applicationId]
+  );
+}

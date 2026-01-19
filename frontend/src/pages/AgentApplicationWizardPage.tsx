@@ -37,23 +37,48 @@ import {
   TableBody,
   TableRow,
   TableCell,
-  IconButton
+  IconButton,
+  Grid,
+  InputAdornment
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveIcon from '@mui/icons-material/Save';
 import SendIcon from '@mui/icons-material/Send';
 import EditIcon from '@mui/icons-material/Edit';
+import { 
+  AccountBalance as AccountBalanceIcon,
+  Favorite as FavoriteIcon,
+  Shield as ShieldIcon,
+  AccountBalanceWallet as AccountBalanceWalletIcon,
+  Assessment as AssessmentIcon
+} from '@mui/icons-material';
 import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, ApplicationsApi, AgentProfileApi } from '../lib/api';
 import logger from '../lib/logger';
 import SignatureField from '../components/SignatureField';
 import { DependentDropdownField } from '../components/DependentDropdownField';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useFormVisibility } from '../hooks/useFormVisibility';
+import { useNetSalaryCalculation } from '../hooks/useNetSalaryCalculation';
 import { validateAnswerKeys, validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
 import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
 import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
 import { extractSchemaDefaults, mergeDefaultsWithAnswers } from '../lib/formSchemaUtils';
 import type { FormJson } from '../types/form';
+
+// Map icon names from JSON to actual MUI icon components
+const PRODUCT_ICON_MAP: Record<string, React.ComponentType<any>> = {
+  AccountBalance: AccountBalanceIcon,
+  Favorite: FavoriteIcon,
+  Shield: ShieldIcon,
+  AccountBalanceWallet: AccountBalanceWalletIcon,
+  Assessment: AssessmentIcon,
+};
+
+// Helper to get icon component
+function getProductIcon(iconName?: string) {
+  if (!iconName) return AccountBalanceIcon; // default
+  return PRODUCT_ICON_MAP[iconName] || AccountBalanceIcon;
+}
 
 // Wrapper for DependentDropdownField that works with plain state (non-react-hook-form)
 function DependentDropdownFieldWrapper({ 
@@ -176,13 +201,10 @@ function handleNumericChange(
   const numValue = parseFloat(value);
   
   if (!isNaN(numValue)) {
-    // Apply min constraint
-    if (field.min !== undefined && numValue < field.min) {
-      onChange(field.min);
-      return;
-    }
+    // DON'T apply min constraint during typing - only on blur
+    // This allows users to type intermediate values (e.g., typing "2024" when min is 1900)
     
-    // Apply max constraint
+    // Apply max constraint to prevent overflow
     if (field.max !== undefined && numValue > field.max) {
       onChange(field.max);
       return;
@@ -208,16 +230,28 @@ function handleNumericBlur(
     return;
   }
   
-  // If string, parse to number
-  if (typeof currentValue === 'string') {
-    const numValue = parseFloat(currentValue);
-    if (isNaN(numValue)) {
-      const defaultValue = field.min !== undefined ? field.min : 0;
-      onChange(defaultValue);
-    } else {
-      onChange(numValue);
-    }
+  // Parse to number (handles both string and number inputs)
+  const numValue = typeof currentValue === 'string' ? parseFloat(currentValue) : currentValue;
+  
+  if (isNaN(numValue)) {
+    const defaultValue = field.min !== undefined ? field.min : 0;
+    onChange(defaultValue);
+    return;
   }
+  
+  // Apply min constraint on blur
+  if (field.min !== undefined && numValue < field.min) {
+    onChange(field.min);
+    return;
+  }
+  
+  // Apply max constraint on blur
+  if (field.max !== undefined && numValue > field.max) {
+    onChange(field.max);
+    return;
+  }
+  
+  onChange(numValue);
 }
 
 // DropdownField component that handles both static options and lookup data
@@ -554,6 +588,11 @@ function RepeaterEditor({
               });
             }}
             inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
+            slotProps={{
+              input: field.format === 'currency' ? {
+                startAdornment: <InputAdornment position="start">N$</InputAdornment>
+              } : undefined
+            }}
             sx={{ '& .MuiInputBase-input': { py: 1 } }}
           />
         </TableCell>
@@ -706,6 +745,11 @@ function RepeaterEditor({
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
                             inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
+                            slotProps={{
+                              input: field.format === 'currency' ? {
+                                startAdornment: <InputAdornment position="start">N$</InputAdornment>
+                              } : undefined
+                            }}
                           />
                         )}
                       />
@@ -997,7 +1041,7 @@ function RepeaterEditor({
                           <TableCell key={f.key}>
                             {row?.[f.key] !== undefined && row?.[f.key] !== null && row?.[f.key] !== '' 
                               ? truncateText(row?.[f.key], 30)
-                              : '—'
+                              : 'â€”'
                             }
                           </TableCell>
                         ));
@@ -1037,9 +1081,9 @@ function RepeaterEditor({
 interface Client {
   id: number;
   email: string;
-  first_name: string;
-  last_name: string;
-  cell_phone: string;
+  firstName: string;
+  lastName: string;
+  cellPhone: string;
 }
 
 interface Product {
@@ -1297,11 +1341,11 @@ export function AgentApplicationWizardPage() {
 
   // Format a readable label for client options
   const formatClientLabel = useCallback((c: any) => {
-    const first = c?.first_name ?? c?.firstName ?? '';
-    const last = c?.last_name ?? c?.lastName ?? '';
+    const first = c?.firstName ?? c?.first_name ?? '';
+    const last = c?.lastName ?? c?.last_name ?? '';
     const combinedName = `${first} ${last}`.trim();
-    const primary = combinedName || c?.name || c?.full_name || c?.email || c?.cell_phone || 'Client';
-    const secondaryParts = [c?.email, c?.cell_phone].filter(Boolean);
+    const primary = combinedName || c?.name || c?.full_name || c?.email || c?.cellPhone || c?.cell_phone || 'Client';
+    const secondaryParts = [c?.email, c?.cellPhone || c?.cell_phone].filter(Boolean);
     return secondaryParts.length ? `${primary} (${secondaryParts.join(' * ')})` : primary;
   }, []);
 
@@ -1561,6 +1605,9 @@ export function AgentApplicationWizardPage() {
     
     loadSectionData();
   }, [editMode, applicationId, formSchema?.schema?.sections, sectionDataMap]);
+
+  // Auto-calculate net salary for Personal Loan applications
+  useNetSalaryCalculation({ formData, formSchema, setFormData });
 
   // Helper function to calculate policy split (mirrors backend logic)
   const calculatePolicySplit = useCallback((
@@ -2273,7 +2320,7 @@ export function AgentApplicationWizardPage() {
         
         // Show detailed error message
         const errorMessage = failures.length > 0
-          ? `Please fill in all required fields:\n${failures.map((f: any) => `• ${f.path}: ${f.message}`).join('\n')}`
+          ? `Please fill in all required fields:\n${failures.map((f: any) => `â€¢ ${f.path}: ${f.message}`).join('\n')}`
           : 'Please fill in all required fields';
         
         showError('Validation Failed', errorMessage);
@@ -2475,21 +2522,12 @@ export function AgentApplicationWizardPage() {
   };
 
   const handleFieldChange = (fieldKey: string, value: any) => {
-    console.log(`[FIELD_CHANGE] ${fieldKey} changed to:`, value);
-    
     setFormData(prev => {
       // First, update the changed field
       const updated = {
         ...prev,
         [fieldKey]: value
       };
-      
-      console.log(`[FIELD_CHANGE] Updated formData keys:`, Object.keys(updated).length);
-      console.log(`[FIELD_CHANGE] Sample updated data:`, {
-        changedField: fieldKey,
-        newValue: value,
-        sampleFields: Object.keys(updated).slice(0, 10)
-      });
       
       // Auto-populate signature date when signature is captured
       if (fieldKey.endsWith('.signature') && value) {
@@ -2518,48 +2556,18 @@ export function AgentApplicationWizardPage() {
       
       // Then, clear values for fields that become hidden due to this change
       if (formSchema?.schema?.sections) {
-        console.log(`[CONDITIONAL_CLEAR] Checking ${formSchema.schema.sections.length} sections for conditional fields`);
-        
         for (const section of formSchema.schema.sections) {
-          console.log(`[CONDITIONAL_CLEAR] Checking section:`, {
-            sectionKey: section.key,
-            sectionType: section.type,
-            hasFields: Array.isArray(section.fields),
-            fieldCount: section.fields?.length || 0
-          });
-          
           // Check scalar sections (type is undefined or explicitly 'scalar', but NOT 'repeater')
           if (section.type !== 'repeater' && Array.isArray(section.fields)) {
-            console.log(`[CONDITIONAL_CLEAR] Section ${section.key} is scalar with ${section.fields.length} fields`);
-            
             for (const field of section.fields) {
               // Skip the field that just changed
               const fieldPath = `${section.key}.${field.key}`;
               if (fieldPath === fieldKey) continue;
               
-              console.log(`[CONDITIONAL_CLEAR] Examining field ${fieldPath}:`, {
-                hasVisibleWhen: !!field.visibleWhen,
-                fieldKeys: Object.keys(field).slice(0, 10)
-              });
-              
               // Check if field has visibility condition
               if (field.visibleWhen) {
-                console.log(`[CONDITIONAL_CLEAR] Checking field ${fieldPath}:`, {
-                  hasVisibleWhen: true,
-                  visibleWhen: field.visibleWhen,
-                  currentValue: updated[fieldPath],
-                  triggerField: fieldKey,
-                  triggerValue: value
-                });
-                
                 // Evaluate visibility with the updated data (agent context)
                 const isVisible = isFieldVisible(field, updated, ['agent']);
-                
-                console.log(`[CONDITIONAL_CLEAR] Field ${fieldPath} visibility result:`, {
-                  isVisible,
-                  hasValue: updated[fieldPath] !== undefined && updated[fieldPath] !== null,
-                  currentValue: updated[fieldPath]
-                });
                 
                 // If field becomes hidden and has a value, clear it
                 if (!isVisible && updated[fieldPath] !== undefined && updated[fieldPath] !== null) {
@@ -2569,7 +2577,7 @@ export function AgentApplicationWizardPage() {
                     triggerField: fieldKey,
                     triggerValue: value
                   });
-                  console.log(`[CONDITIONAL_CLEAR] ✅ Clearing ${fieldPath} (was: "${updated[fieldPath]}") because ${fieldKey} = "${value}"`);
+                  console.log(`[CONDITIONAL_CLEAR] âœ… Clearing ${fieldPath} (was: "${updated[fieldPath]}") because ${fieldKey} = "${value}"`);
                   updated[fieldPath] = null;
                   clearedFieldsCount++;
                   clearedFields.push(fieldPath);
@@ -2586,7 +2594,11 @@ export function AgentApplicationWizardPage() {
           clearedCount: clearedFieldsCount,
           clearedFields
         });
-        console.log(`[CONDITIONAL_CLEAR] Auto-saving ${clearedFieldsCount} cleared field(s): ${clearedFields.join(', ')}`);
+        
+        // Only log if fields were actually cleared (useful for debugging)
+        if (clearedFieldsCount > 0) {
+          console.log(`[CONDITIONAL_CLEAR] Cleared ${clearedFieldsCount} field(s): ${clearedFields.join(', ')}`);
+        }
         
         // Trigger save after a short delay to ensure state is updated
         setTimeout(() => {
@@ -2703,7 +2715,7 @@ export function AgentApplicationWizardPage() {
         <Chip
           label={value ? 'Yes' : 'No'}
           size="small"
-          color={value ? 'success' : 'default'}
+          color={value ? 'success' : 'secondary' }
         />
       );
     }
@@ -2758,7 +2770,7 @@ export function AgentApplicationWizardPage() {
                   <Box>
                     <Typography variant="subtitle1">{formatClientLabel(option)}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      {[option?.email, option?.cell_phone].filter(Boolean).join(' * ')}
+                      {[option?.email, option?.cellPhone].filter(Boolean).join(' * ')}
                     </Typography>
                   </Box>
                 </Box>
@@ -2771,13 +2783,13 @@ export function AgentApplicationWizardPage() {
                     Selected Client
                   </Typography>
                   <Typography variant="body2">
-                    <strong>Name:</strong> {selectedClient.first_name} {selectedClient.last_name}
+                    <strong>Name:</strong> {selectedClient.firstName} {selectedClient.lastName}
                   </Typography>
                   <Typography variant="body2">
                     <strong>Email:</strong> {selectedClient.email}
                   </Typography>
                   <Typography variant="body2">
-                    <strong>Phone:</strong> {selectedClient.cell_phone}
+                    <strong>Phone:</strong> {selectedClient.cellPhone}
                   </Typography>
                 </CardContent>
               </Card>
@@ -2787,47 +2799,88 @@ export function AgentApplicationWizardPage() {
 
       case 1:
         return (
-          <Box sx={{ maxWidth: 600, mx: 'auto' }}>
+          <Box sx={{ maxWidth: 900, mx: 'auto' }}>
             <Typography variant="h6" sx={{ mb: 3, textAlign: 'center' }}>
               Select Product
             </Typography>
-            <FormControl fullWidth>
-              <InputLabel>Product</InputLabel>
-              <Select
-                value={selectedProduct?.key || ''}
-                onChange={(e) => {
-                  const product = Array.isArray(products) ? products.find((p: any) => p.key === e.target.value) : null;
-                  setSelectedProduct(product || null);
-                }}
-                label="Product"
-              >
-                {(Array.isArray(products) ? products : []).map((product: any) => (
-                  <MenuItem key={product.key} value={product.key}>
-                    <Box>
-                      <Typography variant="subtitle1">{product.name}</Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        {product.description}
-                      </Typography>
-                    </Box>
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            {selectedProduct && (
-              <Card sx={{ mt: 2 }}>
-                <CardContent>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                    Selected Product
-                  </Typography>
-                  <Typography variant="body2">
-                    <strong>Name:</strong> {selectedProduct.name}
-                  </Typography>
-                  <Typography variant="body2">
-                    <strong>Description:</strong> {selectedProduct.description}
-                  </Typography>
-                </CardContent>
-              </Card>
-            )}
+            
+            <Box 
+              sx={{ 
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                gap: 2
+              }}
+            >
+              {(Array.isArray(products) ? products : []).map((product: any) => {
+                const IconComponent = getProductIcon(product.icon);
+                const isSelected = selectedProduct?.key === product.key;
+                
+                return (
+                  <Card
+                    key={product.key}
+                    sx={{
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease',
+                      border: isSelected ? 2 : 1,
+                      borderColor: isSelected ? 'primary.main' : 'divider',
+                      bgcolor: isSelected ? 'action.selected' : 'background.paper',
+                      '&:hover': {
+                        boxShadow: 3,
+                        borderColor: 'primary.main',
+                        transform: 'translateY(-4px)',
+                      },
+                    }}
+                    onClick={() => setSelectedProduct(product)}
+                  >
+                    <CardContent>
+                      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
+                        {/* Icon */}
+                        <Box
+                          sx={{
+                            p: 1.5,
+                            borderRadius: 2,
+                            bgcolor: isSelected ? 'primary.main' : 'action.hover',
+                            color: isSelected ? 'primary.contrastText' : 'text.primary',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <IconComponent sx={{ fontSize: 32 }} />
+                        </Box>
+                        
+                        {/* Content */}
+                        <Box sx={{ flex: 1, minWidth: 0 }}>
+                          <Typography 
+                            variant="h6" 
+                            sx={{ 
+                              fontWeight: 600,
+                              mb: 0.5,
+                              color: isSelected ? 'primary.main' : 'text.primary',
+                            }}
+                          >
+                            {product.name}
+                          </Typography>
+                          <Typography 
+                            variant="body2" 
+                            color="text.secondary"
+                            sx={{
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                            }}
+                          >
+                            {product.description || product.shortDescription}
+                          </Typography>
+                        </Box>
+                      </Box>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </Box>
           </Box>
         );
 
@@ -3013,6 +3066,11 @@ export function AgentApplicationWizardPage() {
                                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
                                   } : undefined}
                                   inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
+                                  slotProps={{
+                                    input: field.format === 'currency' ? {
+                                      startAdornment: <InputAdornment position="start">N$</InputAdornment>
+                                    } : undefined
+                                  }}
                                 />
                               )}
                               {field.type === 'date' && (
@@ -3189,7 +3247,7 @@ export function AgentApplicationWizardPage() {
                   <Box>
                     <Typography variant="subtitle2" color="text.secondary">Client</Typography>
                     <Typography variant="body1">
-                      {selectedClient?.first_name} {selectedClient?.last_name} ({selectedClient?.email})
+                      {selectedClient?.firstName} {selectedClient?.lastName} ({selectedClient?.email})
                     </Typography>
                   </Box>
                   <Box>

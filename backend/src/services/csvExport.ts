@@ -275,21 +275,27 @@ export function applicationsToCSV(
  */
 export async function fetchAllApplicationsForExport(
   productKey?: string,
-  agentId?: string
+  agentId?: string,
+  fromDate?: string,
+  toDate?: string
 ): Promise<{ applications: ApplicationRow[]; columns: CSVColumn[]; productName: string }> {
-  console.log('[CSV_EXPORT] Starting export with filters:', { productKey, agentId });
+  console.log('[CSV_EXPORT] Starting export with filters:', { productKey, agentId, fromDate, toDate });
   
   const { applications: QApplications } = await import('../queries');
 
   // Agent applications
   const agentApps = await QApplications.getAgentApplicationsForExport({
     ...(productKey && { productKey }),
-    ...(agentId && { agentId: Number(agentId) })
+    ...(agentId && { agentId: Number(agentId) }),
+    ...(fromDate && { fromDate }),
+    ...(toDate && { toDate })
   });
 
   // Regular applications
   const userApps = await QApplications.getUserApplicationsForExport({
-    ...(productKey && { productKey })
+    ...(productKey && { productKey }),
+    ...(fromDate && { fromDate }),
+    ...(toDate && { toDate })
   });
 
   const applications = [...agentApps, ...userApps];

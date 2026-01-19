@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { 
   Box, 
   Typography, 
@@ -19,7 +20,12 @@ import {
   IconButton,
   Tooltip,
   Tabs,
-  Tab
+  Tab,
+  TextField,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem
 } from '@mui/material';
 import { 
   PersonAdd, 
@@ -27,7 +33,7 @@ import {
   Visibility
 } from '@mui/icons-material';
 import { useAuthStore, isAgent } from '../app/auth';
-import { AgentApi } from '../lib/api';
+import { AgentApi, ProductsApi } from '../lib/api';
 import logger from '../lib/logger';
 
 interface Client {
@@ -68,6 +74,29 @@ export function AgentDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState(0);
 
+  // Filter state
+  const [clientFilters, setClientFilters] = useState({
+    search: '',
+    kycStatus: '',
+  });
+
+  const [appFilters, setAppFilters] = useState({
+    productKey: '',
+    status: '',
+    fromDate: '',
+    toDate: '',
+    clientName: '',
+  });
+
+  // Load products for filtering
+  const { data: products = [] } = useQuery({
+    queryKey: ['products'],
+    queryFn: async () => {
+      const result = await ProductsApi.list();
+      return result || [];
+    },
+  });
+
   // Check if user is an agent
   if (!user || !isAgent(user)) {
     return (
@@ -79,14 +108,17 @@ export function AgentDashboardPage() {
 
   useEffect(() => {
     loadClients();
+  }, [clientFilters]);
+
+  useEffect(() => {
     loadApplications();
-  }, []);
+  }, [appFilters]);
 
   const loadClients = async () => {
     setError(null);
     
     try {
-      const response = await AgentApi.listClients();
+      const response = await AgentApi.listClients(clientFilters);
       setClients(response.data.clients || []);
       logger.agent('Clients loaded', { count: response.data.clients?.length || 0 });
     } catch (err: any) {
@@ -97,7 +129,7 @@ export function AgentDashboardPage() {
 
   const loadApplications = async () => {
     try {
-      const response = await AgentApi.listApplications();
+      const response = await AgentApi.listApplications(appFilters);
       const apps = Array.isArray(response.data) ? response.data : (response.data?.applications || []);
       
       // Map snake_case to camelCase for compatibility with table
@@ -134,7 +166,7 @@ export function AgentDashboardPage() {
         return 'warning';
       case 'NONE':
       default: 
-        return 'default';
+        return 'secondary';
     }
   };
 
@@ -146,13 +178,13 @@ export function AgentDashboardPage() {
 
   const getApplicationStatusColor = (status: string) => {
     switch (status.toUpperCase()) {
-      case 'DRAFT': return 'default';
+      case 'DRAFT': return 'secondary';
       case 'SUBMITTED': return 'info';
       case 'UNDER_REVIEW': return 'warning';
       case 'APPROVED': return 'success';
       case 'REJECTED': return 'error';
       case 'CANCELLED': return 'error';
-      default: return 'default';
+      default: return 'secondary';
     }
   };
 
@@ -236,6 +268,41 @@ export function AgentDashboardPage() {
           {/* Clients Tab */}
           {activeTab === 0 && (
             <Box>
+              {/* Client Filters */}
+              <Card sx={{ mb: 2, p: 2 }}>
+                <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+                  <TextField
+                    label="Search Clients"
+                    placeholder="Search by name or email"
+                    value={clientFilters.search}
+                    onChange={(e) => setClientFilters({ ...clientFilters, search: e.target.value })}
+                    size="small"
+                    fullWidth
+                    sx={{ flex: 1 }}
+                  />
+                  <FormControl size="small" sx={{ minWidth: 200 }}>
+                    <InputLabel>KYC Status</InputLabel>
+                    <Select
+                      value={clientFilters.kycStatus}
+                      onChange={(e) => setClientFilters({ ...clientFilters, kycStatus: e.target.value })}
+                      label="KYC Status"
+                    >
+                      <MenuItem value="">All Statuses</MenuItem>
+                      <MenuItem value="PASSED">Passed</MenuItem>
+                      <MenuItem value="PENDING">Pending</MenuItem>
+                      <MenuItem value="FAILED">Failed</MenuItem>
+                      <MenuItem value="NONE">None</MenuItem>
+                    </Select>
+                  </FormControl>
+                  <Button
+                    variant="outlined"
+                    onClick={() => setClientFilters({ search: '', kycStatus: '' })}
+                  >
+                    Clear
+                  </Button>
+                </Stack>
+              </Card>
+
               {clients.length === 0 ? (
                 <Box sx={{ textAlign: 'center', py: 6 }}>
                   <PersonAdd sx={{ fontSize: 64, color: 'text.secondary', mb: 2 }} />
@@ -348,6 +415,82 @@ export function AgentDashboardPage() {
           {/* Applications Tab */}
           {activeTab === 1 && (
             <Box>
+              {/* Application Filters */}
+              <Card sx={{ mb: 2, p: 2 }}>
+                <Stack spacing={2}>
+                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+                    <TextField
+                      label="Client Name"
+                      placeholder="Search by client name"
+                      value={appFilters.clientName}
+                      onChange={(e) => setAppFilters({ ...appFilters, clientName: e.target.value })}
+                      size="small"
+                      fullWidth
+                      sx={{ flex: 1 }}
+                    />
+                    <FormControl size="small" sx={{ minWidth: 200 }}>
+                      <InputLabel>Product</InputLabel>
+                      <Select
+                        value={appFilters.productKey}
+                        onChange={(e) => setAppFilters({ ...appFilters, productKey: e.target.value })}
+                        label="Product"
+                      >
+                        <MenuItem value="">All Products</MenuItem>
+                        {products.map((product) => (
+                          <MenuItem key={product.key} value={product.key}>
+                            {product.name}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                    <FormControl size="small" sx={{ minWidth: 200 }}>
+                      <InputLabel>Status</InputLabel>
+                      <Select
+                        value={appFilters.status}
+                        onChange={(e) => setAppFilters({ ...appFilters, status: e.target.value })}
+                        label="Status"
+                      >
+                        <MenuItem value="">All Statuses</MenuItem>
+                        <MenuItem value="DRAFT">Draft</MenuItem>
+                        <MenuItem value="SUBMITTED">Submitted</MenuItem>
+                        <MenuItem value="UNDER_REVIEW">Under Review</MenuItem>
+                        <MenuItem value="APPROVED">Approved</MenuItem>
+                        <MenuItem value="REJECTED">Rejected</MenuItem>
+                      </Select>
+                    </FormControl>
+                  </Stack>
+                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+                    <TextField
+                      label="From Date"
+                      type="date"
+                      value={appFilters.fromDate}
+                      onChange={(e) => setAppFilters({ ...appFilters, fromDate: e.target.value })}
+                      InputLabelProps={{ shrink: true }}
+                      size="small"
+                      fullWidth
+                      sx={{ flex: 1 }}
+                    />
+                    <TextField
+                      label="To Date"
+                      type="date"
+                      value={appFilters.toDate}
+                      onChange={(e) => setAppFilters({ ...appFilters, toDate: e.target.value })}
+                      InputLabelProps={{ shrink: true }}
+                      size="small"
+                      fullWidth
+                      sx={{ flex: 1 }}
+                    />
+                    <Button
+                      variant="outlined"
+                      onClick={() => setAppFilters({ productKey: '', status: '', fromDate: '', toDate: '', clientName: '' })}
+                      sx={{ minWidth: 150 }}
+                    >
+                      Clear Filters
+                    </Button>
+                  </Stack>
+                </Stack>
+              </Card>
+
               {applications.length === 0 ? (
                 <Box sx={{ textAlign: 'center', py: 6 }}>
                   <Assignment sx={{ fontSize: 64, color: 'text.secondary', mb: 2 }} />
@@ -438,7 +581,7 @@ export function AgentDashboardPage() {
         </Typography>
         <Typography variant="body2">
           <strong>1.</strong> Click "Onboard New Client" to start the complete client onboarding process<br/>
-          <strong>2.</strong> The wizard guides you through: Client creation → KYC verification → KYC form → Application creation → Submit<br/>
+          <strong>2.</strong> The wizard guides you through: Client creation â†’ KYC verification â†’ KYC form â†’ Application creation â†’ Submit<br/>
           <strong>3.</strong> After onboarding, you can create additional applications for verified clients from the Clients tab
         </Typography>
       </Alert>

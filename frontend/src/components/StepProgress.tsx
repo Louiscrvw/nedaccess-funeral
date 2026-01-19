@@ -62,7 +62,7 @@ export default function StepProgress({ steps, activeIndex, onStepClick }: StepPr
                   height: '1rem',
                   borderRadius: '50%',
                   boxShadow: isCurrent ? 2 : 0,
-                  cursor: typeof onStepClick === 'function' ? 'pointer' : 'default',
+                  cursor: typeof onStepClick === 'function' ? 'pointer' : 'secondary',
                   border: isCurrent ? '2px solid' : '1px solid',
                   borderColor: isDone || isCurrent ? 'primary.main' : 'divider',
                   background: isDone ? (t) => t.palette.gradients.primary : 'background.paper',

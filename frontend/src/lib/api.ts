@@ -1416,7 +1416,8 @@ export const AgentApi = {
     api.get('/agents/clients/search', { params }),
   createClient: (body: { email?: string; firstName: string; lastName: string; mobile?: string; idNumber?: string; metadata?: any }) =>
     api.post('/agents/clients', body),
-  listClients: () => api.get('/agents/clients', {
+  listClients: (params?: { search?: string; kycStatus?: string }) => api.get('/agents/clients', {
+    params,
     headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
   }),
   getClient: (userId: string) => api.get(`/agents/clients/${userId}`, {
@@ -1516,7 +1517,13 @@ export const AgentApi = {
   getKycDocuments: (clientUserId: string) => api.get(`/agents/kyc/documents/${clientUserId}`),
   
   // Agent Application Management
-  listApplications: () => api.get('/agents/applications'), // Still works - agents.ts route kept
+  listApplications: (params?: { 
+    productKey?: string; 
+    status?: string; 
+    fromDate?: string; 
+    toDate?: string;
+    clientName?: string;
+  }) => api.get('/agents/applications', { params }),
   getClientApplications: (clientId: string) => api.get(`/agents/clients/${clientId}/applications`),
   createApplication: (clientId: string, body: { productKey?: string; productId?: number }) =>
     api.post('/agents/applications', { clientUserId: clientId, ...body }),
@@ -1574,11 +1581,24 @@ export const AdminApi = {
   // Applications
   listApplications: (params?: { status?: string; product_id?: number; agent_id?: number; date_from?: string; date_to?: string; page?: number; limit?: number }) => 
     api.get('/admin/applications', { params }),
-  listSubmittedApplications: (page = 1, size = 25, status?: string) => {
+  listSubmittedApplications: (page = 1, size = 25, filters?: {
+    status?: string;
+    productKey?: string;
+    agentId?: string;
+    clientName?: string;
+    fromDate?: string;
+    toDate?: string;
+    q?: string;
+  }) => {
     const params: any = { page, size };
-    if (status) {
-      params.status = status;
-    }
+    if (filters?.status) params.status = filters.status;
+    if (filters?.productKey) params.productKey = filters.productKey;
+    if (filters?.agentId) params.agentId = filters.agentId;
+    if (filters?.clientName) params.clientName = filters.clientName;
+    if (filters?.fromDate) params.fromDate = filters.fromDate;
+    if (filters?.toDate) params.toDate = filters.toDate;
+    if (filters?.q) params.q = filters.q;
+    
     return api.get('/admin/applications/submitted', { params });
   },
   getApplicationFull: (applicationId: number | string) => api.get(`/admin/applications/${applicationId}/full`),
@@ -1594,10 +1614,12 @@ export const AdminApi = {
   rejectApplication: (applicationId: number | string, body: { reason: string; notes?: string }) => 
     api.post(`/admin/applications/${applicationId}/transition`, { action: 'reject', notes: `${body.reason}${body.notes ? ` - ${body.notes}` : ''}` }),
   cancelApplication: (applicationId: number | string, body: { reason: string; notes?: string }) => api.post<{ success: boolean; applicationId: number; status: string; message: string }>(`/admin/applications/${applicationId}/cancel`, body),
-  exportApplicationsCSV: (productKey?: string, agentId?: string) => {
+  exportApplicationsCSV: (productKey?: string, agentId?: string, fromDate?: string, toDate?: string) => {
     const params = new URLSearchParams();
     if (productKey) params.append('product', productKey);
     if (agentId) params.append('agentId', agentId);
+    if (fromDate) params.append('fromDate', fromDate);
+    if (toDate) params.append('toDate', toDate);
     const queryString = params.toString();
     return api.get(`/admin/applications/export/csv${queryString ? `?${queryString}` : ''}`, {
       responseType: 'text',
@@ -1611,6 +1633,10 @@ export const AdminApi = {
     responseType: 'blob',
     headers: { Accept: 'application/zip' }
   }),
+  
+  // OCR
+  retryOcr: (applicationId: number | string, body?: { docKeys?: string[]; clearExisting?: boolean }) => 
+    api.post<{ success: boolean; message: string; stats: { documentsQueued: number; ocrRecordsCleared: number; verificationsCleared: number } }>(`/admin/applications/${applicationId}/retry-ocr`, body || {}),
 
   // Forms
   upsertForm: (product: string, body: any) => api.post(`/admin/forms/${product}/upsert`, body),

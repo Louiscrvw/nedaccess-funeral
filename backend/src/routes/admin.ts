@@ -899,6 +899,133 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
 });
 
 /**
+ * POST /admin/applications/:id/approve
+ * Approve application with loan terms (combines approval and offer creation)
+ */
+router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
+	try {
+		const applicationId = Number(req.params.id);
+		if (isNaN(applicationId) || applicationId <= 0) {
+			return res.status(400).json({ error: 'invalid_id' });
+		}
+		
+		// Validate request body
+		const approvalSchema = z.object({
+			interest_rate: z.number().min(0).max(100),
+			monthly_payment: z.number().positive(),
+			approved_amount: z.number().positive().optional(),
+			loan_term_months: z.number().int().positive().optional(),
+			notes: z.string().optional(),
+		});
+		
+		const parsed = approvalSchema.safeParse(req.body);
+		if (!parsed.success) {
+			return res.status(400).json({ error: 'invalid_body', issues: parsed.error.issues });
+		}
+		
+		const { interest_rate, monthly_payment, approved_amount, loan_term_months, notes } = parsed.data;
+		
+		// Check application exists
+		const { lookupApplication } = await import('../queries/applications');
+		const result = await lookupApplication(applicationId, 'id, user_id, product_id, status, created_at, updated_at');
+		if (!result) {
+			return res.status(404).json({ error: 'application_not_found' });
+		}
+		
+		const app = result.app;
+		const isAgentApplication = result.isAgentApplication;
+		
+		// Get user email for notifications
+		const userRows = await QUsers.getUserById(app.user_id);
+		const userEmail = userRows.length > 0 ? userRows[0].email : null;
+		
+		// Get product details
+		const productKeyRows = await QProducts.getProductKeyById(app.product_id);
+		const productKey = productKeyRows.length > 0 ? productKeyRows[0].key_slug : 'personal_loan';
+		const productRows = await QProducts.getProductByKey(productKey);
+		const productName = productRows.length > 0 ? productRows[0].name : 'Personal Loan';
+		
+		// 1. Save loan terms to application_answers as offer.* fields
+		const offerData = {
+			approved_amount: approved_amount || 0,
+			interest_rate,
+			loan_term_months: loan_term_months || 12,
+			monthly_payment,
+			expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(), // 30 days from now
+		};
+		
+		await QApplications.saveOfferToApplication(applicationId, offerData);
+		
+		// 2. Save admin notes if provided
+		if (notes) {
+			if (isAgentApplication) {
+				await QApplicationAnswers.upsertAgentApplicationAnswer(applicationId, 'admin_decision.admin_notes', JSON.stringify(notes));
+			} else {
+				await QApplicationAnswers.upsertApplicationAnswer(applicationId, 'admin_decision.admin_notes', JSON.stringify(notes));
+			}
+		}
+		
+		// 3. Transition to APPROVED status
+		await QApplications.updateApplicationStatus(applicationId, 'APPROVED', isAgentApplication);
+		
+		// 4. Send approval email with loan details
+		if (userEmail) {
+			try {
+				const { sendMail } = await import('../services/mailer');
+				const { renderApplicationApproved } = await import('../services/emailTemplates');
+				
+				const emailData: any = {
+					email: userEmail,
+					applicationId,
+					productName,
+					frontendUrl: config.urls.frontend || 'https://nedaccess.today-ww.net',
+				};
+				if (approved_amount) emailData.approvedAmount = `N$ ${approved_amount.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+				if (interest_rate) emailData.interestRate = interest_rate.toString();
+				if (loan_term_months) emailData.loanTerm = loan_term_months.toString();
+				if (monthly_payment) emailData.monthlyPayment = `N$ ${monthly_payment.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+				
+				const emailContent = await renderApplicationApproved(emailData);
+				
+				await sendMail({
+					to: userEmail,
+					subject: emailContent.subject,
+					html: emailContent.html,
+					text: emailContent.text,
+				});
+				
+				console.log(`[ADMIN] Approval email sent to ${userEmail} for application ${applicationId}`);
+			} catch (emailErr) {
+				console.error('[ADMIN] Failed to send approval email:', emailErr);
+				// Don't fail the request if email fails
+			}
+		}
+		
+		// 5. Audit log
+		const adminUserId = req.user?.id;
+		await audit({
+			actorId: String(adminUserId),
+			action: 'application.approved',
+			resourceType: 'application',
+			resourceId: String(applicationId),
+			applicationId: String(applicationId),
+			ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+			meta: { interest_rate, monthly_payment, approved_amount, loan_term_months, notes },
+		});
+		
+		return res.json({
+			success: true,
+			applicationId,
+			newStatus: 'APPROVED',
+			offer: offerData,
+		});
+	} catch (err) {
+		console.error('[ADMIN] Approval failed:', err);
+		return res.status(500).json({ error: 'approval_failed' });
+	}
+});
+
+/**
  * POST /admin/applications/:id/offer
  * Create or update a loan offer for an application
  */
@@ -1125,6 +1252,123 @@ router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops')
   }
 });
 
+// POST /admin/applications/:id/retry-ocr { docKeys?, clearExisting? }
+// Retry OCR processing and income verification for submitted applications
+router.post('/applications/:id/retry-ocr', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
+  const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
+  const body = z.object({ 
+    docKeys: z.array(z.string()).optional(),
+    clearExisting: z.boolean().default(true)
+  }).safeParse(req.body);
+  
+  if (!params.success || !body.success) {
+    return res.status(400).json({ error: 'invalid_request', details: body.error?.issues });
+  }
+  
+  const applicationId = params.data.id;
+  const { docKeys, clearExisting } = body.data;
+  
+  try {
+    console.log(`[OCR_RETRY] Starting OCR retry for application ${applicationId}`);
+    
+    // 1. Validate application exists
+    const { lookupApplication } = await import('../queries/applications');
+    const result = await lookupApplication(applicationId, 'id, product_id, status');
+    if (!result) {
+      return res.status(404).json({ error: 'application_not_found' });
+    }
+    
+    // 2. Check if application is in valid state (SUBMITTED or later)
+    const validStates = ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'OFFERED', 'ACCEPTED', 'PROCESSING', 'FULFILLMENT', 'REFERRED'];
+    if (!validStates.includes(result.app.status)) {
+      return res.status(400).json({ 
+        error: 'invalid_state',
+        message: `Application must be in SUBMITTED or later state. Current state: ${result.app.status}`
+      });
+    }
+    
+    // 3. Check if product has OCR enabled
+    const { getOcrEnabledDocuments } = await import('../services/documentOcrTrigger');
+    const ocrInfo = await getOcrEnabledDocuments(applicationId);
+    
+    if (!ocrInfo.hasOcrEnabled) {
+      return res.status(400).json({ 
+        error: 'ocr_not_configured',
+        message: `Product ${ocrInfo.productKey} does not have OCR enabled`
+      });
+    }
+    
+    // 4. Validate requested docKeys exist in form definition
+    if (docKeys && docKeys.length > 0) {
+      const validDocKeys = ocrInfo.documents.map(d => d.key);
+      const invalidKeys = docKeys.filter(k => !validDocKeys.includes(k));
+      if (invalidKeys.length > 0) {
+        return res.status(400).json({ 
+          error: 'invalid_doc_keys',
+          message: `Invalid doc_keys: ${invalidKeys.join(', ')}. Valid keys: ${validDocKeys.join(', ')}`
+        });
+      }
+    }
+    
+    // 5. Get current workflow state
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const workflowRows = await AppDataSource.query(
+      `SELECT current_state FROM workflow_instances WHERE application_id=@0`,
+      [applicationId]
+    );
+    
+    const currentState = workflowRows.length > 0 ? workflowRows[0].current_state : 'SUBMITTED';
+    console.log(`[OCR_RETRY] Current workflow state: ${currentState}`);
+    
+    // 6. Clear existing OCR results if requested
+    let clearStats = { ocrCleared: 0, verificationsCleared: 0 };
+    if (clearExisting) {
+      const { clearExistingOcrResults } = await import('../services/documentOcrService');
+      clearStats = await clearExistingOcrResults(applicationId, docKeys);
+    }
+    
+    // 7. Trigger OCR processing
+    const { triggerDocumentOcr } = await import('../services/documentOcrTrigger');
+    await triggerDocumentOcr(applicationId, currentState);
+    
+    // 8. Audit log
+    await audit({
+      actorId: req.user!.id,
+      action: 'admin.ocr.retry',
+      resourceType: 'application',
+      resourceId: String(applicationId),
+      applicationId: String(applicationId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: {
+        docKeys: docKeys || 'all',
+        clearExisting,
+        ocrCleared: clearStats.ocrCleared,
+        verificationsCleared: clearStats.verificationsCleared,
+        currentState
+      }
+    });
+    
+    console.log(`[OCR_RETRY] Completed for application ${applicationId}`);
+    
+    return res.json({
+      success: true,
+      message: 'OCR processing queued successfully',
+      stats: {
+        documentsQueued: ocrInfo.documents.length,
+        ocrRecordsCleared: clearStats.ocrCleared,
+        verificationsCleared: clearStats.verificationsCleared
+      }
+    });
+    
+  } catch (err) {
+    console.error('[OCR_RETRY] Failed:', err);
+    return res.status(500).json({ 
+      error: 'retry_failed',
+      message: err instanceof Error ? err.message : 'Unknown error'
+    });
+  }
+});
+
 // GET /admin/applications?page=&size=&q=&status=
 // Supports status filter: status=SUBMITTED,UNDER_REVIEW,APPROVED,REJECTED (comma-separated)
 // If no status specified, returns all non-DRAFT applications
@@ -1156,23 +1400,29 @@ router.get('/applications', requireAuth, requireRole('admin', 'ops'), async (req
   }
 });
 
-// GET /admin/applications/submitted?page=&size=&q=&status=
-// Returns applications filtered by status (defaults to all post-submission statuses)
+// GET /admin/applications/submitted?page=&size=&q=&status=&productKey=&agentId=&clientName=&fromDate=&toDate=
+// Returns applications filtered by status, product, agent, client name, and date range
 router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const page = Math.max(1, Number(req.query.page || 1));
     const size = Math.min(100, Math.max(1, Number(req.query.size || 25)));
     const offset = (page - 1) * size;
-    const searchQuery = typeof req.query.q === 'string' ? `%${req.query.q}%` : null;
     
-    // Parse status parameter - single status or undefined for all
-    const statusParam = req.query.status as string | undefined;
-    const statuses = statusParam ? [statusParam] : undefined;
+    // Extract all filters
+    const filters = {
+      searchQuery: typeof req.query.q === 'string' ? `%${req.query.q}%` : null,
+      status: req.query.status as string | undefined,
+      productKey: req.query.productKey as string | undefined,
+      agentId: req.query.agentId as string | undefined,
+      clientName: req.query.clientName as string | undefined,
+      fromDate: req.query.fromDate as string | undefined,
+      toDate: req.query.toDate as string | undefined,
+    };
 
     const [items, totalRows] = await Promise.all([
-      QApplications.getSubmittedApplicationsWithPagination(searchQuery, offset, size, statuses),
-      QApplications.countSubmittedApplications(searchQuery, statuses),
+      QApplications.getSubmittedApplicationsWithFilters(filters, offset, size),
+      QApplications.countSubmittedApplicationsWithFilters(filters),
     ]);
     const total = Number(totalRows[0]?.cnt || 0);
     const hasNext = offset + items.length < total;
@@ -1235,12 +1485,23 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), a
 
     const { answers, sections, documents } = await QApplications.getApplicationFullData(answersTable, sectionsTable, id, isAgentApplication);
     
-    // Fetch addresses and employment for the user
+    // Fetch addresses, employment, and KYC documents for the user
     const userId = appRows[0].user_id;
-    const [addresses, employment] = await Promise.all([
+    const [addresses, employment, kycDocumentsRaw] = await Promise.all([
       userId ? QAddresses.getAddressesByUserId(userId) : Promise.resolve([]),
       userId ? QEmploymentDetails.getEmploymentDetailsByUserId(userId).then(r => r ? [r] : []) : Promise.resolve([]),
+      userId ? QKycDocuments.getUserKycDocuments(userId) : Promise.resolve([]),
     ]);
+    
+    // Parse and format KYC documents
+    const kycDocuments = (kycDocumentsRaw as any[]).map((doc: any) => ({
+      id: doc.id,
+      docKey: doc.doc_key,
+      mimeType: doc.mime_type,
+      sizeBytes: doc.size_bytes,
+      createdAt: doc.created_at,
+      capture: doc.capture_metadata ? JSON.parse(doc.capture_metadata) : null
+    }));
     
     // Add addresses and employment to application object
     const applicationWithExtras = {
@@ -1251,7 +1512,7 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), a
       }
     };
     
-    res.json({ application: applicationWithExtras, answers, sections, documents });
+    res.json({ application: applicationWithExtras, answers, sections, documents, kycDocuments });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error('[ApplicationFull] Error:', err);
@@ -1437,7 +1698,8 @@ router.post('/downloads/application-document', requireAuth, requireRole('admin',
     const secret = config.certificates.downloadSigningSecret || config.certificates.signingSecret || 'changeme';
     const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
     const token = `${payload}&sig=${sig}`;
-    const url = `/downloads/${token}`;
+    const encodedToken = Buffer.from(token).toString('base64url');
+    const url = `/api/downloads/${encodedToken}`;
     return res.json({ url, expiresAt: new Date(exp * 1000).toISOString() });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -1459,7 +1721,8 @@ router.post('/downloads/kyc-document', requireAuth, requireRole('admin', 'ops'),
     const secret = config.certificates.downloadSigningSecret || config.certificates.signingSecret || 'changeme';
     const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
     const token = `${payload}&sig=${sig}`;
-    const url = `/downloads/${token}`;
+    const encodedToken = Buffer.from(token).toString('base64url');
+    const url = `/api/downloads/${encodedToken}`;
     return res.json({ url, expiresAt: new Date(exp * 1000).toISOString() });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -1604,6 +1867,8 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
     // Optional filters
     const productKey = req.query.product as string | undefined;
     const agentId = req.query.agentId as string | undefined;
+    const fromDate = req.query.fromDate as string | undefined;
+    const toDate = req.query.toDate as string | undefined;
 
     // Special handling for funeral_cover - use specialized transformer
     if (productKey === 'funeral_cover') {
@@ -1615,12 +1880,19 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
       const { addresses: QAddresses } = await import('../queries');
       const { employmentDetails: QEmployment } = await import('../queries');
       
-      const { applications } = await fetchAllApplicationsForExport(productKey, agentId);
+      const { applications } = await fetchAllApplicationsForExport(productKey, agentId, fromDate, toDate);
       
       if (applications.length === 0) {
+        const dateRange = fromDate && toDate 
+          ? ` between ${fromDate} and ${toDate}`
+          : fromDate 
+          ? ` from ${fromDate} onwards`
+          : toDate 
+          ? ` up to ${toDate}`
+          : '';
         return res.status(404).json({ 
           error: 'no_applications_found',
-          message: 'No funeral cover applications found'
+          message: `No funeral cover applications found${dateRange}. Try adjusting your date range or filters.`
         });
       }
       
@@ -1757,14 +2029,21 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
     }
 
     // Generic export for other products
-    const { applications, columns, productName } = await fetchAllApplicationsForExport(productKey, agentId);
+    const { applications, columns, productName } = await fetchAllApplicationsForExport(productKey, agentId, fromDate, toDate);
 
     if (applications.length === 0) {
+      const dateRange = fromDate && toDate 
+        ? ` submitted between ${fromDate} and ${toDate}`
+        : fromDate 
+        ? ` submitted from ${fromDate} onwards`
+        : toDate 
+        ? ` submitted up to ${toDate}`
+        : '';
       return res.status(404).json({ 
         error: 'no_applications_found',
         message: productKey 
-          ? `No applications found for product: ${productKey}`
-          : 'No applications found'
+          ? `No ${productKey.replace(/_/g, ' ')} applications found${dateRange}. Try adjusting your filters.`
+          : `No applications found${dateRange}`
       });
     }
 
@@ -1786,6 +2065,87 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
   } catch (error) {
     console.error('[ADMIN] Error exporting applications to CSV:', error);
     return res.status(500).json({ error: 'export_failed' });
+  }
+});
+
+// GET /admin/products/visibility - List all products with visibility settings
+router.get('/products/visibility', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  try {
+    // Get all products with visibility info (no filters - show all)
+    const products = await QProducts.listProducts({});
+    
+    res.json({ products });
+  } catch (err) {
+    console.error('[ADMIN] Failed to fetch product visibility:', err);
+    res.status(500).json({ error: 'fetch_failed' });
+  }
+});
+
+// PATCH /admin/products/:id/visibility - Update product visibility
+router.patch('/products/:id/visibility', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  try {
+    const productId = Number(req.params.id);
+    if (!productId) {
+      return res.status(400).json({ error: 'invalid_product_id' });
+    }
+    
+    const bodySchema = z.object({
+      target_audience: z.enum(['user', 'agent', 'both']),
+      show_in_listing: z.boolean().optional(),
+      is_active: z.boolean().optional(),
+    });
+    
+    const parsed = bodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ 
+        error: 'validation_failed', 
+        details: parsed.error.format() 
+      });
+    }
+    
+    const { target_audience, show_in_listing, is_active } = parsed.data;
+    
+    // Build UPDATE query dynamically
+    const updates: string[] = ['target_audience = @0'];
+    const params: any[] = [target_audience];
+    let paramIndex = 1;
+    
+    if (show_in_listing !== undefined) {
+      updates.push(`show_in_listing = @${paramIndex}`);
+      params.push(show_in_listing ? 1 : 0);
+      paramIndex++;
+    }
+    
+    if (is_active !== undefined) {
+      updates.push(`is_active = @${paramIndex}`);
+      params.push(is_active ? 1 : 0);
+      paramIndex++;
+    }
+    
+    updates.push('updated_at = GETUTCDATE()');
+    params.push(productId);
+    
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    await AppDataSource.query(
+      `UPDATE products SET ${updates.join(', ')} WHERE id = @${paramIndex}`,
+      params
+    );
+    
+    // Audit log
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'product.visibility.updated',
+      resourceType: 'product',
+      resourceId: String(productId),
+      ip: (req as any).clientIp || req.ip,
+      meta: { target_audience, show_in_listing, is_active },
+    });
+    
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[ADMIN] Failed to update product visibility:', err);
+    res.status(500).json({ error: 'update_failed' });
   }
 });
 

@@ -304,7 +304,7 @@ export function SftpExportDetailsPage() {
               </Typography>
               <Chip
                 label={exportDetails.notificationSent ? 'Yes' : 'No'}
-                color={exportDetails.notificationSent ? 'success' : 'default'}
+                color={exportDetails.notificationSent ? 'success' : 'secondary' }
                 size="small"
               />
             </Grid>

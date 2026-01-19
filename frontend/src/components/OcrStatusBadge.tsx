@@ -5,11 +5,11 @@ import LoopIcon from '@mui/icons-material/Loop';
 import ErrorIcon from '@mui/icons-material/Error';
 
 interface OcrStatusBadgeProps {
-  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+  status: string;
 }
 
 export function OcrStatusBadge({ status }: OcrStatusBadgeProps) {
-  const config = {
+  const config: Record<string, { color: 'success' | 'warning' | 'info' | 'error' | 'secondary'; icon: React.ReactElement; label: string }> = {
     COMPLETED: { 
       color: 'success' as const, 
       icon: <CheckCircleIcon fontSize="small" />, 
@@ -32,7 +32,13 @@ export function OcrStatusBadge({ status }: OcrStatusBadgeProps) {
     }
   };
 
-  const { color, icon, label } = config[status];
+  const statusConfig = config[status] || {
+    color: 'secondary' as const,
+    icon: <ErrorIcon fontSize="small" />,
+    label: status || 'Unknown'
+  };
+
+  const { color, icon, label } = statusConfig;
 
   return (
     <Chip 

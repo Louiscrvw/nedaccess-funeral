@@ -183,13 +183,13 @@ export default function UsersPage() {
                   <TableCell>
                     {userRoles.map((r: string) => (
                       <Chip key={r} size="small" label={r} sx={{ mr: 0.5, mb: 0.5 }} 
-                        color={r === 'admin' ? 'error' : r === 'ops' ? 'warning' : r === 'agent' ? 'info' : 'default'} 
+                        color={r === 'admin' ? 'error' : r === 'ops' ? 'warning' : r === 'agent' ? 'info' : 'secondary' } 
                       />
                     ))}
                   </TableCell>
                   <TableCell>{u.created_at ? formatDateDMY(u.created_at) : '-'}</TableCell>
                   <TableCell>
-                    <Chip size="small" label={(u.kycStatus || u.kyc_status || '-')} color={String(u.kycStatus || u.kyc_status).startsWith('ACTIVE') ? 'success' : 'default'} />
+                    <Chip size="small" label={(u.kycStatus || u.kyc_status || '-')} color={String(u.kycStatus || u.kyc_status).startsWith('ACTIVE') ? 'success' : 'secondary' } />
                   </TableCell>
                   <TableCell>{u.kycValidUntil || u.kyc_valid_until ? formatDateDMY(u.kycValidUntil || u.kyc_valid_until) : '-'}</TableCell>
                   <TableCell>

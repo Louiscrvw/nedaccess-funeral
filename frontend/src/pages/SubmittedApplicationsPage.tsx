@@ -51,7 +51,7 @@ export default function SubmittedApplicationsPage() {
     <Box sx={{ px: { xs: 2, sm: 3 }, maxWidth: 'lg', mx: 'auto', py: 2 }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
         <Typography variant="h5" sx={{ fontWeight: 800 }}>My Submitted Applications</Typography>
-        <Chip label={`Total: ${total}`} color="default" variant="outlined" />
+        <Chip label={`Total: ${total}`} color="info" variant="outlined" />
       </Stack>
 
       {(!isLoading && items.length === 0) ? (
@@ -92,7 +92,7 @@ export default function SubmittedApplicationsPage() {
               const sub = it.product_short_description ?? '';
               const submittedAt = formatDateTimeDMY(it.updated_at || it.created_at);
               const demoStatus = getDemoStatus(it.id) || it.status;
-              const badgeColor = demoStatus === 'SUBMITTED' ? 'success' : demoStatus === 'PROCESSING' ? 'info' : 'default';
+              const badgeColor = demoStatus === 'SUBMITTED' ? 'success' : demoStatus === 'PROCESSING' ? 'info' : 'secondary';
               const initials = (title || '')
                 .split(' ')
                 .filter(Boolean)

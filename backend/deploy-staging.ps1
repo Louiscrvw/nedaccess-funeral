@@ -44,15 +44,6 @@ module.exports = {
       }
     },
     {
-      name: 'textract-worker-staging',
-      cwd: '/var/www/backend-staging/current',
-      script: 'node dist/workers/textractWorker.js',
-      instances: 1,
-      env: {
-        NODE_ENV: 'production'
-      }
-    },
-    {
       name: 'textract-polling-worker-staging',
       cwd: '/var/www/backend-staging/current',
       script: 'node dist/workers/textractPollingWorker.js',
@@ -245,8 +236,9 @@ if command -v pm2 >/dev/null 2>&1; then
   echo "[REMOTE] Restarting PM2 apps (backend + all workers)"
   pm2 delete backend-staging >/dev/null 2>&1 || true
   pm2 delete ocr-worker-staging >/dev/null 2>&1 || true
-  pm2 delete textract-worker-staging >/dev/null 2>&1 || true
   pm2 delete textract-polling-worker-staging >/dev/null 2>&1 || true
+  # Note: textract-worker-staging was a duplicate of ocr-worker-staging (removed)
+  pm2 delete textract-worker-staging >/dev/null 2>&1 || true
   pm2 start ecosystem.config.js
   pm2 save
   echo "[REMOTE] Waiting 5 seconds for server to start..."

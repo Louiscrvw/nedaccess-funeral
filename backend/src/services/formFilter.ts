@@ -72,8 +72,8 @@ function filterSection(
   answers: Answers,
   userRoles: string[],
 ): Section | null {
-  // Check if section itself is visible
-  const sectionVisible = isSectionVisible(section, { answers });
+  // Check if section itself is visible (now includes role check)
+  const sectionVisible = isSectionVisible(section, { answers, userRoles });
   
   if (!sectionVisible) {
     return null;

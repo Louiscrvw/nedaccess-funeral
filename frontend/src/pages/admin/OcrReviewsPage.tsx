@@ -84,7 +84,7 @@ export function OcrReviewsPage() {
     return 'error';
   };
 
-  const getStatusColor = (status: string): 'default' | 'success' | 'error' | 'warning' => {
+  const getStatusColor = (status: string): 'secondary' | 'success' | 'error' | 'warning' => {
     switch (status) {
       case 'APPROVED':
       case 'CORRECTED':
@@ -94,7 +94,7 @@ export function OcrReviewsPage() {
       case 'PENDING':
         return 'warning';
       default:
-        return 'default';
+        return 'secondary';
     }
   };
 

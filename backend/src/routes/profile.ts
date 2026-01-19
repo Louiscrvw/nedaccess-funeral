@@ -457,7 +457,31 @@ router.get('/profile/complete', requireAuth, async (req, res) => {
 
     // Get contact details
     const contactResult = await QContactDetails.getContactDetailsByUserId(userId);
-    const [contact] = contactResult || [];
+    let [contact] = contactResult || [];
+
+    // Sync mobile number from users.cell_phone if contact.mobile_number is null
+    if (contact && !contact.mobile_number && user.cell_phone) {
+      // Parse cell_phone to extract country code and number
+      const cellPhone = String(user.cell_phone);
+      let mobileCountryCode = '+264'; // Default to Namibia
+      let mobileNumber = cellPhone;
+      
+      // Try to extract country code (assumes format: +264812345678)
+      if (cellPhone.startsWith('+')) {
+        const match = cellPhone.match(/^(\+\d{1,4})(.+)$/);
+        if (match && match[1] && match[2]) {
+          mobileCountryCode = match[1];
+          mobileNumber = match[2];
+        }
+      }
+      
+      // Return synced values in response (don't update DB here to avoid side effects on read)
+      contact = {
+        ...contact,
+        mobile_country_code: mobileCountryCode,
+        mobile_number: mobileNumber
+      };
+    }
 
     // Get addresses
     const addresses = await QAddresses.getAddressesByUserId(Number(userId));
@@ -511,6 +535,12 @@ const identitySchema = z.object({
   passportExpiryDate: z.string().optional(),
   passportIssuePlace: z.string().max(200).optional(),
   passportIssueCountry: z.string().max(100).optional(),
+  maritalStatus: z.string().max(50).optional(),
+  marriedInCommunityOfProperty: z.boolean().optional(),
+  spouseFirstName: z.string().max(160).optional(),
+  spouseLastName: z.string().max(160).optional(),
+  spouseIdNumber: z.string().max(100).optional(),
+  spouseDateOfBirth: z.string().optional(),
   hasMultipleCitizenships: z.boolean().optional(),
   isUsCitizen: z.boolean().optional(),
   hasForeignTaxObligations: z.boolean().optional(),
