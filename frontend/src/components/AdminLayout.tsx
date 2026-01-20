@@ -1,13 +1,18 @@
 import type { PropsWithChildren } from 'react';
-import { Box, Paper, List, ListItemButton, ListItemText, Typography } from '@mui/material';
+import { useState } from 'react';
+import { Box, Paper, List, ListItemButton, ListItemText, Typography, Drawer, IconButton } from '@mui/material';
+import MenuIcon from '@mui/icons-material/Menu';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../app/auth';
+import { useIsMobile } from '../hooks/useResponsive';
 import { canManageAWS, canManageAPIKeys, canManageUsers, canViewReports, canViewSftpExports } from '../lib/permissions';
 
 export function AdminLayout({ children }: PropsWithChildren) {
   const navigate = useNavigate();
   const location = useLocation();
   const user = useAuthStore(s => s.user);
+  const isMobile = useIsMobile();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   
   // Determine which items to show based on permissions
   const showAWSConfig = canManageAWS(user);
@@ -22,6 +27,7 @@ export function AdminLayout({ children }: PropsWithChildren) {
     ...(showReports ? [{ label: 'Reports', path: '/admin/reports' }] : []),
     ...(showUsers ? [{ label: 'Users', path: '/admin/users' }] : []),
     ...(showUsers ? [{ label: 'Agent Profile Fields', path: '/admin/agent-profile-fields' }] : []),
+    ...(showUsers ? [{ label: 'Product Visibility', path: '/admin/product-visibility' }] : []),
     { label: 'Notifications', path: '/admin/notifications' },
     ...(showSftpExports ? [{ label: 'SFTP Exports', path: '/admin/sftp-exports' }] : []),
     ...(showAWSConfig ? [{ label: 'SFTP Config', path: '/admin/sftp-configurations' }] : []),
@@ -30,27 +36,73 @@ export function AdminLayout({ children }: PropsWithChildren) {
     ...(showAWSConfig ? [{ label: 'AWS Configuration', path: '/admin/aws-config' }] : []),
     ...(showAPIKeys ? [{ label: 'API Keys', path: '/admin/api-keys' }] : []),
   ];
+  
+  const sidebarContent = (
+    <>
+      <Typography variant="subtitle1" sx={{ fontWeight: 700, px: 1, py: 1 }}>Admin</Typography>
+      <List>
+        {adminNav.map((item) => (
+          <ListItemButton
+            key={item.path}
+            selected={location.pathname.startsWith(item.path)}
+            onClick={() => {
+              navigate(item.path);
+              if (isMobile) setSidebarOpen(false);
+            }}
+            sx={{
+              borderRadius: 1,
+              '&.Mui-selected': { backgroundColor: 'action.selected' },
+            }}
+          >
+            <ListItemText primary={item.label} />
+          </ListItemButton>
+        ))}
+      </List>
+    </>
+  );
+  
   return (
-    <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: 2, width: '100%' }}>
-      <Paper sx={{ p: 1, flexBasis: { xs: 'auto', md: '280px' }, flexShrink: 0, maxWidth: { xs: '100%', md: '280px' } }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 700, px: 1, py: 1 }}>Admin</Typography>
-        <List>
-          {adminNav.map((item) => (
-            <ListItemButton
-              key={item.path}
-              selected={location.pathname.startsWith(item.path)}
-              onClick={() => navigate(item.path)}
-              sx={{
-                borderRadius: 1,
-                '&.Mui-selected': { backgroundColor: 'action.selected' },
-              }}
-            >
-              <ListItemText primary={item.label} />
-            </ListItemButton>
-          ))}
-        </List>
-      </Paper>
-      <Box sx={{ flex: 1, minWidth: 0, overflow: 'auto' }}>{children}</Box>
+    <Box sx={{ display: 'flex', width: '100%' }}>
+      {/* Desktop: Permanent sidebar */}
+      {!isMobile && (
+        <Paper sx={{ p: 1, width: 280, flexShrink: 0 }}>
+          {sidebarContent}
+        </Paper>
+      )}
+      
+      {/* Mobile: Drawer sidebar */}
+      {isMobile && (
+        <Drawer
+          anchor="left"
+          open={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          sx={{
+            '& .MuiDrawer-paper': {
+              width: 280,
+              boxSizing: 'border-box',
+            },
+          }}
+        >
+          <Box sx={{ p: 1 }}>
+            {sidebarContent}
+          </Box>
+        </Drawer>
+      )}
+      
+      {/* Main content */}
+      <Box sx={{ flex: 1, minWidth: 0, p: { xs: 2, sm: 3 } }}>
+        {/* Mobile: Menu button */}
+        {isMobile && (
+          <IconButton 
+            onClick={() => setSidebarOpen(true)} 
+            sx={{ mb: 2 }}
+            aria-label="Open admin menu"
+          >
+            <MenuIcon />
+          </IconButton>
+        )}
+        {children}
+      </Box>
     </Box>
   );
 }

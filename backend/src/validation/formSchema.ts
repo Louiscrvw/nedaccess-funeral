@@ -107,6 +107,14 @@ export const numericFieldSchema = baseField.extend({
   max: z.number().optional(),
   step: z.number().positive().optional(),
   decimals: z.number().int().nonnegative().optional(),
+  format: z.enum(['currency', 'number', 'percentage', 'integer']).optional(),
+  formatOptions: z.object({
+    currencySymbol: z.string().optional(),
+    currencyPosition: z.enum(['prefix', 'suffix']).optional(),
+    thousandsSeparator: z.string().optional(),
+    decimalSeparator: z.string().optional(),
+    decimalPlaces: z.number().int().nonnegative().optional(),
+  }).optional(),
 });
 
 export const booleanFieldSchema = baseField.extend({

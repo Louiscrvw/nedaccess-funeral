@@ -27,6 +27,12 @@ router.post('/applications/:id/workflow/transition', requireAuth, async (req, re
   const applicationId = Number(req.params.id);
   const { action, to, payload } = req.body || {};
   if (!Number.isFinite(applicationId)) return res.status(400).json({ error: 'invalid_id' });
+  
+  // Get application details including type
+  const { lookupApplication } = await import('../queries/applications');
+  const appResult = await lookupApplication(applicationId, 'id, product_id');
+  if (!appResult) return res.status(404).json({ error: 'not_found' });
+  
   const row = await QWorkflow.getProductKeyByApplicationId(applicationId);
   if (!row.length) return res.status(404).json({ error: 'not_found' });
   try {
@@ -38,6 +44,7 @@ router.post('/applications/:id/workflow/transition', requireAuth, async (req, re
       action,
       to,
       payload,
+      isAgentApplication: appResult.isAgentApplication,
     });
     return res.json({ ok: true, ...result });
   } catch (e: any) {

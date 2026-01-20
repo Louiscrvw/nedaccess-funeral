@@ -196,10 +196,16 @@ export function AgentDashboardPage() {
   };
 
   return (
-    <Box>
+    <Box sx={{ p: { xs: 2, sm: 3 } }}>
       {/* Header */}
       <Box sx={{ mb: 4 }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="flex-start" sx={{ mb: 2 }}>
+        <Stack 
+          direction={{ xs: 'column', sm: 'row' }} 
+          justifyContent="space-between" 
+          alignItems={{ xs: 'stretch', sm: 'flex-start' }} 
+          spacing={{ xs: 2, sm: 0 }}
+          sx={{ mb: 2 }}
+        >
           <Box>
         <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
           Agent Portal
@@ -214,7 +220,10 @@ export function AgentDashboardPage() {
             startIcon={<PersonAdd />}
             onClick={() => navigate('/agent/kyc-wizard')}
             sx={{ 
-              minWidth: 200,
+              minWidth: { xs: 'auto', sm: 200 },
+              width: { xs: '100%', sm: 'auto' },
+              maxWidth: '100%',
+              whiteSpace: { xs: 'normal', sm: 'nowrap' },
               background: (t) => t.palette.gradients.primary,
               '&:hover': { background: (t) => t.palette.gradients.primary }
             }}
@@ -322,33 +331,41 @@ export function AgentDashboardPage() {
                   </Button>
                 </Box>
               ) : (
-                <TableContainer component={Paper} variant="outlined">
-                  <Table>
+                <TableContainer 
+                  component={Paper} 
+                  variant="outlined"
+                  sx={{ overflowX: 'auto', maxWidth: '100%' }}
+                >
+                  <Table sx={{ minWidth: { xs: 600, md: 750 } }}>
                     <TableHead>
                       <TableRow>
                         <TableCell>Client</TableCell>
-                        <TableCell>Contact</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Contact</TableCell>
                         <TableCell>KYC Status</TableCell>
-                        <TableCell>Created</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Created</TableCell>
                         <TableCell align="center">Actions</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
                       {clients.map((client) => (
-                        <TableRow key={client.id} hover>
+                        <TableRow 
+                          key={client.id} 
+                          hover
+                          sx={{ '& td': { py: { xs: 1.5, sm: 2 } } }}
+                        >
                           <TableCell>
                             <Box>
-                              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                              <Typography variant="subtitle2" sx={{ fontWeight: 600, fontSize: { xs: 14, sm: 16 } }}>
                                 {client.firstName || client.lastName 
                                   ? `${client.firstName || ''} ${client.lastName || ''}`.trim()
                                   : client.email}
                               </Typography>
-                              <Typography variant="body2" color="text.secondary">
+                              <Typography variant="body2" color="text.secondary" sx={{ fontSize: { xs: 12, sm: 14 } }}>
                                 {client.email}
                               </Typography>
                             </Box>
                           </TableCell>
-                          <TableCell>
+                          <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                             <Typography variant="body2">
                               {client.cellPhone || '-'}
                             </Typography>
@@ -364,13 +381,13 @@ export function AgentDashboardPage() {
                                 <Chip 
                                   label="Valid" 
                                   color="success" 
-                                  size="small" 
+                                  size="small"
                                   variant="outlined"
                                 />
                               )}
                             </Stack>
                           </TableCell>
-                          <TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                             <Typography variant="body2">
                               {new Date(client.createdAt).toLocaleDateString()}
                             </Typography>
@@ -502,32 +519,40 @@ export function AgentDashboardPage() {
                   </Typography>
                 </Box>
               ) : (
-                <TableContainer component={Paper} variant="outlined">
-                  <Table>
+                <TableContainer 
+                  component={Paper} 
+                  variant="outlined"
+                  sx={{ overflowX: 'auto', maxWidth: '100%' }}
+                >
+                  <Table sx={{ minWidth: { xs: 650, md: 800 } }}>
                     <TableHead>
                       <TableRow>
                         <TableCell>Application ID</TableCell>
                         <TableCell>Product</TableCell>
-                        <TableCell>Client</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Client</TableCell>
                         <TableCell>Status</TableCell>
-                        <TableCell>Created</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Created</TableCell>
                         <TableCell align="center">Actions</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
                       {(Array.isArray(applications) ? applications : []).map((app) => (
-                        <TableRow key={app.id} hover>
+                        <TableRow 
+                          key={app.id} 
+                          hover
+                          sx={{ '& td': { py: { xs: 1.5, sm: 2 } } }}
+                        >
                           <TableCell>
-                            <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 600, fontSize: { xs: 14, sm: 16 } }}>
                               #{app.id}
                             </Typography>
                           </TableCell>
                           <TableCell>
-                            <Typography variant="body2">
+                            <Typography variant="body2" sx={{ fontSize: { xs: 13, sm: 14 } }}>
                               {app.productName || `Product ${app.productId}`}
                             </Typography>
                           </TableCell>
-                          <TableCell>
+                          <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                             <Box>
                               <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
                                 {app.clientFirstName || app.clientLastName
@@ -548,7 +573,7 @@ export function AgentDashboardPage() {
                               size="small"
                             />
                           </TableCell>
-                          <TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                             <Typography variant="body2">
                               {new Date(app.createdAt).toLocaleDateString()}
                             </Typography>
@@ -581,7 +606,7 @@ export function AgentDashboardPage() {
         </Typography>
         <Typography variant="body2">
           <strong>1.</strong> Click "Onboard New Client" to start the complete client onboarding process<br/>
-          <strong>2.</strong> The wizard guides you through: Client creation â†’ KYC verification â†’ KYC form â†’ Application creation â†’ Submit<br/>
+          <strong>2.</strong> The wizard guides you through: Client creation → KYC verification → KYC form → Application creation → Submit<br/>
           <strong>3.</strong> After onboarding, you can create additional applications for verified clients from the Clients tab
         </Typography>
       </Alert>

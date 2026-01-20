@@ -23,7 +23,7 @@ import SubmittedApplicationDetailPage from '../pages/SubmittedApplicationDetailP
 import { ProductsPage } from '../pages/ProductsPage.tsx';
 import { KycVerifyPage } from '../pages/KycVerifyPage.tsx';
 import { VaultPage } from '../pages/VaultPage.tsx';
-import { ApplicationFormPage } from '../pages/ApplicationFormPage.tsx';
+import { UnifiedApplicationFormPage } from '../pages/UnifiedApplicationFormPage.tsx';
 import ProtectedLayout from '../components/ProtectedLayout.tsx';
 import SubmittedApplicationsPage from '../pages/admin/SubmittedApplicationsPage.tsx';
 import ApplicationReviewPage from '../pages/admin/ApplicationReviewPage.tsx';
@@ -42,11 +42,11 @@ import SftpExportDetailsPage from '../pages/admin/SftpExportDetailsPage.tsx';
 import SftpConfigurationsPage from '../pages/admin/SftpConfigurationsPage.tsx';
 import AgentProfileFieldsPage from '../pages/admin/AgentProfileFieldsPage.tsx';
 import IncomeVerificationsPage from '../pages/admin/IncomeVerificationsPage.tsx';
+import { ProductVisibilityPage } from '../pages/admin/ProductVisibilityPage.tsx';
 import { AgentDashboardPage } from '../pages/AgentDashboardPage.tsx';
 import { AgentClientDetailPage } from '../pages/AgentClientDetailPage.tsx';
 import { AgentRedirect } from '../components/AgentRedirect.tsx';
 import AgentApplicationDetailPage from '../pages/AgentApplicationDetailPage.tsx';
-import AgentApplicationWizardPage from '../pages/AgentApplicationWizardPage.tsx';
 import AgentKycWizardPage from '../pages/AgentKycWizardPage.tsx';
 import { AgentProfilePage } from '../pages/AgentProfilePage.tsx';
 import ProfileSettingsPage from '../pages/ProfileSettingsPage.tsx';
@@ -120,7 +120,7 @@ const router = createBrowserRouter([
   { path: '/vault', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><VaultPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationsPageUser /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/:applicationId/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationDetailPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/applications/:applicationId/form', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ApplicationFormPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/:id/form', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/complete-profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
   // Ops routes
@@ -128,10 +128,10 @@ const router = createBrowserRouter([
   // Agent routes
   { path: '/agent', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentDashboardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/clients/:clientId', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentClientDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
-  { path: '/agent/applications/new', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentApplicationWizardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/applications/new', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/kyc-wizard', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentKycWizardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/applications/:id', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentApplicationDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
-  { path: '/agent/applications/:id/edit', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentApplicationWizardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/applications/:id/edit', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/profile', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentProfilePage /></ProtectedLayout></RequireAgent></RequireAuth> },
   // Admin routes
   { path: '/admin', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SubmittedApplicationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
@@ -139,6 +139,7 @@ const router = createBrowserRouter([
   { path: '/admin/applications/:applicationId/review', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ApplicationReviewPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/applications/:applicationId', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ApplicationReviewPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/reports', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ReportsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/product-visibility', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ProductVisibilityPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/users', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><UsersPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/agent-profile-fields', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AgentProfileFieldsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/notifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><NotificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },

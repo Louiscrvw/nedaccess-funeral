@@ -383,14 +383,15 @@ router.post(
 			
 			// Transition to APPROVED status using workflow
 			const { transitionApplicationStatus } = await import('../services/workflowIntegration');
-			await transitionApplicationStatus({
+			const transitionOptions: any = {
 				applicationId,
 				targetStatus: 'APPROVED',
 				actorId: String((req as any).apiKey?.id || 'integration_api'),
 				productKey,
-				notes,
 				isAgentApplication
-			});
+			};
+			if (notes) transitionOptions.notes = notes;
+			await transitionApplicationStatus(transitionOptions);
 			
 			// Send approval email
 			if (userEmail) {
@@ -735,15 +736,17 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
     
     // Use workflow transition helper with correct isAgentApplication flag
     const { transitionApplicationStatus } = await import('../services/workflowIntegration');
-    const transitionResult = await transitionApplicationStatus({
+    const transitionOptions: any = {
       applicationId: id,
       targetStatus: status,
       actorId: String((req as any).apiKey?.id || 'integration_api'),
       productKey,
-      notes: reason || notes,
       force,
       isAgentApplication  // FIXED: Now passes correct flag!
-    });
+    };
+    const notesValue = reason || notes;
+    if (notesValue) transitionOptions.notes = notesValue;
+    const transitionResult = await transitionApplicationStatus(transitionOptions);
     
     // Log warnings if present
     if (transitionResult.warnings && transitionResult.warnings.length > 0) {

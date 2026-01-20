@@ -291,3 +291,88 @@ export function isFieldRequired(
   return false;
 }
 
+/**
+ * ============================================================================
+ * Phase 3.2: Enhanced Conditional Logic
+ * ============================================================================
+ * Cascading field clearing logic from AgentApplicationWizardPage
+ */
+
+/**
+ * Get fields that should be cleared when a parent field changes
+ * 
+ * Used for cascading field clearing logic (e.g., when bank changes, clear branch)
+ * 
+ * @param schema - Form schema with sections and fields
+ * @param changedField - Field path that changed (e.g., "bank.bank_name")
+ * @param newValue - New value of the changed field
+ * @param formData - Current form data
+ * @returns Array of field paths that should be cleared
+ */
+export function getFieldsToClear(
+  schema: any,
+  changedField: string,
+  newValue: any,
+  formData: Record<string, any>
+): string[] {
+  const fieldsToClear: string[] = [];
+
+  if (!schema?.sections) {
+    return fieldsToClear;
+  }
+
+  // Build updated form data with the new value
+  const updatedFormData = { ...formData, [changedField]: newValue };
+
+  // Check all sections and fields
+  for (const section of schema.sections) {
+    if (!section.fields) continue;
+
+    const sectionKey = section.key;
+
+    for (const field of section.fields) {
+      const fieldPath = `${sectionKey}.${field.key}`;
+
+      // Skip the field that changed
+      if (fieldPath === changedField) continue;
+
+      // Check if this field depends on the changed field
+      const fieldDependsOn = (field as any).dependsOn;
+      if (fieldDependsOn === changedField) {
+        // Dependent field should be cleared when parent changes
+        fieldsToClear.push(fieldPath);
+        
+        // Also clear auto-fill target if exists
+        const autoFillTarget = (field as any).autoFillTarget;
+        if (autoFillTarget) {
+          fieldsToClear.push(autoFillTarget);
+        }
+        continue;
+      }
+
+      // Check if field visibility changed
+      const wasVisible = isFieldVisible(field, formData);
+      const isVisible = isFieldVisible(field, updatedFormData);
+
+      if (wasVisible && !isVisible) {
+        // Field became hidden, should be cleared
+        fieldsToClear.push(fieldPath);
+      }
+    }
+  }
+
+  return fieldsToClear;
+}
+
+/**
+ * Helper to evaluate a condition for a specific field value
+ * Used for dependent dropdown logic and conditional visibility
+ * @deprecated Use evaluateVisibilityCondition directly
+ */
+export function evaluateFieldCondition(
+  condition: VisibilityCondition | undefined,
+  formData: Record<string, any>
+): boolean {
+  return evaluateVisibilityCondition(condition, formData);
+}
+

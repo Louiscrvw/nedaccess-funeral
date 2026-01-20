@@ -1,0 +1,956 @@
+/**
+ * RepeaterEditor - Unified repeater section component
+ * 
+ * Handles dynamic arrays of form items (dependants, expenses, etc.)
+ * Features table view with inline editing, add/edit/delete functionality
+ * 
+ * Source: Extracted from AgentApplicationWizardPage.tsx
+ */
+
+import { useState, useEffect, useRef } from 'react';
+import { useForm, useFieldArray, FormProvider, Controller } from 'react-hook-form';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Box,
+  Stack,
+  Typography,
+  Button,
+  Card,
+  CardContent,
+  Alert,
+  Table,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+  IconButton,
+  TextField,
+  FormControlLabel,
+  Switch,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  InputAdornment,
+} from '@mui/material';
+import EditIcon from '@mui/icons-material/Edit';
+import { ApplicationsApi, LookupsApi } from '../lib/api';
+import { DependentDropdownField } from './DependentDropdownField';
+import { isFieldVisible } from '../lib/formConditions';
+import logger from '../lib/logger';
+
+// ============================================================================
+// Helper Functions
+// ============================================================================
+
+/**
+ * Handler for numeric field changes - prevents negative values and validates min/max
+ */
+function handleNumericChange(
+  e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+  field: any,
+  onChange: (value: any) => void
+) {
+  let value = e.target.value;
+  
+  // Allow empty (will be validated on blur)
+  if (value === '') {
+    onChange('');
+    return;
+  }
+  
+  // Only allow digits and decimal point
+  value = value.replace(/[^0-9.]/g, '');
+  
+  // Prevent multiple decimal points
+  const decimalCount = (value.match(/\./g) || []).length;
+  if (decimalCount > 1) return;
+  
+  const numValue = parseFloat(value);
+  
+  if (!isNaN(numValue)) {
+    // DON'T apply min constraint during typing - only on blur
+    // This allows users to type intermediate values (e.g., typing "2024" when min is 1900)
+    
+    // Apply max constraint to prevent overflow
+    if (field.max !== undefined && numValue > field.max) {
+      onChange(field.max);
+      return;
+    }
+    
+    onChange(numValue);
+  } else {
+    // Allow partial input like "1."
+    onChange(value);
+  }
+}
+
+/**
+ * Handler for numeric field blur - ensures valid value
+ */
+function handleNumericBlur(
+  currentValue: any,
+  field: any,
+  onChange: (value: any) => void
+) {
+  // If empty, set to min or 0
+  if (currentValue === '' || currentValue === null || currentValue === undefined) {
+    const defaultValue = field.min !== undefined ? field.min : 0;
+    onChange(defaultValue);
+    return;
+  }
+  
+  // Parse to number (handles both string and number inputs)
+  const numValue = typeof currentValue === 'string' ? parseFloat(currentValue) : currentValue;
+  
+  if (isNaN(numValue)) {
+    const defaultValue = field.min !== undefined ? field.min : 0;
+    onChange(defaultValue);
+    return;
+  }
+  
+  // Apply min constraint on blur
+  if (field.min !== undefined && numValue < field.min) {
+    onChange(field.min);
+    return;
+  }
+  
+  // Apply max constraint on blur
+  if (field.max !== undefined && numValue > field.max) {
+    onChange(field.max);
+    return;
+  }
+  
+  onChange(numValue);
+}
+
+/**
+ * DropdownField component that handles both static options and lookup data
+ */
+function DropdownField({ field, value, onChange, disabled }: {
+  field: any;
+  value: any;
+  onChange: (value: any) => void;
+  disabled?: boolean;
+}) {
+  const { data: lookupOptions = [], isLoading: lookupLoading } = useQuery({
+    queryKey: ['lookups', field.optionsCategory],
+    queryFn: async () => {
+      if (!field.optionsCategory) return [];
+      const response = await LookupsApi.list(field.optionsCategory);
+      return response.data || [];
+    },
+    enabled: !!field.optionsCategory,
+  });
+
+  // Use lookup data if available, otherwise fall back to static options
+  // Deduplicate options by value to prevent duplicate dropdown entries
+  const rawOptions = field.optionsCategory && lookupOptions.length > 0 
+    ? lookupOptions.map((o: any) => ({ 
+        value: o.value ?? o.key ?? o.id ?? o.label, 
+        label: o.label ?? String(o.value ?? o.key ?? o.id) 
+      }))
+    : (Array.isArray(field.options) ? field.options : []);
+  
+  // Deduplicate by value (keep first occurrence)
+  const seen = new Set<string | number>();
+  const options = rawOptions.filter((option: any) => {
+    const val = option.value ?? option;
+    if (seen.has(val)) {
+      return false;
+    }
+    seen.add(val);
+    return true;
+  });
+
+  // Ensure value exists in options before using it, otherwise use empty string
+  const valueExists = options.some((opt: any) => (opt.value || opt) === value);
+  const safeValue = (value && valueExists) ? value : '';
+
+  return (
+    <FormControl fullWidth>
+      <InputLabel>{field.label}</InputLabel>
+      <Select
+        value={safeValue}
+        onChange={(e) => onChange(e.target.value)}
+        label={field.label}
+        disabled={lookupLoading || disabled}
+        sx={disabled ? { 
+          bgcolor: 'action.disabledBackground',
+          '& .MuiInputBase-input': { cursor: 'not-allowed' }
+        } : undefined}
+      >
+        {options.map((option: any) => {
+          // Safely extract value and label, ensuring they're primitives
+          const optionValue = option?.value ?? option;
+          const optionLabel = option?.label ?? option;
+          
+          // Convert to string to prevent object rendering errors
+          const displayValue = typeof optionValue === 'object' ? JSON.stringify(optionValue) : String(optionValue ?? '');
+          const displayLabel = typeof optionLabel === 'object' ? JSON.stringify(optionLabel) : String(optionLabel ?? '');
+          
+          return (
+            <MenuItem key={displayValue} value={displayValue}>
+              {displayLabel}
+            </MenuItem>
+          );
+        })}
+      </Select>
+    </FormControl>
+  );
+}
+
+/**
+ * Helper function to deep compare arrays
+ */
+function arraysEqual(a: any[], b: any[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((val, idx) => {
+    const bVal = b[idx];
+    if (typeof val === 'object' && val !== null && typeof bVal === 'object' && bVal !== null) {
+      return JSON.stringify(val) === JSON.stringify(bVal);
+    }
+    return val === bVal;
+  });
+}
+
+// ============================================================================
+// Main RepeaterEditor Component
+// ============================================================================
+
+export interface RepeaterEditorProps {
+  applicationId: string | number;
+  sectionKey: string;
+  itemLabel?: string;
+  fields: any[];
+  initialItems?: any[];
+  formData: Record<string, any>;
+  onDataChange?: (sectionKey: string, data: any[]) => void;
+  maxItems?: number;
+}
+
+export function RepeaterEditor({ 
+  applicationId, 
+  sectionKey, 
+  itemLabel, 
+  fields, 
+  initialItems, 
+  formData,
+  onDataChange,
+  maxItems
+}: RepeaterEditorProps) {
+  const methods = useForm();
+  const { control, reset, getValues, setValue } = methods as any;
+  const { fields: items, append, replace, update } = useFieldArray({ control, name: `${sectionKey}Items` });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveOk, setSaveOk] = useState<string | null>(null);
+  const [savedRows, setSavedRows] = useState<any[]>(Array.isArray(initialItems) ? initialItems : []);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const [editIndex, setEditIndex] = useState<number | null>(null);
+  const [editingCell, setEditingCell] = useState<{rowIndex: number, fieldKey: string} | null>(null);
+  const hasLocalEdits = useRef(false);
+  const previousInitialItems = useRef<any[]>(Array.isArray(initialItems) ? initialItems : []);
+  const isSyncingFromProps = useRef(false);
+
+  // Propagate savedRows changes back to parent - but NOT when syncing from props
+  useEffect(() => {
+    // Only propagate if this change came from user action, not from prop sync
+    if (onDataChange && !isSyncingFromProps.current && savedRows.length >= 0) {
+      onDataChange(sectionKey, savedRows);
+    }
+  }, [savedRows, sectionKey, onDataChange]);
+
+  // Load existing section data - only sync if no local edits or content actually changed
+  useEffect(() => {
+    const existing = Array.isArray(initialItems) ? initialItems : [];
+    const prevItems = previousInitialItems.current;
+    
+    // Check if content actually changed (deep comparison)
+    const contentChanged = !arraysEqual(existing, prevItems);
+    
+    // Only sync if:
+    // 1. No local edits have been made, OR
+    // 2. Content actually changed (not just reference)
+    if (!hasLocalEdits.current || contentChanged) {
+      // Mark that we're syncing from props to prevent onDataChange callback
+      isSyncingFromProps.current = true;
+      
+      logger.debug('REPEATER_EDITOR', 'Syncing from initialItems', {
+        sectionKey,
+        itemCount: existing.length,
+        hasLocalEdits: hasLocalEdits.current,
+        contentChanged
+      });
+      
+      reset({ [`${sectionKey}Items`]: existing, [`${sectionKey}Editor`]: {} });
+      replace(existing.map((row: any, idx: number) => ({ id: `${idx}`, ...row })));
+      
+      // Update savedRows to reflect initialItems changes (for auto-generated policies)
+      const newSavedRows = existing.length > 0 ? [...existing] : [];
+      setSavedRows(newSavedRows);
+      
+      // Update previous reference
+      previousInitialItems.current = newSavedRows;
+      
+      // Reset local edits flag if content changed from parent
+      if (contentChanged) {
+        hasLocalEdits.current = false;
+      }
+      
+      // Clear sync flag after state updates complete
+      // Use setTimeout to ensure this happens after React's state update cycle
+      setTimeout(() => {
+        isSyncingFromProps.current = false;
+      }, 0);
+    }
+  }, [initialItems, sectionKey, reset, replace]);
+
+  function coerceRow(row: any): any {
+    const out: any = {};
+    for (const f of fields) {
+      const v = row?.[f.key];
+      if (v === undefined) continue;
+      if (f.type === 'numeric') {
+        if (v === '' || v === null) {
+          // Allow empty optional numeric fields, skip required ones
+          if (!f.required) {
+            out[f.key] = null;
+          }
+          // For required fields, skip (don't include) so validation catches it as missing
+        } else {
+          const n = typeof v === 'number' ? v : Number(v);
+          if (Number.isFinite(n)) {
+            out[f.key] = n;
+          } else if (f.required) {
+            // For required fields with invalid numbers, skip (don't include) so validation catches it
+            // Don't set to undefined as that causes "expected number, received undefined"
+          } else {
+            // For optional fields with invalid numbers, set to null
+            out[f.key] = null;
+          }
+        }
+      } else {
+        // For text/dropdown/etc fields: convert empty string to null for intentional deletion
+        // This ensures cleared fields are saved as null rather than being skipped
+        if (v === '' || v === null) {
+          out[f.key] = null;
+        } else {
+          out[f.key] = v;
+        }
+      }
+    }
+    return out;
+  }
+
+  const saveImpl = async () => {
+    setSaving(true);
+    setSaveError(null);
+    setSaveOk(null);
+    try {
+      // Use savedRows directly since inline edits update savedRows immediately
+      const data = savedRows
+        .map(coerceRow)
+        .filter((r: any) => {
+          return (fields || []).some((f) => {
+            const v = r?.[f.key];
+            return v !== undefined && v !== null && String(v) !== '';
+          });
+        });
+      await ApplicationsApi.updateSection(applicationId, sectionKey, data);
+      setSavedRows(data);
+      setSaveOk(`Saved ${data.length} row${data.length === 1 ? '' : 's'}`);
+      // Reset local edits flag after successful save
+      hasLocalEdits.current = false;
+      previousInitialItems.current = data;
+    } catch (e: any) {
+      const msg = e?.response?.data?.message || e?.response?.data?.error || e?.message || 'Failed to save rows';
+      setSaveError(msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Handle inline cell edit save
+  const handleCellSave = (rowIndex: number, fieldKey: string, value: any) => {
+    const updatedRows = [...savedRows];
+    if (!updatedRows[rowIndex]) {
+      updatedRows[rowIndex] = {};
+    }
+    updatedRows[rowIndex] = { ...updatedRows[rowIndex], [fieldKey]: value };
+    setSavedRows(updatedRows);
+    setEditingCell(null);
+    // Mark that user has made local edits
+    hasLocalEdits.current = true;
+  };
+
+  // Render inline editable cell
+  const renderEditableCell = (rowIndex: number, field: any, value: any) => {
+    const isEditing = editingCell?.rowIndex === rowIndex && editingCell?.fieldKey === field.key;
+    const cellValue = value ?? '';
+
+    if (!isEditing) {
+      return (
+        <TableCell 
+          key={field.key}
+          onClick={() => setEditingCell({ rowIndex, fieldKey: field.key })}
+          sx={{ cursor: 'pointer', '&:hover': { backgroundColor: 'action.hover' } }}
+        >
+          {cellValue}
+        </TableCell>
+      );
+    }
+
+    // Render appropriate input based on field type
+    if (field.type === 'text' || field.type === 'alphanumeric') {
+      return (
+        <TableCell key={field.key} sx={{ p: 0 }}>
+          <TextField
+            size="small"
+            value={cellValue}
+            autoFocus
+            onBlur={(e) => handleCellSave(rowIndex, field.key, e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                setEditingCell(null);
+              }
+            }}
+            onChange={(e) => {
+              const updatedRows = [...savedRows];
+              if (!updatedRows[rowIndex]) {
+                updatedRows[rowIndex] = {};
+              }
+              updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: e.target.value };
+              setSavedRows(updatedRows);
+              hasLocalEdits.current = true;
+            }}
+            inputProps={field.type === 'alphanumeric' ? { pattern: '[a-zA-Z0-9]*' } : undefined}
+            sx={{ '& .MuiInputBase-input': { py: 1 } }}
+          />
+        </TableCell>
+      );
+    }
+
+    if (field.type === 'numeric') {
+      return (
+        <TableCell key={field.key} sx={{ p: 0 }}>
+          <TextField
+            size="small"
+            type="text"
+            value={cellValue}
+            autoFocus
+            onBlur={(e) => {
+              handleNumericBlur(
+                e.target.value,
+                field,
+                (finalValue) => handleCellSave(rowIndex, field.key, finalValue)
+              );
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                setEditingCell(null);
+              }
+            }}
+            onChange={(e) => {
+              handleNumericChange(e, field, (value) => {
+                const updatedRows = [...savedRows];
+                if (!updatedRows[rowIndex]) {
+                  updatedRows[rowIndex] = {};
+                }
+                updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: value };
+                setSavedRows(updatedRows);
+                hasLocalEdits.current = true;
+              });
+            }}
+            inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
+            InputProps={field.format === 'currency' ? {
+              startAdornment: <InputAdornment position="start">N$</InputAdornment>
+            } : undefined}
+            sx={{ '& .MuiInputBase-input': { py: 1 } }}
+          />
+        </TableCell>
+      );
+    }
+
+    if (field.type === 'date') {
+      return (
+        <TableCell key={field.key} sx={{ p: 0 }}>
+          <TextField
+            size="small"
+            type="date"
+            value={cellValue}
+            autoFocus
+            onBlur={(e) => handleCellSave(rowIndex, field.key, e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                setEditingCell(null);
+              }
+            }}
+            onChange={(e) => {
+              const updatedRows = [...savedRows];
+              if (!updatedRows[rowIndex]) {
+                updatedRows[rowIndex] = {};
+              }
+              updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: e.target.value };
+              setSavedRows(updatedRows);
+              hasLocalEdits.current = true;
+            }}
+            slotProps={{ inputLabel: { shrink: true } }}
+            InputLabelProps={undefined}
+            sx={{ '& .MuiInputBase-input': { py: 1 } }}
+          />
+        </TableCell>
+      );
+    }
+
+    if (field.type === 'dropdown') {
+      return (
+        <TableCell key={field.key} sx={{ p: 0 }}>
+          <DropdownField
+            field={field}
+            value={cellValue}
+            onChange={(newValue) => handleCellSave(rowIndex, field.key, newValue)}
+          />
+        </TableCell>
+      );
+    }
+
+    // Default: text input
+    return (
+      <TableCell key={field.key} sx={{ p: 0 }}>
+        <TextField
+          size="small"
+          value={cellValue}
+          autoFocus
+          onBlur={(e) => handleCellSave(rowIndex, field.key, e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.currentTarget.blur();
+            } else if (e.key === 'Escape') {
+              setEditingCell(null);
+            }
+          }}
+          onChange={(e) => {
+            const updatedRows = [...savedRows];
+            if (!updatedRows[rowIndex]) {
+              updatedRows[rowIndex] = {};
+            }
+            updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: e.target.value };
+            setSavedRows(updatedRows);
+            hasLocalEdits.current = true;
+          }}
+          sx={{ '& .MuiInputBase-input': { py: 1 } }}
+        />
+      </TableCell>
+    );
+  };
+
+  return (
+    <FormProvider {...methods}>
+      <Stack spacing={2}>
+        {saveError && <Alert severity="error">{saveError}</Alert>}
+        {saveOk && <Alert severity="success">{saveOk}</Alert>}
+        
+        <Card ref={editorRef}>
+          <CardContent>
+            <Stack spacing={2}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Typography variant="subtitle2" color="text.secondary">
+                  {editIndex === null ? `Add ${itemLabel || 'Item'}` : `Edit ${itemLabel || 'Item'} #${(editIndex ?? 0) + 1}`}
+                </Typography>
+                {maxItems && (
+                  <Typography variant="caption" color={savedRows.length >= maxItems ? 'error.main' : 'text.secondary'}>
+                    {savedRows.length}/{maxItems} {itemLabel || 'Items'}
+                  </Typography>
+                )}
+              </Box>
+              
+              {fields.map((field) => {
+                const fieldPath = `${sectionKey}Editor.${field.key}`;
+                
+                // For repeater fields, check visibility based on current editor item's data
+                const editorData = getValues(`${sectionKey}Editor`) || {};
+                const visible = isFieldVisible(field, editorData, []);
+                
+                if (!visible) return null;
+                
+                return (
+                  <Box key={field.key}>
+                    {field.type === 'text' && (
+                      <Controller
+                        name={fieldPath}
+                        control={control}
+                        defaultValue=""
+                        render={({ field: controllerField }) => (
+                          <TextField
+                            {...controllerField}
+                            fullWidth
+                            label={field.label}
+                            required={field.required}
+                            disabled={field.readonly === true}
+                            sx={field.readonly ? { 
+                              bgcolor: 'action.disabledBackground',
+                              '& .MuiInputBase-input': { cursor: 'not-allowed' }
+                            } : undefined}
+                          />
+                        )}
+                      />
+                    )}
+                    {field.type === 'numeric' && (
+                      <Controller
+                        name={fieldPath}
+                        control={control}
+                        defaultValue=""
+                        render={({ field: controllerField }) => (
+                          <TextField
+                            fullWidth
+                            type="text"
+                            label={field.label}
+                            value={controllerField.value ?? ''}
+                            onChange={(e) => handleNumericChange(e, field, controllerField.onChange)}
+                            onBlur={() => handleNumericBlur(controllerField.value, field, controllerField.onChange)}
+                            required={field.required}
+                            disabled={field.readonly === true}
+                            sx={field.readonly ? { 
+                              bgcolor: 'action.disabledBackground',
+                              '& .MuiInputBase-input': { cursor: 'not-allowed' }
+                            } : undefined}
+                            inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
+                            InputProps={field.format === 'currency' ? {
+                              startAdornment: <InputAdornment position="start">N$</InputAdornment>
+                            } : undefined}
+                          />
+                        )}
+                      />
+                    )}
+                    {field.type === 'date' && (
+                      <Controller
+                        name={fieldPath}
+                        control={control}
+                        defaultValue=""
+                        render={({ field: controllerField }) => (
+                          <TextField
+                            {...controllerField}
+                            fullWidth
+                            type="date"
+                            label={field.label}
+                            required={field.required}
+                            disabled={field.readonly === true}
+                            sx={field.readonly ? { 
+                              bgcolor: 'action.disabledBackground',
+                              '& .MuiInputBase-input': { cursor: 'not-allowed' }
+                            } : undefined}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            InputLabelProps={undefined}
+                          />
+                        )}
+                      />
+                    )}
+                    {field.type === 'boolean' && (
+                      <Controller
+                        name={fieldPath}
+                        control={control}
+                        defaultValue={false}
+                        render={({ field: controllerField }) => (
+                          <FormControlLabel
+                            control={
+                              <Switch
+                                checked={controllerField.value || false}
+                                onChange={(e) => controllerField.onChange(e.target.checked)}
+                                disabled={field.readonly === true}
+                              />
+                            }
+                            label={field.label}
+                            disabled={field.readonly === true}
+                          />
+                        )}
+                      />
+                    )}
+                    {field.type === 'dropdown' && (
+                      <>
+                        {(field as any).dependsOn ? (
+                          <DependentDropdownField
+                            field={{
+                              key: field.key,
+                              label: field.label,
+                              optionsCategory: field.optionsCategory,
+                              dependsOn: (field as any).dependsOn,
+                              autoFillTarget: (field as any).autoFillTarget,
+                              required: field.required,
+                              helperText: (field as any).helperText,
+                            }}
+                            name={fieldPath}
+                            control={control}
+                            required={field.required || false}
+                            readOnly={field.readonly === true}
+                          />
+                        ) : (
+                          <Controller
+                            name={fieldPath}
+                            control={control}
+                            defaultValue=""
+                            render={({ field: controllerField }) => (
+                              <DropdownField
+                                field={field}
+                                value={controllerField.value}
+                                onChange={controllerField.onChange}
+                                disabled={field.readonly === true}
+                              />
+                            )}
+                          />
+                        )}
+                      </>
+                    )}
+                    {field.type === 'alphanumeric' && (
+                      <Controller
+                        name={fieldPath}
+                        control={control}
+                        defaultValue=""
+                        render={({ field: controllerField }) => (
+                          <TextField
+                            {...controllerField}
+                            fullWidth
+                            label={field.label}
+                            required={field.required}
+                            disabled={field.readonly === true}
+                            sx={field.readonly ? { 
+                              bgcolor: 'action.disabledBackground',
+                              '& .MuiInputBase-input': { cursor: 'not-allowed' }
+                            } : undefined}
+                            inputProps={{ pattern: '[a-zA-Z0-9]*' }}
+                          />
+                        )}
+                      />
+                    )}
+                  </Box>
+                );
+              })}
+              
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                <Button 
+                  type="button" 
+                  variant="contained" 
+                  onClick={() => {
+                    const draft = getValues(`${sectionKey}Editor`) || {};
+                    const coerced = coerceRow(draft);
+                    
+                    // Check if user has entered ANYTHING at all
+                    const hasAny = Object.keys(coerced).some(key => {
+                      const v = coerced[key];
+                      return v !== undefined && v !== null && String(v) !== '';
+                    });
+                    
+                    if (!hasAny) {
+                      setSaveError('Please fill in at least one field');
+                      return;
+                    }
+                    
+                    // Validate ALL required fields that are currently visible in the editor
+                    const visibleFields = (fields || []).filter((f) => isFieldVisible(f as any, coerced, undefined));
+                    const missingRequired = visibleFields.filter((f) => {
+                      if (!f.required) return false;
+                      const v = coerced?.[f.key];
+                      return v === undefined || v === null || String(v).trim() === '';
+                    });
+                    
+                    if (missingRequired.length > 0) {
+                      setSaveError(`Please fill in required fields: ${missingRequired.map(f => f.label).join(', ')}`);
+                      return;
+                    }
+                    
+                    setSaveError(null);
+                    if (editIndex !== null) {
+                      update(editIndex, coerced);
+                      const next = [...(savedRows || items.map((x: any) => x))];
+                      next[editIndex] = coerced;
+                      setSavedRows(next);
+                      hasLocalEdits.current = true;
+                    } else {
+                      append(coerced);
+                      setSavedRows([...(savedRows || items.map((x: any) => x)), coerced]);
+                      hasLocalEdits.current = true;
+                    }
+                    setValue(`${sectionKey}Editor`, {});
+                    setEditIndex(null);
+                  }}
+                  disabled={editIndex === null && !!maxItems && savedRows.length >= maxItems}
+                >
+                  {editIndex === null ? `Add ${itemLabel || 'Row'}` : `Update ${itemLabel || 'Row'}`}
+                </Button>
+                <Button 
+                  type="button" 
+                  variant="outlined" 
+                  color="inherit" 
+                  onClick={() => { 
+                    setValue(`${sectionKey}Editor`, {}); 
+                    setEditIndex(null); 
+                  }}
+                >
+                  Clear
+                </Button>
+              </Stack>
+            </Stack>
+          </CardContent>
+        </Card>
+
+        {savedRows.length > 0 && (() => {
+          // Helper: Get summary fields for repeater table display
+          const getSummaryFields = (fieldList: any[], maxFields: number = 3) => {
+            // Take first N fields, prioritizing shorter field types
+            const priorityOrder = ['dropdown', 'text', 'alphanumeric', 'date', 'numeric'];
+            
+            const sortedFields = [...fieldList].sort((a, b) => {
+              const aIndex = priorityOrder.indexOf(a.type);
+              const bIndex = priorityOrder.indexOf(b.type);
+              if (aIndex !== -1 && bIndex === -1) return -1;
+              if (aIndex === -1 && bIndex !== -1) return 1;
+              return 0;
+            });
+            
+            return sortedFields.slice(0, maxFields);
+          };
+
+          // Helper: Truncate text for display
+          const truncateText = (text: any, maxLength: number = 30) => {
+            const str = String(text ?? '');
+            if (str.length <= maxLength) return str;
+            return str.substring(0, maxLength) + '...';
+          };
+
+          return (
+          <Box sx={{ mt: 2 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
+              Saved items ({savedRows.length})
+            </Typography>
+            
+            {/* Mobile view - cards */}
+            <Stack spacing={1} sx={{ display: { xs: 'flex', sm: 'none' } }}>
+              {savedRows.map((row, idx) => {
+                const summaryFields = getSummaryFields(fields || [], 3);
+                return (
+                <Card key={`saved-${idx}`} variant="outlined">
+                  <CardContent>
+                    <Stack spacing={1}>
+                      {/* Row number */}
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, p: 0.5, bgcolor: 'action.hover', borderRadius: 1 }}>
+                        <Typography component="span" variant="caption" color="text.secondary" fontWeight="bold">
+                          Item
+                        </Typography>
+                        <Typography component="span" variant="body2" fontWeight="bold">
+                          #{idx + 1}
+                        </Typography>
+                      </Box>
+                      {/* Summary fields only */}
+                      {summaryFields.map((f) => {
+                        const cellValue = row?.[f.key] ?? '';
+                        return (
+                          <Box 
+                            key={f.key} 
+                            sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, p: 0.5 }}
+                          >
+                            <Typography component="span" variant="caption" color="text.secondary">
+                              {f.label}
+                            </Typography>
+                            <Typography component="span" variant="body2">
+                              {truncateText(cellValue, 30)}
+                            </Typography>
+                          </Box>
+                        );
+                      })}
+                      <Box sx={{ textAlign: 'right' }}>
+                        <Button 
+                          size="small" 
+                          variant="text"
+                          startIcon={<EditIcon />}
+                          onClick={() => {
+                            setSaveError(null);
+                            setEditIndex(idx);
+                            // Set the editor data as a whole object
+                            setValue(`${sectionKey}Editor`, savedRows[idx] || {}, { shouldValidate: true, shouldDirty: true });
+                            setTimeout(() => {
+                              const el = editorRef.current;
+                              if (el && typeof el.scrollIntoView === 'function') {
+                                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              }
+                            }, 100)
+                          }}
+                        >
+                          Edit
+                        </Button>
+                      </Box>
+                    </Stack>
+                  </CardContent>
+                </Card>
+                );
+              })}
+            </Stack>
+            
+            {/* Desktop view - table with summary columns only */}
+            <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>#</TableCell>
+                    {(() => {
+                      const summaryFields = getSummaryFields(fields || [], 3);
+                      return summaryFields.map((f) => (
+                        <TableCell key={f.key}>{f.label}</TableCell>
+                      ));
+                    })()}
+                    <TableCell align="right">Actions</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {savedRows.map((row, idx) => (
+                    <TableRow key={`row-${idx}`}>
+                      <TableCell>{idx + 1}</TableCell>
+                      {(() => {
+                        const summaryFields = getSummaryFields(fields || [], 3);
+                        return summaryFields.map((f) => (
+                          <TableCell key={f.key}>
+                            {row?.[f.key] !== undefined && row?.[f.key] !== null && row?.[f.key] !== '' 
+                              ? truncateText(row?.[f.key], 30)
+                              : '—'
+                            }
+                          </TableCell>
+                        ));
+                      })()}
+                      <TableCell align="right">
+                        <IconButton
+                          size="small"
+                          onClick={() => {
+                            setSaveError(null);
+                            setEditIndex(idx);
+                            // Set the editor data as a whole object
+                            setValue(`${sectionKey}Editor`, savedRows[idx] || {}, { shouldValidate: true, shouldDirty: true });
+                            setTimeout(() => {
+                              const el = editorRef.current;
+                              if (el && typeof el.scrollIntoView === 'function') {
+                                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              }
+                            }, 100)
+                          }}
+                        >
+                          <EditIcon fontSize="small" />
+                        </IconButton>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Box>
+          </Box>
+          );
+        })()}
+      </Stack>
+    </FormProvider>
+  );
+}
+
+export default RepeaterEditor;

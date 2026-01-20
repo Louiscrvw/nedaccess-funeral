@@ -28,10 +28,8 @@ export function ProductVisibilityPage() {
   const productsQuery = useQuery({
     queryKey: ['admin', 'products', 'visibility'],
     queryFn: async () => {
-      // TODO: Implement AdminApi.getProductVisibility()
-      return { products: [] };
-      // const response = await AdminApi.getProductVisibility();
-      // return response.data;
+      const response = await AdminApi.getProductVisibility();
+      return response.data;
     },
   });
 
@@ -42,13 +40,11 @@ export function ProductVisibilityPage() {
       show_in_listing?: boolean;
       is_active?: boolean;
     }) => {
-      // TODO: Implement AdminApi.updateProductVisibility()
-      console.log('TODO: Update product visibility', params);
-      // await AdminApi.updateProductVisibility(params.id, {
-      //   target_audience: params.target_audience,
-      //   show_in_listing: params.show_in_listing,
-      //   is_active: params.is_active,
-      // });
+      await AdminApi.updateProductVisibility(params.id, {
+        target_audience: params.target_audience,
+        show_in_listing: params.show_in_listing,
+        is_active: params.is_active,
+      });
     },
     onSuccess: () => {
       showSuccess('Success', 'Product visibility updated successfully');

@@ -19,11 +19,11 @@ export function useNetSalaryCalculation({
   setFormData
 }: UseNetSalaryCalculationProps) {
   useEffect(() => {
-    if (!formData || !formSchema?.schema?.sections) return;
+    if (!formData || !formSchema?.sections) return;
     
     // Check if this form has income and payslip sections
-    const hasIncome = formSchema.schema.sections.some((s: any) => s.key === 'income');
-    const hasPayslip = formSchema.schema.sections.some((s: any) => s.key === 'payslip');
+    const hasIncome = formSchema.sections.some((s: any) => s.key === 'income');
+    const hasPayslip = formSchema.sections.some((s: any) => s.key === 'payslip');
     if (!hasIncome || !hasPayslip) return;
     
     // Get income values (treat undefined/empty as 0)
@@ -104,7 +104,7 @@ export function useNetSalaryCalculation({
     formData['payslip.vehicle_deductions'],
     formData['payslip.non_current_month_deductions'],
     // Dependencies
-    formSchema?.schema?.sections,
+    formSchema?.sections,
     setFormData
   ]);
 }

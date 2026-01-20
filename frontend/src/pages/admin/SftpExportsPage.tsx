@@ -154,8 +154,8 @@ export function SftpExportsPage() {
         )}
 
         <Paper>
-          <TableContainer>
-            <Table>
+          <TableContainer sx={{ overflowX: 'auto', maxWidth: '100%' }}>
+            <Table sx={{ minWidth: { xs: 750, md: 900 } }}>
               <TableHead>
                 <TableRow>
                   <TableCell>ID</TableCell>

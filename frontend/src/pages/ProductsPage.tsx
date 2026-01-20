@@ -9,7 +9,7 @@ import { useKycStatus } from '../hooks/useKycStatus';
 import logger from '../lib/logger';
 import { useLoading } from '../contexts/LoadingContext';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
-import { useState, useEffect, useRef } from 'react';
+import { useState } from 'react';
 
 const mockProducts = [
   { key: 'loan_basic', name: 'Basic Loan', description: 'Quick loan application', requiresKyc: true },
@@ -37,46 +37,7 @@ export function ProductsPage() {
     queryFn: () => ProductsApi.list(),
   });
 
-  // Fetch forms for each product and filter by visibility/targetAudience
-  const userRoles = (useAuthStore.getState().user?.roles || ['user']) as string[];
-  const formsCacheRef = useRef<Record<string, { v: string; form: any }>>({});
-  const [visibleProducts, setVisibleProducts] = useState<any[]>([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function loadFormsAndFilter() {
-      const products = productsQuery.data ?? mockProducts;
-      const out: any[] = [];
-      const ver = (() => { try { return localStorage.getItem('formsCacheVersion') || '0'; } catch { return '0'; } })();
-      for (const p of products) {
-        try {
-          const cached = formsCacheRef.current[p.key];
-          const form = (cached && cached.v === ver) ? cached.form : (await ProductsApi.form(p.key)).data;
-          formsCacheRef.current[p.key] = { v: ver, form };
-          const vis = form?.visibility || {};
-          const audience = form?.targetAudience || 'both';
-          const canSee = (vis.user && userRoles.includes('user'))
-            || (vis.agent && userRoles.includes('agent'))
-            || (vis.admin && userRoles.includes('admin'))
-            || (vis.ops && userRoles.includes('ops'));
-          const audienceOk = !audience
-            || audience === 'both'
-            || (audience === 'agent' && (userRoles.includes('agent') || userRoles.includes('admin') || userRoles.includes('ops')))
-            || (audience === 'user' && userRoles.includes('user'));
-          if (canSee && audienceOk) {
-            out.push({ ...p, form });
-          }
-        } catch (e) {
-          // ignore forms that fail to load
-        }
-      }
-      if (!cancelled) setVisibleProducts(out);
-    }
-    if (productsQuery.data) {
-      loadFormsAndFilter();
-    }
-    return () => { cancelled = true; };
-  }, [productsQuery.data]);
+  // Backend now handles all filtering - no frontend filtering needed!
 
   // KYC status is already checked by useKycStatus hook
   // legacy profile helpers removed; KYC gating uses forms/kyc_onboarding + profile.kyc
@@ -224,7 +185,7 @@ export function ProductsPage() {
 
         {!kycStatusLoading && (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: 3 }}>
-            {(visibleProducts.length > 0 ? visibleProducts : (productsQuery.data ?? mockProducts)).map((p) => (
+            {(productsQuery.data ?? mockProducts).map((p) => (
             <ProductCard
               key={p.key}
               name={p.name}

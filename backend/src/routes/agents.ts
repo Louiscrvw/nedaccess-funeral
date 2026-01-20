@@ -55,14 +55,13 @@ router.get('/forms/:productKey', requireAuth, requireRole('agent', 'admin', 'ops
       }
     }
     
-    return res.json({
-      productId: product[0].id,
-      productKey: product[0].key_slug,
-      title: product[0].name,
-      description: product[0].short_description || null,
-      version: formDef[0]?.version || null,
-      schema
-    });
+    // Return schema directly (unwrapped) to match user API format
+    // The schema IS the form, not wrapped under a "schema" property
+    if (!schema) {
+      return res.status(404).json({ error: 'form_schema_not_found' });
+    }
+    
+    return res.json(schema);
   } catch (err) {
     console.error('Error fetching form:', err);
     return res.status(500).json({ error: 'form_fetch_failed' });

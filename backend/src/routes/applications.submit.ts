@@ -197,6 +197,7 @@ router.post('/:id/submit', requireAuth, verifyApplicationOwnership, verifyApplic
             actorId: req.user!.id,
             actorRoles: req.user!.roles || [],
             action: 'submit',
+            isAgentApplication: result.isAgentApplication,
           });
           workflowTransitionSucceeded = true;
           console.log(`[WORKFLOW] Successfully transitioned application ${applicationId} to SUBMITTED`);
@@ -278,14 +279,46 @@ router.get('/drafts', requireAuth, async (req, res) => {
   }
 });
 
-// Lightweight reads for application shell and search (FRD 1.3)
+// Get application details with product information and answers (for form editing)
 router.get('/:id', requireAuth, verifyApplicationOwnership, requireOwnerOrRole(), async (req, res) => {
   try {
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(Number(req.params.id), 'id, user_id, product_id, status, created_at, updated_at');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
-    const r = result.app;
-    return res.json({ id: r.id, status: r.status, productId: r.product_id, createdAt: r.created_at, updatedAt: r.updated_at });
+    const applicationId = Number(req.params.id);
+    
+    // Get application with product information
+    const appRows = await QApplications.getApplicationByIdWithProduct(applicationId);
+    if (!appRows || appRows.length === 0) {
+      return res.status(404).json({ error: 'application_not_found' });
+    }
+    
+    const app = appRows[0];
+    
+    // Load answers separately
+    const answersRows = await QApplications.getApplicationAnswers(applicationId);
+    
+    // Convert answers array to flat object format
+    const answersObj: Record<string, any> = {};
+    for (const row of answersRows) {
+      try {
+        answersObj[row.field_key] = JSON.parse(row.field_value);
+      } catch {
+        answersObj[row.field_key] = row.field_value;
+      }
+    }
+    
+    return res.json({
+      application: {
+        id: app.id,
+        userId: app.user_id,
+        productId: app.product_id,
+        productKey: app.productKey,  // Already in camelCase from query
+        productName: app.productName, // Already in camelCase from query
+        status: app.status,
+        createdAt: app.created_at,
+        updatedAt: app.updated_at,
+        submittedAt: app.submitted_at,
+        answers: answersObj
+      }
+    });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error(err);

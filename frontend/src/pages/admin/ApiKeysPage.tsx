@@ -393,8 +393,12 @@ export default function ApiKeysPage() {
             </Stack>
 
             {/* Table */}
-            <TableContainer component={Paper} variant="outlined">
-              <Table>
+            <TableContainer 
+              component={Paper} 
+              variant="outlined"
+              sx={{ overflowX: 'auto', maxWidth: '100%' }}
+            >
+              <Table sx={{ minWidth: { xs: 700, md: 800 } }}>
                 <TableHead>
                   <TableRow>
                     <TableCell>Name</TableCell>

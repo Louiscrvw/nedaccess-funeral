@@ -288,7 +288,7 @@ export default function IncomeVerificationsPage() {
         </Paper>
 
         {/* Table */}
-        <TableContainer component={Paper}>
+        <TableContainer component={Paper} sx={{ overflowX: 'auto', maxWidth: '100%' }}>
           {listLoading ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
               <CircularProgress />
@@ -298,7 +298,7 @@ export default function IncomeVerificationsPage() {
               No income verifications found.
             </Alert>
           ) : (
-            <Table size="small">
+            <Table size="small" sx={{ minWidth: { xs: 900, md: 1000 } }}>
               <TableHead>
                 <TableRow>
                   <TableCell>ID</TableCell>
@@ -448,8 +448,8 @@ export default function IncomeVerificationsPage() {
                       Monthly Credits Detected
                     </Typography>
                     {detail.monthlyCredits && detail.monthlyCredits.length > 0 ? (
-                      <TableContainer component={Paper} variant="outlined" sx={{ mb: 2 }}>
-                        <Table size="small">
+                      <TableContainer component={Paper} variant="outlined" sx={{ mb: 2, overflowX: 'auto', maxWidth: '100%' }}>
+                        <Table size="small" sx={{ minWidth: { xs: 400, md: 500 } }}>
                           <TableHead>
                             <TableRow>
                               <TableCell>Month</TableCell>

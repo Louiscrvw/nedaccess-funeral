@@ -244,8 +244,12 @@ export function SubmittedApplicationsPage() {
               <Alert severity="info">No submitted applications found.</Alert>
             ) : (
               <>
-                <TableContainer component={Paper} variant="outlined">
-                  <Table>
+                <TableContainer 
+                  component={Paper} 
+                  variant="outlined"
+                  sx={{ overflowX: 'auto', maxWidth: '100%' }}
+                >
+                  <Table sx={{ minWidth: { xs: 850, md: 1000 } }}>
                     <TableHead>
                       <TableRow>
                         <TableCell sx={{ fontWeight: 600 }}>Application ID</TableCell>

@@ -98,14 +98,115 @@ export const theme = createTheme({
   },
   components: {
     MuiPaper: { defaultProps: { elevation: 1 }, styleOverrides: { root: { borderRadius: 16 } } },
-    MuiCard: { styleOverrides: { root: { borderRadius: 16 } } },
+    MuiCard: { 
+      styleOverrides: { 
+        root: { 
+          borderRadius: 16,
+          '@media (max-width: 600px)': {
+            borderRadius: 12,
+          },
+        } 
+      } 
+    },
+    MuiCardContent: {
+      styleOverrides: {
+        root: {
+          '@media (max-width: 600px)': {
+            padding: 16,
+            '&:last-child': {
+              paddingBottom: 16,
+            },
+          },
+        },
+      },
+    },
     MuiButton: {
       styleOverrides: {
-        root: { borderRadius: 14 },
+        root: { 
+          borderRadius: 14,
+          '@media (max-width: 600px)': {
+            minHeight: 44,
+            minWidth: 44,
+            padding: '10px 16px',
+            fontSize: '0.9375rem',
+          },
+        },
         containedPrimary: {
           boxShadow: 'none',
           ':hover': { boxShadow: 'none' },
         },
+      },
+    },
+    MuiIconButton: {
+      styleOverrides: {
+        root: {
+          '@media (max-width: 600px)': {
+            width: 44,
+            height: 44,
+            padding: 12,
+          },
+        },
+      },
+    },
+    MuiChip: {
+      styleOverrides: {
+        root: {
+          '@media (max-width: 600px)': {
+            height: 28,
+            fontSize: '0.8125rem',
+          },
+        },
+      },
+    },
+    MuiContainer: {
+      styleOverrides: {
+        root: {
+          paddingLeft: 16,
+          paddingRight: 16,
+          '@media (max-width: 600px)': {
+            paddingLeft: 12,
+            paddingRight: 12,
+          },
+        },
+      },
+    },
+    MuiTableContainer: {
+      styleOverrides: {
+        root: {
+          '@media (max-width: 900px)': {
+            overflowX: 'auto',
+            WebkitOverflowScrolling: 'touch',
+            '&::-webkit-scrollbar': {
+              height: 8,
+            },
+            '&::-webkit-scrollbar-track': {
+              backgroundColor: 'rgba(0,0,0,0.05)',
+            },
+            '&::-webkit-scrollbar-thumb': {
+              backgroundColor: 'rgba(0,0,0,0.2)',
+              borderRadius: 4,
+              '&:hover': {
+                backgroundColor: 'rgba(0,0,0,0.3)',
+              },
+            },
+          },
+        },
+      },
+    },
+    MuiDialog: {
+      styleOverrides: {
+        paper: {
+          '@media (max-width: 600px)': {
+            margin: 16,
+            maxHeight: 'calc(100% - 32px)',
+            width: 'calc(100% - 32px)',
+          },
+        },
+      },
+    },
+    MuiStack: {
+      defaultProps: {
+        spacing: 2,
       },
     },
     MuiOutlinedInput: {

@@ -50,6 +50,30 @@ export async function lookupApplication(
 }
 
 /**
+ * Get application by ID with product information (for user form editing)
+ * @param applicationId - Application ID
+ * @returns Application with product details (camelCase fields)
+ */
+export async function getApplicationByIdWithProduct(applicationId: number): Promise<any[]> {
+	const sql = `
+		SELECT 
+			a.id,
+			a.user_id,
+			a.product_id,
+			a.status,
+			a.created_at,
+			a.updated_at,
+			a.submitted_at,
+			p.key_slug as productKey,
+			p.name as productName
+		FROM applications a
+		JOIN products p ON p.id = a.product_id
+		WHERE a.id = @0
+	`;
+	return runQuery<any[]>(sql, [applicationId]);
+}
+
+/**
  * Get applications created by a specific agent (with product and client details).
  * Replaces old QAgentApplications.listAgentApplicationsByAgentId()
  * 

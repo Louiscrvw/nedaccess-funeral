@@ -56,7 +56,9 @@ import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, 
 import logger from '../lib/logger';
 import SignatureField from '../components/SignatureField';
 import { DependentDropdownField } from '../components/DependentDropdownField';
+import PlainStateFieldRenderer from '../adapters/FieldRenderingAdapter';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
+import { useIsMobile } from '../hooks/useResponsive';
 import { useFormVisibility } from '../hooks/useFormVisibility';
 import { useNetSalaryCalculation } from '../hooks/useNetSalaryCalculation';
 import { validateAnswerKeys, validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
@@ -64,6 +66,7 @@ import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
 import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
 import { extractSchemaDefaults, mergeDefaultsWithAnswers } from '../lib/formSchemaUtils';
 import type { FormJson } from '../types/form';
+import { useAuthStore } from '../app/auth';
 
 // Map icon names from JSON to actual MUI icon components
 const PRODUCT_ICON_MAP: Record<string, React.ComponentType<any>> = {
@@ -1312,18 +1315,28 @@ function AgentDocumentUpload({
   );
 }
 
-export function AgentApplicationWizardPage() {
+export function UnifiedApplicationFormPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showSuccess, showWarning, showError } = useNotificationHelpers();
+  const isMobile = useIsMobile();
   const [searchParams] = useSearchParams();
   const { id: applicationIdParam } = useParams<{ id?: string }>();
+  
+  // MODE DETECTION - determines if this is agent or user flow
+  const user = useAuthStore((s: any) => s.user);
+  const userRoles = (user?.roles || ['user']) as string[];
+  const isAgentMode = userRoles.includes('agent');
   
   // Determine if we're in edit mode
   const editMode = !!applicationIdParam;
   const editApplicationId = applicationIdParam ? Number(applicationIdParam) : null;
   
-  const [activeStep, setActiveStep] = useState(editMode ? 2 : 0); // Start at form step if editing
+  // User mode: Always start at step 2 (form step, skip client/product selection)
+  // Agent mode: Start at step 2 if editing, step 0 (client select) if creating new
+  const [activeStep, setActiveStep] = useState(
+    !isAgentMode ? 2 : (editMode ? 2 : 0)
+  );
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [formData, setFormData] = useState<Record<string, any>>({});
@@ -1354,40 +1367,71 @@ export function AgentApplicationWizardPage() {
     queryKey: ['existingApp', editApplicationId],
     queryFn: async () => {
       if (!editApplicationId) return null;
-      const { data } = await AgentApi.getApplication(String(editApplicationId));
+      // Use correct API based on mode
+      const { data } = isAgentMode
+        ? await AgentApi.getApplication(String(editApplicationId))
+        : await ApplicationsApi.getDetails(editApplicationId);
       return data.application || data;
     },
     enabled: !!editApplicationId,
   });
 
-  // Fetch clients
+  // Fetch clients (AGENT MODE ONLY)
   const { data: clients = [], isLoading: clientsLoading } = useQuery({
     queryKey: ['agentClients'],
     queryFn: async () => {
       const response = await AgentApi.listClients();
       return response.data.clients || [];
     },
+    enabled: isAgentMode, // Only fetch for agents to prevent 403 errors for users
   });
 
+  // Track if we've already loaded app data to prevent infinite loops
+  const appDataLoadedRef = useRef(false);
+  
   // Pre-populate wizard state from existing application when in edit mode
   useEffect(() => {
-    if (existingAppQuery.data && editMode && clients.length > 0) {
+    // For agent mode: wait for clients to load before setting client
+    // For user mode: clients query is disabled, so proceed immediately
+    const canProceed = isAgentMode ? (clients.length > 0) : true;
+    
+    // Only load once per application
+    if (existingAppQuery.data && editMode && canProceed && !appDataLoadedRef.current) {
       const app = existingAppQuery.data;
       
       logger.info('AGENT_WIZARD', 'Loading existing application for editing', { 
         applicationId: app.id,
-        productKey: app.product_key,
+        productKey: app.productKey || app.product_key,
         hasAnswers: !!app.answers
       });
+      
+      // Mark as loaded to prevent re-runs
+      appDataLoadedRef.current = true;
       
       // Set client (if we have client data)
       // Agent applications use client_id, regular applications use user_id (API returns camelCase)
       const clientId = app.clientId || app.userId;
       if (clientId && !selectedClient) {
-        const client = clients.find((c: Client) => String(c.id) === String(clientId));
-        if (client) {
-          setSelectedClient(client);
-          logger.info('AGENT_WIZARD', 'Client loaded from application', { clientId: client.id });
+        if (isAgentMode) {
+          // Agent mode: Find client from loaded clients array
+          const client = clients.find((c: Client) => String(c.id) === String(clientId));
+          if (client) {
+            setSelectedClient(client);
+            logger.info('AGENT_WIZARD', 'Client loaded from application', { clientId: client.id });
+          }
+        } else {
+          // User mode: Use current user as client (already set by initialization effect)
+          // Or create a minimal client object from app data
+          if (!selectedClient && user) {
+            setSelectedClient({
+              id: user.id,
+              email: user.email || '',
+              firstName: user.firstName || '',
+              lastName: user.lastName || '',
+              cellPhone: user.cellPhone || ''
+            });
+            logger.application('User mode: Set current user as client for existing app', { userId: user.id });
+          }
         }
       }
       
@@ -1407,8 +1451,8 @@ export function AgentApplicationWizardPage() {
       }
       
       // Set form data from existing answers - answers are already in flat "section.field" format
-      // CRITICAL: Only set formData ONCE to avoid overwriting user input
-      if (app.answers && Object.keys(app.answers).length > 0 && Object.keys(formData).length === 0) {
+      // Load answers even if formData has defaults - answers should override defaults
+      if (app.answers && Object.keys(app.answers).length > 0) {
         // Don't nest the data - answers are already in the correct format!
         setFormData(app.answers);
         logger.info('AGENT_WIZARD', 'Form data loaded from existing application', { 
@@ -1419,17 +1463,17 @@ export function AgentApplicationWizardPage() {
         
         // Clean up orphaned conditional field values on form load
         // (values that exist but whose visibleWhen conditions are not met)
-        if (formSchema?.schema?.sections) {
+        if (formSchema?.sections) {
           const fieldsToClean: string[] = [];
           const loadedAnswers = { ...app.answers };
           
-          for (const section of formSchema.schema.sections) {
+          for (const section of formSchema.sections) {
             if (section.type !== 'repeater' && Array.isArray(section.fields)) {
               for (const field of section.fields) {
                 const fieldPath = `${section.key}.${field.key}`;
                 
                 if (field.visibleWhen && loadedAnswers[fieldPath] !== undefined && loadedAnswers[fieldPath] !== null) {
-                  const isVisible = isFieldVisible(field, loadedAnswers, ['agent']);
+                  const isVisible = isFieldVisible(field, loadedAnswers, user?.roles || []);
                   
                   if (!isVisible) {
                     logger.info('AGENT_WIZARD', 'Cleaning orphaned conditional field value on load', {
@@ -1489,7 +1533,7 @@ export function AgentApplicationWizardPage() {
         setActiveStep(2);
       }
     }
-  }, [existingAppQuery.data, editMode, clients, selectedClient, selectedProduct, applicationId]);
+  }, [existingAppQuery.data, editMode, clients, selectedClient, selectedProduct, applicationId, isAgentMode]);
 
   // Pre-select client from URL params (only in create mode)
   useEffect(() => {
@@ -1505,6 +1549,21 @@ export function AgentApplicationWizardPage() {
     }
   }, [searchParams, clients, selectedClient, editMode]);
 
+  // User mode: Auto-set selectedClient to current user (they're creating their own application)
+  useEffect(() => {
+    if (!isAgentMode && user && !selectedClient) {
+      // In user mode, treat the current user as the "selected client"
+      setSelectedClient({
+        id: user.id,
+        email: user.email || '',
+        firstName: user.firstName || '',
+        lastName: user.lastName || '',
+        cellPhone: user.cellPhone || ''
+      });
+      logger.application('User mode: Auto-selected current user as client', { userId: user.id });
+    }
+  }, [isAgentMode, user, selectedClient]);
+
   // Fetch products (ProductsApi.list returns array directly, not wrapped)
   const { data: products = [] } = useQuery({
     queryKey: ['products'],
@@ -1512,20 +1571,64 @@ export function AgentApplicationWizardPage() {
   });
 
   // Fetch form schema when product is selected
-  const { data: formSchema, isLoading: schemaLoading } = useQuery({
-    queryKey: ['agentFormSchema', selectedProduct?.key],
+  const { data: formSchema, isLoading: schemaLoading, error: schemaError } = useQuery({
+    queryKey: [isAgentMode ? 'agentFormSchema' : 'userFormSchema', selectedProduct?.key],
     queryFn: async () => {
-      if (!selectedProduct?.key) return null;
-      const response = await AgentApi.getForm(selectedProduct.key);
-      return response.data;
+      if (!selectedProduct?.key) {
+        logger.error('FORM_SCHEMA', 'Form schema fetch called without product key');
+        return null;
+      }
+      
+      logger.info('FORM_SCHEMA', 'Fetching form schema', { 
+        mode: isAgentMode ? 'agent' : 'user',
+        productKey: selectedProduct.key,
+        api: isAgentMode ? 'AgentApi.getForm' : 'FormsApi.byProductKey'
+      });
+      
+      try {
+        // Use correct API based on mode
+        const response = isAgentMode 
+          ? await AgentApi.getForm(selectedProduct.key)
+          : await FormsApi.byProductKey(selectedProduct.key);
+        
+        logger.info('FORM_SCHEMA', 'Form schema loaded successfully', { 
+          productKey: selectedProduct.key,
+          hasSchema: !!response.data?.schema,
+          sectionCount: response.data?.schema?.sections?.length || 0
+        });
+        
+        return response.data;
+      } catch (error) {
+        logger.error('FORM_SCHEMA', 'Failed to load form schema', { 
+          productKey: selectedProduct.key,
+          error: error instanceof Error ? error.message : String(error)
+        });
+        throw error;
+      }
     },
     enabled: !!selectedProduct?.key,
+    retry: 2
   });
+
+  // Debug logging for form schema loading state
+  useEffect(() => {
+    console.log('[UNIFIED_FORM_DEBUG]', {
+      isAgentMode,
+      selectedProduct: selectedProduct?.key || null,
+      selectedClient: selectedClient?.id || null,
+      activeStep,
+      schemaLoading,
+      hasFormSchema: !!formSchema,
+      schemaError: schemaError ? String(schemaError) : null,
+      editMode,
+      applicationId
+    });
+  }, [isAgentMode, selectedProduct, selectedClient, activeStep, schemaLoading, formSchema, schemaError, editMode, applicationId]);
 
   // Apply schema default values when form schema loads
   useEffect(() => {
-    if (formSchema && formSchema.schema?.sections) {
-      const sections = formSchema.schema.sections;
+    if (formSchema && formSchema.sections) {
+      const sections = formSchema.sections;
       
       // Extract defaults from schema
       const schemaDefaults = extractSchemaDefaults(sections);
@@ -1556,9 +1659,9 @@ export function AgentApplicationWizardPage() {
   // Load section data for repeater sections when editing
   useEffect(() => {
     const loadSectionData = async () => {
-      if (!editMode || !applicationId || !formSchema?.schema?.sections) return;
+      if (!editMode || !applicationId || !formSchema?.sections) return;
       
-      const repeaterSections = formSchema.schema.sections.filter((s: any) => s.type === 'repeater');
+      const repeaterSections = formSchema.sections.filter((s: any) => s.type === 'repeater');
       if (repeaterSections.length === 0) return;
       
       // Skip API call if sections already loaded from initial response
@@ -1604,7 +1707,7 @@ export function AgentApplicationWizardPage() {
     };
     
     loadSectionData();
-  }, [editMode, applicationId, formSchema?.schema?.sections, sectionDataMap]);
+  }, [editMode, applicationId, formSchema?.sections, sectionDataMap]);
 
   // Auto-calculate net salary for Personal Loan applications
   useNetSalaryCalculation({ formData, formSchema, setFormData });
@@ -1672,8 +1775,7 @@ export function AgentApplicationWizardPage() {
   // Calculate and update policy split preview for Funeral Cover
   useEffect(() => {
     // Extract values once at the start
-    // Use the correct path: formSchema.product_key or formSchema.schema.productKey
-    const productKey = formSchema?.product_key || formSchema?.schema?.productKey;
+    const productKey = formSchema?.productKey;
     
     const individualPlan = planSelection.individual_plan;
     const individualCover = planSelection.individual_cover;
@@ -1682,7 +1784,7 @@ export function AgentApplicationWizardPage() {
     const extendedPlan = planSelection.extended_plan;
     const extendedCover = planSelection.extended_cover;
     
-    if (!formData || !formSchema?.schema || productKey !== 'funeral_cover') {
+    if (!formData || !formSchema || productKey !== 'funeral_cover') {
       // Clear policies if not funeral cover product
       setSectionDataMap(prev => {
         if (prev['generated_policies']) {
@@ -1817,8 +1919,7 @@ export function AgentApplicationWizardPage() {
     }
   }, [
     planSelection, // Use memoized plan selection object for stable dependency tracking
-    formSchema?.product_key,
-    formSchema?.schema?.productKey,
+    formSchema?.productKey,
     calculatePolicySplit,
     generateTemporaryPolicyNumbers,
     editMode,
@@ -1830,9 +1931,9 @@ export function AgentApplicationWizardPage() {
 
   // Calculate and update premium summary for Funeral Cover
   useEffect(() => {
-    const productKey = formSchema?.productKey || formSchema?.schema?.productKey;
+    const productKey = formSchema?.productKey;
     
-    if (!formSchema?.schema || productKey !== 'funeral_cover') {
+    if (!formSchema || productKey !== 'funeral_cover') {
       return;
     }
     
@@ -1941,9 +2042,8 @@ export function AgentApplicationWizardPage() {
     formData?.['parents_details.mother_in_law_date_of_birth'],
     formData?.['parents_details.mother_in_law_cover_amount'],
     sectionDataMap['extended_members'],
-    formSchema?.product_key,
-    formSchema?.schema?.productKey,
-    formSchema?.schema,
+    formSchema?.productKey,
+    formSchema,
   ]);
 
   // Handler to update sectionDataMap when RepeaterEditor data changes
@@ -1975,9 +2075,9 @@ export function AgentApplicationWizardPage() {
 
   // Conditional visibility logic
   const { visibleSections, fieldVisibility, fieldsToClear } = useFormVisibility({
-    form: formSchema?.schema as FormJson | null,
+    form: formSchema as FormJson | null,
     formData: enhancedFormData,  // Pass enhanced data with app metadata
-    userRoles: ['agent'] // Agent users can see agent-only fields
+    userRoles: user?.roles || [] // Use actual user roles to determine field visibility
   });
 
   // Track which fields have already been cleared to prevent re-processing
@@ -2095,15 +2195,18 @@ export function AgentApplicationWizardPage() {
   // Create application draft
   const createDraftMutation = useMutation({
     mutationFn: async ({ clientId }: { clientId: number }) => {
-      logger.info('AGENT_WIZARD', 'Creating application draft', { 
+      logger.info(isAgentMode ? 'AGENT_WIZARD' : 'USER_FORM', 'Creating application draft', { 
         clientId, 
         productKey, 
-        productId 
+        productId,
+        mode: isAgentMode ? 'agent' : 'user'
       });
-      const response = await AgentApi.createApplication(
-        String(clientId), 
-        { productKey, productId }
-      );
+      
+      // Use correct API based on mode
+      const response = isAgentMode
+        ? await AgentApi.createApplication(String(clientId), { productKey, productId })
+        : await ApplicationsApi.create(productKey);
+      
       return response.data;
     },
     onSuccess: async (data) => {
@@ -2155,8 +2258,10 @@ export function AgentApplicationWizardPage() {
             logger.info('AGENT_PREFILL', 'No prefill data available for client');
           }
           
-          // Also prefill agent profile data for fields marked with prefillFrom: "agent_profile.*"
-          await prefillFromAgentProfile(formSchema, prefilledData);
+          // Also prefill agent profile data for fields marked with prefillFrom: "agent_profile.*" (AGENT MODE ONLY)
+          if (isAgentMode) {
+            await prefillFromAgentProfile(formSchema, prefilledData);
+          }
         } catch (prefillError: any) {
           // Handle prefill errors gracefully - don't let 403 cause logout
           // The global 403 handler should NOT trigger for prefill errors
@@ -2246,8 +2351,14 @@ export function AgentApplicationWizardPage() {
       if (!applicationId) throw new Error('No application ID');
 
       // 1. Save scalar answers - convert empty strings to null for proper deletion
+      // Filter to only include fields that are visible (to avoid saving agent-only fields as users)
       const processedAnswers: Record<string, any> = {};
       for (const [key, value] of Object.entries(formData)) {
+        // Skip fields that are not visible (e.g., agent-only fields for users)
+        if (fieldVisibility.get(key) === false) {
+          continue;
+        }
+        
         // Convert empty strings to null (intentional field deletion)
         if (value === '' || value === null || value === undefined) {
           processedAnswers[key] = null;
@@ -2256,7 +2367,12 @@ export function AgentApplicationWizardPage() {
         }
       }
       
-      await AgentApi.updateApplication(String(applicationId), { answers: processedAnswers });
+      // Use correct API based on mode
+      if (isAgentMode) {
+        await AgentApi.updateApplication(String(applicationId), { answers: processedAnswers });
+      } else {
+        await ApplicationsApi.patchAnswers(applicationId, processedAnswers);
+      }
       
       // 2. Save all repeater sections
       const sectionSavePromises = Object.entries(sectionDataMap)
@@ -2301,14 +2417,31 @@ export function AgentApplicationWizardPage() {
   const submitMutation = useMutation({
     mutationFn: async () => {
       if (!applicationId) throw new Error('No application ID');
-      if (!selectedClient?.id) throw new Error('No client selected');
-      // Submit via agent-applications PUT with status SUBMITTED
-      await AgentApi.submitApplication(String(selectedClient.id), String(applicationId), {});
+      
+      logger.info(isAgentMode ? 'AGENT_WIZARD' : 'USER_FORM', 'Submitting application', { 
+        applicationId,
+        mode: isAgentMode ? 'agent' : 'user'
+      });
+      
+      // Use correct API based on mode
+      if (isAgentMode) {
+        if (!selectedClient?.id) throw new Error('No client selected');
+        await AgentApi.submitApplication(String(selectedClient.id), String(applicationId), {});
+      } else {
+        await ApplicationsApi.submit(applicationId);
+      }
     },
     onSuccess: () => {
-      logger.info('AGENT_WIZARD', 'Application submitted successfully', { applicationId });
-      queryClient.invalidateQueries({ queryKey: ['agentApplications'] });
-      navigate('/agent');
+      logger.info(isAgentMode ? 'AGENT_WIZARD' : 'USER_FORM', 'Application submitted successfully', { applicationId });
+      
+      // Invalidate relevant queries and navigate based on mode
+      if (isAgentMode) {
+        queryClient.invalidateQueries({ queryKey: ['agentApplications'] });
+        navigate('/agent');
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['applications'] });
+        navigate('/dashboard');
+      }
     },
     onError: (error: any) => {
       logger.error('AGENT_WIZARD', 'Failed to submit application', { error });
@@ -2407,8 +2540,8 @@ export function AgentApplicationWizardPage() {
     }
     
     // Validate field keys before saving
-    if (formSchema?.schema) {
-      const validation = validateAnswerKeys(formData, formSchema.schema);
+    if (formSchema) {
+      const validation = validateAnswerKeys(formData, formSchema);
       if (!validation.valid) {
         logger.error('AGENT_WIZARD', 'Invalid field keys detected', {
           invalidKeys: validation.invalidKeys,
@@ -2448,8 +2581,8 @@ export function AgentApplicationWizardPage() {
 
   const confirmSubmit = async () => {
     // Validate field keys before submitting
-    if (formSchema?.schema) {
-      const validation = validateAnswerKeys(formData, formSchema.schema);
+    if (formSchema) {
+      const validation = validateAnswerKeys(formData, formSchema);
       if (!validation.valid) {
         logger.error('AGENT_WIZARD', 'Invalid field keys detected at submission', {
           invalidKeys: validation.invalidKeys,
@@ -2473,7 +2606,7 @@ export function AgentApplicationWizardPage() {
     }
     
     // Validate required fields before submission
-    if (formSchema?.schema) {
+    if (formSchema) {
       // Combine formData with sectionDataMap (repeater sections)
       const combinedFormData = { ...formData, ...sectionDataMap };
       
@@ -2487,9 +2620,9 @@ export function AgentApplicationWizardPage() {
       }
       
       const validationErrors = validateFormSubmission(
-        formSchema.schema,
+        formSchema,
         combinedFormData,
-        ['agent'], // Agent role
+        user?.roles || [], // Use actual user roles
         uploadedDocuments
       );
       
@@ -2536,7 +2669,7 @@ export function AgentApplicationWizardPage() {
         
         // Check if the date field exists in the form schema
         const sectionKey = fieldKey.split('.').slice(0, -1).join('.');
-        const section = formSchema?.schema?.sections?.find((s: any) => s.key === sectionKey);
+        const section = formSchema?.sections?.find((s: any) => s.key === sectionKey);
         const hasDateField = section?.fields?.some((f: any) => f.key === `${fieldKey.split('.').pop()}_date`);
         
         if (hasDateField) {
@@ -2555,8 +2688,8 @@ export function AgentApplicationWizardPage() {
       const clearedFields: string[] = [];
       
       // Then, clear values for fields that become hidden due to this change
-      if (formSchema?.schema?.sections) {
-        for (const section of formSchema.schema.sections) {
+      if (formSchema?.sections) {
+        for (const section of formSchema.sections) {
           // Check scalar sections (type is undefined or explicitly 'scalar', but NOT 'repeater')
           if (section.type !== 'repeater' && Array.isArray(section.fields)) {
             for (const field of section.fields) {
@@ -2566,8 +2699,8 @@ export function AgentApplicationWizardPage() {
               
               // Check if field has visibility condition
               if (field.visibleWhen) {
-                // Evaluate visibility with the updated data (agent context)
-                const isVisible = isFieldVisible(field, updated, ['agent']);
+                // Evaluate visibility with the updated data using actual user roles
+                const isVisible = isFieldVisible(field, updated, user?.roles || []);
                 
                 // If field becomes hidden and has a value, clear it
                 if (!isVisible && updated[fieldPath] !== undefined && updated[fieldPath] !== null) {
@@ -2618,9 +2751,9 @@ export function AgentApplicationWizardPage() {
 
   // Helper: Parse form data into sections with proper labels
   const parseFormDataForReview = useCallback(() => {
-    if (!formSchema?.schema?.sections || !formData) return [];
+    if (!formSchema?.sections || !formData) return [];
 
-    const sections = formSchema.schema.sections;
+    const sections = formSchema.sections;
     const groupedData: Array<{
       sectionKey: string;
       sectionTitle: string;
@@ -2740,8 +2873,12 @@ export function AgentApplicationWizardPage() {
   };
 
   const getStepContent = (step: number) => {
-    // Skip client/product selection in edit mode
-    if (editMode && step < 2) {
+    // User mode: Skip client/product selection steps entirely (steps 0 and 1)
+    // Agent mode: Skip client/product selection in edit mode
+    if (!isAgentMode && step < 2) {
+      return null;
+    }
+    if (isAgentMode && editMode && step < 2) {
       return null;
     }
     
@@ -2952,6 +3089,14 @@ export function AgentApplicationWizardPage() {
               <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
                 <CircularProgress />
               </Box>
+            ) : !selectedProduct?.key ? (
+              <Alert severity="warning">
+                No product selected. Unable to load form schema.
+              </Alert>
+            ) : schemaError ? (
+              <Alert severity="error">
+                Failed to load form schema: {schemaError instanceof Error ? schemaError.message : String(schemaError)}
+              </Alert>
             ) : formSchema ? (
               <Box>
                 {/* Section Tabs */}
@@ -3005,7 +3150,7 @@ export function AgentApplicationWizardPage() {
                           onDataChange={handleSectionDataChange}
                           maxItems={(() => {
                             // For funeral_cover_tcs dependants section, apply conditional max based on cover_plan
-                            const productKey = formSchema?.product_key || formSchema?.schema?.productKey;
+                            const productKey = formSchema?.productKey;
                             if (currentSection.key === 'dependants' && productKey === 'funeral_cover_tcs') {
                               const coverPlan = formData['setup_plan.cover_plan'];
                               if (coverPlan === 'dependants_only') return 14;
@@ -3036,126 +3181,24 @@ export function AgentApplicationWizardPage() {
                             if (isVisible === false) return null;
                             
                             return (
-                            <Box key={field.key}>
-                              {field.type === 'text' && (
-                                <TextField
-                                  fullWidth
-                                  label={field.label}
-                                  value={formData[fieldPath] || ''}
-                                  onChange={(e) => handleFieldChange(fieldPath, e.target.value)}
-                                  required={field.required}
-                                  disabled={field.readonly === true}
-                                  sx={field.readonly ? { 
-                                    bgcolor: 'action.disabledBackground',
-                                    '& .MuiInputBase-input': { cursor: 'not-allowed' }
-                                  } : undefined}
-                                />
-                              )}
-                              {field.type === 'numeric' && (
-                                <TextField
-                                  fullWidth
-                                  type="text"
-                                  label={field.label}
-                                  value={formData[fieldPath] ?? ''}
-                                  onChange={(e) => handleNumericChange(e, field, (value) => handleFieldChange(fieldPath, value))}
-                                  onBlur={() => handleNumericBlur(formData[fieldPath], field, (value) => handleFieldChange(fieldPath, value))}
-                                  required={field.required}
-                                  disabled={field.readonly === true}
-                                  sx={field.readonly ? { 
-                                    bgcolor: 'action.disabledBackground',
-                                    '& .MuiInputBase-input': { cursor: 'not-allowed' }
-                                  } : undefined}
-                                  inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
-                                  slotProps={{
-                                    input: field.format === 'currency' ? {
-                                      startAdornment: <InputAdornment position="start">N$</InputAdornment>
-                                    } : undefined
-                                  }}
-                                />
-                              )}
-                              {field.type === 'date' && (
-                                <TextField
-                                  fullWidth
-                                  type="date"
-                                  label={field.label}
-                                  value={formData[fieldPath] || ''}
-                                  onChange={(e) => handleFieldChange(fieldPath, e.target.value)}
-                                  required={field.required}
-                                  disabled={field.readonly === true}
-                                  sx={field.readonly ? { 
-                                    bgcolor: 'action.disabledBackground',
-                                    '& .MuiInputBase-input': { cursor: 'not-allowed' }
-                                  } : undefined}
-                                  slotProps={{ inputLabel: { shrink: true } }}
-                                  InputLabelProps={undefined}
-                                />
-                              )}
-                              {field.type === 'boolean' && (
-                                <FormControlLabel
-                                  control={
-                                    <Switch
-                                      checked={formData[fieldPath] || false}
-                                      onChange={(e) => handleFieldChange(fieldPath, e.target.checked)}
-                                      disabled={field.readonly === true}
-                                    />
-                                  }
-                                  label={field.label}
-                                  disabled={field.readonly === true}
-                                />
-                              )}
-                              {field.type === 'info' && (
-                                <Alert severity="info" sx={{ mt: 1 }}>
-                                  <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
-                                    {field.label}
-                                  </Typography>
-                                  <Typography variant="body2">
-                                    {(field as any).content}
-                                  </Typography>
-                                </Alert>
-                              )}
-                              {field.type === 'dropdown' && (
-                                <>
-                                  {(field as any).dependsOn ? (
-                                    <DependentDropdownFieldWrapper
-                                      field={field}
-                                      fieldPath={fieldPath}
-                                      formData={formData}
-                                      onFieldChange={handleFieldChange}
-                                    />
-                                  ) : (
-                                    <DropdownField
-                                      field={field}
-                                      value={formData[fieldPath] || ''}
-                                      onChange={(value) => handleFieldChange(fieldPath, value)}
-                                    />
-                                  )}
-                                </>
-                              )}
-                              {field.type === 'alphanumeric' && (
-                                <TextField
-                                  fullWidth
-                                  label={field.label}
-                                  value={formData[fieldPath] || ''}
-                                  onChange={(e) => handleFieldChange(fieldPath, e.target.value)}
-                                  required={field.required}
-                                  disabled={field.readonly === true}
-                                  sx={field.readonly ? { 
-                                    bgcolor: 'action.disabledBackground',
-                                    '& .MuiInputBase-input': { cursor: 'not-allowed' }
-                                  } : undefined}
-                                  inputProps={{ pattern: '[a-zA-Z0-9]*' }}
-                                />
-                              )}
-                              {field.type === 'signature' && (
-                                <SignatureField
-                                  label={field.label}
-                                  value={formData[fieldPath]}
-                                  onChange={(value) => handleFieldChange(fieldPath, value)}
-                                  required={field.required}
-                                  disabled={field.readonly === true}
-                                />
-                              )}
-                            </Box>
+                              <Box key={field.key}>
+                                {/* Special handling for dependent dropdowns (Phase 3 will consolidate) */}
+                                {field.type === 'dropdown' && (field as any).dependsOn ? (
+                                  <DependentDropdownFieldWrapper
+                                    field={field}
+                                    fieldPath={fieldPath}
+                                    formData={formData}
+                                    onFieldChange={handleFieldChange}
+                                  />
+                                ) : (
+                                  <PlainStateFieldRenderer
+                                    field={field}
+                                    fieldPath={fieldPath}
+                                    formData={formData}
+                                    onFieldChange={handleFieldChange}
+                                  />
+                                )}
+                              </Box>
                             );
                           })}
                         </Box>
@@ -3199,7 +3242,7 @@ export function AgentApplicationWizardPage() {
                 </Box>
 
                 {/* Document Upload Section */}
-                {formSchema?.schema?.documents && formSchema.schema.documents.length > 0 && (
+                {formSchema?.documents && formSchema.documents.length > 0 && (
                   <Card sx={{ mt: 3 }}>
                     <CardContent>
                       <Typography variant="h6" sx={{ mb: 2 }}>
@@ -3209,7 +3252,7 @@ export function AgentApplicationWizardPage() {
                         Please upload the following documents for this application.
                       </Typography>
                       <Stack spacing={2}>
-                        {formSchema.schema.documents.map((doc: any) => (
+                        {formSchema.documents.map((doc: any) => (
                           <AgentDocumentUpload
                             key={doc.key}
                             applicationId={applicationId!}
@@ -3223,7 +3266,14 @@ export function AgentApplicationWizardPage() {
                 )}
               </Box>
             ) : (
-              <Alert severity="error">Failed to load form schema</Alert>
+              <Alert severity="error">
+                <Typography variant="body2" fontWeight={600}>Failed to load form schema</Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Product: {selectedProduct?.key || 'not selected'} | 
+                  Mode: {isAgentMode ? 'agent' : 'user'} | 
+                  Schema: {formSchema ? 'loaded' : 'null'}
+                </Typography>
+              </Alert>
             )}
           </Box>
         );
@@ -3302,9 +3352,11 @@ export function AgentApplicationWizardPage() {
   };
 
   // Dynamic steps based on mode
-  const steps = editMode 
-    ? ['Fill Application Form', 'Review & Submit']
-    : ['Select Client', 'Select Product', 'Fill Application Form', 'Review & Submit'];
+  const steps = isAgentMode
+    ? (editMode 
+        ? ['Fill Application Form', 'Review & Submit']
+        : ['Select Client', 'Select Product', 'Fill Application Form', 'Review & Submit'])
+    : ['Fill Application Form', 'Review & Submit']; // User mode: Always 2 steps
 
   return (
     <Box sx={{ maxWidth: 1000, mx: 'auto', py: 3 }}>
@@ -3325,14 +3377,20 @@ export function AgentApplicationWizardPage() {
           <Typography variant="body1" color="text.secondary">
             {editMode 
               ? `Continue working on application #${editApplicationId}`
-              : 'Step-by-step application creation wizard for your client'
+              : isAgentMode
+                ? 'Step-by-step application creation wizard for your client'
+                : 'Step-by-step application creation wizard'
             }
           </Typography>
         </Box>
 
         {/* Stepper */}
-        <Paper sx={{ p: 3, mb: 3 }}>
-          <Stepper activeStep={editMode ? activeStep - 2 : activeStep} alternativeLabel>
+        <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
+          <Stepper 
+            activeStep={editMode ? activeStep - 2 : activeStep} 
+            alternativeLabel={!isMobile}
+            orientation={isMobile ? "vertical" : "horizontal"}
+          >
             {steps.map((label, index) => {
               const stepProps: { completed?: boolean } = {};
               const labelProps: {
@@ -3483,17 +3541,24 @@ export function AgentApplicationWizardPage() {
                   if (duplicateDraftConfirm.existingAppId) {
                     setApplicationId(duplicateDraftConfirm.existingAppId);
                     setActiveStep(2);
-                    logger.info('AGENT_WIZARD', 'Redirected to existing draft', { applicationId: duplicateDraftConfirm.existingAppId });
-                    AgentApi.getApplication(String(duplicateDraftConfirm.existingAppId))
+                    const logContext = isAgentMode ? 'AGENT_WIZARD' : 'USER_FORM';
+                    logger.info(logContext, 'Redirected to existing draft', { applicationId: duplicateDraftConfirm.existingAppId });
+                    
+                    // Use correct API based on mode
+                    const apiCall = isAgentMode
+                      ? AgentApi.getApplication(String(duplicateDraftConfirm.existingAppId))
+                      : ApplicationsApi.getDetails(duplicateDraftConfirm.existingAppId);
+                    
+                    apiCall
                       .then((resp: any) => {
                         const answers = resp?.data?.application?.answers ?? resp?.data?.answers ?? {};
                         if (answers && typeof answers === 'object') {
                           setFormData(answers);
-                          logger.info('AGENT_WIZARD', 'Prefilled formData from existing draft', { keys: Object.keys(answers || {}) });
+                          logger.info(logContext, 'Prefilled formData from existing draft', { keys: Object.keys(answers || {}) });
                         }
                       })
                       .catch((e: any) => {
-                        logger.error('AGENT_WIZARD', 'Failed to load existing draft answers', { e });
+                        logger.error(logContext, 'Failed to load existing draft answers', { e });
                       });
                   }
                   setDuplicateDraftConfirm({ open: false });
@@ -3507,7 +3572,11 @@ export function AgentApplicationWizardPage() {
                 variant="contained"
                 onClick={() => {
                   setDuplicateDraftConfirm({ open: false });
-                  navigate(`/agent/applications/${duplicateDraftConfirm.existingAppId}`);
+                  // Navigate to correct page based on mode
+                  const path = isAgentMode
+                    ? `/agent/applications/${duplicateDraftConfirm.existingAppId}`
+                    : `/applications`;
+                  navigate(path);
                 }}
               >
                 View Application
@@ -3519,4 +3588,4 @@ export function AgentApplicationWizardPage() {
   );
 }
 
-export default AgentApplicationWizardPage;
+export default UnifiedApplicationFormPage;

@@ -1642,6 +1642,16 @@ export const AdminApi = {
   upsertForm: (product: string, body: any) => api.post(`/admin/forms/${product}/upsert`, body),
   activateForm: (product: string) => api.post(`/admin/forms/${product}/activate`, {}),
 
+  // Product Visibility Management
+  getProductVisibility: () => 
+    api.get('/admin/products/visibility'),
+  updateProductVisibility: (productId: number, data: {
+    target_audience: string;
+    show_in_listing?: boolean;
+    is_active?: boolean;
+  }) => 
+    api.patch(`/admin/products/${productId}/visibility`, data),
+
   // Notifications
   sendNotification: (body: any) => api.post('/admin/notifications', body),
   sendNotificationsBulk: (body: any) => api.post('/admin/notifications/bulk', body),

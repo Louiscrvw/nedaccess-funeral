@@ -214,8 +214,8 @@ export function OcrReviewsPage() {
             </Alert>
           ) : (
             <>
-              <TableContainer>
-                <Table>
+              <TableContainer sx={{ overflowX: 'auto', maxWidth: '100%' }}>
+                <Table sx={{ minWidth: { xs: 800, md: 950 } }}>
                   <TableHead>
                     <TableRow>
                       <TableCell>App ID</TableCell>

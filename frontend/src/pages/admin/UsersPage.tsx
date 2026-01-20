@@ -152,8 +152,8 @@ export default function UsersPage() {
           </Stack>
         </Paper>
         <Paper>
-          <TableContainer sx={{ borderRadius: 1, border: '1px solid', borderColor: 'divider' }}>
-          <Table size="small" stickyHeader>
+          <TableContainer sx={{ borderRadius: 1, border: '1px solid', borderColor: 'divider', overflowX: 'auto', maxWidth: '100%' }}>
+          <Table size="small" stickyHeader sx={{ minWidth: { xs: 800, md: 900 } }}>
             <TableHead>
               <TableRow sx={{ '& th': { bgcolor: 'action.hover', fontWeight: 700 } }}>
                 <TableCell>ID</TableCell>

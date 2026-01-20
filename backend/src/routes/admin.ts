@@ -1227,10 +1227,15 @@ router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops')
           actorId: req.user!.id,
           actorRoles: req.user!.roles || [],
           to: body.data.status,
+          isAgentApplication: result.isAgentApplication,
         });
         // Mirror status into answers for visibility
         const val = JSON.stringify(body.data.status);
-        await QApplicationAnswers.upsertApplicationAnswer(params.data.id, 'app.status', val);
+        if (result.isAgentApplication) {
+          await QApplicationAnswers.upsertAgentApplicationAnswer(params.data.id, 'app.status', val);
+        } else {
+          await QApplicationAnswers.upsertApplicationAnswer(params.data.id, 'app.status', val);
+        }
         return res.json({ ok: true, status: body.data.status, via: 'workflow' });
       }
     } catch (wfErr: any) {
@@ -1409,16 +1414,24 @@ router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), 
     const size = Math.min(100, Math.max(1, Number(req.query.size || 25)));
     const offset = (page - 1) * size;
     
-    // Extract all filters
-    const filters = {
-      searchQuery: typeof req.query.q === 'string' ? `%${req.query.q}%` : null,
-      status: req.query.status as string | undefined,
-      productKey: req.query.productKey as string | undefined,
-      agentId: req.query.agentId as string | undefined,
-      clientName: req.query.clientName as string | undefined,
-      fromDate: req.query.fromDate as string | undefined,
-      toDate: req.query.toDate as string | undefined,
-    };
+    // Extract all filters - build object only with defined values to comply with exactOptionalPropertyTypes
+    const filters: {
+      searchQuery?: string | null;
+      status?: string;
+      productKey?: string;
+      agentId?: string;
+      clientName?: string;
+      fromDate?: string;
+      toDate?: string;
+    } = {};
+    
+    if (typeof req.query.q === 'string') filters.searchQuery = `%${req.query.q}%`;
+    if (req.query.status) filters.status = req.query.status as string;
+    if (req.query.productKey) filters.productKey = req.query.productKey as string;
+    if (req.query.agentId) filters.agentId = req.query.agentId as string;
+    if (req.query.clientName) filters.clientName = req.query.clientName as string;
+    if (req.query.fromDate) filters.fromDate = req.query.fromDate as string;
+    if (req.query.toDate) filters.toDate = req.query.toDate as string;
 
     const [items, totalRows] = await Promise.all([
       QApplications.getSubmittedApplicationsWithFilters(filters, offset, size),

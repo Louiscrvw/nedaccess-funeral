@@ -243,7 +243,7 @@ export function DashboardPage() {
   const hasFailed = false; // The API only returns verified: true/false, no failure state
 
   return (
-    <Box sx={{ maxWidth: 1200, mx: 'auto', p: 3 }}>
+    <Box sx={{ maxWidth: 1200, mx: 'auto', p: { xs: 2, sm: 3 } }}>
         {/* Header Section */}
         <Box sx={{ mb: 4 }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
@@ -813,7 +813,7 @@ export function DashboardPage() {
                   boxShadow: 3,
               }
             }}
-            onClick={() => navigate('/kyc-verify')}
+            onClick={() => navigate('/vault')}
           >
               <SecurityIcon sx={{ fontSize: 40, color: isVerified ? 'success.main' : 'warning.main', mb: 1 }} />
               <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>
@@ -824,30 +824,6 @@ export function DashboardPage() {
               </Typography>
             </Paper>
             
-
-            <Paper 
-              sx={{ 
-                p: 3, 
-                textAlign: 'center', 
-                cursor: 'pointer',
-                transition: 'all 0.2s ease-in-out',
-                '&:hover': {
-                  transform: 'translateY(-2px)',
-                  boxShadow: 3,
-                }
-              }}
-              onClick={() => navigate('/vault')}
-            >
-              <TrendingUpIcon sx={{ fontSize: 40, color: 'secondary.main', mb: 1 }} />
-              <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>
-                Portfolio
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                View your financial portfolio
-              </Typography>
-            </Paper>
-            
-
             <Paper 
               sx={{ 
                 p: 3, 

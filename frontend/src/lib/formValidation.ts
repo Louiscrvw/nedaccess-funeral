@@ -1,10 +1,12 @@
 /**
  * Form Validation Utilities
  * Validates form submissions with conditional required field logic
+ * 
+ * Phase 3.1: Unified FormValidationEngine using agent logic as source of truth
  */
 
 import { isFieldVisible, isFieldRequired, isSectionVisible, getFieldValue, evaluateVisibilityCondition } from './formConditions';
-import type { FieldBase, BaseSection } from '../types/form';
+import type { FieldBase, BaseSection, FormJson } from '../types/form';
 
 /**
  * Validate that answer keys follow the correct format (section.field)
@@ -330,3 +332,173 @@ export function scrollToFirstError(fieldPath: string): void {
     sectionElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 }
+
+/**
+ * ============================================================================
+ * Phase 3.1: Unified FormValidationEngine
+ * ============================================================================
+ * Consolidated validation logic using agent page as source of truth
+ * Supports both plain state and react-hook-form
+ */
+
+export interface ValidationResult {
+  valid: boolean;
+  errors: ValidationError[];
+  invalidKeys?: string[];
+  validKeys?: string[];
+}
+
+/**
+ * FormValidationEngine - Unified validation logic for all form types
+ * 
+ * Uses AgentApplicationWizardPage validation as the source of truth.
+ * Consolidates field-level, form-level, and conditional validation.
+ * 
+ * Usage:
+ * ```typescript
+ * const engine = new FormValidationEngine();
+ * const result = engine.validateForm(schema, formData, userRoles);
+ * if (!result.valid) {
+ *   // Handle errors
+ * }
+ * ```
+ */
+export class FormValidationEngine {
+  /**
+   * Validate a single field
+   * Returns error message or null if valid
+   */
+  validateField(
+    field: FieldBase,
+    value: any,
+    formData: Record<string, any>,
+    userRoles?: string[]
+  ): string | null {
+    // Check if field is visible
+    if (!isFieldVisible(field, formData, userRoles)) {
+      return null; // Not visible = not validated
+    }
+
+    // Check if field is required
+    if (!isFieldRequired(field, formData)) {
+      return null; // Not required = not validated
+    }
+
+    // Check if value is empty
+    if (isFieldEmpty(value)) {
+      return `${field.label || field.key} is required`;
+    }
+
+    // Field-specific validation can be added here
+    // (e.g., min/max for numeric, pattern for text, etc.)
+    const fieldWithConstraints = field as any;
+
+    // Numeric min/max validation
+    if (field.type === 'numeric' && value !== null && value !== undefined && value !== '') {
+      const numValue = typeof value === 'string' ? parseFloat(value) : value;
+      
+      if (!isNaN(numValue)) {
+        if (fieldWithConstraints.min !== undefined && numValue < fieldWithConstraints.min) {
+          return `${field.label} must be at least ${fieldWithConstraints.min}`;
+        }
+        if (fieldWithConstraints.max !== undefined && numValue > fieldWithConstraints.max) {
+          return `${field.label} must not exceed ${fieldWithConstraints.max}`;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Validate entire form
+   * Returns validation result with all errors
+   */
+  validateForm(
+    schema: FormJson | any,
+    formData: Record<string, any>,
+    userRoles?: string[],
+    uploadedDocuments?: any[]
+  ): ValidationResult {
+    const errors = validateFormSubmission(
+      schema,
+      formData,
+      userRoles,
+      uploadedDocuments
+    );
+
+    return {
+      valid: errors.length === 0,
+      errors,
+    };
+  }
+
+  /**
+   * Check if a field is required based on conditional logic
+   */
+  isFieldRequired(
+    field: FieldBase,
+    formData: Record<string, any>
+  ): boolean {
+    return isFieldRequired(field, formData);
+  }
+
+  /**
+   * Validate answer keys format (section.field)
+   * Used by agent application wizard
+   */
+  validateAnswerKeys(
+    schema: FormJson | any,
+    answers: Record<string, any>
+  ): ValidationResult {
+    const result = validateAnswerKeys(answers, schema);
+    
+    return {
+      valid: result.valid,
+      errors: [],
+      invalidKeys: result.invalidKeys,
+      validKeys: result.validKeys,
+    };
+  }
+
+  /**
+   * Validate a repeater section
+   */
+  validateRepeaterSection(
+    section: BaseSection & { repeater?: boolean; itemLabel?: string },
+    formData: Record<string, any>,
+    userRoles?: string[]
+  ): ValidationError[] {
+    return validateRepeaterSection(section, formData, userRoles);
+  }
+
+  /**
+   * Batch validate multiple fields
+   * Useful for validating a section or step
+   */
+  validateFields(
+    fields: FieldBase[],
+    formData: Record<string, any>,
+    sectionKey: string,
+    userRoles?: string[]
+  ): Record<string, string> {
+    const errors: Record<string, string> = {};
+
+    fields.forEach(field => {
+      const fieldPath = `${sectionKey}.${field.key}`;
+      const value = getFieldValue(formData, fieldPath);
+      const error = this.validateField(field, value, formData, userRoles);
+      
+      if (error) {
+        errors[fieldPath] = error;
+      }
+    });
+
+    return errors;
+  }
+}
+
+/**
+ * Default singleton instance for convenience
+ */
+export const formValidationEngine = new FormValidationEngine();

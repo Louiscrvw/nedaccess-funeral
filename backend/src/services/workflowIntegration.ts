@@ -44,10 +44,11 @@ async function inferWorkflowAction(
   const transition = state.transitions.find((t) => t.to === targetStatus);
   if (!transition) return null;
 
-  return {
-    action: transition.action,
+  const result: { action?: string; to: string } = {
     to: transition.to,
   };
+  if (transition.action) result.action = transition.action;
+  return result;
 }
 
 /**
@@ -177,16 +178,18 @@ export async function transitionApplicationStatus(
     }
 
     // Use proper workflow transition
-    await transitionWorkflow({
+    const workflowOptions: any = {
       productKey,
       applicationId,
       actorId,
       actorRoles: ['integration_api', 'admin'], // Integration API acts as admin
-      action: transition!.action,
       to: transition!.to,
-      payload: { notes, via: 'integration_api' },
+      payload: { via: 'integration_api' },
       isAgentApplication,
-    });
+    };
+    if (transition!.action) workflowOptions.action = transition!.action;
+    if (notes) workflowOptions.payload.notes = notes;
+    await transitionWorkflow(workflowOptions);
 
     return {
       success: true,
