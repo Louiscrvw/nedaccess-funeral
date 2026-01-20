@@ -227,7 +227,7 @@ router.get('/:id/answers', requireAuth, limiter, requireOwnerOrRole(), async (re
     const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, 'id');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
-    const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);
+    const data = await collectCurrentAnswers(applicationId);
     return res.json({ answers: data.scalars });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -244,7 +244,7 @@ router.get('/:id/sections', requireAuth, verifyApplicationOwnership, limiter, re
     const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, 'id');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
-    const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);
+    const data = await collectCurrentAnswers(applicationId);
     return res.json({ sections: data.sections });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -261,7 +261,7 @@ router.get('/:id/state', requireAuth, verifyApplicationOwnership, limiter, requi
     const { lookupApplication } = await import('../queries/applications');
     const result = await lookupApplication(applicationId, 'id');
     if (!result) return res.status(404).json({ error: 'application_not_found' });
-    const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);
+    const data = await collectCurrentAnswers(applicationId);
     return res.json({ answers: data.scalars, sections: data.sections });
   } catch (err) {
     // eslint-disable-next-line no-console

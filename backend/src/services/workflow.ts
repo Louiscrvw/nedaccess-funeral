@@ -52,9 +52,9 @@ export async function getOrInitWorkflowInstance(productKey: string, applicationI
   
   if (applicationId) {
     try {
-      const tableName = isAgentApplication ? 'agent_applications' : 'applications';
+      // Always use unified applications table (agent and user applications are now unified)
       const statusRows = await AppDataSource.query(
-        `SELECT status, user_id FROM ${tableName} WHERE id=@0`,
+        `SELECT status, user_id FROM applications WHERE id=@0`,
         [applicationId]
       );
       const appStatus = statusRows[0]?.status;

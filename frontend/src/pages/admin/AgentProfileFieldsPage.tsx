@@ -282,7 +282,7 @@ export default function AgentProfileFieldsPage() {
                           {field.options_category ? (
                             <code style={{ fontSize: '0.85em' }}>{field.options_category}</code>
                           ) : (
-                            <Typography color="text.secondary" variant="caption">â€”</Typography>
+                            <Typography color="text.secondary" variant="caption">-</Typography>
                           )}
                         </TableCell>
                         <TableCell>

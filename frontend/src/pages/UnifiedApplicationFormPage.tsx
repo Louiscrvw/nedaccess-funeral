@@ -45,6 +45,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveIcon from '@mui/icons-material/Save';
 import SendIcon from '@mui/icons-material/Send';
 import EditIcon from '@mui/icons-material/Edit';
+import NedAccessLoadingScreen from '../components/NedAccessLoadingScreen';
 import { 
   AccountBalance as AccountBalanceIcon,
   Favorite as FavoriteIcon,
@@ -1044,7 +1045,7 @@ function RepeaterEditor({
                           <TableCell key={f.key}>
                             {row?.[f.key] !== undefined && row?.[f.key] !== null && row?.[f.key] !== '' 
                               ? truncateText(row?.[f.key], 30)
-                              : 'â€”'
+                              : '-'
                             }
                           </TableCell>
                         ));
@@ -1114,7 +1115,10 @@ function AgentDocumentUpload({
   const queryClient = useQueryClient();
   
   // Query existing documents for this application
-  const { data: existingDocs } = useQuery({
+  const { 
+    data: existingDocs, 
+    isLoading: documentsLoading 
+  } = useQuery({
     queryKey: ['applicationDocuments', applicationId],
     queryFn: async () => {
       const { data } = await ApplicationsApi.listDocuments(String(applicationId));
@@ -1363,7 +1367,11 @@ export function UnifiedApplicationFormPage() {
   }, []);
 
   // Fetch existing application if editing
-  const existingAppQuery = useQuery({
+  const { 
+    data: existingApp, 
+    isLoading: existingAppLoading,
+    error: existingAppError 
+  } = useQuery({
     queryKey: ['existingApp', editApplicationId],
     queryFn: async () => {
       if (!editApplicationId) return null;
@@ -1396,8 +1404,8 @@ export function UnifiedApplicationFormPage() {
     const canProceed = isAgentMode ? (clients.length > 0) : true;
     
     // Only load once per application
-    if (existingAppQuery.data && editMode && canProceed && !appDataLoadedRef.current) {
-      const app = existingAppQuery.data;
+    if (existingApp && editMode && canProceed && !appDataLoadedRef.current) {
+      const app = existingApp;
       
       logger.info('AGENT_WIZARD', 'Loading existing application for editing', { 
         applicationId: app.id,
@@ -1510,22 +1518,46 @@ export function UnifiedApplicationFormPage() {
       if (app.sections && Object.keys(app.sections).length > 0) {
         const sectionsToLoad: Record<string, any[]> = {};
         
+        console.log('[SECTION_LOAD] app.sections found:', {
+          keys: Object.keys(app.sections),
+          sections: app.sections
+        });
+        
         for (const [key, value] of Object.entries(app.sections)) {
+          console.log('[SECTION_LOAD] Processing section:', {
+            key,
+            isArray: Array.isArray(value),
+            length: Array.isArray(value) ? value.length : 'N/A',
+            value
+          });
+          
           if (Array.isArray(value) && value.length > 0) {
             sectionsToLoad[key] = value;
             logger.info('AGENT_WIZARD', 'Loaded repeater section from initial response', {
               sectionKey: key,
-              rowCount: value.length
+              rowCount: value.length,
+              data: value
             });
           }
         }
         
+        console.log('[SECTION_LOAD] Sections to load:', sectionsToLoad);
+        
         if (Object.keys(sectionsToLoad).length > 0) {
-          setSectionDataMap(prev => ({
-            ...prev,
-            ...sectionsToLoad
-          }));
+          setSectionDataMap(prev => {
+            const updated = {
+              ...prev,
+              ...sectionsToLoad
+            };
+            console.log('[SECTION_LOAD] Updated sectionDataMap:', updated);
+            return updated;
+          });
         }
+      } else {
+        console.log('[SECTION_LOAD] No sections data in app:', {
+          hasSections: !!app.sections,
+          sections: app.sections
+        });
       }
       
       // Ensure we're on the form step
@@ -1533,7 +1565,7 @@ export function UnifiedApplicationFormPage() {
         setActiveStep(2);
       }
     }
-  }, [existingAppQuery.data, editMode, clients, selectedClient, selectedProduct, applicationId, isAgentMode]);
+  }, [existingApp, editMode, clients, selectedClient, selectedProduct, applicationId, isAgentMode]);
 
   // Pre-select client from URL params (only in create mode)
   useEffect(() => {
@@ -1609,6 +1641,16 @@ export function UnifiedApplicationFormPage() {
     enabled: !!selectedProduct?.key,
     retry: 2
   });
+
+  // Aggregate loading state for critical data
+  const isCriticalDataLoading = useMemo(() => {
+    // In edit mode, wait for application to load
+    if (editMode && editApplicationId) {
+      return existingAppLoading || schemaLoading;
+    }
+    // In create mode, only wait for schema
+    return schemaLoading;
+  }, [editMode, editApplicationId, existingAppLoading, schemaLoading]);
 
   // Debug logging for form schema loading state
   useEffect(() => {
@@ -2061,7 +2103,7 @@ export function UnifiedApplicationFormPage() {
   // Enhance formData with application metadata for conditional visibility
   // This allows visibleWhen conditions to reference app.status, app.id, etc.
   const enhancedFormData = useMemo(() => {
-    const appStatus = existingAppQuery.data?.status || 'DRAFT';
+    const appStatus = existingApp?.status || 'DRAFT';
     return {
       ...formData,
       app: {
@@ -2071,7 +2113,7 @@ export function UnifiedApplicationFormPage() {
         productId: productId,
       }
     };
-  }, [formData, existingAppQuery.data?.status, applicationId, productKey, productId]);
+  }, [formData, existingApp?.status, applicationId, productKey, productId]);
 
   // Conditional visibility logic
   const { visibleSections, fieldVisibility, fieldsToClear } = useFormVisibility({
@@ -2128,6 +2170,60 @@ export function UnifiedApplicationFormPage() {
       setCurrentSectionIndex(visibleSections.length - 1);
     }
   }, [visibleSections.length, currentSectionIndex]);
+
+  // Validate if current section has all required fields filled
+  const isCurrentSectionComplete = useMemo(() => {
+    // Determine which step is the "Fill Application Form" step
+    const steps = isAgentMode
+      ? (editMode 
+          ? ['Fill Application Form', 'Review & Submit']
+          : ['Select Client', 'Select Product', 'Fill Application Form', 'Review & Submit'])
+      : ['Fill Application Form', 'Review & Submit'];
+    
+    const formStepIndex = steps.indexOf('Fill Application Form');
+    const adjustedStep = editMode ? activeStep - 2 : activeStep;
+    
+    // Only validate when on the Fill Application Form step
+    if (adjustedStep !== formStepIndex) return true;
+    
+    if (!formSchema || !visibleSections || visibleSections.length === 0) return false;
+    
+    const currentSection = visibleSections[currentSectionIndex];
+    if (!currentSection) return false;
+    
+    // For repeater sections, just check if at least one item exists (optional validation)
+    if (currentSection.type === 'repeater') {
+      // Repeater sections are always "complete" (user can add 0 or more items)
+      return true;
+    }
+    
+    // Check regular section fields
+    const fields = Array.isArray(currentSection.fields) ? currentSection.fields : [];
+    
+    for (const field of fields) {
+      const fieldPath = `${currentSection.key}.${field.key}`;
+      
+      // Skip non-visible fields
+      const isVisible = fieldVisibility.get(fieldPath);
+      if (isVisible === false) continue;
+      
+      // Check if field is required
+      if (field.required) {
+        const value = formData[fieldPath];
+        
+        // Field is incomplete if:
+        // - value is null, undefined, or empty string
+        // - for boolean fields, false is valid (so only check null/undefined)
+        if (field.type === 'boolean') {
+          if (value === null || value === undefined) return false;
+        } else {
+          if (!value && value !== 0 && value !== false) return false;
+        }
+      }
+    }
+    
+    return true;
+  }, [activeStep, editMode, isAgentMode, formSchema, visibleSections, currentSectionIndex, fieldVisibility, formData]);
 
   // Function to prefill form fields from agent profile data
   const prefillFromAgentProfile = useCallback(async (schema: any, existingData: Record<string, any>) => {
@@ -2710,7 +2806,7 @@ export function UnifiedApplicationFormPage() {
                     triggerField: fieldKey,
                     triggerValue: value
                   });
-                  console.log(`[CONDITIONAL_CLEAR] âœ… Clearing ${fieldPath} (was: "${updated[fieldPath]}") because ${fieldKey} = "${value}"`);
+                  console.log(`[CONDITIONAL_CLEAR] ✔ Clearing ${fieldPath} (was: "${updated[fieldPath]}") because ${fieldKey} = "${value}"`);
                   updated[fieldPath] = null;
                   clearedFieldsCount++;
                   clearedFields.push(fieldPath);
@@ -3129,6 +3225,13 @@ export function UnifiedApplicationFormPage() {
                     // Get section items from sectionDataMap - ensure we get latest data
                     const sectionItems = sectionDataMap[currentSection.key] || [];
                     
+                    console.log('[REPEATER_RENDER]', {
+                      sectionKey: currentSection.key,
+                      sectionItems,
+                      itemCount: sectionItems.length,
+                      allSectionDataMap: sectionDataMap
+                    });
+                    
                     return (
                       <Box>
                         <Typography variant="h6" sx={{ mb: 3 }}>
@@ -3360,6 +3463,19 @@ export function UnifiedApplicationFormPage() {
 
   return (
     <Box sx={{ maxWidth: 1000, mx: 'auto', py: 3 }}>
+        {/* Critical Data Loading Screen */}
+        <NedAccessLoadingScreen
+          open={isCriticalDataLoading}
+          message={
+            existingAppLoading ? 'Loading application details...' :
+            schemaLoading ? 'Loading form schema...' :
+            'Loading...'
+          }
+          variant="fullscreen"
+          size="medium"
+          showBackdrop={true}
+        />
+
         {/* Header */}
         <Box sx={{ mb: 4 }}>
           <Stack direction="row" alignItems="center" spacing={2} sx={{ mb: 2 }}>
@@ -3447,19 +3563,33 @@ export function UnifiedApplicationFormPage() {
                 >
                   Submit Application
                 </Button>
-              ) : (
-                <Button
-                  onClick={handleNext}
-                  variant="contained"
-                  disabled={
-                    (activeStep === 0 && !selectedClient) ||
-                    (activeStep === 1 && !selectedProduct) ||
-                    createDraftMutation.isPending
-                  }
-                >
-                  {createDraftMutation.isPending ? 'Creating...' : 'Next'}
-                </Button>
-              )}
+              ) : (() => {
+                // Determine if we're on the Fill Application Form step
+                const formStepIndex = steps.indexOf('Fill Application Form');
+                const adjustedStep = editMode ? activeStep - 2 : activeStep;
+                const isOnFormStep = adjustedStep === formStepIndex;
+                
+                // On form step: only show Next button when on last section
+                const isLastSection = currentSectionIndex >= visibleSections.length - 1;
+                const shouldShowNext = !isOnFormStep || isLastSection;
+                
+                if (!shouldShowNext) return null;
+                
+                return (
+                  <Button
+                    onClick={handleNext}
+                    variant="contained"
+                    disabled={
+                      (activeStep === 0 && !selectedClient) ||
+                      (activeStep === 1 && !selectedProduct) ||
+                      !isCurrentSectionComplete ||
+                      createDraftMutation.isPending
+                    }
+                  >
+                    {createDraftMutation.isPending ? 'Creating...' : 'Next'}
+                  </Button>
+                );
+              })()}
             </Stack>
           </Stack>
         </Paper>

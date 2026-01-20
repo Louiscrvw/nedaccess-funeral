@@ -50,7 +50,7 @@ router.post('/:id/submit', requireAuth, verifyApplicationOwnership, verifyApplic
       return res.status(500).json({ error: 'invalid_form_definition' });
     }
 
-    const data = await collectCurrentAnswers(applicationId, result.isAgentApplication);
+    const data = await collectCurrentAnswers(applicationId);
     
     // LOG DATA COLLECTION
     console.log(`[SUBMIT_VALIDATION] App ${applicationId} collected data:`, {

@@ -9,12 +9,13 @@ export type CollectedData = {
   documents: Array<{ doc_key: string; mime_type: string; size_bytes: number }>;
 };
 
-export async function collectCurrentAnswers(applicationId: number, isAgentApplication: boolean = false): Promise<CollectedData> {
+export async function collectCurrentAnswers(applicationId: number): Promise<CollectedData> {
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
-  // Determine table names based on application type
-  const answersTable = isAgentApplication ? 'agent_application_answers' : 'application_answers';
-  const sectionsTable = isAgentApplication ? 'agent_application_section_answers' : 'application_section_answers';
+  // After SQL migration (Jan 2026), all applications use unified tables
+  const answersTable = 'application_answers';
+  const sectionsTable = 'application_section_answers';
+  const docsTable = 'application_documents';
 
   const { applicationAnswers: QAnswers } = await import('../queries');
   const scalarsRows = await QAnswers.getApplicationScalarAnswers(applicationId, answersTable);
@@ -38,8 +39,6 @@ export async function collectCurrentAnswers(applicationId: number, isAgentApplic
     }
   }
 
-  // IMPORTANT: Use correct documents table based on application type
-  const docsTable = isAgentApplication ? 'agent_application_documents' : 'application_documents';
   const docs = await QAnswers.getApplicationDocuments(applicationId, docsTable);
 
   return { scalars, sections, documents: docs };

@@ -110,7 +110,7 @@ router.post(
       }
 
       // Collect current form data
-      const collectedData = await collectCurrentAnswers(applicationId, isAgentApplication);
+      const collectedData = await collectCurrentAnswers(applicationId);
       const formData = collectedData.scalars;
 
       // Load existing api_metadata

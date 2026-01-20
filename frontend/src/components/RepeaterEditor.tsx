@@ -916,7 +916,7 @@ export function RepeaterEditor({
                           <TableCell key={f.key}>
                             {row?.[f.key] !== undefined && row?.[f.key] !== null && row?.[f.key] !== '' 
                               ? truncateText(row?.[f.key], 30)
-                              : '—'
+                              : '-'
                             }
                           </TableCell>
                         ));

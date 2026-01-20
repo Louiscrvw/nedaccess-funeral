@@ -79,9 +79,10 @@ export async function insertWorkflowEvent(params: {
 }
 
 export async function updateApplicationStatus(applicationId: number, toState: string, runner?: QueryRunner, isAgentApplication: boolean = false) {
-	const tableName = isAgentApplication ? 'agent_applications' : 'applications';
+	// Note: isAgentApplication parameter kept for backward compatibility but not used
+	// All applications (agent and user) are now in the unified applications table
 	return runQuery<any>(
-		`UPDATE ${tableName} 
+		`UPDATE applications 
 		 SET status=@0, 
 		     submitted_at = CASE WHEN @0 = 'SUBMITTED' THEN COALESCE(submitted_at, GETUTCDATE()) ELSE submitted_at END,
 		     updated_at=GETUTCDATE() 
