@@ -35,6 +35,7 @@ import {
 import { useAuthStore, isAgent } from '../app/auth';
 import { AgentApi, ProductsApi } from '../lib/api';
 import logger from '../lib/logger';
+import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
 
 interface Client {
   id: string;
@@ -176,17 +177,6 @@ export function AgentDashboardPage() {
     return new Date(client.kycValidUntil) > new Date();
   };
 
-  const getApplicationStatusColor = (status: string) => {
-    switch (status.toUpperCase()) {
-      case 'DRAFT': return 'secondary';
-      case 'SUBMITTED': return 'info';
-      case 'UNDER_REVIEW': return 'warning';
-      case 'APPROVED': return 'success';
-      case 'REJECTED': return 'error';
-      case 'CANCELLED': return 'error';
-      default: return 'secondary';
-    }
-  };
 
   const stats = {
     totalClients: clients?.length || 0,
@@ -289,7 +279,7 @@ export function AgentDashboardPage() {
                     fullWidth
                     sx={{ flex: 1 }}
                   />
-                  <FormControl size="small" sx={{ minWidth: 200 }}>
+                  <FormControl size="small" sx={{ minWidth: { xs: 120, sm: 200 } }}>
                     <InputLabel>KYC Status</InputLabel>
                     <Select
                       value={clientFilters.kycStatus}
@@ -336,7 +326,7 @@ export function AgentDashboardPage() {
                   variant="outlined"
                   sx={{ overflowX: 'auto', maxWidth: '100%' }}
                 >
-                  <Table sx={{ minWidth: { xs: 600, md: 750 } }}>
+                  <Table sx={{ minWidth: { xs: 300, sm: 600, md: 750 } }}>
                     <TableHead>
                       <TableRow>
                         <TableCell>Client</TableCell>
@@ -445,7 +435,7 @@ export function AgentDashboardPage() {
                       fullWidth
                       sx={{ flex: 1 }}
                     />
-                    <FormControl size="small" sx={{ minWidth: 200 }}>
+                    <FormControl size="small" sx={{ minWidth: { xs: 120, sm: 200 } }}>
                       <InputLabel>Product</InputLabel>
                       <Select
                         value={appFilters.productKey}
@@ -460,7 +450,7 @@ export function AgentDashboardPage() {
                         ))}
                       </Select>
                     </FormControl>
-                    <FormControl size="small" sx={{ minWidth: 200 }}>
+                    <FormControl size="small" sx={{ minWidth: { xs: 120, sm: 200 } }}>
                       <InputLabel>Status</InputLabel>
                       <Select
                         value={appFilters.status}
@@ -470,9 +460,16 @@ export function AgentDashboardPage() {
                         <MenuItem value="">All Statuses</MenuItem>
                         <MenuItem value="DRAFT">Draft</MenuItem>
                         <MenuItem value="SUBMITTED">Submitted</MenuItem>
+                        <MenuItem value="PENDING_CORRECTION">Corrections Required</MenuItem>
                         <MenuItem value="UNDER_REVIEW">Under Review</MenuItem>
                         <MenuItem value="APPROVED">Approved</MenuItem>
+                        <MenuItem value="OFFERED">Offer Made</MenuItem>
+                        <MenuItem value="ACCEPTED">Accepted</MenuItem>
                         <MenuItem value="REJECTED">Rejected</MenuItem>
+                        <MenuItem value="DECLINED">Declined</MenuItem>
+                        <MenuItem value="PROCESSING">Processing</MenuItem>
+                        <MenuItem value="FULFILLMENT">Fulfillment</MenuItem>
+                        <MenuItem value="DISBURSEMENT">Disbursed</MenuItem>
                       </Select>
                     </FormControl>
                   </Stack>
@@ -500,7 +497,7 @@ export function AgentDashboardPage() {
                     <Button
                       variant="outlined"
                       onClick={() => setAppFilters({ productKey: '', status: '', fromDate: '', toDate: '', clientName: '' })}
-                      sx={{ minWidth: 150 }}
+                      sx={{ minWidth: { xs: 100, sm: 150 } }}
                     >
                       Clear Filters
                     </Button>
@@ -524,7 +521,7 @@ export function AgentDashboardPage() {
                   variant="outlined"
                   sx={{ overflowX: 'auto', maxWidth: '100%' }}
                 >
-                  <Table sx={{ minWidth: { xs: 650, md: 800 } }}>
+                  <Table sx={{ minWidth: { xs: 400, sm: 650, md: 800 } }}>
                     <TableHead>
                       <TableRow>
                         <TableCell>Application ID</TableCell>
@@ -568,9 +565,10 @@ export function AgentDashboardPage() {
                           </TableCell>
                           <TableCell>
                             <Chip 
-                              label={app.status} 
-                              color={getApplicationStatusColor(app.status) as any}
+                              label={getStatusLabel(app.status)} 
+                              color={getStatusColor(app.status) as any}
                               size="small"
+                              variant="outlined"
                             />
                           </TableCell>
                           <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>

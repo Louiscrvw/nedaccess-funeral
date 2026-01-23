@@ -129,6 +129,13 @@ export function ApplicationReviewPage() {
   const [currentTab, setCurrentTab] = useState(0);
   const [approveDialogOpen, setApproveDialogOpen] = useState(false);
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+  const [approvalData, setApprovalData] = useState({
+    approved_amount: '',
+    interest_rate: '',
+    loan_term_months: '',
+    monthly_payment: '',
+    notes: '',
+  });
   const [approveNotes, setApproveNotes] = useState('');
   const [rejectReason, setRejectReason] = useState('');
   const [rejectNotes, setRejectNotes] = useState('');
@@ -138,6 +145,27 @@ export function ApplicationReviewPage() {
 
   // Check OCR permissions
   const canAccessOcr = canViewOcr(user);
+
+  // Auto-calculate monthly payment when loan terms change
+  useEffect(() => {
+    const amount = parseFloat(approvalData.approved_amount);
+    const rate = parseFloat(approvalData.interest_rate);
+    const months = parseInt(approvalData.loan_term_months);
+
+    if (!isNaN(amount) && !isNaN(rate) && !isNaN(months) && amount > 0 && months > 0) {
+      const monthlyRate = rate / 12 / 100;
+      if (rate === 0) {
+        setApprovalData(prev => ({ ...prev, monthly_payment: (amount / months).toFixed(2) }));
+      } else {
+        const numerator = monthlyRate * Math.pow(1 + monthlyRate, months);
+        const denominator = Math.pow(1 + monthlyRate, months) - 1;
+        const payment = amount * (numerator / denominator);
+        setApprovalData(prev => ({ ...prev, monthly_payment: payment.toFixed(2) }));
+      }
+    } else {
+      setApprovalData(prev => ({ ...prev, monthly_payment: '' }));
+    }
+  }, [approvalData.approved_amount, approvalData.interest_rate, approvalData.loan_term_months]);
 
   // Fetch application details
   const { data, isLoading, error } = useQuery({
@@ -231,17 +259,30 @@ export function ApplicationReviewPage() {
     },
   });
 
-  // Approve mutation
+  // Approve mutation with loan terms
   const approveMutation = useMutation({
-    mutationFn: async (notes: string) => {
-      await AdminApi.approveApplication(applicationId!, { notes });
+    mutationFn: async (data: {
+      interest_rate: number;
+      monthly_payment: number;
+      approved_amount: number;
+      loan_term_months: number;
+      notes?: string;
+    }) => {
+      await AdminApi.approveApplication(applicationId!, data);
     },
     onSuccess: () => {
-      logger.info('ADMIN', 'Application approved', { applicationId });
+      logger.info('ADMIN', 'Application approved with loan terms', { applicationId });
       queryClient.invalidateQueries({ queryKey: ['adminApplicationDetails', applicationId] });
       queryClient.invalidateQueries({ queryKey: ['adminApplications'] });
+      queryClient.invalidateQueries({ queryKey: ['workflowActions', applicationId] });
       setApproveDialogOpen(false);
-      setApproveNotes('');
+      setApprovalData({
+        approved_amount: '',
+        interest_rate: '',
+        loan_term_months: '',
+        monthly_payment: '',
+        notes: '',
+      });
     },
     onError: (error: any) => {
       logger.error('ADMIN', 'Failed to approve application', { applicationId, error });
@@ -302,8 +343,20 @@ export function ApplicationReviewPage() {
   });
 
   const handleApprove = () => {
-    // Use the transition mutation instead of the legacy approve mutation
-    transitionMutation.mutate({ action: 'approve', notes: approveNotes || undefined });
+    // Validate required fields
+    if (!approvalData.approved_amount || !approvalData.interest_rate || !approvalData.loan_term_months) {
+      showWarning('Missing Loan Terms', 'Please provide approved amount, interest rate, and loan term');
+      return;
+    }
+
+    // Call approve mutation with loan terms
+    approveMutation.mutate({
+      interest_rate: parseFloat(approvalData.interest_rate),
+      monthly_payment: parseFloat(approvalData.monthly_payment),
+      approved_amount: parseFloat(approvalData.approved_amount),
+      loan_term_months: parseInt(approvalData.loan_term_months),
+      notes: approvalData.notes || undefined,
+    });
   };
 
   const handleReject = () => {
@@ -326,7 +379,7 @@ export function ApplicationReviewPage() {
 
   const handleDownloadKycDocument = async (documentId: number) => {
     try {
-      const response = await AdminApi.issueKycDocumentDownload({ documentId });
+      const response = await AdminApi.issueKycDocumentDownload({ kycDocumentId: documentId });
       const downloadUrl = response.data.url;
       
       // Open download in new tab
@@ -796,7 +849,7 @@ export function ApplicationReviewPage() {
                             {doc.doc_key?.replace(/_/g, ' ').toUpperCase()}
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {doc.mime_type} â€¢ {(doc.size_bytes / 1024).toFixed(2)} KB
+                            {doc.mime_type} - {(doc.size_bytes / 1024).toFixed(2)} KB
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
                             Uploaded: {formatDateTimeDMY(doc.created_at)}
@@ -1520,32 +1573,68 @@ export function ApplicationReviewPage() {
 
         {/* Approve Dialog */}
         <Dialog open={approveDialogOpen} onClose={() => setApproveDialogOpen(false)} maxWidth="sm" fullWidth>
-          <DialogTitle>Approve Application</DialogTitle>
+          <DialogTitle>Approve Application with Loan Terms</DialogTitle>
           <DialogContent>
-            <Typography variant="body2" sx={{ mb: 2 }}>
-              Are you sure you want to approve this application? This action will notify the client and agent.
-            </Typography>
-            <TextField
-              fullWidth
-              multiline
-              rows={4}
-              label="Admin Notes (Optional)"
-              value={approveNotes}
-              onChange={(e) => setApproveNotes(e.target.value)}
-              placeholder="All documents verified, income confirmed..."
-            />
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <TextField
+                label="Approved Loan Amount (N$)"
+                type="number"
+                required
+                fullWidth
+                value={approvalData.approved_amount}
+                onChange={(e) => setApprovalData({ ...approvalData, approved_amount: e.target.value })}
+                inputProps={{ min: 0, step: 100 }}
+                helperText="The approved loan amount"
+              />
+              <TextField
+                label="Interest Rate (% per annum)"
+                type="number"
+                required
+                fullWidth
+                value={approvalData.interest_rate}
+                onChange={(e) => setApprovalData({ ...approvalData, interest_rate: e.target.value })}
+                inputProps={{ min: 0, max: 100, step: 0.1 }}
+                helperText="Annual interest rate"
+              />
+              <TextField
+                label="Loan Term (Months)"
+                type="number"
+                required
+                fullWidth
+                value={approvalData.loan_term_months}
+                onChange={(e) => setApprovalData({ ...approvalData, loan_term_months: e.target.value })}
+                inputProps={{ min: 1, max: 240, step: 1 }}
+                helperText="Repayment period in months"
+              />
+              {approvalData.monthly_payment && (
+                <Alert severity="info">
+                  <Typography variant="body2">
+                    <strong>Calculated Monthly Payment:</strong> N$ {parseFloat(approvalData.monthly_payment).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </Typography>
+                </Alert>
+              )}
+              <TextField
+                fullWidth
+                multiline
+                rows={3}
+                label="Admin Notes (Optional)"
+                value={approvalData.notes}
+                onChange={(e) => setApprovalData({ ...approvalData, notes: e.target.value })}
+                placeholder="All documents verified, income confirmed..."
+              />
+            </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setApproveDialogOpen(false)} disabled={transitionMutation.isPending}>
+            <Button onClick={() => setApproveDialogOpen(false)} disabled={approveMutation.isPending}>
               Cancel
             </Button>
             <Button
               variant="contained"
               color="success"
               onClick={handleApprove}
-              disabled={transitionMutation.isPending}
+              disabled={approveMutation.isPending || !approvalData.approved_amount || !approvalData.interest_rate || !approvalData.loan_term_months}
             >
-              {transitionMutation.isPending ? 'Approving...' : 'Approve Application'}
+              {approveMutation.isPending ? 'Approving...' : 'Approve with Terms'}
             </Button>
           </DialogActions>
         </Dialog>

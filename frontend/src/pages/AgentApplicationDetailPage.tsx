@@ -11,6 +11,7 @@ import {
   Chip,
   Divider,
   Alert,
+  AlertTitle,
   CircularProgress,
   Dialog,
   DialogTitle,
@@ -22,10 +23,12 @@ import {
   ArrowBack,
   Edit,
   Cancel as CancelIcon,
+  WarningAmber as WarningAmberIcon,
 } from '@mui/icons-material';
-import { AgentApi } from '../lib/api';
+import { AgentApi, ApplicationsApi } from '../lib/api';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import logger from '../lib/logger';
+import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
 
 interface ApplicationDetail {
   id: string;
@@ -61,35 +64,31 @@ export default function AgentApplicationDetailPage() {
     enabled: !!id,
   });
 
-  function getStatusColor(status: string): 'secondary' | 'primary' | 'success' | 'warning' | 'error' {
-    switch (status?.toUpperCase()) {
-      case 'DRAFT':
-        return 'secondary';
-      case 'SUBMITTED':
-      case 'PENDING_REVIEW':
-        return 'primary';
-      case 'APPROVED':
-        return 'success';
-      case 'PENDING_DOCUMENTATION':
-        return 'warning';
-      case 'REJECTED':
-      case 'CANCELLED':
-        return 'error';
-      default:
-        return 'secondary';
-    }
-  }
-
-  function getStatusLabel(status: string): string {
-    return status?.replace(/_/g, ' ').toUpperCase() || 'UNKNOWN';
-  }
+  // Fetch application answers to get verification flags
+  const answersQuery = useQuery({
+    queryKey: ['agentApplicationAnswers', id],
+    queryFn: async () => {
+      try {
+        const { data } = await ApplicationsApi.getAnswers(id!);
+        const answersMap: Record<string, any> = {};
+        (data.answers || []).forEach((ans: any) => {
+          answersMap[ans.field_key] = ans.field_value;
+        });
+        return answersMap;
+      } catch (err) {
+        logger.application('Failed to fetch application answers', { applicationId: id, error: err });
+        return {};
+      }
+    },
+    enabled: !!id,
+  });
 
   /**
    * Check if application can be edited
-   * Only DRAFT, RETURNED, and APPLICATION statuses allow editing
+   * Only DRAFT, RETURNED, APPLICATION, and PENDING_CORRECTION statuses allow editing
    */
   function canEditApplication(status: string): boolean {
-    const editableStatuses = ['DRAFT', 'RETURNED', 'APPLICATION'];
+    const editableStatuses = ['DRAFT', 'RETURNED', 'APPLICATION', 'PENDING_CORRECTION'];
     return editableStatuses.includes(status?.toUpperCase());
   }
 
@@ -134,6 +133,8 @@ export default function AgentApplicationDetailPage() {
 
   const app = appQuery.data;
 
+  const answers = answersQuery.data || {};
+
   return (
     <Box sx={{ maxWidth: 800, mx: 'auto', p: 2 }}>
       {/* Back Button */}
@@ -145,6 +146,47 @@ export default function AgentApplicationDetailPage() {
           >
         Back to Applications
           </Button>
+
+      {/* Correction Required Banner */}
+      {app.status === 'PENDING_CORRECTION' && (
+        <Alert severity="warning" sx={{ mb: 3 }} icon={<WarningAmberIcon />}>
+          <AlertTitle sx={{ fontWeight: 700 }}>Corrections Required</AlertTitle>
+          <Typography variant="body2" paragraph sx={{ mb: 2 }}>
+            This application requires corrections based on income verification:
+          </Typography>
+          {(() => {
+            try {
+              const flagsAnswer = answers?.['verification.flags'];
+              const verificationFlags = flagsAnswer ? JSON.parse(flagsAnswer) : [];
+              if (verificationFlags && verificationFlags.length > 0) {
+                return (
+                  <Box component="ul" sx={{ mt: 1, mb: 2, pl: 2, color: 'warning.dark' }}>
+                    {verificationFlags.map((flag: string, idx: number) => (
+                      <Typography component="li" variant="body2" key={idx} sx={{ mb: 0.5 }}>
+                        {flag}
+                      </Typography>
+                    ))}
+                  </Box>
+                );
+              }
+            } catch (err) {
+              console.error('Error parsing verification flags:', err);
+            }
+            return null;
+          })()}
+          <Typography variant="body2" sx={{ mb: 1, fontStyle: 'italic' }}>
+            Please review the application with your client and update the bank statement or application information as needed.
+          </Typography>
+          <Button 
+            variant="contained" 
+            color="warning"
+            onClick={() => navigate(`/agent/applications/${id}/edit`)}
+            sx={{ mt: 1 }}
+          >
+            Edit Application
+          </Button>
+        </Alert>
+      )}
 
       {/* Application Card */}
       <Card>

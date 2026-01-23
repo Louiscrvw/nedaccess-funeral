@@ -21,8 +21,11 @@ interface FormDefinition {
 
 /**
  * Trigger OCR processing for documents when application transitions to a specific workflow state
+ * @param applicationId - The application ID
+ * @param newState - The workflow state that triggered OCR
+ * @param forceAllDocuments - If true, process all OCR-enabled documents regardless of triggerState (used for manual retry)
  */
-export async function triggerDocumentOcr(applicationId: number, newState: string): Promise<void> {
+export async function triggerDocumentOcr(applicationId: number, newState: string, forceAllDocuments: boolean = false): Promise<void> {
   try {
     console.log(`[OCR_TRIGGER] Checking for OCR triggers for application ${applicationId} in state ${newState}`);
 
@@ -76,16 +79,19 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
     }
 
     // 2. Find documents with OCR enabled and matching trigger state
-    const documentsToProcess = formDef.documents.filter(
-      doc => doc.ocr?.enabled === true && doc.ocr?.triggerState === newState
-    );
+    // If forceAllDocuments is true (manual retry), process all OCR-enabled documents
+    const documentsToProcess = forceAllDocuments
+      ? formDef.documents.filter(doc => doc.ocr?.enabled === true)
+      : formDef.documents.filter(doc => doc.ocr?.enabled === true && doc.ocr?.triggerState === newState);
 
     if (documentsToProcess.length === 0) {
-      console.log(`[OCR_TRIGGER] No documents configured for OCR in state ${newState}`);
+      const stateInfo = forceAllDocuments ? '' : ` in state ${newState}`;
+      console.log(`[OCR_TRIGGER] No documents configured for OCR${stateInfo}`);
       return;
     }
 
-    console.log(`[OCR_TRIGGER] Found ${documentsToProcess.length} documents to process for state ${newState}: [${documentsToProcess.map(d => d.key).join(', ')}]`);
+    const stateInfo = forceAllDocuments ? ' (manual retry - all OCR-enabled documents)' : ` for state ${newState}`;
+    console.log(`[OCR_TRIGGER] Found ${documentsToProcess.length} documents to process${stateInfo}: [${documentsToProcess.map(d => d.key).join(', ')}]`);
 
     // 3. Get uploaded documents for this application matching the doc keys
     // NOTE: After SQL migration, ALL documents are in unified 'application_documents' table

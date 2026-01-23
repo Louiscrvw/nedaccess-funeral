@@ -8,7 +8,7 @@ export async function getLatestActiveFormSchemaByProductKey(productKey: string) 
 	);
 }
 
-export async function findWorkflowInstance(productKey: string, applicationId?: number, userId?: string, isAgentApplication: boolean = false) {
+export async function findWorkflowInstance(productKey: string, applicationId?: number, userId?: string) {
 	return runQuery<any>(
 		'SELECT TOP 1 * FROM workflow_instances WHERE product_key=@0 AND application_id ' +
 			(applicationId ? '= @1' : 'IS NULL AND user_id=@1'),
@@ -37,7 +37,7 @@ export async function insertWorkflowInstance(params: {
 	);
 }
 
-export async function lockWorkflowInstance(productKey: string, applicationId?: number, userId?: string, runner?: QueryRunner, isAgentApplication: boolean = false) {
+export async function lockWorkflowInstance(productKey: string, applicationId?: number, userId?: string, runner?: QueryRunner) {
 	return runQuery<any>(
 		'SELECT TOP 1 * FROM workflow_instances WITH (UPDLOCK, ROWLOCK) WHERE product_key=@0 AND application_id ' +
 			(applicationId ? '= @1' : 'IS NULL AND user_id=@1'),

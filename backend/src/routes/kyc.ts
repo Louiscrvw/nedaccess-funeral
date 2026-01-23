@@ -143,40 +143,43 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, async (
     const userId = req.user!.id;
     const userRoles = req.user?.roles || [];
     
-    // Check regular applications first
-    let appsResult: unknown = await QDocuments.getApplicationOwnership(applicationId);
-    let apps: any[] = Array.isArray(appsResult) ? appsResult : [];
-    
-    let isAuthorized = false;
-    let isAgentApp = false;
-    
-    if (apps.length > 0 && apps[0]) {
-      // Regular application - check ownership
-      isAuthorized = (String(apps[0].user_id) === String(userId)) || userRoles.includes('admin') || userRoles.includes('ops');
+    // Check authorization
+    // Admin/ops can access any application
+    if (userRoles.includes('admin') || userRoles.includes('ops')) {
+      // Application exists, fetch document below
     } else {
-      // Check agent_applications
-      const agentAppsResult: unknown = await QDocuments.getAgentApplicationOwnership(applicationId);
-      apps = Array.isArray(agentAppsResult) ? agentAppsResult : [];
+      // Check unified applications table for ownership or agent access
+      const appsResult: unknown = await AppDataSource.query(
+        'SELECT id, user_id, created_by_agent_id FROM applications WHERE id = @0',
+        [applicationId]
+      );
+      const apps: any[] = Array.isArray(appsResult) ? appsResult : [];
       
-      if (apps.length > 0 && apps[0]) {
-        isAgentApp = true;
-        // Agent application - check if user is the agent or admin/ops
-        isAuthorized = (String(apps[0].agent_id) === String(userId)) || userRoles.includes('admin') || userRoles.includes('ops');
+      if (!apps.length) {
+        console.log('[DOCUMENT_CONTENT] Application not found:', applicationId);
+        return res.status(404).json({ error: 'application_not_found' });
+      }
+      
+      const app = apps[0];
+      const isOwner = String(app.user_id) === String(userId);
+      const isCreatingAgent = app.created_by_agent_id && String(app.created_by_agent_id) === String(userId);
+      
+      // Check if user is owner OR the agent who created the application
+      const isAuthorized = isOwner || isCreatingAgent;
+      
+      if (!isAuthorized) {
+        console.log('[DOCUMENT_CONTENT] User not authorized:', { 
+          userId, 
+          applicationId, 
+          ownerUserId: app.user_id,
+          createdByAgentId: app.created_by_agent_id
+        });
+        return res.status(403).json({ error: 'forbidden' });
       }
     }
     
-    if (!apps.length) {
-      console.log('[DOCUMENT_CONTENT] Application not found:', applicationId);
-      return res.status(404).json({ error: 'application_not_found' });
-    }
-    
-    if (!isAuthorized) {
-      console.log('[DOCUMENT_CONTENT] User not authorized:', { userId, applicationId, isAgentApp });
-      return res.status(403).json({ error: 'forbidden' });
-    }
-    
-    // Fetch document
-    const rowsResult: unknown = await QDocuments.getApplicationDocumentContentById(params.data.docId, isAgentApp);
+    // Fetch document from unified application_documents table
+    const rowsResult: unknown = await QDocuments.getApplicationDocumentContentById(params.data.docId, false);
     const rows: any[] = Array.isArray(rowsResult) ? rowsResult : [];
     if (!rows.length || !rows[0]) return res.status(404).json({ error: 'document_not_found' });
     const row = rows[0];
@@ -189,7 +192,7 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, async (
     if (row.file_content) {
       const fileBuffer = Buffer.from(row.file_content);
       res.setHeader('Content-Length', String(fileBuffer.length));
-      console.log('[DOCUMENT_CONTENT] Serving document from blob:', { applicationId, docId: params.data.docId, isAgentApp });
+      console.log('[DOCUMENT_CONTENT] Serving document from blob:', { applicationId, docId: params.data.docId });
       return res.send(fileBuffer);
     }
     
@@ -202,7 +205,7 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, async (
     const localPath = decryptPath(fp);
     const stream = fs.createReadStream(localPath);
     stream.on('error', () => res.status(404).json({ error: 'file_missing' }));
-    console.log('[DOCUMENT_CONTENT] Serving document from file path:', { applicationId, docId: params.data.docId, isAgentApp });
+    console.log('[DOCUMENT_CONTENT] Serving document from file path:', { applicationId, docId: params.data.docId });
     stream.pipe(res);
   } catch (err) {
     console.error('[DOCUMENT_CONTENT] Serve document failed:', err);

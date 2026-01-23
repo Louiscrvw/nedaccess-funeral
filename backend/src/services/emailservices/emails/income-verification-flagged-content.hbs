@@ -1,0 +1,55 @@
+<h2>Action Required: Income Verification Issues</h2>
+
+<p>Dear {{recipientName}},</p>
+
+<p>Your Personal Loan application (ID: {{applicationId}}) has been flagged during automated income verification. The following issues were detected:</p>
+
+<pre style="background: #f5f5f5; padding: 15px; border-left: 4px solid #ff9800; font-family: monospace; white-space: pre-wrap;">{{flagsList}}</pre>
+
+{{#if isAgentApplication}}
+<p><strong>Next Steps for Agent:</strong></p>
+<p>Please review the application details with your client and update the bank statement or application information as needed. Once corrected, you can resubmit the application.</p>
+{{else}}
+<p><strong>Next Steps:</strong></p>
+<p>Please review your application and ensure the information matches your bank statement. You may need to:</p>
+<ul>
+  <li>Upload a more recent bank statement (within last 3 months)</li>
+  <li>Verify your name and account number match the statement</li>
+  <li>Check that your declared income matches your salary deposits</li>
+</ul>
+{{/if}}
+
+<p><strong>Details:</strong></p>
+<ul>
+  <li>Declared Income: N$ {{declaredIncome}}</li>
+  <li>Average Income from Statement: N$ {{extractedAverage}}</li>
+  <li>Variance: {{variancePercent}}%</li>
+</ul>
+
+{{#if isAgentApplication}}
+<p style="background: #e3f2fd; padding: 15px; border-left: 4px solid #1976d2; margin: 20px 0;">
+  <strong>To update this application:</strong><br>
+  1. Log in to your agent portal<br>
+  2. Go to your Applications dashboard<br>
+  3. Find application #{{applicationId}}<br>
+  4. Review and update the required information<br>
+  5. Upload a corrected bank statement if needed<br>
+  6. Resubmit the application
+</p>
+{{else}}
+<p style="background: #e3f2fd; padding: 15px; border-left: 4px solid #1976d2; margin: 20px 0;">
+  <strong>To update your application:</strong><br>
+  1. Log in to NedAccess<br>
+  2. Go to "My Applications"<br>
+  3. Find application #{{applicationId}}<br>
+  4. Review and update the required information<br>
+  5. Upload a corrected bank statement if needed<br>
+  6. Resubmit your application
+</p>
+{{/if}}
+
+<p>If you have questions, please contact Nedbank support.</p>
+
+<p style="color: #666; font-size: 12px; margin-top: 30px;">
+This is an automated notification from the Nedbank Namibia application system.
+</p>

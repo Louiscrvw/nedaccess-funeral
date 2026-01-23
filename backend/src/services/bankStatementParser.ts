@@ -84,12 +84,57 @@ export function findLargestCreditPerMonth(
 
 /**
  * Calculate average income from largest monthly credits
+ * Uses weighted average to handle outlier months (e.g., bonuses)
+ * Outliers (>10% above median) receive 0.5 weight, regular months receive 1.0 weight
  */
-export function calculateAverageIncome(largestCredits: MonthlyCredit[]): number {
-  if (largestCredits.length === 0) return 0;
+export function calculateAverageIncome(
+  largestCredits: MonthlyCredit[],
+  useWeightedAverage: boolean = true
+): { average: number; outliers?: MonthlyCredit[] } {
+  if (largestCredits.length === 0) return { average: 0 };
   
-  const total = largestCredits.reduce((sum, credit) => sum + credit.amount, 0);
-  return total / largestCredits.length;
+  if (!useWeightedAverage || largestCredits.length < 2) {
+    // Simple average for small datasets
+    const total = largestCredits.reduce((sum, credit) => sum + credit.amount, 0);
+    return { average: total / largestCredits.length };
+  }
+  
+  // Calculate median
+  const amounts = [...largestCredits].map(c => c.amount).sort((a, b) => a - b);
+  const medianValue = amounts.length % 2 === 0
+    ? ((amounts[amounts.length / 2 - 1] ?? 0) + (amounts[amounts.length / 2] ?? 0)) / 2
+    : (amounts[Math.floor(amounts.length / 2)] ?? 0);
+  
+  // Safety check for median
+  if (medianValue === 0) {
+    // Fallback to simple average if median calculation fails
+    const total = largestCredits.reduce((sum, credit) => sum + credit.amount, 0);
+    return { average: total / largestCredits.length };
+  }
+  
+  // Identify outliers (>10% above median)
+  const outliers: MonthlyCredit[] = [];
+  
+  for (const credit of largestCredits) {
+    if (credit.amount > medianValue * 1.10) {
+      outliers.push(credit);
+    }
+  }
+  
+  // Calculate weighted average
+  let weightedSum = 0;
+  let totalWeight = 0;
+  
+  for (const credit of largestCredits) {
+    const weight = credit.amount > medianValue * 1.10 ? 0.5 : 1.0;
+    weightedSum += credit.amount * weight;
+    totalWeight += weight;
+  }
+  
+  return {
+    average: totalWeight > 0 ? weightedSum / totalWeight : 0,
+    outliers: outliers.length > 0 ? outliers : undefined
+  };
 }
 
 /**
@@ -175,6 +220,32 @@ export function validateStatementPeriod(
 }
 
 /**
+ * Validate statement recency - ensures statements are not too old
+ * Checks that the latest transaction is within the last 3 months
+ */
+export function validateStatementRecency(
+  transactions: BankStatementTransaction[]
+): { valid: boolean; message?: string } {
+  if (transactions.length === 0) {
+    return { valid: false, message: 'No transactions found' };
+  }
+  
+  const maxDate = new Date(Math.max(...transactions.map(t => t.date.getTime())));
+  const now = new Date();
+  const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 3, 1);
+  
+  if (maxDate < threeMonthsAgo) {
+    const monthsOld = Math.floor((now.getTime() - maxDate.getTime()) / (1000 * 60 * 60 * 24 * 30));
+    return { 
+      valid: false, 
+      message: `Statement is too old: latest transaction is ${monthsOld} months old (must be within last 3 months)` 
+    };
+  }
+  
+  return { valid: true };
+}
+
+/**
  * Main parsing function - combines all steps
  */
 export function parseBankStatementForVerification(
@@ -188,6 +259,7 @@ export function parseBankStatementForVerification(
   creditsByMonth: Map<string, BankStatementTransaction[]>;
   largestCreditsPerMonth: MonthlyCredit[];
   averageIncome: number;
+  outlierMonths?: MonthlyCredit[];
 } {
   // Parse transactions
   const { bankType, transactions } = parseTransactionsAuto(tableBlocks, bankNameHint, queryResults);
@@ -201,8 +273,8 @@ export function parseBankStatementForVerification(
   // Find largest per month
   const largestCreditsPerMonth = findLargestCreditPerMonth(creditsByMonth);
   
-  // Calculate average
-  const averageIncome = calculateAverageIncome(largestCreditsPerMonth);
+  // Calculate weighted average (handles outliers like bonuses)
+  const { average: averageIncome, outliers } = calculateAverageIncome(largestCreditsPerMonth, true);
   
   return {
     bankType,
@@ -211,6 +283,7 @@ export function parseBankStatementForVerification(
     creditsByMonth,
     largestCreditsPerMonth,
     averageIncome,
+    outlierMonths: outliers,
   };
 }
 

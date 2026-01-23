@@ -31,6 +31,7 @@ import {
 } from '@mui/icons-material';
 import { AgentApi } from '../lib/api';
 import logger from '../lib/logger';
+import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
 
 interface ClientDetail {
   id: string;
@@ -139,18 +140,6 @@ export function AgentClientDetailPage() {
       case 'NONE':
       default: 
         return <VerifiedUser fontSize="small" />;
-    }
-  };
-
-  const getApplicationStatusColor = (status: string) => {
-    switch (status.toUpperCase()) {
-      case 'DRAFT': return 'secondary';
-      case 'SUBMITTED': return 'info';
-      case 'UNDER_REVIEW': return 'warning';
-      case 'APPROVED': return 'success';
-      case 'REJECTED': return 'error';
-      case 'CANCELLED': return 'error';
-      default: return 'secondary';
     }
   };
 
@@ -465,13 +454,14 @@ export function AgentClientDetailPage() {
                         )}
                       </Box>
                     </TableCell>
-                    <TableCell>
-                      <Chip
-                        label={app.status}
-                        color={getApplicationStatusColor(app.status) as any}
+                      <TableCell>
+                        <Chip 
+                        label={getStatusLabel(app.status)}
+                        color={getStatusColor(app.status) as any}
                         size="small"
+                        variant="outlined"
                       />
-                    </TableCell>
+                      </TableCell>
                     <TableCell>
                       <Typography variant="body2">
                         {new Date(app.createdAt || app.created_at).toLocaleDateString()}

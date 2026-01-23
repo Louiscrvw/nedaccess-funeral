@@ -1695,7 +1695,7 @@ export const AdminApi = {
 
   // Downloads (issue tokens)
   issueApplicationDocumentDownload: (body: { applicationId: number; documentId: number }) => api.post('/admin/downloads/application-document', body),
-  issueKycDocumentDownload: (body: { documentId: number }) => api.post('/admin/downloads/kyc-document', body),
+  issueKycDocumentDownload: (body: { kycDocumentId: number; ttlSec?: number }) => api.post('/admin/downloads/kyc-document', body),
   // Client will open GET /downloads/:token in new tab
 
   // AWS Credentials Management

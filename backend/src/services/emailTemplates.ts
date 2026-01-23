@@ -794,3 +794,136 @@ export async function renderOfferDeclined(data: OfferDeclinedData): Promise<{ su
     text: `Thank you for considering our offer for ${data.productName} application (ID: ${data.applicationId}). We value your time and hope to serve you in the future.`
   };
 }
+
+type ApplicationProcessingData = {
+  email: string;
+  applicationId: number;
+  productName: string;
+  approvedAmount?: string;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+};
+
+export async function renderApplicationProcessing(data: ApplicationProcessingData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('application-processing-content');
+  
+  const html = template({
+    applicationId: data.applicationId,
+    productName: data.productName,
+    approvedAmount: data.approvedAmount,
+    frontendUrl: data.frontendUrl || 'https://nedaccess.today-ww.net',
+    emailType: data.emailType || 'APPLICATION PROCESSING',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: `Your Loan is Being Processed - ${data.productName} (#${data.applicationId})`,
+    html,
+    text: `Good news! Your loan application (ID: ${data.applicationId}) has been accepted and is now being processed. We will notify you once the loan has been disbursed to your account.`
+  };
+}
+
+/**
+ * Send income verification flagged email
+ * Notifies agent or user when verification fails with specific flags
+ */
+export async function sendIncomeVerificationFlaggedEmail(params: {
+  applicationId: number;
+  isAgentApplication: boolean;
+  flags: string[];
+  declaredIncome: number;
+  extractedAverage: number;
+  variancePercent: number;
+}): Promise<void> {
+  const { applicationId, isAgentApplication, flags } = params;
+  
+  // Get application details
+  const { AppDataSource } = await import('../config/typeorm.ops');
+  const { sendMail } = await import('./mailer');
+  const { lookupApplication } = await import('../queries/applications');
+  
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  
+  const app = await lookupApplication(applicationId, 'id, product_id');
+  if (!app) {
+    console.error(`[EMAIL] Cannot send verification flagged email: application ${applicationId} not found`);
+    return;
+  }
+  
+  const { config: appConfig } = await import('../config/config');
+  const { env } = await import('../config/env');
+  
+  // Get recipient (user or agent)
+  let recipientEmail: string;
+  let recipientName: string;
+  
+  if (isAgentApplication) {
+    // Send to agent
+    const agentQuery = await AppDataSource.query(
+      `SELECT u.email, u.first_name, u.last_name 
+       FROM applications a 
+       JOIN users u ON u.id = a.created_by_agent_id 
+       WHERE a.id = @0`,
+      [applicationId]
+    );
+    if (agentQuery.length === 0) {
+      console.error(`[EMAIL] Cannot send verification flagged email: agent not found for application ${applicationId}`);
+      return;
+    }
+    recipientEmail = agentQuery[0].email;
+    const firstName = agentQuery[0].first_name || '';
+    const lastName = agentQuery[0].last_name || '';
+    recipientName = firstName && lastName ? `${firstName} ${lastName}` : (firstName || lastName || 'Agent');
+  } else {
+    // Send to user
+    const userQuery = await AppDataSource.query(
+      `SELECT u.email, u.first_name, u.last_name 
+       FROM applications a 
+       JOIN users u ON u.id = a.user_id 
+       WHERE a.id = @0`,
+      [applicationId]
+    );
+    if (userQuery.length === 0) {
+      console.error(`[EMAIL] Cannot send verification flagged email: user not found for application ${applicationId}`);
+      return;
+    }
+    recipientEmail = userQuery[0].email;
+    const firstName = userQuery[0].first_name || '';
+    const lastName = userQuery[0].last_name || '';
+    recipientName = firstName && lastName ? `${firstName} ${lastName}` : (firstName || lastName || 'Customer');
+  }
+  
+  // Format flags as bullet list
+  const flagsList = flags.map(f => `• ${f}`).join('\n');
+  
+  // Load template
+  const template = loadTemplate('income-verification-flagged-content');
+  
+  // Render email (no loginUrl needed anymore - using text instructions)
+  const html = template({
+    recipientName,
+    applicationId,
+    isAgentApplication,
+    flagsList,
+    declaredIncome: params.declaredIncome.toFixed(2),
+    extractedAverage: params.extractedAverage.toFixed(2),
+    variancePercent: params.variancePercent.toFixed(1),
+    emailType: 'ACTION REQUIRED',
+    brandName: 'NedAccess',
+    footerText: 'Powered by Nedbank Namibia'
+  });
+  
+  // Send email
+  await sendMail({
+    to: recipientEmail,
+    subject: 'Action Required: Income Verification Issues',
+    html,
+    text: `Your Personal Loan application (ID: ${applicationId}) has been flagged during income verification. Please log in to review and correct the issues.`,
+    from: appConfig.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS
+  });
+  
+  console.log(`[EMAIL] Income verification flagged email sent to ${recipientEmail} for application ${applicationId}`);
+}

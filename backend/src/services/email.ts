@@ -16,6 +16,9 @@ import {
   renderApplicationUnderReview,
   renderApplicationCompleted,
   renderOfferMade,
+  renderOfferAccepted,
+  renderOfferDeclined,
+  renderApplicationProcessing,
   renderOtpVerification,
   type EmailVerificationData, 
   type PasswordResetData, 
@@ -392,6 +395,51 @@ export async function sendApplicationCompleted(data: ApplicationCompletedData): 
  */
 export async function sendOfferMade(data: OfferMadeData): Promise<void> {
   const template = await renderOfferMade(data);
+  
+  await sendMail({
+    to: data.email,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
+  });
+}
+
+/**
+ * Send offer accepted notification
+ */
+export async function sendOfferAccepted(data: any): Promise<void> {
+  const template = await renderOfferAccepted(data);
+  
+  await sendMail({
+    to: data.email,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
+  });
+}
+
+/**
+ * Send offer declined notification
+ */
+export async function sendOfferDeclined(data: any): Promise<void> {
+  const template = await renderOfferDeclined(data);
+  
+  await sendMail({
+    to: data.email,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
+  });
+}
+
+/**
+ * Send application processing notification
+ */
+export async function sendApplicationProcessing(data: any): Promise<void> {
+  const template = await renderApplicationProcessing(data);
   
   await sendMail({
     to: data.email,

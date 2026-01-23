@@ -24,7 +24,17 @@
         "key": "SUBMITTED",
         "label": "Submitted",
         "editableBy": ["admin", "ops"],
-        "transitions": [{ "to": "UNDER_REVIEW", "action": "start_review" }]
+        "transitions": [
+          { "to": "UNDER_REVIEW", "action": "start_review" },
+          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" },
+          { "to": "PENDING_CORRECTION", "when": { "field": "verification.status", "equals": "FLAGGED" } }
+        ]
+      },
+      {
+        "key": "PENDING_CORRECTION",
+        "label": "Pending Corrections",
+        "editableBy": ["user", "agent", "admin", "ops"],
+        "transitions": [{ "to": "APPLICATION", "action": "return_to_draft" }]
       },
       {
         "key": "UNDER_REVIEW",
@@ -45,7 +55,10 @@
         "key": "APPROVED",
         "label": "Approved",
         "editableBy": ["admin", "ops"],
-        "transitions": [{ "to": "OFFERED", "action": "make_offer", "when": "has_offer" }]
+        "transitions": [
+          { "to": "OFFERED", "action": "make_offer", "when": "has_offer" },
+          { "to": "PENDING_CORRECTION", "action": "return_for_corrections" }
+        ]
       },
       {
         "key": "OFFERED",
@@ -60,13 +73,23 @@
         "key": "ACCEPTED",
         "label": "Accepted",
         "editableBy": ["admin", "ops"],
-        "transitions": [{ "to": "PROCESSING" }]
+        "transitions": [
+          { "to": "PROCESSING" },
+          { "to": "PENDING_CORRECTION", "action": "return_for_corrections" }
+        ]
       },
       { "key": "PROCESSING", "label": "Processing", "editableBy": ["admin", "ops"], "transitions": [{ "to": "FULFILLMENT" }] },
       { "key": "FULFILLMENT", "label": "Fulfillment", "editableBy": ["admin", "ops"], "transitions": [{ "to": "DISBURSEMENT" }] },
       { "key": "DISBURSEMENT", "label": "Disbursement", "terminal": true },
       { "key": "DECLINED", "label": "Offer Declined", "terminal": true },
-      { "key": "REJECTED", "label": "Rejected", "terminal": true },
+      { 
+        "key": "REJECTED", 
+        "label": "Rejected", 
+        "editableBy": ["admin", "ops"],
+        "transitions": [
+          { "to": "PENDING_CORRECTION", "action": "return_for_corrections" }
+        ]
+      },
       { "key": "REFERRED", "label": "Referred", "editableBy": ["admin", "ops"], "transitions": [{ "to": "UNDER_REVIEW" }] }
     ]
   },
@@ -102,9 +125,9 @@
         { "key": "occupation", "label": "Occupation", "type": "text", "required": true, "userside": true, "prefillFromKyc": "employment.occupation" },
         { "key": "employment_industry", "label": "Industry", "type": "dropdown", "optionsCategory": "employment_industry", "required": true, "userside": true },
         { "key": "work_physical_address", "label": "Work Physical Address", "type": "text", "required": true, "userside": true },
-        { "key": "work_contact_number_code", "label": "Work Contact Number - Country Code", "type": "dropdown", "optionsCategory": "country_dial_code", "required": true, "userside": true },
-        { "key": "work_contact_number", "label": "Work Contact Number", "type": "text", "required": true, "userside": true, "placeholder": "812345678" },
-        { "key": "work_contact_email", "label": "Work Contact Email", "type": "text", "required": true, "userside": true }
+        { "key": "work_contact_number_code", "label": "Work Contact Number - Country Code (HR or Line Manager)", "type": "dropdown", "optionsCategory": "country_dial_code", "required": true, "userside": true },
+        { "key": "work_contact_number", "label": "Work Contact Number (HR or Line Manager)", "type": "text", "required": true, "userside": true, "placeholder": "812345678" },
+        { "key": "work_contact_email", "label": "Work Contact Email (HR or Line Manager)", "type": "text", "required": true, "userside": true }
       
       ]
     },
@@ -526,7 +549,8 @@
         "queries": [
           { "alias": "bank_name", "text": "What is the name of the bank or financial institution shown in the header or logo of this statement?" },
           { "alias": "account_holder", "text": "What is the account holder or client name to which this statement belongs?" },
-          { "alias": "account_number", "text": "What is the account number to which this statement belongs?" }
+          { "alias": "account_number", "text": "What is the account number to which this statement belongs?" },
+          { "alias": "statement_period", "text": "What is the statement period or date range shown on this bank statement?" }
         ]
       }
     },

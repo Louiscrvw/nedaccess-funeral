@@ -39,7 +39,8 @@ import {
   TableCell,
   IconButton,
   Grid,
-  InputAdornment
+  InputAdornment,
+  Backdrop
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveIcon from '@mui/icons-material/Save';
@@ -1625,8 +1626,8 @@ export function UnifiedApplicationFormPage() {
         
         logger.info('FORM_SCHEMA', 'Form schema loaded successfully', { 
           productKey: selectedProduct.key,
-          hasSchema: !!response.data?.schema,
-          sectionCount: response.data?.schema?.sections?.length || 0
+          hasSchema: !!(response.data?.schema || response.data?.sections),
+          sectionCount: (response.data?.schema?.sections || response.data?.sections)?.length || 0
         });
         
         return response.data;
@@ -1697,6 +1698,36 @@ export function UnifiedApplicationFormPage() {
       }
     }
   }, [formSchema]);
+
+  // Prefill agent profile fields when form schema loads (for edit mode and new applications)
+  useEffect(() => {
+    // Only run in agent mode
+    // Note: Agent API returns schema directly, not wrapped in .schema property
+    const sections = formSchema?.sections || formSchema?.schema?.sections;
+    if (!isAgentMode || !sections) return;
+    
+    // Only run when we have an applicationId (form is being filled)
+    if (!applicationId) return;
+    
+    // Call prefill with current formData as existingData (can be empty for new apps)
+    // The function will only fill fields that are currently empty
+    const runAgentProfilePrefill = async () => {
+      try {
+        logger.info('AGENT_PROFILE_PREFILL', 'Triggering agent profile prefill on schema load');
+        // Normalize schema structure (agent API returns directly, user API wraps in .schema)
+        const normalizedSchema = formSchema?.sections ? { schema: formSchema } : formSchema;
+        await prefillFromAgentProfile(normalizedSchema, formData || {});
+      } catch (error: any) {
+        logger.warn('AGENT_PROFILE_PREFILL', 'Failed during schema load', {
+          error: error?.message
+        });
+      }
+    };
+    
+    runAgentProfilePrefill();
+  }, [formSchema, isAgentMode, applicationId]);
+  // Note: formData NOT in deps to avoid infinite loops
+  // We only want this to run when schema loads, not every time formData changes
 
   // Load section data for repeater sections when editing
   useEffect(() => {
@@ -2315,6 +2346,9 @@ export function UnifiedApplicationFormPage() {
         productKey
       });
       
+      // Declare prefilledData outside the if block so it's accessible for agent profile prefill
+      let prefilledData: Record<string, any> = {};
+      
       // Attempt to prefill client data
       if (selectedClient?.id && productKey) {
         setIsPrefilling(true);
@@ -2327,7 +2361,7 @@ export function UnifiedApplicationFormPage() {
           });
           
           const prefillResponse = await FormsApi.getPrefill(productKey, selectedClient.id);
-          const prefilledData = prefillResponse.data.prefilled || {};
+          prefilledData = prefillResponse.data.prefilled || {};
           const appliedFields = prefillResponse.data.applied || [];
           
           logger.info('AGENT_PREFILL', 'Client prefill data fetched successfully', { 
@@ -2352,11 +2386,6 @@ export function UnifiedApplicationFormPage() {
             showSuccess('Data Pre-filled', `${appliedFields.length} field(s) populated from client's verified data`);
           } else {
             logger.info('AGENT_PREFILL', 'No prefill data available for client');
-          }
-          
-          // Also prefill agent profile data for fields marked with prefillFrom: "agent_profile.*" (AGENT MODE ONLY)
-          if (isAgentMode) {
-            await prefillFromAgentProfile(formSchema, prefilledData);
           }
         } catch (prefillError: any) {
           // Handle prefill errors gracefully - don't let 403 cause logout
@@ -2398,6 +2427,9 @@ export function UnifiedApplicationFormPage() {
           setIsPrefilling(false);
         }
       }
+      
+      // Note: Agent profile prefill happens in useEffect when formSchema loads
+      // (formSchema is not loaded yet at this point in the flow)
       
       // Advance to the form step now that draft is created
       logger.info('AGENT_WIZARD', 'Draft created successfully, advancing to form step', { applicationId: appId });
@@ -2549,7 +2581,7 @@ export function UnifiedApplicationFormPage() {
         
         // Show detailed error message
         const errorMessage = failures.length > 0
-          ? `Please fill in all required fields:\n${failures.map((f: any) => `â€¢ ${f.path}: ${f.message}`).join('\n')}`
+          ? `Please fill in all required fields:\n${failures.map((f: any) => `- ${f.path}: ${f.message}`).join('\n')}`
           : 'Please fill in all required fields';
         
         showError('Validation Failed', errorMessage);
@@ -2563,6 +2595,12 @@ export function UnifiedApplicationFormPage() {
   });
 
   const handleNext = async () => {
+    // Prevent multiple clicks during save operations
+    if (isDraftSaving || saveDraftMutation.isPending || submitMutation.isPending || createDraftMutation.isPending) {
+      logger.warn('FORM_NAVIGATION', 'Ignoring Next click - save operation in progress');
+      return;
+    }
+    
     // In edit mode, skip validation for client/product steps
     if (!editMode) {
       if (activeStep === 0 && !selectedClient) {
@@ -2604,6 +2642,12 @@ export function UnifiedApplicationFormPage() {
   };
 
   const handleBack = async () => {
+    // Prevent multiple clicks during save operations
+    if (isDraftSaving || saveDraftMutation.isPending || submitMutation.isPending || createDraftMutation.isPending) {
+      logger.warn('FORM_NAVIGATION', 'Ignoring Back click - save operation in progress');
+      return;
+    }
+    
     // In edit mode, don't allow going back past the form step
     if (editMode && activeStep <= 2) {
       return;
@@ -2660,6 +2704,12 @@ export function UnifiedApplicationFormPage() {
       });
     }
     
+    // Prevent multiple saves
+    if (isDraftSaving || saveDraftMutation.isPending) {
+      logger.warn('SAVE_DRAFT', 'Ignoring Save Draft click - save already in progress');
+      return;
+    }
+    
     setIsDraftSaving(true);
     try {
       await saveDraftMutation.mutateAsync();
@@ -2672,6 +2722,11 @@ export function UnifiedApplicationFormPage() {
   };
 
   const handleSubmit = () => {
+    // Prevent opening dialog during save operations
+    if (isDraftSaving || saveDraftMutation.isPending || submitMutation.isPending || createDraftMutation.isPending) {
+      logger.warn('FORM_SUBMIT', 'Ignoring Submit click - operation in progress');
+      return;
+    }
     setSubmitDialogOpen(true);
   };
 
@@ -2743,6 +2798,23 @@ export function UnifiedApplicationFormPage() {
     }
     
     setSubmitDialogOpen(false);
+    
+    // Save draft first to ensure all data is persisted before submission
+    if (applicationId && Object.keys(formData).length > 0) {
+      setIsDraftSaving(true);
+      try {
+        await saveDraftMutation.mutateAsync();
+        logger.info(isAgentMode ? 'AGENT_WIZARD' : 'USER_FORM', 'Draft saved before submission', { applicationId });
+      } catch (error) {
+        logger.error(isAgentMode ? 'AGENT_WIZARD' : 'USER_FORM', 'Failed to save draft before submission', { error });
+        showError('Save Failed', 'Failed to save your data before submission. Please try again.');
+        setIsDraftSaving(false);
+        return;
+      } finally {
+        setIsDraftSaving(false);
+      }
+    }
+    
     try {
       await submitMutation.mutateAsync();
     } catch (error) {
@@ -2981,7 +3053,7 @@ export function UnifiedApplicationFormPage() {
     switch (step) {
       case 0:
         return (
-          <Box sx={{ maxWidth: 600, mx: 'auto' }}>
+          <Box sx={{ maxWidth: { xs: '100%', sm: 600 }, mx: 'auto', px: { xs: 2, sm: 0 } }}>
             <Typography variant="h6" sx={{ mb: 3, textAlign: 'center' }}>
               Select Client
             </Typography>
@@ -3011,7 +3083,7 @@ export function UnifiedApplicationFormPage() {
             />
             {selectedClient && (
               <Card sx={{ mt: 2 }}>
-                <CardContent>
+                <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
                     Selected Client
                   </Typography>
@@ -3032,7 +3104,7 @@ export function UnifiedApplicationFormPage() {
 
       case 1:
         return (
-          <Box sx={{ maxWidth: 900, mx: 'auto' }}>
+          <Box sx={{ maxWidth: { xs: '100%', sm: 800, md: 900 }, mx: 'auto', px: { xs: 2, sm: 0 } }}>
             <Typography variant="h6" sx={{ mb: 3, textAlign: 'center' }}>
               Select Product
             </Typography>
@@ -3119,7 +3191,7 @@ export function UnifiedApplicationFormPage() {
 
       case 2:
         return (
-          <Box sx={{ maxWidth: 800, mx: 'auto' }}>
+          <Box sx={{ maxWidth: { xs: '100%', sm: 800 }, mx: 'auto', px: { xs: 2, sm: 0 } }}>
             <Typography variant="h6" sx={{ mb: 3, textAlign: 'center' }}>
               Application Form
             </Typography>
@@ -3347,7 +3419,7 @@ export function UnifiedApplicationFormPage() {
                 {/* Document Upload Section */}
                 {formSchema?.documents && formSchema.documents.length > 0 && (
                   <Card sx={{ mt: 3 }}>
-                    <CardContent>
+                    <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
                       <Typography variant="h6" sx={{ mb: 2 }}>
                         Required Documents
                       </Typography>
@@ -3392,7 +3464,7 @@ export function UnifiedApplicationFormPage() {
 
             {/* Client & Product Info */}
             <Card sx={{ mb: 3 }}>
-              <CardContent>
+              <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
                 <Typography variant="h6" sx={{ mb: 2 }}>
                   Application Details
                 </Typography>
@@ -3414,7 +3486,7 @@ export function UnifiedApplicationFormPage() {
             {/* Form Data by Section */}
             {reviewData.map((section) => (
               <Card key={section.sectionKey} sx={{ mb: 2 }}>
-                <CardContent>
+                <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
                   <Typography variant="h6" sx={{ mb: 2, color: 'primary.main' }}>
                     {section.sectionTitle}
                   </Typography>
@@ -3462,7 +3534,7 @@ export function UnifiedApplicationFormPage() {
     : ['Fill Application Form', 'Review & Submit']; // User mode: Always 2 steps
 
   return (
-    <Box sx={{ maxWidth: 1000, mx: 'auto', py: 3 }}>
+    <Box sx={{ maxWidth: { xs: '100%', sm: 900, md: 1000 }, mx: 'auto', py: 3, px: { xs: 2, sm: 3 } }}>
         {/* Critical Data Loading Screen */}
         <NedAccessLoadingScreen
           open={isCriticalDataLoading}
@@ -3535,11 +3607,16 @@ export function UnifiedApplicationFormPage() {
         <Paper sx={{ p: 3 }}>
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Button
-              disabled={editMode ? activeStep <= 2 : activeStep === 0}
+              disabled={
+                (editMode ? activeStep <= 2 : activeStep === 0) ||
+                isDraftSaving ||
+                saveDraftMutation.isPending ||
+                createDraftMutation.isPending
+              }
               onClick={handleBack}
               variant="outlined"
             >
-              Back
+              {isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Back'}
             </Button>
             
             <Stack direction="row" spacing={2}>
@@ -3557,11 +3634,16 @@ export function UnifiedApplicationFormPage() {
               {(editMode ? activeStep - 2 : activeStep) === steps.length - 1 ? (
                 <Button
                   onClick={handleSubmit}
-                  disabled={submitMutation.isPending}
+                  disabled={
+                    submitMutation.isPending ||
+                    isDraftSaving ||
+                    saveDraftMutation.isPending ||
+                    createDraftMutation.isPending
+                  }
                   variant="contained"
                   startIcon={<SendIcon />}
                 >
-                  Submit Application
+                  {submitMutation.isPending ? 'Submitting...' : isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Submit Application'}
                 </Button>
               ) : (() => {
                 // Determine if we're on the Fill Application Form step
@@ -3583,10 +3665,12 @@ export function UnifiedApplicationFormPage() {
                       (activeStep === 0 && !selectedClient) ||
                       (activeStep === 1 && !selectedProduct) ||
                       !isCurrentSectionComplete ||
-                      createDraftMutation.isPending
+                      createDraftMutation.isPending ||
+                      isDraftSaving ||
+                      saveDraftMutation.isPending
                     }
                   >
-                    {createDraftMutation.isPending ? 'Creating...' : 'Next'}
+                    {createDraftMutation.isPending ? 'Creating...' : isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Next'}
                   </Button>
                 );
               })()}
@@ -3603,11 +3687,16 @@ export function UnifiedApplicationFormPage() {
             </Typography>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setSubmitDialogOpen(false)}>Cancel</Button>
+            <Button 
+              onClick={() => setSubmitDialogOpen(false)}
+              disabled={submitMutation.isPending || isDraftSaving || saveDraftMutation.isPending}
+            >
+              Cancel
+            </Button>
             <Button 
               onClick={confirmSubmit} 
               variant="contained"
-              disabled={submitMutation.isPending}
+              disabled={submitMutation.isPending || isDraftSaving || saveDraftMutation.isPending}
             >
               {submitMutation.isPending ? 'Submitting...' : 'Submit'}
             </Button>
@@ -3714,6 +3803,43 @@ export function UnifiedApplicationFormPage() {
             )}
           </DialogActions>
         </Dialog>
+
+        {/* Loading Backdrop for Save/Submit Operations */}
+        <Backdrop
+          sx={{
+            color: '#fff',
+            zIndex: (theme) => theme.zIndex.drawer + 2000,
+            backdropFilter: 'blur(4px)',
+            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+          }}
+          open={
+            isDraftSaving ||
+            saveDraftMutation.isPending ||
+            submitMutation.isPending ||
+            createDraftMutation.isPending
+          }
+        >
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 2,
+            }}
+          >
+            <CircularProgress color="inherit" size={60} />
+            <Typography variant="h6" sx={{ fontWeight: 600 }}>
+              {submitMutation.isPending
+                ? 'Submitting Application...'
+                : createDraftMutation.isPending
+                ? 'Creating Draft...'
+                : 'Saving Draft...'}
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'rgba(255, 255, 255, 0.8)' }}>
+              Please wait, do not close this window
+            </Typography>
+          </Box>
+        </Backdrop>
     </Box>
   );
 }

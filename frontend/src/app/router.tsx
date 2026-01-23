@@ -60,7 +60,7 @@ import { PrivacyPolicyPage } from '../pages/PrivacyPolicyPage.tsx';
 import { CertificateVerificationPage } from '../pages/CertificateVerificationPage.tsx';
 import logger from '../lib/logger';
 
-const queryClient = new QueryClient({
+export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 5 * 60 * 1000,
@@ -119,8 +119,9 @@ const router = createBrowserRouter([
   { path: '/kyc-verify', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><KycVerifyPage /></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
   { path: '/vault', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><VaultPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationsPageUser /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/applications/:applicationId/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationDetailPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/:id/form', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/:applicationId/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationDetailPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/:applicationId/:status', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationDetailPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/complete-profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
   // Ops routes
@@ -130,8 +131,8 @@ const router = createBrowserRouter([
   { path: '/agent/clients/:clientId', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentClientDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/applications/new', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/kyc-wizard', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentKycWizardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
-  { path: '/agent/applications/:id', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentApplicationDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/applications/:id/edit', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/applications/:id', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentApplicationDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/profile', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentProfilePage /></ProtectedLayout></RequireAgent></RequireAuth> },
   // Admin routes
   { path: '/admin', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SubmittedApplicationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },

@@ -13,6 +13,7 @@ import {
   calculateVariance,
   compareNames,
   validateStatementPeriod,
+  validateStatementRecency,
   type MonthlyCredit,
   type BankStatementTransaction,
 } from './bankStatementParser';
@@ -46,6 +47,7 @@ async function getApplicationData(applicationId: number): Promise<{
   declaredIncome: number;
   declaredName: string;
   incomeType: 'salary' | 'commission';
+  accountNumber: string;
 } | null> {
   // After SQL migration, all applications are in unified tables
   const { lookupApplication } = await import('../queries/applications');
@@ -60,6 +62,7 @@ async function getApplicationData(applicationId: number): Promise<{
     `SELECT 
        aa_income.field_value as declared_income,
        aa_income_type.field_value as income_type,
+       aa_account.field_value as account_number,
        i.first_name,
        i.last_name
      FROM applications a
@@ -67,6 +70,8 @@ async function getApplicationData(applicationId: number): Promise<{
        AND aa_income.field_key = 'income.net_salary'
      LEFT JOIN application_answers aa_income_type ON aa_income_type.application_id = a.id 
        AND aa_income_type.field_key = 'income.income_type'
+     LEFT JOIN application_answers aa_account ON aa_account.application_id = a.id 
+       AND aa_account.field_key = 'bank.account_number'
      LEFT JOIN identities i ON i.user_id = a.user_id
      WHERE a.id = @0`,
     [applicationId]
@@ -106,6 +111,17 @@ async function getApplicationData(applicationId: number): Promise<{
     // Default to salary
   }
   
+  // Parse account number (stored as JSON string)
+  let accountNumber = '';
+  try {
+    const accountStr = row.account_number;
+    if (accountStr) {
+      accountNumber = String(JSON.parse(accountStr));
+    }
+  } catch {
+    // Default to empty string
+  }
+  
   // Build declared name
   const firstName = row.first_name || '';
   const lastName = row.last_name || '';
@@ -115,6 +131,7 @@ async function getApplicationData(applicationId: number): Promise<{
     declaredIncome,
     declaredName,
     incomeType,
+    accountNumber,
   };
 }
 
@@ -126,6 +143,7 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
   tableBlocks: any[];
   bankName: string;
   accountHolder: string;
+  accountNumber: string;
   queryResults: Record<string, any>;
 } | null> {
   // Check which table this application is in
@@ -166,6 +184,7 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
   let tableBlocks: any[] = [];
   let bankName = '';
   let accountHolder = '';
+  let accountNumber = '';
   let queryResults: Record<string, any> = {};
   
   try {
@@ -182,7 +201,7 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
       }
     }
     
-    // Get query results for bank name and account holder
+    // Get query results for bank name, account holder, and account number
     if (row.query_results) {
       queryResults = typeof row.query_results === 'string'
         ? JSON.parse(row.query_results)
@@ -190,6 +209,7 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
       
       bankName = queryResults.bank_name?.text || '';
       accountHolder = queryResults.account_holder?.text || '';
+      accountNumber = queryResults.account_number?.text || '';
     }
   } catch {
     // Parsing failed
@@ -200,7 +220,38 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
     tableBlocks,
     bankName,
     accountHolder,
+    accountNumber,
     queryResults,
+  };
+}
+
+/**
+ * Compare account numbers between declared and extracted values
+ * Normalizes both numbers before comparison
+ */
+function compareAccountNumbers(
+  declared: string, 
+  extracted: string
+): { match: boolean; message?: string } {
+  if (!declared || !extracted) {
+    return { 
+      match: false, 
+      message: 'Account number missing from application or statement' 
+    };
+  }
+  
+  // Normalize: remove spaces, dashes, convert to uppercase
+  const normalize = (num: string) => num.replace(/[\s\-]/g, '').toUpperCase();
+  const normalizedDeclared = normalize(declared);
+  const normalizedExtracted = normalize(extracted);
+  
+  const match = normalizedDeclared === normalizedExtracted;
+  
+  return {
+    match,
+    ...(match ? {} : { 
+      message: `Account number mismatch: declared "${declared}" vs statement "${extracted}"` 
+    })
   };
 }
 
@@ -403,8 +454,14 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     // Validate statement period
     const periodValidation = validateStatementPeriod(parsed.transactions, requiredMonths);
     
+    // Validate statement recency
+    const recencyValidation = validateStatementRecency(parsed.transactions);
+    
     // Compare names
     const nameComparison = compareNames(appData.declaredName, ocrData.accountHolder);
+    
+    // Compare account numbers
+    const accountComparison = compareAccountNumbers(appData.accountNumber, ocrData.accountNumber);
     
     // Calculate variance
     const variance = calculateVariance(appData.declaredIncome, parsed.averageIncome);
@@ -416,8 +473,16 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       flags.push(periodValidation.message);
     }
     
+    if (!recencyValidation.valid && recencyValidation.message) {
+      flags.push(recencyValidation.message);
+    }
+    
     if (!nameComparison.match) {
       flags.push(`Name mismatch: declared "${appData.declaredName}" vs statement "${ocrData.accountHolder}"`);
+    }
+    
+    if (!accountComparison.match && accountComparison.message) {
+      flags.push(accountComparison.message);
     }
     
     const tolerancePercent = env.INCOME_VERIFICATION_TOLERANCE_PERCENT;
@@ -557,6 +622,7 @@ export async function verifyIncomeFromOcrResults(
     // Extract data from query results
     const bankName = queryResults.bank_name?.text || '';
     const accountHolder = queryResults.account_holder?.text || '';
+    const accountNumber = queryResults.account_number?.text || '';
     
     if (tableBlocks.length === 0) {
       console.log(`[INCOME_VERIFY] No table blocks found for application ${applicationId}`);
@@ -582,8 +648,14 @@ export async function verifyIncomeFromOcrResults(
     // Validate statement period
     const periodValidation = validateStatementPeriod(parsed.transactions, requiredMonths);
     
+    // Validate statement recency
+    const recencyValidation = validateStatementRecency(parsed.transactions);
+    
     // Compare names
     const nameComparison = compareNames(appData.declaredName, accountHolder);
+    
+    // Compare account numbers
+    const accountComparison = compareAccountNumbers(appData.accountNumber, accountNumber);
     
     // Calculate variance
     const variance = calculateVariance(appData.declaredIncome, parsed.averageIncome);
@@ -595,8 +667,16 @@ export async function verifyIncomeFromOcrResults(
       flags.push(periodValidation.message);
     }
     
+    if (!recencyValidation.valid && recencyValidation.message) {
+      flags.push(recencyValidation.message);
+    }
+    
     if (!nameComparison.match) {
       flags.push(`Name mismatch: declared "${appData.declaredName}" vs statement "${accountHolder}"`);
+    }
+    
+    if (!accountComparison.match && accountComparison.message) {
+      flags.push(accountComparison.message);
     }
     
     const tolerancePercent = env.INCOME_VERIFICATION_TOLERANCE_PERCENT;
@@ -671,6 +751,67 @@ export async function verifyIncomeFromOcrResults(
         flagCount: flags.length,
       },
     });
+    
+    // Store verification status in application answers for workflow auto-transition
+    const { upsertApplicationAnswer } = await import('../queries/applicationAnswers');
+    await upsertApplicationAnswer(applicationId, 'verification.status', status);
+    
+    if (status === 'FLAGGED') {
+      // Store flags for email notification and frontend display
+      await upsertApplicationAnswer(applicationId, 'verification.flags', JSON.stringify(flags));
+      
+      console.log(`[INCOME_VERIFY] Application ${applicationId} flagged with ${flags.length} issues - transitioning to PENDING_CORRECTION`);
+      
+      // Directly transition to PENDING_CORRECTION state (don't wait for auto-transition)
+      const { transitionWorkflow } = await import('./workflow');
+      const { lookupApplication } = await import('../queries/applications');
+      
+      // Get product key for workflow
+      const appLookup = await lookupApplication(applicationId, 'product_id');
+      if (appLookup) {
+        const productQuery = await AppDataSource.query(
+          'SELECT key_slug FROM products WHERE id = @0',
+          [appLookup.app.product_id]
+        );
+        const productKey = productQuery[0]?.key_slug || 'personal_loan';
+        
+        try {
+          await transitionWorkflow({
+            productKey,
+            applicationId,
+            actorId: 'system',
+            actorRoles: ['admin', 'ops'],
+            action: 'flag_for_correction' // Use explicit action (no condition check)
+          });
+          console.log(`[INCOME_VERIFY] Application ${applicationId} successfully transitioned to PENDING_CORRECTION`);
+        } catch (transitionErr) {
+          console.error(`[INCOME_VERIFY] Failed to transition application ${applicationId} to PENDING_CORRECTION:`, transitionErr);
+          // Continue to send email even if transition fails
+        }
+      }
+      
+      // Send notification email to agent or user
+      try {
+        const { sendIncomeVerificationFlaggedEmail } = await import('./emailTemplates');
+        const { isAgentInitiatedApplication } = await import('../queries/applications');
+        
+        const isAgentApp = await isAgentInitiatedApplication(applicationId);
+        
+        await sendIncomeVerificationFlaggedEmail({
+          applicationId,
+          isAgentApplication: isAgentApp,
+          flags,
+          declaredIncome: appData.declaredIncome,
+          extractedAverage: Math.round(parsed.averageIncome * 100) / 100,
+          variancePercent: variance
+        });
+        
+        console.log(`[INCOME_VERIFY] Notification email sent for application ${applicationId}`);
+      } catch (emailErr) {
+        console.error(`[INCOME_VERIFY] Failed to send notification email for application ${applicationId}:`, emailErr);
+        // Don't throw - email failure shouldn't block the verification
+      }
+    }
     
     return result;
     

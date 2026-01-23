@@ -28,6 +28,7 @@ import { AdminApi, type OcrReviewDetail } from '../../lib/api';
 import { useNotificationHelpers } from '../../contexts/NotificationContext';
 import { OcrConfidenceIndicator } from '../../components/OcrConfidenceIndicator';
 import { getFieldLabel } from '../../lib/ocrFieldMappings';
+import { getStatusColor, getStatusLabel } from '../../lib/statusHelpers';
 import logger from '../../lib/logger';
 
 export function OcrReviewDetailPage() {
@@ -180,7 +181,7 @@ export function OcrReviewDetailPage() {
               <Typography variant="caption" color="text.secondary">
                 Application Status
               </Typography>
-              <Chip label={review.application.status} size="small" />
+              <Chip label={getStatusLabel(review.application.status)} color={getStatusColor(review.application.status)} size="small" />
             </Box>
             <Box>
               <Typography variant="caption" color="text.secondary">

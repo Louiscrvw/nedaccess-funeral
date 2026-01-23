@@ -7,6 +7,7 @@ import logger from '../lib/logger';
 import { startAutoRefresh, stopAutoRefresh, isAutoRefreshActive } from '../lib/authRefresh';
 import { useActivityRefresh } from '../hooks/useActivityRefresh';
 import { NedAccessSpinner } from '../components/NedAccessLoadingScreen';
+import { queryClient } from './router';
 
 
 type User = { 
@@ -213,7 +214,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (error) {
       logger.warn('AUTH', 'Logout API call failed', { error });
     } finally {
-      logger.auth('Clearing auth state and localStorage');
+      logger.auth('Clearing auth state, localStorage, and React Query cache');
+      
+      // Clear React Query cache to prevent stale data
+      try {
+        queryClient.clear();
+        logger.auth('React Query cache cleared successfully');
+      } catch (cacheError) {
+        logger.warn('AUTH', 'Failed to clear React Query cache', { error: cacheError });
+      }
+      
       set({ user: null, hasAttemptedAuth: true, currentApplicationId: null, currentProductKey: null });
       try {
         // SECURITY: Clear all auth-related data from localStorage

@@ -174,24 +174,63 @@ router.post(
 			const { calculateMonthlyPayment } = await import('../services/loanCalculations');
 			const monthly_payment = calculateMonthlyPayment(approved_amount, interest_rate, loan_term_months);
 			
-			// Check application exists
-			const { applications: QApplications } = await import('../queries');
-			const app = await QApplications.getApplicationById(applicationId);
-			if (!app || app.length === 0) {
-				return res.status(404).json({ error: 'application_not_found' });
+		// Check application exists
+		const { applications: QApplications } = await import('../queries');
+		const { lookupApplication } = await import('../queries/applications');
+		const appResult = await lookupApplication(applicationId, 'id, status, product_id');
+		if (!appResult) {
+			return res.status(404).json({ error: 'application_not_found' });
+		}
+		
+		// Save offer
+		await QApplications.saveOfferToApplication(applicationId, {
+			approved_amount,
+			interest_rate,
+			loan_term_months,
+			monthly_payment,
+			expires_at,
+		});
+		
+		// Get product key for workflow
+		const { products: QProducts } = await import('../queries');
+		const productKeyRows = await QProducts.getProductKeyById(appResult.app.product_id);
+		if (!productKeyRows.length) {
+			return res.status(400).json({ error: 'product_not_found' });
+		}
+		const productKey = productKeyRows[0].key_slug;
+		
+		// Transition to OFFERED using workflow engine
+		const { transitionWorkflow } = await import('../services/workflow');
+		try {
+			const currentStatus = appResult.app.status;
+			
+			// If in APPROVED, use action to transition to OFFERED
+			if (currentStatus === 'APPROVED') {
+				await transitionWorkflow({
+					productKey,
+					applicationId,
+					actorId: String((req as any).apiKey?.id || 'integration_api'),
+					actorRoles: ['admin'],
+					action: 'make_offer',
+					isAgentApplication: appResult.isAgentApplication
+				});
+			} else if (currentStatus !== 'OFFERED') {
+				// For other statuses, try direct transition
+				await transitionWorkflow({
+					productKey,
+					applicationId,
+					actorId: String((req as any).apiKey?.id || 'integration_api'),
+					actorRoles: ['admin'],
+					to: 'OFFERED',
+					isAgentApplication: appResult.isAgentApplication
+				});
 			}
-			
-			// Save offer
-			await QApplications.saveOfferToApplication(applicationId, {
-				approved_amount,
-				interest_rate,
-				loan_term_months,
-				monthly_payment,
-				expires_at,
-			});
-			
-			// Update status to OFFERED (assuming regular application)
+			// If already OFFERED, no transition needed
+		} catch (transitionErr) {
+			console.warn('[INTEGRATION] Workflow transition to OFFERED failed, using direct update:', transitionErr);
+			// Fallback to direct update for backward compatibility
 			await QApplications.updateApplicationStatus(applicationId, 'OFFERED', false);
+		}
 			
 			return res.json({
 				success: true,

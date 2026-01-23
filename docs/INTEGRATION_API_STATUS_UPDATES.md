@@ -283,7 +283,92 @@ For questions or issues:
 - Review workflow instance state: `SELECT * FROM workflow_instances WHERE application_id = ?`
 - Contact the development team if you need assistance
 
+## Loan Acceptance Flow
+
+### Personal Loan Acceptance
+
+1. Application moves to `APPROVED` status after credit decision
+2. Loan offer is created (API: `POST /integrations/applications/:id/offer`)
+3. Application status changes to `OFFERED`
+4. Client accepts or declines:
+   - **User-initiated applications**: Client uses frontend or API to accept/decline
+   - **Agent-initiated applications**: Auto-accepted (transitions to ACCEPTED automatically)
+5. On acceptance: `OFFERED` → `ACCEPTED` → `PROCESSING` → `FULFILLMENT` → `DISBURSEMENT`
+6. On declination: `OFFERED` → `DECLINED` (terminal state)
+
+### API Endpoints
+
+**Update Offer Decision** (user-facing):
+```http
+POST /applications/:id/offer/respond
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "decision": "ACCEPT" | "REJECT"
+}
+```
+
+**Status Update** (integration API):
+```http
+PATCH /integrations/applications/:id/status
+X-API-Key: <api-key>
+Content-Type: application/json
+
+{
+  "status": "ACCEPTED",
+  "reason": "Customer accepted loan terms"
+}
+```
+
+### Auto-Acceptance for Agent Applications
+
+Applications with `application_type = 'AGENT'` are automatically accepted when they reach `OFFERED` state. Integration partners should expect these applications to skip manual acceptance and move directly to `ACCEPTED` → `PROCESSING`.
+
+**Workflow for Agent Applications:**
+```
+OFFERED → (auto-accept) → ACCEPTED → PROCESSING → FULFILLMENT → DISBURSEMENT
+```
+
+**Workflow for User Applications:**
+```
+OFFERED → (user accepts) → ACCEPTED → PROCESSING → FULFILLMENT → DISBURSEMENT
+       └─> (user declines) → DECLINED
+```
+
+### Querying Applications by Status
+
+```bash
+# Get all offered applications
+GET /integrations/applications?status=OFFERED
+
+# Get all accepted applications
+GET /integrations/applications?status=ACCEPTED
+
+# Get all processing applications
+GET /integrations/applications?status=PROCESSING
+```
+
+### Email Notifications
+
+The following emails are automatically sent during the loan acceptance flow:
+
+| Status Transition | Email Trigger | Recipient |
+|------------------|---------------|-----------|
+| `APPROVED` → `OFFERED` | Offer made | Customer |
+| `OFFERED` → `ACCEPTED` | Offer accepted | Customer |
+| `OFFERED` → `DECLINED` | Offer declined | Customer |
+| `ACCEPTED` → `PROCESSING` | Application processing | Customer |
+| `PROCESSING` → `FULFILLMENT` | Processing complete | Customer |
+| `FULFILLMENT` → `DISBURSEMENT` | Loan disbursed | Customer |
+
 ## Changelog
+
+### v2.1.0 (2026-01-21)
+- ✅ Added loan acceptance flow documentation
+- ✅ Auto-acceptance for agent-initiated applications
+- ✅ New email notifications for ACCEPTED, DECLINED, PROCESSING states
+- ✅ Frontend status filters for application tracking
 
 ### v2.0.0 (2026-01-15)
 - ✅ Workflow transitions now properly validated

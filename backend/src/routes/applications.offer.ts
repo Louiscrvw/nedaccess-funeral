@@ -116,75 +116,89 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 			});
 		}
 		
-		// Save decision
-		await QApplications.saveOfferDecision(applicationId, decision);
-		
-		// Update application status based on decision (assuming regular application)
-		const newStatus = decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
-		await QApplications.updateApplicationStatus(applicationId, newStatus, false);
-		
-		// Audit log
-		await audit({
-			actorId: String(userId),
-			action: `application.offer.${decision.toLowerCase()}`,
-			resourceType: 'application',
-			resourceId: String(applicationId),
-			applicationId: String(applicationId),
-			meta: { decision },
-		});
-		
-		// Send confirmation email
-		const userEmail = appData.email || appData.client_email;
-		const productName = appData.product_name || 'Your Application';
-		
-		if (userEmail) {
-			try {
-				const { config } = await import('../config/config');
-				const { sendMail } = await import('../services/mailer');
-				
-				if (decision === 'ACCEPT') {
-					const { renderOfferAccepted } = await import('../services/emailTemplates');
-					const emailData: any = {
-						email: userEmail,
+	// Save decision
+	await QApplications.saveOfferDecision(applicationId, decision);
+	
+	// Get product key and current status
+	const appWithProduct = await QApplications.getApplicationByIdWithProduct(applicationId);
+	
+	if (!appWithProduct || appWithProduct.length === 0) {
+		return res.status(404).json({ error: 'application_not_found' });
+	}
+	
+	const productKey = appWithProduct[0].productKey;
+	const currentStatus = appData.status; // From line 88
+	
+	const { transitionWorkflow, attemptAutoTransition } = await import('../services/workflow');
+	
+	let newStatus = decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
+	
+	try {
+		// Step 1: If application is in APPROVED status, transition to OFFERED first
+		if (currentStatus === 'APPROVED') {
+			const hasOffer = await QApplications.hasCompleteOffer(applicationId);
+			if (hasOffer) {
+				try {
+					console.log(`[OFFER] Application in APPROVED status, transitioning to OFFERED first for app ${applicationId}`);
+					await transitionWorkflow({
+						productKey,
 						applicationId,
-						productName,
-						frontendUrl: config.urls.frontend || 'https://nedaccess.today-ww.net',
-					};
-					if (offer.approved_amount) emailData.approvedAmount = `N$ ${offer.approved_amount.toLocaleString()}`;
-					if (offer.interest_rate) emailData.interestRate = offer.interest_rate.toString();
-					if (offer.loan_term_months) emailData.loanTerm = offer.loan_term_months.toString();
-					if (offer.monthly_payment) emailData.monthlyPayment = `N$ ${offer.monthly_payment.toLocaleString()}`;
-					const emailContent = await renderOfferAccepted(emailData);
-					
-					await sendMail({
-						to: userEmail,
-						subject: emailContent.subject,
-						html: emailContent.html,
-						text: emailContent.text,
+						actorId: String(userId),
+						actorRoles: ['user'],
+						action: 'make_offer'
 					});
-				} else {
-					const { renderOfferDeclined } = await import('../services/emailTemplates');
-					const emailContent = await renderOfferDeclined({
-						email: userEmail,
-						applicationId,
-						productName,
-						frontendUrl: config.urls.frontend || 'https://nedaccess.today-ww.net',
-					});
-					
-					await sendMail({
-						to: userEmail,
-						subject: emailContent.subject,
-						html: emailContent.html,
-						text: emailContent.text,
-					});
+					console.log(`[OFFER] Successfully transitioned APPROVED → OFFERED for app ${applicationId}`);
+				} catch (transitionErr) {
+					console.warn('[OFFER] Failed to transition APPROVED → OFFERED:', transitionErr);
+					// Continue - might already be in OFFERED or transition failed
 				}
-				
-				console.log(`[OFFER] Confirmation email sent to ${userEmail} for ${decision} on application ${applicationId}`);
-			} catch (emailErr) {
-				console.error('[OFFER] Failed to send confirmation email:', emailErr);
-				// Don't fail the request if email fails
+			} else {
+				console.warn(`[OFFER] Application ${applicationId} is APPROVED but missing complete offer data`);
 			}
 		}
+		
+	// Step 2: Attempt auto-transition from current state (should now be OFFERED)
+	// This will find OFFERED → ACCEPTED/DECLINED transitions based on saved decision
+	const transitionResult = await attemptAutoTransition(
+		productKey,
+		applicationId,
+		String(userId),
+		['user']
+	);
+	
+	// Fetch actual status from DB after transition
+	let actualStatus = currentStatus; // Default to current if fetch fails
+	try {
+		const updatedApp = await QApplications.getApplicationById(applicationId);
+		if (updatedApp && updatedApp.length > 0) {
+			actualStatus = updatedApp[0].status;
+		}
+	} catch (statusErr) {
+		console.warn('[OFFER] Failed to fetch updated status:', statusErr);
+	}
+	
+	// Determine actual new status from transition result
+	if (transitionResult.transitioned && transitionResult.to) {
+		newStatus = transitionResult.to;
+	} else {
+		newStatus = actualStatus; // Use DB status if transition didn't happen
+	}
+	
+	console.log(`[OFFER] User ${decision} on application ${applicationId}, workflow transition: ${transitionResult.transitioned ? 'success' : 'failed'}, final status: ${newStatus}, DB status: ${actualStatus}`);
+	} catch (wfErr) {
+		console.warn('[OFFER] Workflow transition failed:', wfErr);
+		// Continue - decision is saved even if workflow transition fails
+	}
+	
+	// Audit log
+	await audit({
+		actorId: String(userId),
+		action: `application.offer.${decision.toLowerCase()}`,
+		resourceType: 'application',
+		resourceId: String(applicationId),
+		applicationId: String(applicationId),
+		meta: { decision },
+	});
 		
 		return res.json({
 			success: true,

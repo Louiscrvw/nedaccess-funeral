@@ -292,7 +292,7 @@ export function ProductsPage() {
                 variant="contained" 
                 onClick={() => { 
                   setDupOpen(false); 
-                  navigate(`/applications/${dupInfo.applicationId}/submitted`); 
+                  navigate(`/applications/${dupInfo.applicationId}/${dupInfo.status.toLowerCase()}`); 
                 }}
               >
                 View Application

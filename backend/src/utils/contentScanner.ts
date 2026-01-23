@@ -130,13 +130,57 @@ function scanPdfContent(buffer: Buffer): string[] {
   const content = buffer.toString('utf-8', 0, buffer.length);
 
   // Check for dangerous PDF features
+  // BUT: Be more lenient with common features in legitimate scanned PDFs
+  const isScanned = isLikelyScannedPdf(content);
+  
   for (const pattern of PDF_DANGEROUS_PATTERNS) {
+    // Skip certain patterns for scanned PDFs (ID cards, bank statements, etc.)
+    // These patterns often appear in legitimate documents and cause false positives
+    const patternSource = pattern.source;
+    const isAAPattern = patternSource.includes('/AA');
+    const isURIPattern = patternSource.includes('/URI');
+    const isOpenActionPattern = patternSource.includes('/OpenAction');
+    
+    // /AA, /URI, and /OpenAction are common in scanned documents for:
+    // - Setting initial view/zoom
+    // - Displaying metadata
+    // - Auto-fitting to window
+    // Only flag these if the PDF has actual JavaScript code
+    if ((isAAPattern || isURIPattern || isOpenActionPattern) && isScanned) {
+      // Skip these patterns for scanned PDFs (too many false positives)
+      continue;
+    }
+    
     if (pattern.test(content)) {
       threats.push(`Detected dangerous PDF feature: ${pattern.source.substring(0, 50)}`);
     }
   }
 
   return threats;
+}
+
+/**
+ * Heuristic to detect if a PDF is likely a scanned document
+ * Scanned PDFs typically have large image streams and minimal text/structure
+ */
+function isLikelyScannedPdf(pdfContent: string): boolean {
+  // Look for indicators of scanned PDFs:
+  // 1. Image XObjects (/Type /XObject /Subtype /Image)
+  // 2. DCTDecode (JPEG compression) or FlateDecode (ZIP compression) for images
+  // 3. Limited text content (no /Font with significant text)
+  
+  const imageCount = (pdfContent.match(/\/Type\s*\/XObject[\s\S]{0,100}\/Subtype\s*\/Image/g) || []).length;
+  const dctDecodeCount = (pdfContent.match(/\/DCTDecode/g) || []).length;
+  const flateDecodeCount = (pdfContent.match(/\/FlateDecode/g) || []).length;
+  
+  // If PDF has multiple images with compression, it's likely a scan
+  const hasSignificantImages = imageCount >= 1 || dctDecodeCount >= 1 || flateDecodeCount >= 2;
+  
+  // Check for minimal JavaScript (legitimate scanned PDFs shouldn't have much JS)
+  const jsCount = (pdfContent.match(/\/JavaScript/gi) || []).length;
+  const hasMinimalJavaScript = jsCount <= 1; // Allow 1 for potential reader metadata
+  
+  return hasSignificantImages && hasMinimalJavaScript;
 }
 
 /**

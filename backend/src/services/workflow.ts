@@ -1,5 +1,5 @@
 import { AppDataSource } from '../config/typeorm.ops';
-import { workflow as QWorkflow } from '../queries';
+import { workflow as QWorkflow, applications as QApplications } from '../queries';
 import { readFileSync } from 'fs';
 import path from 'path';
 
@@ -39,9 +39,9 @@ export async function getWorkflowDefinition(productKey: string): Promise<Workflo
   return wf;
 }
 
-export async function getOrInitWorkflowInstance(productKey: string, applicationId?: number, userId?: string, isAgentApplication: boolean = false) {
+export async function getOrInitWorkflowInstance(productKey: string, applicationId?: number, userId?: string, isAgentApplication?: boolean) {
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  const existing = await QWorkflow.findWorkflowInstance(productKey, applicationId, userId, isAgentApplication);
+  const existing = await QWorkflow.findWorkflowInstance(productKey, applicationId, userId);
   if (existing.length) return existing[0];
   const def = await getWorkflowDefinition(productKey);
   
@@ -49,12 +49,13 @@ export async function getOrInitWorkflowInstance(productKey: string, applicationI
   // This handles cases where applications were submitted before workflow was properly integrated
   let initialState = def.initial;
   let actualUserId = userId;
+  let actualIsAgentApp = isAgentApplication ?? false;
   
   if (applicationId) {
     try {
       // Always use unified applications table (agent and user applications are now unified)
       const statusRows = await AppDataSource.query(
-        `SELECT status, user_id FROM applications WHERE id=@0`,
+        `SELECT status, user_id, application_type FROM applications WHERE id=@0`,
         [applicationId]
       );
       const appStatus = statusRows[0]?.status;
@@ -62,6 +63,11 @@ export async function getOrInitWorkflowInstance(productKey: string, applicationI
       // Extract user_id from application if not provided
       if (!actualUserId && statusRows[0]?.user_id) {
         actualUserId = String(statusRows[0].user_id);
+      }
+      
+      // Determine if this is an agent application from the database
+      if (statusRows[0]?.application_type) {
+        actualIsAgentApp = statusRows[0].application_type === 'AGENT';
       }
       
       // If the application has a status that's a valid workflow state, use that
@@ -80,7 +86,7 @@ export async function getOrInitWorkflowInstance(productKey: string, applicationI
     ...(applicationId !== undefined ? { applicationId } : {}),
     ...(actualUserId !== undefined ? { userId: actualUserId } : {}),
     currentState: initialState,
-    isAgentApplication,
+    isAgentApplication: actualIsAgentApp,
     contextJson: JSON.stringify({ createdAt: new Date().toISOString(), productKey }), // Initialize context
   });
   return result[0];
@@ -127,7 +133,12 @@ async function evaluateSimpleWhen(cond: any, applicationId?: number): Promise<bo
       }
       answers = map;
     }
-    const value = cond.field.split('.').reduce((acc: any, k: string) => (acc ? acc[k] : undefined), answers);
+    // Check flat key first (e.g., 'offer.user_decision'), then fall back to nested access
+    let value = answers[cond.field];
+    if (value === undefined) {
+      // Fall back to nested access: answers['offer']['user_decision']
+      value = cond.field.split('.').reduce((acc: any, k: string) => (acc ? acc[k] : undefined), answers);
+    }
     if (cond.equals !== undefined) return value === cond.equals;
     if (Array.isArray(cond.in)) return cond.in.includes(value);
   }
@@ -166,8 +177,7 @@ export async function transitionWorkflow(params: {
       params.productKey,
       params.applicationId,
       params.userId,
-      qr,
-      isAgentApp
+      qr
     );
     const instance = rows[0] ?? (await getOrInitWorkflowInstance(params.productKey, params.applicationId, params.userId, isAgentApp));
     const def = await getWorkflowDefinition(params.productKey);
@@ -290,6 +300,23 @@ export async function transitionWorkflow(params: {
       });
     }
 
+    // Auto-accept agent-initiated applications when they reach OFFERED state
+    if (t.to === 'OFFERED' && params.applicationId) {
+      setImmediate(async () => {
+        try {
+          const isAgent = await QApplications.isAgentInitiatedApplication(params.applicationId!);
+          if (isAgent) {
+            console.log('[WORKFLOW] Auto-accepting agent-initiated application', { applicationId: params.applicationId });
+            // Set offer decision to ACCEPT
+            await QApplications.saveOfferDecision(params.applicationId!, 'ACCEPT');
+            console.log('[WORKFLOW] Auto-acceptance completed for agent application', { applicationId: params.applicationId });
+          }
+        } catch (err) {
+          console.error('[WORKFLOW] Auto-acceptance failed:', err);
+        }
+      });
+    }
+
     return { from: state.key, to: t.to };
   } catch (e) {
     console.log('[WORKFLOW_ERROR]', {
@@ -305,9 +332,9 @@ export async function transitionWorkflow(params: {
   }
 }
 
-export async function getWorkflowInstance(productKey: string, applicationId?: number, userId?: string, isAgentApplication: boolean = false) {
+export async function getWorkflowInstance(productKey: string, applicationId?: number, userId?: string) {
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  const rows = await QWorkflow.findWorkflowInstance(productKey, applicationId, userId, isAgentApplication);
+  const rows = await QWorkflow.findWorkflowInstance(productKey, applicationId, userId);
   return rows[0] ?? null;
 }
 
@@ -335,9 +362,14 @@ export async function attemptAutoTransition(
       try {
         const r = await transitionWorkflow({ productKey, applicationId, actorId, actorRoles, to: t.to });
         return { transitioned: true, ...r };
-      } catch {
-        // ignore and continue to next candidate
+      } catch (err) {
+        // Log the error instead of silently ignoring
+        console.error(`[WORKFLOW] Auto-transition to ${t.to} failed for app ${applicationId}:`, err);
+        // Continue to next candidate
       }
+    } else {
+      // Log why condition failed
+      console.log(`[WORKFLOW] Auto-transition condition not met for ${t.to}, applicationId: ${applicationId}, condition:`, t.when);
     }
   }
   return { transitioned: false };
@@ -474,6 +506,60 @@ async function sendWorkflowTransitionEmail(params: {
         }
         await emailModule.sendOfferMade(offerData);
         console.log(`[WORKFLOW_EMAIL] Sent OFFERED notification to ${email} for app ${applicationId}`);
+        break;
+        
+      case 'ACCEPTED':
+        // Fetch offer details for acceptance confirmation
+        const { applications: QAppsAccepted } = await import('../queries');
+        const acceptedOffer = await QAppsAccepted.getOfferFromApplication(applicationId);
+        
+        const acceptedData: any = {
+          email,
+          applicationId,
+          productName: productName || productKey,
+        };
+        if (acceptedOffer?.approved_amount) {
+          acceptedData.approvedAmount = `N$ ${Number(acceptedOffer.approved_amount).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        }
+        if (acceptedOffer?.interest_rate) {
+          acceptedData.interestRate = acceptedOffer.interest_rate.toString();
+        }
+        if (acceptedOffer?.loan_term_months) {
+          acceptedData.loanTerm = acceptedOffer.loan_term_months.toString();
+        }
+        if (acceptedOffer?.monthly_payment) {
+          acceptedData.monthlyPayment = `N$ ${Number(acceptedOffer.monthly_payment).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        }
+        
+        await emailModule.sendOfferAccepted(acceptedData);
+        console.log(`[WORKFLOW_EMAIL] Sent ACCEPTED notification to ${email} for app ${applicationId}`);
+        break;
+        
+      case 'DECLINED':
+        await emailModule.sendOfferDeclined({
+          email,
+          applicationId,
+          productName: productName || productKey,
+        });
+        console.log(`[WORKFLOW_EMAIL] Sent DECLINED notification to ${email} for app ${applicationId}`);
+        break;
+        
+      case 'PROCESSING':
+        // Fetch offer details for processing notification
+        const { applications: QAppsProcessing } = await import('../queries');
+        const processingOffer = await QAppsProcessing.getOfferFromApplication(applicationId);
+        
+        const processingData: any = {
+          email,
+          applicationId,
+          productName: productName || productKey,
+        };
+        if (processingOffer?.approved_amount) {
+          processingData.approvedAmount = `N$ ${Number(processingOffer.approved_amount).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        }
+        
+        await emailModule.sendApplicationProcessing(processingData);
+        console.log(`[WORKFLOW_EMAIL] Sent PROCESSING notification to ${email} for app ${applicationId}`);
         break;
         
       default:

@@ -2,6 +2,7 @@ import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AdminApi } from '../../lib/api';
 import AdminLayout from '../../components/AdminLayout';
+import { getStatusColor, getStatusLabel } from '../../lib/statusHelpers';
 import { Box, Typography, Paper, Skeleton, Divider, Stack, Button, Chip, CircularProgress } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import { useState } from 'react';
@@ -68,7 +69,7 @@ export function ApplicationFullPage() {
               <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
                 <Box display="flex" alignItems="center" gap={2}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Status</Typography>
-                  <Chip label={app?.application?.status || 'SUBMITTED'} color="info" />
+                  <Chip label={getStatusLabel(app?.application?.status || 'SUBMITTED')} color={getStatusColor(app?.application?.status || 'SUBMITTED')} />
                 </Box>
                 <Stack direction="row" spacing={1} flexWrap="wrap">
                   {isFuneralCover && (

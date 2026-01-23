@@ -13,7 +13,7 @@ import { applications as QApplications } from '../queries';
 
 const router = Router();
 
-router.post('/:id/submit', requireAuth, verifyApplicationOwnership, verifyApplicationStatus(['DRAFT', 'APPLICATION']), requireAgentOrOwner(), skipKycForAgents(), requireProfileComplete, async (req, res) => {
+router.post('/:id/submit', requireAuth, verifyApplicationOwnership, verifyApplicationStatus(['DRAFT', 'APPLICATION', 'PENDING_CORRECTION']), requireAgentOrOwner(), skipKycForAgents(), requireProfileComplete, async (req, res) => {
   const applicationId = Number(req.params.id);
   const force = String(req.query.force || 'false') === 'true';
   try {

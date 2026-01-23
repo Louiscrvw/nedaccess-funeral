@@ -100,7 +100,7 @@ function zodForField(field: any): z.ZodTypeAny {
   }
 }
 
-router.patch('/:id/answers', requireAuth, verifyApplicationOwnership, verifyApplicationStatus(['DRAFT', 'RETURNED', 'APPLICATION']), limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
+router.patch('/:id/answers', requireAuth, verifyApplicationOwnership, verifyApplicationStatus(['DRAFT', 'RETURNED', 'APPLICATION', 'PENDING_CORRECTION']), limiter, requireAgentOrOwner(), skipKycForAgents(), async (req, res) => {
   const parse = bodySchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   const applicationId = req.params.id;
@@ -124,24 +124,43 @@ router.patch('/:id/answers', requireAuth, verifyApplicationOwnership, verifyAppl
     const roleAllowed = (state.editableBy || []).length === 0 || roles.some((r) => (state.editableBy || []).includes(r));
     if (!roleAllowed) return res.status(403).json({ error: 'forbidden_state_edit' });
 
+    // Whitelist of system fields that bypass form validation
+    const SYSTEM_FIELDS = new Set([
+      'app.status',
+      'verification.status',
+      'verification.flags',
+      'verification.notes',
+      'verification.reviewed_by',
+      'verification.reviewed_at'
+    ]);
+
     const updates: Array<{ key: string; value: unknown }> = [];
     const errors: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(parse.data.answers)) {
+      // Allow system fields to bypass form validation
+      const isSystemField = SYSTEM_FIELDS.has(key);
+      
       const field = fieldMap.get(key);
-      if (!field) {
+      if (!field && !isSystemField) {
         errors[key] = 'unknown_or_non_scalar_field';
         continue;
       }
+      // Handle null values (for clearing/deleting answers)
+      if (value === null || value === undefined) {
+        updates.push({ key, value: null });
+        continue;
+      }
+      
+      // System fields bypass validation and role checks
+      if (isSystemField) {
+        updates.push({ key, value });
+        continue;
+      }
+      
       // userside vs role enforcement: end-users can only edit userside===true fields
       const isUserOnly = roles.length && roles.every((r) => r === 'user');
       if (isUserOnly && (field as any).userside === false) {
         errors[key] = 'field_not_editable_by_user_in_current_state';
-        continue;
-      }
-      
-      // Handle null values (for clearing/deleting answers)
-      if (value === null || value === undefined) {
-        updates.push({ key, value: null });
         continue;
       }
       

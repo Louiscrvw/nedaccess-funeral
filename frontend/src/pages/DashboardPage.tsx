@@ -28,6 +28,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../app/auth';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApplicationsApi, ProfileApi, type ApplicationsResponse, type CompleteProfileResponse } from '../lib/api';
+import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
 import { formatDateDMY, formatDateTimeDMY } from '../lib/date';
 import { useKycStatus } from '../hooks/useKycStatus';
 import logger from '../lib/logger';
@@ -45,6 +46,7 @@ import SecurityIcon from '@mui/icons-material/Security';
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
 import CancelIcon from '@mui/icons-material/Cancel';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 
 export function DashboardPage() {
   const navigate = useNavigate();
@@ -238,12 +240,28 @@ export function DashboardPage() {
   });
   const submittedItems = submittedData?.items || [];
 
+  // Fetch applications with offers
+  const { data: offeredApps } = useQuery<ApplicationsResponse>({
+    queryKey: ['offeredApplications'],
+    queryFn: async () => {
+      const { data } = await ApplicationsApi.list('OFFERED', 1, 10);
+      return data;
+    },
+    refetchOnWindowFocus: true,
+    staleTime: 1 * 60 * 1000, // 1 minute
+  });
+  const offeredItems = offeredApps?.items || [];
+
   // Determine verification status from KYC status data
   const verificationProgress = isVerified ? 100 : 0;
   const hasFailed = false; // The API only returns verified: true/false, no failure state
 
+  // Check if user has any applications at all (new user check)
+  const totalApplicationCount = (draftsData?.items?.length || 0) + (submittedData?.items?.length || 0) + (offeredApps?.items?.length || 0);
+  const isNewUser = totalApplicationCount === 0;
+
   return (
-    <Box sx={{ maxWidth: 1200, mx: 'auto', p: { xs: 2, sm: 3 } }}>
+    <Box sx={{ maxWidth: { xs: '100%', lg: 1200 }, width: '100%', mx: 'auto', p: { xs: 2, sm: 3 } }}>
         {/* Header Section */}
         <Box sx={{ mb: 4 }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
@@ -283,8 +301,41 @@ export function DashboardPage() {
 
       
 
-      {/* Verified prompt to apply for products */}
-      {isVerified && (
+      {/* Offer Notification Banner */}
+      {offeredItems.length > 0 && (
+        <Paper sx={{ p: 3, mb: 3, background: (t) => t.palette.gradients.success, color: 'white', border: '2px solid', borderColor: 'success.dark' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <LocalOfferIcon sx={{ color: 'white', fontSize: 32 }} />
+              <Box>
+                <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
+                  🎉 You have {offeredItems.length} {offeredItems.length === 1 ? 'offer' : 'offers'} waiting!
+                </Typography>
+                <Typography variant="body2" sx={{ opacity: 0.9 }}>
+                  {offeredItems.length === 1 
+                    ? `Your ${offeredItems[0].product_name} application has been approved with an offer.`
+                    : 'Multiple applications have been approved. Review and respond to your offers.'
+                  }
+                </Typography>
+              </Box>
+            </Box>
+            <Button
+              variant="contained"
+              onClick={() => navigate(`/applications/${offeredItems[0].id}/${offeredItems[0].status.toLowerCase()}`)}
+              sx={{
+                bgcolor: 'rgba(255,255,255,0.15)',
+                color: 'white',
+                '&:hover': { bgcolor: 'rgba(255,255,255,0.25)' }
+              }}
+            >
+              View Offer
+            </Button>
+          </Box>
+        </Paper>
+      )}
+
+      {/* Verified prompt to apply for products - only show for new users with no applications */}
+      {isVerified && isNewUser && (
         <Paper sx={{ p: 3, mb: 3, background: (t) => t.palette.gradients.success, color: 'white' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
@@ -628,7 +679,7 @@ export function DashboardPage() {
                         {formatDateTimeDMY(app.updated_at || app.created_at)}
                       </Typography>
                     </Box>
-                    <Chip size="small" label={app.status} color="success" variant="outlined" />
+                    <Chip size="small" label={getStatusLabel(app.status)} color={getStatusColor(app.status)} variant="outlined" />
                   </Box>
                 ))}
               </Box>

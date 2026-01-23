@@ -751,7 +751,7 @@ router.get('/applications/:id/workflow-actions', requireAuth, requireRole('admin
     
     try {
       const def = await getWorkflowDefinition(productKey);
-      const instance = await getWorkflowInstance(productKey, params.data.id, undefined, result.isAgentApplication);
+      const instance = await getWorkflowInstance(productKey, params.data.id, undefined);
       
       if (instance) {
         currentState = instance.current_state;
@@ -965,8 +965,18 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 			}
 		}
 		
-		// 3. Transition to APPROVED status
-		await QApplications.updateApplicationStatus(applicationId, 'APPROVED', isAgentApplication);
+		// 3. Transition to APPROVED status using workflow engine (enables auto-transition to OFFERED)
+		const { transitionWorkflow } = await import('../services/workflow');
+		const transitionResult = await transitionWorkflow({
+			productKey,
+			applicationId,
+			actorId: String(req.user!.id),
+			actorRoles: req.user!.roles || [],
+			to: 'APPROVED',
+			payload: notes ? { notes } : undefined,
+		});
+		
+		console.log(`[ADMIN] Workflow transition result:`, transitionResult);
 		
 		// 4. Send approval email with loan details
 		if (userEmail) {
@@ -1082,17 +1092,53 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 		const app = result.app;
 		const isAgentApplication = result.isAgentApplication; // Will be false after migration
 		
-		// Save offer to application_answers
-		await QApplications.saveOfferToApplication(applicationId, {
-			approved_amount,
-			interest_rate,
-			loan_term_months,
-			monthly_payment,
-			expires_at,
-		});
+	// Save offer to application_answers
+	await QApplications.saveOfferToApplication(applicationId, {
+		approved_amount,
+		interest_rate,
+		loan_term_months,
+		monthly_payment,
+		expires_at,
+	});
+	
+	// Get product key for workflow
+	const productKeyRows = await QProducts.getProductKeyById(app.product_id);
+	if (!productKeyRows.length) {
+		return res.status(404).json({ error: 'product_not_found' });
+	}
+	const productKey = productKeyRows[0].key_slug;
+	
+	// Transition to OFFERED using workflow engine
+	const { transitionWorkflow } = await import('../services/workflow');
+	try {
+		const currentApp = await QApplications.getApplicationById(applicationId);
+		const currentStatus = currentApp[0]?.status;
 		
-		// Update application status to OFFERED (use correct table based on application type)
+		// If in APPROVED, use action to transition to OFFERED
+		if (currentStatus === 'APPROVED') {
+			await transitionWorkflow({
+				productKey,
+				applicationId,
+				actorId: String(req.user!.id),
+				actorRoles: req.user!.roles || [],
+				action: 'make_offer'
+			});
+		} else if (currentStatus !== 'OFFERED') {
+			// For other statuses, try direct transition
+			await transitionWorkflow({
+				productKey,
+				applicationId,
+				actorId: String(req.user!.id),
+				actorRoles: req.user!.roles || [],
+				to: 'OFFERED'
+			});
+		}
+		// If already OFFERED, no transition needed
+	} catch (transitionErr) {
+		console.warn('[ADMIN] Workflow transition to OFFERED failed, using direct update:', transitionErr);
+		// Fallback to direct update for backward compatibility
 		await QApplications.updateApplicationStatus(applicationId, 'OFFERED', isAgentApplication);
+	}
 		
 		// Get user email and product for notification
 		// Need to fetch full app details for email
@@ -1332,9 +1378,9 @@ router.post('/applications/:id/retry-ocr', requireAuth, requireRole('admin', 'op
       clearStats = await clearExistingOcrResults(applicationId, docKeys);
     }
     
-    // 7. Trigger OCR processing
+    // 7. Trigger OCR processing (force all documents for manual retry)
     const { triggerDocumentOcr } = await import('../services/documentOcrTrigger');
-    await triggerDocumentOcr(applicationId, currentState);
+    await triggerDocumentOcr(applicationId, currentState, true);
     
     // 8. Audit log
     await audit({
@@ -1369,6 +1415,95 @@ router.post('/applications/:id/retry-ocr', requireAuth, requireRole('admin', 'op
     console.error('[OCR_RETRY] Failed:', err);
     return res.status(500).json({ 
       error: 'retry_failed',
+      message: err instanceof Error ? err.message : 'Unknown error'
+    });
+  }
+});
+
+// POST /admin/applications/:id/override-verification
+// Override income verification flags and transition application to UNDER_REVIEW
+router.post('/applications/:id/override-verification', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
+  
+  if (!params.success) {
+    return res.status(400).json({ error: 'invalid_request' });
+  }
+  
+  const applicationId = params.data.id;
+  
+  try {
+    console.log(`[VERIFICATION_OVERRIDE] Starting override for application ${applicationId} by user ${req.user?.id}`);
+    
+    // Validate application exists
+    const { lookupApplication } = await import('../queries/applications');
+    const result = await lookupApplication(applicationId, 'id, product_id, status');
+    if (!result) {
+      return res.status(404).json({ error: 'application_not_found' });
+    }
+    
+    // Check if application is in PENDING_CORRECTION state
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const workflowRows = await AppDataSource.query(
+      `SELECT current_state FROM workflow_instances WHERE application_id=@0`,
+      [applicationId]
+    );
+    
+    const currentState = workflowRows.length > 0 ? workflowRows[0].current_state : null;
+    
+    if (currentState !== 'PENDING_CORRECTION') {
+      return res.status(400).json({ 
+        error: 'invalid_state',
+        message: `Application must be in PENDING_CORRECTION state. Current state: ${currentState}`
+      });
+    }
+    
+    // Clear verification flag and update status
+    const { upsertApplicationAnswer } = await import('../queries/applicationAnswers');
+    await upsertApplicationAnswer(applicationId, 'verification.status', 'OVERRIDDEN');
+    
+    // Get product key for workflow transition
+    const productQuery = await AppDataSource.query(
+      'SELECT p.key_slug FROM products p JOIN applications a ON a.product_id = p.id WHERE a.id = @0',
+      [applicationId]
+    );
+    const productKey = productQuery[0]?.key_slug || 'personal_loan';
+    
+    // Transition to UNDER_REVIEW
+    const { transitionWorkflow } = await import('../services/workflow');
+    await transitionWorkflow({
+      productKey,
+      applicationId,
+      actorId: req.user!.id.toString(),
+      actorRoles: req.user!.roles || [],
+      action: 'start_review'
+    });
+    
+    // Audit log
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'admin.verification.override',
+      resourceType: 'application',
+      resourceId: String(applicationId),
+      applicationId: String(applicationId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: {
+        previousState: currentState,
+        newState: 'UNDER_REVIEW',
+        overrideReason: 'Admin override of income verification flags'
+      }
+    });
+    
+    console.log(`[VERIFICATION_OVERRIDE] Completed for application ${applicationId}`);
+    
+    return res.json({
+      success: true,
+      message: 'Verification flags overridden and application transitioned to UNDER_REVIEW'
+    });
+    
+  } catch (err) {
+    console.error('[VERIFICATION_OVERRIDE] Failed:', err);
+    return res.status(500).json({ 
+      error: 'override_failed',
       message: err instanceof Error ? err.message : 'Unknown error'
     });
   }

@@ -9,56 +9,198 @@ import type { BankStatementTransaction, BankParser } from './types';
 import { genericParser } from './generic';
 
 /**
- * Extract statement period year from query results
+ * Parse statement period from query results to extract full date range
+ * Handles various formats like "30 August 2025 to 30 September 2025"
  */
-function getStatementPeriodYear(queryResults?: Record<string, any>): number {
+function parseStatementPeriod(queryResults?: Record<string, any>): {
+  startDate: Date;
+  endDate: Date;
+  startYear: number;
+  endYear: number;
+  startMonth: number;
+  endMonth: number;
+} {
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
+  
+  // Default fallback: current month period
+  const defaultStart = new Date(currentYear, currentMonth - 2, 1);
+  const defaultEnd = new Date(currentYear, currentMonth, 0);
+  
   if (!queryResults) {
-    return new Date().getFullYear();
+    return {
+      startDate: defaultStart,
+      endDate: defaultEnd,
+      startYear: defaultStart.getFullYear(),
+      endYear: defaultEnd.getFullYear(),
+      startMonth: defaultStart.getMonth(),
+      endMonth: defaultEnd.getMonth()
+    };
   }
   
-  // Try to extract from common FNB statement date fields
-  const statementDate = queryResults.statement_date?.text || 
-                        queryResults.period_end?.text ||
-                        queryResults.statement_period?.text ||
-                        queryResults.date?.text;
+  // Extract statement period text
+  const periodText = queryResults.statement_period?.text || 
+                     queryResults.period?.text ||
+                     queryResults.date_range?.text;
   
-  if (statementDate) {
-    // Parse date formats like "30/11/2024" or "30 Nov 2024" or just "2024"
-    const match = statementDate.match(/(\d{4})/);
-    if (match) {
-      return parseInt(match[1], 10);
-    }
+  if (!periodText) {
+    console.log('[FNB_PARSER] No statement period found in query results, using defaults');
+    return {
+      startDate: defaultStart,
+      endDate: defaultEnd,
+      startYear: defaultStart.getFullYear(),
+      endYear: defaultEnd.getFullYear(),
+      startMonth: defaultStart.getMonth(),
+      endMonth: defaultEnd.getMonth()
+    };
   }
   
-  // Fallback to current year
-  return new Date().getFullYear();
+  console.log(`[FNB_PARSER] Parsing statement period: "${periodText}"`);
+  
+  // Month name mapping
+  const months: Record<string, number> = {
+    'january': 0, 'jan': 0,
+    'february': 1, 'feb': 1,
+    'march': 2, 'mar': 2,
+    'april': 3, 'apr': 3,
+    'may': 4,
+    'june': 5, 'jun': 5,
+    'july': 6, 'jul': 6,
+    'august': 7, 'aug': 7,
+    'september': 8, 'sep': 8, 'sept': 8,
+    'october': 9, 'oct': 9,
+    'november': 10, 'nov': 10,
+    'december': 11, 'dec': 11
+  };
+  
+  // Format 1: "30 August 2025 to 30 September 2025"
+  const matchFormat1 = periodText.match(/(\d{1,2})\s+(\w+)\s+(\d{4})\s+to\s+(\d{1,2})\s+(\w+)\s+(\d{4})/i);
+  if (matchFormat1) {
+    const startDay = parseInt(matchFormat1[1] || '1', 10);
+    const startMonthName = (matchFormat1[2] || '').toLowerCase();
+    const startYear = parseInt(matchFormat1[3] || currentYear.toString(), 10);
+    const endDay = parseInt(matchFormat1[4] || '1', 10);
+    const endMonthName = (matchFormat1[5] || '').toLowerCase();
+    const endYear = parseInt(matchFormat1[6] || currentYear.toString(), 10);
+    
+    const startMonth = months[startMonthName] ?? 0;
+    const endMonth = months[endMonthName] ?? 0;
+    
+    const startDate = new Date(startYear, startMonth, startDay);
+    const endDate = new Date(endYear, endMonth, endDay);
+    
+    console.log(`[FNB_PARSER] Parsed period: ${startDate.toISOString()} to ${endDate.toISOString()}`);
+    
+    return {
+      startDate,
+      endDate,
+      startYear,
+      endYear,
+      startMonth,
+      endMonth
+    };
+  }
+  
+  // Format 2: "30/08/2025 to 30/09/2025" or "30-08-2025 to 30-09-2025"
+  const matchFormat2 = periodText.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\s+to\s+(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/i);
+  if (matchFormat2) {
+    const startDay = parseInt(matchFormat2[1] || '1', 10);
+    const startMonth = parseInt(matchFormat2[2] || '1', 10) - 1;
+    const startYear = parseInt(matchFormat2[3] || currentYear.toString(), 10);
+    const endDay = parseInt(matchFormat2[4] || '1', 10);
+    const endMonth = parseInt(matchFormat2[5] || '1', 10) - 1;
+    const endYear = parseInt(matchFormat2[6] || currentYear.toString(), 10);
+    
+    const startDate = new Date(startYear, startMonth, startDay);
+    const endDate = new Date(endYear, endMonth, endDay);
+    
+    console.log(`[FNB_PARSER] Parsed period: ${startDate.toISOString()} to ${endDate.toISOString()}`);
+    
+    return {
+      startDate,
+      endDate,
+      startYear,
+      endYear,
+      startMonth,
+      endMonth
+    };
+  }
+  
+  // Format 3: "Aug 2025 - Sep 2025" or "August 2025 to September 2025"
+  const matchFormat3 = periodText.match(/(\w+)\s+(\d{4})\s+(?:to|-)\s+(\w+)\s+(\d{4})/i);
+  if (matchFormat3) {
+    const startMonthName = (matchFormat3[1] || '').toLowerCase();
+    const startYear = parseInt(matchFormat3[2] || currentYear.toString(), 10);
+    const endMonthName = (matchFormat3[3] || '').toLowerCase();
+    const endYear = parseInt(matchFormat3[4] || currentYear.toString(), 10);
+    
+    const startMonth = months[startMonthName] ?? 0;
+    const endMonth = months[endMonthName] ?? 0;
+    
+    const startDate = new Date(startYear, startMonth, 1);
+    const endDate = new Date(endYear, endMonth + 1, 0); // Last day of end month
+    
+    console.log(`[FNB_PARSER] Parsed period: ${startDate.toISOString()} to ${endDate.toISOString()}`);
+    
+    return {
+      startDate,
+      endDate,
+      startYear,
+      endYear,
+      startMonth,
+      endMonth
+    };
+  }
+  
+  // Fallback: try to extract any year from the text
+  const yearMatch = periodText.match(/(\d{4})/);
+  if (yearMatch) {
+    const year = parseInt(yearMatch[1], 10);
+    console.log(`[FNB_PARSER] Could not parse full period, extracted year: ${year}`);
+    return {
+      startDate: new Date(year, 0, 1),
+      endDate: new Date(year, 11, 31),
+      startYear: year,
+      endYear: year,
+      startMonth: 0,
+      endMonth: 11
+    };
+  }
+  
+  console.log('[FNB_PARSER] Failed to parse statement period, using defaults');
+  return {
+    startDate: defaultStart,
+    endDate: defaultEnd,
+    startYear: defaultStart.getFullYear(),
+    endYear: defaultEnd.getFullYear(),
+    startMonth: defaultStart.getMonth(),
+    endMonth: defaultEnd.getMonth()
+  };
 }
 
 /**
  * Parse a date string in FNB format
- * Supports DD/MM/YYYY, DD-MM-YYYY, DD/MM (no year), DD MMM YYYY
+ * Supports DD/MM/YYYY, DD-MM-YYYY, DD/MM (no year), DD MMM (no year), DD MMM YYYY
  */
-function parseFNBDate(dateStr: string, referenceYear: number, previousMonth?: number): { date: Date; month: number } | null {
+function parseFNBDate(
+  dateStr: string, 
+  statementPeriod: { startDate: Date; endDate: Date; startYear: number; endYear: number; startMonth: number; endMonth: number },
+  previousDate?: Date
+): { date: Date; month: number } | null {
   if (!dateStr) return null;
   
   const cleaned = dateStr.trim();
   
-  // DD/MM format (no year - common in FNB statements)
-  const matchDDMM = cleaned.match(/^(\d{1,2})[\/\-](\d{1,2})$/);
-  if (matchDDMM) {
-    const day = parseInt(matchDDMM[1] || '1', 10);
-    const month = parseInt(matchDDMM[2] || '1', 10) - 1; // 0-indexed
-    let year = referenceYear;
-    
-    // Handle year rollover: if previous month was Oct/Nov/Dec and current is Jan/Feb, increment year
-    if (previousMonth !== undefined && previousMonth >= 10 && month <= 1) {
-      year = referenceYear + 1;
-    }
-    
-    return { date: new Date(year, month, day), month };
-  }
+  // Month name mapping
+  const months: Record<string, number> = {
+    'jan': 0, 'feb': 1, 'mar': 2, 'apr': 3, 'may': 4, 'jun': 5,
+    'jul': 6, 'aug': 7, 'sep': 8, 'oct': 9, 'nov': 10, 'dec': 11,
+    'january': 0, 'february': 1, 'march': 2, 'april': 3, 'june': 5,
+    'july': 6, 'august': 7, 'september': 8, 'october': 9, 'november': 10, 'december': 11
+  };
   
-  // DD/MM/YYYY format (full year)
+  // DD/MM/YYYY format (full year) - most reliable
   const matchFull = cleaned.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
   if (matchFull) {
     const day = parseInt(matchFull[1] || '1', 10);
@@ -67,21 +209,134 @@ function parseFNBDate(dateStr: string, referenceYear: number, previousMonth?: nu
     return { date: new Date(year, month, day), month };
   }
   
-  // DD MMM YYYY format
-  const matchMonthName = cleaned.match(/^(\d{1,2})\s+(\w{3})\s+(\d{4})$/i);
+  // DD MMM YYYY format (full year)
+  const matchMonthNameFull = cleaned.match(/^(\d{1,2})\s+(\w+)\s+(\d{4})$/i);
+  if (matchMonthNameFull) {
+    const day = parseInt(matchMonthNameFull[1] || '1', 10);
+    const monthStr = (matchMonthNameFull[2] || 'jan').toLowerCase();
+    const month = months[monthStr] ?? 0;
+    const year = parseInt(matchMonthNameFull[3] || '2000', 10);
+    return { date: new Date(year, month, day), month };
+  }
+  
+  // DD MMM format (no year - common in FNB statements like "01 Sep")
+  const matchMonthName = cleaned.match(/^(\d{1,2})\s+(\w+)$/i);
   if (matchMonthName) {
-    const months: Record<string, number> = {
-      'jan': 0, 'feb': 1, 'mar': 2, 'apr': 3, 'may': 4, 'jun': 5,
-      'jul': 6, 'aug': 7, 'sep': 8, 'oct': 9, 'nov': 10, 'dec': 11
-    };
     const day = parseInt(matchMonthName[1] || '1', 10);
     const monthStr = (matchMonthName[2] || 'jan').toLowerCase();
     const month = months[monthStr] ?? 0;
-    const year = parseInt(matchMonthName[3] || '2000', 10);
+    
+    // Infer year based on statement period and previous transaction
+    const year = inferYearForTransaction(month, statementPeriod, previousDate);
+    
+    console.log(`[FNB_PARSER] Inferred year for "${cleaned}": ${year} (month=${month})`);
+    return { date: new Date(year, month, day), month };
+  }
+  
+  // DD/MM format (no year)
+  const matchDDMM = cleaned.match(/^(\d{1,2})[\/\-](\d{1,2})$/);
+  if (matchDDMM) {
+    const day = parseInt(matchDDMM[1] || '1', 10);
+    const month = parseInt(matchDDMM[2] || '1', 10) - 1; // 0-indexed
+    
+    // Infer year based on statement period and previous transaction
+    const year = inferYearForTransaction(month, statementPeriod, previousDate);
+    
+    console.log(`[FNB_PARSER] Inferred year for "${cleaned}": ${year} (month=${month})`);
     return { date: new Date(year, month, day), month };
   }
   
   return null;
+}
+
+/**
+ * Infer the year for a transaction based on its month, the statement period, and previous transaction
+ */
+function inferYearForTransaction(
+  transactionMonth: number,
+  statementPeriod: { startDate: Date; endDate: Date; startYear: number; endYear: number; startMonth: number; endMonth: number },
+  previousDate?: Date
+): number {
+  const { startYear, endYear, startMonth, endMonth } = statementPeriod;
+  
+  // Case 1: Statement period is within a single year
+  if (startYear === endYear) {
+    // Transaction month is within the statement period
+    if (transactionMonth >= startMonth && transactionMonth <= endMonth) {
+      return startYear;
+    }
+    
+    // Transaction month is before the period - likely from the same year (or previous year if very early)
+    if (transactionMonth < startMonth) {
+      // If previous transaction exists and was in a later month, this must be previous year
+      if (previousDate && previousDate.getMonth() > transactionMonth && previousDate.getMonth() >= startMonth) {
+        return startYear - 1;
+      }
+      return startYear;
+    }
+    
+    // Transaction month is after the period
+    if (transactionMonth > endMonth) {
+      // If previous transaction exists and was in an earlier month, this could be next year
+      if (previousDate && previousDate.getMonth() < transactionMonth && previousDate.getMonth() <= endMonth) {
+        return startYear + 1;
+      }
+      return startYear;
+    }
+    
+    return startYear;
+  }
+  
+  // Case 2: Statement period spans two years (e.g., Dec 2024 to Jan 2025)
+  // This typically means startMonth > endMonth (e.g., 11 > 0 for Dec to Jan)
+  
+  // Transaction month matches the start month or is between start and Dec
+  if (transactionMonth >= startMonth || transactionMonth === 11) {
+    // Check if we should use startYear or if we've already rolled over
+    if (previousDate) {
+      const prevMonth = previousDate.getMonth();
+      const prevYear = previousDate.getFullYear();
+      
+      // If previous transaction was in a later month of the year boundary, we've rolled over
+      if (prevYear === endYear && prevMonth <= endMonth) {
+        // We're in the end year now, but this transaction is from start year
+        if (transactionMonth >= startMonth) {
+          return startYear;
+        }
+      }
+      
+      // If previous transaction was in the start year, check if we should roll over
+      if (prevYear === startYear && prevMonth >= startMonth) {
+        // Check if this transaction month suggests we've moved to the next year
+        if (transactionMonth <= endMonth && transactionMonth < startMonth) {
+          return endYear;
+        }
+        return startYear;
+      }
+    }
+    
+    return startYear;
+  }
+  
+  // Transaction month is in the end year range (typically Jan-Mar for a Dec-Jan statement)
+  if (transactionMonth <= endMonth) {
+    return endYear;
+  }
+  
+  // Fallback: use previous transaction date if available
+  if (previousDate) {
+    const prevMonth = previousDate.getMonth();
+    
+    // If current month is less than previous month, we likely rolled over to next year
+    if (transactionMonth < prevMonth && prevMonth >= 10 && transactionMonth <= 2) {
+      return previousDate.getFullYear() + 1;
+    }
+    
+    return previousDate.getFullYear();
+  }
+  
+  // Final fallback
+  return startYear;
 }
 
 /**
@@ -235,12 +490,13 @@ export const fnbParser: BankParser = {
       
       console.log(`[FNB_PARSER] Column mapping: date=${dateCol}, desc=${descCol}, amount=${amountCol}, balance=${balanceCol}`);
       
-      // Get reference year from statement period
-      const referenceYear = getStatementPeriodYear(queryResults);
-      console.log(`[FNB_PARSER] Using reference year: ${referenceYear}`);
+      // Parse statement period to get full date range
+      const statementPeriod = parseStatementPeriod(queryResults);
+      console.log(`[FNB_PARSER] Statement period: ${statementPeriod.startDate.toISOString().split('T')[0]} to ${statementPeriod.endDate.toISOString().split('T')[0]} (years: ${statementPeriod.startYear}-${statementPeriod.endYear})`);
       
       // Process data rows
-      let previousMonth: number | undefined = undefined;
+      let previousDate: Date | undefined = undefined;
+      let transactionsOutsidePeriod = 0;
       
       for (let i = 1; i < rowArray.length; i++) {
         const row = rowArray[i];
@@ -253,14 +509,27 @@ export const fnbParser: BankParser = {
         
         console.log(`[FNB_PARSER] Row ${i}: date="${dateStr}", desc="${description}", amount="${amountStr}", balance="${balanceStr}"`);
         
-        const dateResult = parseFNBDate(dateStr, referenceYear, previousMonth);
+        const dateResult = parseFNBDate(dateStr, statementPeriod, previousDate);
         if (!dateResult) {
           console.log(`[FNB_PARSER] Row ${i}: Skipped - invalid date`);
           continue;
         }
         
         const date = dateResult.date;
-        previousMonth = dateResult.month; // Track for year rollover detection
+        
+        // Validate transaction is within reasonable range of statement period
+        const daysDiff = Math.abs((date.getTime() - statementPeriod.startDate.getTime()) / (1000 * 60 * 60 * 24));
+        const maxDaysOutside = 180; // 6 months
+        if (date < statementPeriod.startDate && daysDiff > maxDaysOutside) {
+          console.log(`[FNB_PARSER] Row ${i}: WARNING - Transaction date ${date.toISOString().split('T')[0]} is ${Math.floor(daysDiff)} days before statement period start`);
+          transactionsOutsidePeriod++;
+        }
+        if (date > statementPeriod.endDate && daysDiff > maxDaysOutside) {
+          console.log(`[FNB_PARSER] Row ${i}: WARNING - Transaction date ${date.toISOString().split('T')[0]} is ${Math.floor(daysDiff)} days after statement period end`);
+          transactionsOutsidePeriod++;
+        }
+        
+        previousDate = date; // Track for chronological validation
         
         const amountParsed = parseFNBAmount(amountStr);
         if (!amountParsed) {
@@ -290,13 +559,20 @@ export const fnbParser: BankParser = {
           balance: balance.amount,
         });
       }
+      
+      // Log summary of date parsing
+      if (transactionsOutsidePeriod > 0) {
+        console.log(`[FNB_PARSER] WARNING: ${transactionsOutsidePeriod} transactions found significantly outside statement period`);
+      }
     }
     
     // If FNB-specific parsing didn't work, fall back to generic
     if (transactions.length === 0) {
+      console.log('[FNB_PARSER] No transactions parsed, falling back to generic parser');
       return genericParser.parseTable(tableBlocks);
     }
     
+    console.log(`[FNB_PARSER] Successfully parsed ${transactions.length} transactions`);
     return transactions;
   }
 };

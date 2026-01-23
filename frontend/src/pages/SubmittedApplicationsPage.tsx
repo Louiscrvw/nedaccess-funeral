@@ -13,6 +13,8 @@ import {
   Pagination,
   Stack,
   Skeleton,
+  Tabs,
+  Tab,
 } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import DescriptionIcon from '@mui/icons-material/Description';
@@ -20,25 +22,28 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { formatDateTimeDMY } from '../lib/date';
 import { getDemoStatus } from '../lib/demoState';
+import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
 
 export default function SubmittedApplicationsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [page, setPage] = useState<number>(Number(searchParams.get('page') || 1));
+  const [statusFilter, setStatusFilter] = useState<string>(searchParams.get('status') || 'SUBMITTED');
   const size = 25;
 
   useEffect(() => {
     setSearchParams((prev) => {
       const p = new URLSearchParams(prev);
       p.set('page', String(page));
+      p.set('status', statusFilter);
       return p;
     });
-  }, [page]);
+  }, [page, statusFilter]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['submitted', page],
+    queryKey: ['submitted', statusFilter, page],
     queryFn: async () => {
-      const { data } = await ApplicationsApi.list('SUBMITTED', page, size);
+      const { data } = await ApplicationsApi.list(statusFilter, page, size);
       return data as any as { items: any[]; page: number; size: number; total: number; hasNext: boolean };
     },
   });
@@ -48,11 +53,58 @@ export default function SubmittedApplicationsPage() {
   const totalPages = Math.max(1, Math.ceil(total / size));
 
   return (
-    <Box sx={{ px: { xs: 2, sm: 3 }, maxWidth: 'lg', mx: 'auto', py: 2 }}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
-        <Typography variant="h5" sx={{ fontWeight: 800 }}>My Submitted Applications</Typography>
+    <Box sx={{ 
+      px: { xs: 2, sm: 3 }, 
+      maxWidth: { xs: '100%', lg: 'lg' }, 
+      width: '100%',
+      mx: 'auto', 
+      py: 2,
+      overflow: 'hidden'
+    }}>
+      <Stack 
+        direction={{ xs: 'column', sm: 'row' }} 
+        alignItems={{ xs: 'flex-start', sm: 'center' }} 
+        justifyContent="space-between" 
+        spacing={{ xs: 1, sm: 0 }}
+        sx={{ mb: 2 }}
+      >
+        <Typography variant="h5" sx={{ fontWeight: 800 }}>My Applications</Typography>
         <Chip label={`Total: ${total}`} color="info" variant="outlined" />
       </Stack>
+
+      <Tabs 
+        value={statusFilter} 
+        onChange={(e, val) => {
+          setStatusFilter(val);
+          setPage(1);
+        }}
+        sx={{ 
+          mb: 2, 
+          borderBottom: 1, 
+          borderColor: 'divider',
+          width: '100%',
+          '& .MuiTabs-flexContainer': {
+            width: '100%'
+          },
+          '& .MuiTabs-scroller': {
+            overflow: 'auto !important'
+          }
+        }}
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
+      >
+        <Tab label="Submitted" value="SUBMITTED" />
+        <Tab label="Corrections Required" value="PENDING_CORRECTION" />
+        <Tab label="Under Review" value="UNDER_REVIEW" />
+        <Tab label="Approved / Offered" value="OFFERED" />
+        <Tab label="Accepted" value="ACCEPTED" />
+        <Tab label="Declined" value="DECLINED" />
+        <Tab label="Processing" value="PROCESSING" />
+        <Tab label="Fulfillment" value="FULFILLMENT" />
+        <Tab label="Disbursed" value="DISBURSEMENT" />
+        <Tab label="All" value="" />
+      </Tabs>
 
       {(!isLoading && items.length === 0) ? (
         <Card sx={{ p: { xs: 2, sm: 3 } }}>
@@ -92,7 +144,8 @@ export default function SubmittedApplicationsPage() {
               const sub = it.product_short_description ?? '';
               const submittedAt = formatDateTimeDMY(it.updated_at || it.created_at);
               const demoStatus = getDemoStatus(it.id) || it.status;
-              const badgeColor = demoStatus === 'SUBMITTED' ? 'success' : demoStatus === 'PROCESSING' ? 'info' : 'secondary';
+              const badgeColor = getStatusColor(demoStatus);
+              const badgeLabel = getStatusLabel(demoStatus);
               const initials = (title || '')
                 .split(' ')
                 .filter(Boolean)
@@ -112,7 +165,7 @@ export default function SubmittedApplicationsPage() {
                           {sub}
                         </Typography>
                       </Box>
-                      <Chip size="small" label={demoStatus} color={badgeColor as any} variant="outlined" />
+                      <Chip size="small" label={badgeLabel} color={badgeColor as any} variant="outlined" />
                     </Stack>
 
                     <Stack spacing={0.5}>
@@ -128,7 +181,7 @@ export default function SubmittedApplicationsPage() {
                   </CardContent>
                   <CardActions sx={{ mt: 'auto', px: 2, pb: 2 }}>
                     <Tooltip title="Open application details">
-                      <Button variant="contained" onClick={() => navigate(`/applications/${it.id}/submitted`)} startIcon={<VisibilityIcon />}>Open</Button>
+                      <Button variant="contained" onClick={() => navigate(`/applications/${it.id}/${it.status.toLowerCase()}`)} startIcon={<VisibilityIcon />}>Open</Button>
                     </Tooltip>
                   </CardActions>
                 </Card>

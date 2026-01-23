@@ -19,6 +19,16 @@ export function validateAnswerKeys(
   const invalidKeys: string[] = [];
   const validKeys: string[] = [];
   
+  // Whitelist of system fields that bypass format validation
+  const SYSTEM_FIELDS = new Set([
+    'app.status',
+    'verification.status',
+    'verification.flags',
+    'verification.notes',
+    'verification.reviewed_by',
+    'verification.reviewed_at'
+  ]);
+  
   // Extract valid section keys from schema
   const validSectionKeys = new Set<string>();
   if (schema?.sections) {
@@ -29,6 +39,12 @@ export function validateAnswerKeys(
   
   // Check each key in formData
   Object.keys(formData).forEach(key => {
+    // System fields are always valid
+    if (SYSTEM_FIELDS.has(key)) {
+      validKeys.push(key);
+      return;
+    }
+    
     // Valid formats:
     // 1. section.field (e.g., "employment.employer_name")
     // 2. section (for repeater sections, e.g., "assets", "liabilities")

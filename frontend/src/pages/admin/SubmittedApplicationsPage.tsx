@@ -34,6 +34,7 @@ import AdminLayout from '../../components/AdminLayout';
 import { useNavigate } from 'react-router-dom';
 import { formatDateTimeDMY } from '../../lib/date';
 import { ExportCSVDropdown } from '../../components/admin/ExportCSVDropdown';
+import { getStatusColor, getStatusLabel } from '../../lib/statusHelpers';
 
 interface Application {
   id: string;
@@ -103,9 +104,15 @@ export function SubmittedApplicationsPage() {
   const statusTabs = [
     { value: 'all', label: 'All' },
     { value: 'SUBMITTED', label: 'Submitted' },
+    { value: 'PENDING_CORRECTION', label: 'Corrections Required' },
     { value: 'UNDER_REVIEW', label: 'Under Review' },
-    { value: 'OFFERED', label: 'Offered' },
     { value: 'APPROVED', label: 'Approved' },
+    { value: 'OFFERED', label: 'Offered' },
+    { value: 'ACCEPTED', label: 'Accepted' },
+    { value: 'DECLINED', label: 'Declined' },
+    { value: 'PROCESSING', label: 'Processing' },
+    { value: 'FULFILLMENT', label: 'Fulfillment' },
+    { value: 'DISBURSEMENT', label: 'Disbursed' },
     { value: 'COMPLETED', label: 'Completed' },
     { value: 'ONBOARDED', label: 'Onboarded' },
     { value: 'REJECTED', label: 'Rejected' },
@@ -117,29 +124,6 @@ export function SubmittedApplicationsPage() {
     return source === 'agent' 
       ? <Chip size="small" label="Agent" color="primary" variant="outlined" />
       : <Chip size="small" label="Self-Service" color="info" variant="outlined" />;
-  };
-
-  const getStatusColor = (status: string): 'default' | 'primary' | 'secondary' | 'success' | 'warning' | 'error' | 'info' => {
-    switch (status) {
-      case 'SUBMITTED':
-        return 'info';
-      case 'UNDER_REVIEW':
-        return 'warning';
-      case 'OFFERED':
-        return 'secondary';
-      case 'APPROVED':
-      case 'COMPLETED':
-      case 'ONBOARDED':
-        return 'success';
-      case 'REJECTED':
-      case 'CANCELLED':
-        return 'error';
-      case 'PENDING_DOCUMENTS':
-      case 'PENDING_INFORMATION':
-        return 'warning';
-      default:
-        return 'secondary';
-    }
   };
 
   return (
@@ -296,8 +280,9 @@ export function SubmittedApplicationsPage() {
                           <TableCell>
                             <Chip 
                               size="small" 
-                              label={app.status} 
+                              label={getStatusLabel(app.status)} 
                               color={getStatusColor(app.status)}
+                              variant="outlined"
                             />
                           </TableCell>
                           <TableCell>
