@@ -106,6 +106,7 @@ async function main(): Promise<void> {
   try {
     const formFiles = [
       'Funeral Cover.json',
+      'Funeral Cover_TCS.json',
       'PersonalLoan.json',
       'CASAACCOUNT.json',
       'OutgoingPaymentOrder.json'

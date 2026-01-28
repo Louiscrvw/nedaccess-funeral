@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import AdminLayout from '../../components/AdminLayout';
 import { AdminApi, AuthApi } from '../../lib/api';
-import { Box, Typography, Paper, Stack, TextField, Button, MenuItem, Table, TableHead, TableRow, TableCell, TableBody, Pagination, Dialog, DialogTitle, DialogContent, DialogActions, Alert, TableContainer, Chip, FormControlLabel, Checkbox } from '@mui/material';
+import { Box, Typography, Paper, Stack, TextField, Button, MenuItem, Table, TableHead, TableRow, TableCell, TableBody, Pagination, Dialog, DialogTitle, DialogContent, DialogActions, Alert, TableContainer, Chip, FormControlLabel, Checkbox, RadioGroup, Radio, FormControl, FormLabel, Select, OutlinedInput, type SelectChangeEvent } from '@mui/material';
 import { formatDateDMY } from '../../lib/date';
 import { useAuthStore } from '../../app/auth';
 
@@ -24,11 +24,22 @@ export default function UsersPage() {
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   const [sendEmail, setSendEmail] = useState(true);
   const [resetResult, setResetResult] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   
   // Role change dialog state
   const [roleChangeOpen, setRoleChangeOpen] = useState(false);
   const [selectedUserForRole, setSelectedUserForRole] = useState<{ id: number; email: string; roles: string[] } | null>(null);
-  const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
+  const [selectedRole, setSelectedRole] = useState<string>('user');
+  
+  // Product visibility for OPS users
+  const [selectedProductIds, setSelectedProductIds] = useState<number[]>([]);
+  const [newUserProductIds, setNewUserProductIds] = useState<number[]>([]);
+  
+  // Fetch products for visibility selection
+  const productsQuery = useQuery({
+    queryKey: ['adminProducts'],
+    queryFn: async () => (await AdminApi.listProducts()).data as any,
+  });
 
   // Debounce search query
   useEffect(() => {
@@ -64,7 +75,7 @@ export default function UsersPage() {
       const adminId = user?.id ? Number(user.id) : undefined;
       // Generate temp password if not provided
       const finalPassword = password || generateTempPassword();
-      return AuthApi.register({ 
+      const response = await AuthApi.register({ 
         email, 
         password: finalPassword, 
         cellPhone: '', 
@@ -72,6 +83,16 @@ export default function UsersPage() {
         adminToken,
         createdByAdminId: adminId
       });
+      
+      // If OPS role and products selected, grant access
+      if (newRole === 'ops' && newUserProductIds.length > 0 && response.data.user?.id) {
+        const userId = response.data.user.id;
+        for (const productId of newUserProductIds) {
+          await AdminApi.grantProductAccess(userId, productId);
+        }
+      }
+      
+      return response;
     },
     onSuccess: () => {
       setSuccess('User created successfully. A welcome email with login instructions has been sent.');
@@ -80,6 +101,7 @@ export default function UsersPage() {
       setEmail('');
       setPassword('');
       setNewRole('agent');
+      setNewUserProductIds([]);
       query.refetch();
     },
     onError: () => {
@@ -105,19 +127,49 @@ export default function UsersPage() {
   });
 
   const changeRoles = useMutation({
-    mutationFn: async ({ userId, roles }: { userId: number; roles: string[] }) => {
-      return AdminApi.updateUserRoles(userId, roles);
+    mutationFn: async ({ userId, role, productIds }: { userId: number; role: string; productIds: number[] }) => {
+      // Update role (single role)
+      await AdminApi.updateUserRoles(userId, [role]);
+      
+      // If changing to OPS, handle product access
+      if (role === 'ops') {
+        // Get current product access
+        const currentAccess = await AdminApi.getUserProductAccess(userId);
+        const currentProductIds = currentAccess.data.products.map((p: any) => p.product_id);
+        
+        // Revoke products no longer selected
+        for (const pid of currentProductIds) {
+          if (!productIds.includes(pid)) {
+            await AdminApi.revokeProductAccess(userId, pid);
+          }
+        }
+        
+        // Grant new products
+        for (const pid of productIds) {
+          if (!currentProductIds.includes(pid)) {
+            await AdminApi.grantProductAccess(userId, pid);
+          }
+        }
+      } else {
+        // If changing from OPS to another role, revoke all product access
+        const currentAccess = await AdminApi.getUserProductAccess(userId);
+        for (const access of currentAccess.data.products) {
+          await AdminApi.revokeProductAccess(userId, access.product_id);
+        }
+      }
     },
     onSuccess: () => {
-      setSuccess('Roles updated successfully');
+      setSuccess('Role and product access updated successfully');
       setError(null);
       setRoleChangeOpen(false);
       setSelectedUserForRole(null);
-      setSelectedRoles([]);
+      setSelectedRole('user');
+      setSelectedProductIds([]);
       query.refetch();
+      queryClient.invalidateQueries({ queryKey: ['adminProducts'] });
     },
     onError: () => {
-      setError('Failed to update roles');
+      setError('Failed to update role');
       setSuccess(null);
     }
   });
@@ -193,13 +245,28 @@ export default function UsersPage() {
                   </TableCell>
                   <TableCell>{u.kycValidUntil || u.kyc_valid_until ? formatDateDMY(u.kycValidUntil || u.kyc_valid_until) : '-'}</TableCell>
                   <TableCell>
-                    <Stack direction="row" spacing={1}>
+                    <Stack direction="row" spacing={1} flexWrap="wrap">
                       <Button 
                         size="small" 
                         variant="outlined" 
-                        onClick={() => {
+                        onClick={async () => {
                           setSelectedUserForRole({ id: u.id, email: u.email, roles: userRoles });
-                          setSelectedRoles(userRoles);
+                          // Take first role as primary (or default to 'user')
+                          const primaryRole = userRoles.length > 0 ? userRoles[0] : 'user';
+                          setSelectedRole(primaryRole);
+                          
+                          // If OPS user, fetch current product access
+                          if (primaryRole === 'ops') {
+                            try {
+                              const access = await AdminApi.getUserProductAccess(u.id);
+                              setSelectedProductIds(access.data.products.map((a: any) => a.product_id));
+                            } catch (err) {
+                              setSelectedProductIds([]);
+                            }
+                          } else {
+                            setSelectedProductIds([]);
+                          }
+                          
                           setRoleChangeOpen(true);
                         }}
                       >
@@ -229,7 +296,13 @@ export default function UsersPage() {
           </Box>
         </Paper>
 
-        <Dialog open={createOpen} onClose={() => setCreateOpen(false)} fullWidth maxWidth="xs">
+        <Dialog open={createOpen} onClose={() => {
+          setCreateOpen(false);
+          setEmail('');
+          setPassword('');
+          setNewRole('agent');
+          setNewUserProductIds([]);
+        }} fullWidth maxWidth="sm">
           <DialogTitle>Create User</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
@@ -245,19 +318,58 @@ export default function UsersPage() {
                 helperText="Leave blank to auto-generate a secure password"
               />
               <TextField label="Role" value={newRole} onChange={(e) => setNewRole(e.target.value)} select fullWidth>
-                <MenuItem value="user">user</MenuItem>
-                <MenuItem value="agent">agent</MenuItem>
-                <MenuItem value="ops">ops</MenuItem>
-                <MenuItem value="admin">admin</MenuItem>
+                <MenuItem value="user">User</MenuItem>
+                <MenuItem value="agent">Agent</MenuItem>
+                <MenuItem value="ops">OPS</MenuItem>
+                <MenuItem value="admin">Admin</MenuItem>
               </TextField>
+              
+              {newRole === 'ops' && (
+                <FormControl fullWidth>
+                  <FormLabel>Product Visibility (Select products this OPS user can access)</FormLabel>
+                  <Select<number[]>
+                    multiple
+                    value={newUserProductIds}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setNewUserProductIds(typeof value === 'string' ? [] : value as number[]);
+                    }}
+                    input={<OutlinedInput />}
+                    renderValue={(selected) => {
+                      const products = productsQuery.data || [];
+                      return (selected as number[])
+                        .map((id: number) => products.find((p: any) => p.id === id)?.name || `Product ${id}`)
+                        .join(', ');
+                    }}
+                  >
+                    {(productsQuery.data || []).map((product: any) => (
+                      <MenuItem key={product.id} value={product.id}>
+                        <Checkbox checked={newUserProductIds.includes(product.id)} />
+                        {product.name}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              )}
+              
               <Alert severity="info" sx={{ mt: 1 }}>
                 The user will receive a welcome email with login instructions and their temporary password. They will be required to change it on first login.
               </Alert>
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button variant="contained" onClick={() => createUser.mutate()} disabled={!email || createUser.isPending}>
+            <Button onClick={() => {
+              setCreateOpen(false);
+              setEmail('');
+              setPassword('');
+              setNewRole('agent');
+              setNewUserProductIds([]);
+            }}>Cancel</Button>
+            <Button 
+              variant="contained" 
+              onClick={() => createUser.mutate()} 
+              disabled={!email || createUser.isPending || (newRole === 'ops' && newUserProductIds.length === 0)}
+            >
               {createUser.isPending ? 'Creating...' : 'Create User'}
             </Button>
           </DialogActions>
@@ -313,8 +425,9 @@ export default function UsersPage() {
         <Dialog open={roleChangeOpen} onClose={() => {
           setRoleChangeOpen(false);
           setSelectedUserForRole(null);
-          setSelectedRoles([]);
-        }} fullWidth maxWidth="xs">
+          setSelectedRole('user');
+          setSelectedProductIds([]);
+        }} fullWidth maxWidth="sm">
           <DialogTitle>Change User Role</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
@@ -323,31 +436,64 @@ export default function UsersPage() {
               {selectedUserForRole && (
                 <>
                   <Typography variant="body2" color="text.secondary">
-                    Changing roles for: <strong>{selectedUserForRole.email}</strong>
+                    Changing role for: <strong>{selectedUserForRole.email}</strong>
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Current roles: {selectedUserForRole.roles.join(', ')}
+                    Current role: {selectedUserForRole.roles.join(', ')}
                   </Typography>
-                  <Stack spacing={1}>
-                    {['user', 'agent', 'ops', 'admin'].map((r) => (
-                      <FormControlLabel
-                        key={r}
-                        control={
-                          <Checkbox
-                            checked={selectedRoles.includes(r)}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setSelectedRoles([...selectedRoles, r]);
-                              } else {
-                                setSelectedRoles(selectedRoles.filter((role) => role !== r));
-                              }
-                            }}
-                          />
+                  
+                  <FormControl component="fieldset">
+                    <FormLabel component="legend">Select Role</FormLabel>
+                    <RadioGroup
+                      value={selectedRole}
+                      onChange={(e) => {
+                        const newRole = e.target.value;
+                        setSelectedRole(newRole);
+                        // Reset product selection when role changes
+                        if (newRole !== 'ops') {
+                          setSelectedProductIds([]);
                         }
-                        label={r.charAt(0).toUpperCase() + r.slice(1)}
-                      />
-                    ))}
-                  </Stack>
+                      }}
+                    >
+                      <FormControlLabel value="user" control={<Radio />} label="User" />
+                      <FormControlLabel value="agent" control={<Radio />} label="Agent" />
+                      <FormControlLabel value="ops" control={<Radio />} label="OPS" />
+                      <FormControlLabel value="admin" control={<Radio />} label="Admin" />
+                    </RadioGroup>
+                  </FormControl>
+                  
+                  {selectedRole === 'ops' && (
+                    <FormControl fullWidth>
+                      <FormLabel>Product Visibility (Select products this OPS user can access)</FormLabel>
+                      <Select<number[]>
+                        multiple
+                        value={selectedProductIds}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setSelectedProductIds(typeof value === 'string' ? [] : value as number[]);
+                        }}
+                        input={<OutlinedInput />}
+                        renderValue={(selected) => {
+                          const products = productsQuery.data || [];
+                          return (selected as number[])
+                            .map((id: number) => products.find((p: any) => p.id === id)?.name || `Product ${id}`)
+                            .join(', ');
+                        }}
+                      >
+                        {(productsQuery.data || []).map((product: any) => (
+                          <MenuItem key={product.id} value={product.id}>
+                            <Checkbox checked={selectedProductIds.includes(product.id)} />
+                            {product.name}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                      {selectedProductIds.length === 0 && (
+                        <Alert severity="warning" sx={{ mt: 1 }}>
+                          OPS users must have at least one product assigned for access.
+                        </Alert>
+                      )}
+                    </FormControl>
+                  )}
                 </>
               )}
             </Stack>
@@ -356,14 +502,19 @@ export default function UsersPage() {
             <Button onClick={() => {
               setRoleChangeOpen(false);
               setSelectedUserForRole(null);
-              setSelectedRoles([]);
+              setSelectedRole('user');
+              setSelectedProductIds([]);
             }}>Cancel</Button>
             <Button 
               variant="contained" 
-              onClick={() => selectedUserForRole && changeRoles.mutate({ userId: selectedUserForRole.id, roles: selectedRoles })} 
-              disabled={!selectedUserForRole || selectedRoles.length === 0 || changeRoles.isPending}
+              onClick={() => selectedUserForRole && changeRoles.mutate({ 
+                userId: selectedUserForRole.id, 
+                role: selectedRole,
+                productIds: selectedProductIds
+              })} 
+              disabled={!selectedUserForRole || changeRoles.isPending || (selectedRole === 'ops' && selectedProductIds.length === 0)}
             >
-              Update Roles
+              Update Role
             </Button>
           </DialogActions>
         </Dialog>

@@ -46,6 +46,8 @@ export function validateBusinessRules(
     failures.push(...validatePersonalLoanRules(data));
   } else if (productKey === 'funeral_cover') {
     failures.push(...validateFuneralCoverRules(data));
+  } else if (productKey === 'funeral_cover_tcs') {
+    failures.push(...validateFuneralCoverTcsRules(data));
   } else if (productKey === 'casa_account') {
     failures.push(...validateCasaAccountRules(data));
   } else if (productKey === 'outgoing_payment_order') {
@@ -183,6 +185,217 @@ function validateFuneralCoverRules(data: CollectedData): ValidationFailure[] {
         message: 'extended_count_must_be_between_1_and_4'
       });
     }
+  }
+
+  return failures;
+}
+
+/**
+ * Helper function to calculate age from date of birth
+ */
+function calculateAge(dateOfBirth: unknown): number {
+  if (!dateOfBirth) {
+    return 0;
+  }
+  
+  const dob = new Date(String(dateOfBirth));
+  const ageMs = Date.now() - dob.getTime();
+  const age = Math.floor(ageMs / (365.25 * 24 * 60 * 60 * 1000));
+  
+  return age;
+}
+
+/**
+ * Funeral Cover TCS Business Rules
+ */
+function validateFuneralCoverTcsRules(data: CollectedData): ValidationFailure[] {
+  const failures: ValidationFailure[] = [];
+
+  // Check main member's age if any optional benefit is selected
+  const mainDob = data.scalars['setup_plan.date_of_birth'];
+  const mainAge = calculateAge(mainDob);
+  
+  const hasMainFamilySupporter = data.scalars['optional_benefits.main_family_supporter'] === true;
+  const hasMainPremiumWaiver = data.scalars['optional_benefits.main_premium_waiver'] === true;
+  const hasMainCashback = data.scalars['optional_benefits.main_cashback'] === true;
+  
+  // Validate main member age for optional benefits (must be 65 or younger)
+  if ((hasMainFamilySupporter || hasMainPremiumWaiver || hasMainCashback) && mainAge > 65) {
+    failures.push({
+      path: 'optional_benefits',
+      message: 'main_member_must_be_65_or_younger_for_optional_benefits'
+    });
+  }
+  
+  // Validate main member age is at least 18 if date of birth is provided
+  if (mainDob && mainAge < 18) {
+    failures.push({
+      path: 'setup_plan.date_of_birth',
+      message: 'main_member_must_be_18_or_older'
+    });
+  }
+  
+  // Validate main member age is reasonable (not more than 120 years)
+  if (mainDob && mainAge > 120) {
+    failures.push({
+      path: 'setup_plan.date_of_birth',
+      message: 'invalid_date_of_birth'
+    });
+  }
+  
+  // Validate beneficiary is provided if premium waiver benefit is selected
+  if (hasMainPremiumWaiver) {
+    const beneficiaryId = data.scalars['beneficiary.beneficiary_id_number'];
+    if (!beneficiaryId || String(beneficiaryId).trim() === '') {
+      failures.push({
+        path: 'beneficiary.beneficiary_id_number',
+        message: 'beneficiary_required_for_premium_waiver_benefit'
+      });
+    }
+  }
+  
+  // Validate previous policy information if client has cancelled a previous policy
+  const hasCancelledPreviousPolicy = data.scalars['previous_policy.has_cancelled_previous_policy'] === true;
+  
+  if (hasCancelledPreviousPolicy) {
+    const previousInsurerName = data.scalars['previous_policy.previous_insurer_name'];
+    const previousPolicyNumber = data.scalars['previous_policy.previous_policy_number'];
+    
+    if (!previousInsurerName || String(previousInsurerName).trim() === '') {
+      failures.push({
+        path: 'previous_policy.previous_insurer_name',
+        message: 'previous_insurer_name_required_when_policy_cancelled'
+      });
+    }
+    
+    if (!previousPolicyNumber || String(previousPolicyNumber).trim() === '') {
+      failures.push({
+        path: 'previous_policy.previous_policy_number',
+        message: 'previous_policy_number_required_when_policy_cancelled'
+      });
+    }
+  }
+  
+  // Validate dependant ages by category
+  const dependants = data.sections['dependants'] || [];
+  if (Array.isArray(dependants)) {
+    dependants.forEach((dep: any, index: number) => {
+      const depDob = dep.date_of_birth;
+      if (!depDob) return;
+      
+      const depAge = calculateAge(depDob);
+      const category = dep.category_all || dep.category_restricted;
+      
+      // Grandparents: 35-75 years
+      if (category === 'grandparent') {
+        if (depAge < 35) {
+          failures.push({
+            path: `dependants[${index}].date_of_birth`,
+            message: 'grandparent_must_be_35_or_older'
+          });
+        }
+        if (depAge > 75) {
+          failures.push({
+            path: `dependants[${index}].date_of_birth`,
+            message: 'grandparent_must_be_75_or_younger'
+          });
+        }
+      }
+      
+      // Domestic workers: 15-65 years
+      if (category === 'domestic_worker') {
+        if (depAge < 15) {
+          failures.push({
+            path: `dependants[${index}].date_of_birth`,
+            message: 'domestic_worker_must_be_15_or_older'
+          });
+        }
+        if (depAge > 65) {
+          failures.push({
+            path: `dependants[${index}].date_of_birth`,
+            message: 'domestic_worker_must_be_65_or_younger'
+          });
+        }
+      }
+      
+      // Children: max 18 years
+      if (category === 'child') {
+        if (depAge > 18) {
+          failures.push({
+            path: `dependants[${index}].date_of_birth`,
+            message: 'child_must_be_18_or_younger'
+          });
+        }
+      }
+    });
+  }
+  
+  // Validate maximum 5 domestic workers
+  if (Array.isArray(dependants)) {
+    const domesticWorkerCount = dependants.filter((dep: any) => 
+      dep.relationship_to_you === 'employee'
+    ).length;
+    
+    if (domesticWorkerCount > 5) {
+      failures.push({
+        path: 'dependants',
+        message: 'maximum_5_domestic_workers_exceeded'
+      });
+    }
+  }
+  
+  // Validate domestic worker beneficiary fields
+  if (Array.isArray(dependants)) {
+    dependants.forEach((dep: any, index: number) => {
+      const isDomesticWorker = dep.relationship_to_you === 'employee';
+      
+      if (isDomesticWorker) {
+        // Check required beneficiary fields
+        if (!dep.beneficiary_first_name || String(dep.beneficiary_first_name).trim() === '') {
+          failures.push({
+            path: `dependants[${index}].beneficiary_first_name`,
+            message: 'beneficiary_first_name_required_for_domestic_worker'
+          });
+        }
+        
+        if (!dep.beneficiary_last_name || String(dep.beneficiary_last_name).trim() === '') {
+          failures.push({
+            path: `dependants[${index}].beneficiary_last_name`,
+            message: 'beneficiary_last_name_required_for_domestic_worker'
+          });
+        }
+        
+        if (!dep.beneficiary_date_of_birth) {
+          failures.push({
+            path: `dependants[${index}].beneficiary_date_of_birth`,
+            message: 'beneficiary_date_of_birth_required_for_domestic_worker'
+          });
+        } else {
+          // Validate beneficiary is 18+ years old
+          const beneficiaryAge = calculateAge(dep.beneficiary_date_of_birth);
+          if (beneficiaryAge < 18) {
+            failures.push({
+              path: `dependants[${index}].beneficiary_date_of_birth`,
+              message: 'beneficiary_must_be_18_or_older'
+            });
+          }
+        }
+        
+        if (!dep.beneficiary_relationship) {
+          failures.push({
+            path: `dependants[${index}].beneficiary_relationship`,
+            message: 'beneficiary_relationship_required_for_domestic_worker'
+          });
+        }
+        
+        if (!dep.beneficiary_id_number || String(dep.beneficiary_id_number).trim() === '') {
+          failures.push({
+            path: `dependants[${index}].beneficiary_id_number`,
+            message: 'beneficiary_id_number_required_for_domestic_worker'
+          });
+        }
+      }
+    });
   }
 
   return failures;

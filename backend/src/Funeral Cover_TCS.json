@@ -2,7 +2,7 @@
   "version": 1,
   "productKey": "funeral_cover_tcs",
   "icon": "Shield",
-  "title": "MyCover - Funeral Cover",
+  "title": "MyCover Funeral",
   "description": "Application for MyCover Funeral with dynamic plan selection and dependant capture",
 
   "workflow": {
@@ -15,21 +15,7 @@
   },
 
   "sections": [
-    {
-      "key": "start",
-      "title": "Before we continue",
-      "description": "Consent to proceed",
-      "fields": [
-        {
-          "key": "pii_consent",
-          "label": "I am willing to share my personal information with NNLA/Nedbank Insurance and understand it may be collected from me or third parties and processed in a secure manner.",
-          "type": "boolean",
-          "required": true
-        }
-      ]
-    },
-
-    {
+     {
       "key": "setup_plan",
       "title": "Set up your funeral plan",
       "description": "Select who you would like to cover and enter your cover amount",
@@ -39,11 +25,7 @@
           "label": "Please select who you would like to cover",
           "type": "dropdown",
           "required": true,
-          "options": [
-            { "value": "myself", "label": "Myself" },
-            { "value": "myself_and_dependants", "label": "Myself and my dependants" },
-            { "value": "dependants_only", "label": "Just my dependants" }
-          ]
+          "optionsCategory": "cover_plan_options"
         },
         {
           "key": "dependants_restriction_notice",
@@ -60,9 +42,9 @@
           "key": "self_cover_amount",
           "label": "Your cover (N$)",
           "type": "numeric",
+          "format": "currency",
           "min": 5000,
           "max": 100000,
-          "step": 1000,
           "placeholder": "N$ 5 000 – N$ 100 000",
           "visibleWhen": {
             "any": [
@@ -76,6 +58,63 @@
               { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
             ]
           }
+        },
+        {
+          "key": "date_of_birth",
+          "label": "Date of birth",
+          "type": "date",
+          "required": true,
+          "prefillFromKyc": "identities.date_of_birth",
+          "helperText": "Required to determine optional benefits eligibility (must be 18-75 years old)"
+        }
+      ]
+    },
+
+    {
+      "key": "previous_policy",
+      "title": "Previous Policy Information",
+      "description": "If you cancelled a previous funeral policy to take up this one, provide details to adjust your waiting period",
+      "fields": [
+        {
+          "key": "has_cancelled_previous_policy",
+          "label": "Have you cancelled a previous funeral policy to take up this policy?",
+          "type": "boolean",
+          "required": true,
+          "helperText": "If yes, you can provide proof and your waiting period may be adjusted based on the time already served with your previous insurer."
+        },
+        {
+          "key": "previous_insurer_name",
+          "label": "Previous insurer name",
+          "type": "text",
+          "required": false,
+          "requiredWhen": {
+            "any": [
+              { "fieldKey": "previous_policy.has_cancelled_previous_policy", "operator": "eq", "value": true }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "previous_policy.has_cancelled_previous_policy", "operator": "eq", "value": true }
+            ]
+          },
+          "helperText": "Name of your previous funeral cover provider"
+        },
+        {
+          "key": "previous_policy_number",
+          "label": "Previous policy number",
+          "type": "text",
+          "required": false,
+          "requiredWhen": {
+            "any": [
+              { "fieldKey": "previous_policy.has_cancelled_previous_policy", "operator": "eq", "value": true }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "previous_policy.has_cancelled_previous_policy", "operator": "eq", "value": true }
+            ]
+          },
+          "helperText": "Your policy number with the previous insurer"
         }
       ]
     },
@@ -95,17 +134,10 @@
       },
       "fields": [
         {
-          "key": "has_id_number",
-          "label": "Do you have your dependant's Namibian ID number?",
-          "type": "boolean",
-          "required": true
-        },
-        {
           "key": "id_number",
           "label": "Namibian ID number",
           "type": "text",
-          "visibleWhen": { "all": [ { "fieldKey": "dependants.has_id_number", "operator": "eq", "value": true } ] },
-          "requiredWhen": { "all": [ { "fieldKey": "dependants.has_id_number", "operator": "eq", "value": true } ] }
+          "required": true
         },
         { "key": "first_name", "label": "First Name", "type": "text", "required": true },
         { "key": "surname", "label": "Surname", "type": "text", "required": true },
@@ -119,16 +151,7 @@
               { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
             ]
           },
-          "options": [
-            { "value": "spouse", "label": "Spouse" },
-            { "value": "parent", "label": "Parent" },
-            { "value": "grandparent", "label": "Grandparent" },
-            { "value": "domestic_worker", "label": "Domestic worker" },
-            { "value": "child", "label": "Child" },
-            { "value": "sibling", "label": "Sibling" },
-            { "value": "extended", "label": "Extended family" },
-            { "value": "other", "label": "Other" }
-          ]
+          "optionsCategory": "dependant_category_full"
         },
         {
           "key": "category_restricted",
@@ -140,12 +163,7 @@
               { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "dependants_only" }
             ]
           },
-          "options": [
-            { "value": "spouse", "label": "Spouse" },
-            { "value": "parent", "label": "Parent" },
-            { "value": "grandparent", "label": "Grandparent" },
-            { "value": "domestic_worker", "label": "Domestic worker" }
-          ]
+          "optionsCategory": "dependant_category_restricted"
         },
         {
           "key": "relationship_to_you",
@@ -155,32 +173,203 @@
           "optionsCategory": "relationship_options"
         },
         {
+          "key": "date_of_birth",
+          "label": "Date of birth",
+          "type": "date",
+          "required": true,
+          "helperText": "Required for benefits eligibility"
+        },
+        {
           "key": "cover_amount",
           "label": "Dependant cover (N$)",
           "type": "numeric",
+          "format": "currency",
           "min": 5000,
           "max": 100000,
-          "step": 1000,
           "required": true
+        },
+        {
+          "key": "beneficiary_first_name",
+          "label": "Domestic Worker's Beneficiary first name",
+          "type": "text",
+          "required": false,
+          "helperText": "Provide beneficiary details for this domestic worker. The payout will go to the nominated beneficiary.",
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_last_name",
+          "label": "Domestic Worker's Beneficiary surname",
+          "type": "text",
+          "required": false,
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_date_of_birth",
+          "label": "Domestic Worker's Beneficiary date of birth",
+          "type": "date",
+          "required": false,
+          "helperText": "Beneficiary must be 18 years or older",
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_relationship",
+          "label": "Beneficiary Relationship to Domestic Worker",
+          "type": "dropdown",
+          "required": false,
+          "optionsCategory": "beneficiary_relationships",
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_id_number",
+          "label": "Domestic Worker's Beneficiary Namibian ID number",
+          "type": "text",
+          "required": false,
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+            ]
+          }
         }
       ]
     },
 
+    
+
     {
-      "key": "premium_selection",
-      "title": "Calculate premium",
-      "description": "Select your preferred premium option based on your cover amounts",
+      "key": "optional_benefits",
+      "title": "Rider Benefits - Optional to the client",
+      "description": "Choose optional benefits to add to your policy",
       "fields": [
         {
-          "key": "premium_choice",
-          "label": "Choose your premium",
+          "key": "main_member_benefits_header",
+          "type": "info",
+          "label": "Your optional benefits",
+          "content": "Select which optional benefits you would like for yourself:",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          }
+        },
+        {
+          "key": "main_family_supporter",
+          "label": "Family supporter benefit",
+          "type": "boolean",
+          "required": false,
+          "helperText": "Gives your family a monthly income for a fixed period after you have died to help with everyday expenses. The benefit and premium end when: the policy ends, a valid claim is paid, or you turn 66.",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          }
+        },
+        {
+          "key": "main_family_supporter_amount",
+          "label": "Monthly support amount",
           "type": "dropdown",
           "required": true,
-          "options": [
-            { "value": "nedbank_debit_order", "label": "N$450.00 pm – 10% off for Nedbank debit order" },
-            { "value": "other_bank_debit_order", "label": "N$500.00 pm – 5% off for other banks" }
-          ],
-          "helperText": "Premium calculated based on your cover amounts"
+          "optionsCategory": "family_supporter_amounts",
+          "helperText": "Choose the monthly income your family will receive",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "optional_benefits.main_family_supporter", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "main_family_supporter_period",
+          "label": "Support period",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "family_supporter_period_options",
+          "helperText": "Choose how long your family will receive monthly support",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "optional_benefits.main_family_supporter", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "main_premium_waiver",
+          "label": "Waiver of Premium Benefit (WoP)",
+          "type": "boolean",
+          "required": false,
+          "helperText": "Pays the premiums of this policy after you have died to give your family continuous cover. The benefit and premium end when: the policy ends, a valid claim is paid, or you turn 66. While this benefit is active, the policy cannot be changed.",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          }
+        },
+        {
+          "key": "main_premium_waiver_period",
+          "label": "Premium waiver period",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "waiver_period_options",
+          "helperText": "Choose how long the premiums will be paid after your death",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "main_cashback",
+          "label": "Cashback benefit",
+          "type": "boolean",
+          "required": false,
+          "helperText": "Get back 20% of your paid premiums every three years if all premiums are up to date. You can cancel and restart this benefit with 30 days written notice. The benefit and premium end when: the policy ends or a funeral benefit is paid for you.",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          }
         }
       ]
     },
@@ -228,32 +417,63 @@
         { "key": "digital_discount", "label": "Digital discount", "type": "text", "readonly": true, "defaultValue": "5%" },
         { "key": "client_discount", "label": "Nedbank client discount", "type": "text", "readonly": true, "defaultValue": "5%" },
         { "key": "total_premium", "label": "Total premium", "type": "numeric", "format": "currency", "readonly": true },
-        { "key": "accept_tcs", "label": "I accept the Terms and Conditions.", "type": "boolean", "required": true }
+        { "key": "accept_tcs", "label": "Can the client afford the quoted premiums and you have explained the various benefits", "type": "boolean", "required": true }
       ]
     },
 
     {
       "key": "payment",
       "title": "Debit order details",
-      "description": "Select the bank account and payment date for your monthly premium",
+      "description": "Banking details for debit order",
       "fields": [
         {
-          "key": "debit_account",
-          "label": "From which account?",
-          "type": "dropdown",
-          "required": true,
-          "optionsCategory": "linked_accounts"
+          "key": "account_holder",
+          "label": "Account Holder Name",
+          "type": "text",
+          "required": true
         },
         {
-          "key": "payment_date",
-          "label": "Payment date",
-          "type": "date",
+          "key": "source_of_funds",
+          "label": "Source of Funds/Income",
+          "type": "text",
           "required": true,
-          "helperText": "Pick a date close to your salary deposit date to avoid missed premiums. You can select a monthly payment date 60 days in advance, but not today's date.",
-          "validation": {
-            "notToday": true,
-            "maxDaysAhead": 60
-          }
+          "prefillFromKyc": "employment.source_of_funds"
+        },
+        {
+          "key": "bank",
+          "label": "Bank Name",
+          "type": "dropdown",
+          "optionsCategory": "bank_name",
+          "required": true
+        },
+        {
+          "key": "branch",
+          "label": "Branch Name",
+          "type": "dropdown",
+          "optionsCategory": "bank_branch",
+          "dependsOn": "payment.bank",
+          "required": true,
+          "helperText": "Select your bank first to see available branches"
+        },
+        {
+          "key": "account_number",
+          "label": "Account Number",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "account_type",
+          "label": "Account Type",
+          "type": "dropdown",
+          "optionsCategory": "account_types",
+          "required": true
+        },
+        {
+          "key": "deduction_date",
+          "label": "Preferred Deduction Date",
+          "type": "dropdown",
+          "optionsCategory": "deduction_dates",
+          "required": true
         }
       ]
     },
@@ -264,31 +484,69 @@
       "description": "The payout will go to your nominated beneficiary on death. Beneficiaries must be 18 years and older.",
       "fields": [
         {
-          "key": "beneficiary_id_number",
-          "label": "Namibian ID number",
+          "key": "beneficiary_first_name",
+          "label": "Beneficiary first name",
           "type": "text",
           "required": false,
+          "requiredWhen": {
+            "any": [
+              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
+            ]
+          },
+          "helperText": "Required if you selected the Premium Waiver benefit."
+        },
+        {
+          "key": "beneficiary_last_name",
+          "label": "Beneficiary surname",
+          "type": "text",
+          "required": false,
+          "requiredWhen": {
+            "any": [
+              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
+            ]
+          },
+          "helperText": "Required if you selected the Premium Waiver benefit."
+        },
+        {
+          "key": "beneficiary_date_of_birth",
+          "label": "Beneficiary date of birth",
+          "type": "date",
+          "required": false,
+          "requiredWhen": {
+            "any": [
+              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
+            ]
+          },
+          "helperText": "Required if you selected the Premium Waiver benefit. Beneficiaries must be 18 years and older."
+        },
+        {
+          "key": "beneficiary_relationship",
+          "label": "Relationship to beneficiary",
+          "type": "dropdown",
+          "required": false,
+          "requiredWhen": {
+            "any": [
+              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
+            ]
+          },
+          "optionsCategory": "beneficiary_relationships",
+          "helperText": "Required if you selected the Premium Waiver benefit."
+        },
+        {
+          "key": "beneficiary_id_number",
+          "label": "Beneficiary Namibian ID number",
+          "type": "text",
+          "required": false,
+          "requiredWhen": {
+            "any": [
+              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
+            ]
+          },
           "validation": {
             "pattern": "^[0-9]{11}$",
             "message": "ID number must be exactly 11 digits"
           },
-          "helperText": "You can skip this for now and add it later"
-        }
-      ]
-    },
-
-    {
-      "key": "contact_confirm",
-      "title": "Confirm email",
-      "description": "Please confirm or update your email address (max 50 characters)",
-      "fields": [
-        {
-          "key": "contact_email",
-          "label": "Email address",
-          "type": "text",
-          "required": true,
-          "maxLength": 50,
-          "prefillFromKyc": "contact_details.email"
+          "helperText": "Required if you selected the Premium Waiver benefit."
         }
       ]
     }
@@ -307,13 +565,81 @@
       { "value": "employee", "label": "Employee (Domestic worker)" },
       { "value": "other", "label": "Other" }
     ],
-    "linked_accounts": [
-      { "value": "acc_1", "label": "Nedbank Ke Yona Bundle ••••4366 (N$24 000.00)" }
+    "cover_plan_options": [
+      { "value": "myself", "label": "Myself" },
+      { "value": "myself_and_dependants", "label": "Myself and my dependants" },
+      { "value": "dependants_only", "label": "Just my dependants" }
+    ],
+    "dependant_category_full": [
+      { "value": "spouse", "label": "Spouse" },
+      { "value": "parent", "label": "Parent" },
+      { "value": "grandparent", "label": "Grandparent" },
+      { "value": "domestic_worker", "label": "Domestic worker" },
+      { "value": "child", "label": "Child" },
+      { "value": "sibling", "label": "Sibling" },
+      { "value": "extended", "label": "Extended family" },
+      { "value": "other", "label": "Other" }
+    ],
+    "dependant_category_restricted": [
+      { "value": "spouse", "label": "Spouse" },
+      { "value": "parent", "label": "Parent" },
+      { "value": "grandparent", "label": "Grandparent" },
+      { "value": "domestic_worker", "label": "Domestic worker" }
+    ],
+    "premium_payment_options": [
+      { "value": "nedbank_debit_order", "label": "N$450.00 pm – 10% off for Nedbank debit order" },
+      { "value": "other_bank_debit_order", "label": "N$500.00 pm – 5% off for other banks" }
+    ],
+    "waiver_period_options": [
+      { "value": "12_months", "label": "12 months" },
+      { "value": "24_months", "label": "24 months" }
+    ],
+    "family_supporter_amounts": [
+      { "value": "500", "label": "N$500 per month" },
+      { "value": "1000", "label": "N$1,000 per month" },
+      { "value": "1500", "label": "N$1,500 per month" },
+      { "value": "2000", "label": "N$2,000 per month" },
+      { "value": "2500", "label": "N$2,500 per month" }
+    ],
+    "family_supporter_period_options": [
+      { "value": "3_months", "label": "3 months" },
+      { "value": "6_months", "label": "6 months" },
+      { "value": "9_months", "label": "9 months" },
+      { "value": "12_months", "label": "12 months" }
+    ],
+    "beneficiary_relationships": [
+      { "value": "mother", "label": "Mother" },
+      { "value": "father", "label": "Father" },
+      { "value": "spouse", "label": "Spouse" },
+      { "value": "brother", "label": "Brother" },
+      { "value": "sister", "label": "Sister" },
+      { "value": "aunt", "label": "Aunt" },
+      { "value": "uncle", "label": "Uncle" },
+      { "value": "niece", "label": "Niece" },
+      { "value": "nephew", "label": "Nephew" },
+      { "value": "cousin", "label": "Cousin" },
+      { "value": "son", "label": "Son" },
+      { "value": "daughter", "label": "Daughter" },
+      { "value": "grandson", "label": "Grandson" },
+      { "value": "granddaughter", "label": "Granddaughter" },
+      { "value": "child", "label": "Child" },
+      { "value": "other", "label": "Other" }
     ]
   },
 
   "documents": [
-    { "key": "banking_details", "label": "Proof of banking details", "required": true }
+    { "key": "banking_details", "label": "Proof of banking details", "required": true },
+    { 
+      "key": "previous_policy_proof", 
+      "label": "Proof of previous policy (cancellation letter/certificate)", 
+      "required": false, 
+      "requiredWhen": {
+        "any": [
+          { "fieldKey": "previous_policy.has_cancelled_previous_policy", "operator": "eq", "value": true }
+        ]
+      },
+      "helperText": "Required if you have cancelled a previous funeral policy" 
+    }
   ],
 
   "termsAndConditions": {

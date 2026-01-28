@@ -48,6 +48,7 @@ import { FormErrorSummary } from '../components/form/FormErrorSummary';
 import { useFormErrors } from '../hooks/useFormErrors';
 import { validateEmail, validatePhone, validateName } from '../lib/validators';
 import { LinkExistingUserDialog } from '../components/agent/LinkExistingUserDialog';
+import { VerifyExistingClientStep } from '../components/agent/VerifyExistingClientStep';
 
 const steps = [
   'Search or Create Client',
@@ -163,6 +164,10 @@ export default function AgentKycWizardPage() {
   const [activeStep, setActiveStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  
+  // Verification mode for existing clients
+  const [isVerificationMode, setIsVerificationMode] = useState(false);
+  const [showVerificationStep, setShowVerificationStep] = useState(false);
   
   // Conflict handling for duplicate ID numbers
   const [conflictUser, setConflictUser] = useState<{
@@ -299,6 +304,36 @@ export default function AgentKycWizardPage() {
     const loadExistingDocuments = async () => {
       if (!selectedClient) return;
       
+      // Get KYC status from multiple possible sources
+      const kycStatus = selectedClient.kycStatus || (selectedClient as any).kyc_status;
+      
+      // Log the actual status for debugging
+      logger.info('AGENT_KYC_WIZARD', 'Document load check', { 
+        clientId: selectedClient.userId,
+        kycStatus: kycStatus,
+        kycStatusType: typeof kycStatus,
+        isVerificationMode,
+        showVerificationStep
+      });
+      
+      // Skip loading documents if client is already KYC verified (case-insensitive)
+      if (kycStatus && String(kycStatus).toUpperCase() === 'PASSED') {
+        logger.info('AGENT_KYC_WIZARD', 'Skipping document load - client already verified', { 
+          clientId: selectedClient.userId,
+          kycStatus: kycStatus
+        });
+        return;
+      }
+      
+      // Skip loading documents if already in verification mode
+      // (VerifyExistingClientStep will fetch its own documents)
+      if (isVerificationMode || showVerificationStep) {
+        logger.info('AGENT_KYC_WIZARD', 'Skipping document load - in verification mode', { 
+          clientId: selectedClient.userId 
+        });
+        return;
+      }
+      
       try {
         const response = await AgentApi.getKycDocuments(selectedClient.userId);
         const docs = response.data.documents || [];
@@ -339,7 +374,7 @@ export default function AgentKycWizardPage() {
     };
     
     loadExistingDocuments();
-  }, [selectedClient]);
+  }, [selectedClient, isVerificationMode, showVerificationStep]);
 
   // Handle clientId URL parameter
   useEffect(() => {
@@ -434,7 +469,7 @@ export default function AgentKycWizardPage() {
   };
 
   // Step 0: Select existing client from search
-  const handleSelectExistingClient = () => {
+  const handleSelectExistingClient = async () => {
     if (!searchResult?.user) return;
     
     const user = searchResult.user;
@@ -455,6 +490,34 @@ export default function AgentKycWizardPage() {
     };
     
     setSelectedClient(client);
+    
+    // Check if client is already verified before proceeding
+    if (client.kycStatus === 'PASSED') {
+      try {
+        setLoading(true);
+        const verifyResponse = await AgentApi.getClientVerificationStatus(Number(client.userId));
+        const verifyData = verifyResponse.data;
+        
+        if (verifyData.canVerify && !verifyData.isExpired) {
+          // Client is verified and not expired - show verification option
+          setIsVerificationMode(true);
+          setShowVerificationStep(true);
+          setActiveStep(1); // Step 1 will now be verification step
+          setLoading(false);
+          showSuccess('Client Already Verified', `${client.firstName} ${client.lastName} - Review and confirm details`);
+          return;
+        }
+      } catch (err) {
+        logger.error('AGENT_KYC_WIZARD', 'Failed to check verification status', { error: err });
+        // Continue to normal KYC flow if verification check fails
+      } finally {
+        setLoading(false);
+      }
+    }
+    
+    // Client needs full KYC or verification check failed
+    setIsVerificationMode(false);
+    setShowVerificationStep(false);
     
     // Pre-fill identity data from existing identity record if available
     if (identity) {
@@ -632,6 +695,28 @@ export default function AgentKycWizardPage() {
       }));
       
       showSuccess('Client Created', `${client.firstName} ${client.lastName} has been ${data.created ? 'created' : 'linked'} successfully`);
+      
+      // Check if client is already verified
+      if (data.kycStatus === 'PASSED') {
+        try {
+          const verifyResponse = await AgentApi.getClientVerificationStatus(Number(data.userId));
+          const verifyData = verifyResponse.data;
+          
+          if (verifyData.canVerify && !verifyData.isExpired) {
+            // Client is verified and not expired - show verification option
+            setIsVerificationMode(true);
+            setShowVerificationStep(true);
+            setActiveStep(1); // Step 1 will now be verification step
+            return;
+          }
+        } catch (err) {
+          logger.error('AGENT_KYC_WIZARD', 'Failed to check verification status', { error: err });
+          // Continue to normal KYC flow if verification check fails
+        }
+      }
+      
+      setIsVerificationMode(false);
+      setShowVerificationStep(false);
       setActiveStep(1);
       
       logger.info('AGENT_KYC_WIZARD', 'Client created/linked successfully', { 
@@ -945,7 +1030,7 @@ export default function AgentKycWizardPage() {
   };
 
   // Navigation handlers
-  const handleNext = () => {
+  const handleNext = async () => {
     setError(null);
     setLoading(false); // Clear any stuck loading state
     
@@ -954,6 +1039,33 @@ export default function AgentKycWizardPage() {
         setError('Please select or create a client first');
         return;
       }
+      
+      // Check if client is already verified before proceeding
+      if (selectedClient.kycStatus === 'PASSED') {
+        try {
+          setLoading(true);
+          const verifyResponse = await AgentApi.getClientVerificationStatus(Number(selectedClient.userId));
+          const verifyData = verifyResponse.data;
+          
+          if (verifyData.canVerify && !verifyData.isExpired) {
+            // Client is verified and not expired - show verification option
+            setIsVerificationMode(true);
+            setShowVerificationStep(true);
+            setActiveStep(1); // Step 1 will now be verification step
+            setLoading(false);
+            return;
+          }
+        } catch (err) {
+          logger.error('AGENT_KYC_WIZARD', 'Failed to check verification status', { error: err });
+          // Continue to normal KYC flow if verification check fails
+        } finally {
+          setLoading(false);
+        }
+      }
+      
+      // Client needs full KYC or verification check failed
+      setIsVerificationMode(false);
+      setShowVerificationStep(false);
       setActiveStep(1);
     } else if (activeStep === 1) {
       if (!photos.ID_FRONT?.tempId || !photos.ID_BACK?.tempId) {
@@ -1037,6 +1149,28 @@ export default function AgentKycWizardPage() {
       case 0:
         return renderSearchOrCreateClient();
       case 1:
+        // If in verification mode, show verification step instead of document upload
+        if (showVerificationStep && selectedClient) {
+          return (
+            <VerifyExistingClientStep
+              clientUserId={Number(selectedClient.userId)}
+              onVerified={(clientId) => {
+                showSuccess('Client Verified', 'Client successfully verified and linked to your account');
+                navigate(`/agent/clients/${clientId}`);
+              }}
+              onStartNewKyc={() => {
+                setIsVerificationMode(false);
+                setShowVerificationStep(false);
+                // Reset and start normal KYC flow
+                setActiveStep(1);
+              }}
+              onCancel={() => {
+                setActiveStep(0);
+                setShowVerificationStep(false);
+              }}
+            />
+          );
+        }
         return renderDocumentUpload();
       case 2:
         return renderIdentityForm();

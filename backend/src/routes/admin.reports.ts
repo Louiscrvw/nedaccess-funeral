@@ -150,12 +150,23 @@ router.get('/reports/users', requireAuth, requireRole('admin'), async (req, res)
       role: z.string().optional(),
       q: z.string().optional(),
       offset: z.coerce.number().int().nonnegative().optional(),
-      limit: z.coerce.number().int().positive().max(100).optional(),
+      limit: z.coerce.number().int().positive().max(10000).optional(),
     }).safeParse(cleanQuery);
     
     const { kycStatus, role, q } = qs.success ? qs.data : ({} as any);
     const offset = qs.success && qs.data.offset !== undefined ? qs.data.offset : 0;
     const limit = qs.success && qs.data.limit !== undefined ? qs.data.limit : 25;
+
+    console.log('[DEBUG-ADMIN-REPORTS] Parsed params:', { 
+      success: qs.success, 
+      kycStatus, 
+      role, 
+      q, 
+      offset, 
+      limit,
+      rawQuery: req.query,
+      zodErrors: qs.success ? null : qs.error.format()
+    });
 
     const items = await QReports.listUsersForReport({
       kycStatus,

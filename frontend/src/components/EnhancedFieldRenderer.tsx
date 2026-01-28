@@ -15,6 +15,7 @@ import {
   MenuItem,
   Switch,
   FormControlLabel,
+  FormHelperText,
   Stack,
   Typography,
   Box,
@@ -93,18 +94,23 @@ const FieldWrapper = memo(function FieldWrapper({
 });
 
 /**
- * Field label with optional OCR badge
+ * Field label with optional OCR badge and required indicator
  */
 const FieldLabel = memo(function FieldLabel({ 
   label, 
+  required,
   ocrMetadata 
 }: { 
   label: string;
+  required?: boolean;
   ocrMetadata?: OcrMetadata;
 }) {
   return (
     <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
-      <Typography component="span">{label}</Typography>
+      <Typography component="span">
+        {label}
+        {required && <span style={{ color: '#d32f2f', marginLeft: '2px' }}>*</span>}
+      </Typography>
       {ocrMetadata?.isPreFilled && (
         <PreFilledFieldBadge 
           confidence={ocrMetadata.confidence}
@@ -143,8 +149,10 @@ const DropdownFieldInternal = memo(function DropdownFieldInternal({
     enabled: !!field.optionsCategory,
   });
   
+  const sourceOptions = q.data || [];
+  
   // Map and deduplicate options
-  const rawOptions = (q.data || []).map((o: any) => ({ 
+  const rawOptions = sourceOptions.map((o: any) => ({ 
     value: o.value ?? o.key ?? o.id ?? o.label, 
     label: o.label ?? String(o.value ?? o.key ?? o.id) 
   }));
@@ -294,7 +302,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
-            <FieldLabel label={field.label} ocrMetadata={ocrMetadata} />
+            <FieldLabel label={field.label} required={required} ocrMetadata={ocrMetadata} />
             <TextField
               fullWidth
               value={value || ''}
@@ -325,7 +333,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
-            <FieldLabel label={field.label} ocrMetadata={ocrMetadata} />
+            <FieldLabel label={field.label} required={required} ocrMetadata={ocrMetadata} />
             <TextField
               fullWidth
               type="text"
@@ -361,10 +369,11 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // DATE field
     if (field.type === 'date') {
+      const fieldWithHelper = field as any;
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
-            <FieldLabel label={field.label} ocrMetadata={ocrMetadata} />
+            <FieldLabel label={field.label} required={required} ocrMetadata={ocrMetadata} />
             <TextField
               fullWidth
               type="date"
@@ -374,7 +383,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               required={required}
               disabled={isDisabled}
               error={!!error}
-              helperText={error}
+              helperText={error || fieldWithHelper.helperText}
               sx={isReadonly ? { 
                 bgcolor: 'action.disabledBackground',
                 '& .MuiInputBase-input': { cursor: 'not-allowed' }
@@ -392,33 +401,41 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // BOOLEAN field (Switch)
     if (field.type === 'boolean') {
+      const fieldWithHelper = field as any;
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
-          <FormControlLabel
-            control={
-              <Switch
-                checked={value || false}
-                onChange={(e) => handleChange(e.target.checked)}
-                disabled={isDisabled}
-                inputProps={{
-                  'aria-label': field.label,
-                  'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
-                }}
-              />
-            }
-            label={
-              <Stack direction="row" spacing={1} alignItems="center">
-                <span>{field.label}</span>
-                {ocrMetadata?.isPreFilled && (
-                  <PreFilledFieldBadge 
-                    confidence={ocrMetadata.confidence}
-                    source={ocrMetadata.source}
-                  />
-                )}
-              </Stack>
-            }
-            disabled={isDisabled}
-          />
+          <Box>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={value || false}
+                  onChange={(e) => handleChange(e.target.checked)}
+                  disabled={isDisabled}
+                  inputProps={{
+                    'aria-label': field.label,
+                    'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
+                  }}
+                />
+              }
+              label={
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <span>{field.label}</span>
+                  {ocrMetadata?.isPreFilled && (
+                    <PreFilledFieldBadge 
+                      confidence={ocrMetadata.confidence}
+                      source={ocrMetadata.source}
+                    />
+                  )}
+                </Stack>
+              }
+              disabled={isDisabled}
+            />
+            {fieldWithHelper.helperText && (
+              <FormHelperText sx={{ mt: 0.5, ml: 0 }}>
+                {fieldWithHelper.helperText}
+              </FormHelperText>
+            )}
+          </Box>
         </FieldWrapper>
       );
     }
@@ -456,7 +473,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
-            <FieldLabel label={field.label} ocrMetadata={ocrMetadata} />
+            <FieldLabel label={field.label} required={required} ocrMetadata={ocrMetadata} />
             <TextField
               fullWidth
               value={value || ''}
@@ -485,7 +502,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
-            <FieldLabel label={field.label} ocrMetadata={ocrMetadata} />
+            <FieldLabel label={field.label} required={required} ocrMetadata={ocrMetadata} />
             <SignatureField
               label=""
               value={value}
@@ -528,7 +545,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
-            <FieldLabel label={field.label} ocrMetadata={ocrMetadata} />
+            <FieldLabel label={field.label} required={required} ocrMetadata={ocrMetadata} />
             <Controller
               name={fieldPath}
               control={control}
@@ -568,7 +585,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
-            <FieldLabel label={field.label} ocrMetadata={ocrMetadata} />
+            <FieldLabel label={field.label} required={required} ocrMetadata={ocrMetadata} />
             <Controller
               name={fieldPath}
               control={control}
@@ -616,10 +633,11 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // DATE field
     if (field.type === 'date') {
+      const fieldWithHelper = field as any;
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
-            <FieldLabel label={field.label} ocrMetadata={ocrMetadata} />
+            <FieldLabel label={field.label} required={required} ocrMetadata={ocrMetadata} />
             <Controller
               name={fieldPath}
               control={control}
@@ -636,7 +654,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   required={required}
                   disabled={isDisabled}
                   error={!!fieldState.error}
-                  helperText={fieldState.error?.message}
+                  helperText={fieldState.error?.message || fieldWithHelper.helperText}
                   sx={isReadonly ? { 
                     bgcolor: 'action.disabledBackground',
                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
@@ -656,42 +674,50 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // BOOLEAN field
     if (field.type === 'boolean') {
+      const fieldWithHelper = field as any;
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
-          <Controller
-            name={fieldPath}
-            control={control}
-            render={({ field: rhf }) => (
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={!!rhf.value}
-                    onChange={(e) => {
-                      rhf.onChange(e.target.checked);
-                      if (onPatch) onPatch(fieldPath, e.target.checked);
-                    }}
-                    disabled={isDisabled}
-                    inputProps={{
-                      'aria-label': field.label,
-                      'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
-                    }}
-                  />
-                }
-                label={
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <span>{field.label}</span>
-                    {ocrMetadata?.isPreFilled && (
-                      <PreFilledFieldBadge 
-                        confidence={ocrMetadata.confidence}
-                        source={ocrMetadata.source}
-                      />
-                    )}
-                  </Stack>
-                }
-                disabled={isDisabled}
-              />
+          <Box>
+            <Controller
+              name={fieldPath}
+              control={control}
+              render={({ field: rhf }) => (
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={!!rhf.value}
+                      onChange={(e) => {
+                        rhf.onChange(e.target.checked);
+                        if (onPatch) onPatch(fieldPath, e.target.checked);
+                      }}
+                      disabled={isDisabled}
+                      inputProps={{
+                        'aria-label': field.label,
+                        'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
+                      }}
+                    />
+                  }
+                  label={
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <span>{field.label}</span>
+                      {ocrMetadata?.isPreFilled && (
+                        <PreFilledFieldBadge 
+                          confidence={ocrMetadata.confidence}
+                          source={ocrMetadata.source}
+                        />
+                      )}
+                    </Stack>
+                  }
+                  disabled={isDisabled}
+                />
+              )}
+            />
+            {fieldWithHelper.helperText && (
+              <FormHelperText sx={{ mt: 0.5, ml: 0 }}>
+                {fieldWithHelper.helperText}
+              </FormHelperText>
             )}
-          />
+          </Box>
         </FieldWrapper>
       );
     }
@@ -751,7 +777,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
-            <FieldLabel label={field.label} ocrMetadata={ocrMetadata} />
+            <FieldLabel label={field.label} required={required} ocrMetadata={ocrMetadata} />
             <Controller
               name={fieldPath}
               control={control}
@@ -789,7 +815,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
-            <FieldLabel label={field.label} ocrMetadata={ocrMetadata} />
+            <FieldLabel label={field.label} required={required} ocrMetadata={ocrMetadata} />
             <Controller
               name={fieldPath}
               control={control}

@@ -108,3 +108,20 @@ export async function getDropdownValuesByParent(
 	);
 }
 
+/**
+ * Get dropdown values as a map from value to label
+ * Useful for quick lookups when transforming data
+ * @param category - Dropdown category
+ * @returns Map of value -> label
+ */
+export async function getDropdownValueMapByCategory(
+	category: string
+): Promise<Map<string, string>> {
+	const rows = await getDropdownValuesByCategory(category);
+	const map = new Map<string, string>();
+	for (const row of rows) {
+		map.set(row.value, row.label);
+	}
+	return map;
+}
+

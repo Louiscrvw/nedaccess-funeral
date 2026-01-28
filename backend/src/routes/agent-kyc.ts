@@ -154,10 +154,22 @@ router.post('/agents/kyc/run', requireAuth, requireAgentOrOwner(), async (req, r
       return res.status(401).json({ error: 'unauthorized' });
     }
     
-    // Verify client belongs to agent
-    const clientRows = await QUsers.verifyClientBelongsToAgent(String(clientUserId), String(agentId));
-    if (!clientRows.length) {
-      return res.status(404).json({ error: 'client_not_found_or_not_yours' });
+    // Verify client exists and is available for onboarding by this agent
+    const clientCheckRows = await QUsers.getUserById(Number(clientUserId));
+    if (!clientCheckRows.length) {
+      return res.status(404).json({ error: 'client_not_found' });
+    }
+    
+    const client = clientCheckRows[0];
+    const clientHasAgent = client.onboarded_by_agent_id !== null;
+    const clientBelongsToThisAgent = client.onboarded_by_agent_id === agentId;
+    
+    // If client already has a different agent, deny access
+    if (clientHasAgent && !clientBelongsToThisAgent) {
+      return res.status(403).json({ 
+        error: 'client_belongs_to_another_agent',
+        message: 'This client is already being onboarded by another agent'
+      });
     }
     
     // Verify temp uploads exist and belong to client
@@ -449,11 +461,30 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
     
     console.log('[AGENT_KYC_UPLOAD] All validations passed');
     
-    // Verify client belongs to agent
-    const clientRows = await QUsers.verifyClientBelongsToAgent(String(clientUserId), String(agentId));
-    if (!clientRows.length) {
-      return res.status(404).json({ error: 'client_not_found_or_not_yours' });
+    // Verify client exists and is available for onboarding by this agent
+    // Allow if: client has no agent assigned, OR client is already assigned to this agent
+    const clientCheckRows = await QUsers.getUserById(Number(clientUserId));
+    if (!clientCheckRows.length) {
+      return res.status(404).json({ error: 'client_not_found' });
     }
+    
+    const client = clientCheckRows[0];
+    const clientHasAgent = client.onboarded_by_agent_id !== null;
+    const clientBelongsToThisAgent = client.onboarded_by_agent_id === agentId;
+    
+    // If client already has a different agent, deny access
+    if (clientHasAgent && !clientBelongsToThisAgent) {
+      return res.status(403).json({ 
+        error: 'client_belongs_to_another_agent',
+        message: 'This client is already being onboarded by another agent'
+      });
+    }
+    
+    console.log('[AGENT_KYC_UPLOAD] Client verification passed:', {
+      clientUserId,
+      hasAgent: clientHasAgent,
+      belongsToThisAgent: clientBelongsToThisAgent
+    });
     
     // Use detected MIME type (trusted) instead of claimed
     const trustedMimeType = fileTypeValidation.detectedMime!;
@@ -516,10 +547,22 @@ router.get('/agents/kyc/documents/:clientUserId', requireAuth, requireAgentOrOwn
       return res.status(401).json({ error: 'unauthorized' });
     }
     
-    // Verify client belongs to agent
-    const clientRows = await QUsers.verifyClientBelongsToAgent(String(clientUserId), String(agentId));
-    if (!clientRows.length) {
-      return res.status(404).json({ error: 'client_not_found_or_not_yours' });
+    // Verify client exists and is available for onboarding by this agent
+    const clientCheckRows = await QUsers.getUserById(Number(clientUserId));
+    if (!clientCheckRows.length) {
+      return res.status(404).json({ error: 'client_not_found' });
+    }
+    
+    const client = clientCheckRows[0];
+    const clientHasAgent = client.onboarded_by_agent_id !== null;
+    const clientBelongsToThisAgent = client.onboarded_by_agent_id === agentId;
+    
+    // If client already has a different agent, deny access
+    if (clientHasAgent && !clientBelongsToThisAgent) {
+      return res.status(403).json({ 
+        error: 'client_belongs_to_another_agent',
+        message: 'This client is already being onboarded by another agent'
+      });
     }
     
     // Get temp uploads that haven't been used in a KYC session yet
@@ -551,6 +594,275 @@ router.get('/agents/kyc/documents/:clientUserId', requireAuth, requireAgentOrOwn
     });
   } catch (error) {
     console.error('Error fetching temp uploads:', error);
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// GET /agents/kyc/verify-status/:clientUserId - Get client verification details
+router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireAgentOrOwner(), async (req, res) => {
+  const { clientUserId } = req.params;
+  
+  try {
+    const agentId = req.user?.id;
+    
+    if (!agentId) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+    
+    // Get client details
+    const clientRows = await QAgentKyc.getClientVerificationDetails(Number(clientUserId));
+    if (!clientRows.length) {
+      return res.status(404).json({ error: 'client_not_found' });
+    }
+    
+    const client = clientRows[0];
+    
+    // Check if KYC is expired
+    const now = new Date();
+    const kycValidUntil = client.kycValidUntil ? new Date(client.kycValidUntil) : null;
+    const isExpired = kycValidUntil ? kycValidUntil < now : true;
+    const canVerify = client.kycStatus === 'PASSED' && !isExpired;
+    
+    // Get documents
+    const documents = await QAgentKyc.getClientKycDocuments(Number(clientUserId));
+    
+    // Get addresses
+    const addresses = await QAgentKyc.getClientAddresses(Number(clientUserId));
+    
+    // Parse addresses into residential and postal
+    const residential = addresses.find((a: any) => a.addressType === 'RESIDENTIAL');
+    const postal = addresses.find((a: any) => a.addressType === 'POSTAL');
+    
+    // Check if client has another agent
+    const hasAnotherAgent = client.onboardedByAgentId && client.onboardedByAgentId !== agentId;
+    
+    return res.json({
+      client: {
+        id: client.userId,
+        email: client.email,
+        cellPhone: client.cellPhone,
+        kycStatus: client.kycStatus,
+        kycPassedAt: client.kycPassedAt,
+        kycValidUntil: client.kycValidUntil,
+        onboardedByAgentId: client.onboardedByAgentId,
+        onboardedByAgentName: client.onboardedByAgentName
+      },
+      identity: {
+        firstName: client.firstName,
+        lastName: client.lastName,
+        dateOfBirth: client.dateOfBirth,
+        sex: client.sex,
+        nationality: client.nationality,
+        idNumber: client.idNumber,
+        maritalStatus: client.maritalStatus,
+        placeOfBirth: client.placeOfBirth,
+        countryOfBirth: client.countryOfBirth,
+        residenceStatus: client.residenceStatus,
+        usCitizen: client.usCitizen,
+        taxObligations: client.taxObligations,
+        documentType: client.documentType,
+        passportIssueDate: client.passportIssueDate,
+        passportExpiryDate: client.passportExpiryDate,
+        passportIssuePlace: client.passportIssuePlace,
+        passportIssueCountry: client.passportIssueCountry
+      },
+      documents: documents.map((doc: any) => ({
+        id: doc.id,
+        docKey: doc.docKey,
+        mimeType: doc.mimeType,
+        sizeBytes: doc.sizeBytes,
+        capturedAt: doc.createdAt
+      })),
+      addresses: {
+        residential: residential ? {
+          addressLine1: residential.addressLine1,
+          addressLine2: residential.addressLine2,
+          suburb: residential.suburb,
+          city: residential.city,
+          region: residential.region,
+          postalCode: residential.postalCode,
+          country: residential.country
+        } : null,
+        postal: postal ? {
+          addressLine1: postal.addressLine1,
+          addressLine2: postal.addressLine2,
+          suburb: postal.suburb,
+          city: postal.city,
+          region: postal.region,
+          postalCode: postal.postalCode,
+          country: postal.country
+        } : null
+      },
+      canVerify,
+      isExpired,
+      hasAnotherAgent,
+      otherAgentName: hasAnotherAgent ? client.onboardedByAgentName : null
+    });
+  } catch (error) {
+    console.error('Error fetching client verification status:', error);
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// POST /agents/kyc/verify-existing - Verify and link existing client
+const verifyExistingSchema = z.object({
+  clientUserId: z.number().int().positive(),
+  confirmed: z.boolean(),
+  notes: z.string().optional()
+});
+
+router.post('/agents/kyc/verify-existing', requireAuth, requireAgentOrOwner(), async (req, res) => {
+  const parse = verifyExistingSchema.safeParse(req.body);
+  if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
+  
+  const { clientUserId, confirmed, notes } = parse.data;
+  
+  if (!confirmed) {
+    return res.status(400).json({ error: 'confirmation_required', message: 'Client verification must be confirmed' });
+  }
+  
+  try {
+    const agentId = req.user?.id;
+    
+    if (!agentId) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+    
+    // Get client details
+    const clientRows = await QUsers.getUserById(clientUserId);
+    if (!clientRows.length) {
+      return res.status(404).json({ error: 'client_not_found' });
+    }
+    
+    const client = clientRows[0];
+    
+    // Validate KYC status (case-insensitive)
+    const kycStatus = String(client.kyc_status || '').toUpperCase();
+    if (kycStatus !== 'PASSED') {
+      console.log('[AGENT_KYC_VERIFY] KYC status check failed:', {
+        clientUserId,
+        kycStatus: client.kyc_status,
+        kycStatusUpper: kycStatus
+      });
+      return res.status(400).json({ 
+        error: 'kyc_not_passed', 
+        message: 'Client KYC has not been completed or passed' 
+      });
+    }
+    
+    // Check if KYC is expired
+    const now = new Date();
+    const kycValidUntil = client.kyc_valid_until ? new Date(client.kyc_valid_until) : null;
+    if (!kycValidUntil || kycValidUntil < now) {
+      return res.status(400).json({ 
+        error: 'kyc_expired', 
+        message: 'Client KYC has expired. Please perform full KYC verification.' 
+      });
+    }
+    
+    // Store previous agent for audit
+    const previousAgentId = client.onboarded_by_agent_id;
+    const isAgentTakeover = !!previousAgentId && previousAgentId !== agentId;
+    
+    // Link client to agent
+    await QAgentKyc.linkClientToAgent(clientUserId, agentId);
+    
+    // Audit the verification
+    await audit({
+      actorId: String(agentId),
+      action: isAgentTakeover ? 'agent.client.takeover' : 'agent.client.verify_existing',
+      resourceType: 'user',
+      resourceId: String(clientUserId),
+      applicationId: null,
+      ip: req.ip || null,
+      meta: {
+        previousAgentId,
+        kycStatus: client.kyc_status,
+        kycPassedAt: client.kyc_passed_at,
+        kycValidUntil: client.kyc_valid_until,
+        isAgentTakeover,
+        notes: notes || null
+      }
+    });
+    
+    console.log('[AGENT_KYC_VERIFY] Client verified and linked:', {
+      clientUserId,
+      agentId,
+      previousAgentId,
+      isAgentTakeover
+    });
+    
+    return res.json({
+      success: true,
+      clientUserId,
+      message: isAgentTakeover 
+        ? 'Client transferred to your account successfully' 
+        : 'Client verified and linked to your account successfully'
+    });
+  } catch (error) {
+    console.error('Error verifying existing client:', error);
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// GET /agents/kyc/documents/:clientUserId/:docKey/view - View client document
+router.get('/agents/kyc/documents/:clientUserId/:docKey/view', requireAuth, requireAgentOrOwner(), async (req, res) => {
+  const { clientUserId, docKey } = req.params;
+  
+  // Validate parameters exist
+  if (!clientUserId || !docKey) {
+    return res.status(400).json({ error: 'missing_parameters' });
+  }
+  
+  // Validate docKey
+  const allowedDocKeys = ['id_front', 'id_back'];
+  if (!allowedDocKeys.includes(docKey)) {
+    return res.status(400).json({ 
+      error: 'invalid_doc_key', 
+      message: 'Invalid document key. Allowed: id_front, id_back' 
+    });
+  }
+  
+  try {
+    const agentId = req.user?.id;
+    
+    if (!agentId) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+    
+    // Get document
+    const docRows = await QAgentKyc.getClientKycDocumentContent(Number(clientUserId), docKey);
+    if (!docRows.length) {
+      return res.status(404).json({ error: 'document_not_found' });
+    }
+    
+    const doc = docRows[0];
+    
+    // Audit document viewing
+    await audit({
+      actorId: String(agentId),
+      action: 'agent.client.view_document',
+      resourceType: 'kyc_document',
+      resourceId: String(doc.id),
+      applicationId: null,
+      ip: req.ip || null,
+      meta: {
+        clientUserId,
+        docKey
+      }
+    });
+    
+    // Return document as image
+    const fileContent = doc.fileContent;
+    if (!fileContent) {
+      return res.status(404).json({ error: 'document_content_not_found' });
+    }
+    
+    res.setHeader('Content-Type', doc.mimeType);
+    res.setHeader('Content-Disposition', `inline; filename="${docKey}.jpg"`);
+    return res.send(fileContent);
+  } catch (error) {
+    console.error('Error fetching document for viewing:', error);
     return res.status(500).json({ error: 'internal_error' });
   }
 });

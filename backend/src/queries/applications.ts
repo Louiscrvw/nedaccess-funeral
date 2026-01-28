@@ -50,6 +50,18 @@ export async function lookupApplication(
 }
 
 /**
+ * Get application's product_id only (for authorization checks)
+ * @param applicationId - Application ID
+ * @returns Array with product_id or empty array if not found
+ */
+export async function getApplicationProductId(applicationId: number | string): Promise<Array<{ product_id: string }>> {
+	return runQuery<Array<{ product_id: string }>>(
+		'SELECT TOP 1 product_id FROM applications WHERE id = @0',
+		[applicationId]
+	);
+}
+
+/**
  * Get application by ID with product information (for user form editing)
  * @param applicationId - Application ID
  * @returns Application with product details (camelCase fields)
@@ -1037,13 +1049,15 @@ export async function getUserIdFromApplication(applicationId: number) {
  * @param searchQuery - Optional search query (LIKE pattern)
  * @param offset - Pagination offset
  * @param size - Page size
+ * @param authorizedProductIds - Optional array of product IDs for OPS users (undefined = all products for admins)
  * @returns Array of application rows
  */
 export async function getApplicationsWithStatusFilter(
 	statuses: string[] | null,
 	searchQuery: string | null,
 	offset: number,
-	size: number
+	size: number,
+	authorizedProductIds?: string[]
 ) {
 	const params: any[] = [];
 	
@@ -1069,6 +1083,16 @@ export async function getApplicationsWithStatusFilter(
 		const keyIdx = params.length;
 		params.push(searchQuery);
 		whereSql += ` AND (u.email LIKE @${emailIdx} OR p.name LIKE @${nameIdx} OR p.key_slug LIKE @${keyIdx})`;
+	}
+	
+	// Add product filter for OPS users
+	if (authorizedProductIds !== undefined && authorizedProductIds.length > 0) {
+		const productPlaceholders = authorizedProductIds.map((_, i) => `@${params.length + i}`).join(',');
+		authorizedProductIds.forEach(pid => params.push(pid));
+		whereSql += ` AND a.product_id IN (${productPlaceholders})`;
+	} else if (authorizedProductIds !== undefined && authorizedProductIds.length === 0) {
+		// OPS user with no product access - return empty result
+		whereSql += ` AND 1=0`;
 	}
 	
 	const offsetIdx = params.length;
@@ -1096,11 +1120,13 @@ export async function getApplicationsWithStatusFilter(
  * Count applications with status filter
  * @param statuses - Array of statuses to filter by (null or empty = all non-draft)
  * @param searchQuery - Optional search query (LIKE pattern)
+ * @param authorizedProductIds - Optional array of product IDs for OPS users
  * @returns Count of applications
  */
 export async function countApplicationsWithStatusFilter(
 	statuses: string[] | null,
-	searchQuery: string | null
+	searchQuery: string | null,
+	authorizedProductIds?: string[]
 ) {
 	const params: any[] = [];
 	
@@ -1126,6 +1152,16 @@ export async function countApplicationsWithStatusFilter(
 		const keyIdx = params.length;
 		params.push(searchQuery);
 		whereSql += ` AND (u.email LIKE @${emailIdx} OR p.name LIKE @${nameIdx} OR p.key_slug LIKE @${keyIdx})`;
+	}
+	
+	// Add product filter for OPS users
+	if (authorizedProductIds !== undefined && authorizedProductIds.length > 0) {
+		const productPlaceholders = authorizedProductIds.map((_, i) => `@${params.length + i}`).join(',');
+		authorizedProductIds.forEach(pid => params.push(pid));
+		whereSql += ` AND a.product_id IN (${productPlaceholders})`;
+	} else if (authorizedProductIds !== undefined && authorizedProductIds.length === 0) {
+		// OPS user with no product access - return zero
+		whereSql += ` AND 1=0`;
 	}
 	
 	const countQuery = `
@@ -1719,6 +1755,7 @@ export async function getSubmittedApplicationsWithFilters(
 		clientName?: string;
 		fromDate?: string;
 		toDate?: string;
+		authorizedProductIds?: string[];
 	},
 	offset: number,
 	size: number
@@ -1769,6 +1806,20 @@ export async function getSubmittedApplicationsWithFilters(
 		paramIdx++;
 	}
 	
+	// Add product filter for OPS users
+	if (filters.authorizedProductIds !== undefined && filters.authorizedProductIds.length > 0) {
+		const productPlaceholders: string[] = [];
+		filters.authorizedProductIds.forEach(pid => {
+			productPlaceholders.push(`@${paramIdx}`);
+			params.push(pid);
+			paramIdx++;
+		});
+		whereClauses.push(`a.product_id IN (${productPlaceholders.join(',')})`);
+	} else if (filters.authorizedProductIds !== undefined && filters.authorizedProductIds.length === 0) {
+		// OPS user with no product access - return empty result
+		whereClauses.push('1=0');
+	}
+	
 	params.push(offset, size);
 	
 	return runQuery<any>(`
@@ -1806,6 +1857,7 @@ export async function countSubmittedApplicationsWithFilters(filters: {
 	clientName?: string;
 	fromDate?: string;
 	toDate?: string;
+	authorizedProductIds?: string[];
 }) {
 	const params: any[] = [];
 	const whereClauses: string[] = ["a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'OFFERED', 'COMPLETED', 'ONBOARDED', 'CANCELLED')"];
@@ -1851,6 +1903,20 @@ export async function countSubmittedApplicationsWithFilters(filters: {
 		whereClauses.push(`(u.email LIKE @${paramIdx} OR u.first_name LIKE @${paramIdx} OR u.last_name LIKE @${paramIdx})`);
 		params.push(filters.searchQuery);
 		paramIdx++;
+	}
+	
+	// Add product filter for OPS users
+	if (filters.authorizedProductIds !== undefined && filters.authorizedProductIds.length > 0) {
+		const productPlaceholders: string[] = [];
+		filters.authorizedProductIds.forEach(pid => {
+			productPlaceholders.push(`@${paramIdx}`);
+			params.push(pid);
+			paramIdx++;
+		});
+		whereClauses.push(`a.product_id IN (${productPlaceholders.join(',')})`);
+	} else if (filters.authorizedProductIds !== undefined && filters.authorizedProductIds.length === 0) {
+		// OPS user with no product access - return zero
+		whereClauses.push('1=0');
 	}
 	
 	return runQuery<any>(`

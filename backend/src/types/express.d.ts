@@ -8,6 +8,7 @@ declare global {
         roles?: string[];
         email?: string;
       };
+      authorizedProductIds?: string[];
     }
   }
 }

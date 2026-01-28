@@ -26,8 +26,18 @@ export async function listProducts(filters?: {
  * List all products (admin view - no filters)
  */
 export async function listAllProducts(): Promise<any[]> {
-	const sql = 'SELECT id, key_slug, name, is_listed FROM products ORDER BY created_at DESC';
+	const sql = 'SELECT id, key_slug, name, is_active, show_in_listing, target_audience, short_description, description FROM products ORDER BY created_at DESC';
 	return runQuery<any[]>(sql);
+}
+
+/**
+ * Get product by ID
+ * @param productId - Product ID
+ * @returns Array with product row or empty array if not found
+ */
+export async function getProductById(productId: number | string): Promise<any[]> {
+	const sql = 'SELECT TOP 1 id, key_slug, name, description, short_description, is_active, show_in_listing, target_audience, created_at, updated_at FROM products WHERE id=@0';
+	return runQuery<any[]>(sql, [productId]);
 }
 
 /**

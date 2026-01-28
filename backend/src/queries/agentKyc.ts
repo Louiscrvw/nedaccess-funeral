@@ -197,4 +197,104 @@ export async function checkIdNumberExistsForDifferentUser(idNumber: string, excl
 	);
 }
 
+/**
+ * Get client verification details (for verify existing client flow)
+ * Joins user, identity, documents, and addresses
+ */
+export async function getClientVerificationDetails(clientUserId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT 
+			-- User fields
+			u.id as userId,
+			u.email,
+			u.cell_phone as cellPhone,
+			u.kyc_status as kycStatus,
+			u.kyc_passed_at as kycPassedAt,
+			u.kyc_valid_until as kycValidUntil,
+			u.onboarded_by_agent_id as onboardedByAgentId,
+			-- Agent name (if client has an agent)
+			agent.first_name + ' ' + agent.last_name as onboardedByAgentName,
+			-- Identity fields (only columns that exist in DB)
+			i.first_name as firstName,
+			i.last_name as lastName,
+			i.date_of_birth as dateOfBirth,
+			i.sex,
+			i.nationality,
+			i.id_number as idNumber,
+			i.marital_status as maritalStatus,
+			i.place_of_birth as placeOfBirth,
+			i.country_of_birth as countryOfBirth,
+			i.residence_status as residenceStatus
+		FROM users u
+		LEFT JOIN identities i ON u.id = i.user_id
+		LEFT JOIN users agent ON u.onboarded_by_agent_id = agent.id
+		WHERE u.id = @0`,
+		[clientUserId]
+	);
+}
+
+/**
+ * Get client's KYC documents for verification
+ */
+export async function getClientKycDocuments(clientUserId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT 
+			id,
+			doc_key as docKey,
+			mime_type as mimeType,
+			size_bytes as sizeBytes,
+			created_at as createdAt
+		FROM kyc_documents
+		WHERE user_id = @0 AND doc_key IN ('id_front', 'id_back')
+		ORDER BY created_at DESC`,
+		[clientUserId]
+	);
+}
+
+/**
+ * Get client's KYC document content for viewing
+ */
+export async function getClientKycDocumentContent(clientUserId: number | string, docKey: string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT 
+			id,
+			doc_key as docKey,
+			file_content as fileContent,
+			mime_type as mimeType
+		FROM kyc_documents
+		WHERE user_id = @0 AND doc_key = @1`,
+		[clientUserId, docKey]
+	);
+}
+
+/**
+ * Get client's addresses
+ */
+export async function getClientAddresses(clientUserId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT 
+			address_type as addressType,
+			address_line_1 as addressLine1,
+			address_line_2 as addressLine2,
+			suburb,
+			city,
+			region,
+			postal_code as postalCode,
+			country
+		FROM addresses
+		WHERE user_id = @0`,
+		[clientUserId]
+	);
+}
+
+/**
+ * Link client to agent (or update existing agent assignment)
+ */
+export async function linkClientToAgent(clientUserId: number | string, agentId: number | string): Promise<any> {
+	return runQuery<any>(
+		`UPDATE users SET onboarded_by_agent_id = @1, updated_at = GETUTCDATE() WHERE id = @0`,
+		[clientUserId, agentId]
+	);
+}
+
 

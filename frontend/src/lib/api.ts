@@ -1516,6 +1516,14 @@ export const AgentApi = {
   getKycStatus: (userId: string) => api.get(`/agents/kyc/status/${userId}`),
   getKycDocuments: (clientUserId: string) => api.get(`/agents/kyc/documents/${clientUserId}`),
   
+  // Agent KYC Verification (existing clients)
+  getClientVerificationStatus: (clientUserId: number) => 
+    api.get(`/agents/kyc/verify-status/${clientUserId}`),
+  verifyExistingClient: (body: { clientUserId: number; confirmed: boolean; notes?: string }) =>
+    api.post('/agents/kyc/verify-existing', body),
+  getClientDocumentUrl: (clientUserId: number, docKey: 'id_front' | 'id_back') =>
+    `/agents/kyc/documents/${clientUserId}/${docKey}/view`,
+  
   // Agent Application Management
   listApplications: (params?: { 
     productKey?: string; 
@@ -1614,12 +1622,13 @@ export const AdminApi = {
   rejectApplication: (applicationId: number | string, body: { reason: string; notes?: string }) => 
     api.post(`/admin/applications/${applicationId}/transition`, { action: 'reject', notes: `${body.reason}${body.notes ? ` - ${body.notes}` : ''}` }),
   cancelApplication: (applicationId: number | string, body: { reason: string; notes?: string }) => api.post<{ success: boolean; applicationId: number; status: string; message: string }>(`/admin/applications/${applicationId}/cancel`, body),
-  exportApplicationsCSV: (productKey?: string, agentId?: string, fromDate?: string, toDate?: string) => {
+  exportApplicationsCSV: (productKey?: string, agentId?: string, fromDate?: string, toDate?: string, planType?: string) => {
     const params = new URLSearchParams();
     if (productKey) params.append('product', productKey);
     if (agentId) params.append('agentId', agentId);
     if (fromDate) params.append('fromDate', fromDate);
     if (toDate) params.append('toDate', toDate);
+    if (planType) params.append('planType', planType);
     const queryString = params.toString();
     return api.get(`/admin/applications/export/csv${queryString ? `?${queryString}` : ''}`, {
       responseType: 'text',
@@ -1798,6 +1807,18 @@ export const AdminApi = {
     api.post<{ ok: boolean; active: string; reloaded: boolean }>('/admin/email/credentials/activate', { name }),
   deleteEmailCredential: (name: string) =>
     api.delete(`/admin/email/credentials/${name}`),
+  
+  // Product Access Management
+  listProducts: () =>
+    api.get<{ products: any[] }>('/admin/products'),
+  getUserProductAccess: (userId: number | string) =>
+    api.get<{ userId: number; userEmail: string; products: any[]; totalCount: number }>(`/admin/users/${userId}/product-access`),
+  grantProductAccess: (userId: number | string, productId: number) =>
+    api.post<{ success: boolean; userId: number; productId: number; productName: string }>(`/admin/users/${userId}/product-access`, { productId }),
+  revokeProductAccess: (userId: number | string, productId: number) =>
+    api.delete<{ success: boolean; userId: number; productId: number }>(`/admin/users/${userId}/product-access/${productId}`),
+  getProductUsers: (productId: number | string) =>
+    api.get<{ productId: number; productName: string; users: any[]; totalCount: number }>(`/admin/products/${productId}/users`),
 };
 
 // ============================================

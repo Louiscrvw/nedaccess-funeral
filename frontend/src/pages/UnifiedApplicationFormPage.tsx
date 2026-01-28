@@ -366,7 +366,7 @@ function RepeaterEditor({
   maxItems?: number;
 }) {
   const methods = useForm();
-  const { control, reset, getValues, setValue } = methods as any;
+  const { control, reset, getValues, setValue, watch } = methods as any;
   const { fields: items, append, replace, update } = useFieldArray({ control, name: `${sectionKey}Items` });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -702,8 +702,8 @@ function RepeaterEditor({
               {fields.map((field) => {
                 const fieldPath = `${sectionKey}Editor.${field.key}`;
                 
-                // For repeater fields, check visibility based on current editor item's data
-                const editorData = getValues(`${sectionKey}Editor`) || {};
+                // For repeater fields, watch the editor data to make visibility reactive
+                const editorData = watch(`${sectionKey}Editor`) || {};
                 const visible = isFieldVisible(field, editorData, []);
                 
                 if (!visible) return null;
@@ -909,7 +909,31 @@ function RepeaterEditor({
                     setValue(`${sectionKey}Editor`, {});
                     setEditIndex(null);
                   }}
-                  disabled={editIndex === null && !!maxItems && savedRows.length >= maxItems}
+                  disabled={(() => {
+                    // Standard maxItems check
+                    const maxReached = editIndex === null && !!maxItems && savedRows.length >= maxItems;
+                    if (maxReached) return true;
+                    
+                    // Special check for dependants section: limit domestic workers to 5
+                    if (sectionKey === 'dependants') {
+                      const currentEditorData = watch(`${sectionKey}Editor`) || {};
+                      const isCurrentRowDomesticWorker = currentEditorData.relationship_to_you === 'employee';
+                      
+                      // Count existing domestic workers (exclude the row being edited if applicable)
+                      const existingDomesticWorkers = savedRows.filter((row: any, idx: number) => {
+                        // Skip the row being edited (we'll check that separately)
+                        if (editIndex !== null && idx === editIndex) return false;
+                        return row.relationship_to_you === 'employee';
+                      });
+                      
+                      // If adding a new domestic worker OR changing a non-domestic-worker to domestic worker
+                      if (isCurrentRowDomesticWorker && existingDomesticWorkers.length >= 5) {
+                        return true;
+                      }
+                    }
+                    
+                    return false;
+                  })()}
                 >
                   {editIndex === null ? `Add ${itemLabel || 'Row'}` : `Update ${itemLabel || 'Row'}`}
                 </Button>
@@ -925,6 +949,25 @@ function RepeaterEditor({
                   Clear
                 </Button>
               </Stack>
+              
+              {sectionKey === 'dependants' && (() => {
+                const currentEditorData = watch(`${sectionKey}Editor`) || {};
+                const isCurrentRowDomesticWorker = currentEditorData.relationship_to_you === 'employee';
+                
+                const existingDomesticWorkers = savedRows.filter((row: any, idx: number) => {
+                  if (editIndex !== null && idx === editIndex) return false;
+                  return row.relationship_to_you === 'employee';
+                });
+                
+                if (isCurrentRowDomesticWorker && existingDomesticWorkers.length >= 5) {
+                  return (
+                    <Alert severity="warning" sx={{ mt: 1 }}>
+                      Maximum of 5 domestic workers reached. You cannot add more domestic workers.
+                    </Alert>
+                  );
+                }
+                return null;
+              })()}
             </Stack>
           </CardContent>
         </Card>
@@ -1653,20 +1696,6 @@ export function UnifiedApplicationFormPage() {
     return schemaLoading;
   }, [editMode, editApplicationId, existingAppLoading, schemaLoading]);
 
-  // Debug logging for form schema loading state
-  useEffect(() => {
-    console.log('[UNIFIED_FORM_DEBUG]', {
-      isAgentMode,
-      selectedProduct: selectedProduct?.key || null,
-      selectedClient: selectedClient?.id || null,
-      activeStep,
-      schemaLoading,
-      hasFormSchema: !!formSchema,
-      schemaError: schemaError ? String(schemaError) : null,
-      editMode,
-      applicationId
-    });
-  }, [isAgentMode, selectedProduct, selectedClient, activeStep, schemaLoading, formSchema, schemaError, editMode, applicationId]);
 
   // Apply schema default values when form schema loads
   useEffect(() => {
@@ -2366,7 +2395,8 @@ export function UnifiedApplicationFormPage() {
           
           logger.info('AGENT_PREFILL', 'Client prefill data fetched successfully', { 
             fieldsCount: Object.keys(prefilledData).length,
-            appliedFields 
+            appliedFields,
+            prefilledData // Log the actual data to see values
           });
           
           // Set prefilled data to local state - don't save to backend yet
@@ -3239,7 +3269,7 @@ export function UnifiedApplicationFormPage() {
             {!editMode && prefilledFields.length > 0 && !isPrefilling && !prefillError && (
               <Alert severity="success" sx={{ mb: 2, borderLeft: 4, borderColor: 'success.main' }}>
                 <Typography variant="body2" fontWeight={600}>
-                  [OK] {prefilledFields.length} field{prefilledFields.length !== 1 ? 's' : ''} pre-filled from client's verified data
+                  {prefilledFields.length} field{prefilledFields.length !== 1 ? 's' : ''} pre-filled from client's verified data
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   Data was populated from the client's KYC profile. You can review and edit if needed.
@@ -3296,13 +3326,6 @@ export function UnifiedApplicationFormPage() {
                   if (currentSection.type === 'repeater') {
                     // Get section items from sectionDataMap - ensure we get latest data
                     const sectionItems = sectionDataMap[currentSection.key] || [];
-                    
-                    console.log('[REPEATER_RENDER]', {
-                      sectionKey: currentSection.key,
-                      sectionItems,
-                      itemCount: sectionItems.length,
-                      allSectionDataMap: sectionDataMap
-                    });
                     
                     return (
                       <Box>

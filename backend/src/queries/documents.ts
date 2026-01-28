@@ -162,6 +162,26 @@ export async function checkApplicationDocumentExists(documentId: number, isAgent
 }
 
 /**
+ * Get application document with product_id (for authorization checks)
+ * Joins with applications table to get the product_id
+ * @param documentId - Application document ID
+ * @returns Document row with product_id or empty array if not found
+ */
+export async function getApplicationDocumentWithProductId(documentId: number): Promise<Array<{ id: string; application_id: string; product_id: string; doc_key: string }>> {
+	return runQuery<Array<{ id: string; application_id: string; product_id: string; doc_key: string }>>(
+		`SELECT TOP 1 
+			ad.id, 
+			ad.application_id, 
+			a.product_id,
+			ad.doc_key
+		FROM application_documents ad
+		INNER JOIN applications a ON a.id = ad.application_id
+		WHERE ad.id = @0`,
+		[documentId]
+	);
+}
+
+/**
  * Get application documents with content
  * @param applicationId - Application ID
  * @param isAgentApplication - Whether this is an agent application (DEPRECATED: always uses unified table)

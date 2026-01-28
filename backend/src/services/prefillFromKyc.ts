@@ -163,6 +163,15 @@ export async function prefillFromKyc(applicationId: number, form: FormJson) {
     srcMap['employment.srcfunds_pension'] = emp.srcfunds_pension ?? false;
     srcMap['employment.srcfunds_other'] = emp.srcfunds_other ?? false;
     srcMap['employment.srcfunds_other_description'] = emp.srcfunds_other_description ?? null;
+    
+    // Build source of funds comma-separated list
+    const sources: string[] = [];
+    if (emp.srcfunds_salary) sources.push('Salary');
+    if (emp.srcfunds_business) sources.push('Business');
+    if (emp.srcfunds_investment) sources.push('Investment');
+    if (emp.srcfunds_pension) sources.push('Pension');
+    if (emp.srcfunds_other) sources.push(emp.srcfunds_other_description || 'Other');
+    srcMap['employment.source_of_funds'] = sources.length > 0 ? sources.join(', ') : null;
   }
 
   // Agent number (if application was created by an agent)

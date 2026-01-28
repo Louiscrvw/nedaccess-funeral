@@ -15,7 +15,12 @@ import {
   DialogActions,
   TextField,
   Stack,
-  Typography
+  Typography,
+  FormControl,
+  FormLabel,
+  RadioGroup,
+  FormControlLabel,
+  Radio
 } from '@mui/material';
 import { Download, ExpandMore, FolderZip, Description, CalendarMonth } from '@mui/icons-material';
 import { AdminApi } from '../../lib/api';
@@ -40,6 +45,7 @@ export const ExportCSVDropdown: FC = () => {
   });
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
+  const [planType, setPlanType] = useState<string>('standard');
 
   // Fetch products with applications
   const { data: productsData, isLoading: productsLoading } = useQuery({
@@ -66,7 +72,7 @@ export const ExportCSVDropdown: FC = () => {
     }
   };
 
-  const handleExport = async (productKey?: string, isZip: boolean = false, fromDate?: string, toDate?: string) => {
+  const handleExport = async (productKey?: string, isZip: boolean = false, fromDate?: string, toDate?: string, planType?: string) => {
     setAnchorEl(null);
     setLoading(true);
 
@@ -75,7 +81,7 @@ export const ExportCSVDropdown: FC = () => {
       if (isZip) {
         response = await AdminApi.exportApplicationsZip();
       } else {
-        response = await AdminApi.exportApplicationsCSV(productKey, undefined, fromDate, toDate);
+        response = await AdminApi.exportApplicationsCSV(productKey, undefined, fromDate, toDate, planType);
       }
 
       const contentDisposition = response.headers['content-disposition'];
@@ -104,9 +110,27 @@ export const ExportCSVDropdown: FC = () => {
       });
     } catch (err: any) {
       console.error('Export error:', err);
+      
+      // Try to parse error message
+      let errorMessage = 'Export failed';
+      if (err.response?.data) {
+        try {
+          // If response is text (JSON string), parse it
+          const errorData = typeof err.response.data === 'string' 
+            ? JSON.parse(err.response.data)
+            : err.response.data;
+          errorMessage = errorData.message || errorData.error || 'Export failed';
+        } catch (parseError) {
+          // If parsing fails, use the raw data or status text
+          errorMessage = err.response.data || err.response.statusText || 'Export failed';
+        }
+      } else if (err.message) {
+        errorMessage = err.message;
+      }
+
       setSnackbar({
         open: true,
-        message: err.response?.data?.message || 'Export failed',
+        message: errorMessage,
         severity: 'error'
       });
     } finally {
@@ -116,16 +140,18 @@ export const ExportCSVDropdown: FC = () => {
 
   const handleDateFilterExport = () => {
     setDateFilterDialog({ open: false, productKey: '', productName: '' });
-    handleExport(dateFilterDialog.productKey, false, fromDate, toDate);
-    // Reset date filters
+    handleExport(dateFilterDialog.productKey, false, fromDate, toDate, planType);
+    // Reset date filters and plan type
     setFromDate('');
     setToDate('');
+    setPlanType('standard');
   };
 
   const handleCloseDateDialog = () => {
     setDateFilterDialog({ open: false, productKey: '', productName: '' });
     setFromDate('');
     setToDate('');
+    setPlanType('standard');
   };
 
   return (
@@ -191,6 +217,25 @@ export const ExportCSVDropdown: FC = () => {
             Filter applications by submission date range (optional)
           </Typography>
           <Stack spacing={3}>
+            <FormControl component="fieldset">
+              <FormLabel component="legend" sx={{ mb: 1 }}>Plan Type</FormLabel>
+              <RadioGroup 
+                value={planType} 
+                onChange={(e) => setPlanType(e.target.value)}
+                row
+              >
+                <FormControlLabel 
+                  value="standard" 
+                  control={<Radio />} 
+                  label="Standard Plans (Individual/Family/Parents)" 
+                />
+                <FormControlLabel 
+                  value="extended" 
+                  control={<Radio />} 
+                  label="Extended Plans" 
+                />
+              </RadioGroup>
+            </FormControl>
             <TextField
               label="From Date"
               type="date"

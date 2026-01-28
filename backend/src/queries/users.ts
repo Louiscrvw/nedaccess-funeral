@@ -9,6 +9,17 @@ export async function findUserIdByUsername(username: string) {
 	return runQuery<any>('SELECT TOP 1 id FROM users WHERE username=@0', [username]);
 }
 
+/**
+ * List all users (for admin operations and scripts)
+ * @returns Array of all users with id, email, and roles
+ */
+export async function listAllUsers(): Promise<Array<{ id: string; email: string; roles: string }>> {
+	return runQuery<Array<{ id: string; email: string; roles: string }>>(
+		'SELECT id, email, roles FROM users ORDER BY email',
+		[]
+	);
+}
+
 export async function insertUserRegister(params: {
 	email: string;
 	username: string;
@@ -493,7 +504,17 @@ export async function updateUserRoles(
  */
 export async function getUserById(userId: string | number) {
 	return runQuery<any>(
-		'SELECT TOP 1 id, email, username, roles FROM users WHERE id=@0',
+		`SELECT TOP 1 
+			id, 
+			email, 
+			username, 
+			roles, 
+			kyc_status, 
+			kyc_passed_at, 
+			kyc_valid_until, 
+			onboarded_by_agent_id
+		FROM users 
+		WHERE id=@0`,
 		[userId]
 	);
 }

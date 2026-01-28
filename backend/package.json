@@ -31,6 +31,7 @@
     "check:flagged": "ts-node src/scripts/check-flagged-verifications.ts",
     "migrate:flagged": "ts-node src/scripts/migrate-flagged-verifications.ts",
     "migrate:flagged:emails": "ts-node src/scripts/migrate-flagged-verifications.ts --send-emails",
+    "fix:product-access-table": "ts-node src/scripts/fix-user-product-access-identity.ts",
     "cleanup:orphaned-users": "node dist/scripts/cleanupOrphanedAgentUsers.js",
     "test:endpoints": "node test-endpoints.js",
     "test:basic": "node test-runner.js",

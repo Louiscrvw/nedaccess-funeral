@@ -334,7 +334,7 @@ export function AgentClientDetailPage() {
                   )}
                   {client.kyc_status === 'PASSED' && (
                     <Typography variant="body2" color="success.main" sx={{ mt: 1 }}>
-                      âœ“ KYC verification completed successfully
+                      KYC verification completed successfully
                     </Typography>
                   )}
                 </Stack>

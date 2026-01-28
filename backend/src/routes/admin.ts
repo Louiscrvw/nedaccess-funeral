@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
+import { requireProductAccess, requireApplicationAccess } from '../middleware/productAccess';
 import { idempotency } from '../middleware/idempotency';
 import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
 import { config } from '../config/config';
-import { sealSecret, openSecret } from '../services/secrets';
 import { z } from 'zod';
 import crypto from 'node:crypto';
-import { updateReviewDecision, getPendingReviews, getUnresolvedHighRiskEvents } from '../services/reviewsAndRisk';
+import { updateReviewDecision } from '../services/reviewsAndRisk';
 import { sendKycPassed } from '../services/email';
 import { unlockAccount } from '../services/accountSecurity';
 import { cleanupUnverifiedUsers, getUnverifiedUserStats } from '../services/unverifiedUserCleanup';
@@ -27,7 +27,8 @@ import {
 	documents as QDocuments,
 	kycDocuments as QKycDocuments,
 	addresses as QAddresses,
-	employmentDetails as QEmploymentDetails
+	employmentDetails as QEmploymentDetails,
+	userProductAccess as QUserProductAccess
 } from '../queries';
 
 const router = Router();
@@ -298,6 +299,207 @@ router.put('/users/:userId/roles', requireAuth, requireRole('admin'), idempotenc
     // eslint-disable-next-line no-console
     console.error('[ADMIN] Update user roles failed:', err);
     return res.status(500).json({ error: 'update_roles_failed' });
+  }
+});
+
+// GET /admin/users/:userId/product-access - Get products accessible by a user
+router.get('/users/:userId/product-access', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const userId = req.params.userId;
+    if (!userId) {
+      return res.status(400).json({ error: 'user_id_required' });
+    }
+
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+    // Check if user exists
+    const userRows = await QUsers.getUserById(userId);
+    if (!userRows.length) {
+      return res.status(404).json({ error: 'user_not_found' });
+    }
+
+    // Get authorized products
+    const products = await QUserProductAccess.getAuthorizedProducts(userId);
+    const accessCount = await QUserProductAccess.getUserAccessCount(userId);
+
+    return res.json({
+      userId: Number(userId),
+      userEmail: userRows[0].email,
+      products,
+      totalCount: accessCount,
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[ADMIN] Get user product access failed:', err);
+    return res.status(500).json({ error: 'get_product_access_failed' });
+  }
+});
+
+// POST /admin/users/:userId/product-access - Grant product access to a user
+router.post('/users/:userId/product-access', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
+  try {
+    const userId = req.params.userId;
+    if (!userId) {
+      return res.status(400).json({ error: 'user_id_required' });
+    }
+
+    const body = z.object({
+      productId: z.coerce.number().int().positive(),
+    }).safeParse(req.body);
+
+    if (!body.success) {
+      return res.status(400).json({ 
+        error: 'invalid_request', 
+        details: body.error.format() 
+      });
+    }
+
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+    // Check if user exists
+    const userRows = await QUsers.getUserById(userId);
+    if (!userRows.length) {
+      return res.status(404).json({ error: 'user_not_found' });
+    }
+
+    // Check if product exists
+    const productRows = await QProducts.getProductById(body.data.productId);
+    if (!productRows.length) {
+      return res.status(404).json({ error: 'product_not_found' });
+    }
+
+    // Grant access (idempotent - won't fail if already granted)
+    await QUserProductAccess.grantProductAccess(userId, body.data.productId, req.user!.id);
+
+    // Audit log
+    await audit({
+      actorId: req.user!.id,
+      action: 'user.product_access_granted',
+      resourceType: 'user',
+      resourceId: String(userId),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { 
+        productId: body.data.productId,
+        productName: productRows[0].name,
+        userEmail: userRows[0].email 
+      }
+    });
+
+    return res.json({
+      success: true,
+      userId: Number(userId),
+      productId: body.data.productId,
+      productName: productRows[0].name,
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[ADMIN] Grant product access failed:', err);
+    return res.status(500).json({ error: 'grant_product_access_failed' });
+  }
+});
+
+// DELETE /admin/users/:userId/product-access/:productId - Revoke product access from a user
+router.delete('/users/:userId/product-access/:productId', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const userId = req.params.userId;
+    const productId = req.params.productId;
+    
+    if (!userId || !productId) {
+      return res.status(400).json({ error: 'user_id_and_product_id_required' });
+    }
+
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+    // Check if user exists
+    const userRows = await QUsers.getUserById(userId);
+    if (!userRows.length) {
+      return res.status(404).json({ error: 'user_not_found' });
+    }
+
+    // Check if product exists
+    const productRows = await QProducts.getProductById(Number(productId));
+    if (!productRows.length) {
+      return res.status(404).json({ error: 'product_not_found' });
+    }
+
+    // Revoke access
+    await QUserProductAccess.revokeProductAccess(userId, productId);
+
+    // Audit log
+    await audit({
+      actorId: req.user!.id,
+      action: 'user.product_access_revoked',
+      resourceType: 'user',
+      resourceId: String(userId),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { 
+        productId: Number(productId),
+        productName: productRows[0].name,
+        userEmail: userRows[0].email 
+      }
+    });
+
+    return res.json({
+      success: true,
+      userId: Number(userId),
+      productId: Number(productId),
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[ADMIN] Revoke product access failed:', err);
+    return res.status(500).json({ error: 'revoke_product_access_failed' });
+  }
+});
+
+// GET /admin/products - List all products
+router.get('/products', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+    const products = await QProducts.listAllProducts();
+
+    return res.json({
+      products,
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[ADMIN] List products failed:', err);
+    return res.status(500).json({ error: 'list_products_failed' });
+  }
+});
+
+// GET /admin/products/:productId/users - Get all users with access to a product
+router.get('/products/:productId/users', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const productId = req.params.productId;
+    if (!productId) {
+      return res.status(400).json({ error: 'product_id_required' });
+    }
+
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+    // Check if product exists
+    const productRows = await QProducts.getProductById(Number(productId));
+    if (!productRows.length) {
+      return res.status(404).json({ error: 'product_not_found' });
+    }
+
+    // Get users with access
+    const users = await QUserProductAccess.getUsersWithProductAccess(productId);
+    const accessCount = await QUserProductAccess.getProductAccessCount(productId);
+
+    return res.json({
+      productId: Number(productId),
+      productName: productRows[0].name,
+      users,
+      totalCount: accessCount,
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[ADMIN] Get product users failed:', err);
+    return res.status(500).json({ error: 'get_product_users_failed' });
   }
 });
 
@@ -1512,7 +1714,7 @@ router.post('/applications/:id/override-verification', requireAuth, requireRole(
 // GET /admin/applications?page=&size=&q=&status=
 // Supports status filter: status=SUBMITTED,UNDER_REVIEW,APPROVED,REJECTED (comma-separated)
 // If no status specified, returns all non-DRAFT applications
-router.get('/applications', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/applications', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const page = Math.max(1, Number(req.query.page || 1));
@@ -1526,9 +1728,12 @@ router.get('/applications', requireAuth, requireRole('admin', 'ops'), async (req
       statuses = req.query.status.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
     }
 
+    // Get authorized product IDs for OPS users (undefined for admins = no restriction)
+    const authorizedProductIds = req.authorizedProductIds;
+
     const [items, totalRows] = await Promise.all([
-      QApplications.getApplicationsWithStatusFilter(statuses, searchQuery, offset, size),
-      QApplications.countApplicationsWithStatusFilter(statuses, searchQuery),
+      QApplications.getApplicationsWithStatusFilter(statuses, searchQuery, offset, size, authorizedProductIds),
+      QApplications.countApplicationsWithStatusFilter(statuses, searchQuery, authorizedProductIds),
     ]);
     const total = Number(totalRows[0]?.cnt || 0);
     const hasNext = offset + items.length < total;
@@ -1542,7 +1747,7 @@ router.get('/applications', requireAuth, requireRole('admin', 'ops'), async (req
 
 // GET /admin/applications/submitted?page=&size=&q=&status=&productKey=&agentId=&clientName=&fromDate=&toDate=
 // Returns applications filtered by status, product, agent, client name, and date range
-router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const page = Math.max(1, Number(req.query.page || 1));
@@ -1558,6 +1763,7 @@ router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), 
       clientName?: string;
       fromDate?: string;
       toDate?: string;
+      authorizedProductIds?: string[];
     } = {};
     
     if (typeof req.query.q === 'string') filters.searchQuery = `%${req.query.q}%`;
@@ -1567,6 +1773,11 @@ router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), 
     if (req.query.clientName) filters.clientName = req.query.clientName as string;
     if (req.query.fromDate) filters.fromDate = req.query.fromDate as string;
     if (req.query.toDate) filters.toDate = req.query.toDate as string;
+    
+    // Add authorized product IDs for OPS users
+    if (req.authorizedProductIds !== undefined) {
+      filters.authorizedProductIds = req.authorizedProductIds;
+    }
 
     const [items, totalRows] = await Promise.all([
       QApplications.getSubmittedApplicationsWithFilters(filters, offset, size),
@@ -1583,7 +1794,7 @@ router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), 
 });
 
 // GET /admin/applications/:id/full — answers, sections, documents (admin view)
-router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), requireApplicationAccess, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
@@ -1684,6 +1895,20 @@ router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRol
       return res.status(404).json({ error: 'application_not_found' });
     }
 
+    // ✅ PRODUCT ACCESS CHECK - OPS users can only export applications for authorized products
+    const userRoles = req.user?.roles || [];
+    const isOps = userRoles.includes('ops');
+    if (isOps && req.user?.id) {
+      const authorizedProductIds = await QUserProductAccess.getAuthorizedProductIds(req.user.id);
+      const productIdStr = String(result.app.product_id);
+      if (!authorizedProductIds.includes(productIdStr)) {
+        return res.status(403).json({ 
+          error: 'product_access_denied',
+          message: 'You do not have access to export applications for this product'
+        });
+      }
+    }
+
     // Check if it's a funeral cover application
     if (result.app.product_key !== 'funeral_cover') {
       return res.status(400).json({ 
@@ -1778,9 +2003,13 @@ router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRol
       }
     };
 
+    // Fetch branch lookup map for converting branch codes to names
+    const { dropdownValues: QDropdownValues } = await import('../queries');
+    const branchLookup = await QDropdownValues.getDropdownValueMapByCategory('bank_branch');
+    
     // Transform to CSV
     const { transformFuneralCoverToCSV } = await import('../services/funeralCoverExportTransformer');
-    const { csvContent, filename } = await transformFuneralCoverToCSV(appData);
+    const { csvContent, filename } = await transformFuneralCoverToCSV(appData, branchLookup);
     
     // Set headers for CSV download
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -1839,8 +2068,26 @@ router.post('/downloads/application-document', requireAuth, requireRole('admin',
   if (!body.success) return res.status(400).json({ error: 'invalid_request' });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const doc = await QDocuments.checkApplicationDocumentExists(body.data.applicationDocumentId);
-    if (!doc.length) return res.status(404).json({ error: 'document_not_found' });
+    
+    // Get document with product_id for authorization check
+    const docWithProduct = await QDocuments.getApplicationDocumentWithProductId(body.data.applicationDocumentId);
+    if (!docWithProduct.length) return res.status(404).json({ error: 'document_not_found' });
+    
+    const doc = docWithProduct[0];
+    if (!doc) return res.status(404).json({ error: 'document_not_found' });
+    
+    // Check product access for OPS users
+    const currentUser = req.user;
+    if (currentUser && currentUser.id) {
+      const userRoles = currentUser.roles || [];
+      if (userRoles.includes('ops') && !userRoles.includes('admin')) {
+        const hasAccess = await QUserProductAccess.hasProductAccess(currentUser.id, doc.product_id);
+        if (!hasAccess) {
+          return res.status(403).json({ error: 'access_denied', message: 'You do not have permission to access documents for this product' });
+        }
+      }
+    }
+    
     const exp = Math.floor(Date.now() / 1000) + body.data.ttlSec;
     const payload = `kind=appdoc&id=${body.data.applicationDocumentId}&exp=${exp}`;
     const secret = config.certificates.downloadSigningSecret || config.certificates.signingSecret || 'changeme';
@@ -1929,7 +2176,15 @@ router.get('/applications/export/csv-zip', requireAuth, requireRole('admin', 'op
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     // Get all products with applications
-    const products = await QProducts.getProductsWithApplicationsForExport();
+    let products = await QProducts.getProductsWithApplicationsForExport();
+    
+    // ✅ PRODUCT ACCESS CHECK - OPS users can only export authorized products
+    const userRoles = req.user?.roles || [];
+    const isOps = userRoles.includes('ops');
+    if (isOps && req.user?.id) {
+      const authorizedProductIds = await QUserProductAccess.getAuthorizedProductIds(req.user.id);
+      products = products.filter((p: any) => authorizedProductIds.includes(String(p.id)));
+    }
     
     if (products.length === 0) {
       return res.status(404).json({ error: 'no_applications_found' });
@@ -2017,6 +2272,26 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
     const agentId = req.query.agentId as string | undefined;
     const fromDate = req.query.fromDate as string | undefined;
     const toDate = req.query.toDate as string | undefined;
+    const planType = req.query.planType as string | undefined;
+
+    // ✅ PRODUCT ACCESS CHECK - OPS users can only export authorized products
+    const userRoles = req.user?.roles || [];
+    const isOps = userRoles.includes('ops');
+    let authorizedProductIds: string[] = [];
+    if (isOps && req.user?.id) {
+      authorizedProductIds = await QUserProductAccess.getAuthorizedProductIds(req.user.id);
+      
+      // If productKey filter is provided, check if user has access
+      if (productKey) {
+        const product = await QProducts.getProductByKey(productKey);
+        if (product && product.length > 0 && !authorizedProductIds.includes(String(product[0].id))) {
+          return res.status(403).json({ 
+            error: 'product_access_denied',
+            message: 'You do not have access to export applications for this product'
+          });
+        }
+      }
+    }
 
     // Special handling for funeral_cover - use specialized transformer
     if (productKey === 'funeral_cover') {
@@ -2027,6 +2302,12 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
       const { contactDetails: QContactDetails } = await import('../queries');
       const { addresses: QAddresses } = await import('../queries');
       const { employmentDetails: QEmployment } = await import('../queries');
+      const { dropdownValues: QDropdownValues } = await import('../queries');
+      
+      // Fetch branch lookup map (code -> label) from dropdown_values table
+      console.log('[CSV_EXPORT] Fetching branch lookup map...');
+      const branchLookup = await QDropdownValues.getDropdownValueMapByCategory('bank_branch');
+      console.log(`[CSV_EXPORT] Loaded ${branchLookup.size} bank branches`);
       
       const { applications } = await fetchAllApplicationsForExport(productKey, agentId, fromDate, toDate);
       
@@ -2135,8 +2416,22 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
             }
           };
           
+          // Filter by plan type
+          const planSelection = nestedAnswers.plan_selection || {};
+          const isExtendedPlan = planSelection.extended_plan === true;
+          
+          if (planType === 'extended' && !isExtendedPlan) {
+            // Exporting extended only, skip non-extended
+            console.log(`[CSV_EXPORT] Skipping app ${app.id}: Not an extended plan`);
+            continue;
+          } else if (planType !== 'extended' && isExtendedPlan) {
+            // Exporting standard only (or no filter), skip extended
+            console.log(`[CSV_EXPORT] Skipping app ${app.id}: Extended plan (will be exported separately)`);
+            continue;
+          }
+          
           // Transform this application to rows
-          const { rows, headers: h } = await transformFuneralCoverToRows(appData);
+          const { rows, headers: h } = await transformFuneralCoverToRows(appData, branchLookup);
           if (headers.length === 0) headers = h;
           allRows.push(...rows); // Each app may have multiple policies (rows)
           totalPolicies += rows.length;
@@ -2162,9 +2457,10 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
       
       // Return CSV
       const timestamp = new Date().toISOString().split('T')[0];
+      const planTypeSuffix = planType === 'extended' ? '_Extended' : '_Standard';
       const filename = agentId 
-        ? `agent_${agentId}_funeral_cover_${timestamp}.csv`
-        : `funeral_cover_${timestamp}.csv`;
+        ? `agent_${agentId}_funeral_cover${planTypeSuffix}_${timestamp}.csv`
+        : `funeral_cover${planTypeSuffix}_${timestamp}.csv`;
       
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -2177,7 +2473,16 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
     }
 
     // Generic export for other products
-    const { applications, columns, productName } = await fetchAllApplicationsForExport(productKey, agentId, fromDate, toDate);
+    let { applications, columns, productName } = await fetchAllApplicationsForExport(productKey, agentId, fromDate, toDate);
+
+    // ✅ PRODUCT ACCESS FILTER - For OPS users, filter applications by authorized products
+    if (isOps && authorizedProductIds.length > 0 && !productKey) {
+      // No specific product filter, so filter all applications by authorized products
+      applications = applications.filter((app: any) => {
+        const appProductId = String(app.product_id || app.productId);
+        return authorizedProductIds.includes(appProductId);
+      });
+    }
 
     if (applications.length === 0) {
       const dateRange = fromDate && toDate 
