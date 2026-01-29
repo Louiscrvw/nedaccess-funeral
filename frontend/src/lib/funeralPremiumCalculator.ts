@@ -340,6 +340,7 @@ export function calculateTotalPremium(
   
   if (isTruthy(parentsPlan)) {
     const parentsData = sectionDataMap['parents_details'] || {};
+    const overallCover = parentsData['overall_cover_amount'];
     
     // Process each parent type
     const parentTypes = [
@@ -349,34 +350,95 @@ export function calculateTotalPremium(
       { key: 'mother_in_law', role: 'Mother-in-Law' },
     ];
     
+    // Collect included parents with their details
+    const includedParents: Array<{ key: string; role: string; dob: string; firstName: string; age: number }> = [];
+    
     for (const { key, role } of parentTypes) {
       const include = parentsData[`include_${key}`];
       if (isTruthy(include)) {
         const dob = parentsData[`${key}_date_of_birth`] as string | undefined;
-        const cover = parentsData[`${key}_cover_amount`];
         const firstName = parentsData[`${key}_first_name`] as string || role;
         
-        if (dob && cover) {
+        if (dob) {
           const age = calculateAgeFromDOB(dob);
           
           if (age > 74) {
             errors.push(`${role} age (${age}) exceeds maximum of 74 years`);
           } else {
-            const premium = calculateParentPremium(age, Number(cover));
-            if (premium !== null) {
-              parentsPremium += premium;
-              const ageBand = getParentAgeBand(age);
-              parentsBreakdown.push({
-                role,
-                name: firstName,
-                age,
-                ageBand,
-                ageBandLabel: PARENT_AGE_BAND_LABELS[ageBand],
-                cover: Number(cover),
-                premium,
-              });
-            } else {
-              errors.push(`${role}: Invalid cover amount N$${cover}`);
+            includedParents.push({ key, role, dob, firstName, age });
+          }
+        }
+      }
+    }
+    
+    // If we have an overall cover amount, split it among included parents
+    if (overallCover && includedParents.length > 0) {
+      const totalCover = Number(overallCover);
+      let remainingCover = totalCover;
+      
+      // Split cover among parents (up to N$30,000 per parent/policy)
+      // This mirrors the backend policy generation logic
+      for (const parent of includedParents) {
+        if (remainingCover <= 0) break;
+        
+        // Calculate this parent's share (split evenly, capped at policy max)
+        const idealShare = Math.ceil(remainingCover / (includedParents.length - includedParents.indexOf(parent)));
+        const parentCover = Math.min(idealShare, MAX_COVER_PER_POLICY_STANDARD);
+        
+        // Find closest valid cover amount
+        let closestCover = 5000;
+        for (const validCover of VALID_COVER_AMOUNTS_STANDARD) {
+          if (validCover <= parentCover) {
+            closestCover = validCover;
+          }
+        }
+        
+        const premium = calculateParentPremium(parent.age, closestCover);
+        if (premium !== null) {
+          parentsPremium += premium;
+          const ageBand = getParentAgeBand(parent.age);
+          parentsBreakdown.push({
+            role: parent.role,
+            name: parent.firstName,
+            age: parent.age,
+            ageBand,
+            ageBandLabel: PARENT_AGE_BAND_LABELS[ageBand],
+            cover: closestCover,
+            premium,
+          });
+          
+          remainingCover -= closestCover;
+        } else {
+          errors.push(`${parent.role}: Invalid cover amount N$${closestCover}`);
+        }
+      }
+    } else {
+      // Fallback: Try individual cover amounts per parent (legacy support)
+      for (const { key, role } of parentTypes) {
+        const include = parentsData[`include_${key}`];
+        if (isTruthy(include)) {
+          const dob = parentsData[`${key}_date_of_birth`] as string | undefined;
+          const cover = parentsData[`${key}_cover_amount`];
+          const firstName = parentsData[`${key}_first_name`] as string || role;
+          
+          if (dob && cover) {
+            const age = calculateAgeFromDOB(dob);
+            
+            if (age <= 74) {
+              const premium = calculateParentPremium(age, Number(cover));
+              if (premium !== null) {
+                parentsPremium += premium;
+                const ageBand = getParentAgeBand(age);
+                parentsBreakdown.push({
+                  role,
+                  name: firstName,
+                  age,
+                  ageBand,
+                  ageBandLabel: PARENT_AGE_BAND_LABELS[ageBand],
+                  cover: Number(cover),
+                  premium,
+                });
+              }
             }
           }
         }

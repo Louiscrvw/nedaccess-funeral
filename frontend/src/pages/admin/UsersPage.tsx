@@ -336,13 +336,13 @@ export default function UsersPage() {
                     }}
                     input={<OutlinedInput />}
                     renderValue={(selected) => {
-                      const products = productsQuery.data || [];
+                      const products = productsQuery.data?.products || [];
                       return (selected as number[])
                         .map((id: number) => products.find((p: any) => p.id === id)?.name || `Product ${id}`)
                         .join(', ');
                     }}
                   >
-                    {(productsQuery.data || []).map((product: any) => (
+                    {(productsQuery.data?.products || []).map((product: any) => (
                       <MenuItem key={product.id} value={product.id}>
                         <Checkbox checked={newUserProductIds.includes(product.id)} />
                         {product.name}
@@ -474,13 +474,13 @@ export default function UsersPage() {
                         }}
                         input={<OutlinedInput />}
                         renderValue={(selected) => {
-                          const products = productsQuery.data || [];
+                          const products = productsQuery.data?.products || [];
                           return (selected as number[])
                             .map((id: number) => products.find((p: any) => p.id === id)?.name || `Product ${id}`)
                             .join(', ');
                         }}
                       >
-                        {(productsQuery.data || []).map((product: any) => (
+                        {(productsQuery.data?.products || []).map((product: any) => (
                           <MenuItem key={product.id} value={product.id}>
                             <Checkbox checked={selectedProductIds.includes(product.id)} />
                             {product.name}

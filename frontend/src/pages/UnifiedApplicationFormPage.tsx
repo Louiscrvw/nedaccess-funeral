@@ -1817,9 +1817,9 @@ export function UnifiedApplicationFormPage() {
   // Helper function to calculate policy split (mirrors backend logic)
   const calculatePolicySplit = useCallback((
     totalAmount: number,
-    planType: 'individual' | 'family' | 'extended'
+    planType: 'individual' | 'family' | 'parents' | 'extended'
   ): Array<{ amount: number; planType: string }> => {
-    const maxPerPolicy = planType === 'extended' ? 20000 : 30000;
+    const maxPerPolicy = planType === 'extended' ? 20000 : 30000; // Parents use same 30k limit as family
     const fullPolicies = Math.floor(totalAmount / maxPerPolicy);
     const remainder = totalAmount % maxPerPolicy;
     
@@ -1857,6 +1857,8 @@ export function UnifiedApplicationFormPage() {
     individual_cover: formData?.['plan_selection.individual_cover'] || formData?.['individual_cover'],
     family_plan: formData?.['plan_selection.family_plan'] || formData?.['family_plan'],
     family_cover: formData?.['plan_selection.family_cover'] || formData?.['family_cover'],
+    parents_plan: formData?.['plan_selection.parents_plan'] || formData?.['parents_plan'],
+    parents_cover: formData?.['parents_details.overall_cover_amount'] || formData?.['overall_cover_amount'],
     extended_plan: formData?.['plan_selection.extended_plan'] || formData?.['extended_plan'],
     extended_cover: formData?.['plan_selection.extended_cover'] || formData?.['extended_cover']
   }), [
@@ -1868,6 +1870,10 @@ export function UnifiedApplicationFormPage() {
     formData?.['family_plan'],
     formData?.['plan_selection.family_cover'],
     formData?.['family_cover'],
+    formData?.['plan_selection.parents_plan'],
+    formData?.['parents_plan'],
+    formData?.['parents_details.overall_cover_amount'],
+    formData?.['overall_cover_amount'],
     formData?.['plan_selection.extended_plan'],
     formData?.['extended_plan'],
     formData?.['plan_selection.extended_cover'],
@@ -1883,6 +1889,8 @@ export function UnifiedApplicationFormPage() {
     const individualCover = planSelection.individual_cover;
     const familyPlan = planSelection.family_plan;
     const familyCover = planSelection.family_cover;
+    const parentsPlan = planSelection.parents_plan;
+    const parentsCover = planSelection.parents_cover;
     const extendedPlan = planSelection.extended_plan;
     const extendedCover = planSelection.extended_cover;
     
@@ -1899,31 +1907,46 @@ export function UnifiedApplicationFormPage() {
       return;
     }
     
-    let totalAmount = 0;
-    let planType: 'individual' | 'family' | 'extended' | null = null;
+    // Collect all selected plans (multiple plans can be selected at once)
+    const selectedPlans: Array<{ amount: number; planType: 'individual' | 'family' | 'parents' | 'extended' }> = [];
     
     if (individualPlan && individualCover) {
-      totalAmount = Number(individualCover);
-      planType = 'individual';
-      logger.info('AGENT_WIZARD', 'Individual plan selected', { totalAmount, planType });
-    } else if (familyPlan && familyCover) {
-      totalAmount = Number(familyCover);
-      planType = 'family';
-      logger.info('AGENT_WIZARD', 'Family plan selected', { totalAmount, planType });
-    } else if (extendedPlan && extendedCover) {
-      totalAmount = Number(extendedCover);
-      planType = 'extended';
-      logger.info('AGENT_WIZARD', 'Extended plan selected', { totalAmount, planType });
+      selectedPlans.push({ amount: Number(individualCover), planType: 'individual' });
+      logger.info('AGENT_WIZARD', 'Individual plan selected', { amount: individualCover });
     }
     
-    if (totalAmount > 0 && planType) {
-      // Calculate split
-      const policies = calculatePolicySplit(totalAmount, planType);
-      const totalPolicies = policies.length;
+    if (familyPlan && familyCover) {
+      selectedPlans.push({ amount: Number(familyCover), planType: 'family' });
+      logger.info('AGENT_WIZARD', 'Family plan selected', { amount: familyCover });
+    }
+    
+    if (parentsPlan && parentsCover) {
+      selectedPlans.push({ amount: Number(parentsCover), planType: 'parents' as any }); // Parents plan distinct from family
+      logger.info('AGENT_WIZARD', 'Parents plan selected', { amount: parentsCover });
+    }
+    
+    if (extendedPlan && extendedCover) {
+      selectedPlans.push({ amount: Number(extendedCover), planType: 'extended' });
+      logger.info('AGENT_WIZARD', 'Extended plan selected', { amount: extendedCover });
+    }
+    
+    if (selectedPlans.length > 0) {
+      // Calculate split for each selected plan and combine
+      let allPolicies: Array<{ amount: number; planType: string }> = [];
+      let breakdownParts: string[] = [];
       
-      const breakdown = policies
-        .map((p, idx) => `Policy ${idx + 1}: N$${p.amount.toLocaleString()}`)
-        .join(', ');
+      for (const plan of selectedPlans) {
+        const policies = calculatePolicySplit(plan.amount, plan.planType);
+        const planLabel = plan.planType === 'individual' ? 'Individual' : 
+                         plan.planType === 'family' ? 'Family' :
+                         plan.planType === 'parents' ? 'Parents' : 'Extended';
+        
+        breakdownParts.push(`${planLabel}: ${policies.length} ${policies.length === 1 ? 'policy' : 'policies'}`);
+        allPolicies.push(...policies);
+      }
+      
+      const totalPolicies = allPolicies.length;
+      const breakdown = breakdownParts.join('; ');
       
       // Update form data with preview
       setFormData(prev => ({
@@ -1953,20 +1976,18 @@ export function UnifiedApplicationFormPage() {
           return prev;
         }
         
-        // Generate new policies (for new applications, empty sections, or TEMP policies)
-        const policyNumbers = generateTemporaryPolicyNumbers(policies.length);
-        const planTypeCapitalized = planType.charAt(0).toUpperCase() + planType.slice(1);
+        // Generate new policies from all selected plans (for new applications, empty sections, or TEMP policies)
+        const policyNumbers = generateTemporaryPolicyNumbers(allPolicies.length);
         
-        const generatedPolicies = policies.map((p, idx) => ({
+        const generatedPolicies = allPolicies.map((p, idx) => ({
           policy_number: policyNumbers[idx],
           cover_amount: p.amount,
-          plan_type: planTypeCapitalized,
+          plan_type: p.planType.charAt(0).toUpperCase() + p.planType.slice(1), // Capitalize
           policy_status: 'draft'
         }));
         
-        logger.info('AGENT_WIZARD', 'Generated policies for repeater', {
-          totalAmount,
-          planType,
+        logger.info('AGENT_WIZARD', 'Generated policies for all selected plans', {
+          selectedPlans: selectedPlans.map(sp => `${sp.planType}: N$${sp.amount}`),
           totalPolicies,
           policyCount: generatedPolicies.length,
           isEditMode: editMode,
@@ -1991,9 +2012,8 @@ export function UnifiedApplicationFormPage() {
         return updated;
       });
       
-      logger.info('AGENT_WIZARD', 'Policy split calculated', {
-        totalAmount,
-        planType,
+      logger.info('AGENT_WIZARD', 'Policy split calculated for all selected plans', {
+        selectedPlans: selectedPlans.map(sp => `${sp.planType}: N$${sp.amount}`),
         totalPolicies,
         breakdown
       });
@@ -2073,10 +2093,11 @@ export function UnifiedApplicationFormPage() {
     
     // Populate parents_details from formData
     const parentsFields = [
-      'include_father', 'father_first_name', 'father_date_of_birth', 'father_cover_amount',
-      'include_mother', 'mother_first_name', 'mother_date_of_birth', 'mother_cover_amount',
-      'include_father_in_law', 'father_in_law_first_name', 'father_in_law_date_of_birth', 'father_in_law_cover_amount',
-      'include_mother_in_law', 'mother_in_law_first_name', 'mother_in_law_date_of_birth', 'mother_in_law_cover_amount',
+      'overall_cover_amount',
+      'include_father', 'father_first_name', 'father_surname', 'father_id_number', 'father_date_of_birth', 'father_age_band',
+      'include_mother', 'mother_first_name', 'mother_surname', 'mother_id_number', 'mother_date_of_birth', 'mother_age_band',
+      'include_father_in_law', 'father_in_law_first_name', 'father_in_law_surname', 'father_in_law_id_number', 'father_in_law_date_of_birth', 'father_in_law_age_band',
+      'include_mother_in_law', 'mother_in_law_first_name', 'mother_in_law_surname', 'mother_in_law_id_number', 'mother_in_law_date_of_birth', 'mother_in_law_age_band',
     ];
     
     for (const field of parentsFields) {

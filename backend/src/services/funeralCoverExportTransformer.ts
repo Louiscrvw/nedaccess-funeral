@@ -868,7 +868,7 @@ export async function transformFuneralCoverToRows(
   const policies = extractPolicies(appData.answers);
   
   if (policies.length === 0) {
-    throw new Error('No generated policies found in application');
+    throw new Error(`No generated policies found in application. This may be an old application that needs to be edited to regenerate policies. Plan type: ${planType}`);
   }
   
   let rows: any[];

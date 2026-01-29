@@ -2437,7 +2437,7 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
           totalPolicies += rows.length;
           console.log(`[CSV_EXPORT] App ${app.id}: ${rows.length} policies`);
         } catch (appError: any) {
-          console.error(`[CSV_EXPORT] Error transforming app ${app.id}:`, appError.message);
+          console.error(`[CSV_EXPORT] ⚠️  Skipping app ${app.id}: ${appError.message}`);
           // Continue with other applications
         }
       }

@@ -332,6 +332,14 @@
       },
       "fields": [
         {
+          "key": "overall_cover_amount",
+          "label": "Cover Amount (for all parents)",
+          "type": "dropdown",
+          "optionsCategory": "cover_amounts",
+          "required": true,
+          "helperText": "This cover amount applies to all parents included in this plan"
+        },
+        {
           "key": "include_father",
           "label": "Include Father?",
           "type": "boolean"
@@ -408,22 +416,6 @@
           "label": "Father's Age Band",
           "type": "dropdown",
           "optionsCategory": "parent_age_bands",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
-            ]
-          }
-        },
-        {
-          "key": "father_cover_amount",
-          "label": "Father's Cover Amount",
-          "type": "dropdown",
-          "optionsCategory": "cover_amounts",
           "visibleWhen": {
             "all": [
               { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
@@ -524,22 +516,6 @@
           }
         },
         {
-          "key": "mother_cover_amount",
-          "label": "Mother's Cover Amount",
-          "type": "dropdown",
-          "optionsCategory": "cover_amounts",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
-            ]
-          }
-        },
-        {
           "key": "include_father_in_law",
           "label": "Include Father-in-Law?",
           "type": "boolean"
@@ -628,22 +604,6 @@
           }
         },
         {
-          "key": "father_in_law_cover_amount",
-          "label": "Father-in-Law's Cover Amount",
-          "type": "dropdown",
-          "optionsCategory": "cover_amounts",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
-            ]
-          }
-        },
-        {
           "key": "include_mother_in_law",
           "label": "Include Mother-in-Law?",
           "type": "boolean"
@@ -720,22 +680,6 @@
           "label": "Mother-in-Law's Age Band",
           "type": "dropdown",
           "optionsCategory": "parent_age_bands",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
-            ]
-          },
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
-            ]
-          }
-        },
-        {
-          "key": "mother_in_law_cover_amount",
-          "label": "Mother-in-Law's Cover Amount",
-          "type": "dropdown",
-          "optionsCategory": "cover_amounts",
           "visibleWhen": {
             "all": [
               { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
