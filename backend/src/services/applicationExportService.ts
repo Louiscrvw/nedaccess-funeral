@@ -124,7 +124,7 @@ export class ApplicationExportService {
     
     const { applications: QApps } = await import('../queries');
     const tableName = result.isAgentApplication ? 'agent_applications' : 'applications';
-    const answersTable = result.isAgentApplication ? 'agent_application_answers' : 'application_answers';
+    const answersTable = 'application_answers'; // Unified table for all applications
     
     const apps = await QApps.getApplicationForSftpExport(Number(applicationId), tableName);
 

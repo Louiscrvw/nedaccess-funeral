@@ -17,7 +17,7 @@ export async function getKycReviewsByStatus(
 		`SELECT kr.*, ks.user_id
 		 FROM kyc_reviews kr
 		 LEFT JOIN kyc_sessions ks ON ks.id = kr.kyc_session_id
-		 WHERE kr.status = @0
+		 WHERE kr.review_status = @0
 		 ORDER BY kr.updated_at DESC
 		 OFFSET @1 ROWS FETCH NEXT @2 ROWS ONLY`,
 		[status, offset, limit]

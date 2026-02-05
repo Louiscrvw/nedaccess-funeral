@@ -101,6 +101,9 @@ export function OcrReviewsPage() {
   return (
     <Container maxWidth="xl" sx={{ py: 4 }}>
       <Stack spacing={3}>
+        <Alert severity="info" sx={{ borderRadius: 2 }}>
+          OCR processing can be disabled when AWS is unavailable. When disabled, documents require manual review and no new OCR data will be generated.
+        </Alert>
         {/* Header */}
         <Box>
           <Typography variant="h4" fontWeight={600} gutterBottom>

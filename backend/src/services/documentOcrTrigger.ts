@@ -1,4 +1,5 @@
 import { AppDataSource } from '../config/typeorm.ops';
+import { env } from '../config/env';
 import { processDocument, createPendingOcrRecord, type OcrConfig } from './documentOcrService';
 import { getOcrQueue, isOcrQueueAvailable } from '../config/queue';
 import { audit } from './audit';
@@ -27,6 +28,10 @@ interface FormDefinition {
  */
 export async function triggerDocumentOcr(applicationId: number, newState: string, forceAllDocuments: boolean = false): Promise<void> {
   try {
+    if (!env.OCR_ENABLED) {
+      console.log('[OCR_TRIGGER] OCR disabled - skipping OCR processing');
+      return;
+    }
     console.log(`[OCR_TRIGGER] Checking for OCR triggers for application ${applicationId} in state ${newState}`);
 
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();

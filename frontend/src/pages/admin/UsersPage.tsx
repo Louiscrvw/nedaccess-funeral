@@ -80,13 +80,15 @@ export default function UsersPage() {
         password: finalPassword, 
         cellPhone: '', 
         role: newRole,
+        privacyPolicyAccepted: true, // Admin-created users implicitly accept
+        awsConsentAccepted: true, // Admin-created users implicitly accept
         adminToken,
         createdByAdminId: adminId
       });
       
       // If OPS role and products selected, grant access
-      if (newRole === 'ops' && newUserProductIds.length > 0 && response.data.user?.id) {
-        const userId = response.data.user.id;
+      if (newRole === 'ops' && newUserProductIds.length > 0 && response.data.id) {
+        const userId = response.data.id; // ✅ FIX: Backend returns id directly, not user.id
         for (const productId of newUserProductIds) {
           await AdminApi.grantProductAccess(userId, productId);
         }

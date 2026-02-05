@@ -522,6 +522,23 @@ router.get('/applications/:id/documents/:docId/ocr', requireAuth, requireOwnerOr
       return res.status(404).json({ error: 'ocr_not_found', message: 'No OCR processing found for this document' });
     }
 
+    // Audit log for financial data access (compliance)
+    const { audit } = await import('../services/audit');
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'document.ocr.view',
+      resourceType: 'application_document',
+      resourceId: String(docId),
+      applicationId: String(applicationId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { 
+        docKey: docExists[0].doc_key,
+        hasOcrData: true,
+        ocrStatus: ocrResult.status,
+        requestId: req.id,
+      },
+    });
+
     return res.json({
       id: ocrResult.id,
       documentId: docId,

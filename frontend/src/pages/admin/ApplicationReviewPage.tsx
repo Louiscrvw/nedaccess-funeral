@@ -534,6 +534,25 @@ export function ApplicationReviewPage() {
                     Reject Application
                   </Button>
                 )}
+                {/* Reconsider button for REJECTED or REFERRED applications */}
+                {(status === 'REJECTED' || status === 'REFERRED') && (
+                  <Button
+                    variant="outlined"
+                    color="primary"
+                    onClick={() => {
+                      const reconsiderTransition = availableTransitions.find(
+                        t => t.action === 'reconsider_decision' || t.to === 'PENDING_CREDIT_APPROVAL'
+                      );
+                      if (reconsiderTransition) {
+                        setSelectedTransition(reconsiderTransition);
+                        setTransitionDialogOpen(true);
+                      }
+                    }}
+                    disabled={transitionMutation.isPending}
+                  >
+                    Reconsider Decision
+                  </Button>
+                )}
                 {canComplete && !canApprove && !canReject && (
                   <Button
                     variant="contained"

@@ -598,15 +598,15 @@ function transformForIndividualFamilyParent(
   const consultantFirstname = consultantNameParts.length > 1 ? consultantNameParts.slice(0, -1).join(' ') : consultantNameParts[0] || '';
   const consultantSurname = consultantNameParts.length > 1 ? consultantNameParts[consultantNameParts.length - 1] : '';
   
-  // Get postal address (type='POSTAL') - this should be line 1 (PO Box)
-  // Get residential address - this should be line 2
+  // Get postal address (type='POSTAL') for postal fields
+  // Get residential address for residential fields only
   const postalAddress = appData.applicant?.address?.find((addr: any) => addr.address_type === 'POSTAL');
   const residentialAddress = appData.applicant?.address?.find((addr: any) => addr.address_type === 'RESIDENTIAL');
   
   // Normalize PO Box format (add spaces) and use as address line 1
   const postalLine1 = normalizePOBox(postalAddress?.address_line_1 || '');
-  // Residential address as line 2
-  const postalLine2 = residentialAddress?.address_line_1 || '';
+  // Postal address line 2
+  const postalLine2 = postalAddress?.address_line_2 || '';
   
   // Map children to columns (reuse existing function from Extended format)
   const childrenCols = mapChildrenToColumns(
@@ -643,9 +643,9 @@ function transformForIndividualFamilyParent(
       tel_h: applicantCell, // Use cell for home phone
       email: toUpperCase(appData.applicant?.contact?.email || appData.applicant?.contact?.user_email || ''),
       postal_address1: toUpperCase(postalLine1), // PO Box (normalized)
-      postal_address2: toUpperCase(postalLine2), // Residential address
-      suburb: toUpperCase(residentialAddress?.suburb || ''),
-      town: toUpperCase(residentialAddress?.city || ''),
+      postal_address2: toUpperCase(postalLine2), // Postal address line 2
+      suburb: toUpperCase(postalAddress?.suburb || ''),
+      town: toUpperCase(postalAddress?.city || ''),
       code: toUpperCase(postalAddress?.postal_code || ''),
       employer: toUpperCase(appData.applicant?.employment?.employer_name || ''),
       occupation: toUpperCase(appData.applicant?.employment?.occupation || ''),
@@ -759,7 +759,7 @@ function transformForExtended(
   const postalAddress = appData.applicant?.address?.find((addr: any) => addr.address_type === 'POSTAL');
   const residentialAddress = appData.applicant?.address?.find((addr: any) => addr.address_type === 'RESIDENTIAL');
   const postalLine1 = normalizePOBox(postalAddress?.address_line_1 || '');
-  const postalLine2 = residentialAddress?.address_line_1 || '';
+  const postalLine2 = postalAddress?.address_line_2 || '';
   
   // Create one row per policy
   const rows: ExtendedFuneralCoverRow[] = [];
@@ -780,9 +780,9 @@ function transformForExtended(
       tel_h: applicantCell, // Use cell for tel_h
       email: toUpperCase(appData.applicant?.contact?.email || ''),
       postal_address1: toUpperCase(postalLine1), // PO Box (normalized)
-      postal_address2: toUpperCase(postalLine2), // Residential address
-      suburb: toUpperCase(residentialAddress?.suburb || ''),
-      town: toUpperCase(residentialAddress?.city || ''),
+      postal_address2: toUpperCase(postalLine2), // Postal address line 2
+      suburb: toUpperCase(postalAddress?.suburb || ''),
+      town: toUpperCase(postalAddress?.city || ''),
       code: toUpperCase(postalAddress?.postal_code || ''),
       employer: toUpperCase(appData.applicant?.employment?.employer_name || ''),
       occupation: toUpperCase(appData.applicant?.employment?.occupation || ''),

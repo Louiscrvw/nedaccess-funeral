@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Box,
   Card,
@@ -26,7 +26,16 @@ import {
   RadioGroup,
   Radio
 } from '@mui/material';
-import { Visibility, VisibilityOff, Email as EmailIcon } from '@mui/icons-material';
+import { 
+  Visibility, 
+  VisibilityOff, 
+  Email as EmailIcon,
+  Download as DownloadIcon,
+  Policy as PolicyIcon,
+  Cookie as CookieIcon,
+  Warning as WarningIcon,
+  DeleteForever as DeleteForeverIcon
+} from '@mui/icons-material';
 import { ProfileApi, LookupsApi, type CompleteProfileResponse } from '../lib/api';
 import { EmailChangeDialog } from '../components/profile/EmailChangeDialog';
 import { useAuthStore } from '../app/auth';
@@ -50,7 +59,7 @@ function TabPanel(props: TabPanelProps) {
       aria-labelledby={`profile-tab-${index}`}
       {...other}
     >
-      {value === index && <Box sx={{ py: 3 }}>{children}</Box>}
+      {value === index && <Box sx={{ py: { xs: 2, sm: 3 }, px: { xs: 0, sm: 0 }, overflowX: 'auto' }}>{children}</Box>}
     </div>
   );
 }
@@ -58,6 +67,11 @@ function TabPanel(props: TabPanelProps) {
 export default function ProfileSettingsPage() {
   const user = useAuthStore((s) => s.user);
   const location = useLocation();
+  const navigate = useNavigate();
+  
+  // Check if user is a regular user (not admin/agent/ops)
+  const userRoles = (user?.roles || ['user']) as string[];
+  const isRegularUser = userRoles.length === 1 && userRoles[0] === 'user';
   
   // If user is on /complete-profile, they were redirected due to incomplete profile
   // Start on the Contact tab (index 2) since that's typically what's missing
@@ -484,8 +498,8 @@ export default function ProfileSettingsPage() {
   }
 
   return (
-    <Box sx={{ maxWidth: 1200, mx: 'auto', p: { xs: 2, sm: 3 } }}>
-      <Typography variant="h4" sx={{ fontWeight: 700, mb: 3 }}>
+    <Box sx={{ maxWidth: 1200, mx: 'auto', p: { xs: 1, sm: 3 }, width: '100%', boxSizing: 'border-box' }}>
+      <Typography variant="h4" sx={{ fontWeight: 700, mb: 3, fontSize: { xs: '1.5rem', sm: '2rem' } }}>
         Profile Settings
       </Typography>
 
@@ -508,8 +522,21 @@ export default function ProfileSettingsPage() {
         </Alert>
       )}
 
-      <Card>
-        <CardContent>
+      {isRegularUser && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+            Profile Editing Disabled
+          </Typography>
+          <Typography variant="body2">
+            Profile information (Identity, Contact, Addresses, Employment) cannot be edited directly. 
+            This data is managed through the KYC verification process and application forms. 
+            You can still change your password in the Security tab.
+          </Typography>
+        </Alert>
+      )}
+
+      <Card sx={{ overflow: 'hidden' }}>
+        <CardContent sx={{ p: { xs: 2, sm: 3 }, '&:last-child': { pb: { xs: 2, sm: 3 } } }}>
           <Tabs
             value={activeTab}
             onChange={(_, newValue) => {
@@ -519,13 +546,23 @@ export default function ProfileSettingsPage() {
             }}
             variant="scrollable"
             scrollButtons="auto"
-            sx={{ borderBottom: 1, borderColor: 'divider' }}
+            sx={{ 
+              borderBottom: 1, 
+              borderColor: 'divider',
+              minHeight: { xs: 48, sm: 48 },
+              '& .MuiTab-root': {
+                minWidth: { xs: 80, sm: 120 },
+                fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                px: { xs: 1, sm: 2 }
+              }
+            }}
           >
             <Tab label="Security" />
             <Tab label="Identity" />
             <Tab label="Contact" />
             <Tab label="Addresses" />
             <Tab label="Employment" />
+            <Tab label="Privacy & Data" />
           </Tabs>
 
           {/* Security Tab */}
@@ -629,6 +666,7 @@ export default function ProfileSettingsPage() {
                     value={identityForm.title}
                     onChange={(e) => setIdentityForm({ ...identityForm, title: e.target.value })}
                     label="Title"
+                    disabled={isRegularUser}
                   >
                     <MenuItem value="Mr">Mr</MenuItem>
                     <MenuItem value="Mrs">Mrs</MenuItem>
@@ -643,6 +681,7 @@ export default function ProfileSettingsPage() {
                   value={identityForm.firstName}
                   onChange={(e) => setIdentityForm({ ...identityForm, firstName: e.target.value })}
                   fullWidth
+                  disabled={isRegularUser}
                 />
               </Stack>
 
@@ -652,6 +691,7 @@ export default function ProfileSettingsPage() {
                   value={identityForm.middleName}
                   onChange={(e) => setIdentityForm({ ...identityForm, middleName: e.target.value })}
                   fullWidth
+                  disabled={isRegularUser}
                 />
 
                 <TextField
@@ -659,6 +699,7 @@ export default function ProfileSettingsPage() {
                   value={identityForm.lastName}
                   onChange={(e) => setIdentityForm({ ...identityForm, lastName: e.target.value })}
                   fullWidth
+                  disabled={isRegularUser}
                 />
               </Stack>
 
@@ -694,6 +735,7 @@ export default function ProfileSettingsPage() {
                     value={identityForm.sex}
                     onChange={(e) => setIdentityForm({ ...identityForm, sex: e.target.value })}
                     label="Sex"
+                    disabled={isRegularUser}
                   >
                     <MenuItem value="M">Male</MenuItem>
                     <MenuItem value="F">Female</MenuItem>
@@ -706,6 +748,7 @@ export default function ProfileSettingsPage() {
                   value={identityForm.nationality}
                   onChange={(e) => setIdentityForm({ ...identityForm, nationality: e.target.value })}
                   fullWidth
+                  disabled={isRegularUser}
                 />
               </Stack>
 
@@ -718,6 +761,7 @@ export default function ProfileSettingsPage() {
                   value={identityForm.placeOfBirth}
                   onChange={(e) => setIdentityForm({ ...identityForm, placeOfBirth: e.target.value })}
                   fullWidth
+                  disabled={isRegularUser}
                 />
 
                 <TextField
@@ -725,6 +769,7 @@ export default function ProfileSettingsPage() {
                   value={identityForm.countryOfBirth}
                   onChange={(e) => setIdentityForm({ ...identityForm, countryOfBirth: e.target.value })}
                   fullWidth
+                  disabled={isRegularUser}
                 />
               </Stack>
 
@@ -734,6 +779,7 @@ export default function ProfileSettingsPage() {
                   value={identityForm.residenceStatus}
                   onChange={(e) => setIdentityForm({ ...identityForm, residenceStatus: e.target.value })}
                   label="Residence Status"
+                  disabled={isRegularUser}
                 >
                   <MenuItem value="CITIZEN">Citizen</MenuItem>
                   <MenuItem value="PERMANENT_RESIDENT">Permanent Resident</MenuItem>
@@ -748,6 +794,7 @@ export default function ProfileSettingsPage() {
                   value={identityForm.qualificationLevel}
                   onChange={(e) => setIdentityForm({ ...identityForm, qualificationLevel: e.target.value })}
                   label="Qualification Level"
+                  disabled={isRegularUser}
                 >
                   <MenuItem value="">Not specified</MenuItem>
                   <MenuItem value="Graduate">Graduate</MenuItem>
@@ -761,7 +808,7 @@ export default function ProfileSettingsPage() {
               <Divider sx={{ my: 3 }} />
               <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 2 }}>Compliance</Typography>
 
-              <FormControl component="fieldset">
+              <FormControl component="fieldset" disabled={isRegularUser}>
                 <FormLabel component="legend">Do you hold multiple citizenships?</FormLabel>
                 <RadioGroup
                   row
@@ -773,7 +820,7 @@ export default function ProfileSettingsPage() {
                 </RadioGroup>
               </FormControl>
 
-              <FormControl component="fieldset">
+              <FormControl component="fieldset" disabled={isRegularUser}>
                 <FormLabel component="legend">Are you a US Citizen?</FormLabel>
                 <RadioGroup
                   row
@@ -785,7 +832,7 @@ export default function ProfileSettingsPage() {
                 </RadioGroup>
               </FormControl>
 
-              <FormControl component="fieldset">
+              <FormControl component="fieldset" disabled={isRegularUser}>
                 <FormLabel component="legend">Do you have any Tax obligations, Tax liabilities or Tax outside of Namibia?</FormLabel>
                 <RadioGroup
                   row
@@ -810,6 +857,7 @@ export default function ProfileSettingsPage() {
                   placeholder="Please provide details about your multiple citizenships, US citizenship, or foreign tax obligations"
                   helperText={`${identityForm.complianceDetails.length} / 1000 characters`}
                   inputProps={{ maxLength: 1000 }}
+                  disabled={isRegularUser}
                 />
               )}
 
@@ -826,6 +874,7 @@ export default function ProfileSettingsPage() {
                       onChange={(e) => setIdentityForm({ ...identityForm, passportIssueDate: e.target.value })}
                       fullWidth
                       InputLabelProps={{ shrink: true }}
+                      disabled={isRegularUser}
                     />
 
                     <TextField
@@ -835,6 +884,7 @@ export default function ProfileSettingsPage() {
                       onChange={(e) => setIdentityForm({ ...identityForm, passportExpiryDate: e.target.value })}
                       fullWidth
                       InputLabelProps={{ shrink: true }}
+                      disabled={isRegularUser}
                     />
                   </Stack>
 
@@ -844,6 +894,7 @@ export default function ProfileSettingsPage() {
                       value={identityForm.passportIssuePlace}
                       onChange={(e) => setIdentityForm({ ...identityForm, passportIssuePlace: e.target.value })}
                       fullWidth
+                      disabled={isRegularUser}
                     />
 
                     <TextField
@@ -851,19 +902,22 @@ export default function ProfileSettingsPage() {
                       value={identityForm.passportIssueCountry}
                       onChange={(e) => setIdentityForm({ ...identityForm, passportIssueCountry: e.target.value })}
                       fullWidth
+                      disabled={isRegularUser}
                     />
                   </Stack>
                 </>
               )}
 
-              <Button
-                variant="contained"
-                onClick={handleIdentitySave}
-                disabled={saving}
-                sx={{ alignSelf: 'flex-start' }}
-              >
-                {saving ? <CircularProgress size={24} /> : 'Save Identity Information'}
-              </Button>
+              {!isRegularUser && (
+                <Button
+                  variant="contained"
+                  onClick={handleIdentitySave}
+                  disabled={saving}
+                  sx={{ alignSelf: 'flex-start' }}
+                >
+                  {saving ? <CircularProgress size={24} /> : 'Save Identity Information'}
+                </Button>
+              )}
             </Stack>
           </TabPanel>
 
@@ -872,7 +926,7 @@ export default function ProfileSettingsPage() {
             <Stack spacing={3}>
               <Typography variant="h6" sx={{ fontWeight: 600 }}>Contact Information</Typography>
 
-              <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-end' }}>
+              <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2, alignItems: { xs: 'stretch', sm: 'flex-end' } }}>
                 <TextField
                   label="Email Address"
                   value={contactForm.email}
@@ -880,14 +934,16 @@ export default function ProfileSettingsPage() {
                   fullWidth
                   helperText="Use the button to change your email"
                 />
-                <Button
-                  variant="outlined"
-                  startIcon={<EmailIcon />}
-                  onClick={() => setEmailDialogOpen(true)}
-                  sx={{ minWidth: 150, height: 56 }}
-                >
-                  Change Email
-                </Button>
+                {!isRegularUser && (
+                  <Button
+                    variant="outlined"
+                    startIcon={<EmailIcon />}
+                    onClick={() => setEmailDialogOpen(true)}
+                    sx={{ minWidth: { xs: '100%', sm: 150 }, height: 56 }}
+                  >
+                    Change Email
+                  </Button>
+                )}
               </Box>
 
               <PhoneInput
@@ -907,6 +963,7 @@ export default function ProfileSettingsPage() {
                 error={contactErrors.mobile}
                 countryCode={contactForm.mobileCountryCode}
                 fullWidth
+                disabled={isRegularUser}
               />
 
               <Divider sx={{ my: 2 }} />
@@ -918,6 +975,7 @@ export default function ProfileSettingsPage() {
                     <Checkbox
                       checked={contactForm.allowEmail}
                       onChange={(e) => setContactForm({ ...contactForm, allowEmail: e.target.checked })}
+                      disabled={isRegularUser}
                     />
                   }
                   label="Allow Email Communications"
@@ -928,6 +986,7 @@ export default function ProfileSettingsPage() {
                     <Checkbox
                       checked={contactForm.allowSms}
                       onChange={(e) => setContactForm({ ...contactForm, allowSms: e.target.checked })}
+                      disabled={isRegularUser}
                     />
                   }
                   label="Allow SMS Communications"
@@ -938,6 +997,7 @@ export default function ProfileSettingsPage() {
                     <Checkbox
                       checked={contactForm.allowPhone}
                       onChange={(e) => setContactForm({ ...contactForm, allowPhone: e.target.checked })}
+                      disabled={isRegularUser}
                     />
                   }
                   label="Allow Phone Communications"
@@ -948,20 +1008,23 @@ export default function ProfileSettingsPage() {
                     <Checkbox
                       checked={contactForm.allowDirectMail}
                       onChange={(e) => setContactForm({ ...contactForm, allowDirectMail: e.target.checked })}
+                      disabled={isRegularUser}
                     />
                   }
                   label="Allow Direct Mail"
                 />
               </Stack>
 
-              <Button
-                variant="contained"
-                onClick={handleContactSave}
-                disabled={saving}
-                sx={{ alignSelf: 'flex-start' }}
-              >
-                {saving ? <CircularProgress size={24} /> : 'Save Contact Information'}
-              </Button>
+              {!isRegularUser && (
+                <Button
+                  variant="contained"
+                  onClick={handleContactSave}
+                  disabled={saving}
+                  sx={{ alignSelf: 'flex-start' }}
+                >
+                  {saving ? <CircularProgress size={24} /> : 'Save Contact Information'}
+                </Button>
+              )}
             </Stack>
           </TabPanel>
 
@@ -979,6 +1042,7 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.unitNumber}
                       onChange={(e) => setResidentialForm({ ...residentialForm, unitNumber: e.target.value })}
                       fullWidth
+                      disabled={isRegularUser}
                     />
 
                     <TextField
@@ -986,6 +1050,7 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.buildingName}
                       onChange={(e) => setResidentialForm({ ...residentialForm, buildingName: e.target.value })}
                       fullWidth
+                      disabled={isRegularUser}
                     />
                   </Stack>
 
@@ -995,6 +1060,7 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.streetNumber}
                       onChange={(e) => setResidentialForm({ ...residentialForm, streetNumber: e.target.value })}
                       fullWidth
+                      disabled={isRegularUser}
                     />
 
                     <TextField
@@ -1002,6 +1068,7 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.streetName}
                       onChange={(e) => setResidentialForm({ ...residentialForm, streetName: e.target.value })}
                       fullWidth
+                      disabled={isRegularUser}
                     />
                   </Stack>
 
@@ -1010,6 +1077,7 @@ export default function ProfileSettingsPage() {
                     value={residentialForm.addressLine1}
                     onChange={(e) => setResidentialForm({ ...residentialForm, addressLine1: e.target.value })}
                     fullWidth
+                    disabled={isRegularUser}
                   />
 
                   <TextField
@@ -1017,6 +1085,7 @@ export default function ProfileSettingsPage() {
                     value={residentialForm.addressLine2}
                     onChange={(e) => setResidentialForm({ ...residentialForm, addressLine2: e.target.value })}
                     fullWidth
+                    disabled={isRegularUser}
                   />
 
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
@@ -1025,6 +1094,7 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.suburb}
                       onChange={(e) => setResidentialForm({ ...residentialForm, suburb: e.target.value })}
                       fullWidth
+                      disabled={isRegularUser}
                     />
 
                     <TextField
@@ -1032,6 +1102,7 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.city}
                       onChange={(e) => setResidentialForm({ ...residentialForm, city: e.target.value })}
                       fullWidth
+                      disabled={isRegularUser}
                     />
                   </Stack>
 
@@ -1051,9 +1122,10 @@ export default function ProfileSettingsPage() {
                         }
                       }}
                       isOptionEqualToValue={(option, value) => option.value === value?.value || option.label === value?.label}
-                      renderInput={(params) => <TextField {...params} label="Region" />}
+                      renderInput={(params) => <TextField {...params} label="Region" disabled={isRegularUser} />}
                       fullWidth
                       freeSolo
+                      disabled={isRegularUser}
                       onInputChange={(_, inputValue, reason) => {
                         if (reason === 'input') {
                           setResidentialForm({ ...residentialForm, region: inputValue });
@@ -1066,6 +1138,7 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.postalCode}
                       onChange={(e) => setResidentialForm({ ...residentialForm, postalCode: e.target.value })}
                       fullWidth
+                      disabled={isRegularUser}
                     />
                   </Stack>
 
@@ -1084,9 +1157,10 @@ export default function ProfileSettingsPage() {
                       }
                     }}
                     isOptionEqualToValue={(option, value) => option.value === value?.value || option.label === value?.label}
-                    renderInput={(params) => <TextField {...params} label="Country" />}
+                    renderInput={(params) => <TextField {...params} label="Country" disabled={isRegularUser} />}
                     fullWidth
                     freeSolo
+                    disabled={isRegularUser}
                     onInputChange={(_, inputValue, reason) => {
                       if (reason === 'input') {
                         setResidentialForm({ ...residentialForm, country: inputValue });
@@ -1094,14 +1168,16 @@ export default function ProfileSettingsPage() {
                     }}
                   />
 
-                  <Button
-                    variant="contained"
-                    onClick={() => handleAddressSave('RESIDENTIAL')}
-                    disabled={saving}
-                    sx={{ alignSelf: 'flex-start' }}
-                  >
-                    {saving ? <CircularProgress size={24} /> : 'Save Residential Address'}
-                  </Button>
+                  {!isRegularUser && (
+                    <Button
+                      variant="contained"
+                      onClick={() => handleAddressSave('RESIDENTIAL')}
+                      disabled={saving}
+                      sx={{ alignSelf: 'flex-start' }}
+                    >
+                      {saving ? <CircularProgress size={24} /> : 'Save Residential Address'}
+                    </Button>
+                  )}
                 </Stack>
               </Box>
 
@@ -1123,6 +1199,7 @@ export default function ProfileSettingsPage() {
                           postalAddressType: e.target.value as 'PO BOX' | 'PRIVATE BAG' 
                         })}
                         label="Address Type"
+                        disabled={isRegularUser}
                       >
                         <MenuItem value="PO BOX">PO BOX</MenuItem>
                         <MenuItem value="PRIVATE BAG">PRIVATE BAG</MenuItem>
@@ -1136,6 +1213,7 @@ export default function ProfileSettingsPage() {
                       fullWidth
                       placeholder="e.g., 12345"
                       helperText={`Will be saved as: ${postalForm.postalAddressType} ${postalForm.postalNumber || '...'}`}
+                      disabled={isRegularUser}
                     />
                   </Stack>
 
@@ -1146,16 +1224,19 @@ export default function ProfileSettingsPage() {
                     onChange={(e) => setPostalForm({ ...postalForm, addressLine2: e.target.value })}
                     fullWidth
                     placeholder="Additional address information"
+                    disabled={isRegularUser}
                   />
 
-                  <Button
-                    variant="contained"
-                    onClick={() => handleAddressSave('POSTAL')}
-                    disabled={saving}
-                    sx={{ alignSelf: 'flex-start' }}
-                  >
-                    {saving ? <CircularProgress size={24} /> : 'Save Postal Address'}
-                  </Button>
+                  {!isRegularUser && (
+                    <Button
+                      variant="contained"
+                      onClick={() => handleAddressSave('POSTAL')}
+                      disabled={saving}
+                      sx={{ alignSelf: 'flex-start' }}
+                    >
+                      {saving ? <CircularProgress size={24} /> : 'Save Postal Address'}
+                    </Button>
+                  )}
                 </Stack>
               </Box>
             </Stack>
@@ -1172,6 +1253,7 @@ export default function ProfileSettingsPage() {
                   value={employmentForm.employmentStatus}
                   onChange={(e) => setEmploymentForm({ ...employmentForm, employmentStatus: e.target.value })}
                   label="Employment Status"
+                  disabled={isRegularUser}
                 >
                   <MenuItem value="EMPLOYED">Employed</MenuItem>
                   <MenuItem value="SELF_EMPLOYED">Self-Employed</MenuItem>
@@ -1188,6 +1270,7 @@ export default function ProfileSettingsPage() {
                     value={employmentForm.occupation}
                     onChange={(e) => setEmploymentForm({ ...employmentForm, occupation: e.target.value })}
                     fullWidth
+                    disabled={isRegularUser}
                   />
 
                   <TextField
@@ -1195,6 +1278,7 @@ export default function ProfileSettingsPage() {
                     value={employmentForm.employerName}
                     onChange={(e) => setEmploymentForm({ ...employmentForm, employerName: e.target.value })}
                     fullWidth
+                    disabled={isRegularUser}
                   />
 
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
@@ -1204,6 +1288,7 @@ export default function ProfileSettingsPage() {
                         value={employmentForm.incomeFrequency}
                         onChange={(e) => setEmploymentForm({ ...employmentForm, incomeFrequency: e.target.value })}
                         label="Income Frequency"
+                        disabled={isRegularUser}
                       >
                         <MenuItem value="MONTHLY">Monthly</MenuItem>
                         <MenuItem value="WEEKLY">Weekly</MenuItem>
@@ -1218,6 +1303,7 @@ export default function ProfileSettingsPage() {
                       onChange={(e) => setEmploymentForm({ ...employmentForm, totalMonthlyIncome: e.target.value })}
                       fullWidth
                       InputProps={{ startAdornment: <InputAdornment position="start">N$</InputAdornment> }}
+                      disabled={isRegularUser}
                     />
                   </Stack>
 
@@ -1226,6 +1312,7 @@ export default function ProfileSettingsPage() {
                       <Checkbox
                         checked={employmentForm.marriedInCommunityOfProperty}
                         onChange={(e) => setEmploymentForm({ ...employmentForm, marriedInCommunityOfProperty: e.target.checked })}
+                        disabled={isRegularUser}
                       />
                     }
                     label="Married in Community of Property"
@@ -1240,6 +1327,7 @@ export default function ProfileSettingsPage() {
                         <Checkbox
                           checked={employmentForm.srcfundsSalary}
                           onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsSalary: e.target.checked })}
+                          disabled={isRegularUser}
                         />
                       }
                       label="Salary"
@@ -1250,6 +1338,7 @@ export default function ProfileSettingsPage() {
                         <Checkbox
                           checked={employmentForm.srcfundsBusiness}
                           onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsBusiness: e.target.checked })}
+                          disabled={isRegularUser}
                         />
                       }
                       label="Business Income"
@@ -1260,6 +1349,7 @@ export default function ProfileSettingsPage() {
                         <Checkbox
                           checked={employmentForm.srcfundsInvestment}
                           onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsInvestment: e.target.checked })}
+                          disabled={isRegularUser}
                         />
                       }
                       label="Investment Income"
@@ -1270,6 +1360,7 @@ export default function ProfileSettingsPage() {
                         <Checkbox
                           checked={employmentForm.srcfundsPension}
                           onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsPension: e.target.checked })}
+                          disabled={isRegularUser}
                         />
                       }
                       label="Pension"
@@ -1280,6 +1371,7 @@ export default function ProfileSettingsPage() {
                         <Checkbox
                           checked={employmentForm.srcfundsOther}
                           onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsOther: e.target.checked })}
+                          disabled={isRegularUser}
                         />
                       }
                       label="Other"
@@ -1293,20 +1385,116 @@ export default function ProfileSettingsPage() {
                         fullWidth
                         multiline
                         rows={2}
+                        disabled={isRegularUser}
                       />
                     )}
                   </Stack>
                 </>
               )}
 
-              <Button
-                variant="contained"
-                onClick={handleEmploymentSave}
-                disabled={saving}
-                sx={{ alignSelf: 'flex-start' }}
-              >
-                {saving ? <CircularProgress size={24} /> : 'Save Employment Details'}
-              </Button>
+              {!isRegularUser && (
+                <Button
+                  variant="contained"
+                  onClick={handleEmploymentSave}
+                  disabled={saving}
+                  sx={{ alignSelf: 'flex-start' }}
+                >
+                  {saving ? <CircularProgress size={24} /> : 'Save Employment Details'}
+                </Button>
+              )}
+            </Stack>
+          </TabPanel>
+
+          {/* Privacy & Data Tab */}
+          <TabPanel value={activeTab} index={5}>
+            <Stack spacing={4}>
+              <Box>
+                <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>
+                  Your Data Rights
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                  Manage your personal data and privacy preferences in compliance with data protection regulations.
+                </Typography>
+              </Box>
+
+              {/* Data Export Section */}
+              <Box>
+                <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <DownloadIcon />
+                  Download Your Data
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  Request a copy of all your personal data stored in our system. You'll receive a comprehensive export including your profile, applications, and documents.
+                </Typography>
+                <Button 
+                  variant="outlined" 
+                  onClick={() => navigate('/data-export')}
+                  startIcon={<DownloadIcon />}
+                >
+                  Request Data Export
+                </Button>
+              </Box>
+
+              <Divider />
+
+              {/* Privacy Settings Section */}
+              <Box>
+                <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <PolicyIcon />
+                  Privacy Settings
+                </Typography>
+                <Stack spacing={2}>
+                  <Box>
+                    <Typography variant="body2" sx={{ mb: 1 }}>
+                      Review our privacy practices and manage your cookie preferences.
+                    </Typography>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                      <Button 
+                        variant="outlined" 
+                        onClick={() => navigate('/privacy')}
+                        startIcon={<PolicyIcon />}
+                      >
+                        View Privacy Policy
+                      </Button>
+                      <Button 
+                        variant="outlined" 
+                        onClick={() => navigate('/cookie-policy')}
+                        startIcon={<CookieIcon />}
+                      >
+                        Cookie Settings
+                      </Button>
+                    </Stack>
+                  </Box>
+                </Stack>
+              </Box>
+
+              <Divider />
+
+              {/* Danger Zone - Account Deletion */}
+              <Box sx={{ 
+                border: '1px solid',
+                borderColor: 'error.main',
+                borderRadius: 2,
+                p: 3,
+                backgroundColor: 'error.light',
+                opacity: 0.9
+              }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1, display: 'flex', alignItems: 'center', gap: 1, color: 'error.dark' }}>
+                  <WarningIcon />
+                  Danger Zone
+                </Typography>
+                <Typography variant="body2" sx={{ mb: 2, color: 'error.dark' }}>
+                  Permanently delete your account and all associated data. This action cannot be undone.
+                </Typography>
+                <Button 
+                  variant="contained" 
+                  color="error"
+                  onClick={() => navigate('/account-deletion')}
+                  startIcon={<DeleteForeverIcon />}
+                >
+                  Delete My Account
+                </Button>
+              </Box>
             </Stack>
           </TabPanel>
         </CardContent>

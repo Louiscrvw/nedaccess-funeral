@@ -1043,13 +1043,9 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
       isAgentApplication: result.isAgentApplication
     });
     
-    // Mirror status into answers for visibility (use correct table based on application type)
+    // Mirror status into answers for visibility (unified table)
     const val = JSON.stringify(transition.to);
-    if (result.isAgentApplication) {
-      await QApplicationAnswers.upsertAgentApplicationAnswer(params.data.id, 'app.status', val);
-    } else {
-      await QApplicationAnswers.upsertApplicationAnswer(params.data.id, 'app.status', val);
-    }
+    await QApplicationAnswers.upsertApplicationAnswer(params.data.id, 'app.status', val);
     
     // Audit log
     await audit({
@@ -1160,11 +1156,7 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 		
 		// 2. Save admin notes if provided
 		if (notes) {
-			if (isAgentApplication) {
-				await QApplicationAnswers.upsertAgentApplicationAnswer(applicationId, 'admin_decision.admin_notes', JSON.stringify(notes));
-			} else {
-				await QApplicationAnswers.upsertApplicationAnswer(applicationId, 'admin_decision.admin_notes', JSON.stringify(notes));
-			}
+			await QApplicationAnswers.upsertApplicationAnswer(applicationId, 'admin_decision.admin_notes', JSON.stringify(notes));
 		}
 		
 		// 3. Transition to APPROVED status using workflow engine (enables auto-transition to OFFERED)
@@ -1448,6 +1440,104 @@ router.get('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'), 
 	}
 });
 
+// GET /admin/products/:id/settings/:key - Get a specific product setting
+router.get('/products/:id/settings/:key', requireAuth, requireRole('admin'), async (req, res) => {
+	try {
+		const productId = Number(req.params.id);
+	const settingKey = req.params.key;
+	
+	if (isNaN(productId) || productId <= 0) {
+		return res.status(400).json({ error: 'invalid_product_id' });
+	}
+	
+	if (!settingKey) {
+		return res.status(400).json({ error: 'missing_setting_key' });
+	}
+	
+	const { productSettings: QProductSettings } = await import('../queries');
+	const result = await QProductSettings.getProductSetting(productId, settingKey);
+		
+		if (!result.length) {
+			return res.json({ value: null });
+		}
+		
+		return res.json({ 
+			setting_key: result[0].setting_key,
+			value: result[0].setting_value,
+			updated_at: result[0].updated_at 
+		});
+	} catch (err) {
+		console.error('[ADMIN] Get product setting failed:', err);
+		return res.status(500).json({ error: 'get_setting_failed' });
+	}
+});
+
+// PUT /admin/products/:id/settings/:key - Update or create a product setting
+router.put('/products/:id/settings/:key', requireAuth, requireRole('admin'), async (req, res) => {
+	try {
+		const productId = Number(req.params.id);
+		const settingKey = req.params.key;
+		const { value } = req.body;
+		
+		if (isNaN(productId) || productId <= 0) {
+			return res.status(400).json({ error: 'invalid_product_id' });
+		}
+		
+		if (!settingKey) {
+			return res.status(400).json({ error: 'missing_setting_key' });
+		}
+		
+		if (value === undefined || value === null) {
+			return res.status(400).json({ error: 'value_required' });
+		}
+		
+		// Validate for credit_team_emails
+		if (settingKey === 'credit_team_emails') {
+			try {
+				const emails = JSON.parse(value);
+				if (!Array.isArray(emails)) {
+					return res.status(400).json({ error: 'value_must_be_array' });
+				}
+				const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+				for (const email of emails) {
+					if (typeof email !== 'string' || !emailRegex.test(email)) {
+						return res.status(400).json({ error: 'invalid_email_format', invalid_email: email });
+					}
+				}
+			} catch (err) {
+				return res.status(400).json({ error: 'invalid_json', message: 'Value must be valid JSON' });
+			}
+		}
+		
+		const { productSettings: QProductSettings } = await import('../queries');
+		await QProductSettings.upsertProductSetting(productId, settingKey, value);
+		
+		return res.json({ success: true, message: 'Setting updated successfully' });
+	} catch (err) {
+		console.error('[ADMIN] Update product setting failed:', err);
+		return res.status(500).json({ error: 'update_setting_failed' });
+	}
+});
+
+// GET /admin/products/:id/settings - Get all settings for a product
+router.get('/products/:id/settings', requireAuth, requireRole('admin'), async (req, res) => {
+	try {
+		const productId = Number(req.params.id);
+		
+		if (isNaN(productId) || productId <= 0) {
+			return res.status(400).json({ error: 'invalid_product_id' });
+		}
+		
+		const { productSettings: QProductSettings } = await import('../queries');
+		const settings = await QProductSettings.getAllProductSettings(productId);
+		
+		return res.json({ settings });
+	} catch (err) {
+		console.error('[ADMIN] Get all product settings failed:', err);
+		return res.status(500).json({ error: 'get_settings_failed' });
+	}
+});
+
 export default router;
 
 
@@ -1477,13 +1567,9 @@ router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops')
           to: body.data.status,
           isAgentApplication: result.isAgentApplication,
         });
-        // Mirror status into answers for visibility
+        // Mirror status into answers for visibility (unified table)
         const val = JSON.stringify(body.data.status);
-        if (result.isAgentApplication) {
-          await QApplicationAnswers.upsertAgentApplicationAnswer(params.data.id, 'app.status', val);
-        } else {
-          await QApplicationAnswers.upsertApplicationAnswer(params.data.id, 'app.status', val);
-        }
+        await QApplicationAnswers.upsertApplicationAnswer(params.data.id, 'app.status', val);
         return res.json({ ok: true, status: body.data.status, via: 'workflow' });
       }
     } catch (wfErr: any) {
@@ -1818,8 +1904,8 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), r
 
       if (appRows.length) {
         isAgentApplication = true;
-        answersTable = 'agent_application_answers';
-        sectionsTable = 'agent_application_section_answers';
+        answersTable = 'application_answers';
+        sectionsTable = 'application_section_answers';
       }
     }
 

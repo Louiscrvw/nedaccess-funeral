@@ -1504,7 +1504,10 @@ export async function getAgentApplicationsForExport(filters: { productKey?: stri
  */
 export async function getUserApplicationsForExport(filters: { productKey?: string; fromDate?: string; toDate?: string }) {
 	const params: any[] = [];
-	const whereClauses: string[] = ["a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')"];
+	const whereClauses: string[] = [
+		"a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')",
+		"(a.application_type IS NULL OR a.application_type != 'AGENT')" // ✅ Exclude agent applications to prevent duplication
+	];
 	
 	let paramIdx = 0;
 	if (filters.productKey) {
@@ -1707,8 +1710,39 @@ export async function isAgentInitiatedApplication(applicationId: number): Promis
  */
 export async function getApplicationDocumentsForExport(applicationId: number) {
 	return runQuery<any>(
-		`SELECT doc_key, file_path, mime_type, size_bytes FROM application_documents WHERE application_id = @0`,
+		`SELECT doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id = @0`,
 		[applicationId]
+	);
+}
+
+/**
+ * Get application section answers for export
+ */
+export async function getApplicationSectionAnswersForExport(applicationId: number) {
+	return runQuery<any>(
+		`SELECT section_key, section_data FROM application_section_answers WHERE application_id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get all applications for a user (for data export)
+ */
+export async function getApplicationsByUserId(userId: number) {
+	return runQuery<any>(
+		`SELECT 
+			id,
+			user_id,
+			product_id,
+			status,
+			created_at,
+			updated_at,
+			submitted_at,
+			application_type
+		FROM applications 
+		WHERE user_id = @0 
+		ORDER BY created_at DESC`,
+		[userId]
 	);
 }
 /**

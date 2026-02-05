@@ -11,6 +11,7 @@ import appCancel from './applications.cancel';
 import appMetadata from './applications.metadata';
 import appOffer from './applications.offer';
 import appUpdate from './applications.update';
+import appSignature from './applications.signature';
 import documents from './documents';
 import kycLiveness from './kyc.liveness';
 import kycIdentity from './kyc.identity';
@@ -40,6 +41,7 @@ import adminReports from './admin.reports';
 import adminSftpExports from './admin.sftpExports';
 import adminDownloads from './admin.downloads';
 import adminTempUploads from './admin.tempUploads';
+import adminSecurityEvents from './admin.securityEvents';
 import agents from './agents';
 import agentClients from './agent-clients';
 // agentApplications deleted - unified with applications
@@ -51,6 +53,7 @@ import profile from './profile';
 import agentProfile from './agentProfile';
 import workflowApplications from './workflow.applications';
 import orchestration from './orchestration';
+import dataSubjectRights from './dataSubjectRights';
 
 const router = Router();
 
@@ -69,6 +72,7 @@ router.use('/applications', appCancel);
 router.use('/applications', appMetadata);
 router.use('/applications', appOffer);
 router.use('/applications', appUpdate);
+router.use('/applications', appSignature);
 router.use('/', documents);
 router.use('/', kycLiveness);
 router.use('/', kycIdentity);
@@ -109,6 +113,7 @@ router.use('/', agentAddresses);
 router.use('/', agentProfile);
 router.use('/', workflowApplications);
 router.use('/orchestrate', orchestration);
+router.use('/', dataSubjectRights);
 
 // Debug helper to list registered routes (temporary diagnostic)
 router.get('/__routes', (_req, res) => {

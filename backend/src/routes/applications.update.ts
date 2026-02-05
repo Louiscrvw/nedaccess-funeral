@@ -7,6 +7,7 @@ import { verifyApplicationOwnership, verifyApplicationStatus } from '../middlewa
 import { AppDataSource } from '../config/typeorm.ops';
 import { applications as QApplications } from '../queries';
 import { fetchFormByProductId, flattenScalarFieldMap } from '../services/forms';
+import { collectCurrentAnswers } from '../services/validation';
 import { audit } from '../services/audit';
 import { getWorkflowDefinition, getOrInitWorkflowInstance } from '../services/workflow';
 import { validateDropdownValue } from '../utils/validateDropdownValue';
@@ -344,6 +345,18 @@ router.put('/:id',
             await triggerDocumentOcr(applicationId, 'SUBMITTED');
           } catch (ocrErr) {
             console.warn('[OCR] Trigger failed on status change to SUBMITTED:', ocrErr);
+          }
+          
+          // Generate signature documents (after workflow, same as submit endpoint)
+          if (productKey) {
+            try {
+              const { generateSignatureDocuments } = await import('../services/signatureDocuments');
+              const data = await collectCurrentAnswers(applicationId);
+              await generateSignatureDocuments(applicationId, productKey, data);
+            } catch (docErr) {
+              console.warn('[SIGNATURE_DOCS] Generation failed:', docErr);
+              // Don't fail submission if document generation fails
+            }
           }
         }
 

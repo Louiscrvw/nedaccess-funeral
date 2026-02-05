@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Client Record of Advice</title>
+
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    font-size: 12px;
+    background: #fff;
+    color: #000;
+    margin: 0;
+  }
+
+  .page {
+    width: 210mm;
+    min-height: 297mm;
+    padding: 20mm;
+    margin: auto;
+    box-sizing: border-box;
+  }
+
+  h1 {
+    font-size: 14px;
+    text-align: right;
+    margin: 0;
+  }
+
+  h2 {
+    font-size: 12px;
+    margin-top: 25px;
+    border-bottom: 2px solid #000;
+    padding-bottom: 4px;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .line {
+    border-bottom: 1px dotted #000;
+    min-height: 16px;
+  }
+
+  .checkbox-group {
+    display: flex;
+    gap: 30px;
+    margin-top: 12px;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 15px;
+  }
+
+  table, th, td {
+    border: 1px solid #000;
+  }
+
+  th, td {
+    padding: 6px;
+    height: 30px;
+    vertical-align: top;
+  }
+
+  ul {
+    margin-top: 10px;
+  }
+
+  .signature-line {
+    border-bottom: 1px solid #000;
+    width: 250px;
+    margin-top: 40px;
+  }
+
+  .page-break {
+    page-break-before: always;
+  }
+
+  @media print {
+    body {
+      margin: 0;
+    }
+  }
+</style>
+</head>
+
+<body>
+
+<!-- PAGE 1 -->
+<div class="page">
+
+  <h1>
+    CLIENT RECORD OF ADVICE<br>
+    FOR INDIVIDUALS AND JURISTICS
+  </h1>
+
+  <h2>CLIENT INFORMATION</h2>
+
+  <div class="checkbox-group">
+    <label><input type="checkbox"> New client</label>
+    <label><input type="checkbox"> Existing client</label>
+    <label>CIF Number: <span class="line" style="display:inline-block;width:120px;"></span></label>
+  </div>
+
+  <div class="row">
+    <div>Client name / Legal entity name:</div>
+    <div class="line"></div>
+  </div>
+
+  <div class="row">
+    <div>Email address:</div>
+    <div class="line"></div>
+  </div>
+
+  <h2>Individuals</h2>
+
+  <div class="row">
+    <div>Identity / Passport number:</div>
+    <div class="line"></div>
+  </div>
+
+  <div class="row">
+    <div>Monthly income (N$):</div>
+    <div class="line"></div>
+  </div>
+
+  <div class="row">
+    <div>Monthly expenditure (N$):</div>
+    <div class="line"></div>
+  </div>
+
+  <h2>Juristic Person</h2>
+
+  <div class="row">
+    <div>Registration number:</div>
+    <div class="line"></div>
+  </div>
+
+  <div class="row">
+    <div>Business address:</div>
+    <div class="line"></div>
+  </div>
+
+  <div class="row">
+    <div>Postal address:</div>
+    <div class="line"></div>
+  </div>
+
+  <div class="row">
+    <div>Contact person:</div>
+    <div class="line"></div>
+  </div>
+
+  <div class="row">
+    <div>Tel. no (w):</div>
+    <div class="line"></div>
+  </div>
+
+  <h2>THE FOLLOWING SECTION MUST BE COMPLETED IN FULL</h2>
+
+  <table>
+    <tr>
+      <th>What are the client’s needs?</th>
+      <th>Transactional</th>
+      <th>Investment & Savings</th>
+      <th>Credit</th>
+      <th>Digital</th>
+      <th>Other</th>
+    </tr>
+    <tr>
+      <td colspan="6">Details:</td>
+    </tr>
+    <tr>
+      <td colspan="6">Which products were discussed with the client?</td>
+    </tr>
+    <tr>
+      <td colspan="6">Which products were chosen by the client?</td>
+    </tr>
+  </table>
+
+</div>
+
+<!-- PAGE 2 -->
+<div class="page page-break">
+
+  <h2>DECLARATION BY INTERMEDIARY</h2>
+
+  <p>
+    I confirm that I have comprehensively and clearly discussed all appropriate
+    products with the client, based on their needs.
+  </p>
+
+  <div class="row">
+    <div>Signed at:</div>
+    <div class="line"></div>
+  </div>
+
+  <div class="row">
+    <div>Date:</div>
+    <div class="line"></div>
+  </div>
+
+  <div class="row">
+    <div>Intermediary name:</div>
+    <div class="line"></div>
+  </div>
+
+  <div class="row">
+    <div>Employee number:</div>
+    <div class="line"></div>
+  </div>
+
+  <div class="signature-line"></div>
+  <div>Signature of Intermediary</div>
+
+  <h2>DECLARATION BY CLIENT</h2>
+
+  <ul>
+    <li>The advisor showed their licence before rendering financial services.</li>
+    <li>I received product information including pricing, costs, features, benefits and terms.</li>
+    <li>This information was explained and understood.</li>
+    <li>The product(s) chosen meet my financial needs and objectives.</li>
+    <li>A complaints process and conflict of interest policy are available.</li>
+  </ul>
+
+  <div class="signature-line"></div>
+  <div>Signature of client</div>
+
+</div>
+
+</body>
+</html>

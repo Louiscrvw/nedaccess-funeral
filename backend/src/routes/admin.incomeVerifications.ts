@@ -185,6 +185,21 @@ router.get('/admin/applications/:id/income-verification', requireAuth, requireAd
       return res.status(404).json({ error: 'not_found', message: 'No verification found for this application' });
     }
     
+    // Audit log for financial data access (compliance)
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'income_verification.view',
+      resourceType: 'application',
+      resourceId: String(applicationId),
+      applicationId: String(applicationId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { 
+        hasVerification: true,
+        status: result.status,
+        requestId: req.id,
+      },
+    });
+    
     return res.json({ verification: result });
   } catch (err) {
     console.error('[ADMIN] Get application verification failed:', err);

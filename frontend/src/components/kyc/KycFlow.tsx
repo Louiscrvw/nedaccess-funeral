@@ -39,11 +39,13 @@ import {
   Delete,
   HourglassEmpty
 } from '@mui/icons-material';
+import { FormControlLabel, Checkbox, Link } from '@mui/material';
+import { DataSubjectRightsApi } from '../../lib/api';
 import { useNotificationHelpers } from '../../contexts/NotificationContext';
 import { useAuthStore } from '../../app/auth';
 import logger from '../../lib/logger';
 
-type FlowState = 'consent' | 'doc_type' | 'id_front' | 'id_back' | 'selfie' | 'selfie_with_id' 
+type FlowState = 'consent' | 'doc_type' | 'id_front' | 'id_back' | 'biometric_consent' | 'selfie' | 'selfie_with_id' 
   | 'identity_entry' | 'address_entry' | 'postal_address_entry' | 'contact_entry' | 'employment_entry'
   | 'review' | 'submitting' | 'processing' | 'result_success' | 'result_error' | 'result_pending_review' | 'exit';
 type DocType = 'id' | 'licence' | 'passport';
@@ -389,6 +391,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     allowDirectMail: false
   });
 
+  const [biometricConsentAccepted, setBiometricConsentAccepted] = useState(false);
+
   const [employmentData, setEmploymentData] = useState<EmploymentData>({
     employmentStatus: '',
     occupation: '',
@@ -560,8 +564,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     if (state === 'doc_type') { setState('consent'); return; }
     if (state === 'id_front') { setState('doc_type'); session.resetUploads(); return; }
     if (state === 'id_back') { setState('id_front'); return; }
-    if (state === 'selfie') { 
-      // Go back based on document type
+    if (state === 'biometric_consent') {
+      // Go back to document capture
       if (docType === 'passport') {
         setState('id_front');
       } else if (docType === 'id') {
@@ -569,6 +573,11 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
       } else {
         setState('doc_type');
       }
+      return;
+    }
+    if (state === 'selfie') { 
+      // Go back to biometric consent
+      setState('biometric_consent');
       return;
     }
     if (state === 'selfie_with_id') { setState('selfie'); return; }
@@ -929,7 +938,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         primary="Continue"
         onPrimary={async () => { 
           await session.commitFront(); 
-          setState(docType === 'passport' ? 'selfie' : docType === 'id' ? 'id_back' : 'selfie'); 
+          setState(docType === 'passport' ? 'biometric_consent' : docType === 'id' ? 'id_back' : 'biometric_consent'); 
         }}
         primaryDisabled={!session.staged.frontReady}
         back={back}
@@ -1005,7 +1014,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         primary="Continue"
         onPrimary={async () => { 
           await session.commitBack(); 
-          setState('selfie'); 
+          setState('biometric_consent'); 
         }}
         primaryDisabled={!session.staged.backReady}
         back={back}
@@ -1068,6 +1077,95 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             Capture Document Back
           </Button>
         )}
+      </Shell>
+    );
+  }
+
+  // Biometric consent step
+  if (state === 'biometric_consent') {
+    return (
+      <Shell
+        title="Biometric Processing Consent"
+        description="We need your consent to process your biometric data for identity verification."
+        primary="I Consent - Continue"
+        onPrimary={async () => {
+          if (!biometricConsentAccepted) {
+            showError('Consent Required', 'You must accept biometric processing to continue.');
+            return;
+          }
+
+          // Store consent
+          try {
+            await DataSubjectRightsApi.createConsent({
+              consentType: 'biometric',
+              consentVersion: '2025-01-29',
+            });
+            setState('selfie');
+          } catch (error: any) {
+            showError('Consent Error', 'Failed to record consent. Please try again.');
+            console.error('Failed to store biometric consent:', error);
+          }
+        }}
+        primaryDisabled={!biometricConsentAccepted}
+        back={back}
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
+      >
+        <Alert severity="info" sx={{ mb: 3 }}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+            How We Use Your Biometric Data
+          </Typography>
+          <Typography variant="body2" component="div">
+            <ul style={{ margin: 0, paddingLeft: 20 }}>
+              <li>We use AWS Rekognition for facial recognition and liveness detection</li>
+              <li>Your selfie photo is compared with your ID document photo</li>
+              <li>Data is processed securely in AWS cloud infrastructure</li>
+              <li>Biometric templates are stored securely and used only for verification</li>
+              <li>Data is retained according to our privacy policy and legal requirements</li>
+            </ul>
+          </Typography>
+        </Alert>
+
+        <Box sx={{ mb: 3 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            <strong>Data Processing:</strong> Your biometric data will be processed by Amazon Web Services (AWS) 
+            Rekognition service. This includes facial recognition analysis and liveness detection to verify your identity.
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            <strong>Data Location:</strong> Processing may occur in AWS data centers located in the United States or European Union, 
+            depending on your location and our configuration.
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            <strong>Purpose:</strong> Biometric processing is required to verify your identity and prevent fraud. 
+            This is a legal requirement for financial services.
+          </Typography>
+          <Link
+            href="https://aws.amazon.com/privacy/"
+            target="_blank"
+            rel="noopener noreferrer"
+            sx={{ fontSize: '0.875rem' }}
+          >
+            Learn more about AWS Privacy Policy
+          </Link>
+        </Box>
+
+        <FormControlLabel
+          control={
+            <Checkbox
+              checked={biometricConsentAccepted}
+              onChange={(e) => setBiometricConsentAccepted(e.target.checked)}
+              required
+            />
+          }
+          label={
+            <Typography variant="body2">
+              I consent to the processing of my biometric data (facial recognition and liveness detection) 
+              by AWS Rekognition for identity verification purposes. I understand this is required to 
+              complete the KYC process.
+            </Typography>
+          }
+          sx={{ alignItems: 'flex-start', mt: 2 }}
+        />
       </Shell>
     );
   }

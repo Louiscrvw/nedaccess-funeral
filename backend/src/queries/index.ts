@@ -34,6 +34,8 @@ export * as reports from './reports';
 export * as apiKeys from './apiKeys';
 export * as emailCreds from './emailCreds';
 export * as userProductAccess from './userProductAccess';
+export * as userConsents from './userConsents';
+export * as productSettings from './productSettings';
 // export * as profileKyc from './profileKyc'; // Removed - KYC uses normalized tables now
 
 

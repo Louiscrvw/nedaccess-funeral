@@ -82,6 +82,24 @@ export async function getUserKycDocuments(userId: string | number) {
 }
 
 /**
+ * Get all KYC documents for a user (for data export - metadata only)
+ */
+export async function getKycDocumentsByUserId(userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT 
+			id,
+			doc_key,
+			mime_type,
+			size_bytes,
+			created_at
+		FROM kyc_documents 
+		WHERE user_id = @0 
+		ORDER BY created_at DESC`,
+		[userId]
+	);
+}
+
+/**
  * Get KYC document by ID for content serving
  * @param documentId - Document ID
  * @returns Document row with id, user_id, file_content, file_path, mime_type

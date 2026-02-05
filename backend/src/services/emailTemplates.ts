@@ -176,6 +176,22 @@ export interface OtpVerificationData {
   footerText?: string;
 }
 
+export interface DataExportReadyData {
+  exportId: string;
+  fileSize: string;
+  expiresAt: string;
+  downloadUrl: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export interface AccountDeletedData {
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
 export async function renderEmailVerification(data: EmailVerificationData): Promise<{ subject: string; html: string; text: string }> {
   const template = loadTemplate('verify-email-content');
   const html = template({ 
@@ -926,4 +942,37 @@ export async function sendIncomeVerificationFlaggedEmail(params: {
   });
   
   console.log(`[EMAIL] Income verification flagged email sent to ${recipientEmail} for application ${applicationId}`);
+}
+export async function renderDataExportReady(data: DataExportReadyData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('data-export-ready-content');
+  const html = template({
+    exportId: data.exportId,
+    fileSize: data.fileSize,
+    expiresAt: data.expiresAt,
+    downloadUrl: data.downloadUrl,
+    emailType: data.emailType || 'DATA EXPORT',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: 'Your Data Export is Ready - NedAccess',
+    html,
+    text: `Your personal data export is ready for download.\n\nExport ID: ${data.exportId}\nFile Size: ${data.fileSize}\nExpires: ${data.expiresAt}\n\nDownload: ${data.downloadUrl}\n\nThis link will expire in 24 hours for security reasons.`
+  };
+}
+
+export async function renderAccountDeleted(): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('account-deleted-content');
+  const html = template({
+    emailType: 'ACCOUNT DELETION',
+    brandName: 'NedAccess',
+    footerText: 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: 'Account Deletion Confirmed - NedAccess',
+    html,
+    text: `Your NedAccess account has been successfully deleted.\n\nWhat was deleted:\n- Personal information (anonymized)\n- Contact details\n- Biometric data and KYC documents\n- Account access\n\nWhat was retained (anonymized):\n- Application records (for compliance)\n- Audit trail (anonymized)\n- Workflow history (anonymized)\n\nIf you have any questions, please contact support@nedbank.com.na`
+  };
 }

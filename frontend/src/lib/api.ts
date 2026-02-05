@@ -391,18 +391,18 @@ api.interceptors.response.use(
 );
 
 export type LoginBody = { email: string; password: string; authSource: 'local' | 'paytoday' };
-export type RegisterBody = { email: string; password: string; cellPhone: string; role?: string; adminToken?: string; createdByAdminId?: number };
+export type RegisterBody = { email: string; password: string; cellPhone: string; privacyPolicyAccepted: boolean; awsConsentAccepted: boolean; role?: string; adminToken?: string; createdByAdminId?: number };
 
 // Auth response types
 export interface RegisterResponse {
-  success: boolean;
+  success?: boolean;
   token?: string;
-  user: {
-    id: number;
-    email: string;
-    cellPhone: string;
-    roles: string[];
-  };
+  // Admin/agent/ops user response (immediate login)
+  id?: number;
+  email?: string;
+  cellPhone?: string | null;
+  roles?: string[];
+  // OR for regular users (verification email)
   message?: string;
 }
 
@@ -756,6 +756,19 @@ export interface OcrReviewDetail {
 }
 
 // OCR Stats Response
+/** KYC review row from GET /admin/kyc/reviews (manual review queue) */
+export interface KycReviewListItem {
+  id: number | string;
+  kyc_session_id: number | string;
+  user_id: number | string;
+  review_status: string;
+  review_type: string;
+  risk_level?: string | null;
+  review_notes?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface OcrStatsResponse {
   pending: number;
   approved: number;
@@ -949,6 +962,9 @@ export const ApplicationsApi = {
   
   // View/download an application document
   viewDocument: (applicationId: number | string, documentId: number | string) => api.get(`/applications/${applicationId}/documents/${documentId}/content`, { responseType: 'blob' }),
+  
+  // Preview signature document (before submission)
+  previewSignatureDocument: (applicationId: number | string) => api.get(`/applications/${applicationId}/signature-preview`, { responseType: 'blob' }),
   
   // Get application details for continued editing
   getDetails: (applicationId: number | string) => api.get(`/applications/${applicationId}`),
@@ -1670,11 +1686,10 @@ export const AdminApi = {
   // Lookups
   upsertLookup: (category: string, body: any) => api.post(`/admin/lookups/${category}`, body),
 
-  // KYC Reviews
-  listKycReviews: (params?: { status?: string }) => api.get('/admin/kyc-reviews', { params }),
-  approveKyc: (reviewId: number | string, body?: { notes?: string }) => api.post(`/admin/kyc-reviews/${reviewId}/approve`, body || {}),
-  rejectKyc: (reviewId: number | string, body?: { notes?: string }) => api.post(`/admin/kyc-reviews/${reviewId}/reject`, body || {}),
-  reviewKycSession: (sessionId: number | string, body: any) => api.post(`/admin/kyc/reviews/${sessionId}`, body),
+  // KYC Reviews (manual review when automated KYC disabled)
+  listKycReviews: (params?: { status?: string }) => api.get<{ items: KycReviewListItem[] }>('/admin/kyc/reviews', { params }),
+  reviewKycSession: (sessionId: number | string, body: { action: 'APPROVE' | 'REJECT'; reason?: string; notes?: string }) =>
+    api.post(`/admin/kyc/reviews/${sessionId}`, body),
   
   // User Management
   listUsers: (params?: { role?: string; kyc_status?: string; onboarded_by_agent_id?: number; email_search?: string; page?: number; limit?: number }) =>
@@ -1969,6 +1984,51 @@ export const AdminAgentProfileApi = {
   // List all agents with their profile completion status
   listAgentsWithProfiles: () =>
     api.get<AdminAgentsWithProfilesResponse>('/admin/agents/with-profiles'),
+};
+
+// ============================================================
+// Data Subject Rights API
+// ============================================================
+
+export interface DataExportResponse {
+  success: boolean;
+  exportId: string;
+  message: string;
+  expiresAt: string;
+}
+
+export interface ConsentResponse {
+  consents: Array<{
+    id: number;
+    consent_type: string;
+    consent_given: boolean;
+    consent_version: string | null;
+    consented_at: string;
+    withdrawn_at: string | null;
+    ip_address: string | null;
+    user_agent: string | null;
+  }>;
+}
+
+export interface CanDeleteResponse {
+  canDelete: boolean;
+  reason?: string;
+  activeApplications?: number;
+}
+
+export interface DeleteAccountRequest {
+  password: string;
+  confirmDelete: boolean;
+}
+
+export const DataSubjectRightsApi = {
+  requestDataExport: () => api.post<DataExportResponse>('/data-subject-rights/export'),
+  downloadExport: (exportId: string) => api.get(`/data-subject-rights/export/${exportId}`, { responseType: 'blob' }),
+  getConsents: () => api.get<ConsentResponse>('/data-subject-rights/consents'),
+  createConsent: (data: { consentType: string; consentVersion?: string }) => api.post('/data-subject-rights/consents', data),
+  withdrawConsent: (consentType: string) => api.post(`/data-subject-rights/consents/${consentType}/withdraw`),
+  checkCanDelete: () => api.get<CanDeleteResponse>('/data-subject-rights/delete/check'),
+  deleteAccount: (data: DeleteAccountRequest) => api.post('/data-subject-rights/delete', data),
 };
 
 // ============================================================

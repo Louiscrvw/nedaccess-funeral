@@ -319,6 +319,25 @@ export async function getSelfieComparisonsByUserId(userId: number | string): Pro
 /**
  * Get KYC session by ID and user ID (for liveness)
  */
+/**
+ * Get all KYC sessions for a user (for data export)
+ */
+export async function getKycSessionsByUserId(userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT 
+			id,
+			session_id,
+			status,
+			document_type,
+			created_at,
+			updated_at
+		FROM kyc_sessions 
+		WHERE user_id = @0 
+		ORDER BY created_at DESC`,
+		[userId]
+	);
+}
+
 export async function getKycSessionByIdAndUserId(kycSessionId: number | string, userId: number | string): Promise<any[]> {
 	return runQuery<any>(
 		`SELECT TOP 1 * FROM kyc_sessions WHERE id=@0 AND user_id=@1 AND kind='LIVENESS'`,

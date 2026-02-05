@@ -18,7 +18,7 @@ import { checkProfileCompleteness } from '../services/profileCompletenessService
 import { revokeToken } from '../services/tokenRevocation';
 import { isUserInactiveByEmail, generateAndStoreOtp, sendOtpEmail, verifyOtp, updateLastLogin, clearOtp } from '../services/otpService';
 import jwt, { Secret, SignOptions } from 'jsonwebtoken';
-import { users as QUsers } from '../queries';
+import { users as QUsers, userConsents as QUserConsents } from '../queries';
 
 const router: RouterType = Router();
 
@@ -94,6 +94,8 @@ const registerSchema = z.object({
   username: z.string().min(3).max(80).optional(),
   password: z.string().min(8),
   cellPhone: z.string().min(10).max(20).regex(/^[\+]?[0-9\s\-\(\)]+$/, 'Invalid phone number format').optional().or(z.literal('')).transform(val => val === '' ? undefined : val),
+  privacyPolicyAccepted: z.boolean().refine(val => val === true, { message: 'Privacy policy acceptance is required' }),
+  awsConsentAccepted: z.boolean().refine(val => val === true, { message: 'AWS data processing consent is required' }),
   role: z.enum(['admin','agent','user','ops']).default('user'),
   adminToken: z.string().optional(),
   createdByAdminId: z.number().optional(),
@@ -102,7 +104,7 @@ const registerSchema = z.object({
 router.post('/auth/register', idempotency(), limiter, async (req, res) => {
   const parse = registerSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
-  const { email, username, password, cellPhone, role, adminToken, createdByAdminId } = parse.data;
+  const { email, username, password, cellPhone, privacyPolicyAccepted, awsConsentAccepted, role, adminToken, createdByAdminId } = parse.data;
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
@@ -297,6 +299,51 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
         meta: { role } 
       });
       
+      // Store consents if provided
+      if (privacyPolicyAccepted) {
+        const clientIp = (req.headers['x-forwarded-for'] as string) || req.ip || null;
+        const userAgent = req.headers['user-agent'] || null;
+        const consentVersion = '2025-01-29'; // Match PrivacyPolicyPage effective date
+        
+        await QUserConsents.createConsent({
+          userId: String(userId),
+          consentType: 'privacy_policy',
+          consentGiven: true,
+          consentVersion: consentVersion,
+          ipAddress: clientIp,
+          userAgent: userAgent,
+          queryRunner: qr,
+        });
+        
+        // Also store cookie essential consent (required for login)
+        await QUserConsents.createConsent({
+          userId: String(userId),
+          consentType: 'cookie_essential',
+          consentGiven: true,
+          consentVersion: consentVersion,
+          ipAddress: clientIp,
+          userAgent: userAgent,
+          queryRunner: qr,
+        });
+      }
+      
+      // Store AWS consent if provided
+      if (awsConsentAccepted) {
+        const clientIp = (req.headers['x-forwarded-for'] as string) || req.ip || null;
+        const userAgent = req.headers['user-agent'] || null;
+        const consentVersion = '2025-01-29';
+        
+        await QUserConsents.createConsent({
+          userId: String(userId),
+          consentType: 'third_party_aws',
+          consentGiven: true,
+          consentVersion: consentVersion,
+          ipAddress: clientIp,
+          userAgent: userAgent,
+          queryRunner: qr,
+        });
+      }
+      
       await qr.commitTransaction();
       
       // Send appropriate email based on user creation method
@@ -376,6 +423,13 @@ router.post('/auth/verify-email', limiter, async (req, res) => {
     const users = await QUsers.findUserForVerification(token);
     
     if (!users.length) {
+      // Log invalid verification token attempt
+      const { logger } = await import('../utils/logger');
+      logger.warn('Email verification failed: invalid or expired token', {
+        requestId: req.id,
+        tokenPrefix: token.substring(0, 10) + '...',
+        path: req.path,
+      });
       return res.status(400).json({ error: 'invalid_or_expired_token' });
     }
     
@@ -383,6 +437,15 @@ router.post('/auth/verify-email', limiter, async (req, res) => {
     
     // Check if token is expired
     if (new Date() > new Date(user.email_verification_expires_at)) {
+      // Log expired verification token
+      const { logger } = await import('../utils/logger');
+      logger.warn('Email verification failed: expired token', {
+        userId: String(user.id),
+        email: user.email,
+        requestId: req.id,
+        path: req.path,
+        expiresAt: user.email_verification_expires_at,
+      });
       return res.status(400).json({ error: 'verification_token_expired' });
     }
     
@@ -487,6 +550,15 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
   // Check in-memory rate limit
   const clientIp = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
   if (!checkLoginRateLimit(clientIp)) {
+    const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
+    await logSecurityEvent(SecurityEventType.RATE_LIMIT_EXCEEDED, {
+      email: email.toLowerCase(),
+      ip: clientIp,
+      requestId: req.id,
+      reason: 'login_rate_limit',
+      path: req.path,
+      method: req.method,
+    });
     return res.status(429).json({
       error: 'too_many_requests',
       message: 'Too many login attempts. Please try again later.',
@@ -540,6 +612,21 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       // Check if account is locked before proceeding
       const lockoutCheck = await isAccountLocked(emailLower);
       if (lockoutCheck.isLocked) {
+        // Log account locked attempt
+        const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
+        await logSecurityEvent(SecurityEventType.ACCOUNT_LOCKED, {
+          email: emailLower,
+          ip: clientIp,
+          requestId: req.id,
+          reason: 'login_attempt_while_locked',
+          path: req.path,
+          method: req.method,
+          metadata: {
+            lockoutExpiresAt: lockoutCheck.lockoutExpiresAt?.toISOString(),
+            failedAttempts: lockoutCheck.failedAttempts,
+          },
+        });
+        
         // SECURITY: Don't reveal account is locked - return same error as invalid credentials
         // Send lockout notification email out-of-band (don't mention in response)
         try {
@@ -556,6 +643,18 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       const rows = await QUsers.getUserByEmailForLogin(emailLower);
       if (!rows.length) {
         console.log(`[login_failed] User not found: ${emailLower}`);
+        
+        // Log security event
+        const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
+        await logSecurityEvent(SecurityEventType.LOGIN_FAILED, {
+          email: emailLower,
+          ip: clientIp,
+          requestId: req.id,
+          reason: 'user_not_found',
+          path: req.path,
+          method: req.method,
+        });
+        
         // Track failed attempt (even for non-existent users to prevent enumeration timing attacks)
         await trackFailedLogin(emailLower, clientIp);
         // SECURITY: Simulate password check to prevent timing attack
@@ -566,12 +665,38 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       const ok = await bcrypt.compare(password, rows[0].password_hash);
       if (!ok) {
         console.log(`[login_failed] Password mismatch for user: ${emailLower}`);
+        
         // Track failed login attempt
         const failedResult = await trackFailedLogin(emailLower, clientIp);
+        
+        // Log security event
+        const { logSecurityEvent, SecurityEventType, logAccountLocked } = await import('../services/securityLogger');
+        await logSecurityEvent(SecurityEventType.LOGIN_FAILED, {
+          userId: String(rows[0].id),
+          email: emailLower,
+          ip: clientIp,
+          requestId: req.id,
+          reason: 'invalid_password',
+          path: req.path,
+          method: req.method,
+          metadata: {
+            failedAttempts: failedResult.failedAttempts,
+          },
+        });
         
         // SECURITY: Send lockout email out-of-band if account just got locked
         // Do NOT reveal lockout status in response
         if (failedResult.isLocked) {
+          // Log account lockout
+          await logAccountLocked(
+            String(rows[0].id),
+            emailLower,
+            clientIp,
+            failedResult.failedAttempts || 0,
+            failedResult.lockoutExpiresAt!,
+            req.id
+          );
+          
           try {
             const baseUrl = env.FRONTEND_ORIGIN || 'http://localhost:3000';
             await sendPasswordReset({
@@ -713,6 +838,16 @@ router.post('/auth/refresh', async (req, res) => {
       console.log('[REFRESH] No refresh token found in cookies', {
         availableCookies: allCookies
       });
+      
+      // Log token refresh failure
+      const { logger } = await import('../utils/logger');
+      logger.warn('Token refresh failed: no refresh token', {
+        requestId: req.id,
+        ip: req.ip,
+        path: req.path,
+        availableCookies: allCookies,
+      });
+      
       return res.status(401).json({ 
         error: 'no_refresh_token',
         message: 'Refresh token not found. Please login again.' 
@@ -722,6 +857,13 @@ router.post('/auth/refresh', async (req, res) => {
     const claims = verifyRefreshToken(refreshToken);
     
     if (!claims) {
+      // Log invalid refresh token
+      const { logger } = await import('../utils/logger');
+      logger.warn('Token refresh failed: invalid or expired token', {
+        requestId: req.id,
+        ip: req.ip,
+        path: req.path,
+      });
       return res.status(401).json({ 
         error: 'invalid_refresh_token',
         message: 'Refresh token expired or invalid. Please login again.' 

@@ -68,22 +68,9 @@ export async function getApplicationAnswerById(applicationId: number, fieldKey: 
 }
 
 /**
- * Upsert agent application answer (using MS SQL IF @@ROWCOUNT pattern)
- * This is a special case that uses MS SQL Server's IF @@ROWCOUNT pattern
- */
-export async function upsertAgentApplicationAnswer(applicationId: number, fieldKey: string, fieldValue: string): Promise<void> {
-	// MS SQL Server pattern: UPDATE ... IF @@ROWCOUNT = 0 INSERT ...
-	const sql = `
-		UPDATE agent_application_answers SET field_value = @0 WHERE application_id = @1 AND field_key = @2
-		IF @@ROWCOUNT = 0 INSERT INTO agent_application_answers (application_id, field_key, field_value) VALUES (@1, @2, @0)
-	`;
-	return runQuery<void>(sql, [fieldValue, applicationId, fieldKey]);
-}
-
-/**
  * Get all scalar answers for an application
  * @param applicationId - Application ID
- * @param tableName - Table name (application_answers or agent_application_answers)
+ * @param tableName - Optional table name (defaults to 'application_answers')
  * @returns Array of field_key and field_value rows
  */
 export async function getApplicationScalarAnswers(applicationId: number, tableName: string = 'application_answers'): Promise<any[]> {

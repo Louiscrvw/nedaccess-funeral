@@ -157,6 +157,25 @@ export async function getTempUploadsByClientUserId(userId: number | string): Pro
 }
 
 /**
+ * Get single temp upload by ID with file content
+ */
+export async function getTempUploadById(tempId: number): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT 
+			id as tempId,
+			user_id as clientUserId,
+			file_content as fileContent,
+			mime_type as mimeType,
+			size_bytes as sizeBytes,
+			capture_metadata as metadata,
+			created_at as createdAt
+		FROM kyc_documents
+		WHERE id = @0 AND doc_key = 'temp_upload'`,
+		[tempId]
+	);
+}
+
+/**
  * Insert KYC document with file content (for agent uploads)
  */
 export async function insertKycDocumentWithContent(params: {

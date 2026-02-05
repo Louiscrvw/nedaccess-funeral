@@ -47,6 +47,7 @@ import SaveIcon from '@mui/icons-material/Save';
 import SendIcon from '@mui/icons-material/Send';
 import EditIcon from '@mui/icons-material/Edit';
 import NedAccessLoadingScreen from '../components/NedAccessLoadingScreen';
+import { DocumentPreview } from '../components/DocumentPreview';
 import { 
   AccountBalance as AccountBalanceIcon,
   Favorite as FavoriteIcon,
@@ -69,6 +70,7 @@ import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
 import { extractSchemaDefaults, mergeDefaultsWithAnswers } from '../lib/formSchemaUtils';
 import type { FormJson } from '../types/form';
 import { useAuthStore } from '../app/auth';
+import { extractDOBFromNamibianID, validateDOBMatchesID } from '../lib/idNumberUtils';
 
 // Map icon names from JSON to actual MUI icon components
 const PRODUCT_ICON_MAP: Record<string, React.ComponentType<any>> = {
@@ -1399,6 +1401,9 @@ export function UnifiedApplicationFormPage() {
   const [isPrefilling, setIsPrefilling] = useState(false);
   const [prefillError, setPrefillError] = useState<string | null>(null);
   const [prefilledFields, setPrefilledFields] = useState<string[]>([]);
+  
+  // Track manually edited DOB fields to prevent overwriting user changes
+  const [manuallyEditedFields, setManuallyEditedFields] = useState<Set<string>>(new Set());
 
   // Format a readable label for client options
   const formatClientLabel = useCallback((c: any) => {
@@ -1859,8 +1864,7 @@ export function UnifiedApplicationFormPage() {
     family_cover: formData?.['plan_selection.family_cover'] || formData?.['family_cover'],
     parents_plan: formData?.['plan_selection.parents_plan'] || formData?.['parents_plan'],
     parents_cover: formData?.['parents_details.overall_cover_amount'] || formData?.['overall_cover_amount'],
-    extended_plan: formData?.['plan_selection.extended_plan'] || formData?.['extended_plan'],
-    extended_cover: formData?.['plan_selection.extended_cover'] || formData?.['extended_cover']
+    extended_plan: formData?.['plan_selection.extended_plan'] || formData?.['extended_plan']
   }), [
     formData?.['plan_selection.individual_plan'],
     formData?.['individual_plan'],
@@ -1875,9 +1879,7 @@ export function UnifiedApplicationFormPage() {
     formData?.['parents_details.overall_cover_amount'],
     formData?.['overall_cover_amount'],
     formData?.['plan_selection.extended_plan'],
-    formData?.['extended_plan'],
-    formData?.['plan_selection.extended_cover'],
-    formData?.['extended_cover']
+    formData?.['extended_plan']
   ]);
 
   // Calculate and update policy split preview for Funeral Cover
@@ -1892,7 +1894,6 @@ export function UnifiedApplicationFormPage() {
     const parentsPlan = planSelection.parents_plan;
     const parentsCover = planSelection.parents_cover;
     const extendedPlan = planSelection.extended_plan;
-    const extendedCover = planSelection.extended_cover;
     
     if (!formData || !formSchema || productKey !== 'funeral_cover') {
       // Clear policies if not funeral cover product
@@ -1925,9 +1926,27 @@ export function UnifiedApplicationFormPage() {
       logger.info('AGENT_WIZARD', 'Parents plan selected', { amount: parentsCover });
     }
     
-    if (extendedPlan && extendedCover) {
-      selectedPlans.push({ amount: Number(extendedCover), planType: 'extended' });
-      logger.info('AGENT_WIZARD', 'Extended plan selected', { amount: extendedCover });
+    // Calculate total extended cover from individual members
+    let totalExtendedCover = 0;
+    if (extendedPlan) {
+      const extendedMembers = sectionDataMap['extended_members'];
+      if (Array.isArray(extendedMembers)) {
+        totalExtendedCover = extendedMembers.reduce((sum, member) => {
+          const coverAmount = Number(member?.cover_amount || 0);
+          return sum + coverAmount;
+        }, 0);
+      }
+    }
+    
+    if (extendedPlan && totalExtendedCover > 0) {
+      selectedPlans.push({ amount: totalExtendedCover, planType: 'extended' });
+      logger.info('AGENT_WIZARD', 'Extended plan selected', { 
+        amount: totalExtendedCover,
+        memberCount: Array.isArray(sectionDataMap['extended_members']) ? sectionDataMap['extended_members'].length : 0,
+        members: Array.isArray(sectionDataMap['extended_members']) 
+          ? sectionDataMap['extended_members'].map((m: any) => ({ name: m?.first_name, cover: m?.cover_amount }))
+          : []
+      });
     }
     
     if (selectedPlans.length > 0) {
@@ -2045,9 +2064,10 @@ export function UnifiedApplicationFormPage() {
     calculatePolicySplit,
     generateTemporaryPolicyNumbers,
     editMode,
-    formSchema
+    formSchema,
+    sectionDataMap['extended_members'] // Extended family members needed for policy generation
     // Note: formData intentionally excluded to avoid infinite loops (effect updates formData)
-    // Note: sectionDataMap intentionally excluded from deps to avoid infinite loops
+    // Note: sectionDataMap generally excluded from deps, but extended_members needed for reactive policy updates
     // We check it inside the effect using functional setState
   ]);
 
@@ -2645,6 +2665,19 @@ export function UnifiedApplicationFormPage() {
     },
   });
 
+  // Preview signature document query (for agent review step)
+  const signaturePreviewQuery = useQuery({
+    queryKey: ['signaturePreview', applicationId],
+    queryFn: async () => {
+      if (!applicationId) return null;
+      const { data } = await ApplicationsApi.previewSignatureDocument(String(applicationId));
+      return data;
+    },
+    enabled: Boolean(applicationId) && activeStep === (editMode ? 3 : 3) && isAgentMode,
+    staleTime: 30000, // Cache for 30 seconds
+    retry: false, // Don't retry if preview fails
+  });
+
   const handleNext = async () => {
     // Prevent multiple clicks during save operations
     if (isDraftSaving || saveDraftMutation.isPending || submitMutation.isPending || createDraftMutation.isPending) {
@@ -2899,6 +2932,69 @@ export function UnifiedApplicationFormPage() {
           });
           console.log(`[SIGNATURE_DATE] Auto-populating ${dateFieldKey} with ${currentDate}`);
           updated[dateFieldKey] = currentDate;
+        }
+      }
+      
+      // Auto-populate date_of_birth when id_number changes
+      if (fieldKey.endsWith('.id_number') && value) {
+        const extractedDOB = extractDOBFromNamibianID(value);
+        
+        if (extractedDOB) {
+          // Determine the DOB field key in the same section/repeater
+          const dobFieldKey = fieldKey.replace('.id_number', '.date_of_birth');
+          
+          // Check if the DOB field actually exists in the form schema
+          const dobFieldExists = formSchema?.sections?.some((section: any) => 
+            section.fields?.some((field: any) => {
+              const fullFieldKey = `${section.key}.${field.key}`;
+              return fullFieldKey === dobFieldKey;
+            }) || 
+            // Check in repeater fields
+            section.fields?.some((field: any) => 
+              field.type === 'repeater' && 
+              field.fields?.some((subField: any) => {
+                const parts = dobFieldKey.split('.');
+                if (parts.length >= 3 && parts[0] === section.key && parts[1] === field.key) {
+                  return subField.key === parts[parts.length - 1];
+                }
+                return false;
+              })
+            )
+          );
+          
+          // Only populate if DOB field exists in schema, is empty, and hasn't been manually edited
+          if (dobFieldExists && (!updated[dobFieldKey] || !manuallyEditedFields.has(dobFieldKey))) {
+            updated[dobFieldKey] = extractedDOB;
+            
+            logger.info('FORM_AUTO_FILL', 'Auto-populated DOB from ID', {
+              idField: fieldKey,
+              dobField: dobFieldKey,
+              extractedDOB
+            });
+            console.log(`[DOB_AUTO_FILL] Auto-populating ${dobFieldKey} with ${extractedDOB} from ID number`);
+          } else if (!dobFieldExists) {
+            console.log(`[DOB_AUTO_FILL] Skipping DOB auto-fill for ${dobFieldKey} - field not in form schema`);
+          }
+        }
+      }
+      
+      // Track manual edits to DOB fields to prevent overwriting user changes
+      if (fieldKey.endsWith('.date_of_birth') && value) {
+        // Check if this was manually edited (not auto-populated)
+        const idFieldKey = fieldKey.replace('.date_of_birth', '.id_number');
+        const idNumber = updated[idFieldKey];
+        
+        if (idNumber && !validateDOBMatchesID(idNumber, value)) {
+          // User manually edited DOB to something different than ID
+          setManuallyEditedFields(prev => new Set(prev).add(fieldKey));
+          
+          logger.warn('FORM_VALIDATION', 'DOB does not match ID number', {
+            idField: idFieldKey,
+            dobField: fieldKey,
+            expectedDOB: extractDOBFromNamibianID(idNumber),
+            actualDOB: value
+          });
+          console.log(`[DOB_VALIDATION] ⚠️ DOB manually edited to ${value}, expected ${extractDOBFromNamibianID(idNumber)} from ID`);
         }
       }
       
@@ -3467,6 +3563,20 @@ export function UnifiedApplicationFormPage() {
                       <Typography variant="h6" sx={{ mb: 2 }}>
                         Required Documents
                       </Typography>
+                      <Alert severity="info" sx={{ mb: 2 }}>
+                        <Typography variant="body2" sx={{ mb: 1 }}>
+                          <strong>Document Processing:</strong> Uploaded documents will be processed using AWS Textract OCR (Optical Character Recognition) 
+                          to extract information automatically. This helps us process your application faster and more accurately.
+                        </Typography>
+                        <Typography variant="body2">
+                          <strong>Data Processing:</strong> Documents are processed securely in AWS cloud infrastructure. 
+                          Data may be processed in US or EU regions depending on your location. 
+                          For more information, see our{' '}
+                          <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>
+                            Privacy Policy
+                          </a>.
+                        </Typography>
+                      </Alert>
                       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                         Please upload the following documents for this application.
                       </Typography>
@@ -3549,6 +3659,51 @@ export function UnifiedApplicationFormPage() {
                 </CardContent>
               </Card>
             ))}
+
+            {/* Signature Document Preview (Agent Mode Only) */}
+            {isAgentMode && (
+              <Card sx={{ mb: 3 }}>
+                <CardContent>
+                  <Typography variant="h6" gutterBottom>
+                    Signature Document Preview
+                  </Typography>
+                  
+                  {signaturePreviewQuery.isLoading && (
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, py: 2 }}>
+                      <CircularProgress size={24} />
+                      <Typography>Generating signature document preview...</Typography>
+                    </Box>
+                  )}
+                  
+                  {signaturePreviewQuery.isError && (
+                    <Alert severity="warning" sx={{ mb: 2 }}>
+                      Unable to generate signature document preview. The document will be generated upon submission.
+                    </Alert>
+                  )}
+                  
+                  {signaturePreviewQuery.data && (() => {
+                    // The query returns a Blob from the API
+                    const blob = signaturePreviewQuery.data;
+                    const previewUrl = URL.createObjectURL(blob);
+                    
+                    return (
+                      <Box>
+                        <Alert severity="info" sx={{ mb: 2 }}>
+                          This is a preview of the signature document that will be generated when you submit the application.
+                        </Alert>
+                        
+                        <DocumentPreview
+                          preview={previewUrl}
+                          mimeType="application/pdf"
+                          alt="Signature Document Preview"
+                          maxHeight={600}
+                        />
+                      </Box>
+                    );
+                  })()}
+                </CardContent>
+              </Card>
+            )}
 
             {/* Empty State */}
             {reviewData.length === 0 && (

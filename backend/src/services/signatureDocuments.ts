@@ -15,6 +15,7 @@ interface TemplateData {
     productName: string;
     submittedAt: string;
     status: string;
+    policyNumber?: string;
   };
   applicant: Record<string, any>;
   signatures: Record<string, string>;
@@ -31,6 +32,92 @@ interface SignatureTemplate {
   templateHtml: string;
   requiredFields: string | null;
   isActive: boolean;
+}
+
+/**
+ * Fetch client/applicant profile data
+ * Mirrors the CSV export logic to get identity, contact, address, employment
+ */
+async function fetchApplicantProfile(applicationId: number) {
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+  const { applications: QApplications } = await import('../queries');
+  const { addresses: QAddresses, employmentDetails: QEmployment } = await import('../queries');
+  
+  // Fetch application with joined identity data
+  const appRows = await QApplications.getApplicationFullWithIdentity(applicationId);
+  
+  if (!appRows || appRows.length === 0) {
+    return null;
+  }
+  
+  const appRow = appRows[0];
+  const clientUserId = appRow.user_id;
+  
+  // Fetch addresses and employment
+  const [addresses, employment] = await Promise.all([
+    clientUserId ? QAddresses.getAddressesByUserId(clientUserId) : Promise.resolve([]),
+    clientUserId ? QEmployment.getEmploymentDetailsByUserId(Number(clientUserId)).then(r => r ? [r] : []) : Promise.resolve([]),
+  ]);
+  
+  // Build identity object
+  const identity = appRow.first_name ? {
+    first_name: appRow.first_name,
+    last_name: appRow.last_name,
+    middle_name: appRow.middle_name,
+    id_number: appRow.id_number,
+    id_type: appRow.id_type,
+    date_of_birth: appRow.date_of_birth,
+    sex: appRow.sex,
+    nationality: appRow.nationality,
+    title: appRow.title
+  } : null;
+  
+  // Build contact object
+  const contact = appRow.user_email || appRow.user_cell_phone ? {
+    email: appRow.user_email,
+    mobile_number: appRow.user_cell_phone
+  } : null;
+  
+  return {
+    identity,
+    contact,
+    addresses: addresses || [],
+    employment: employment[0] || null
+  };
+}
+
+/**
+ * Fetch agent/consultant profile data
+ */
+async function fetchAgentProfile(agentId: number | null) {
+  if (!agentId) return null;
+  
+  const { agentProfiles: QAgentProfiles } = await import('../queries');
+  
+  try {
+    // Get agent profile values
+    const profileValues = await QAgentProfiles.getAgentProfileForPrefill(agentId);
+    
+    // Get agent_number from users table
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const userRows = await AppDataSource.query(
+      'SELECT agent_number FROM users WHERE id = @0',
+      [agentId]
+    );
+    
+    return {
+      consultant_name: profileValues['consultant_name'] || '',
+      consultant_phone: profileValues['consultant_phone'] || '',
+      consultant_email: profileValues['consultant_email'] || '',
+      staff_code: profileValues['cc_number'] || userRows[0]?.agent_number || '',
+      namfisa_registered: profileValues['namfisa_registered'] || '',
+      namfisa_license: profileValues['namfisa_license'] || '',
+    };
+  } catch (error) {
+    console.error('[SIGNATURE_DOCS] Failed to fetch agent profile:', error);
+    return null;
+  }
 }
 
 /**
@@ -169,11 +256,21 @@ function renderTemplate(templateHtml: string, data: TemplateData): string {
 async function convertHtmlToPdf(html: string): Promise<Buffer> {
   const browser = await puppeteer.launch({
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    timeout: 30000, // 30 second launch timeout
   });
 
   try {
     const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'networkidle0' });
+    
+    // Set default timeouts to prevent hanging
+    page.setDefaultNavigationTimeout(30000);
+    page.setDefaultTimeout(30000);
+
+    // Use 'load' instead of 'networkidle0' for faster, more reliable rendering
+    await page.setContent(html, { 
+      waitUntil: 'load',
+      timeout: 30000
+    });
 
     const pdfBuffer = await page.pdf({
       format: 'A4',
@@ -184,6 +281,7 @@ async function convertHtmlToPdf(html: string): Promise<Buffer> {
         bottom: '12mm',
         left: '12mm',
       },
+      timeout: 30000, // PDF generation timeout
     });
 
     return Buffer.from(pdfBuffer);
@@ -247,14 +345,14 @@ export async function generateSignatureDocuments(
 
   console.log(`[SIGNATURE_DOCS] Found ${templates.length} active template(s)`);
 
-  // Get application details
+  // Get application details (including agent ID)
   const appRows = await AppDataSource.query(
-    `SELECT a.id, a.status, a.created_at, p.name as product_name
+    `SELECT a.id, a.status, a.created_at, a.created_by_agent_id, p.name as product_name
      FROM applications a
      JOIN products p ON p.id = a.product_id
      WHERE a.id = @0
      UNION ALL
-     SELECT aa.id, aa.status, aa.created_at, p.name as product_name
+     SELECT aa.id, aa.status, aa.created_at, aa.agent_id as created_by_agent_id, p.name as product_name
      FROM agent_applications aa
      JOIN products p ON p.id = aa.product_id
      WHERE aa.id = @0`,
@@ -266,6 +364,7 @@ export async function generateSignatureDocuments(
   }
 
   const app = appRows[0];
+  const agentId = app.created_by_agent_id;
 
   // Process each template
   for (const template of templates) {
@@ -282,14 +381,51 @@ export async function generateSignatureDocuments(
       const flattenedData = flattenFormData(formData);
       const signatures = extractSignatures(formData);
 
+      // Fetch client profile data (CRITICAL FIX)
+      const applicantProfile = await fetchApplicantProfile(applicationId);
+
+      // Fetch agent/consultant profile data
+      const agentProfile = await fetchAgentProfile(agentId);
+
+      // Build comprehensive applicant data (merge client profile + form data + agent data)
+      const applicantData = {
+        // Client profile fields (flattened for template)
+        identity_title: applicantProfile?.identity?.title || '',
+        identity_first_name: applicantProfile?.identity?.first_name || '',
+        identity_last_name: applicantProfile?.identity?.last_name || '',
+        identity_middle_name: applicantProfile?.identity?.middle_name || '',
+        identity_id_number: applicantProfile?.identity?.id_number || '',
+        identity_id_type: applicantProfile?.identity?.id_type || '',
+        identity_date_of_birth: applicantProfile?.identity?.date_of_birth || '',
+        identity_sex: applicantProfile?.identity?.sex || '',
+        identity_nationality: applicantProfile?.identity?.nationality || '',
+        contact_email: applicantProfile?.contact?.email || '',
+        contact_mobile: applicantProfile?.contact?.mobile_number || '',
+        
+        // Form answers (already flattened - includes consultant_signature)
+        ...flattenedData,
+        
+        // Agent/Consultant profile fields
+        agent_consultant_name: agentProfile?.consultant_name || '',
+        agent_consultant_phone: agentProfile?.consultant_phone || '',
+        agent_consultant_email: agentProfile?.consultant_email || '',
+        agent_staff_code: agentProfile?.staff_code || '',
+        agent_namfisa_registered: agentProfile?.namfisa_registered || '',
+        agent_namfisa_license: agentProfile?.namfisa_license || '',
+      };
+
+      // Generate unique policy number
+      const policyNumber = `NNLA-${applicationId}-${Date.now()}`;
+
       const templateData: TemplateData = {
         application: {
           id: applicationId,
           productName: app.product_name || productKey,
           submittedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
           status: app.status || 'SUBMITTED',
+          policyNumber: policyNumber,
         },
-        applicant: flattenedData,
+        applicant: applicantData,
         signatures,
         termsAndConditions: '', // TODO: Extract from form definition if needed
         generatedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
@@ -315,3 +451,137 @@ export async function generateSignatureDocuments(
   console.log(`[SIGNATURE_DOCS] Document generation completed for application ${applicationId}`);
 }
 
+/**
+ * Preview signature document without saving (for agent preview)
+ */
+export async function previewSignatureDocument(
+  applicationId: number,
+  productKey: string,
+  formData: CollectedData
+): Promise<Buffer | null> {
+  const startTime = Date.now();
+  console.log(`[SIGNATURE_PREVIEW] Starting preview for application ${applicationId}, product ${productKey}`);
+
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+  // Fetch active templates (same as generateSignatureDocuments)
+  console.log(`[SIGNATURE_PREVIEW] Fetching templates...`);
+  const templates = await fetchActiveTemplates(productKey);
+  console.log(`[SIGNATURE_PREVIEW] Templates fetched (elapsed: ${Date.now() - startTime}ms)`);
+  if (templates.length === 0) {
+    console.log(`[SIGNATURE_PREVIEW] No active templates found`);
+    return null;
+  }
+
+  // Use first active template for preview
+  const template = templates[0];
+  if (!template) {
+    console.log(`[SIGNATURE_PREVIEW] No template found`);
+    return null;
+  }
+  
+  // Check required fields
+  console.log(`[SIGNATURE_PREVIEW] Checking required fields... (elapsed: ${Date.now() - startTime}ms)`);
+  if (!checkRequiredFields(template.requiredFields, formData)) {
+    console.log(`[SIGNATURE_PREVIEW] Required fields missing`);
+    return null;
+  }
+
+  // Get application details (including agent ID)
+  console.log(`[SIGNATURE_PREVIEW] Fetching application details... (elapsed: ${Date.now() - startTime}ms)`);
+  const appRows = await AppDataSource.query(
+    `SELECT a.id, a.status, a.created_at, a.created_by_agent_id, p.name as product_name
+     FROM applications a
+     JOIN products p ON p.id = a.product_id
+     WHERE a.id = @0
+     UNION ALL
+     SELECT aa.id, aa.status, aa.created_at, aa.agent_id as created_by_agent_id, p.name as product_name
+     FROM agent_applications aa
+     JOIN products p ON p.id = aa.product_id
+     WHERE aa.id = @0`,
+    [applicationId]
+  );
+
+  if (appRows.length === 0) {
+    console.log(`[SIGNATURE_PREVIEW] Application not found`);
+    return null;
+  }
+
+  const app = appRows[0];
+  const agentId = app.created_by_agent_id;
+  console.log(`[SIGNATURE_PREVIEW] App details fetched (elapsed: ${Date.now() - startTime}ms)`);
+
+  // Prepare template data (reuse existing functions)
+  console.log(`[SIGNATURE_PREVIEW] Flattening form data...`);
+  const flattenedData = flattenFormData(formData);
+  const signatures = extractSignatures(formData);
+  console.log(`[SIGNATURE_PREVIEW] Form data processed (elapsed: ${Date.now() - startTime}ms)`);
+  
+  // Fetch client profile data (CRITICAL FIX)
+  console.log(`[SIGNATURE_PREVIEW] Fetching applicant profile...`);
+  const applicantProfile = await fetchApplicantProfile(applicationId);
+  console.log(`[SIGNATURE_PREVIEW] Applicant profile fetched (elapsed: ${Date.now() - startTime}ms)`);
+
+  // Fetch agent/consultant profile data
+  console.log(`[SIGNATURE_PREVIEW] Fetching agent profile...`);
+  const agentProfile = await fetchAgentProfile(agentId);
+  console.log(`[SIGNATURE_PREVIEW] Agent profile fetched (elapsed: ${Date.now() - startTime}ms)`);
+
+  // Build comprehensive applicant data (merge client profile + form data + agent data)
+  const applicantData = {
+    // Client profile fields (flattened for template)
+    identity_title: applicantProfile?.identity?.title || '',
+    identity_first_name: applicantProfile?.identity?.first_name || '',
+    identity_last_name: applicantProfile?.identity?.last_name || '',
+    identity_middle_name: applicantProfile?.identity?.middle_name || '',
+    identity_id_number: applicantProfile?.identity?.id_number || '',
+    identity_id_type: applicantProfile?.identity?.id_type || '',
+    identity_date_of_birth: applicantProfile?.identity?.date_of_birth || '',
+    identity_sex: applicantProfile?.identity?.sex || '',
+    identity_nationality: applicantProfile?.identity?.nationality || '',
+    contact_email: applicantProfile?.contact?.email || '',
+    contact_mobile: applicantProfile?.contact?.mobile_number || '',
+    
+    // Form answers (already flattened - includes consultant_signature)
+    ...flattenedData,
+    
+    // Agent/Consultant profile fields
+    agent_consultant_name: agentProfile?.consultant_name || '',
+    agent_consultant_phone: agentProfile?.consultant_phone || '',
+    agent_consultant_email: agentProfile?.consultant_email || '',
+    agent_staff_code: agentProfile?.staff_code || '',
+    agent_namfisa_registered: agentProfile?.namfisa_registered || '',
+    agent_namfisa_license: agentProfile?.namfisa_license || '',
+  };
+
+  // Generate unique policy number (preview version)
+  const policyNumber = `NNLA-PREVIEW-${applicationId}-${Date.now()}`;
+
+  const templateData: TemplateData = {
+    application: {
+      id: applicationId,
+      productName: app.product_name || productKey,
+      submittedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+      status: app.status || 'DRAFT',
+      policyNumber: policyNumber,
+    },
+    applicant: applicantData,  // Merged client profile + form data
+    signatures,
+    termsAndConditions: '',
+    generatedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    certificateId: `PREVIEW-${applicationId}-${Date.now()}`,
+  };
+
+  // Render template
+  console.log(`[SIGNATURE_PREVIEW] Rendering HTML template (elapsed: ${Date.now() - startTime}ms)`);
+  const html = renderTemplate(template.templateHtml, templateData);
+  console.log(`[SIGNATURE_PREVIEW] HTML rendered (elapsed: ${Date.now() - startTime}ms)`);
+  
+  // Convert to PDF (no saving)
+  console.log(`[SIGNATURE_PREVIEW] Converting HTML to PDF (elapsed: ${Date.now() - startTime}ms)`);
+  const pdfBuffer = await convertHtmlToPdf(html);
+  console.log(`[SIGNATURE_PREVIEW] PDF generated (elapsed: ${Date.now() - startTime}ms)`);
+  
+  console.log(`[SIGNATURE_PREVIEW] Preview completed successfully for application ${applicationId} (total time: ${Date.now() - startTime}ms)`);
+  return pdfBuffer;
+}

@@ -112,6 +112,20 @@ export function AppFooter() {
               >
                 Privacy Policy
               </Link>
+              <Link
+                href="/cookie-policy"
+                sx={{
+                  color: (theme) => theme.palette.footer.muted,
+                  textDecoration: 'none',
+                  fontSize: { xs: '0.875rem', md: '1rem' },
+                  transition: 'color 0.2s ease-in-out',
+                  '&:hover': {
+                    color: (theme) => theme.palette.paytoday.accent,
+                  },
+                }}
+              >
+                Cookie Policy
+              </Link>
             </Stack>
           </Box>
 

@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { Box, Button, Container, Link, Stack, TextField, Typography, LinearProgress, Card, CardContent, Divider, Chip, IconButton, InputAdornment } from '@mui/material';
+import { Box, Button, Container, Link, Stack, TextField, Typography, LinearProgress, Card, CardContent, Divider, Chip, IconButton, InputAdornment, FormControlLabel, Checkbox } from '@mui/material';
 import { Visibility, VisibilityOff, PersonAdd, Email, Lock, Security } from '@mui/icons-material';
 import { AuthApi } from '../lib/api';
 import { useNavigate, Link as RouterLink } from 'react-router-dom';
@@ -19,6 +19,8 @@ export function RegisterPage() {
   const [passwordStrength, setPasswordStrength] = useState<{ score: number; feedback: string[] }>({ score: 0, feedback: [] });
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [privacyPolicyAccepted, setPrivacyPolicyAccepted] = useState(false);
+  const [awsConsentAccepted, setAwsConsentAccepted] = useState(false);
   const navigate = useNavigate();
   const setUser = useAuthStore((s) => s.setUser);
 
@@ -135,34 +137,48 @@ export function RegisterPage() {
       return;
     }
     
+    // Privacy policy consent validation
+    if (!privacyPolicyAccepted) {
+      setError('You must accept the Privacy Policy to create an account');
+      return;
+    }
+    
+    // AWS consent validation
+    if (!awsConsentAccepted) {
+      setError('You must accept AWS data processing consent to use our services');
+      return;
+    }
+    
     logger.auth('Registration attempt started', { email, cellPhone });
     setError(null);
     setSuccess(null);
     setLoading(true);
     try {
-      const { data } = await AuthApi.register({ email, password, cellPhone });
-      logger.auth('Registration successful', { userId: data?.user?.id, email: data?.user?.email, cellPhone: data?.user?.cellPhone });
+      const { data } = await AuthApi.register({ email, password, cellPhone, privacyPolicyAccepted, awsConsentAccepted });
+      logger.auth('Registration successful', { userId: data?.id, email: data?.email, cellPhone: data?.cellPhone });
       
-      // Handle the new response format
-      if (data?.success && data?.user) {
-        // Set user in store if token is provided (auto-login)
+      // Handle the response format: { id, email, cellPhone, roles, message }
+      if (data?.id) {
+        // Admin/agent/ops user with immediate login capability
         if (data.token) {
           // Convert id from number to string to match User type
           const userWithStringId = {
-            ...data.user,
-            id: String(data.user.id)
+            id: String(data.id),
+            email: data.email || email,
+            cellPhone: data.cellPhone || cellPhone,
+            roles: data.roles || ['user']
           };
           setUser(userWithStringId);
-          logger.auth('User auto-logged in after registration', { userId: data.user.id });
+          logger.auth('User auto-logged in after registration', { userId: data.id });
           navigate('/');
         } else {
-          // Show success message and redirect to login
-          setSuccess(data.message || 'Registration successful. Please check your email to verify your account.');
+          // Admin-created user, show success and redirect to login
+          setSuccess(data.message || 'Account created successfully. Please check your email for login instructions.');
           setTimeout(() => navigate('/login'), 3000);
         }
       } else {
-        // Fallback for old response format
-        setSuccess('Registration successful. Please check your email to verify your account.');
+        // Regular user registration with email verification
+        setSuccess(data?.message || 'Registration successful. Please check your email to verify your account.');
         setTimeout(() => navigate('/login'), 3000);
       }
     } catch (err: any) {
@@ -233,13 +249,14 @@ export function RegisterPage() {
               />
               <PersonAdd sx={{ fontSize: 48, color: 'white', mb: 2 }} />
               <Typography variant="h4" sx={{ color: 'white', fontWeight: 700, mb: 1 }}>
-                Join PayToday Verify
+                Join NedAccess Today!
               </Typography>
               <Typography variant="body1" sx={{ color: 'rgba(255,255,255,0.9)', mb: 2 }}>
                 Create your account below.
               </Typography>
               <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.8)', fontSize: '0.9rem', lineHeight: 1.4 }}>
-                If you already have a PayToday account, you don't need to sign up here. Use your PayToday credentials on the{' '}
+                <strong>Already have a PayToday account?</strong> NedAccess is integrated with PayToday's secure sign-in system. 
+                If you're registered on PayToday, you can use your existing PayToday credentials to{' '}
                 <Link 
                   component={RouterLink} 
                   to="/login"
@@ -252,9 +269,9 @@ export function RegisterPage() {
                     }
                   }}
                 >
-                  Sign In page
+                  sign in
                 </Link>
-                . If your email exists in PayToday, that account will be used when you sign in.
+                {' '}without creating a new account. Your PayToday account will be automatically linked when you sign in.
               </Typography>
             </Box>
 
@@ -424,10 +441,86 @@ export function RegisterPage() {
                         color={password === confirmPassword ? 'success.main' : 'error.main'} 
                         sx={{ mt: 0.5, display: 'block' }}
                       >
-                        {password === confirmPassword ? '✓ Passwords match' : '✗ Passwords do not match'}
+                        {password === confirmPassword ? '✓ Passwords match' : '✗ Passwords do not match'}
                       </Typography>
                     )}
                   </Box>
+
+                  {/* Privacy Policy Consent */}
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={privacyPolicyAccepted}
+                        onChange={(e) => setPrivacyPolicyAccepted(e.target.checked)}
+                        required
+                        sx={{
+                          '&.Mui-checked': {
+                            color: 'primary.main',
+                          },
+                        }}
+                      />
+                    }
+                    label={
+                      <Typography variant="body2" sx={{ fontSize: '0.875rem' }}>
+                        I agree to the{' '}
+                        <Link
+                          component={RouterLink}
+                          to="/privacy"
+                          target="_blank"
+                          sx={{
+                            color: 'primary.main',
+                            textDecoration: 'none',
+                            fontWeight: 600,
+                            '&:hover': {
+                              textDecoration: 'underline',
+                            },
+                          }}
+                        >
+                          Privacy Policy
+                        </Link>
+                        {' '}and consent to the processing of my personal data.
+                      </Typography>
+                    }
+                    sx={{ alignItems: 'flex-start', mt: 1 }}
+                  />
+
+                  {/* AWS Data Processing Consent */}
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={awsConsentAccepted}
+                        onChange={(e) => setAwsConsentAccepted(e.target.checked)}
+                        required
+                        sx={{
+                          '&.Mui-checked': {
+                            color: 'primary.main',
+                          },
+                        }}
+                      />
+                    }
+                    label={
+                      <Typography variant="body2" sx={{ fontSize: '0.875rem' }}>
+                        I consent to the use of{' '}
+                        <Link
+                          href="https://aws.amazon.com/privacy/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          sx={{
+                            color: 'primary.main',
+                            textDecoration: 'none',
+                            fontWeight: 600,
+                            '&:hover': {
+                              textDecoration: 'underline',
+                            },
+                          }}
+                        >
+                          Amazon Web Services (AWS)
+                        </Link>
+                        {' '}for document processing and biometric verification. Data may be processed in US or EU regions.
+                      </Typography>
+                    }
+                    sx={{ alignItems: 'flex-start', mt: 1 }}
+                  />
 
                   {/* Error/Success Messages */}
                   {error && (

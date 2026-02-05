@@ -269,6 +269,99 @@ export async function transitionWorkflow(params: {
       instanceId: instance.id
     });
 
+    // Email notifications based on state transitions
+    if (t.to === 'PENDING_CREDIT_APPROVAL' && params.applicationId) {
+      setImmediate(async () => {
+        try {
+          const { applications: QApplications } = await import('../queries');
+          const appDetails = await QApplications.lookupApplication(
+            params.applicationId!, 
+            'id, product_id, user_id'
+          );
+          
+          if (appDetails) {
+            const { identities: QIdentities, products: QProducts } = await import('../queries');
+            const answersArray = await QApplications.getApplicationAnswers(params.applicationId!);
+            const answers: Record<string, any> = {};
+            for (const ans of answersArray) {
+              answers[ans.field_key] = ans.field_value;
+            }
+            const identity = await QIdentities.getIdentityByUserId(appDetails.app.user_id);
+            const productRows = await QProducts.getProductById(appDetails.app.product_id);
+            
+            const clientName = identity.length 
+              ? `${identity[0].first_name} ${identity[0].last_name}`
+              : 'Unknown Client';
+            const requestedAmount = parseFloat(answers['loan_details.loan_amount'] || '0');
+            const productName = productRows.length ? productRows[0].name : 'Personal Loan';
+            
+            const cdeDecision = answers['decision.status_admin'] as string | undefined;
+            const cdeAmount = answers['decision.approved_amount'] 
+              ? parseFloat(answers['decision.approved_amount'] as string)
+              : undefined;
+            
+            const { sendCreditTeamNotification } = await import('./creditTeamNotification');
+            await sendCreditTeamNotification(appDetails.app.product_id, {
+              applicationId: params.applicationId!,
+              clientName,
+              requestedAmount,
+              productName,
+              cdeDecision,
+              cdeRecommendedAmount: cdeAmount,
+            });
+          }
+        } catch (emailErr) {
+          console.error('[WORKFLOW] Failed to send credit team notification:', emailErr);
+        }
+      });
+    }
+
+    if (t.to === 'APPROVED' && params.applicationId) {
+      setImmediate(async () => {
+        try {
+          const { applications: QApplications } = await import('../queries');
+          const appDetails = await QApplications.lookupApplication(
+            params.applicationId!, 
+            'id, product_id, user_id'
+          );
+          
+          if (appDetails) {
+            const { users: QUsers, identities: QIdentities } = await import('../queries');
+            const user = await QUsers.getUserById(appDetails.app.user_id);
+            const answersArray = await QApplications.getApplicationAnswers(params.applicationId!);
+            const answers: Record<string, any> = {};
+            for (const ans of answersArray) {
+              answers[ans.field_key] = ans.field_value;
+            }
+            const identity = await QIdentities.getIdentityByUserId(appDetails.app.user_id);
+            const offer = await QApplications.getOfferFromApplication(params.applicationId!);
+            
+            if (user && user.length > 0 && offer) {
+              const clientName = identity.length 
+                ? `${identity[0].first_name} ${identity[0].last_name}`
+                : 'Valued Client';
+              
+              const { sendClientApprovalNotification } = await import('./clientApprovalNotification');
+              await sendClientApprovalNotification({
+                applicationId: params.applicationId!,
+                clientEmail: user[0].email,
+                clientName,
+                approvedAmount: offer.approved_amount ?? 0,
+                requestedAmount: parseFloat(answers['loan_details.loan_amount'] || '0'),
+                interestRate: offer.interest_rate ?? 0,
+                loanTermMonths: offer.loan_term_months ?? 0,
+                monthlyPayment: offer.monthly_payment ?? 0,
+              });
+              
+              console.log(`[WORKFLOW] Sent client approval email for app ${params.applicationId}`);
+            }
+          }
+        } catch (emailErr) {
+          console.error('[WORKFLOW] Failed to send client approval notification:', emailErr);
+        }
+      });
+    }
+
     // Trigger document OCR processing if configured (after commit, non-blocking)
     if (params.applicationId) {
       const { triggerDocumentOcr } = await import('./documentOcrTrigger');
@@ -313,6 +406,25 @@ export async function transitionWorkflow(params: {
           }
         } catch (err) {
           console.error('[WORKFLOW] Auto-acceptance failed:', err);
+        }
+      });
+    }
+
+    // Attempt automatic transitions after successful transition (e.g., APPROVED -> OFFERED when has_offer)
+    if (params.applicationId) {
+      setImmediate(async () => {
+        try {
+          const autoResult = await attemptAutoTransition(
+            params.productKey,
+            params.applicationId!,
+            params.actorId,
+            params.actorRoles
+          );
+          if (autoResult.transitioned) {
+            console.log(`[WORKFLOW] Auto-transitioned from ${autoResult.from} to ${autoResult.to} for app ${params.applicationId}`);
+          }
+        } catch (err) {
+          console.error('[WORKFLOW] Auto-transition check failed:', err);
         }
       });
     }

@@ -35,6 +35,7 @@ import EmailCredentialsPage from '../pages/admin/EmailCredentialsPage.tsx';
 import AwsConfigPage from '../pages/admin/AwsConfigPage.tsx';
 import ApiKeysPage from '../pages/admin/ApiKeysPage.tsx';
 import ApiKeyDetailsPage from '../pages/admin/ApiKeyDetailsPage.tsx';
+import ProductSettingsPage from '../pages/admin/ProductSettingsPage.tsx';
 import { OcrReviewsPage } from '../pages/admin/OcrReviewsPage.tsx';
 import { OcrReviewDetailPage } from '../pages/admin/OcrReviewDetailPage.tsx';
 import SftpExportsPage from '../pages/admin/SftpExportsPage.tsx';
@@ -42,6 +43,7 @@ import SftpExportDetailsPage from '../pages/admin/SftpExportDetailsPage.tsx';
 import SftpConfigurationsPage from '../pages/admin/SftpConfigurationsPage.tsx';
 import AgentProfileFieldsPage from '../pages/admin/AgentProfileFieldsPage.tsx';
 import IncomeVerificationsPage from '../pages/admin/IncomeVerificationsPage.tsx';
+import KycReviewsPage from '../pages/admin/KycReviewsPage.tsx';
 import { ProductVisibilityPage } from '../pages/admin/ProductVisibilityPage.tsx';
 import { AgentDashboardPage } from '../pages/AgentDashboardPage.tsx';
 import { AgentClientDetailPage } from '../pages/AgentClientDetailPage.tsx';
@@ -55,9 +57,14 @@ import ChangePasswordPage from '../pages/ChangePasswordPage.tsx';
 import { ForgotPasswordPage } from '../pages/ForgotPasswordPage.tsx';
 import { ResetPasswordPage } from '../pages/ResetPasswordPage.tsx';
 import { OpsDashboard } from '../pages/OpsDashboard.tsx';
+import { ComingSoonPage } from '../pages/ComingSoonPage.tsx';
 import { MaintenancePage } from '../pages/MaintenancePage.tsx';
 import { PrivacyPolicyPage } from '../pages/PrivacyPolicyPage.tsx';
+import { CookiePolicyPage } from '../pages/CookiePolicyPage.tsx';
 import { CertificateVerificationPage } from '../pages/CertificateVerificationPage.tsx';
+import { CookieConsentBanner } from '../components/CookieConsentBanner.tsx';
+import DataExportPage from '../pages/DataExportPage.tsx';
+import AccountDeletionPage from '../pages/AccountDeletionPage.tsx';
 import logger from '../lib/logger';
 
 export const queryClient = new QueryClient({
@@ -80,6 +87,7 @@ function Providers({ children }: PropsWithChildren) {
             <NotificationToast />
             <DebugPanel />
             <SessionWarning />
+            <CookieConsentBanner />
             {children}
           </LoadingProvider>
         </NotificationProvider>
@@ -113,17 +121,21 @@ const router = createBrowserRouter([
   { path: '/change-password', element: <RequireAuth><RouteLogger /><ChangePasswordPage /></RequireAuth> },
   { path: '/maintenance', element: <><RouteLogger /><MaintenancePage /></> },
   { path: '/privacy', element: <><RouteLogger /><PrivacyPolicyPage /></> },
+  { path: '/cookie-policy', element: <><RouteLogger /><CookiePolicyPage /></> },
   { path: '/cert/:certificateId', element: <><RouteLogger /><CertificateVerificationPage /></> },
-  { path: '/dashboard', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AgentRedirect /><DashboardPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/products', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProductsPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/kyc-verify', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><KycVerifyPage /></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
-  { path: '/vault', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><VaultPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/applications/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationsPageUser /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/applications/:id/form', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/applications/:applicationId/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationDetailPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/applications/:applicationId/:status', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><SubmittedApplicationDetailPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/dashboard', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AgentRedirect /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/products', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/kyc-verify', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
+  { path: '/vault', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/:id/form', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/:applicationId/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/:applicationId/:status', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/complete-profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/data-export', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><DataExportPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/data-export/:exportId', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><DataExportPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/account-deletion', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AccountDeletionPage /></ProtectedLayout></RequireUser></RequireAuth> },
   // Ops routes
   { path: '/ops', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><OpsDashboard /></ProtectedLayout></RequireAgent></RequireAuth> },
   // Agent routes
@@ -141,6 +153,7 @@ const router = createBrowserRouter([
   { path: '/admin/applications/:applicationId', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ApplicationReviewPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/reports', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ReportsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/product-visibility', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ProductVisibilityPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/product-settings', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ProductSettingsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/users', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><UsersPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/agent-profile-fields', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AgentProfileFieldsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/notifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><NotificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
@@ -155,6 +168,7 @@ const router = createBrowserRouter([
   { path: '/admin/sftp-exports/:id', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpExportDetailsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/sftp-configurations', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpConfigurationsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/income-verifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><IncomeVerificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/kyc-reviews', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><KycReviewsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
 ]);
 
 export function AppRouter() {

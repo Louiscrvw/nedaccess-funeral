@@ -231,7 +231,7 @@ export async function insertUserFromPaytoday(params: {
  */
 export async function verifyClientBelongsToAgent(clientId: number | string, agentId: number | string) {
 	return runQuery<any>(
-		'SELECT TOP 1 id FROM users WHERE id = @0 AND onboarded_by_agent_id = @1',
+		'SELECT TOP 1 id FROM users WHERE id = @0 AND onboarded_by_agent_id = @1 AND deleted_at IS NULL',
 		[clientId, agentId]
 	);
 }
@@ -588,7 +588,7 @@ export async function getUserForIntegration(userId: string | number): Promise<an
  */
 export async function getUsersByRole(role: string) {
 	return runQuery<any>(
-		'SELECT id, email, username, roles, created_at FROM users WHERE roles LIKE @0 ORDER BY email',
+		'SELECT id, email, username, roles, created_at FROM users WHERE roles LIKE @0 AND deleted_at IS NULL ORDER BY email',
 		[`%"${role}"%`]
 	);
 }
@@ -723,7 +723,8 @@ export async function listAgentClients(
 			i.last_name
 		FROM users u
 		LEFT JOIN identities i ON i.user_id = u.id
-		WHERE u.onboarded_by_agent_id = @0`;
+		WHERE u.onboarded_by_agent_id = @0
+			AND u.deleted_at IS NULL`;
 	
 	const params: any[] = [agentId];
 	let paramIndex = 1;
@@ -769,7 +770,8 @@ export async function searchUsersForAgent(searchQuery: string, agentId: number |
 		FROM users u
 		LEFT JOIN identities i ON u.id = i.user_id
 		WHERE 
-			(u.email LIKE @0
+			u.deleted_at IS NULL
+			AND (u.email LIKE @0
 			OR u.cell_phone LIKE @0
 			OR u.first_name LIKE @0
 			OR u.last_name LIKE @0
@@ -786,7 +788,7 @@ export async function searchUsersForAgent(searchQuery: string, agentId: number |
  */
 export async function getUserByPhone(phone: string): Promise<any[]> {
 	return runQuery<any>(
-		`SELECT TOP 1 id, email FROM users WHERE cell_phone = @0`,
+		`SELECT TOP 1 id, email FROM users WHERE cell_phone = @0 AND deleted_at IS NULL`,
 		[phone]
 	);
 }
@@ -799,7 +801,7 @@ export async function getUserByIdNumber(idNumber: string, idType?: string): Prom
 		return runQuery<any>(
 			`SELECT TOP 1 u.id, u.email 
 			FROM identities i
-			JOIN users u ON i.user_id = u.id
+			JOIN users u ON i.user_id = u.id AND u.deleted_at IS NULL
 			WHERE i.id_number = @0 AND i.id_type IN ('NATIONAL_ID', 'ID_CARD')`,
 			[idNumber]
 		);
@@ -807,7 +809,7 @@ export async function getUserByIdNumber(idNumber: string, idType?: string): Prom
 		return runQuery<any>(
 			`SELECT TOP 1 u.id, u.email 
 			FROM identities i
-			JOIN users u ON i.user_id = u.id
+			JOIN users u ON i.user_id = u.id AND u.deleted_at IS NULL
 			WHERE i.id_number = @0 AND i.id_type = @1`,
 			[idNumber, idType]
 		);
@@ -815,7 +817,7 @@ export async function getUserByIdNumber(idNumber: string, idType?: string): Prom
 		return runQuery<any>(
 			`SELECT TOP 1 u.id, u.email 
 			FROM identities i
-			JOIN users u ON i.user_id = u.id
+			JOIN users u ON i.user_id = u.id AND u.deleted_at IS NULL
 			WHERE i.id_number = @0`,
 			[idNumber]
 		);
@@ -899,6 +901,7 @@ export async function getAgentClientsFull(agentId: number | string, searchQuery?
 				FROM users u
 				LEFT JOIN identities i ON i.user_id = u.id
 				WHERE u.onboarded_by_agent_id IS NOT NULL
+					AND u.deleted_at IS NULL
 					AND (u.email LIKE @0 OR u.cell_phone LIKE @0 OR i.first_name LIKE @0 OR i.last_name LIKE @0)
 				ORDER BY u.created_at DESC`,
 				[search]
@@ -921,6 +924,7 @@ export async function getAgentClientsFull(agentId: number | string, searchQuery?
 				FROM users u
 				LEFT JOIN identities i ON i.user_id = u.id
 				WHERE u.onboarded_by_agent_id IS NOT NULL
+					AND u.deleted_at IS NULL
 				ORDER BY u.created_at DESC`
 			);
 		}
@@ -945,6 +949,7 @@ export async function getAgentClientsFull(agentId: number | string, searchQuery?
 				FROM users u
 				LEFT JOIN identities i ON i.user_id = u.id
 				WHERE u.onboarded_by_agent_id = @0
+					AND u.deleted_at IS NULL
 					AND (u.email LIKE @1 OR u.cell_phone LIKE @1 OR i.first_name LIKE @1 OR i.last_name LIKE @1)
 				ORDER BY u.created_at DESC`,
 				[agentId, search]
@@ -967,6 +972,7 @@ export async function getAgentClientsFull(agentId: number | string, searchQuery?
 				FROM users u
 				LEFT JOIN identities i ON i.user_id = u.id
 				WHERE u.onboarded_by_agent_id = @0
+					AND u.deleted_at IS NULL
 				ORDER BY u.created_at DESC`,
 				[agentId]
 			);
@@ -991,7 +997,7 @@ export async function getClientDetailsById(userId: number | string, agentId: num
 			CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
 			CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
 		FROM users u
-		WHERE u.id = @0 AND u.onboarded_by_agent_id = @1`,
+		WHERE u.id = @0 AND u.onboarded_by_agent_id = @1 AND u.deleted_at IS NULL`,
 		[userId, agentId]
 	);
 }
@@ -1017,7 +1023,7 @@ export async function getUserForAgentClientManagement(params: {
 				kyc_status,
 				created_at
 			FROM users 
-			WHERE email = @0`,
+			WHERE email = @0 AND deleted_at IS NULL`,
 			[emailLower]
 		);
 	} else if (params.phone) {
@@ -1031,7 +1037,7 @@ export async function getUserForAgentClientManagement(params: {
 				kyc_status,
 				created_at
 			FROM users 
-			WHERE cell_phone = @0`,
+			WHERE cell_phone = @0 AND deleted_at IS NULL`,
 			[params.phone]
 		);
 	} else if (params.idNumber) {
@@ -1047,7 +1053,7 @@ export async function getUserForAgentClientManagement(params: {
 					u.created_at
 				FROM users u
 				INNER JOIN identities i ON i.user_id = u.id
-				WHERE i.id_number = @0 AND i.id_type IN ('NATIONAL_ID', 'ID_CARD')`,
+				WHERE i.id_number = @0 AND i.id_type IN ('NATIONAL_ID', 'ID_CARD') AND u.deleted_at IS NULL`,
 				[params.idNumber]
 			);
 		} else if (params.idType) {
@@ -1062,7 +1068,7 @@ export async function getUserForAgentClientManagement(params: {
 					u.created_at
 				FROM users u
 				INNER JOIN identities i ON i.user_id = u.id
-				WHERE i.id_number = @0 AND i.id_type = @1`,
+				WHERE i.id_number = @0 AND i.id_type = @1 AND u.deleted_at IS NULL`,
 				[params.idNumber, params.idType]
 			);
 		} else {
@@ -1077,7 +1083,7 @@ export async function getUserForAgentClientManagement(params: {
 					u.created_at
 				FROM users u
 				INNER JOIN identities i ON i.user_id = u.id
-				WHERE i.id_number = @0`,
+				WHERE i.id_number = @0 AND u.deleted_at IS NULL`,
 				[params.idNumber]
 			);
 		}

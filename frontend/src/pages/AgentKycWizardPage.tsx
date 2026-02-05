@@ -200,6 +200,7 @@ export default function AgentKycWizardPage() {
   
   // Country options for dropdowns
   const [countryOptions, setCountryOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [titleOptions, setTitleOptions] = useState<Array<{ value: string; label: string }>>([]);
   
   // Step 1: Document Upload
   const [documentType, setDocumentType] = useState<'ID_CARD' | 'DRIVER_LICENCE' | 'PASSPORT'>('ID_CARD');
@@ -281,22 +282,27 @@ export default function AgentKycWizardPage() {
   // Step 4: Result
   const [kycResult, setKycResult] = useState<any>(null);
 
-  // Fetch country options on mount
+  // Fetch dropdown options on mount
   useEffect(() => {
-    const fetchCountryOptions = async () => {
+    const fetchDropdownOptions = async () => {
       try {
-        const response = await api.get('/lookups/country');
-        // Handle different possible response structures
-        const values = response?.data?.values || response?.data || [];
-        setCountryOptions(Array.isArray(values) ? values : []);
-        logger.info('AGENT_KYC', 'Country options loaded', { count: values.length });
+        // Fetch country options
+        const countryResponse = await api.get('/lookups/country');
+        if (Array.isArray(countryResponse.data)) {
+          setCountryOptions(countryResponse.data);
+        }
+        
+        // Fetch title options
+        const titleResponse = await api.get('/lookups/title');
+        if (Array.isArray(titleResponse.data)) {
+          setTitleOptions(titleResponse.data);
+        }
       } catch (error) {
-        logger.error('AGENT_KYC', 'Failed to fetch country options', { error });
-        // Ensure we always have an empty array as fallback
         setCountryOptions([]);
+        setTitleOptions([]);
       }
     };
-    fetchCountryOptions();
+    fetchDropdownOptions();
   }, []);
 
   // Load existing KYC documents when client is selected
@@ -347,10 +353,13 @@ export default function AgentKycWizardPage() {
         for (const doc of docs) {
           const role = doc.role as 'ID_FRONT' | 'ID_BACK';
           if (role === 'ID_FRONT' || role === 'ID_BACK') {
+            // Construct preview URL from the temp upload view endpoint
+            const previewUrl = `/api/agents/kyc/temp-uploads/${doc.tempId}/view`;
+            
             photoState[role] = {
               role: role,
               file: null as any, // We don't have the actual file, just metadata
-              preview: '', // No preview available
+              preview: previewUrl, // Use temp upload view endpoint as preview URL
               tempId: doc.tempId,
               mimeType: doc.mimeType,
               sizeBytes: doc.sizeBytes,
@@ -1612,11 +1621,11 @@ export default function AgentKycWizardPage() {
               label="Title"
             >
               <MenuItem value="">None</MenuItem>
-              <MenuItem value="Mr">Mr</MenuItem>
-              <MenuItem value="Mrs">Mrs</MenuItem>
-              <MenuItem value="Ms">Ms</MenuItem>
-              <MenuItem value="Dr">Dr</MenuItem>
-              <MenuItem value="Prof">Prof</MenuItem>
+              {titleOptions.map((title) => (
+                <MenuItem key={title.value} value={title.value}>
+                  {title.label}
+                </MenuItem>
+              ))}
             </Select>
           </FormControl>
           
@@ -1651,7 +1660,7 @@ export default function AgentKycWizardPage() {
               type="date"
               value={identityData.dateOfBirth}
               onChange={(e) => handleIdentityChange('dateOfBirth', e.target.value)}
-              InputLabelProps={{ shrink: true }}
+              slotProps={{ inputLabel: { shrink: true } }}
               disabled={hasExistingIdentity && !!identityData.dateOfBirth}
               error={identityData.dateOfBirth !== '' && !validateAge(identityData.dateOfBirth)}
               helperText={
@@ -1952,7 +1961,7 @@ export default function AgentKycWizardPage() {
                         type="date"
                         value={identityData.spouseDateOfBirth || ''}
                         onChange={(e) => handleIdentityChange('spouseDateOfBirth', e.target.value)}
-                        InputLabelProps={{ shrink: true }}
+                        slotProps={{ inputLabel: { shrink: true } }}
                         error={identityData.marriedInCommunityOfProperty && !identityData.spouseDateOfBirth}
                         helperText={identityData.marriedInCommunityOfProperty && !identityData.spouseDateOfBirth ? "Required" : ""}
                       />
@@ -2005,7 +2014,7 @@ export default function AgentKycWizardPage() {
                   type="date"
                   value={identityData.passportIssueDate}
                   onChange={(e) => handleIdentityChange('passportIssueDate', e.target.value)}
-                  InputLabelProps={{ shrink: true }}
+                  slotProps={{ inputLabel: { shrink: true } }}
                 />
                 <TextField
                   fullWidth
@@ -2013,7 +2022,7 @@ export default function AgentKycWizardPage() {
                   type="date"
                   value={identityData.passportExpiryDate}
                   onChange={(e) => handleIdentityChange('passportExpiryDate', e.target.value)}
-                  InputLabelProps={{ shrink: true }}
+                  slotProps={{ inputLabel: { shrink: true } }}
                 />
               </Stack>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>

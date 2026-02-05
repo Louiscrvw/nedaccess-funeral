@@ -26,8 +26,7 @@
         "editableBy": ["admin", "ops"],
         "transitions": [
           { "to": "UNDER_REVIEW", "action": "start_review" },
-          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" },
-          { "to": "PENDING_CORRECTION", "when": { "field": "verification.status", "equals": "FLAGGED" } }
+          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" }
         ]
       },
       {
@@ -38,17 +37,22 @@
       },
       {
         "key": "UNDER_REVIEW",
-        "label": "Under Review",
+        "label": "Under Review (RPA/CDE Processing)",
         "editableBy": ["admin", "ops"],
         "transitions": [
-          { "to": "APPROVED", "action": "approve" },
-          { "to": "REJECTED", "action": "reject" },
-          { "to": "REFERRED", "action": "refer" },
-          { "to": "OFFERED", "action": "make_offer", "when": "has_offer" },
-          { "to": "APPROVED", "when": { "field": "decision.status_admin", "equals": "APPROVED" } },
-          { "to": "REJECTED", "when": { "field": "decision.status_admin", "equals": "REJECTED" } },
-          { "to": "REFERRED", "when": { "field": "decision.status_admin", "equals": "REFERRED" } },
-          { "to": "OFFERED", "when": "has_offer" }
+          { "to": "PENDING_CREDIT_APPROVAL", "action": "submit_for_credit_review" },
+          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" }
+        ]
+      },
+      {
+        "key": "PENDING_CREDIT_APPROVAL",
+        "label": "Pending Credit Approval",
+        "editableBy": ["admin", "ops"],
+        "transitions": [
+          { "to": "APPROVED", "action": "credit_approve" },
+          { "to": "REJECTED", "action": "credit_reject" },
+          { "to": "REFERRED", "action": "credit_refer" },
+          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" }
         ]
       },
       {
@@ -56,7 +60,7 @@
         "label": "Approved",
         "editableBy": ["admin", "ops"],
         "transitions": [
-          { "to": "OFFERED", "action": "make_offer", "when": "has_offer" },
+          { "to": "OFFERED", "when": "has_offer" },
           { "to": "PENDING_CORRECTION", "action": "return_for_corrections" }
         ]
       },
@@ -74,23 +78,30 @@
         "label": "Accepted",
         "editableBy": ["admin", "ops"],
         "transitions": [
-          { "to": "PROCESSING" },
+          { "to": "COMPLETED", "action": "complete_loan" },
           { "to": "PENDING_CORRECTION", "action": "return_for_corrections" }
         ]
       },
-      { "key": "PROCESSING", "label": "Processing", "editableBy": ["admin", "ops"], "transitions": [{ "to": "FULFILLMENT" }] },
-      { "key": "FULFILLMENT", "label": "Fulfillment", "editableBy": ["admin", "ops"], "transitions": [{ "to": "DISBURSEMENT" }] },
-      { "key": "DISBURSEMENT", "label": "Disbursement", "terminal": true },
+      { "key": "COMPLETED", "label": "Completed", "terminal": true },
       { "key": "DECLINED", "label": "Offer Declined", "terminal": true },
       { 
         "key": "REJECTED", 
         "label": "Rejected", 
         "editableBy": ["admin", "ops"],
         "transitions": [
+          { "to": "PENDING_CREDIT_APPROVAL", "action": "reconsider_decision" },
           { "to": "PENDING_CORRECTION", "action": "return_for_corrections" }
         ]
       },
-      { "key": "REFERRED", "label": "Referred", "editableBy": ["admin", "ops"], "transitions": [{ "to": "UNDER_REVIEW" }] }
+      { 
+        "key": "REFERRED", 
+        "label": "Referred", 
+        "editableBy": ["admin", "ops"], 
+        "transitions": [
+          { "to": "PENDING_CREDIT_APPROVAL", "action": "reconsider_decision" },
+          { "to": "UNDER_REVIEW", "action": "return_to_review" }
+        ]
+      }
     ]
   },
   "sections": [

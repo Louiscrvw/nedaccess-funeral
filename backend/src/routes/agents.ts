@@ -235,34 +235,10 @@ router.get('/applications/:id', requireAuth, requireRole('agent', 'admin', 'ops'
     const answersObj: Record<string, any> = {};
     for (const a of answers) {
       try {
-        let parsed = JSON.parse(a.field_value);
-        
-        // Normalize boolean-like values for premium calculation
-        if (parsed === "true" || parsed === "yes") {
-          parsed = true;
-        } else if (parsed === "false" || parsed === "no") {
-          parsed = false;
-        }
-        
-        answersObj[a.field_key] = parsed;
+        answersObj[a.field_key] = JSON.parse(a.field_value);
       } catch {
         answersObj[a.field_key] = a.field_value;
       }
-    }
-    
-    // Log plan selection values for premium calculation debugging
-    if (app.product_key === 'funeral_cover') {
-      // eslint-disable-next-line no-console
-      console.log('[PREMIUM_DEBUG] Plan selection values:', {
-        individual_plan: answersObj['plan_selection.individual_plan'],
-        individual_plan_type: typeof answersObj['plan_selection.individual_plan'],
-        individual_cover: answersObj['plan_selection.individual_cover'],
-        individual_cover_type: typeof answersObj['plan_selection.individual_cover'],
-        family_plan: answersObj['plan_selection.family_plan'],
-        family_plan_type: typeof answersObj['plan_selection.family_plan'],
-        family_cover: answersObj['plan_selection.family_cover'],
-        family_cover_type: typeof answersObj['plan_selection.family_cover']
-      });
     }
 
     // Get sections

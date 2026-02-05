@@ -87,6 +87,13 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
   // CRITICAL SECURITY: Disable in production to prevent authentication bypass
   if (env.NODE_ENV === 'production') {
     // In production, never allow dev headers - this is a security risk
+    // Log unauthorized access attempt
+    logger.warn('Unauthorized access: no valid token', {
+      requestId: req.id,
+      ip: req.ip,
+      path: req.path,
+      method: req.method,
+    });
     return res.status(401).json({ error: 'unauthorized' });
   }
   
@@ -96,7 +103,15 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
     .split(',')
     .map((r) => r.trim())
     .filter((r) => r.length > 0);
-  if (!userId) return res.status(401).json({ error: 'unauthorized' });
+  if (!userId) {
+    logger.warn('Unauthorized access: no user ID in dev headers', {
+      requestId: req.id,
+      ip: req.ip,
+      path: req.path,
+      method: req.method,
+    });
+    return res.status(401).json({ error: 'unauthorized' });
+  }
   if (env.AUTH_ALLOW_USER_IDS) {
     const allow = env.AUTH_ALLOW_USER_IDS.split(',').map((s) => s.trim()).filter(Boolean);
     if (!allow.includes(userId)) return res.status(401).json({ error: 'unauthorized' });
@@ -149,7 +164,24 @@ export function requireOwnerOrRole(role?: string) {
       const isAdminOrOps = userRoles.includes('admin') || userRoles.includes('ops');
       const hasRole = role ? userRoles.includes(role) : false;
       console.log('[AUTH] Final auth check:', { isOwner, isCreatingAgent, hasRole, isAdminOrOps, role, userRoles });
-      if (!isOwner && !isCreatingAgent && !hasRole && !isAdminOrOps) return res.status(403).json({ error: 'forbidden' });
+      if (!isOwner && !isCreatingAgent && !hasRole && !isAdminOrOps) {
+        // Log forbidden access to application
+        const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+          userId: req.user.id,
+          ip: req.ip,
+          path: req.path,
+          method: req.method,
+          requestId: req.id,
+          reason: 'not_application_owner',
+          metadata: {
+            resourceType: 'application',
+            resourceId: applicationId,
+            userRoles,
+          },
+        });
+        return res.status(403).json({ error: 'forbidden' });
+      }
 
       return next();
     } catch (err) {
@@ -183,7 +215,24 @@ export function requireKycSessionOwner(role?: string) {
       const userRoles = req.user.roles || [];
       const isAdminOrOps = userRoles.includes('admin') || userRoles.includes('ops');
       const hasRole = role ? userRoles.includes(role) : false;
-      if (!isOwner && !hasRole && !isAdminOrOps) return res.status(403).json({ error: 'forbidden' });
+      if (!isOwner && !hasRole && !isAdminOrOps) {
+        // Log forbidden access to KYC session
+        const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+          userId: req.user.id,
+          ip: req.ip,
+          path: req.path,
+          method: req.method,
+          requestId: req.id,
+          reason: 'not_kyc_session_owner',
+          metadata: {
+            resourceType: 'kyc_session',
+            resourceId: sessionId,
+            userRoles,
+          },
+        });
+        return res.status(403).json({ error: 'forbidden' });
+      }
 
       return next();
     } catch (err) {
@@ -205,8 +254,26 @@ export function requireIntegrationScope(scope: string) {
       if (!raw) return res.status(401).json({ error: 'unauthorized' });
       const list: Array<{ token: string; scopes: string[] }> = JSON.parse(raw);
       const found = list.find((t) => t.token === token);
-      if (!found) return res.status(403).json({ error: 'forbidden' });
-      if (!found.scopes.includes(scope)) return res.status(403).json({ error: 'forbidden' });
+      if (!found) {
+        logger.warn('Integration auth failed: invalid token', {
+          requestId: req.id,
+          ip: req.ip,
+          path: req.path,
+          method: req.method,
+        });
+        return res.status(403).json({ error: 'forbidden' });
+      }
+      if (!found.scopes.includes(scope)) {
+        logger.warn('Integration auth failed: insufficient scope', {
+          requestId: req.id,
+          ip: req.ip,
+          path: req.path,
+          method: req.method,
+          requiredScope: scope,
+          availableScopes: found.scopes,
+        });
+        return res.status(403).json({ error: 'forbidden' });
+      }
       // Attach minimal integration identity
       req.user = { id: 'integration', roles: ['integration'] };
       return next();
@@ -220,7 +287,7 @@ export function requireIntegrationScope(scope: string) {
 
 // Role check for JWT/user headers (admin/ops, etc.)
 export function requireRole(...roles: string[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) return res.status(401).json({ error: 'unauthorized' });
     const userRoles = req.user.roles || [];
     // Harden: admin allowlist grants implicit admin role
@@ -229,7 +296,23 @@ export function requireRole(...roles: string[]) {
       if (admins.includes(req.user.id)) return next();
     }
     const ok = roles.some((r) => userRoles.includes(r));
-    if (!ok) return res.status(403).json({ error: 'forbidden' });
+    if (!ok) {
+      // Log forbidden access attempt
+      const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: req.user.id,
+        ip: req.ip,
+        path: req.path,
+        method: req.method,
+        requestId: req.id,
+        reason: 'insufficient_role',
+        metadata: {
+          userRoles: userRoles,
+          requiredRoles: roles,
+        },
+      });
+      return res.status(403).json({ error: 'forbidden' });
+    }
     return next();
   };
 }

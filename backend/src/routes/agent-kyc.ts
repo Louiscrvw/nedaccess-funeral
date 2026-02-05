@@ -805,6 +805,74 @@ router.post('/agents/kyc/verify-existing', requireAuth, requireAgentOrOwner(), a
   }
 });
 
+// GET /agents/kyc/temp-uploads/:tempId/view - View temp upload by tempId
+router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requireAgentOrOwner(), async (req, res) => {
+  const { tempId } = req.params;
+  
+  try {
+    const agentId = req.user?.id;
+    
+    if (!agentId) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+    
+    // Get temp upload
+    const tempUploadRows = await QAgentKyc.getTempUploadById(Number(tempId));
+    if (!tempUploadRows.length) {
+      return res.status(404).json({ error: 'temp_upload_not_found' });
+    }
+    
+    const tempUpload = tempUploadRows[0];
+    
+    // Verify temp upload belongs to a client this agent has access to
+    const clientUserId = tempUpload.clientUserId;
+    const clientCheckRows = await QUsers.getUserById(Number(clientUserId));
+    if (!clientCheckRows.length) {
+      return res.status(404).json({ error: 'client_not_found' });
+    }
+    
+    const client = clientCheckRows[0];
+    const clientHasAgent = client.onboarded_by_agent_id !== null;
+    const clientBelongsToThisAgent = client.onboarded_by_agent_id === agentId;
+    
+    // If client already has a different agent, deny access
+    if (clientHasAgent && !clientBelongsToThisAgent) {
+      return res.status(403).json({ 
+        error: 'client_belongs_to_another_agent',
+        message: 'This client is already being onboarded by another agent'
+      });
+    }
+    
+    // Audit document viewing
+    await audit({
+      actorId: String(agentId),
+      action: 'agent.client.view_temp_upload',
+      resourceType: 'kyc_temp_upload',
+      resourceId: String(tempId),
+      applicationId: null,
+      ip: req.ip || null,
+      meta: {
+        clientUserId,
+        tempId
+      }
+    });
+    
+    // Return document as image
+    const fileContent = tempUpload.fileContent;
+    if (!fileContent) {
+      return res.status(404).json({ error: 'file_content_not_found' });
+    }
+    
+    res.setHeader('Content-Type', tempUpload.mimeType);
+    res.setHeader('Content-Disposition', `inline; filename="temp_${tempId}.jpg"`);
+    res.setHeader('Cache-Control', 'private, max-age=3600'); // Cache for 1 hour
+    return res.send(fileContent);
+  } catch (error) {
+    console.error('Error fetching temp upload for viewing:', error);
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
 // GET /agents/kyc/documents/:clientUserId/:docKey/view - View client document
 router.get('/agents/kyc/documents/:clientUserId/:docKey/view', requireAuth, requireAgentOrOwner(), async (req, res) => {
   const { clientUserId, docKey } = req.params;

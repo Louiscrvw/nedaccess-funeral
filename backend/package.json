@@ -11,6 +11,8 @@
     "start": "node dist/server.js",
     "test": "vitest",
     "check:queries": "ts-node src/scripts/check-query-structure.ts",
+    "verify:agent-answers": "ts-node src/scripts/verifyAgentAnswersMigration.ts",
+    "diagnose:agent-answers": "ts-node src/scripts/diagnoseAgentAnswersOrphans.ts",
     "validate:form": "ts-node src/scripts/validateForm.ts",
     "save:form": "ts-node src/scripts/saveForm.ts",
     "migrate:ops": "ts-node src/scripts/runMigrations.ts",

@@ -413,11 +413,7 @@ router.post(
 			// Save admin notes if provided
 			if (notes) {
 				const { applicationAnswers: QApplicationAnswers } = await import('../queries');
-				if (isAgentApplication) {
-					await QApplicationAnswers.upsertAgentApplicationAnswer(applicationId, 'admin_decision.admin_notes', JSON.stringify(notes));
-				} else {
-					await QApplicationAnswers.upsertApplicationAnswer(applicationId, 'admin_decision.admin_notes', JSON.stringify(notes));
-				}
+				await QApplicationAnswers.upsertApplicationAnswer(applicationId, 'admin_decision.admin_notes', JSON.stringify(notes));
 			}
 			
 			// Transition to APPROVED status using workflow

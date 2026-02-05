@@ -8,6 +8,7 @@ import { sendAccountLockoutEmail } from './email';
 interface LockoutInfo {
   isLocked: boolean;
   attemptsRemaining?: number;
+  failedAttempts?: number;
   lockoutExpiresAt?: Date;
   lockoutReason?: string;
 }

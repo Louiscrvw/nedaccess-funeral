@@ -1,4 +1,4 @@
-import { Box, Container, Typography, Paper } from '@mui/material';
+import { Box, Container, Typography, Paper, Link } from '@mui/material';
 import { AppHeader } from '../components/AppHeader';
 import { AppFooter } from '../components/AppFooter';
 
@@ -29,7 +29,8 @@ export function PrivacyPolicyPage() {
             </Typography>
             <Box sx={{ '& > *:not(:last-child)': { mb: 3 } }}>
               <Typography variant="body2" sx={{ fontStyle: 'italic', color: 'text.secondary' }}>
-                Effective Date: 24 March 2025
+                Effective Date: 29 January 2025<br />
+                Version: 2025-01-29
               </Typography>
 
               <Typography variant="h5" sx={{ fontWeight: 600, mt: 4, mb: 2 }}>
@@ -197,16 +198,26 @@ export function PrivacyPolicyPage() {
                 Under applicable data protection laws, you have the right to:
               </Typography>
               <Box component="ul" sx={{ pl: 3, '& li': { mb: 1, lineHeight: 1.8 } }}>
-                <li>Access your personal information and request copies</li>
-                <li>Correct or update any inaccurate information</li>
-                <li>Request deletion of your personal data (subject to legal retention requirements)</li>
-                <li>Object to or restrict certain processing of your data</li>
-                <li>Withdraw consent for data processing (where consent is the legal basis)</li>
-                <li>Lodge a complaint with the relevant data protection authority</li>
-                <li>Request information about how your data is processed</li>
+                <li><strong>Right to Access:</strong> Request a copy of all your personal data. You can request a data export through your account settings or by contacting us.</li>
+                <li><strong>Right to Rectification:</strong> Correct or update any inaccurate information through your profile settings or by contacting us.</li>
+                <li><strong>Right to Erasure:</strong> Request deletion of your account and personal data (subject to legal retention requirements). You can delete your account through the account deletion page in your settings.</li>
+                <li><strong>Right to Data Portability:</strong> Receive your data in a structured, machine-readable format. Use the data export feature in your account settings.</li>
+                <li><strong>Right to Object:</strong> Object to certain processing activities, such as marketing communications. Manage your preferences in your account settings.</li>
+                <li><strong>Right to Restrict Processing:</strong> Request that we limit how we process your data in certain circumstances.</li>
+                <li><strong>Right to Withdraw Consent:</strong> Withdraw consent for data processing (where consent is the legal basis) at any time through your privacy settings.</li>
+                <li><strong>Right to Lodge a Complaint:</strong> File a complaint with the relevant data protection authority if you believe your rights have been violated.</li>
+              </Box>
+              <Typography variant="body1" sx={{ lineHeight: 1.8, mb: 2 }}>
+                <strong>How to Exercise Your Rights:</strong>
+              </Typography>
+              <Box component="ul" sx={{ pl: 3, '& li': { mb: 1, lineHeight: 1.8 } }}>
+                <li>Access your data: Visit <Link href="/data-export" sx={{ color: 'primary.main' }}>Data Export</Link> page to request a copy</li>
+                <li>Delete your account: Visit <Link href="/account-deletion" sx={{ color: 'primary.main' }}>Account Deletion</Link> page</li>
+                <li>Manage consents: Visit your Privacy Settings (coming soon)</li>
+                <li>Contact us: Email support@nedbank.com.na or use the contact details provided at the end of this policy</li>
               </Box>
               <Typography variant="body1" sx={{ lineHeight: 1.8 }}>
-                To exercise these rights, please contact us at support@nedbank.com.na or through the contact details provided at the end of this policy.
+                We will respond to your request within 30 days as required by law.
               </Typography>
 
               <Typography variant="h5" sx={{ fontWeight: 600, mt: 4, mb: 2 }}>
@@ -275,6 +286,44 @@ export function PrivacyPolicyPage() {
               </Box>
               <Typography variant="body1" sx={{ lineHeight: 1.8 }}>
                 All third-party service providers are required to maintain appropriate security measures and use your data only for the purposes we specify. We do not sell your personal information to third parties.
+              </Typography>
+
+              <Typography variant="h5" sx={{ fontWeight: 600, mt: 4, mb: 2 }}>
+                14.1. AWS Data Processing Disclosure
+              </Typography>
+              <Typography variant="body1" sx={{ lineHeight: 1.8, mb: 2 }}>
+                <strong>Amazon Web Services (AWS) Processing:</strong> We use AWS services for critical functions including:
+              </Typography>
+              <Box component="ul" sx={{ pl: 3, '& li': { mb: 1.5, lineHeight: 1.8 } }}>
+                <li><strong>AWS Textract:</strong> Optical Character Recognition (OCR) to extract text and data from identity documents, bank statements, and payslips</li>
+                <li><strong>AWS Rekognition:</strong> Facial recognition and liveness detection to verify your identity by comparing your selfie with your ID document photo</li>
+                <li><strong>AWS S3:</strong> Secure cloud storage for temporary document storage during processing</li>
+              </Box>
+              <Typography variant="body1" sx={{ lineHeight: 1.8, mb: 2 }}>
+                <strong>Data Location:</strong> Your data may be processed in AWS data centers located in:
+              </Typography>
+              <Box component="ul" sx={{ pl: 3, '& li': { mb: 1, lineHeight: 1.8 } }}>
+                <li>United States (us-east-1 region) - Default for non-EU users</li>
+                <li>European Union (eu-west-1 or eu-central-1 regions) - For EU users when configured</li>
+              </Box>
+              <Typography variant="body1" sx={{ lineHeight: 1.8, mb: 2 }}>
+                <strong>Data Processing Agreement:</strong> We have a Data Processing Agreement (DPA) with AWS that ensures:
+              </Typography>
+              <Box component="ul" sx={{ pl: 3, '& li': { mb: 1, lineHeight: 1.8 } }}>
+                <li>Your data is processed only for the purposes we specify</li>
+                <li>AWS implements appropriate technical and organizational measures to protect your data</li>
+                <li>AWS complies with applicable data protection laws including GDPR</li>
+                <li>Your data is not used by AWS for their own purposes</li>
+              </Box>
+              <Typography variant="body1" sx={{ lineHeight: 1.8, mb: 2 }}>
+                <strong>Your Consent:</strong> By using our services, you consent to the processing of your biometric data and documents by AWS as described above. 
+                You can withdraw this consent at any time, but this may limit your ability to use certain features of our service.
+              </Typography>
+              <Typography variant="body1" sx={{ lineHeight: 1.8 }}>
+                For more information about AWS's privacy practices, please visit:{' '}
+                <Link href="https://aws.amazon.com/privacy/" target="_blank" rel="noopener noreferrer" sx={{ color: 'primary.main' }}>
+                  AWS Privacy Policy
+                </Link>
               </Typography>
 
               <Typography variant="h5" sx={{ fontWeight: 600, mt: 4, mb: 2 }}>

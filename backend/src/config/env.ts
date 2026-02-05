@@ -169,6 +169,9 @@ const EnvSchema = z.object({
   // Income Verification
   INCOME_VERIFICATION_ENABLED: z.string().default('true').transform((val) => val.toLowerCase() === 'true'),
   INCOME_VERIFICATION_TOLERANCE_PERCENT: z.coerce.number().min(0).max(100).default(20),
+  // Feature flags: disable OCR/KYC workers when AWS unavailable
+  OCR_ENABLED: z.coerce.boolean().default(true),
+  KYC_AUTOMATED_ENABLED: z.coerce.boolean().default(true),
   // OCR Queue Configuration
   OCR_QUEUE_CONCURRENCY: z.coerce.number().int().positive().default(5),
   OCR_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(1),

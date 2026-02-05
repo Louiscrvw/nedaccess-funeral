@@ -169,21 +169,42 @@ function validateFuneralCoverRules(data: CollectedData): ValidationFailure[] {
     });
   }
 
-  if (hasExtended && !data.scalars['plan_selection.extended_cover']) {
-    failures.push({
-      path: 'plan_selection.extended_cover',
-      message: 'extended_cover_amount_required'
-    });
-  }
-
-  // Extended family count validation
+  // Extended plan validation - check members have cover amounts
   if (hasExtended) {
-    const extendedCount = Number(data.scalars['plan_selection.extended_count'] || 0);
-    if (extendedCount < 1 || extendedCount > 4) {
+    const extendedMembers = data.sections['extended_members'] || [];
+    
+    // Must have at least one member (form schema enforces this, but double-check)
+    if (!Array.isArray(extendedMembers) || extendedMembers.length === 0) {
       failures.push({
-        path: 'plan_selection.extended_count',
-        message: 'extended_count_must_be_between_1_and_4'
+        path: 'extended_members',
+        message: 'at_least_one_extended_member_required'
       });
+    } else {
+      // Each member must have a cover amount
+      let hasValidCover = false;
+      for (let i = 0; i < extendedMembers.length; i++) {
+        const member = extendedMembers[i];
+        const coverAmount = Number(member?.cover_amount || 0);
+        
+        if (coverAmount > 0) {
+          hasValidCover = true;
+        }
+        
+        if (!member?.cover_amount) {
+          failures.push({
+            path: `extended_members[${i}].cover_amount`,
+            message: 'cover_amount_required_for_extended_member'
+          });
+        }
+      }
+      
+      // At least one member must have a valid cover amount
+      if (!hasValidCover) {
+        failures.push({
+          path: 'extended_members',
+          message: 'at_least_one_member_must_have_cover_amount'
+        });
+      }
     }
   }
 

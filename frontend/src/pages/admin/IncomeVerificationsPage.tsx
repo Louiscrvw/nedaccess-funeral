@@ -194,6 +194,9 @@ export default function IncomeVerificationsPage() {
 
   return (
     <AdminLayout>
+      <Alert severity="info" sx={{ mb: 2, borderRadius: 2 }}>
+        Income verification uses OCR-extracted bank statement data. When OCR is disabled, verification is skipped and applications require manual review.
+      </Alert>
       <Box sx={{ p: { xs: 2, sm: 3 } }}>
         <Typography variant="h5" fontWeight={700} gutterBottom>
           Income Verifications

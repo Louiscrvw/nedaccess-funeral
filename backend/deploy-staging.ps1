@@ -20,6 +20,7 @@ yarn build
 if (Test-Path build.tgz) { Remove-Item build.tgz -Force }
 
 # Create production-ready ecosystem.config.js - UTF8 without BOM
+# OCR workers omitted when OCR_ENABLED=false; re-add blocks below to re-enable.
 $productionEcosystemConfig = @"
 module.exports = {
   apps: [
@@ -27,33 +28,14 @@ module.exports = {
       name: 'backend-staging',
       cwd: '/var/www/backend-staging/current',
       script: 'node dist/server.js',
-      env: { 
-        NODE_ENV: 'production', 
+      env: {
+        NODE_ENV: 'production',
         PORT: process.env.PORT || '4001',
         HOST: '0.0.0.0'
       }
-    },
-    {
-      name: 'ocr-worker-staging',
-      cwd: '/var/www/backend-staging/current',
-      script: 'node dist/workers/textractWorker.js',
-      instances: 1,
-      env: {
-        NODE_ENV: 'production',
-        OCR_QUEUE_CONCURRENCY: 5
-      }
-    },
-    {
-      name: 'textract-polling-worker-staging',
-      cwd: '/var/www/backend-staging/current',
-      script: 'node dist/workers/textractPollingWorker.js',
-      instances: 1,
-      env: {
-        NODE_ENV: 'production'
-      }
     }
   ]
-}
+};
 "@
 [System.IO.File]::WriteAllText("ecosystem.config.js", $productionEcosystemConfig, [System.Text.UTF8Encoding]::new($false))
 
@@ -225,11 +207,10 @@ node dist/scripts/loadAllProductsAndDropdowns.js || {
 }
 echo "[REMOTE] Using pre-configured ecosystem.config.js"
 if command -v pm2 >/dev/null 2>&1; then
-  echo "[REMOTE] Restarting PM2 apps (backend + all workers)"
+  echo "[REMOTE] Restarting PM2 apps (backend only; OCR workers disabled)"
   pm2 delete backend-staging >/dev/null 2>&1 || true
   pm2 delete ocr-worker-staging >/dev/null 2>&1 || true
   pm2 delete textract-polling-worker-staging >/dev/null 2>&1 || true
-  # Note: textract-worker-staging was a duplicate of ocr-worker-staging (removed)
   pm2 delete textract-worker-staging >/dev/null 2>&1 || true
   pm2 start ecosystem.config.js
   pm2 save

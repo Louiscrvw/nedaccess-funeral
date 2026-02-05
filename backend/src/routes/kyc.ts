@@ -11,7 +11,7 @@ import crypto from 'crypto';
 import { encryptPath, decryptPath } from '../services/paths';
 import fs from 'node:fs';
 import { env } from '../config/env';
-import { documents as QDocuments, kycSessions as QKycSessions, kycDocuments as QKycDocuments, users as QUsers, identities as QIdentities } from '../queries';
+import { documents as QDocuments, kycSessions as QKycSessions, kycDocuments as QKycDocuments, users as QUsers, identities as QIdentities, userConsents as QUserConsents } from '../queries';
 import { validateFileType } from '../utils/fileValidation';
 import { scanFileContent } from '../utils/contentScanner';
 
@@ -104,6 +104,22 @@ router.get('/kyc/documents/:id/content', requireAuth, async (req: Request, res: 
     if (!rows.length || !rows[0]) return res.status(404).json({ error: 'document_not_found' });
     const row = rows[0];
     if (String(row.user_id) !== String(req.user!.id)) return res.status(403).json({ error: 'forbidden' });
+    
+    // Audit log for compliance (GDPR/POPIA)
+    const { audit } = await import('../services/audit');
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'kyc.document.view',
+      resourceType: 'kyc_document',
+      resourceId: String(params.data.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { 
+        docKey: row.doc_key,
+        mimeType: row.mime_type,
+        requestId: req.id,
+      },
+    });
     
     res.setHeader('Content-Type', row.mime_type || 'application/octet-stream');
     res.setHeader('Content-Disposition', 'inline');
@@ -612,6 +628,17 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   
+  // Check biometric consent before processing
+  const userId = String(req.user!.id);
+  const hasBiometricConsent = await QUserConsents.hasConsent(userId, 'biometric');
+  
+  if (!hasBiometricConsent) {
+    return res.status(403).json({
+      error: 'biometric_consent_required',
+      message: 'Biometric processing consent is required to complete KYC verification. Please provide consent before proceeding.',
+    });
+  }
+  
   // Optional manual identity data from frontend
   const bodySchema = z.object({
     manualIdentityData: z.object({
@@ -801,6 +828,31 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       } catch (empErr: any) {
         console.error('[KYC API] Failed to save employment details:', empErr.message);
       }
+    }
+
+    // When automated KYC is disabled, route to manual review only
+    if (!env.KYC_AUTOMATED_ENABLED) {
+      await QKycSessions.updateKycSessionStatusSimple(params.data.id, 'PENDING_REVIEW');
+      const { createKycReview, ReviewType: KycReviewType } = await import('../services/reviewsAndRisk');
+      await createKycReview({
+        kycSessionId: params.data.id,
+        reviewType: KycReviewType.MANUAL_ESCALATION,
+        notes: 'Automated KYC disabled - manual review required',
+      });
+      await audit({
+        actorId: req.user!.id,
+        action: 'kyc.submitted_manual_review',
+        resourceType: 'user',
+        resourceId: String(req.user!.id),
+        applicationId: null,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        meta: { kycSessionId: params.data.id },
+      });
+      return res.json({
+        message: 'Your verification has been submitted for manual review by our team.',
+        kycSessionId: params.data.id,
+        status: 'PENDING_REVIEW',
+      });
     }
     
     // Try to queue job, fallback to synchronous processing if Redis unavailable

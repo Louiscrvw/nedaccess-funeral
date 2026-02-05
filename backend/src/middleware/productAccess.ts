@@ -164,7 +164,7 @@ export async function checkDocumentProductAccess(
     // For others, no product-level restriction
     return { hasAccess: true };
   } catch (error) {
-    logger.error('Error checking document product access', { error, documentId, userId });
+    logger.error('Error checking document product access', { error, documentId: String(documentId), userId: String(userId) });
     return { hasAccess: false, error: 'Internal error checking document access' };
   }
 }

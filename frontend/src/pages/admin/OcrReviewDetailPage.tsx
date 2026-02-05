@@ -135,6 +135,10 @@ export function OcrReviewDetailPage() {
           </Typography>
         </Breadcrumbs>
 
+        <Alert severity="info" sx={{ borderRadius: 2 }}>
+          When OCR is disabled, no new OCR data is generated. Existing review data may still be available for manual correction.
+        </Alert>
+
         {/* Header */}
         <Stack direction="row" justifyContent="space-between" alignItems="center">
           <Box>
