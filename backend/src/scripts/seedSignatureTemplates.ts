@@ -312,7 +312,7 @@ const FUNERAL_COVER_TEMPLATE = `<!DOCTYPE html>
     <h2 class="car-section-title">CLIENT INFORMATION</h2>
 
     <div class="car-checkbox-group">
-      <label><input type="checkbox"> New client</label>
+      <label><input type="checkbox" checked> New client</label>
       <label><input type="checkbox"> Existing client</label>
       <label>CIF Number: <span class="car-line" style="display:inline-block;width:120px;"></span></label>
     </div>
@@ -358,7 +358,7 @@ const FUNERAL_COVER_TEMPLATE = `<!DOCTYPE html>
 
     <div class="car-row">
       <div>Postal address:</div>
-      <div class="car-line"></div>
+      <div class="car-line">{{applicant.postal_address}}</div>
     </div>
 
     <div class="car-row">
@@ -368,7 +368,7 @@ const FUNERAL_COVER_TEMPLATE = `<!DOCTYPE html>
 
     <div class="car-row">
       <div>Tel. no (w):</div>
-      <div class="car-line"></div>
+      <div class="car-line">{{applicant.contact_mobile}}</div>
     </div>
 
     <h2 class="car-section-title">THE FOLLOWING SECTION MUST BE COMPLETED IN FULL</h2>

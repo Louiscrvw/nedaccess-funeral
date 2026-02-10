@@ -27,6 +27,10 @@ export function AdminLayout({ children }: PropsWithChildren) {
     { label: 'KYC Reviews', path: '/admin/kyc-reviews' },
     ...(showReports ? [{ label: 'Reports', path: '/admin/reports' }] : []),
     ...(showUsers ? [{ label: 'Users', path: '/admin/users' }] : []),
+    ...(showUsers ? [{ label: 'Deleted Users', path: '/admin/deleted-users' }] : []),
+    ...(showUsers ? [{ label: 'Permissions', path: '/admin/permissions' }] : []),
+    ...(showUsers ? [{ label: 'Roles', path: '/admin/roles' }] : []),
+    ...(showUsers ? [{ label: 'Permission Audit', path: '/admin/permission-audit' }] : []),
     ...(showUsers ? [{ label: 'Agent Profile Fields', path: '/admin/agent-profile-fields' }] : []),
     ...(showUsers ? [{ label: 'Product Visibility', path: '/admin/product-visibility' }] : []),
     { label: 'Notifications', path: '/admin/notifications' },
@@ -35,6 +39,7 @@ export function AdminLayout({ children }: PropsWithChildren) {
     ...(showAWSConfig ? [{ label: 'AWS Credentials', path: '/admin/aws-credentials' }] : []),
     ...(showAWSConfig ? [{ label: 'Email Credentials', path: '/admin/email-credentials' }] : []),
     ...(showAWSConfig ? [{ label: 'AWS Configuration', path: '/admin/aws-config' }] : []),
+    ...(showAWSConfig ? [{ label: 'System Settings', path: '/admin/system-settings' }] : []),
     ...(showAPIKeys ? [{ label: 'API Keys', path: '/admin/api-keys' }] : []),
   ];
   

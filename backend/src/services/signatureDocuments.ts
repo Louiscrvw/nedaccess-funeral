@@ -225,16 +225,38 @@ function flattenFormData(data: CollectedData): Record<string, any> {
  */
 function extractSignatures(data: CollectedData): Record<string, string> {
   const signatures: Record<string, string> = {};
+  
+  console.log('[SIGNATURE_DEBUG] ========== EXTRACTING SIGNATURES ==========');
+  console.log('[SIGNATURE_DEBUG] Total scalar keys:', Object.keys(data.scalars).length);
+  console.log('[SIGNATURE_DEBUG] Scalar keys containing "signature":', 
+    Object.keys(data.scalars).filter(k => k.includes('signature')));
 
   for (const [key, value] of Object.entries(data.scalars)) {
-    // Signature fields are stored as Base64 data URLs
+    if (key.includes('signature')) {
+      console.log(`[SIGNATURE_DEBUG] Processing key: "${key}"`);
+      console.log(`[SIGNATURE_DEBUG]   - Type: ${typeof value}`);
+      console.log(`[SIGNATURE_DEBUG]   - Is string: ${typeof value === 'string'}`);
+      console.log(`[SIGNATURE_DEBUG]   - Value length: ${typeof value === 'string' ? value.length : 'N/A'}`);
+      console.log(`[SIGNATURE_DEBUG]   - Starts with 'data:image/': ${typeof value === 'string' && value.startsWith('data:image/')}`);
+      console.log(`[SIGNATURE_DEBUG]   - Value preview: ${typeof value === 'string' ? value.substring(0, 60) + '...' : JSON.stringify(value)}`);
+    }
+    
+    // Original extraction logic - Signature fields are stored as Base64 data URLs
     if (typeof value === 'string' && value.startsWith('data:image/')) {
       const flatKey = key.replace(/\./g, '_');
-      // Convert to img tag with proper styling
       signatures[flatKey] = `<img src="${value}" style="max-width: 400px; border-bottom: 1px solid #000; display: block;" />`;
+      console.log(`[SIGNATURE_DEBUG] ✓ Successfully added to signatures as: "${flatKey}"`);
+    } else if (key.includes('signature')) {
+      console.log(`[SIGNATURE_DEBUG] ✗ Skipped (failed check)`);
     }
   }
 
+  console.log('[SIGNATURE_DEBUG] Final signatures object keys:', Object.keys(signatures));
+  console.log('[SIGNATURE_DEBUG] Expected keys: ["declaration_signature", "consultant_consultant_signature"]');
+  console.log('[SIGNATURE_DEBUG] Missing keys:', 
+    ['declaration_signature', 'consultant_consultant_signature'].filter(k => !signatures[k]));
+  console.log('[SIGNATURE_DEBUG] ==========================================');
+  
   return signatures;
 }
 
@@ -370,6 +392,7 @@ export async function generateSignatureDocuments(
   for (const template of templates) {
     try {
       console.log(`[SIGNATURE_DOCS] Processing template: ${template.templateKey}`);
+      console.log(`[SIGNATURE_DEBUG] Template contains 'consultant_consultant_signature': ${template.templateHtml.includes('consultant_consultant_signature')}`);
 
       // Check required fields
       if (!checkRequiredFields(template.requiredFields, formData)) {
@@ -387,6 +410,31 @@ export async function generateSignatureDocuments(
       // Fetch agent/consultant profile data
       const agentProfile = await fetchAgentProfile(agentId);
 
+      // Helper: Format date to YYYY-MM-DD (remove time/timezone)
+      const formatDate = (dateStr: string | null | undefined): string => {
+        if (!dateStr) return '';
+        try {
+          const date = new Date(dateStr);
+          const formatted = date.toISOString().split('T')[0];
+          return formatted || dateStr;
+        } catch {
+          return dateStr;
+        }
+      };
+
+      // Helper: Format currency as N$ amount
+      const formatCurrency = (amount: string | number | null | undefined): string => {
+        if (!amount) return '';
+        const num = typeof amount === 'string' ? parseFloat(amount) : amount;
+        if (isNaN(num)) return amount?.toString() || '';
+        return `N$ ${num.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      };
+
+      // Get postal address from addresses array
+      const postalAddress: any = applicantProfile?.addresses?.find((a: any) => a.address_type === 'postal');
+      const residentialAddress: any = applicantProfile?.addresses?.find((a: any) => a.address_type === 'residential');
+      const employment: any = applicantProfile?.employment;
+
       // Build comprehensive applicant data (merge client profile + form data + agent data)
       const applicantData = {
         // Client profile fields (flattened for template)
@@ -396,14 +444,29 @@ export async function generateSignatureDocuments(
         identity_middle_name: applicantProfile?.identity?.middle_name || '',
         identity_id_number: applicantProfile?.identity?.id_number || '',
         identity_id_type: applicantProfile?.identity?.id_type || '',
-        identity_date_of_birth: applicantProfile?.identity?.date_of_birth || '',
+        identity_date_of_birth: formatDate(applicantProfile?.identity?.date_of_birth),
         identity_sex: applicantProfile?.identity?.sex || '',
         identity_nationality: applicantProfile?.identity?.nationality || '',
         contact_email: applicantProfile?.contact?.email || '',
         contact_mobile: applicantProfile?.contact?.mobile_number || '',
         
+        // Address fields
+        postal_address: postalAddress ? `${postalAddress.street_address || ''}, ${postalAddress.city || ''}, ${postalAddress.postal_code || ''}`.replace(/^,\s*|,\s*$/g, '') : '',
+        residential_address: residentialAddress ? `${residentialAddress.street_address || ''}, ${residentialAddress.city || ''}`.replace(/^,\s*|,\s*$/g, '') : '',
+        
+        // Employment fields
+        employment_monthly_income: employment?.monthly_income || '',
+        
         // Form answers (already flattened - includes consultant_signature)
         ...flattenedData,
+        
+        // Formatted currency amounts
+        plan_selection_individual_cover: formatCurrency(flattenedData.plan_selection_individual_cover),
+        plan_selection_family_cover: formatCurrency(flattenedData.plan_selection_family_cover),
+        plan_selection_parents_cover: formatCurrency(flattenedData.plan_selection_parents_cover),
+        
+        // Fix consultant date field (consultant.date -> consultant_date for template)
+        consultant_signature_date: flattenedData.consultant_date || '',
         
         // Agent/Consultant profile fields
         agent_consultant_name: agentProfile?.consultant_name || '',
@@ -431,6 +494,15 @@ export async function generateSignatureDocuments(
         generatedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
         certificateId: `SIG-${applicationId}-${template.templateKey}-${Date.now()}`,
       };
+
+      // Debug: Log template data before rendering
+      console.log('[SIGNATURE_DEBUG] Template data applicant keys with "signature":', 
+        Object.keys(applicantData).filter(k => k.includes('signature')));
+      console.log('[SIGNATURE_DEBUG] Template data signatures keys:', Object.keys(signatures));
+      console.log('[SIGNATURE_DEBUG] Template data signatures.consultant_consultant_signature exists:', 
+        !!templateData.signatures.consultant_consultant_signature);
+      console.log('[SIGNATURE_DEBUG] Template data signatures.consultant_consultant_signature value preview:',
+        templateData.signatures.consultant_consultant_signature?.substring(0, 100));
 
       // Render template
       const html = renderTemplate(template.templateHtml, templateData);
@@ -479,6 +551,7 @@ export async function previewSignatureDocument(
     console.log(`[SIGNATURE_PREVIEW] No template found`);
     return null;
   }
+  console.log(`[SIGNATURE_DEBUG] (PREVIEW) Template contains 'consultant_consultant_signature': ${template.templateHtml.includes('consultant_consultant_signature')}`);
   
   // Check required fields
   console.log(`[SIGNATURE_PREVIEW] Checking required fields... (elapsed: ${Date.now() - startTime}ms)`);
@@ -527,6 +600,31 @@ export async function previewSignatureDocument(
   const agentProfile = await fetchAgentProfile(agentId);
   console.log(`[SIGNATURE_PREVIEW] Agent profile fetched (elapsed: ${Date.now() - startTime}ms)`);
 
+  // Helper: Format date to YYYY-MM-DD (remove time/timezone)
+  const formatDate = (dateStr: string | null | undefined): string => {
+    if (!dateStr) return '';
+    try {
+      const date = new Date(dateStr);
+      const formatted = date.toISOString().split('T')[0];
+      return formatted || dateStr;
+    } catch {
+      return dateStr;
+    }
+  };
+
+  // Helper: Format currency as N$ amount
+  const formatCurrency = (amount: string | number | null | undefined): string => {
+    if (!amount) return '';
+    const num = typeof amount === 'string' ? parseFloat(amount) : amount;
+    if (isNaN(num)) return amount?.toString() || '';
+    return `N$ ${num.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
+  // Get postal address from addresses array
+  const postalAddress: any = applicantProfile?.addresses?.find((a: any) => a.address_type === 'postal');
+  const residentialAddress: any = applicantProfile?.addresses?.find((a: any) => a.address_type === 'residential');
+  const employment: any = applicantProfile?.employment;
+
   // Build comprehensive applicant data (merge client profile + form data + agent data)
   const applicantData = {
     // Client profile fields (flattened for template)
@@ -536,14 +634,29 @@ export async function previewSignatureDocument(
     identity_middle_name: applicantProfile?.identity?.middle_name || '',
     identity_id_number: applicantProfile?.identity?.id_number || '',
     identity_id_type: applicantProfile?.identity?.id_type || '',
-    identity_date_of_birth: applicantProfile?.identity?.date_of_birth || '',
+    identity_date_of_birth: formatDate(applicantProfile?.identity?.date_of_birth),
     identity_sex: applicantProfile?.identity?.sex || '',
     identity_nationality: applicantProfile?.identity?.nationality || '',
     contact_email: applicantProfile?.contact?.email || '',
     contact_mobile: applicantProfile?.contact?.mobile_number || '',
     
+    // Address fields
+    postal_address: postalAddress ? `${postalAddress.street_address || ''}, ${postalAddress.city || ''}, ${postalAddress.postal_code || ''}`.replace(/^,\s*|,\s*$/g, '') : '',
+    residential_address: residentialAddress ? `${residentialAddress.street_address || ''}, ${residentialAddress.city || ''}`.replace(/^,\s*|,\s*$/g, '') : '',
+    
+    // Employment fields
+    employment_monthly_income: employment?.monthly_income || '',
+    
     // Form answers (already flattened - includes consultant_signature)
     ...flattenedData,
+    
+    // Formatted currency amounts
+    plan_selection_individual_cover: formatCurrency(flattenedData.plan_selection_individual_cover),
+    plan_selection_family_cover: formatCurrency(flattenedData.plan_selection_family_cover),
+    plan_selection_parents_cover: formatCurrency(flattenedData.plan_selection_parents_cover),
+    
+    // Fix consultant date field (consultant.date -> consultant_date for template)
+    consultant_signature_date: flattenedData.consultant_date || '',
     
     // Agent/Consultant profile fields
     agent_consultant_name: agentProfile?.consultant_name || '',
@@ -571,6 +684,15 @@ export async function previewSignatureDocument(
     generatedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
     certificateId: `PREVIEW-${applicationId}-${Date.now()}`,
   };
+
+  // Debug: Log template data before rendering (same as generate function)
+  console.log('[SIGNATURE_DEBUG] (PREVIEW) Template data applicant keys with "signature":', 
+    Object.keys(applicantData).filter(k => k.includes('signature')));
+  console.log('[SIGNATURE_DEBUG] (PREVIEW) Template data signatures keys:', Object.keys(signatures));
+  console.log('[SIGNATURE_DEBUG] (PREVIEW) Template data signatures.consultant_consultant_signature exists:', 
+    !!templateData.signatures.consultant_consultant_signature);
+  console.log('[SIGNATURE_DEBUG] (PREVIEW) Template data signatures.consultant_consultant_signature value preview:',
+    templateData.signatures.consultant_consultant_signature?.substring(0, 100));
 
   // Render template
   console.log(`[SIGNATURE_PREVIEW] Rendering HTML template (elapsed: ${Date.now() - startTime}ms)`);

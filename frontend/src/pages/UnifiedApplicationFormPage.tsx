@@ -64,6 +64,7 @@ import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useIsMobile } from '../hooks/useResponsive';
 import { useFormVisibility } from '../hooks/useFormVisibility';
 import { useNetSalaryCalculation } from '../hooks/useNetSalaryCalculation';
+import { useFeatureFlag } from '../hooks/useFeatureFlags';
 import { validateAnswerKeys, validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
 import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
 import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
@@ -1366,6 +1367,7 @@ function AgentDocumentUpload({
 }
 
 export function UnifiedApplicationFormPage() {
+  const ocrEnabled = useFeatureFlag('ocr_enabled', true);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showSuccess, showWarning, showError } = useNotificationHelpers();
@@ -1975,24 +1977,46 @@ export function UnifiedApplicationFormPage() {
       }));
       
       // Generate policies for repeater section
-      // Always generate/regenerate policies when cover amount changes, unless:
-      // - In edit mode AND policies already exist from backend (including edited/null policy numbers)
+      // Intelligently regenerate policies when cover amounts change
       setSectionDataMap(prev => {
         const existingPolicies = prev['generated_policies'];
         
-        // Check if we have policies that were loaded from backend or previously saved
-        // In edit mode, preserve any existing policies (even if policy_number is null/edited)
-        // This prevents overwriting user edits (including deletions)
+        // Calculate expected total cover from current selections
+        const expectedTotalCover = selectedPlans.reduce((sum, plan) => sum + plan.amount, 0);
+        const expectedPolicyCount = allPolicies.length;
+        
+        // Calculate actual total cover from existing policies
+        const actualTotalCover = Array.isArray(existingPolicies)
+          ? existingPolicies.reduce((sum, p) => sum + (Number(p.cover_amount) || 0), 0)
+          : 0;
+        const actualPolicyCount = existingPolicies?.length || 0;
+        
+        // Check if we have existing policies
         const hasExistingPolicies = editMode && 
           Array.isArray(existingPolicies) && 
           existingPolicies.length > 0;
         
-        if (hasExistingPolicies) {
-          logger.debug('AGENT_WIZARD', 'Preserving existing policies in edit mode (no regeneration)', {
-            existingPolicyCount: existingPolicies.length,
+        // Only preserve if cover amounts AND policy counts match
+        const coverAmountsMatch = actualTotalCover === expectedTotalCover;
+        const policyCountsMatch = actualPolicyCount === expectedPolicyCount;
+        const shouldPreserve = hasExistingPolicies && coverAmountsMatch && policyCountsMatch;
+        
+        if (shouldPreserve) {
+          logger.debug('AGENT_WIZARD', 'Preserving existing policies - no changes detected', {
+            existingPolicyCount: actualPolicyCount,
+            totalCover: actualTotalCover,
             policyNumbers: existingPolicies.map((p: any) => p.policy_number || '(null)')
           });
           return prev;
+        }
+        
+        // Log regeneration reason if we had existing policies
+        if (hasExistingPolicies) {
+          logger.info('AGENT_WIZARD', 'Regenerating policies due to changes', {
+            reason: !coverAmountsMatch ? 'cover_amount_changed' : 'policy_count_changed',
+            expected: { totalCover: expectedTotalCover, policyCount: expectedPolicyCount },
+            actual: { totalCover: actualTotalCover, policyCount: actualPolicyCount }
+          });
         }
         
         // Generate new policies from all selected plans (for new applications, empty sections, or TEMP policies)
@@ -3565,17 +3589,20 @@ export function UnifiedApplicationFormPage() {
                       </Typography>
                       <Alert severity="info" sx={{ mb: 2 }}>
                         <Typography variant="body2" sx={{ mb: 1 }}>
-                          <strong>Document Processing:</strong> Uploaded documents will be processed using AWS Textract OCR (Optical Character Recognition) 
-                          to extract information automatically. This helps us process your application faster and more accurately.
+                          <strong>Document Processing:</strong> {ocrEnabled 
+                            ? 'Uploaded documents will be processed using AWS Textract OCR (Optical Character Recognition) to extract information automatically. This helps us process your application faster and more accurately.'
+                            : 'Documents will be reviewed manually by our team.'}
                         </Typography>
-                        <Typography variant="body2">
-                          <strong>Data Processing:</strong> Documents are processed securely in AWS cloud infrastructure. 
-                          Data may be processed in US or EU regions depending on your location. 
-                          For more information, see our{' '}
-                          <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>
-                            Privacy Policy
-                          </a>.
-                        </Typography>
+                        {ocrEnabled && (
+                          <Typography variant="body2">
+                            <strong>Data Processing:</strong> Documents are processed securely in AWS cloud infrastructure. 
+                            Data may be processed in US or EU regions depending on your location. 
+                            For more information, see our{' '}
+                            <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>
+                              Privacy Policy
+                            </a>.
+                          </Typography>
+                        )}
                       </Alert>
                       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                         Please upload the following documents for this application.

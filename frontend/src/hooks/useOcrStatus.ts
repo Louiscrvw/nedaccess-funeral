@@ -3,6 +3,7 @@ import { AdminApi } from '../lib/api';
 import type { OcrResult } from '../lib/api';
 import { handleOcrError, isTransientError, getRetryDelay } from '../lib/ocrErrorHandler';
 import logger from '../lib/logger';
+import { useFeatureFlag } from './useFeatureFlags';
 
 interface UseOcrStatusOptions {
   pollInterval?: number;
@@ -37,6 +38,8 @@ export function useOcrStatus(
     initialDelay = 2000, // Wait 2 seconds before first poll to give backend time
   } = options;
   
+  const ocrEnabled = useFeatureFlag('ocr_enabled', true);
+  
   const [status, setStatus] = useState<OcrResult | null>(null);
   const [polling, setPolling] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +65,15 @@ export function useOcrStatus(
   // The actual polling function using recursive setTimeout (not setInterval)
   // This ensures no overlapping requests - next poll only scheduled after current completes
   const executePoll = useCallback(async () => {
+    // Check if OCR is enabled
+    if (!ocrEnabled) {
+      isPollingActiveRef.current = false;
+      setError('OCR service is currently disabled');
+      setPolling(false);
+      logger.info('OCR', 'OCR service disabled - stopping polling');
+      return;
+    }
+    
     // Check stop conditions first (using refs for sync access)
     if (!isPollingActiveRef.current || hasCompletedRef.current) {
       logger.debug('OCR', 'Poll aborted - polling inactive or completed', { 

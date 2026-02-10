@@ -33,6 +33,7 @@ import adminNotifications from './admin.notifications';
 import adminAwsCreds from './admin.awsCreds';
 import adminEmailCreds from './admin.emailCreds';
 import adminAwsConfig from './admin.awsConfig';
+import adminSystemSettings from './admin.systemSettings';
 import adminOcrReviews from './admin.ocrReviews';
 import adminIncomeVerifications from './admin.incomeVerifications';
 import applicationsOcr from './applications.ocr';
@@ -54,6 +55,9 @@ import agentProfile from './agentProfile';
 import workflowApplications from './workflow.applications';
 import orchestration from './orchestration';
 import dataSubjectRights from './dataSubjectRights';
+import featureFlags from './featureFlags';
+import adminPermissions from './admin.permissions';
+import permissions from './permissions';
 
 const router = Router();
 
@@ -95,6 +99,7 @@ router.use('/admin', adminNotifications);
 router.use('/admin', adminAwsCreds);
 router.use('/admin', adminEmailCreds);
 router.use('/admin', adminAwsConfig);
+router.use('/admin', adminSystemSettings);
 router.use('/admin', adminOcrReviews);
 router.use('/', adminIncomeVerifications);
 router.use('/', applicationsOcr);
@@ -114,6 +119,10 @@ router.use('/', agentProfile);
 router.use('/', workflowApplications);
 router.use('/orchestrate', orchestration);
 router.use('/', dataSubjectRights);
+router.use('/', featureFlags);
+router.use('/admin', adminPermissions);
+router.use('/permissions', permissions);
+router.use('/admin', adminSecurityEvents);
 
 // Debug helper to list registered routes (temporary diagnostic)
 router.get('/__routes', (_req, res) => {

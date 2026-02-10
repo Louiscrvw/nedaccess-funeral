@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { requireAuth, requireOwnerOrRole } from '../middleware/auth';
-import { requireAgentOrOwner, skipKycForAgents } from '../middleware/agent';
+import { requireAuth } from '../middleware/auth';
+import { requirePermission } from '../middleware/permissions';
+import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
+import { skipKycForAgents } from '../middleware/agent';
 import { applications as QApplications } from '../queries';
 
 const router = Router();
@@ -21,7 +23,7 @@ const limiter = rateLimit({
 router.get(
   '/:id/metadata',
   requireAuth,
-  requireAgentOrOwner(),
+  requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.view_all'),
   skipKycForAgents(),
   limiter,
   async (req, res) => {
@@ -89,7 +91,7 @@ router.get(
 router.patch(
   '/:id/metadata',
   requireAuth,
-  requireAgentOrOwner(),
+  requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.update'),
   skipKycForAgents(),
   limiter,
   async (req, res) => {
@@ -170,7 +172,7 @@ router.patch(
 router.delete(
   '/:id/metadata',
   requireAuth,
-  requireOwnerOrRole('admin'), // admin/ops are checked automatically
+  requirePermission('applications.delete'), // admin/ops are checked automatically
   limiter,
   async (req, res) => {
     const applicationId = Number(req.params.id);

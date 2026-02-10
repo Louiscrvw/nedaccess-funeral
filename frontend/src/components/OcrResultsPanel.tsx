@@ -18,6 +18,7 @@ import {
 import type { OcrResult } from '../lib/api';
 import { OcrStatusBadge } from './OcrStatusBadge';
 import { OcrConfidenceIndicator } from './OcrConfidenceIndicator';
+import { useFeatureFlag } from '../hooks/useFeatureFlags';
 
 interface OcrResultsPanelProps {
   ocr: OcrResult;
@@ -25,7 +26,16 @@ interface OcrResultsPanelProps {
 }
 
 export function OcrResultsPanel({ ocr, onRetry }: OcrResultsPanelProps) {
+  const ocrEnabled = useFeatureFlag('ocr_enabled', true);
   const [activeTab, setActiveTab] = useState(0);
+
+  if (!ocrEnabled) {
+    return (
+      <Alert severity="warning" sx={{ mb: 2 }}>
+        OCR processing is currently disabled. Documents require manual review.
+      </Alert>
+    );
+  }
 
   if (ocr.status === 'PENDING') {
     return (

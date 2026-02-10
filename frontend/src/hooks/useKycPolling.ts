@@ -3,11 +3,14 @@ import { KycApi } from '../lib/api';
 import type { KycStatusResponse } from '../lib/api';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import logger from '../lib/logger';
+import { useFeatureFlag } from './useFeatureFlags';
 
 const POLL_INTERVAL = 3000; // 3 seconds
 const MAX_POLL_DURATION = 300000; // 5 minutes
 
 export function useKycPolling() {
+  const kycAutomatedEnabled = useFeatureFlag('kyc_automated_enabled', true);
+  
   const [isPolling, setIsPolling] = useState(false);
   const [sessionId, setSessionId] = useState<number | null>(null);
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -47,7 +50,10 @@ export function useKycPolling() {
             showError('Verification Failed', 'Please check your email for details.');
             onComplete(data);
           } else if (data.status === 'PENDING_REVIEW') {
-            showInfo('Manual Review', 'Your verification requires manual review. We\'ll notify you via email.');
+            const message = kycAutomatedEnabled 
+              ? 'Your verification requires manual review. We\'ll notify you via email.'
+              : 'Your verification has been submitted for manual review by our team. We\'ll notify you via email.';
+            showInfo('Manual Review', message);
             onComplete(data);
           }
           return;

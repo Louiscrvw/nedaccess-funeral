@@ -19,6 +19,7 @@ import type { Theme } from '@mui/material/styles';
 import { useKycSession } from '../../hooks/useKycSession';
 import { useKycPolling } from '../../hooks/useKycPolling';
 import { useKycStatus } from '../../hooks/useKycStatus';
+import { useFeatureFlag } from '../../hooks/useFeatureFlags';
 import { CameraCapture } from '../CameraCapture';
 import type { KycStatusResponse } from '../../lib/api';
 import { ProfileApi } from '../../lib/api';
@@ -44,8 +45,10 @@ import { DataSubjectRightsApi } from '../../lib/api';
 import { useNotificationHelpers } from '../../contexts/NotificationContext';
 import { useAuthStore } from '../../app/auth';
 import logger from '../../lib/logger';
+import { AmplifyLivenessCheck } from './AmplifyLivenessCheck';
+import type { LivenessResultResponse } from '../../lib/livenessApi';
 
-type FlowState = 'consent' | 'doc_type' | 'id_front' | 'id_back' | 'biometric_consent' | 'selfie' | 'selfie_with_id' 
+type FlowState = 'consent' | 'doc_type' | 'id_front' | 'id_back' | 'biometric_consent' | 'liveness' | 'selfie' | 'selfie_with_id' 
   | 'identity_entry' | 'address_entry' | 'postal_address_entry' | 'contact_entry' | 'employment_entry'
   | 'review' | 'submitting' | 'processing' | 'result_success' | 'result_error' | 'result_pending_review' | 'exit';
 type DocType = 'id' | 'licence' | 'passport';
@@ -307,6 +310,8 @@ function Shell({
 }
 
 export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => void; onCancel?: () => void }) {
+  const kycAutomatedEnabled = useFeatureFlag('kyc_automated_enabled', true);
+  const livenessEnabled = useFeatureFlag('enable_liveness_verification', true);
   const navigate = useNavigate();
   const [state, setState] = useState<FlowState>('consent');
   const [docType, setDocType] = useState<DocType | null>(null);
@@ -575,17 +580,22 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
       }
       return;
     }
-    if (state === 'selfie') { 
+    if (state === 'liveness') {
       // Go back to biometric consent
       setState('biometric_consent');
+      return;
+    }
+    if (state === 'selfie') { 
+      // Go back to liveness or biometric consent (if liveness disabled)
+      setState(livenessEnabled ? 'liveness' : 'biometric_consent');
       return;
     }
     if (state === 'selfie_with_id') { setState('selfie'); return; }
     // NEW: Data entry steps
     if (state === 'identity_entry') {
-      // Go back from identity entry based on passport type
+      // Go back from identity entry - for passport go to liveness (or biometric consent if disabled), for ID/licence go to selfie_with_id
       if (docType === 'passport') {
-        setState('selfie');
+        setState(livenessEnabled ? 'liveness' : 'biometric_consent');
       } else {
         setState('selfie_with_id');
       }
@@ -825,6 +835,13 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             </Stack>
           </Stack>
         </Card>
+        {!kycAutomatedEnabled && (
+          <Alert severity="info" sx={{ borderRadius: 2, mb: 2 }}>
+            <Typography variant="body2">
+              Automated KYC verification is currently unavailable. Your submission will be reviewed manually by our team.
+            </Typography>
+          </Alert>
+        )}
         <Alert severity="info" sx={{ borderRadius: 2 }}>
           <Typography variant="body2">
             Your data is encrypted and processed securely. We never share your personal information with third parties without your consent.
@@ -1098,11 +1115,22 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           try {
             await DataSubjectRightsApi.createConsent({
               consentType: 'biometric',
-              consentVersion: '2025-01-29',
-            });
-            setState('selfie');
-          } catch (error: any) {
-            showError('Consent Error', 'Failed to record consent. Please try again.');
+            consentVersion: '2025-01-29',
+          });
+          
+          // Check if liveness verification is enabled
+          if (livenessEnabled) {
+            setState('liveness');
+          } else {
+            // Skip liveness - go to next step based on doc type
+            if (docType === 'passport') {
+              setState('identity_entry');
+            } else {
+              setState('selfie_with_id');
+            }
+          }
+        } catch (error: any) {
+          showError('Consent Error', 'Failed to record consent. Please try again.');
             console.error('Failed to store biometric consent:', error);
           }
         }}
@@ -1170,6 +1198,41 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     );
   }
 
+  // Step: AWS Face Liveness Check
+  if (state === 'liveness') {
+    return (
+      <Box sx={{ maxWidth: 800, mx: 'auto', p: 3 }}>
+        <AmplifyLivenessCheck
+          onComplete={(result: LivenessResultResponse) => {
+            logger.kyc('Liveness verification passed', { 
+              confidence: result.confidence
+            });
+            
+            // Navigate to next step based on document type
+            if (docType === 'passport') {
+              // For passport, go straight to identity entry (no selfie_with_id needed)
+              setState('identity_entry');
+            } else {
+              // For ID/license, go to selfie_with_id
+              setState('selfie_with_id');
+            }
+          }}
+          onError={(error: Error) => {
+            logger.error('Liveness', 'Verification failed', { error: error.message });
+            showError(
+              'Face Verification Failed',
+              'Face liveness check failed. Please try again with better lighting and follow the on-screen instructions.'
+            );
+          }}
+          onCancel={() => {
+            setState('biometric_consent');
+          }}
+        />
+      </Box>
+    );
+  }
+
+  // Step: Selfie capture (kept for backward compatibility, but may not be used with liveness)
   if (state === 'selfie') {
     return withCameraModal(
       <Shell 

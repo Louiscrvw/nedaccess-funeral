@@ -36,6 +36,21 @@ export async function softDeleteUser(params: {
       throw new Error('Cannot delete account with active applications. Please complete or cancel all applications first.');
     }
 
+    // 1.5. Store deletion metadata for possible restoration
+    const originalUserData = await queryRunner.query(
+      'SELECT email, cell_phone FROM users WHERE id = @0',
+      [userId]
+    );
+    const originalEmail = originalUserData[0]?.email;
+    const originalCellPhone = originalUserData[0]?.cell_phone;
+
+    await queryRunner.query(
+      `INSERT INTO user_deletion_history 
+       (deleted_user_id, original_email, original_cell_phone, deletion_reason, deleted_by_user_id, deleted_by_ip)
+       VALUES (@0, @1, @2, @3, @4, @5)`,
+      [userId, originalEmail, originalCellPhone, 'User requested account deletion', userId, params.ipAddress]
+    );
+
     // 2. Anonymize user record
     const anonymizedEmail = `deleted_user_${userId}@deleted.local`;
     await queryRunner.query(
@@ -115,6 +130,14 @@ export async function softDeleteUser(params: {
 
     // 10. Delete user consents (no longer relevant)
     await queryRunner.query('DELETE FROM user_consents WHERE user_id = @0', [userId]);
+
+    // 11. Revoke all user tokens to immediately invalidate sessions
+    const { revokeAllUserTokens } = await import('./tokenRevocation');
+    await revokeAllUserTokens(userId, {
+      reason: 'account_deleted',
+      revokedBy: userId,
+      ipAddress: params.ipAddress || undefined,
+    });
 
     // Commit transaction
     await queryRunner.commitTransaction();

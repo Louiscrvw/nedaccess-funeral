@@ -12,9 +12,9 @@ const router = Router();
 router.get('/documents/temp-uploads', requireAuth, async (req, res) => {
   try {
     // Only admins and ops can access this
-    const userRoles = req.user?.roles || [];
-    if (!userRoles.includes('admin') && !userRoles.includes('ops')) {
-      return res.status(403).json({ error: 'forbidden' });
+    const userPermissions = req.user?.permissions || [];
+    if (!userPermissions.includes('documents.view_all')) {
+      return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
     // Find temp uploads older than specified age (default: all)
@@ -104,9 +104,9 @@ router.post('/documents/cleanup-temp', requireAuth, async (req, res) => {
 router.get('/documents/temp-uploads/:id', requireAuth, async (req, res) => {
   try {
     // Only admins and ops can access this
-    const userRoles = req.user?.roles || [];
-    if (!userRoles.includes('admin') && !userRoles.includes('ops')) {
-      return res.status(403).json({ error: 'forbidden' });
+    const userPermissions = req.user?.permissions || [];
+    if (!userPermissions.includes('documents.view_all')) {
+      return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
     const tempId = Number(req.params.id);

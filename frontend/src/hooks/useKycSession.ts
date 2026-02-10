@@ -6,8 +6,10 @@ import { roleToDocKey, typeToApiEnum } from '../components/kyc/config';
 import logger from '../lib/logger';
 import { validateFile, validateDocumentUpload, createDocumentUploadBody, type DocKey } from '../lib/documentValidation';
 import { useAuthStore } from '../app/auth';
+import { useFeatureFlag } from './useFeatureFlags';
 
 export function useKycSession(setKycPassed: () => void) {
+  const kycAutomatedEnabled = useFeatureFlag('kyc_automated_enabled', true);
   const queryClient = useQueryClient();
   const fetchMe = useAuthStore((s) => s.fetchMe);
 

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { AdminApi, AuthApi } from '../../lib/api';
 import { Box, Typography, Paper, Stack, TextField, Button, MenuItem, Table, TableHead, TableRow, TableCell, TableBody, Pagination, Dialog, DialogTitle, DialogContent, DialogActions, Alert, TableContainer, Chip, FormControlLabel, Checkbox, RadioGroup, Radio, FormControl, FormLabel, Select, OutlinedInput, type SelectChangeEvent } from '@mui/material';
@@ -7,6 +8,7 @@ import { formatDateDMY } from '../../lib/date';
 import { useAuthStore } from '../../app/auth';
 
 export default function UsersPage() {
+  const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [kycStatus, setKycStatus] = useState('');
@@ -130,7 +132,21 @@ export default function UsersPage() {
 
   const changeRoles = useMutation({
     mutationFn: async ({ userId, role, productIds }: { userId: number; role: string; productIds: number[] }) => {
-      // Update role (single role)
+      // NEW SYSTEM: Update role using user_roles table
+      
+      // 1. Get current roles from new system
+      const currentRolesResponse = await AdminApi.getUserRoles(userId);
+      const currentRoles = currentRolesResponse.data.roles || [];
+      
+      // 2. Remove all current role assignments
+      for (const roleAssignment of currentRoles) {
+        await AdminApi.revokeRoleFromUser(userId, roleAssignment.role_id);
+      }
+      
+      // 3. Add new role
+      await AdminApi.assignRoleToUser(userId, { roleKey: role, expiresAt: undefined });
+      
+      // 4. Also update old JSON column for backward compatibility during transition
       await AdminApi.updateUserRoles(userId, [role]);
       
       // If changing to OPS, handle product access
@@ -284,6 +300,16 @@ export default function UsersPage() {
                         }}
                       >
                         Reset Password
+                      </Button>
+                      <Button 
+                        size="small" 
+                        variant="outlined" 
+                        color="primary"
+                        onClick={() => {
+                          navigate(`/admin/users/${u.id}/permissions`);
+                        }}
+                      >
+                        Manage Permissions
                       </Button>
                     </Stack>
                   </TableCell>

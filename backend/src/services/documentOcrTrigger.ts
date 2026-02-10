@@ -3,6 +3,7 @@ import { env } from '../config/env';
 import { processDocument, createPendingOcrRecord, type OcrConfig } from './documentOcrService';
 import { getOcrQueue, isOcrQueueAvailable } from '../config/queue';
 import { audit } from './audit';
+import { isOcrEnabled } from './featureFlags';
 
 interface DocumentDefinition {
   key: string;
@@ -28,8 +29,10 @@ interface FormDefinition {
  */
 export async function triggerDocumentOcr(applicationId: number, newState: string, forceAllDocuments: boolean = false): Promise<void> {
   try {
-    if (!env.OCR_ENABLED) {
-      console.log('[OCR_TRIGGER] OCR disabled - skipping OCR processing');
+    // Check database flag with env fallback
+    const ocrEnabled = await isOcrEnabled();
+    if (!ocrEnabled) {
+      console.log('[OCR_TRIGGER] OCR disabled via system settings - skipping OCR processing');
       return;
     }
     console.log(`[OCR_TRIGGER] Checking for OCR triggers for application ${applicationId} in state ${newState}`);

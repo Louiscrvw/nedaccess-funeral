@@ -92,13 +92,40 @@ export const verifyApplicationOwnership = async (
 
 /**
  * Verify application is in a modifiable state
+ * If application is not already attached by verifyApplicationOwnership,
+ * fetch it from the database (for use with new requireOwnershipOrPermission middleware)
  */
 export const verifyApplicationStatus = (allowedStatuses: string[]) => {
-  return (req: ApplicationOwnershipRequest, res: Response, next: NextFunction) => {
-    const application = req.application;
+  return async (req: ApplicationOwnershipRequest, res: Response, next: NextFunction) => {
+    let application = req.application;
 
+    // If application not already attached, fetch it (new permission system compatibility)
     if (!application) {
-      return res.status(500).json({ error: 'application_not_attached' });
+      const applicationId = Number(req.params.id);
+      
+      if (!applicationId) {
+        return res.status(400).json({ error: 'invalid_request' });
+      }
+
+      const [app] = await AppDataSource.query(
+        'SELECT id, user_id, created_by_agent_id, application_type, status FROM applications WHERE id=@0',
+        [applicationId]
+      );
+
+      if (!app) {
+        return res.status(404).json({ error: 'application_not_found' });
+      }
+
+      // Attach for downstream use
+      application = {
+        id: app.id,
+        user_id: app.user_id,
+        status: app.status,
+        created_by_agent_id: app.created_by_agent_id,
+        application_type: app.application_type,
+      };
+      
+      req.application = application;
     }
 
     if (!allowedStatuses.includes(application.status)) {

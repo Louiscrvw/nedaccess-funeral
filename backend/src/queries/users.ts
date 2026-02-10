@@ -85,7 +85,7 @@ export async function updateVerificationToken(userId: number, token: string, exp
 }
 
 export async function findUserByEmailFull(email: string) {
-	return runQuery<any>('SELECT TOP 1 * FROM users WHERE email=@0', [email]);
+	return runQuery<any>('SELECT TOP 1 * FROM users WHERE email=@0 AND deleted_at IS NULL', [email]);
 }
 
 export async function findUserByIdWithHash(userId: string | number) {
@@ -194,7 +194,7 @@ export async function updateContactDetailsEmail(userId: number | string, newEmai
 }
 
 export async function findUserForResetByEmail(email: string) {
-	return runQuery<any>('SELECT TOP 1 id, email, password_hash FROM users WHERE email=@0', [email]);
+	return runQuery<any>('SELECT TOP 1 id, email, password_hash FROM users WHERE email=@0 AND deleted_at IS NULL', [email]);
 }
 
 export async function findByPaytodayIdOrEmail(paytodayUserId: string, email: string) {
@@ -255,7 +255,7 @@ export async function checkEmailExists(email: string) {
  */
 export async function getUserByEmailForLogin(email: string) {
 	return runQuery<any>(
-		'SELECT TOP 1 * FROM users WHERE email=@0',
+		'SELECT TOP 1 * FROM users WHERE email=@0 AND deleted_at IS NULL',
 		[email]
 	);
 }
@@ -267,7 +267,7 @@ export async function getUserByEmailForLogin(email: string) {
  */
 export async function getUserByIdForRefresh(userId: number | string) {
 	return runQuery<any>(
-		'SELECT TOP 1 id, email, cell_phone, roles, kyc_status FROM users WHERE id = @0',
+		'SELECT TOP 1 id, email, cell_phone, roles, kyc_status FROM users WHERE id = @0 AND deleted_at IS NULL',
 		[userId]
 	);
 }

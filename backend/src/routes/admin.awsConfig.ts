@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../middleware/auth';
+import { requireAuth } from '../middleware/auth';
+import { requirePermission } from '../middleware/permissions';
 import { getAllAwsConfig, setAwsConfig, refreshAwsConfigCache } from '../services/awsConfig';
 import { refreshAwsClients } from '../config/aws';
 import { audit } from '../services/audit';
@@ -8,7 +9,7 @@ import { z } from 'zod';
 const router = Router();
 
 // GET /admin/aws-config - List all AWS configuration
-router.get('/aws-config', requireAuth, requireRole('admin'), async (req, res) => {
+router.get('/aws-config', requireAuth, requirePermission('settings.update'), async (req, res) => {
   try {
     const { category } = req.query;
     const configs = await getAllAwsConfig(category as string | undefined);
@@ -27,7 +28,7 @@ router.get('/aws-config', requireAuth, requireRole('admin'), async (req, res) =>
 });
 
 // GET /admin/aws-config/:key - Get specific config value
-router.get('/aws-config/:key', requireAuth, requireRole('admin'), async (req, res) => {
+router.get('/aws-config/:key', requireAuth, requirePermission('settings.update'), async (req, res) => {
   try {
     const { key } = req.params;
     const configs = await getAllAwsConfig();
@@ -51,7 +52,7 @@ router.get('/aws-config/:key', requireAuth, requireRole('admin'), async (req, re
 });
 
 // PUT /admin/aws-config/:key - Update config value
-router.put('/aws-config/:key', requireAuth, requireRole('admin'), async (req, res) => {
+router.put('/aws-config/:key', requireAuth, requirePermission('settings.update'), async (req, res) => {
   try {
     const key = String(req.params.key || '');
     if (!key) {
@@ -89,7 +90,7 @@ router.put('/aws-config/:key', requireAuth, requireRole('admin'), async (req, re
 });
 
 // POST /admin/aws-config/refresh - Refresh cache and AWS clients
-router.post('/aws-config/refresh', requireAuth, requireRole('admin'), async (req, res) => {
+router.post('/aws-config/refresh', requireAuth, requirePermission('settings.update'), async (req, res) => {
   try {
     await refreshAwsConfigCache();
     await refreshAwsClients();
@@ -115,7 +116,7 @@ router.post('/aws-config/refresh', requireAuth, requireRole('admin'), async (req
 });
 
 // DELETE /admin/aws-config/:key - Delete config entry
-router.delete('/aws-config/:key', requireAuth, requireRole('admin'), async (req, res) => {
+router.delete('/aws-config/:key', requireAuth, requirePermission('settings.update'), async (req, res) => {
   try {
     const key = String(req.params.key || '');
     if (!key) {

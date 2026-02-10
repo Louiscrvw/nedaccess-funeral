@@ -156,7 +156,6 @@ Copy the content from `backend-prod.env.template` and fill in:
 - `DB_PASSWORD` - Your database password
 - `JWT_SECRET` - Generated secret from step 4.1
 - `REFRESH_TOKEN_SECRET` - Generated secret from step 4.1
-- `SESSION_SECRET` - Generated secret from step 4.1
 - Any AWS credentials if needed
 - SMTP settings if needed
 
@@ -581,6 +580,51 @@ free -m
 └─────────────────┘
 ```
 
+## New Features: User Portal + AWS Face Liveness
+
+### Important Documentation
+
+This deployment includes major new features that require additional configuration:
+
+1. **User Self-Service Portal** - Master feature flag controls access to dashboard, products, KYC, applications, and vault
+2. **AWS Rekognition Face Liveness** - Integrated into KYC verification flow
+
+### Required Reading
+
+Before deploying to production, review these guides:
+
+- **[docs/DEPLOYMENT_LIVENESS.md](../docs/DEPLOYMENT_LIVENESS.md)** - Complete deployment guide for user portal and liveness features
+- **[docs/AWS_IAM_LIVENESS_SETUP.md](../docs/AWS_IAM_LIVENESS_SETUP.md)** - AWS IAM role configuration for Rekognition
+
+### Quick Start
+
+After standard deployment:
+
+1. **Configure AWS IAM** (one-time setup):
+   - Create IAM role with Rekognition permissions
+   - Get Role ARN
+   - Update `LIVENESS_STS_ROLE_ARN` in `.env`
+
+2. **Insert Feature Flag**:
+   ```sql
+   INSERT INTO aws_config (config_key, config_value, value_type, category, description, is_sensitive)
+   VALUES ('enable_user_portal', 'false', 'boolean', 'feature_flags', 'Master toggle for user portal', 0);
+   ```
+
+3. **Test Liveness**:
+   - Deploy with flag OFF
+   - Test liveness endpoints
+   - Monitor logs
+
+4. **Enable Portal**:
+   - Set `enable_user_portal = 'true'` via admin UI
+   - Changes take effect in 5 minutes
+
+5. **Monitor**:
+   - Check liveness success rates
+   - Monitor AWS costs
+   - Review PM2 logs
+
 ## Conclusion
 
 This guide provides a complete production deployment process for NedAccess. All scripts and templates have been created and are ready to use. The deployment process ensures:
@@ -590,6 +634,8 @@ This guide provides a complete production deployment process for NedAccess. All 
 - ✅ Easy rollback (git tags)
 - ✅ Secure configuration (SSH keys, SSL, secure env files)
 - ✅ Monitoring and logging (PM2, nginx, application logs)
+- ✅ Feature flag control (gradual rollout)
+- ✅ AWS integration (Rekognition Face Liveness)
 
 Follow the steps in order, and you'll have a production-ready deployment in no time!
 

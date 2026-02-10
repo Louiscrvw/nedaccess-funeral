@@ -10,6 +10,7 @@ import { AppDataSource } from '../config/typeorm.ops';
 import { GetDocumentAnalysisCommand, GetDocumentTextDetectionCommand } from '@aws-sdk/client-textract';
 import { getTextract } from '../config/aws';
 import { extractQueryAnswers } from '../services/textractQueries';
+import { isOcrEnabled } from '../services/featureFlags';
 
 // Polling interval in milliseconds (30 seconds)
 const POLL_INTERVAL_MS = 30000;
@@ -291,6 +292,13 @@ async function processJob(job: ProcessingJob): Promise<void> {
  */
 async function runPollingCycle(): Promise<void> {
   try {
+    // Check if OCR is enabled
+    const ocrEnabled = await isOcrEnabled();
+    if (!ocrEnabled) {
+      console.log('[Textract Polling] OCR disabled - skipping polling cycle');
+      return;
+    }
+    
     const jobs = await getProcessingJobs();
     
     if (jobs.length === 0) {

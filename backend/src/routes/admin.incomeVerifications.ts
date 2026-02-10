@@ -7,28 +7,20 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
+import { requirePermission } from '../middleware/permissions';
 import { incomeVerifications as QIncomeVerifications } from '../queries';
 import { verifyIncome, getVerificationResult } from '../services/incomeVerification';
 import { audit } from '../services/audit';
 
 const router = Router();
 
-/**
- * Middleware to require admin or ops role
- */
-function requireAdminOrOps(req: any, res: any, next: any) {
-  const userRoles = req.user?.roles || [];
-  if (!userRoles.includes('admin') && !userRoles.includes('ops')) {
-    return res.status(403).json({ error: 'forbidden', message: 'Admin or ops role required' });
-  }
-  next();
-}
+// Removed requirePermission('applications.view_all') - now using requirePermission middleware
 
 /**
  * GET /admin/income-verifications
  * List income verifications with filters
  */
-router.get('/admin/income-verifications', requireAuth, requireAdminOrOps, async (req, res) => {
+router.get('/admin/income-verifications', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
   try {
     const querySchema = z.object({
       status: z.enum(['PENDING', 'PASSED', 'FLAGGED', 'REVIEWED', 'ERROR']).optional(),
@@ -96,7 +88,7 @@ router.get('/admin/income-verifications', requireAuth, requireAdminOrOps, async 
  * GET /admin/income-verifications/stats
  * Get verification statistics
  */
-router.get('/admin/income-verifications/stats', requireAuth, requireAdminOrOps, async (req, res) => {
+router.get('/admin/income-verifications/stats', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
   try {
     const [flaggedCount, pendingCount, passedCount, errorCount] = await Promise.all([
       QIncomeVerifications.count({ status: 'FLAGGED' }),
@@ -123,7 +115,7 @@ router.get('/admin/income-verifications/stats', requireAuth, requireAdminOrOps, 
  * GET /admin/income-verifications/:id
  * Get detailed verification result
  */
-router.get('/admin/income-verifications/:id', requireAuth, requireAdminOrOps, async (req, res) => {
+router.get('/admin/income-verifications/:id', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (isNaN(id) || id <= 0) {
@@ -173,7 +165,7 @@ router.get('/admin/income-verifications/:id', requireAuth, requireAdminOrOps, as
  * GET /admin/applications/:id/income-verification
  * Get verification for a specific application
  */
-router.get('/admin/applications/:id/income-verification', requireAuth, requireAdminOrOps, async (req, res) => {
+router.get('/admin/applications/:id/income-verification', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     if (isNaN(applicationId) || applicationId <= 0) {
@@ -211,7 +203,7 @@ router.get('/admin/applications/:id/income-verification', requireAuth, requireAd
  * POST /admin/income-verifications/:id/review
  * Mark verification as reviewed with notes
  */
-router.post('/admin/income-verifications/:id/review', requireAuth, requireAdminOrOps, async (req, res) => {
+router.post('/admin/income-verifications/:id/review', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (isNaN(id) || id <= 0) {
@@ -263,7 +255,7 @@ router.post('/admin/income-verifications/:id/review', requireAuth, requireAdminO
  * GET /admin/applications/:applicationId/income-verification
  * Get income verification for a specific application (latest)
  */
-router.get('/admin/applications/:applicationId/income-verification', requireAuth, requireAdminOrOps, async (req, res) => {
+router.get('/admin/applications/:applicationId/income-verification', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
   try {
     const applicationId = Number(req.params.applicationId);
     if (isNaN(applicationId) || applicationId <= 0) {
@@ -315,7 +307,7 @@ router.get('/admin/applications/:applicationId/income-verification', requireAuth
  * POST /admin/applications/:id/income-verification/retry
  * Re-run income verification for an application
  */
-router.post('/admin/applications/:id/income-verification/retry', requireAuth, requireAdminOrOps, async (req, res) => {
+router.post('/admin/applications/:id/income-verification/retry', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     if (isNaN(applicationId) || applicationId <= 0) {
@@ -349,7 +341,7 @@ router.post('/admin/applications/:id/income-verification/retry', requireAuth, re
  * Get transaction data for debugging (all banks)
  * Returns raw AWS Textract blocks and parsed transactions
  */
-router.get('/admin/income-verifications/:id/transactions', requireAuth, requireAdminOrOps, async (req, res) => {
+router.get('/admin/income-verifications/:id/transactions', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!id || isNaN(id)) {

@@ -275,6 +275,34 @@ api.interceptors.response.use(
       });
     }
     
+    // Check if it's a deleted account (but skip for logout endpoint to prevent infinite loop)
+    if (status === 401 && errorData?.error === 'account_deleted' && !url?.includes('/auth/logout')) {
+      logger.warn('API', 'Account has been deleted - clearing state');
+      
+      // DON'T call logout API - just clear local state directly to avoid infinite loop
+      import('../app/auth').then(({ useAuthStore }) => {
+        const store = useAuthStore.getState();
+        store.setUser(null);
+        store.setHasAttemptedAuth(true);
+        
+        // Clear localStorage
+        try {
+          localStorage.removeItem('user');
+          localStorage.removeItem('currentApplicationId');
+          localStorage.removeItem('currentProductKey');
+        } catch {}
+      });
+      
+      // Only redirect with error message if NOT on login page
+      // If already on login page, let them try to login and see the error from the login form
+      if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
+        setTimeout(() => {
+          window.location.href = '/login?reason=account_deleted';
+        }, 100);
+      }
+      return Promise.reject(error);
+    }
+    
     // Check if it's an absolute timeout (5-day session expiry)
     if (status === 401 && errorData?.reason === 'absolute_timeout') {
       logger.warn('API', 'Session expired due to absolute timeout - redirecting to login');
@@ -1282,6 +1310,21 @@ export interface AwsConfigListResponse {
   configs: AwsConfig[];
 }
 
+export interface SystemSetting {
+  key: string;
+  value: any;
+  valueType: 'string' | 'number' | 'boolean' | 'json';
+  description: string | null;
+  isSensitive: boolean;
+  category: string | null;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+export interface SystemSettingsListResponse {
+  settings: SystemSetting[];
+}
+
 // SFTP Export
 export interface SftpExport {
   id: string;
@@ -1738,6 +1781,12 @@ export const AdminApi = {
   deleteAwsConfig: (key: string) => api.delete(`/admin/aws-config/${key}`),
   refreshAwsConfig: () => api.post('/admin/aws-config/refresh', {}),
   
+  // System Settings Management (Feature Flags, App Config)
+  listSystemSettings: (category?: string) => api.get<SystemSettingsListResponse>('/admin/system-settings', { params: category ? { category } : undefined }),
+  getSystemSetting: (key: string) => api.get<SystemSetting>(`/admin/system-settings/${key}`),
+  updateSystemSetting: (key: string, value: any) => api.put(`/admin/system-settings/${key}`, { value }),
+  deleteSystemSetting: (key: string) => api.delete(`/admin/system-settings/${key}`),
+  
   // API Key Management
   listApiKeys: () => api.get('/admin/api-keys'),
   getApiKey: (id: string | number) => api.get(`/admin/api-keys/${id}`),
@@ -1834,6 +1883,65 @@ export const AdminApi = {
     api.delete<{ success: boolean; userId: number; productId: number }>(`/admin/users/${userId}/product-access/${productId}`),
   getProductUsers: (productId: number | string) =>
     api.get<{ productId: number; productName: string; users: any[]; totalCount: number }>(`/admin/products/${productId}/users`),
+  
+  // Permission Management
+  // Permissions CRUD
+  listPermissions: (params?: { resourceType?: string; action?: string; searchQuery?: string }) =>
+    api.get<{ permissions: any[] }>('/admin/permissions', { params }),
+  createPermission: (data: { key: string; name: string; description?: string; resource_type?: string; action: string }) =>
+    api.post<{ id: number }>('/admin/permissions', data),
+  updatePermission: (id: number | string, data: { name?: string; description?: string }) =>
+    api.put(`/admin/permissions/${id}`, data),
+  deletePermission: (id: number | string) =>
+    api.delete(`/admin/permissions/${id}`),
+  
+  // Roles CRUD
+  listRoles: () =>
+    api.get<{ roles: any[] }>('/admin/roles'),
+  getRoleById: (id: number | string) =>
+    api.get<{ role: any }>(`/admin/roles/${id}`),
+  createRole: (data: { key: string; name: string; description?: string }) =>
+    api.post<{ id: number }>('/admin/roles', data),
+  updateRole: (id: number | string, data: { name?: string; description?: string }) =>
+    api.put(`/admin/roles/${id}`, data),
+  deleteRole: (id: number | string) =>
+    api.delete(`/admin/roles/${id}`),
+  
+  // Role Permissions
+  getRolePermissions: (roleId: number | string) =>
+    api.get<{ permissions: any[] }>(`/admin/roles/${roleId}/permissions`),
+  updateRolePermissions: (roleId: number | string, permissionIds: number[]) =>
+    api.post(`/admin/roles/${roleId}/permissions`, { permission_ids: permissionIds }),
+  assignPermissionToRole: (roleId: number | string, permissionId: number | string) =>
+    api.post(`/admin/roles/${roleId}/permissions/${permissionId}`, {}),
+  revokePermissionFromRole: (roleId: number | string, permissionId: number | string) =>
+    api.delete(`/admin/roles/${roleId}/permissions/${permissionId}`),
+  
+  // User Roles
+  getUserRoles: (userId: number | string) =>
+    api.get<{ roles: any[] }>(`/admin/users/${userId}/roles`),
+  assignRoleToUser: (userId: number | string, data: { roleKey: string; expiresAt?: string }) =>
+    api.post(`/admin/users/${userId}/roles`, data),
+  revokeRoleFromUser: (userId: number | string, roleId: number | string) =>
+    api.delete(`/admin/users/${userId}/roles/${roleId}`),
+  
+  // User Permissions
+  getUserDirectPermissions: (userId: number | string) =>
+    api.get<{ permissions: any[] }>(`/admin/users/${userId}/permissions`),
+  grantPermissionToUser: (userId: number | string, data: { permissionKey: string; expiresAt?: string }) =>
+    api.post(`/admin/users/${userId}/permissions`, data),
+  revokePermissionFromUser: (userId: number | string, permissionId: number | string) =>
+    api.delete(`/admin/users/${userId}/permissions/${permissionId}`),
+  
+  // User Effective Permissions
+  getUserEffectivePermissions: (userId: number | string) =>
+    api.get<{ permissions: any[]; roles: any[]; directPermissions: any[] }>(`/admin/users/${userId}/effective-permissions`),
+  
+  // Permission Audit
+  getPermissionAuditLog: (params?: { userId?: number; action?: string; dateFrom?: string; dateTo?: string; offset?: number; limit?: number }) =>
+    api.get<{ audit: any[]; total: number }>('/admin/permissions/audit', { params }),
+  getUserPermissionHistory: (userId: number | string) =>
+    api.get<{ history: any[] }>(`/admin/users/${userId}/permission-history`),
 };
 
 // ============================================
@@ -2155,5 +2263,16 @@ export const CertificatesApi = {
       revoked_reason?: string;
       expired_at?: string;
     }>(`/certificates/verify/${certificateId}`, { params: { sig: signature } }),
+};
+
+/**
+ * Feature Flags API - Runtime feature toggles
+ */
+export const FeatureFlagsApi = {
+  /**
+   * Get all feature flags
+   * @returns Object with feature flag keys and boolean values
+   */
+  getFlags: () => api.get<{ flags: Record<string, boolean> }>('/feature-flags'),
 };
 

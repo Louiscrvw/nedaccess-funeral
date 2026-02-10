@@ -36,6 +36,12 @@ export * as emailCreds from './emailCreds';
 export * as userProductAccess from './userProductAccess';
 export * as userConsents from './userConsents';
 export * as productSettings from './productSettings';
+export * as systemSettings from './systemSettings';
+export * as permissions from './permissions';
+export * as roles from './roles';
+export * as userPermissions from './userPermissions';
+export * as resourcePermissions from './resourcePermissions';
+export * as permissionAudit from './permissionAudit';
 // export * as profileKyc from './profileKyc'; // Removed - KYC uses normalized tables now
 
 

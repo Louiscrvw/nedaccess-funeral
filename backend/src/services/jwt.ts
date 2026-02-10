@@ -4,6 +4,7 @@ import { env } from '../config/env';
 export type SessionClaims = { 
   sub: string; 
   roles?: string[];
+  permissions?: string[]; // User's effective permissions from new permission system
   sessionCreatedAt?: number; // Unix timestamp when session was first created
 };
 

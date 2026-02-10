@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../middleware/auth';
+import { requireAuth } from '../middleware/auth';
+import { requirePermission } from '../middleware/permissions';
 import { audit } from '../services/audit';
 import { applyOcrDataToApplication } from '../services/ocrFieldMapper';
 import { z } from 'zod';
@@ -8,7 +9,7 @@ import { ocrReviews as QOcrReviews, applicationAnswers as QApplicationAnswers } 
 const router = Router();
 
 // GET /admin/ocr-reviews - List applications needing OCR review
-router.get('/ocr-reviews', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/ocr-reviews', requireAuth, requirePermission('documents.ocr_review'), async (req, res) => {
   try {
     const { status, limit, offset } = req.query;
     const statusFilter = (status as string) || 'PENDING';
@@ -40,7 +41,7 @@ router.get('/ocr-reviews', requireAuth, requireRole('admin', 'ops'), async (req,
 });
 
 // GET /admin/applications/:id/ocr-review - Get OCR review details
-router.get('/applications/:id/ocr-review', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/applications/:id/ocr-review', requireAuth, requirePermission('documents.ocr_review'), async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     
@@ -79,7 +80,7 @@ router.get('/applications/:id/ocr-review', requireAuth, requireRole('admin', 'op
 });
 
 // POST /admin/applications/:id/ocr-review - Submit review decision
-router.post('/applications/:id/ocr-review', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.post('/applications/:id/ocr-review', requireAuth, requirePermission('documents.ocr_review'), async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     
@@ -162,7 +163,7 @@ router.post('/applications/:id/ocr-review', requireAuth, requireRole('admin', 'o
 });
 
 // GET /admin/ocr-reviews/stats - Get OCR review statistics
-router.get('/ocr-reviews/stats', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/ocr-reviews/stats', requireAuth, requirePermission('documents.ocr_review'), async (req, res) => {
   try {
     const stats = await QOcrReviews.getOcrReviewStats();
     

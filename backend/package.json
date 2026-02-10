@@ -29,6 +29,7 @@
     "hash:kyc:certs": "ts-node src/scripts/hashExistingKycCertPaths.ts",
     "rerender:kyc:certs": "ts-node src/scripts/rerenderKycCertificates.ts",
     "clear:computed": "ts-node src/scripts/clearComputedSnapshots.ts",
+    "verify:role-migration": "ts-node src/scripts/verifyRoleMigration.ts",
     "ensure:user_profiles": "ts-node src/scripts/createUserProfilesTable.ts",
     "check:flagged": "ts-node src/scripts/check-flagged-verifications.ts",
     "migrate:flagged": "ts-node src/scripts/migrate-flagged-verifications.ts",
@@ -53,8 +54,8 @@
     "typeorm": "typeorm-ts-node-commonjs",
     "migration:generate": "yarn typeorm -- migration:generate",
     "migration:create": "yarn typeorm -- migration:create",
-    "migration:run": "yarn typeorm -- migration:run",
-    "migration:revert": "yarn typeorm -- migration:revert",
+    "migration:run": "yarn typeorm -- migration:run -d src/config/typeorm.ops.ts",
+    "migration:revert": "yarn typeorm -- migration:revert -d src/config/typeorm.ops.ts",
     "schema:sync": "yarn typeorm -- schema:sync",
     "schema:drop": "yarn typeorm -- schema:drop"
   },

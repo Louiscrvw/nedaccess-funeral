@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import { requireAuth, requireOwnerOrRole } from '../middleware/auth';
-import { verifyApplicationOwnership } from '../middleware/applicationOwnership';
+import { requireAuth } from '../middleware/auth';
+import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
 import { idempotency } from '../middleware/idempotency';
 import { 
 	applications as QApplications,
@@ -29,7 +29,7 @@ const bodySchema = z.object({
 }).refine((v) => !!(v.tempId || v.filePath || v.s3), { message: 'tempId_filePath_or_s3_required' });
 
 const docsLimiter = rateLimit({ windowMs: 60_000, max: 30, standardHeaders: true, legacyHeaders: false });
-router.post('/applications/:id/documents', requireAuth, verifyApplicationOwnership, requireOwnerOrRole(), docsLimiter, idempotency(), async (req, res) => {
+router.post('/applications/:id/documents', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'documents.upload'), docsLimiter, idempotency(), async (req, res) => {
   const applicationId = Number(req.params.id);
   const parse = bodySchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
@@ -363,22 +363,29 @@ router.post('/applications/:id/documents', requireAuth, verifyApplicationOwnersh
       (!ocrDef.triggerState || ocrDef.triggerState === 'UPLOAD');
     
     if (shouldTriggerOnUpload) {
-      const { createPendingOcrRecord, processDocument } = await import('../services/documentOcrService');
-      const { getOcrQueue, isOcrQueueAvailable } = await import('../config/queue');
+      // Check global OCR flag before triggering
+      const { isOcrEnabled } = await import('../services/featureFlags');
+      const ocrEnabled = await isOcrEnabled();
       
-      const ocrConfig = {
-        mode: (ocrDef!.mode || 'DETECT_TEXT') as 'DETECT_TEXT' | 'ANALYZE_DOCUMENT' | 'ANALYZE_ID' | 'QUERIES',
-        ...(ocrDef!.queries && { queries: ocrDef!.queries })
-      };
+      if (!ocrEnabled) {
+        console.log(`[UPLOAD] OCR disabled globally - skipping OCR for document ${applicationDocumentId} (${docKey})`);
+      } else {
+        const { createPendingOcrRecord, processDocument } = await import('../services/documentOcrService');
+        const { getOcrQueue, isOcrQueueAvailable } = await import('../config/queue');
+        
+        const ocrConfig = {
+          mode: (ocrDef!.mode || 'DETECT_TEXT') as 'DETECT_TEXT' | 'ANALYZE_DOCUMENT' | 'ANALYZE_ID' | 'QUERIES',
+          ...(ocrDef!.queries && { queries: ocrDef!.queries })
+        };
 
-      try {
-        // Create PENDING record first
-        await createPendingOcrRecord(applicationDocumentId, ocrConfig, docKey, applicationId, isAgentApplication);
-        console.log(`[UPLOAD] Created pending OCR record for document ${applicationDocumentId} (${docKey})`);
+        try {
+          // Create PENDING record first
+          await createPendingOcrRecord(applicationDocumentId, ocrConfig, docKey, applicationId, isAgentApplication);
+          console.log(`[UPLOAD] Created pending OCR record for document ${applicationDocumentId} (${docKey})`);
 
-        // Try to enqueue to Bull queue, fallback to setImmediate if Redis unavailable
-        const ocrQueue = getOcrQueue();
-        if (ocrQueue && isOcrQueueAvailable()) {
+          // Try to enqueue to Bull queue, fallback to setImmediate if Redis unavailable
+          const ocrQueue = getOcrQueue();
+          if (ocrQueue && isOcrQueueAvailable()) {
           // Use Bull queue with priority (bank_statement/payslip = high priority)
           const priority = ['bank_statement', 'payslip'].includes(docKey) ? 1 : 5;
           await ocrQueue.add({
@@ -406,10 +413,11 @@ router.post('/applications/:id/documents', requireAuth, verifyApplicationOwnersh
             }
           });
           console.log(`[UPLOAD] Queued OCR via setImmediate for document ${applicationDocumentId} (Redis unavailable)`);
+          }
+        } catch (ocrErr) {
+          // Log but don't fail the upload if OCR queueing fails
+          console.error(`[UPLOAD] Failed to queue OCR for document ${applicationDocumentId}:`, ocrErr);
         }
-      } catch (ocrErr) {
-        // Log but don't fail the upload if OCR queueing fails
-        console.error(`[UPLOAD] Failed to queue OCR for document ${applicationDocumentId}:`, ocrErr);
       }
     } else if (ocrDef?.enabled === true && ocrDef.triggerState) {
       console.log(`[UPLOAD] OCR for document ${applicationDocumentId} (${docKey}) will be triggered on workflow state: ${ocrDef.triggerState}`);
@@ -475,7 +483,7 @@ if (config.server.nodeEnv !== 'production') {
 }
 
 // POST /applications/:id/documents/:docId/link — owner-scoped signed download link
-router.post('/applications/:id/documents/:docId/link', requireAuth, requireOwnerOrRole(), async (req, res) => {
+router.post('/applications/:id/documents/:docId/link', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'documents.upload'), async (req, res) => {
   try {
     const id = Number(req.params.id);
     const docId = Number(req.params.docId);
@@ -500,8 +508,8 @@ router.post('/applications/:id/documents/:docId/link', requireAuth, requireOwner
 });
 
 // GET /applications/:id/documents/:docId/ocr — Get OCR results for a specific document
-// Uses requireOwnerOrRole() to allow: application owners, agents, clients, admin/ops
-router.get('/applications/:id/documents/:docId/ocr', requireAuth, requireOwnerOrRole(), async (req, res) => {
+// Uses requireOwnershipOrPermission to allow: application owners, agents, clients, admin/ops
+router.get('/applications/:id/documents/:docId/ocr', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'documents.view_all'), async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     const docId = Number(req.params.docId);
@@ -561,8 +569,8 @@ router.get('/applications/:id/documents/:docId/ocr', requireAuth, requireOwnerOr
 });
 
 // GET /applications/:id/ocr — Get all OCR results for an application
-// Uses requireOwnerOrRole() to allow: application owners, agents, clients, admin/ops
-router.get('/applications/:id/ocr', requireAuth, requireOwnerOrRole(), async (req, res) => {
+// Uses requireOwnershipOrPermission to allow: application owners, agents, clients, admin/ops
+router.get('/applications/:id/ocr', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'documents.view_all'), async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
 
@@ -603,8 +611,8 @@ router.get('/applications/:id/ocr', requireAuth, requireOwnerOrRole(), async (re
 });
 
 // POST /applications/:id/documents/:docId/ocr/retry — Retry failed OCR
-// Uses requireOwnerOrRole() to allow: application owners, agents, clients, admin/ops
-router.post('/applications/:id/documents/:docId/ocr/retry', requireAuth, requireOwnerOrRole(), async (req, res) => {
+// Uses requireOwnershipOrPermission to allow: application owners, agents, clients, admin/ops
+router.post('/applications/:id/documents/:docId/ocr/retry', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'documents.upload'), async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     const docId = Number(req.params.docId);

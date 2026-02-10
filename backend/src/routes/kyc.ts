@@ -14,6 +14,7 @@ import { env } from '../config/env';
 import { documents as QDocuments, kycSessions as QKycSessions, kycDocuments as QKycDocuments, users as QUsers, identities as QIdentities, userConsents as QUserConsents } from '../queries';
 import { validateFileType } from '../utils/fileValidation';
 import { scanFileContent } from '../utils/contentScanner';
+import { isKycAutomatedEnabled } from '../services/featureFlags';
 
 const router: IRouter = Router();
 
@@ -831,7 +832,9 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
     }
 
     // When automated KYC is disabled, route to manual review only
-    if (!env.KYC_AUTOMATED_ENABLED) {
+    // Check database flag with env fallback
+    const kycAutomatedEnabled = await isKycAutomatedEnabled();
+    if (!kycAutomatedEnabled) {
       await QKycSessions.updateKycSessionStatusSimple(params.data.id, 'PENDING_REVIEW');
       const { createKycReview, ReviewType: KycReviewType } = await import('../services/reviewsAndRisk');
       await createKycReview({

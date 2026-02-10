@@ -7,6 +7,7 @@ declare global {
         id: string;
         roles?: string[];
         email?: string;
+        permissions?: string[];
       };
       authorizedProductIds?: string[];
     }

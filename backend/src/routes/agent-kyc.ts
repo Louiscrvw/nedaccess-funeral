@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
-import { requireAgentOrOwner } from '../middleware/agent';
+import { requirePermission } from '../middleware/permissions';
 import { AgentKycService, KycDocument } from '../services/agentKycService';
 import { audit } from '../services/audit';
 import { validateCountry } from '../services/dropdownValidation';
@@ -141,7 +141,7 @@ const runKycSchema = z.object({
   path: ['identity']
 });
 
-router.post('/agents/kyc/run', requireAuth, requireAgentOrOwner(), async (req, res) => {
+router.post('/agents/kyc/run', requireAuth, requirePermission('agents.manage'), async (req, res) => {
   const parse = await runKycSchema.safeParseAsync(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -250,7 +250,7 @@ router.post('/agents/kyc/run', requireAuth, requireAgentOrOwner(), async (req, r
 });
 
 // GET /agents/kyc/status/:userId - Get KYC status for a client
-router.get('/agents/kyc/status/:userId', requireAuth, requireAgentOrOwner(), async (req, res) => {
+router.get('/agents/kyc/status/:userId', requireAuth, requirePermission('agents.manage'), async (req, res) => {
   const userId = req.params.userId;
   
   if (!userId) {
@@ -282,7 +282,7 @@ const uploadDocumentSchema = z.object({
   mimeType: z.string()
 });
 
-router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req, res) => {
+router.post('/agents/kyc/upload', requireAuth, requirePermission('agents.manage'), async (req, res) => {
   const parse = uploadDocumentSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -537,7 +537,7 @@ router.post('/agents/kyc/upload', requireAuth, requireAgentOrOwner(), async (req
 });
 
 // GET /agents/kyc/documents/:clientUserId - Get existing temp uploads for a client
-router.get('/agents/kyc/documents/:clientUserId', requireAuth, requireAgentOrOwner(), async (req, res) => {
+router.get('/agents/kyc/documents/:clientUserId', requireAuth, requirePermission('agents.manage'), async (req, res) => {
   const { clientUserId } = req.params;
   
   try {
@@ -599,7 +599,7 @@ router.get('/agents/kyc/documents/:clientUserId', requireAuth, requireAgentOrOwn
 });
 
 // GET /agents/kyc/verify-status/:clientUserId - Get client verification details
-router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireAgentOrOwner(), async (req, res) => {
+router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requirePermission('agents.manage'), async (req, res) => {
   const { clientUserId } = req.params;
   
   try {
@@ -711,7 +711,7 @@ const verifyExistingSchema = z.object({
   notes: z.string().optional()
 });
 
-router.post('/agents/kyc/verify-existing', requireAuth, requireAgentOrOwner(), async (req, res) => {
+router.post('/agents/kyc/verify-existing', requireAuth, requirePermission('agents.manage'), async (req, res) => {
   const parse = verifyExistingSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -806,7 +806,7 @@ router.post('/agents/kyc/verify-existing', requireAuth, requireAgentOrOwner(), a
 });
 
 // GET /agents/kyc/temp-uploads/:tempId/view - View temp upload by tempId
-router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requireAgentOrOwner(), async (req, res) => {
+router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requirePermission('agents.manage'), async (req, res) => {
   const { tempId } = req.params;
   
   try {
@@ -874,7 +874,7 @@ router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requireAgentOrO
 });
 
 // GET /agents/kyc/documents/:clientUserId/:docKey/view - View client document
-router.get('/agents/kyc/documents/:clientUserId/:docKey/view', requireAuth, requireAgentOrOwner(), async (req, res) => {
+router.get('/agents/kyc/documents/:clientUserId/:docKey/view', requireAuth, requirePermission('agents.manage'), async (req, res) => {
   const { clientUserId, docKey } = req.params;
   
   // Validate parameters exist

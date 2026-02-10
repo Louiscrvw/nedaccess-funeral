@@ -43,6 +43,7 @@ import { OcrResultsPanel } from '../../components/OcrResultsPanel';
 import { canViewOcr } from '../../lib/permissions';
 import { useNotificationHelpers } from '../../contexts/NotificationContext';
 import { formatValueForDisplay, findFieldInForm } from '../../lib/displayFormatters';
+import { useFeatureFlag } from '../../hooks/useFeatureFlags';
 
 interface TabPanelProps {
   children?: ReactNode;
@@ -122,6 +123,7 @@ function formatDocKeyLabel(docKey: string): string {
 }
 
 export function ApplicationReviewPage() {
+  const ocrEnabled = useFeatureFlag('ocr_enabled', true);
   const { applicationId } = useParams<{ applicationId: string }>();
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
@@ -1526,11 +1528,17 @@ export function ApplicationReviewPage() {
                   size="small"
                   startIcon={<PlayArrowIcon />}
                   onClick={() => retryAllOcrMutation.mutate()}
-                  disabled={retryAllOcrMutation.isPending || !application}
+                  disabled={!ocrEnabled || retryAllOcrMutation.isPending || !application}
                 >
                   Retry All OCR
                 </Button>
               </Stack>
+              
+              {!ocrEnabled && (
+                <Alert severity="info" sx={{ mb: 2 }}>
+                  OCR processing is currently disabled. The "Retry All OCR" button will not function until OCR is re-enabled in System Settings.
+                </Alert>
+              )}
               
               {ocrLoading ? (
                 <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>

@@ -68,7 +68,31 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
         });
       }
       
-      req.user = { id: claims.sub, roles: claims.roles || [] };
+      // SECURITY: Check if user account has been deleted
+      try {
+        if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+        const userCheck = await AppDataSource.query(
+          'SELECT TOP 1 deleted_at FROM users WHERE id = @0',
+          [claims.sub]
+        );
+        
+        if (!userCheck || userCheck.length === 0 || userCheck[0].deleted_at !== null) {
+          logger.warn('Attempt to use token for deleted or non-existent user', { userId: claims.sub });
+          return res.status(401).json({ 
+            error: 'account_deleted',
+            message: 'This account has been deleted. Please contact support if you believe this is an error.'
+          });
+        }
+      } catch (err) {
+        logger.error('Error checking user deletion status', { error: err, userId: claims.sub });
+        // Don't block if we can't check - fail open for availability
+      }
+      
+      req.user = { 
+        id: claims.sub, 
+        roles: claims.roles || [],
+        permissions: claims.permissions || [] 
+      };
       
       // Hint to frontend to refresh if token expires soon (< 10 minutes)
       const decoded = jwt.decode(token) as any;

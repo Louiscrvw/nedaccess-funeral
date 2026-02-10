@@ -976,3 +976,27 @@ export async function renderAccountDeleted(): Promise<{ subject: string; html: s
     text: `Your NedAccess account has been successfully deleted.\n\nWhat was deleted:\n- Personal information (anonymized)\n- Contact details\n- Biometric data and KYC documents\n- Account access\n\nWhat was retained (anonymized):\n- Application records (for compliance)\n- Audit trail (anonymized)\n- Workflow history (anonymized)\n\nIf you have any questions, please contact support@nedbank.com.na`
   };
 }
+
+export interface AccountRestorationData {
+  email: string;
+  setupUrl: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderAccountRestoration(data: AccountRestorationData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('account-restoration-content');
+  const html = template({
+    setupUrl: data.setupUrl,
+    emailType: data.emailType || 'ACCOUNT RESTORATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia'
+  });
+  
+  return {
+    subject: 'Your NedAccess Account Has Been Restored',
+    html,
+    text: `Your NedAccess account has been restored by our support team.\n\nTo complete the restoration and set your new password, please visit:\n${data.setupUrl}\n\nThis link will expire in 7 days.\n\nImportant: This is a new account. Any previous applications or data from your deleted account are not accessible.\n\nIf you did not request this restoration, please contact support immediately.`
+  };
+}

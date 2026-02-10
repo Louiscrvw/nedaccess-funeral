@@ -20,6 +20,7 @@ import {
   renderOfferDeclined,
   renderApplicationProcessing,
   renderOtpVerification,
+  renderAccountRestoration,
   type EmailVerificationData, 
   type PasswordResetData, 
   type ApplicationApprovedData, 
@@ -34,7 +35,8 @@ import {
   type ApplicationUnderReviewData,
   type ApplicationCompletedData,
   type OfferMadeData,
-  type OtpVerificationData
+  type OtpVerificationData,
+  type AccountRestorationData
 } from './emailTemplates';
 import { config } from '../config/config';
 
@@ -455,6 +457,21 @@ export async function sendApplicationProcessing(data: any): Promise<void> {
  */
 export async function sendKycValidationFailedEmail(data: KycValidationFailedData): Promise<void> {
   const template = await renderKycValidationFailed(data);
+  
+  await sendMail({
+    to: data.email,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
+  });
+}
+
+/**
+ * Send account restoration email with password setup link
+ */
+export async function sendAccountRestoration(data: AccountRestorationData): Promise<void> {
+  const template = await renderAccountRestoration(data);
   
   await sendMail({
     to: data.email,

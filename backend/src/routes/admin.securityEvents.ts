@@ -8,7 +8,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
-import { requireRole } from '../middleware/auth';
+import { requirePermission } from '../middleware/permissions';
 import { LogsDataSource } from '../config/typeorm.logs';
 
 const router = Router();
@@ -17,7 +17,7 @@ const router = Router();
  * GET /admin/security-events
  * List security events with filtering
  */
-router.get('/admin/security-events', requireAuth, requireRole('admin'), async (req, res) => {
+router.get('/admin/security-events', requireAuth, requirePermission('audit.view'), async (req, res) => {
   try {
     const querySchema = z.object({
       eventType: z.string().optional(),
@@ -119,7 +119,7 @@ router.get('/admin/security-events', requireAuth, requireRole('admin'), async (r
  * GET /admin/security-events/summary
  * Get security event statistics
  */
-router.get('/admin/security-events/summary', requireAuth, requireRole('admin'), async (req, res) => {
+router.get('/admin/security-events/summary', requireAuth, requirePermission('audit.view'), async (req, res) => {
   try {
     const querySchema = z.object({
       dateFrom: z.string().datetime().optional(),

@@ -33,6 +33,7 @@ import UsersPage from '../pages/admin/UsersPage.tsx';
 import AwsCredentialsPage from '../pages/admin/AwsCredentialsPage.tsx';
 import EmailCredentialsPage from '../pages/admin/EmailCredentialsPage.tsx';
 import AwsConfigPage from '../pages/admin/AwsConfigPage.tsx';
+import SystemSettingsPage from '../pages/admin/SystemSettingsPage.tsx';
 import ApiKeysPage from '../pages/admin/ApiKeysPage.tsx';
 import ApiKeyDetailsPage from '../pages/admin/ApiKeyDetailsPage.tsx';
 import ProductSettingsPage from '../pages/admin/ProductSettingsPage.tsx';
@@ -63,8 +64,16 @@ import { PrivacyPolicyPage } from '../pages/PrivacyPolicyPage.tsx';
 import { CookiePolicyPage } from '../pages/CookiePolicyPage.tsx';
 import { CertificateVerificationPage } from '../pages/CertificateVerificationPage.tsx';
 import { CookieConsentBanner } from '../components/CookieConsentBanner.tsx';
+import { UserPortalGuard } from '../components/UserPortalGuard.tsx';
 import DataExportPage from '../pages/DataExportPage.tsx';
 import AccountDeletionPage from '../pages/AccountDeletionPage.tsx';
+import DeletedUsersPage from '../pages/admin/DeletedUsersPage.tsx';
+import RestoreAccountPage from '../pages/RestoreAccountPage.tsx';
+import PermissionsPage from '../pages/admin/PermissionsPage.tsx';
+import RolesPage from '../pages/admin/RolesPage.tsx';
+import RolePermissionsPage from '../pages/admin/RolePermissionsPage.tsx';
+import UserPermissionsPage from '../pages/admin/UserPermissionsPage.tsx';
+import PermissionAuditPage from '../pages/admin/PermissionAuditPage.tsx';
 import logger from '../lib/logger';
 
 export const queryClient = new QueryClient({
@@ -118,19 +127,20 @@ const router = createBrowserRouter([
   { path: '/verify-email-change', element: <><RouteLogger /><VerifyEmailChangePage /></> },
   { path: '/forgot-password', element: <><RouteLogger /><ForgotPasswordPage /></> },
   { path: '/reset-password', element: <><RouteLogger /><ResetPasswordPage /></> },
+  { path: '/restore-account', element: <><RouteLogger /><RestoreAccountPage /></> },
   { path: '/change-password', element: <RequireAuth><RouteLogger /><ChangePasswordPage /></RequireAuth> },
   { path: '/maintenance', element: <><RouteLogger /><MaintenancePage /></> },
   { path: '/privacy', element: <><RouteLogger /><PrivacyPolicyPage /></> },
   { path: '/cookie-policy', element: <><RouteLogger /><CookiePolicyPage /></> },
   { path: '/cert/:certificateId', element: <><RouteLogger /><CertificateVerificationPage /></> },
-  { path: '/dashboard', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AgentRedirect /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/products', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/kyc-verify', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
-  { path: '/vault', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/applications/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/applications/:id/form', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/applications/:applicationId/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/applications/:applicationId/:status', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ComingSoonPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/dashboard', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AgentRedirect /><UserPortalGuard><DashboardPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/products', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><ProductsPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/kyc-verify', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><KycVerifyPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
+  { path: '/vault', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><VaultPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><SubmittedApplicationsPageUser /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/:id/form', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><UnifiedApplicationFormPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/:applicationId/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><SubmittedApplicationDetailPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/:applicationId/:status', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><SubmittedApplicationDetailPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/complete-profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/data-export', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><DataExportPage /></ProtectedLayout></RequireUser></RequireAuth> },
@@ -155,11 +165,13 @@ const router = createBrowserRouter([
   { path: '/admin/product-visibility', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ProductVisibilityPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/product-settings', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ProductSettingsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/users', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><UsersPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/deleted-users', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><DeletedUsersPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/agent-profile-fields', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AgentProfileFieldsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/notifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><NotificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/aws-credentials', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsCredentialsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/email-credentials', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><EmailCredentialsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/aws-config', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsConfigPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/system-settings', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SystemSettingsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/api-keys', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ApiKeysPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/api-keys/:id', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ApiKeyDetailsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/ocr-reviews', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><OcrReviewsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
@@ -169,6 +181,12 @@ const router = createBrowserRouter([
   { path: '/admin/sftp-configurations', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpConfigurationsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/income-verifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><IncomeVerificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/kyc-reviews', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><KycReviewsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  // Permission Management routes
+  { path: '/admin/permissions', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><PermissionsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/roles', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><RolesPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/role-permissions', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><RolePermissionsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/users/:userId/permissions', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><UserPermissionsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/permission-audit', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><PermissionAuditPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
 ]);
 
 export function AppRouter() {

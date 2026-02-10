@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../middleware/auth';
+import { requireAuth } from '../middleware/auth';
+import { requirePermission } from '../middleware/permissions';
 import { validateFormJson } from '../services/validation/formSchema';
 import { rateLimit } from '../middleware/rateLimit';
 import { audit } from '../services/audit';
@@ -11,7 +12,7 @@ const router = Router();
 router.post(
   '/products',
   requireAuth,
-  requireRole('admin'),
+  requirePermission('products.settings'),
   rateLimit({ windowMs: 60_000, max: 20 }),
   async (req, res) => {
   try {
@@ -44,7 +45,7 @@ router.post(
 });
 
 // List products
-router.get('/products', requireAuth, requireRole('admin'), async (_req, res) => {
+router.get('/products', requireAuth, requirePermission('products.settings'), async (_req, res) => {
   try {
     const rows = await QProducts.listAllProducts();
     return res.json({ items: rows });
@@ -58,7 +59,7 @@ router.get('/products', requireAuth, requireRole('admin'), async (_req, res) => 
 router.post(
   '/forms',
   requireAuth,
-  requireRole('admin'),
+  requirePermission('products.settings'),
   rateLimit({ windowMs: 60_000, max: 30 }),
   async (req, res) => {
   try {
@@ -97,7 +98,7 @@ router.post(
 router.put(
   '/forms/:id',
   requireAuth,
-  requireRole('admin'),
+  requirePermission('products.settings'),
   rateLimit({ windowMs: 60_000, max: 60 }),
   async (req, res) => {
   try {
@@ -130,7 +131,7 @@ router.put(
 router.post(
   '/forms/:id/validate',
   requireAuth,
-  requireRole('admin'),
+  requirePermission('products.settings'),
   rateLimit({ windowMs: 60_000, max: 120 }),
   async (req, res) => {
   try {
@@ -159,7 +160,7 @@ router.post(
 router.post(
   '/forms/:id/activate',
   requireAuth,
-  requireRole('admin'),
+  requirePermission('products.settings'),
   rateLimit({ windowMs: 60_000, max: 20 }),
   async (req, res) => {
   try {
@@ -186,7 +187,7 @@ router.post(
 });
 
 // Get form
-router.get('/forms/:id', requireAuth, requireRole('admin'), async (req, res) => {
+router.get('/forms/:id', requireAuth, requirePermission('products.settings'), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_id' });
@@ -200,7 +201,7 @@ router.get('/forms/:id', requireAuth, requireRole('admin'), async (req, res) => 
 });
 
 // Get latest form by productKey
-router.get('/forms', requireAuth, requireRole('admin'), async (req, res) => {
+router.get('/forms', requireAuth, requirePermission('products.settings'), async (req, res) => {
   try {
     const productKey = String(req.query.productKey || '');
     if (!productKey) return res.status(400).json({ error: 'productKey_required' });
@@ -214,7 +215,7 @@ router.get('/forms', requireAuth, requireRole('admin'), async (req, res) => {
 });
 
 // Fetch active form by productKey explicitly
-router.get('/forms/active', requireAuth, requireRole('admin'), async (req, res) => {
+router.get('/forms/active', requireAuth, requirePermission('products.settings'), async (req, res) => {
   try {
     const productKey = String(req.query.productKey || '');
     if (!productKey) return res.status(400).json({ error: 'productKey_required' });
@@ -228,7 +229,7 @@ router.get('/forms/active', requireAuth, requireRole('admin'), async (req, res) 
 });
 
 // Clone active → new draft version for a productKey
-router.post('/forms/:productKey/clone-active-to-draft', requireAuth, requireRole('admin'), rateLimit({ windowMs: 60_000, max: 20 }), async (req, res) => {
+router.post('/forms/:productKey/clone-active-to-draft', requireAuth, requirePermission('products.settings'), rateLimit({ windowMs: 60_000, max: 20 }), async (req, res) => {
   try {
     const productKey = String(req.params.productKey || '');
     if (!productKey) return res.status(400).json({ error: 'productKey_required' });
@@ -258,7 +259,7 @@ router.post('/forms/:productKey/clone-active-to-draft', requireAuth, requireRole
 });
 
 // Preview: validate a JSON (not persisted)
-router.post('/forms/preview', requireAuth, requireRole('admin'), rateLimit({ windowMs: 60_000, max: 120 }), async (req, res) => {
+router.post('/forms/preview', requireAuth, requirePermission('products.settings'), rateLimit({ windowMs: 60_000, max: 120 }), async (req, res) => {
   try {
     const { json_schema } = req.body || {};
     if (!json_schema) return res.status(400).json({ error: 'invalid_body' });
@@ -280,7 +281,7 @@ router.post('/forms/preview', requireAuth, requireRole('admin'), rateLimit({ win
 });
 
 // Export form definition by id
-router.get('/forms/:id/export', requireAuth, requireRole('admin'), rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
+router.get('/forms/:id/export', requireAuth, requirePermission('products.settings'), rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_id' });

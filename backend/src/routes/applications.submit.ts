@@ -1,8 +1,9 @@
 import { Router } from 'express';
-import { requireAuth, requireOwnerOrRole } from '../middleware/auth';
-import { requireAgentOrOwner, skipKycForAgents } from '../middleware/agent';
+import { requireAuth } from '../middleware/auth';
+import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
+import { skipKycForAgents } from '../middleware/agent';
 import { requireProfileComplete } from '../middleware/profilePolicy';
-import { verifyApplicationOwnership, verifyApplicationStatus } from '../middleware/applicationOwnership';
+import { verifyApplicationStatus } from '../middleware/applicationOwnership';
 import { AppDataSource } from '../config/typeorm.ops';
 import { fetchFormByProductId } from '../services/forms';
 import { collectCurrentAnswers, evaluateRequirements } from '../services/validation';
@@ -13,7 +14,7 @@ import { applications as QApplications } from '../queries';
 
 const router = Router();
 
-router.post('/:id/submit', requireAuth, verifyApplicationOwnership, verifyApplicationStatus(['DRAFT', 'APPLICATION', 'PENDING_CORRECTION']), requireAgentOrOwner(), skipKycForAgents(), requireProfileComplete, async (req, res) => {
+router.post('/:id/submit', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.update'), verifyApplicationStatus(['DRAFT', 'APPLICATION', 'PENDING_CORRECTION']), skipKycForAgents(), requireProfileComplete, async (req, res) => {
   const applicationId = Number(req.params.id);
   const force = String(req.query.force || 'false') === 'true';
   try {
@@ -280,7 +281,7 @@ router.get('/drafts', requireAuth, async (req, res) => {
 });
 
 // Get application details with product information and answers (for form editing)
-router.get('/:id', requireAuth, verifyApplicationOwnership, requireOwnerOrRole(), async (req, res) => {
+router.get('/:id', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.view_all'), async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     

@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../middleware/auth';
+import { requireAuth } from '../middleware/auth';
+import { requirePermission } from '../middleware/permissions';
 import { agentProfiles as QAgentProfiles, users as QUsers } from '../queries';
 import { z } from 'zod';
 
@@ -13,7 +14,7 @@ const router = Router();
  * GET /admin/agent-profile-fields
  * List all agent profile field definitions
  */
-router.get('/agent-profile-fields', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/agent-profile-fields', requireAuth, requirePermission('agents.view'), async (req, res) => {
   try {
     const activeOnly = req.query.activeOnly !== 'false';
     const definitions = await QAgentProfiles.getFieldDefinitions(activeOnly);
@@ -28,7 +29,7 @@ router.get('/agent-profile-fields', requireAuth, requireRole('admin', 'ops'), as
  * POST /admin/agent-profile-fields
  * Create a new field definition
  */
-router.post('/agent-profile-fields', requireAuth, requireRole('admin'), async (req, res) => {
+router.post('/agent-profile-fields', requireAuth, requirePermission('agents.update'), async (req, res) => {
   try {
     const schema = z.object({
       field_key: z.string().min(1).max(100).regex(/^[a-z][a-z0-9_]*$/, 'Field key must be lowercase with underscores'),
@@ -77,7 +78,7 @@ router.post('/agent-profile-fields', requireAuth, requireRole('admin'), async (r
  * PATCH /admin/agent-profile-fields/:id
  * Update a field definition
  */
-router.patch('/agent-profile-fields/:id', requireAuth, requireRole('admin'), async (req, res) => {
+router.patch('/agent-profile-fields/:id', requireAuth, requirePermission('agents.update'), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id) || id <= 0) {
@@ -134,7 +135,7 @@ router.patch('/agent-profile-fields/:id', requireAuth, requireRole('admin'), asy
  * DELETE /admin/agent-profile-fields/:id
  * Soft delete a field definition (sets active = false)
  */
-router.delete('/agent-profile-fields/:id', requireAuth, requireRole('admin'), async (req, res) => {
+router.delete('/agent-profile-fields/:id', requireAuth, requirePermission('agents.delete'), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id) || id <= 0) {
@@ -170,7 +171,7 @@ router.delete('/agent-profile-fields/:id', requireAuth, requireRole('admin'), as
  * GET /admin/agents/:userId/profile
  * View a specific agent's profile
  */
-router.get('/agents/:userId/profile', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/agents/:userId/profile', requireAuth, requirePermission('agents.view'), async (req, res) => {
   try {
     const userId = Number(req.params.userId);
     if (!Number.isFinite(userId) || userId <= 0) {
@@ -213,7 +214,7 @@ router.get('/agents/:userId/profile', requireAuth, requireRole('admin', 'ops'), 
  * PATCH /admin/agents/:userId/profile
  * Update a specific agent's profile values
  */
-router.patch('/agents/:userId/profile', requireAuth, requireRole('admin'), async (req, res) => {
+router.patch('/agents/:userId/profile', requireAuth, requirePermission('agents.update'), async (req, res) => {
   try {
     const userId = Number(req.params.userId);
     if (!Number.isFinite(userId) || userId <= 0) {
@@ -277,7 +278,7 @@ router.patch('/agents/:userId/profile', requireAuth, requireRole('admin'), async
  * GET /admin/agents/with-profiles
  * List all agents with their profile completion status
  */
-router.get('/agents/with-profiles', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/agents/with-profiles', requireAuth, requirePermission('agents.view'), async (req, res) => {
   try {
     // Get all agents
     const agentRows = await QUsers.getUsersByRole('agent');

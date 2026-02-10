@@ -18,7 +18,7 @@ import { checkProfileCompleteness } from '../services/profileCompletenessService
 import { revokeToken } from '../services/tokenRevocation';
 import { isUserInactiveByEmail, generateAndStoreOtp, sendOtpEmail, verifyOtp, updateLastLogin, clearOtp } from '../services/otpService';
 import jwt, { Secret, SignOptions } from 'jsonwebtoken';
-import { users as QUsers, userConsents as QUserConsents } from '../queries';
+import { users as QUsers, userConsents as QUserConsents, userPermissions as QUserPermissions } from '../queries';
 
 const router: RouterType = Router();
 
@@ -344,6 +344,17 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
         });
       }
       
+      // Add user to new roles system (user_roles table)
+      const { roles: QRoles } = await import('../queries');
+      const roleRow = await QRoles.getRoleByKey(role);
+      if (roleRow) {
+        await qr.query(
+          `INSERT INTO user_roles (user_id, role_id, granted_by, granted_at) 
+           VALUES (@0, @1, @2, GETUTCDATE())`,
+          [userId, roleRow.id, createdByAdminId || null]
+        );
+      }
+      
       await qr.commitTransaction();
       
       // Send appropriate email based on user creation method
@@ -538,6 +549,94 @@ router.post('/auth/resend-verification', limiter, async (req, res) => {
   }
 });
 
+// ============================================
+// Account Restoration
+// ============================================
+
+// POST /auth/restore-account - Complete account restoration with new password
+const restoreAccountSchema = z.object({
+  token: z.string().min(1),
+  password: z.string().min(8)
+});
+
+router.post('/auth/restore-account', limiter, async (req, res) => {
+  const parsed = restoreAccountSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
+  }
+  
+  const { token, password } = parsed.data;
+  
+  try {
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    
+    // 1. Verify token exists and is valid
+    const tokenRows = await AppDataSource.query(
+      `SELECT user_id, expires_at, used_at 
+       FROM user_restoration_tokens 
+       WHERE token = @0`,
+      [token]
+    );
+    
+    if (!tokenRows.length) {
+      return res.status(400).json({ error: 'invalid_token', message: 'Invalid or expired restoration link' });
+    }
+    
+    const tokenRecord = tokenRows[0];
+    
+    // 2. Check if already used
+    if (tokenRecord.used_at) {
+      return res.status(400).json({ error: 'token_used', message: 'This restoration link has already been used' });
+    }
+    
+    // 3. Check if expired
+    if (new Date(tokenRecord.expires_at) < new Date()) {
+      return res.status(400).json({ error: 'token_expired', message: 'This restoration link has expired' });
+    }
+    
+    const userId = tokenRecord.user_id;
+    
+    // 4. Hash password
+    const hashedPassword = await bcrypt.hash(password, 10);
+    
+    // 5. Update user with new password
+    await AppDataSource.query(
+      `UPDATE users 
+       SET password = @0,
+           email_verified_at = GETUTCDATE()
+       WHERE id = @1`,
+      [hashedPassword, userId]
+    );
+    
+    // 6. Mark token as used
+    await AppDataSource.query(
+      `UPDATE user_restoration_tokens 
+       SET used_at = GETUTCDATE() 
+       WHERE token = @0`,
+      [token]
+    );
+    
+    // 7. Audit log
+    await audit({
+      actorId: String(userId),
+      action: 'user.restore_complete',
+      resourceType: 'user',
+      resourceId: String(userId),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: null
+    });
+    
+    return res.json({
+      success: true,
+      message: 'Account restored successfully. You can now log in with your new password.'
+    });
+  } catch (err) {
+    console.error('[AUTH] Restore account error:', err);
+    return res.status(500).json({ error: 'restore_failed', message: 'Failed to restore account' });
+  }
+});
+
 export default router;
 
 // POST /auth/login (local or PayToday)
@@ -591,6 +690,27 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
           user = { id, email: emailLower, roles: ['user'], cell_phone: null };
         } else {
           user = rows[0];
+          
+          // SECURITY: Check if user is deleted
+          if (user.deleted_at !== null && user.deleted_at !== undefined) {
+            console.log(`[login_failed] PayToday login attempt for deleted user: ${emailLower}`);
+            
+            const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
+            await logSecurityEvent(SecurityEventType.LOGIN_FAILED, {
+              userId: String(user.id),
+              email: emailLower,
+              ip: clientIp,
+              requestId: req.id,
+              reason: 'account_deleted_paytoday',
+              path: req.path,
+              method: req.method,
+            });
+            
+            return res.status(401).json({
+              error: 'account_deleted',
+              message: 'This account has been deleted. Please contact support if you believe this is an error.'
+            });
+          }
         }
       } catch (kcErr: any) {
         // Log detailed error for diagnostics
@@ -641,7 +761,43 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       }
       
       const rows = await QUsers.getUserByEmailForLogin(emailLower);
+      console.log(`[DEBUG] getUserByEmailForLogin result for ${emailLower}:`, { 
+        rowCount: rows.length, 
+        userId: rows[0]?.id,
+        deleted_at: rows[0]?.deleted_at 
+      });
+      
       if (!rows.length) {
+        // Check if user exists but is deleted (for better error message)
+        const deletedCheck = await AppDataSource.query(
+          'SELECT TOP 1 deleted_at FROM users WHERE email = @0',
+          [emailLower]
+        );
+        
+        console.log(`[DEBUG] Deleted check result:`, deletedCheck);
+        
+        if (deletedCheck.length > 0 && deletedCheck[0].deleted_at !== null) {
+          console.log(`[login_failed] Deleted account login attempt: ${emailLower}`);
+          
+          // Log security event
+          const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
+          await logSecurityEvent(SecurityEventType.LOGIN_FAILED, {
+            email: emailLower,
+            ip: clientIp,
+            requestId: req.id,
+            reason: 'account_deleted',
+            path: req.path,
+            method: req.method,
+          });
+          
+          // SECURITY: Simulate password check to prevent timing attack
+          await bcrypt.compare(password, '$2b$10$abcdefghijklmnopqrstuvwxyz123456');
+          return res.status(401).json({
+            error: 'account_deleted',
+            message: 'This account has been deleted. Please contact support if you believe this is an error.'
+          });
+        }
+        
         console.log(`[login_failed] User not found: ${emailLower}`);
         
         // Log security event
@@ -748,9 +904,13 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       });
     }
 
-    const roles: string[] = Array.isArray(user.roles) ? user.roles : JSON.parse(user.roles || '[]');
-    const accessToken = signAccessToken({ sub: String(user.id), roles });
-    const refreshToken = signRefreshToken({ sub: String(user.id), roles });
+    // Fetch effective permissions and roles from new system
+    const effectivePerms = await QUserPermissions.getUserEffectivePermissions(user.id);
+    const permissions = effectivePerms.map(p => p.permission_key);
+    const roles = await QUserPermissions.getUserRoleKeys(user.id);
+    
+    const accessToken = signAccessToken({ sub: String(user.id), roles, permissions });
+    const refreshToken = signRefreshToken({ sub: String(user.id), roles, permissions });
     
     // SECURITY: Parse JWT expiration times to set explicit cookie maxAge
     const accessTokenMaxAge = parseJwtExpirationToMs(env.JWT_ACCESS_EXPIRES_IN);
@@ -917,14 +1077,16 @@ router.post('/auth/refresh', async (req, res) => {
       });
     }
     
-    const roles: string[] = Array.isArray(user.roles) 
-      ? user.roles 
-      : JSON.parse(user.roles || '[]');
+    // Fetch effective permissions from new system
+    const effectivePerms = await QUserPermissions.getUserEffectivePermissions(user.id);
+    const permissions = effectivePerms.map(p => p.permission_key);
+    const roles = await QUserPermissions.getUserRoleKeys(user.id);
     
-    // Issue new access token - preserve sessionCreatedAt
-    const tokenClaims: { sub: string; roles: string[]; sessionCreatedAt?: number } = {
+    // Issue new access token - preserve sessionCreatedAt and include permissions
+    const tokenClaims: { sub: string; roles: string[]; permissions: string[]; sessionCreatedAt?: number } = {
       sub: claims.sub,
       roles,
+      permissions,
     };
     if (claims.sessionCreatedAt !== undefined && claims.sessionCreatedAt !== null) {
       tokenClaims.sessionCreatedAt = claims.sessionCreatedAt;
@@ -1256,10 +1418,14 @@ router.post('/auth/otp/verify', limiter, async (req, res) => {
     }
     
     const user = userRows[0];
-    const roles: string[] = Array.isArray(user.roles) ? user.roles : JSON.parse(user.roles || '[]');
     
-    const accessToken = signAccessToken({ sub: String(user.id), roles });
-    const refreshToken = signRefreshToken({ sub: String(user.id), roles });
+    // Fetch effective permissions and roles from new system
+    const effectivePerms = await QUserPermissions.getUserEffectivePermissions(user.id);
+    const permissions = effectivePerms.map(p => p.permission_key);
+    const roles = await QUserPermissions.getUserRoleKeys(user.id);
+    
+    const accessToken = signAccessToken({ sub: String(user.id), roles, permissions });
+    const refreshToken = signRefreshToken({ sub: String(user.id), roles, permissions });
     
     // Parse JWT expiration times
     const accessTokenMaxAge = parseJwtExpirationToMs(env.JWT_ACCESS_EXPIRES_IN);

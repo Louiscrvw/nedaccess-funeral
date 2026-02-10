@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
+import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
 import { applications as QApplications } from '../queries';
 import { audit } from '../services/audit';
 
@@ -10,27 +11,20 @@ const router = Router();
  * GET /applications/:id/offer
  * Get loan offer details for the authenticated user's application
  */
-router.get('/:id/offer', requireAuth, async (req, res) => {
+router.get('/:id/offer', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.view_all'), async (req, res) => {
 	try {
 		const applicationId = Number(req.params.id);
 		if (isNaN(applicationId) || applicationId <= 0) {
 			return res.status(400).json({ error: 'invalid_id' });
 		}
 		
-		// Check application exists and belongs to user
+		// Get application
 		const app = await QApplications.getApplicationById(applicationId);
 		if (!app || app.length === 0) {
 			return res.status(404).json({ error: 'application_not_found' });
 		}
 		
-		const userId = (req as any).user?.userId;
-		// Check ownership (user_id for regular app or client_id for agent app)
 		const appData = app[0];
-		const isOwner = appData.user_id === userId || appData.client_id === userId;
-		
-		if (!isOwner) {
-			return res.status(403).json({ error: 'forbidden' });
-		}
 		
 		// Get offer details
 		const offer = await QApplications.getOfferFromApplication(applicationId);

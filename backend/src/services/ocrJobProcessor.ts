@@ -2,6 +2,7 @@ import { Job } from 'bull';
 import { AppDataSource } from '../config/typeorm.ops';
 import { processDocument, type OcrConfig } from './documentOcrService';
 import { audit } from './audit';
+import { isOcrEnabled } from './featureFlags';
 
 export interface OcrJobData {
   applicationDocumentId: number;
@@ -24,6 +25,19 @@ export interface OcrJobResult {
 export async function processOcrJob(job: Job<OcrJobData>): Promise<OcrJobResult> {
   const { applicationDocumentId, docKey, mode, queries, isAgentDocument } = job.data;
   const t0 = Date.now();
+
+  // Check if OCR is enabled
+  const ocrEnabled = await isOcrEnabled();
+  if (!ocrEnabled) {
+    console.log('[OCR Job] OCR disabled - job completed without processing');
+    return {
+      status: 'FAILED',
+      applicationDocumentId,
+      mode,
+      durationMs: Date.now() - t0,
+      error: 'OCR service is disabled'
+    };
+  }
 
   // Determine the correct FK column based on document type
   const fkColumn = isAgentDocument ? 'agent_application_document_id' : 'application_document_id';

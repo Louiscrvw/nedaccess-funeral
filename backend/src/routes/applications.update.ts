@@ -2,8 +2,9 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
-import { requireAgentOrOwner, skipKycForAgents } from '../middleware/agent';
-import { verifyApplicationOwnership, verifyApplicationStatus } from '../middleware/applicationOwnership';
+import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
+import { skipKycForAgents } from '../middleware/agent';
+import { verifyApplicationStatus } from '../middleware/applicationOwnership';
 import { AppDataSource } from '../config/typeorm.ops';
 import { applications as QApplications } from '../queries';
 import { fetchFormByProductId, flattenScalarFieldMap } from '../services/forms';
@@ -101,10 +102,9 @@ function zodForField(field: any): z.ZodTypeAny {
  */
 router.put('/:id', 
   requireAuth, 
-  verifyApplicationOwnership, 
+  requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.update'),
   verifyApplicationStatus(['DRAFT', 'RETURNED', 'APPLICATION', 'PENDING_CORRECTION']), 
   limiter, 
-  requireAgentOrOwner(), 
   skipKycForAgents(),
   async (req, res) => {
     console.log('[APPLICATION_UPDATE] PUT /:id route HIT!', { id: req.params.id, body: req.body });

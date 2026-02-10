@@ -31,8 +31,8 @@ router.post('/api-keys', requireAuth, async (req, res) => {
   try {
     // Check if user is admin
     const user = req.user!;
-    if (!user.roles?.includes('admin')) {
-      return res.status(403).json({ error: 'admin_required' });
+    if (!user.permissions?.includes('users.manage')) {
+      return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
     const bodySchema = z.object({
@@ -97,8 +97,8 @@ router.get('/api-keys', requireAuth, async (req, res) => {
   try {
     // Check if user is admin
     const user = req.user!;
-    if (!user.roles?.includes('admin')) {
-      return res.status(403).json({ error: 'admin_required' });
+    if (!user.permissions?.includes('users.manage')) {
+      return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
     const keys = await QApiKeys.listApiKeys();
@@ -140,8 +140,8 @@ router.get('/api-keys/:id', requireAuth, async (req, res) => {
   try {
     // Check if user is admin
     const user = req.user!;
-    if (!user.roles?.includes('admin')) {
-      return res.status(403).json({ error: 'admin_required' });
+    if (!user.permissions?.includes('users.manage')) {
+      return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
     const id = Number(req.params.id);
@@ -188,8 +188,8 @@ router.patch('/api-keys/:id/revoke', requireAuth, async (req, res) => {
   try {
     // Check if user is admin
     const user = req.user!;
-    if (!user.roles?.includes('admin')) {
-      return res.status(403).json({ error: 'admin_required' });
+    if (!user.permissions?.includes('users.manage')) {
+      return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
     const id = Number(req.params.id);
@@ -244,8 +244,8 @@ router.patch('/api-keys/:id/activate', requireAuth, async (req, res) => {
   try {
     // Check if user is admin
     const user = req.user!;
-    if (!user.roles?.includes('admin')) {
-      return res.status(403).json({ error: 'admin_required' });
+    if (!user.permissions?.includes('users.manage')) {
+      return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
     const id = Number(req.params.id);
@@ -290,8 +290,8 @@ router.patch('/api-keys/:id/deactivate', requireAuth, async (req, res) => {
   try {
     // Check if user is admin
     const user = req.user!;
-    if (!user.roles?.includes('admin')) {
-      return res.status(403).json({ error: 'admin_required' });
+    if (!user.permissions?.includes('users.manage')) {
+      return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
     const id = Number(req.params.id);
@@ -328,8 +328,8 @@ router.patch('/api-keys/:id/deactivate', requireAuth, async (req, res) => {
 router.get('/api-keys/:id/logs', requireAuth, async (req, res) => {
   try {
     const user = req.user!;
-    if (!user.roles?.includes('admin')) {
-      return res.status(403).json({ error: 'admin_required' });
+    if (!user.permissions?.includes('users.manage')) {
+      return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
     const idStr = req.params.id;
@@ -397,8 +397,8 @@ router.get('/api-keys/:id/logs', requireAuth, async (req, res) => {
 router.get('/api-keys/:id/stats', requireAuth, async (req, res) => {
   try {
     const user = req.user!;
-    if (!user.roles?.includes('admin')) {
-      return res.status(403).json({ error: 'admin_required' });
+    if (!user.permissions?.includes('users.manage')) {
+      return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
     const idStr = req.params.id;

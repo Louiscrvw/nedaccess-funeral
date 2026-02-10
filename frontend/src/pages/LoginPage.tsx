@@ -22,9 +22,11 @@ interface OtpState {
 }
 
 export function LoginPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const sessionExpired = searchParams.get('session_expired') === 'true';
   const sessionExpiredReason = searchParams.get('reason');
+  const accountDeleted = sessionExpiredReason === 'account_deleted';
+  const accountRestored = searchParams.get('restored') === 'true';
   const [loading, setLoading] = useState(false);
   const [authSource, setAuthSource] = useState<'local' | 'paytoday'>('local');
   const [error, setError] = useState<string | null>(null);
@@ -269,6 +271,8 @@ export function LoginPage() {
             return 'Invalid email or password. Please check your credentials and try again.';
           case 'user_not_found':
             return 'No account found with this email address. Please check your email or sign up for a new account.';
+          case 'account_deleted':
+            return 'This account has been deleted. Please contact support if you believe this is an error.';
           case 'account_locked':
             return 'Your account has been temporarily locked. Please contact support for assistance.';
           case 'account_disabled':
@@ -303,7 +307,9 @@ export function LoginPage() {
       
       const rawError = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'Login failed';
       const errorData = err?.response?.data;
-      setError(formatErrorMessage(rawError, errorData));
+      const formattedError = formatErrorMessage(rawError, errorData);
+      
+      setError(formattedError);
     } finally {
       setLoading(false);
       hideLoading();
@@ -378,7 +384,19 @@ export function LoginPage() {
               </Box>
 
               <CardContent sx={{ p: 4 }}>
-                {(sessionExpired || sessionExpiredReason === 'session_expired') && !otpState && (
+                {accountRestored && !otpState && (
+                  <Alert severity="success" sx={{ mb: 2 }}>
+                    Your account has been restored successfully! You can now log in with your new password.
+                  </Alert>
+                )}
+                
+                {accountDeleted && !otpState && (
+                  <Alert severity="error" sx={{ mb: 2 }}>
+                    This account has been deleted. Please contact support if you believe this is an error.
+                  </Alert>
+                )}
+                
+                {(sessionExpired || sessionExpiredReason === 'session_expired') && !accountDeleted && !otpState && (
                   <Alert severity="warning" sx={{ mb: 2 }}>
                     Your session has expired. Please log in again.
                   </Alert>

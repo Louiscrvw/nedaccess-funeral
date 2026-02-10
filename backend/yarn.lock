@@ -1549,6 +1549,7 @@ __metadata:
     "@types/ssh2-sftp-client": "npm:^9.0.5"
     "@types/supertest": "npm:^6.0.3"
     "@types/swagger-ui-express": "npm:^4.1.8"
+    "@types/uuid": "npm:^10.0.0"
     archiver: "npm:^7.0.1"
     axios: "npm:^1.11.0"
     bcryptjs: "npm:^3.0.2"
@@ -1585,6 +1586,7 @@ __metadata:
     ts-node-dev: "npm:^2.0.0"
     typeorm: "npm:^0.3.26"
     typescript: "npm:^5.9.2"
+    uuid: "npm:^11.0.3"
     vitest: "npm:^3.2.4"
     zod: "npm:^4.1.5"
   languageName: unknown
@@ -2891,6 +2893,13 @@ __metadata:
     "@types/express": "npm:*"
     "@types/serve-static": "npm:*"
   checksum: 10c0/9c9e8327c40376b98b6fbd5dd2d722b7b5473e5c168af809431f16b34c948d2d3d44ce2157d2066355e9926ba86416481a30cd1cbcdbb064dd2fedb28442a85a
+  languageName: node
+  linkType: hard
+
+"@types/uuid@npm:^10.0.0":
+  version: 10.0.0
+  resolution: "@types/uuid@npm:10.0.0"
+  checksum: 10c0/9a1404bf287164481cb9b97f6bb638f78f955be57c40c6513b7655160beb29df6f84c915aaf4089a1559c216557dc4d2f79b48d978742d3ae10b937420ddac60
   languageName: node
   linkType: hard
 
@@ -7970,7 +7979,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"uuid@npm:^11.1.0":
+"uuid@npm:^11.0.3, uuid@npm:^11.1.0":
   version: 11.1.0
   resolution: "uuid@npm:11.1.0"
   bin:

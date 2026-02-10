@@ -175,8 +175,42 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (user) {
         startAutoRefresh();
       }
-    } catch (e) {
-      logger.error('AUTH', 'Failed to fetch current user', { error: e });
+    } catch (e: any) {
+      const errorCode = e?.response?.data?.error;
+      const status = e?.response?.status;
+      
+      // ONLY redirect for account_deleted - not for regular 401s
+      if (status === 401 && errorCode === 'account_deleted') {
+        logger.warn('AUTH', 'Account deleted detected - forcing logout and redirect', { 
+          error: errorCode, 
+          message: e?.response?.data?.message 
+        });
+        
+        set({ user: null, hasAttemptedAuth: true });
+        stopAutoRefresh();
+        
+        // Clear all state
+        try {
+          localStorage.removeItem('user');
+          localStorage.removeItem('currentApplicationId');
+          localStorage.removeItem('currentProductKey');
+          queryClient.clear();
+        } catch {}
+        
+        // Only redirect with error message if NOT on login page
+        // If already on login page, let them try to login and see the error from the login form
+        if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
+          window.location.href = '/login?reason=account_deleted';
+        }
+        return;
+      }
+      
+      logger.error('AUTH', 'Failed to fetch current user', { 
+        error: e,
+        errorCode,
+        status,
+        message: e?.response?.data?.message 
+      });
       set({ user: null });
       // SECURITY: Ensure no user data remains in localStorage
       try { 
