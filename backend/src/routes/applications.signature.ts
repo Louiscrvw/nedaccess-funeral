@@ -1,6 +1,5 @@
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth';
-import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
 import { applications as QApplications } from '../queries';
 import { AppDataSource } from '../config/typeorm.ops';
 

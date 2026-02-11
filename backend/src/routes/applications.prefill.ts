@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
-import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
 import { idempotency } from '../middleware/idempotency';
 import { requireRecentKyc } from '../middleware/kycPolicy';
 import { AppDataSource } from '../config/typeorm.ops';
@@ -10,7 +9,7 @@ import { prefillFromKyc } from '../services/prefillFromKyc';
 
 const router = Router();
 
-router.post('/applications/:id/prefill-from-kyc', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.update'), requireRecentKyc, idempotency(), async (req, res) => {
+router.post('/applications/:id/prefill-from-kyc', requireAuth, requireRecentKyc, idempotency(), async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   try {

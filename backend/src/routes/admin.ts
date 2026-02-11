@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth';
-import { requirePermission } from '../middleware/permissions';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { requireProductAccess, requireApplicationAccess } from '../middleware/productAccess';
 import { idempotency } from '../middleware/idempotency';
 import { AppDataSource } from '../config/typeorm.ops';
@@ -73,7 +72,7 @@ function convertDotNotationToNested(flat: Record<string, any>): Record<string, a
 // Mount API Keys management routes
 router.use('/', apiKeysRouter);
 // POST /admin/kyc/reviews/:sessionId { action, reason?, notes? }
-router.post('/kyc/reviews/:sessionId', requireAuth, requirePermission('users.manage'), idempotency(), async (req, res) => {
+router.post('/kyc/reviews/:sessionId', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   const sessionId = Number(req.params.sessionId);
   const body = z.object({ action: z.enum(['APPROVE','REJECT']), reason: z.string().optional(), notes: z.string().optional() }).safeParse(req.body);
   if (!Number.isFinite(sessionId) || !body.success) return res.status(400).json({ error: 'invalid_request' });
@@ -136,7 +135,7 @@ router.post('/kyc/reviews/:sessionId', requireAuth, requirePermission('users.man
 });
 
 // GET /admin/kyc/reviews?status=PENDING
-router.get('/kyc/reviews', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.get('/kyc/reviews', requireAuth, requireRole('admin'), async (req, res) => {
   const status = typeof req.query.status === 'string' ? req.query.status : 'PENDING';
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
@@ -151,7 +150,7 @@ router.get('/kyc/reviews', requireAuth, requirePermission('users.manage'), async
 });
 
 // POST /admin/risk/events { kycSessionId, eventType, riskLevel, riskScore?, description, source, metadata? }
-router.post('/risk/events', requireAuth, requirePermission('users.manage'), idempotency(), async (req, res) => {
+router.post('/risk/events', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   const body = z.object({ 
     kycSessionId: z.coerce.number().int().positive(), 
     eventType: z.string().min(1), 
@@ -184,7 +183,7 @@ router.post('/risk/events', requireAuth, requirePermission('users.manage'), idem
 
 
 // POST /admin/forms/:product/activate { version }
-router.post('/forms/:product/activate', requireAuth, requirePermission('users.manage'), idempotency(), async (req, res) => {
+router.post('/forms/:product/activate', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   const productKey = String(req.params.product || '').trim();
   const version = Number((req.body?.version ?? '').toString());
   if (!productKey || !Number.isFinite(version)) return res.status(400).json({ error: 'invalid_request' });
@@ -208,7 +207,7 @@ router.post('/forms/:product/activate', requireAuth, requirePermission('users.ma
 });
 
 // POST /admin/lookups/:category { value,label,sortOrder?,isActive? }
-router.post('/lookups/:category', requireAuth, requirePermission('users.manage'), idempotency(), async (req, res) => {
+router.post('/lookups/:category', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   const category = String(req.params.category || '').trim();
   const { value, label } = req.body || {};
   const sortOrder = Number.isFinite(Number(req.body?.sortOrder)) ? Number(req.body.sortOrder) : 0;
@@ -232,7 +231,7 @@ router.post('/lookups/:category', requireAuth, requirePermission('users.manage')
 });
 
 // GET /admin/config → selected runtime flags
-router.get('/config', requireAuth, requirePermission('users.manage'), (_req, res) => {
+router.get('/config', requireAuth, requireRole('admin'), (_req, res) => {
   res.json({
     FACE_MATCH_THRESHOLD: env.FACE_MATCH_THRESHOLD,
     KYC_MAX_SYNC_PAGES: env.KYC_MAX_SYNC_PAGES,
@@ -242,7 +241,7 @@ router.get('/config', requireAuth, requirePermission('users.manage'), (_req, res
 });
 
 // PUT /admin/users/:userId/roles - Update user roles
-router.put('/users/:userId/roles', requireAuth, requirePermission('users.manage'), idempotency(), async (req, res) => {
+router.put('/users/:userId/roles', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   try {
     const userId = req.params.userId;
     if (!userId) {
@@ -272,25 +271,10 @@ router.put('/users/:userId/roles', requireAuth, requirePermission('users.manage'
     const newRoles = body.data.roles;
     const rolesJson = JSON.stringify(newRoles);
     
-    // Get current roles from NEW system
-    const { userPermissions: QUserPermissions, roles: QRoles } = await import('../queries');
-    const currentRolesResponse = await QUserPermissions.getUserRoles(userId);
-    const oldRoles = currentRolesResponse.map(r => r.role_key);
+    // Get old roles from JSON column
+    const oldRoles = user.roles ? JSON.parse(user.roles) : [];
 
-    // Update NEW system: Remove all current role assignments
-    for (const roleAssignment of currentRolesResponse) {
-      await QUserPermissions.revokeRoleFromUser(userId, roleAssignment.role_id);
-    }
-    
-    // Update NEW system: Add new roles
-    for (const roleKey of newRoles) {
-      const roleRow = await QRoles.getRoleByKey(roleKey);
-      if (roleRow) {
-        await QUserPermissions.assignRoleToUser(userId, roleRow.id, req.user!.id, null);
-      }
-    }
-
-    // Also update OLD JSON column for backward compatibility during transition
+    // Update roles JSON column
     await QUsers.updateUserRoles(userId, rolesJson);
 
     // Audit log
@@ -322,7 +306,7 @@ router.put('/users/:userId/roles', requireAuth, requirePermission('users.manage'
 });
 
 // GET /admin/users/:userId/product-access - Get products accessible by a user
-router.get('/users/:userId/product-access', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.get('/users/:userId/product-access', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const userId = req.params.userId;
     if (!userId) {
@@ -355,7 +339,7 @@ router.get('/users/:userId/product-access', requireAuth, requirePermission('user
 });
 
 // POST /admin/users/:userId/product-access - Grant product access to a user
-router.post('/users/:userId/product-access', requireAuth, requirePermission('users.manage'), idempotency(), async (req, res) => {
+router.post('/users/:userId/product-access', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   try {
     const userId = req.params.userId;
     if (!userId) {
@@ -419,7 +403,7 @@ router.post('/users/:userId/product-access', requireAuth, requirePermission('use
 });
 
 // DELETE /admin/users/:userId/product-access/:productId - Revoke product access from a user
-router.delete('/users/:userId/product-access/:productId', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.delete('/users/:userId/product-access/:productId', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const userId = req.params.userId;
     const productId = req.params.productId;
@@ -473,7 +457,7 @@ router.delete('/users/:userId/product-access/:productId', requireAuth, requirePe
 });
 
 // GET /admin/products - List all products
-router.get('/products', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.get('/products', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
@@ -490,7 +474,7 @@ router.get('/products', requireAuth, requirePermission('users.manage'), async (r
 });
 
 // GET /admin/products/:productId/users - Get all users with access to a product
-router.get('/products/:productId/users', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.get('/products/:productId/users', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const productId = req.params.productId;
     if (!productId) {
@@ -523,7 +507,7 @@ router.get('/products/:productId/users', requireAuth, requirePermission('users.m
 });
 
 // POST /admin/users/:email/unlock - Manually unlock a locked user account
-router.post('/users/:email/unlock', requireAuth, requirePermission('users.manage'), idempotency(), async (req, res) => {
+router.post('/users/:email/unlock', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   try {
     const email = req.params.email;
     const adminUserId = String(req.user!.id);
@@ -551,7 +535,7 @@ router.post('/users/:email/unlock', requireAuth, requirePermission('users.manage
 });
 
 // POST /admin/users/:userId/reset-password - Admin reset user password
-router.post('/users/:userId/reset-password', requireAuth, requirePermission('users.manage'), idempotency(), async (req, res) => {
+router.post('/users/:userId/reset-password', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   try {
     const userId = String(req.params.userId || '');
     if (!userId) {
@@ -648,7 +632,7 @@ router.post('/users/:userId/reset-password', requireAuth, requirePermission('use
 });
 
 // PUT /admin/users/:userId/agent-number - Assign or update agent number
-router.put('/users/:userId/agent-number', requireAuth, requirePermission('users.manage'), idempotency(), async (req, res) => {
+router.put('/users/:userId/agent-number', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   try {
     const userId = req.params.userId;
     if (!userId) {
@@ -722,7 +706,7 @@ router.put('/users/:userId/agent-number', requireAuth, requirePermission('users.
 });
 
 // POST /admin/applications/:id/cancel { reason, notes? }
-router.post('/applications/:id/cancel', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.post('/applications/:id/cancel', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   const body = z.object({ 
     reason: z.string().min(5).max(500),
@@ -807,7 +791,7 @@ router.post('/applications/:id/cancel', requireAuth, requirePermission('applicat
 // ============================================================================
 
 // GET /admin/signature-templates/:productKey - List templates for product
-router.get('/signature-templates/:productKey', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.get('/signature-templates/:productKey', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const productKey = String(req.params.productKey || '');
     if (!productKey) return res.status(400).json({ error: 'invalid_product_key' });
@@ -825,7 +809,7 @@ router.get('/signature-templates/:productKey', requireAuth, requirePermission('a
 });
 
 // GET /admin/signature-templates/:productKey/:templateKey - Get single template
-router.get('/signature-templates/:productKey/:templateKey', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.get('/signature-templates/:productKey/:templateKey', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const productKey = String(req.params.productKey || '');
     const templateKey = String(req.params.templateKey || '');
@@ -848,7 +832,7 @@ router.get('/signature-templates/:productKey/:templateKey', requireAuth, require
 });
 
 // POST /admin/signature-templates - Create/Update template (upsert)
-router.post('/signature-templates', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.post('/signature-templates', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const { productKey, templateKey, docKey, templateHtml, requiredFields, isActive } = req.body;
     
@@ -898,7 +882,7 @@ router.post('/signature-templates', requireAuth, requirePermission('applications
 });
 
 // DELETE /admin/signature-templates/:productKey/:templateKey - Delete template
-router.delete('/signature-templates/:productKey/:templateKey', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.delete('/signature-templates/:productKey/:templateKey', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const productKey = String(req.params.productKey || '');
     const templateKey = String(req.params.templateKey || '');
@@ -916,7 +900,7 @@ router.delete('/signature-templates/:productKey/:templateKey', requireAuth, requ
 });
 
 // POST /admin/signature-templates/preview - Test template rendering
-router.post('/signature-templates/preview', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.post('/signature-templates/preview', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const { templateHtml, testData } = req.body;
     
@@ -948,7 +932,7 @@ router.post('/signature-templates/preview', requireAuth, requirePermission('appl
 // ============================================================================
 
 // GET /admin/applications/:id/workflow-actions
-router.get('/applications/:id/workflow-actions', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.get('/applications/:id/workflow-actions', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   
@@ -1029,7 +1013,7 @@ router.get('/applications/:id/workflow-actions', requireAuth, requirePermission(
 
 // POST /admin/applications/:id/transition { action: string }
 // Generic workflow transition endpoint - replaces approve/reject with workflow-aware actions
-router.post('/applications/:id/transition', requireAuth, requirePermission('applications.view_all'), idempotency(), async (req, res) => {
+router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   const body = z.object({ 
     action: z.string().min(1),
@@ -1119,7 +1103,7 @@ router.post('/applications/:id/transition', requireAuth, requirePermission('appl
  * POST /admin/applications/:id/approve
  * Approve application with loan terms (combines approval and offer creation)
  */
-router.post('/applications/:id/approve', requireAuth, requirePermission('applications.view_all'), idempotency(), async (req, res) => {
+router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
 	try {
 		const applicationId = Number(req.params.id);
 		if (isNaN(applicationId) || applicationId <= 0) {
@@ -1252,7 +1236,7 @@ router.post('/applications/:id/approve', requireAuth, requirePermission('applica
  * POST /admin/applications/:id/offer
  * Create or update a loan offer for an application
  */
-router.post('/applications/:id/offer', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async (req, res) => {
 	try {
 		const applicationId = Number(req.params.id);
 		if (isNaN(applicationId) || applicationId <= 0) {
@@ -1440,7 +1424,7 @@ router.post('/applications/:id/offer', requireAuth, requirePermission('users.man
  * GET /admin/applications/:id/offer
  * Get loan offer details for an application
  */
-router.get('/applications/:id/offer', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.get('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
 	try {
 		const applicationId = Number(req.params.id);
 		if (isNaN(applicationId) || applicationId <= 0) {
@@ -1460,7 +1444,7 @@ router.get('/applications/:id/offer', requireAuth, requirePermission('applicatio
 });
 
 // GET /admin/products/:id/settings/:key - Get a specific product setting
-router.get('/products/:id/settings/:key', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.get('/products/:id/settings/:key', requireAuth, requireRole('admin'), async (req, res) => {
 	try {
 		const productId = Number(req.params.id);
 	const settingKey = req.params.key;
@@ -1492,7 +1476,7 @@ router.get('/products/:id/settings/:key', requireAuth, requirePermission('users.
 });
 
 // PUT /admin/products/:id/settings/:key - Update or create a product setting
-router.put('/products/:id/settings/:key', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.put('/products/:id/settings/:key', requireAuth, requireRole('admin'), async (req, res) => {
 	try {
 		const productId = Number(req.params.id);
 		const settingKey = req.params.key;
@@ -1539,7 +1523,7 @@ router.put('/products/:id/settings/:key', requireAuth, requirePermission('users.
 });
 
 // GET /admin/products/:id/settings - Get all settings for a product
-router.get('/products/:id/settings', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.get('/products/:id/settings', requireAuth, requireRole('admin'), async (req, res) => {
 	try {
 		const productId = Number(req.params.id);
 		
@@ -1565,7 +1549,7 @@ router.get('/products/:id/settings', requireAuth, requirePermission('users.manag
  * GET /admin/deleted-users
  * Get list of deleted users with restoration metadata
  */
-router.get('/deleted-users', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.get('/deleted-users', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
@@ -1601,7 +1585,7 @@ router.get('/deleted-users', requireAuth, requirePermission('users.manage'), asy
  * GET /admin/users/:userId/can-restore
  * Check if a deleted user can be restored
  */
-router.get('/users/:userId/can-restore', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.get('/users/:userId/can-restore', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const userId = parseInt(req.params.userId || '0', 10);
     const result = await canRestoreUser(userId);
@@ -1616,7 +1600,7 @@ router.get('/users/:userId/can-restore', requireAuth, requirePermission('users.m
  * POST /admin/users/:userId/restore
  * Restore a deleted user by creating a new account
  */
-router.post('/users/:userId/restore', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.post('/users/:userId/restore', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const userId = parseInt(req.params.userId || '0', 10);
     const adminUser = (req as any).user;
@@ -1657,7 +1641,7 @@ export default router;
 
 
 // POST /admin/applications/:id/status { status }
-router.post('/applications/:id/status', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   const body = z.object({ status: z.enum(['UNDER_REVIEW','APPROVED','REJECTED','OFFERED','CANCELLED']) }).safeParse(req.body);
   if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request' });
@@ -1707,7 +1691,7 @@ router.post('/applications/:id/status', requireAuth, requirePermission('applicat
 
 // POST /admin/applications/:id/retry-ocr { docKeys?, clearExisting? }
 // Retry OCR processing and income verification for submitted applications
-router.post('/applications/:id/retry-ocr', requireAuth, requirePermission('applications.view_all'), idempotency(), async (req, res) => {
+router.post('/applications/:id/retry-ocr', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   const body = z.object({ 
     docKeys: z.array(z.string()).optional(),
@@ -1835,7 +1819,7 @@ router.post('/applications/:id/retry-ocr', requireAuth, requirePermission('appli
 
 // POST /admin/applications/:id/override-verification
 // Override income verification flags and transition application to UNDER_REVIEW
-router.post('/applications/:id/override-verification', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.post('/applications/:id/override-verification', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   
   if (!params.success) {
@@ -1925,7 +1909,7 @@ router.post('/applications/:id/override-verification', requireAuth, requirePermi
 // GET /admin/applications?page=&size=&q=&status=
 // Supports status filter: status=SUBMITTED,UNDER_REVIEW,APPROVED,REJECTED (comma-separated)
 // If no status specified, returns all non-DRAFT applications
-router.get('/applications', requireAuth, requirePermission('applications.view_all'), requireProductAccess, async (req, res) => {
+router.get('/applications', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const page = Math.max(1, Number(req.query.page || 1));
@@ -1958,7 +1942,7 @@ router.get('/applications', requireAuth, requirePermission('applications.view_al
 
 // GET /admin/applications/submitted?page=&size=&q=&status=&productKey=&agentId=&clientName=&fromDate=&toDate=
 // Returns applications filtered by status, product, agent, client name, and date range
-router.get('/applications/submitted', requireAuth, requirePermission('applications.view_all'), requireProductAccess, async (req, res) => {
+router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const page = Math.max(1, Number(req.query.page || 1));
@@ -2005,7 +1989,7 @@ router.get('/applications/submitted', requireAuth, requirePermission('applicatio
 });
 
 // GET /admin/applications/:id/full — answers, sections, documents (admin view)
-router.get('/applications/:id/full', requireAuth, requirePermission('applications.view_all'), requireApplicationAccess, async (req, res) => {
+router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), requireApplicationAccess, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
@@ -2091,7 +2075,7 @@ router.get('/applications/:id/full', requireAuth, requirePermission('application
 });
 
 // GET /admin/applications/:id/export/funeral-cover-csv - Export funeral cover application as CSV
-router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     if (!Number.isFinite(applicationId)) {
@@ -2236,7 +2220,7 @@ router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requirePer
 });
 
 // POST /admin/forms/:product/upsert { jsonSchema, version?, activate? }
-router.post('/forms/:product/upsert', requireAuth, requirePermission('users.manage'), idempotency(), async (req, res) => {
+router.post('/forms/:product/upsert', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   const productKey = String(req.params.product || '').trim();
   const schema = z.object({ jsonSchema: z.record(z.string(), z.unknown()), version: z.number().int().positive().optional(), activate: z.boolean().optional() });
   const parsed = schema.safeParse(req.body);
@@ -2274,7 +2258,7 @@ router.post('/forms/:product/upsert', requireAuth, requirePermission('users.mana
 });
 
 // POST /admin/downloads/application-document { applicationDocumentId, ttlSec }
-router.post('/downloads/application-document', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.post('/downloads/application-document', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   const body = z.object({ applicationDocumentId: z.coerce.number().int().positive(), ttlSec: z.coerce.number().int().min(30).max(86400).default(600) }).safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'invalid_request' });
   try {
@@ -2315,7 +2299,7 @@ router.post('/downloads/application-document', requireAuth, requirePermission('a
 });
 
 // POST /admin/downloads/kyc-document { kycDocumentId, ttlSec }
-router.post('/downloads/kyc-document', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.post('/downloads/kyc-document', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   const body = z.object({ kycDocumentId: z.coerce.number().int().positive(), ttlSec: z.coerce.number().int().min(30).max(86400).default(600) }).safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'invalid_request' });
   try {
@@ -2338,7 +2322,7 @@ router.post('/downloads/kyc-document', requireAuth, requirePermission('applicati
 });
 
 // GET /admin/users/unverified/stats - Get statistics about unverified users
-router.get('/users/unverified/stats', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.get('/users/unverified/stats', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const stats = await getUnverifiedUserStats();
     return res.json(stats);
@@ -2349,7 +2333,7 @@ router.get('/users/unverified/stats', requireAuth, requirePermission('applicatio
 });
 
 // POST /admin/users/unverified/cleanup - Manually trigger cleanup of unverified users
-router.post('/users/unverified/cleanup', requireAuth, requirePermission('users.manage'), async (req, res) => {
+router.post('/users/unverified/cleanup', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const result = await cleanupUnverifiedUsers();
     
@@ -2367,7 +2351,7 @@ router.post('/users/unverified/cleanup', requireAuth, requirePermission('users.m
 });
 
 // GET /admin/applications/products - Get list of products with submitted applications
-router.get('/applications/products', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.get('/applications/products', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
@@ -2380,7 +2364,7 @@ router.get('/applications/products', requireAuth, requirePermission('application
 });
 
 // GET /admin/applications/export/csv-zip - Export all products as separate CSVs in ZIP
-router.get('/applications/export/csv-zip', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.get('/applications/export/csv-zip', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const archiver = require('archiver');
     
@@ -2476,7 +2460,7 @@ router.get('/applications/export/csv-zip', requireAuth, requirePermission('appli
 
 // GET /admin/applications/export/csv - Export submitted applications to CSV
 // Only includes: SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED, PENDING_DOCUMENTS, PENDING_INFORMATION
-router.get('/applications/export/csv', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     // Optional filters
     const productKey = req.query.product as string | undefined;
@@ -2733,7 +2717,7 @@ router.get('/applications/export/csv', requireAuth, requirePermission('applicati
 });
 
 // GET /admin/products/visibility - List all products with visibility settings
-router.get('/products/visibility', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.get('/products/visibility', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     // Get all products with visibility info (no filters - show all)
     const products = await QProducts.listProducts({});
@@ -2746,7 +2730,7 @@ router.get('/products/visibility', requireAuth, requirePermission('applications.
 });
 
 // PATCH /admin/products/:id/visibility - Update product visibility
-router.patch('/products/:id/visibility', requireAuth, requirePermission('applications.view_all'), async (req, res) => {
+router.patch('/products/:id/visibility', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const productId = Number(req.params.id);
     if (!productId) {

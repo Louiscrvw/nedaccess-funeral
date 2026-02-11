@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth';
-import { requirePermission } from '../middleware/permissions';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { systemSettings as QSystemSettings } from '../queries';
 import { audit } from '../services/audit';
 
@@ -10,7 +9,7 @@ const router = Router();
  * GET /admin/system-settings - List all system settings
  * Query params: ?category=feature_flags (optional)
  */
-router.get('/system-settings', requireAuth, requirePermission('settings.view'), async (req, res) => {
+router.get('/system-settings', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const category = req.query.category as string | undefined;
     const settings = await QSystemSettings.listSystemSettings(category);
@@ -36,7 +35,7 @@ router.get('/system-settings', requireAuth, requirePermission('settings.view'), 
 /**
  * GET /admin/system-settings/:key - Get specific system setting
  */
-router.get('/system-settings/:key', requireAuth, requirePermission('settings.view'), async (req, res) => {
+router.get('/system-settings/:key', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const settingKey = req.params.key;
     if (!settingKey) {
@@ -67,7 +66,7 @@ router.get('/system-settings/:key', requireAuth, requirePermission('settings.vie
 /**
  * PUT /admin/system-settings/:key - Update system setting value
  */
-router.put('/system-settings/:key', requireAuth, requirePermission('settings.view'), async (req, res) => {
+router.put('/system-settings/:key', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const settingKey = req.params.key;
     const { value } = req.body;
@@ -124,7 +123,7 @@ router.put('/system-settings/:key', requireAuth, requirePermission('settings.vie
 /**
  * DELETE /admin/system-settings/:key - Delete system setting
  */
-router.delete('/system-settings/:key', requireAuth, requirePermission('settings.view'), async (req, res) => {
+router.delete('/system-settings/:key', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const settingKey = req.params.key;
     if (!settingKey) {

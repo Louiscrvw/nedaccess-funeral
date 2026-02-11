@@ -48,10 +48,11 @@ import logger from '../../lib/logger';
 import { AmplifyLivenessCheck } from './AmplifyLivenessCheck';
 import type { LivenessResultResponse } from '../../lib/livenessApi';
 
-type FlowState = 'consent' | 'doc_type' | 'id_front' | 'id_back' | 'biometric_consent' | 'liveness' | 'selfie' | 'selfie_with_id' 
+type FlowState = 'consent' | 'id_front' | 'id_back' | 'biometric_consent' | 'liveness' | 'selfie' | 'selfie_with_id' 
   | 'identity_entry' | 'address_entry' | 'postal_address_entry' | 'contact_entry' | 'employment_entry'
   | 'review' | 'submitting' | 'processing' | 'result_success' | 'result_error' | 'result_pending_review' | 'exit';
-type DocType = 'id' | 'licence' | 'passport';
+// Only National ID cards are supported
+type DocType = 'id';
 
 // Data interfaces matching agent KYC flow
 interface IdentityData {
@@ -138,8 +139,10 @@ interface EmploymentData {
 const KYC_STEPS = [
   { key: 'consent', label: 'Consent', icon: <Security /> },
   { key: 'doc_type', label: 'Document Type', icon: <Description /> },
+  { key: 'biometric_consent', label: 'Biometric Consent', icon: <Security /> },
   { key: 'id_front', label: 'Front Photo', icon: <CameraAlt /> },
   { key: 'id_back', label: 'Back Photo', icon: <CameraAlt /> },
+  { key: 'liveness', label: 'Face Verification', icon: <Person /> },
   { key: 'selfie', label: 'Selfie', icon: <Person /> },
   { key: 'selfie_with_id', label: 'Hold ID', icon: <CreditCard /> },
   { key: 'identity_entry', label: 'Identity Details', icon: <Person /> },
@@ -564,41 +567,35 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     } catch {}
   }, [state, docType]);
 
+  // Auto-scroll to top on state changes (mobile UX)
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [state]);
+
   const back = () => {
     if (state === 'consent') return;
-    if (state === 'doc_type') { setState('consent'); return; }
-    if (state === 'id_front') { setState('doc_type'); session.resetUploads(); return; }
+    if (state === 'biometric_consent') { setState('consent'); return; }
+    if (state === 'id_front') { setState('biometric_consent'); session.resetUploads(); return; }
     if (state === 'id_back') { setState('id_front'); return; }
-    if (state === 'biometric_consent') {
-      // Go back to document capture
-      if (docType === 'passport') {
-        setState('id_front');
-      } else if (docType === 'id') {
-        setState('id_back');
-      } else {
-        setState('doc_type');
-      }
-      return;
-    }
     if (state === 'liveness') {
-      // Go back to biometric consent
-      setState('biometric_consent');
+      // Go back to last document capture step (always ID back for National ID)
+      setState('id_back');
       return;
     }
     if (state === 'selfie') { 
-      // Go back to liveness or biometric consent (if liveness disabled)
-      setState(livenessEnabled ? 'liveness' : 'biometric_consent');
+      // Go back to liveness or id_back (if liveness disabled)
+      if (livenessEnabled) {
+        setState('liveness');
+      } else {
+        setState('id_back');
+      }
       return;
     }
     if (state === 'selfie_with_id') { setState('selfie'); return; }
     // NEW: Data entry steps
     if (state === 'identity_entry') {
-      // Go back from identity entry - for passport go to liveness (or biometric consent if disabled), for ID/licence go to selfie_with_id
-      if (docType === 'passport') {
-        setState(livenessEnabled ? 'liveness' : 'biometric_consent');
-      } else {
-        setState('selfie_with_id');
-      }
+      // Go back to selfie_with_id (National ID flow)
+      setState('selfie_with_id');
       return;
     }
     if (state === 'address_entry') { setState('identity_entry'); return; }
@@ -792,11 +789,14 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     return withCameraModal(
       <Shell 
         title="Identity Verification Consent" 
-        description="We need to verify your identity to comply with regulatory requirements and ensure secure banking services."
+        description="We need to verify your identity to comply with regulatory requirements and ensure secure banking services. You will need your National ID card."
         primary="I Agree to Verification"
         onPrimary={async () => { 
           await session.commitAllStaged?.(); 
-          setState('doc_type'); 
+          // Auto-set document type to National ID (only supported type)
+          session.selectType('id');
+          setDocType('id');
+          setState('biometric_consent'); 
         }}
         secondary="Cancel"
         onSecondary={() => { 
@@ -851,102 +851,12 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     );
   }
 
-  if (state === 'doc_type') {
-    const documentTypes = [
-      { 
-        key: 'id' as DocType, 
-        label: 'National ID Card', 
-        description: 'Government-issued national identification card',
-        icon: <CreditCard color="primary" />,
-        color: 'primary'
-      },
-      { 
-        key: 'licence' as DocType, 
-        label: 'Driving License', 
-        description: 'Valid driver\'s license or permit',
-        icon: <Description color="secondary" />,
-        color: 'secondary'
-      },
-      { 
-        key: 'passport' as DocType, 
-        label: 'Passport', 
-        description: 'International passport document',
-        icon: <Security color="success" />,
-        color: 'success'
-      }
-    ];
-
-    return withCameraModal(
-      <Shell 
-        title="Select Document Type" 
-        description="Choose the type of government-issued ID you'd like to use for verification."
-        back={back}
-        getCurrentStep={getCurrentStep}
-        getProgressPercentage={getProgressPercentage}
-      >
-        <Stack spacing={2}>
-          {documentTypes.map((doc) => (
-            <Card 
-              key={doc.key}
-              variant="outlined" 
-              sx={{ 
-                p: 3, 
-                cursor: 'pointer',
-                border: docType === doc.key ? 2 : 1,
-                borderColor: docType === doc.key ? `${doc.color}.main` : 'divider',
-                bgcolor: docType === doc.key ? `${doc.color}.main` + '08' : 'background.paper',
-                transition: 'all 0.2s ease-in-out',
-                '&:hover': {
-                  borderColor: `${doc.color}.main`,
-                  transform: 'translateY(-2px)',
-                  boxShadow: 2
-                }
-              }}
-              onClick={() => { 
-                const mapped = (doc.key === 'licence' ? 'drivers' : doc.key) as any; 
-                session.selectType(mapped); 
-                setDocType(doc.key); 
-                setState('id_front'); 
-              }}
-            >
-              <Stack direction="row" spacing={2} alignItems="center">
-                <Box sx={{ 
-                  p: 1.5, 
-                  borderRadius: 2, 
-                  bgcolor: docType === doc.key ? `${doc.color}.main` : `${doc.color}.main` + '20',
-                  color: docType === doc.key ? 'white' : `${doc.color}.main`
-                }}>
-                  {doc.icon}
-                </Box>
-                <Box sx={{ flexGrow: 1 }}>
-                  <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>
-                    {doc.label}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {doc.description}
-                  </Typography>
-                </Box>
-                {docType === doc.key && (
-                  <CheckCircle color="primary" />
-                )}
-              </Stack>
-            </Card>
-          ))}
-        </Stack>
-      </Shell>
-    );
-  }
+  // Document type selection removed - only National ID cards are supported
+  // Auto-proceed directly to biometric consent
 
 
   if (state === 'id_front') {
-    const getDocumentName = () => {
-      switch (docType) {
-        case 'id': return 'National ID Card';
-        case 'licence': return 'Driving License';
-        case 'passport': return 'Passport';
-        default: return 'Document';
-      }
-    };
+    const getDocumentName = () => 'National ID Card';
 
     return withCameraModal(
       <Shell 
@@ -955,7 +865,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         primary="Continue"
         onPrimary={async () => { 
           await session.commitFront(); 
-          setState(docType === 'passport' ? 'biometric_consent' : docType === 'id' ? 'id_back' : 'biometric_consent'); 
+          // After front: National ID always goes to back
+          setState('id_back');
         }}
         primaryDisabled={!session.staged.frontReady}
         back={back}
@@ -1031,7 +942,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         primary="Continue"
         onPrimary={async () => { 
           await session.commitBack(); 
-          setState('biometric_consent'); 
+          // After back: go to liveness (if enabled) or selfie
+          setState(livenessEnabled ? 'liveness' : 'selfie'); 
         }}
         primaryDisabled={!session.staged.backReady}
         back={back}
@@ -1118,17 +1030,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             consentVersion: '2025-01-29',
           });
           
-          // Check if liveness verification is enabled
-          if (livenessEnabled) {
-            setState('liveness');
-          } else {
-            // Skip liveness - go to next step based on doc type
-            if (docType === 'passport') {
-              setState('identity_entry');
-            } else {
-              setState('selfie_with_id');
-            }
-          }
+          // After biometric consent, proceed to document capture
+          setState('id_front');
         } catch (error: any) {
           showError('Consent Error', 'Failed to record consent. Please try again.');
             console.error('Failed to store biometric consent:', error);
@@ -1208,14 +1111,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
               confidence: result.confidence
             });
             
-            // Navigate to next step based on document type
-            if (docType === 'passport') {
-              // For passport, go straight to identity entry (no selfie_with_id needed)
-              setState('identity_entry');
-            } else {
-              // For ID/license, go to selfie_with_id
-              setState('selfie_with_id');
-            }
+            // Navigate to selfie step (National ID flow)
+            setState('selfie');
           }}
           onError={(error: Error) => {
             logger.error('Liveness', 'Verification failed', { error: error.message });
@@ -1241,12 +1138,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         primary="Continue"
         onPrimary={async () => { 
           await session.commitSelfie(); 
-          // Proceed to next step - passport doesn't need selfie_with_id
-          if (docType === 'passport') {
-            setState('identity_entry');
-          } else {
-            setState('selfie_with_id');
-          }
+          // Proceed to selfie_with_id step (National ID flow)
+          setState('selfie_with_id');
         }}
         primaryDisabled={!session.staged.selfieReady}
         back={back}
@@ -1313,8 +1206,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     );
   }
 
-  // Passport doesn't use selfie_with_id step
-  if (state === 'selfie_with_id' && (docType === 'id' || docType === 'licence')) {
+  // Selfie with ID step (National ID only)
+  if (state === 'selfie_with_id') {
     return withCameraModal(
       <Shell 
         title="Hold Your ID Next to Your Face"
@@ -1396,10 +1289,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     const isValid = identityData.firstName && identityData.lastName && identityData.dateOfBirth && 
       identityData.nationality && identityData.idNumber;
     
-    const isPassportValid = docType !== 'passport' || (
-      identityData.passportIssueDate && identityData.passportExpiryDate && 
-      identityData.passportIssuePlace && identityData.passportIssueCountry
-    );
+    // Passport validation removed - only National ID supported
+    const isPassportValid = true;
 
     return (
       <Shell
@@ -2014,24 +1905,13 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           </Stack>
         </Card>
 
-        <Alert severity="info" sx={{ mb: 3 }}>
-          <Typography variant="body2" sx={{ mb: 1 }}>
-            Next, please review and complete your profile information with the verified identity data.
-          </Typography>
-        </Alert>
-
         <Stack spacing={2}>
           <Button
             variant="contained"
             fullWidth
             onClick={() => {
-              // Store extracted data for profile prefill
-              if (kycResult) {
-                const profileData = mapKycResultToProfile(kycResult);
-                localStorage.setItem('kyc_extracted_data', JSON.stringify(profileData));
-                logger.kyc('Stored extracted identity data for profile', { fields: Object.keys(profileData) });
-              }
-              navigate('/kyc-verify');
+              // KYC complete - call onComplete callback
+              onComplete?.();
             }}
             sx={{ 
               borderRadius: 2,
@@ -2039,7 +1919,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
               fontWeight: 600
             }}
           >
-            Complete Profile
+            Done
           </Button>
           
           <Button
@@ -2158,13 +2038,13 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   }
 
   if (state === 'result_error') {
+    // Get detailed failure reason from KYC result
+    const failureReason = kycResult?.notes || session.error;
+    
     return (
       <Shell 
         title="Verification Failed"
-        description={session.error || (session.errorDetails?.error === 'document_validation_failed' 
-          ? "Your documents didn't meet our validation requirements. Please review the issues below and retake your photos."
-          : "We encountered an issue verifying your identity. Please try again with clearer photos.")
-        }
+        description={failureReason || "We encountered an issue verifying your identity. Please try again with clearer photos."}
         primary="Retry Verification"
         onPrimary={() => { setState('review'); }}
         secondary="Start Fresh Session"
@@ -2216,17 +2096,28 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
               </Typography>
               <Typography variant="body1" color="text.secondary">
                 We couldn't verify your identity with the provided documents. 
-                Please ensure your photos are clear and try again.
+                Please review the details below.
               </Typography>
             </Box>
           </Stack>
         </Card>
 
         <Stack spacing={2}>
-          {session.lastErrorCode && (
+          {failureReason && (
             <Alert severity="error" sx={{ borderRadius: 2 }}>
               <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
-                Error Details:
+                Failure Reason:
+              </Typography>
+              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
+                {failureReason}
+              </Typography>
+            </Alert>
+          )}
+          
+          {session.lastErrorCode && (
+            <Alert severity="warning" sx={{ borderRadius: 2 }}>
+              <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
+                Error Code:
               </Typography>
               <Typography variant="body2">
                 {session.lastErrorCode.replaceAll('_', ' ')}
@@ -2343,8 +2234,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           <Button variant="outlined" onClick={() => setState('consent')}>
             Start Over
           </Button>
-          <Button variant="contained" onClick={() => setState('doc_type')}>
-            Select Document Type
+          <Button variant="contained" onClick={() => setState('biometric_consent')}>
+            Restart Verification
           </Button>
         </Stack>
       </Alert>

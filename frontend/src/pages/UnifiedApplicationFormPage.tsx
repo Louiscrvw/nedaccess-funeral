@@ -88,6 +88,34 @@ function getProductIcon(iconName?: string) {
   return PRODUCT_ICON_MAP[iconName] || AccountBalanceIcon;
 }
 
+// Helper: Determine if field should be half-width on tablet+
+function shouldBeHalfWidth(field: any, allFields: any[], index: number): boolean {
+  // Short text fields that commonly appear together
+  const halfWidthTypes = ['text', 'alphanumeric', 'dropdown', 'date'];
+  
+  if (!halfWidthTypes.includes(field.type)) return false;
+  
+  // Common paired field patterns (case-insensitive matching)
+  const fieldKey = field.key?.toLowerCase() || '';
+  const fieldLabel = field.label?.toLowerCase() || '';
+  
+  const pairPatterns = [
+    ['first', 'last'],           // firstName, lastName
+    ['name', 'surname'],
+    ['street', 'city'],
+    ['postal', 'code'],
+    ['id', 'number'],
+    ['date', 'of', 'birth'],     // Can be paired with ID number
+    ['phone', 'mobile'],
+    ['email', 'confirm'],
+  ];
+  
+  // Check if this field matches any pair pattern
+  return pairPatterns.some(pattern => 
+    pattern.some(word => fieldKey.includes(word) || fieldLabel.includes(word))
+  );
+}
+
 // Wrapper for DependentDropdownField that works with plain state (non-react-hook-form)
 function DependentDropdownFieldWrapper({ 
   field, 
@@ -3224,8 +3252,15 @@ export function UnifiedApplicationFormPage() {
     switch (step) {
       case 0:
         return (
-          <Box sx={{ maxWidth: { xs: '100%', sm: 600 }, mx: 'auto', px: { xs: 2, sm: 0 } }}>
-            <Typography variant="h6" sx={{ mb: 3, textAlign: 'center' }}>
+          <Box sx={{ maxWidth: { xs: '100%', sm: 600 }, mx: 'auto', px: { xs: 0, sm: 0 } }}>
+            <Typography 
+              variant="h6" 
+              sx={{ 
+                mb: 3, 
+                textAlign: 'center',
+                fontSize: { xs: '1.125rem', sm: '1.25rem' }
+              }}
+            >
               Select Client
             </Typography>
             <Autocomplete
@@ -3254,7 +3289,7 @@ export function UnifiedApplicationFormPage() {
             />
             {selectedClient && (
               <Card sx={{ mt: 2 }}>
-                <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+                <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
                     Selected Client
                   </Typography>
@@ -3275,8 +3310,15 @@ export function UnifiedApplicationFormPage() {
 
       case 1:
         return (
-          <Box sx={{ maxWidth: { xs: '100%', sm: 800, md: 900 }, mx: 'auto', px: { xs: 2, sm: 0 } }}>
-            <Typography variant="h6" sx={{ mb: 3, textAlign: 'center' }}>
+          <Box sx={{ maxWidth: { xs: '100%', sm: 800, md: 900 }, mx: 'auto', px: { xs: 0, sm: 0 } }}>
+            <Typography 
+              variant="h6" 
+              sx={{ 
+                mb: 3, 
+                textAlign: 'center',
+                fontSize: { xs: '1.125rem', sm: '1.25rem' }
+              }}
+            >
               Select Product
             </Typography>
             
@@ -3308,7 +3350,7 @@ export function UnifiedApplicationFormPage() {
                     }}
                     onClick={() => setSelectedProduct(product)}
                   >
-                    <CardContent>
+                    <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
                       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
                         {/* Icon */}
                         <Box
@@ -3362,8 +3404,15 @@ export function UnifiedApplicationFormPage() {
 
       case 2:
         return (
-          <Box sx={{ maxWidth: { xs: '100%', sm: 800 }, mx: 'auto', px: { xs: 2, sm: 0 } }}>
-            <Typography variant="h6" sx={{ mb: 3, textAlign: 'center' }}>
+          <Box sx={{ maxWidth: { xs: '100%', sm: 800 }, mx: 'auto', px: { xs: 0, sm: 0 } }}>
+            <Typography 
+              variant="h6" 
+              sx={{ 
+                mb: 3, 
+                textAlign: 'center',
+                fontSize: { xs: '1.125rem', sm: '1.25rem' }
+              }}
+            >
               Application Form
             </Typography>
 
@@ -3438,14 +3487,61 @@ export function UnifiedApplicationFormPage() {
               </Alert>
             ) : formSchema ? (
               <Box>
-                {/* Section Tabs */}
+                {/* Section Navigation - Mobile: Current section indicator, Desktop: Tabs */}
                 <Paper sx={{ mb: 3 }}>
+                  {/* Mobile: Show current section prominently */}
+                  <Box 
+                    sx={{ 
+                      display: { xs: 'flex', sm: 'none' },
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      py: 2,
+                      px: 2
+                    }}
+                  >
+                    <Typography 
+                      variant="caption" 
+                      color="text.secondary"
+                      sx={{ mb: 0.5, fontWeight: 500 }}
+                    >
+                      Section {currentSectionIndex + 1} of {visibleSections.length}
+                    </Typography>
+                    <Typography 
+                      variant="h6" 
+                      sx={{ 
+                        fontWeight: 600,
+                        textAlign: 'center',
+                        fontSize: '1.125rem'
+                      }}
+                    >
+                      {visibleSections[currentSectionIndex]?.title}
+                    </Typography>
+                    
+                    {/* Progress bar */}
+                    <Box sx={{ width: '100%', mt: 2 }}>
+                      <LinearProgress 
+                        variant="determinate" 
+                        value={((currentSectionIndex + 1) / visibleSections.length) * 100}
+                        sx={{ 
+                          height: 6, 
+                          borderRadius: 3,
+                          bgcolor: 'action.hover'
+                        }}
+                      />
+                    </Box>
+                  </Box>
+
+                  {/* Tablet/Desktop: Traditional tabs */}
                   <Tabs
                     value={currentSectionIndex}
                     onChange={(_, newValue) => setCurrentSectionIndex(newValue)}
                     variant="scrollable"
                     scrollButtons="auto"
-                    sx={{ borderBottom: 1, borderColor: 'divider' }}
+                    sx={{ 
+                      borderBottom: 1, 
+                      borderColor: 'divider',
+                      display: { xs: 'none', sm: 'flex' }
+                    }}
                   >
                     {visibleSections.map((section: any) => (
                       <Tab
@@ -3505,13 +3601,25 @@ export function UnifiedApplicationFormPage() {
 
                   return (
                     <Card>
-                      <CardContent>
-                        <Typography variant="h6" sx={{ mb: 3 }}>
+                      <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
+                        <Typography 
+                          variant="h6" 
+                          sx={{ 
+                            mb: { xs: 2, sm: 3 },
+                            fontSize: { xs: '1.125rem', sm: '1.25rem' }
+                          }}
+                        >
                           {currentSection.title}
                         </Typography>
                         
-                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                          {(Array.isArray(currentSection.fields) ? currentSection.fields : []).map((field: any) => {
+                        <Box 
+                          sx={{ 
+                            display: 'grid',
+                            gridTemplateColumns: { xs: '1fr', sm: 'repeat(12, 1fr)' },
+                            gap: { xs: 2, sm: 2.5, md: 3 }
+                          }}
+                        >
+                          {(Array.isArray(currentSection.fields) ? currentSection.fields : []).map((field: any, index: number) => {
                             // Check field visibility
                             const fieldPath = `${currentSection.key}.${field.key}`;
                             const isVisible = fieldVisibility.get(fieldPath);
@@ -3519,8 +3627,16 @@ export function UnifiedApplicationFormPage() {
                             // Skip hidden fields
                             if (isVisible === false) return null;
                             
+                            // Determine if field should be half-width on larger screens
+                            const isHalfWidth = shouldBeHalfWidth(field, currentSection.fields, index);
+                            
                             return (
-                              <Box key={field.key}>
+                              <Box
+                                key={field.key}
+                                sx={{
+                                  gridColumn: { xs: 'span 1', sm: isHalfWidth ? 'span 6' : 'span 12' }
+                                }}
+                              >
                                 {/* Special handling for dependent dropdowns (Phase 3 will consolidate) */}
                                 {field.type === 'dropdown' && (field as any).dependsOn ? (
                                   <DependentDropdownFieldWrapper
@@ -3547,16 +3663,34 @@ export function UnifiedApplicationFormPage() {
                 })()}
 
                 {/* Section Navigation */}
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 3 }}>
+                <Stack 
+                  direction={{ xs: 'column', sm: 'row' }}
+                  justifyContent="space-between"
+                  alignItems={{ xs: 'stretch', sm: 'center' }}
+                  spacing={{ xs: 1.5, sm: 2 }}
+                  sx={{ mt: 3 }}
+                >
                   <Button
                     variant="outlined"
                     onClick={() => setCurrentSectionIndex(Math.max(0, currentSectionIndex - 1))}
                     disabled={currentSectionIndex === 0}
+                    sx={{ 
+                      order: { xs: 1, sm: 0 },
+                      minHeight: { xs: 44, sm: 36 }
+                    }}
                   >
                     Previous Section
                   </Button>
                   
-                  <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center' }}>
+                  <Typography 
+                    variant="body2" 
+                    color="text.secondary" 
+                    sx={{ 
+                      order: { xs: 0, sm: 1 },
+                      textAlign: 'center',
+                      py: { xs: 0.5, sm: 0 }
+                    }}
+                  >
                     Section {currentSectionIndex + 1} of {visibleSections.length}
                   </Typography>
                   
@@ -3575,15 +3709,19 @@ export function UnifiedApplicationFormPage() {
                       ));
                     }}
                     disabled={currentSectionIndex >= visibleSections.length - 1}
+                    sx={{ 
+                      order: { xs: 2, sm: 2 },
+                      minHeight: { xs: 44, sm: 36 }
+                    }}
                   >
                     Next Section
                   </Button>
-                </Box>
+                </Stack>
 
                 {/* Document Upload Section */}
                 {formSchema?.documents && formSchema.documents.length > 0 && (
                   <Card sx={{ mt: 3 }}>
-                    <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+                    <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
                       <Typography variant="h6" sx={{ mb: 2 }}>
                         Required Documents
                       </Typography>
@@ -3639,17 +3777,30 @@ export function UnifiedApplicationFormPage() {
         
         return (
           <Box sx={{ maxWidth: 900, mx: 'auto' }}>
-            <Typography variant="h6" sx={{ mb: 3, textAlign: 'center' }}>
+            <Typography 
+              variant="h6" 
+              sx={{ 
+                mb: 3, 
+                textAlign: 'center',
+                fontSize: { xs: '1.125rem', sm: '1.25rem' }
+              }}
+            >
               Review & Submit
             </Typography>
 
             {/* Client & Product Info */}
             <Card sx={{ mb: 3 }}>
-              <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+              <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
                 <Typography variant="h6" sx={{ mb: 2 }}>
                   Application Details
                 </Typography>
-                <Stack spacing={2}>
+                <Box 
+                  sx={{ 
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                    gap: 2
+                  }}
+                >
                   <Box>
                     <Typography variant="subtitle2" color="text.secondary">Client</Typography>
                     <Typography variant="body1">
@@ -3660,14 +3811,14 @@ export function UnifiedApplicationFormPage() {
                     <Typography variant="subtitle2" color="text.secondary">Product</Typography>
                     <Typography variant="body1">{selectedProduct?.name}</Typography>
                   </Box>
-                </Stack>
+                </Box>
               </CardContent>
             </Card>
 
             {/* Form Data by Section */}
             {reviewData.map((section) => (
               <Card key={section.sectionKey} sx={{ mb: 2 }}>
-                <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+                <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
                   <Typography variant="h6" sx={{ mb: 2, color: 'primary.main' }}>
                     {section.sectionTitle}
                   </Typography>
@@ -3690,7 +3841,7 @@ export function UnifiedApplicationFormPage() {
             {/* Signature Document Preview (Agent Mode Only) */}
             {isAgentMode && (
               <Card sx={{ mb: 3 }}>
-                <CardContent>
+                <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
                   <Typography variant="h6" gutterBottom>
                     Signature Document Preview
                   </Typography>
@@ -3760,7 +3911,7 @@ export function UnifiedApplicationFormPage() {
     : ['Fill Application Form', 'Review & Submit']; // User mode: Always 2 steps
 
   return (
-    <Box sx={{ maxWidth: { xs: '100%', sm: 900, md: 1000 }, mx: 'auto', py: 3, px: { xs: 2, sm: 3 } }}>
+    <Box sx={{ maxWidth: { xs: '100%', sm: 900, md: 1000 }, mx: 'auto', py: 3, px: { xs: 1, sm: 2, md: 3 } }}>
         {/* Critical Data Loading Screen */}
         <NedAccessLoadingScreen
           open={isCriticalDataLoading}
@@ -3776,19 +3927,35 @@ export function UnifiedApplicationFormPage() {
 
         {/* Header */}
         <Box sx={{ mb: 4 }}>
-          <Stack direction="row" alignItems="center" spacing={2} sx={{ mb: 2 }}>
+          <Stack 
+            direction={{ xs: 'column', sm: 'row' }}
+            alignItems={{ xs: 'flex-start', sm: 'center' }}
+            spacing={2}
+            sx={{ mb: 2 }}
+          >
             <Button
               startIcon={<ArrowBackIcon />}
               onClick={() => navigate('/agent')}
               variant="outlined"
+              sx={{ minHeight: { xs: 44, sm: 36 } }}
             >
               Back to Dashboard
             </Button>
-            <Typography variant="h4" sx={{ fontWeight: 600 }}>
+            <Typography 
+              variant="h4" 
+              sx={{ 
+                fontWeight: 600,
+                fontSize: { xs: '1.5rem', sm: '2rem', md: '2.125rem' }
+              }}
+            >
               {editMode ? 'Edit Application' : 'Create Application'}
             </Typography>
           </Stack>
-          <Typography variant="body1" color="text.secondary">
+          <Typography 
+            variant="body1" 
+            color="text.secondary"
+            sx={{ fontSize: { xs: '0.875rem', sm: '1rem' } }}
+          >
             {editMode 
               ? `Continue working on application #${editApplicationId}`
               : isAgentMode
@@ -3799,7 +3966,7 @@ export function UnifiedApplicationFormPage() {
         </Box>
 
         {/* Stepper */}
-        <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
+        <Paper sx={{ p: { xs: 1.5, sm: 2, md: 3 }, mb: 3 }}>
           <Stepper 
             activeStep={editMode ? activeStep - 2 : activeStep} 
             alternativeLabel={!isMobile}
@@ -3825,13 +3992,18 @@ export function UnifiedApplicationFormPage() {
         </Paper>
 
         {/* Step Content */}
-        <Paper sx={{ p: 3, mb: 3 }}>
+        <Paper sx={{ p: { xs: 1.5, sm: 2, md: 3 }, mb: 3 }}>
           {getStepContent(activeStep)}
         </Paper>
 
         {/* Navigation */}
-        <Paper sx={{ p: 3 }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center">
+        <Paper sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
+          <Stack 
+            direction={{ xs: 'column', sm: 'row' }} 
+            justifyContent="space-between" 
+            alignItems={{ xs: 'stretch', sm: 'center' }}
+            spacing={{ xs: 1.5, sm: 0 }}
+          >
             <Button
               disabled={
                 (editMode ? activeStep <= 2 : activeStep === 0) ||
@@ -3841,17 +4013,29 @@ export function UnifiedApplicationFormPage() {
               }
               onClick={handleBack}
               variant="outlined"
+              sx={{ 
+                order: { xs: 1, sm: 0 },
+                minHeight: { xs: 44, sm: 36 }
+              }}
             >
               {isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Back'}
             </Button>
             
-            <Stack direction="row" spacing={2}>
+            <Stack 
+              direction={{ xs: 'column', sm: 'row' }} 
+              spacing={{ xs: 1.5, sm: 2 }}
+              sx={{ width: { xs: '100%', sm: 'auto' } }}
+            >
               {activeStep >= 2 && (
                 <Button
                   onClick={handleSaveDraft}
                   disabled={isDraftSaving || saveDraftMutation.isPending}
                   startIcon={<SaveIcon />}
                   variant="outlined"
+                  sx={{ 
+                    order: { xs: 2, sm: 0 },
+                    minHeight: { xs: 44, sm: 36 }
+                  }}
                 >
                   {isDraftSaving ? 'Saving...' : 'Save Draft'}
                 </Button>
@@ -3868,6 +4052,10 @@ export function UnifiedApplicationFormPage() {
                   }
                   variant="contained"
                   startIcon={<SendIcon />}
+                  sx={{ 
+                    order: { xs: 3, sm: 0 },
+                    minHeight: { xs: 44, sm: 36 }
+                  }}
                 >
                   {submitMutation.isPending ? 'Submitting...' : isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Submit Application'}
                 </Button>
@@ -3895,6 +4083,10 @@ export function UnifiedApplicationFormPage() {
                       isDraftSaving ||
                       saveDraftMutation.isPending
                     }
+                    sx={{ 
+                      order: { xs: 3, sm: 0 },
+                      minHeight: { xs: 44, sm: 36 }
+                    }}
                   >
                     {createDraftMutation.isPending ? 'Creating...' : isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Next'}
                   </Button>

@@ -132,21 +132,7 @@ export default function UsersPage() {
 
   const changeRoles = useMutation({
     mutationFn: async ({ userId, role, productIds }: { userId: number; role: string; productIds: number[] }) => {
-      // NEW SYSTEM: Update role using user_roles table
-      
-      // 1. Get current roles from new system
-      const currentRolesResponse = await AdminApi.getUserRoles(userId);
-      const currentRoles = currentRolesResponse.data.roles || [];
-      
-      // 2. Remove all current role assignments
-      for (const roleAssignment of currentRoles) {
-        await AdminApi.revokeRoleFromUser(userId, roleAssignment.role_id);
-      }
-      
-      // 3. Add new role
-      await AdminApi.assignRoleToUser(userId, { roleKey: role, expiresAt: undefined });
-      
-      // 4. Also update old JSON column for backward compatibility during transition
+      // Update role in JSON column
       await AdminApi.updateUserRoles(userId, [role]);
       
       // If changing to OPS, handle product access
@@ -301,16 +287,7 @@ export default function UsersPage() {
                       >
                         Reset Password
                       </Button>
-                      <Button 
-                        size="small" 
-                        variant="outlined" 
-                        color="primary"
-                        onClick={() => {
-                          navigate(`/admin/users/${u.id}/permissions`);
-                        }}
-                      >
-                        Manage Permissions
-                      </Button>
+
                     </Stack>
                   </TableCell>
                 </TableRow>

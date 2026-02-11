@@ -43,6 +43,7 @@ import adminSftpExports from './admin.sftpExports';
 import adminDownloads from './admin.downloads';
 import adminTempUploads from './admin.tempUploads';
 import adminSecurityEvents from './admin.securityEvents';
+import adminWorkflow from './admin.workflow';
 import agents from './agents';
 import agentClients from './agent-clients';
 // agentApplications deleted - unified with applications
@@ -56,8 +57,6 @@ import workflowApplications from './workflow.applications';
 import orchestration from './orchestration';
 import dataSubjectRights from './dataSubjectRights';
 import featureFlags from './featureFlags';
-import adminPermissions from './admin.permissions';
-import permissions from './permissions';
 
 const router = Router();
 
@@ -120,9 +119,8 @@ router.use('/', workflowApplications);
 router.use('/orchestrate', orchestration);
 router.use('/', dataSubjectRights);
 router.use('/', featureFlags);
-router.use('/admin', adminPermissions);
-router.use('/permissions', permissions);
 router.use('/admin', adminSecurityEvents);
+router.use('/admin/workflow', adminWorkflow);
 
 // Debug helper to list registered routes (temporary diagnostic)
 router.get('/__routes', (_req, res) => {

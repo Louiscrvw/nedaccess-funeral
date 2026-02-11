@@ -51,7 +51,21 @@ export function isSystemError(error: any): boolean {
   if (error instanceof KycSystemException) return true;
   if (error instanceof KycBusinessException) return false;
   
-  // AWS SDK errors
+  // Business error codes from kyc.ts - DO NOT RETRY
+  // These are validation failures and business rule violations
+  const businessErrorCodes = [
+    'validation_failed',           // Identity data mismatch (e.g., DOB doesn't match ID)
+    'document_validation_failed',  // Document quality/validation failed
+    'id_already_linked',           // Duplicate identity - ID already associated with another user
+    'face_comparison_failed',      // Face doesn't match (if thrown as code)
+    'invalid_document_type'        // Wrong document type
+  ];
+  
+  if (error.code && businessErrorCodes.includes(error.code)) {
+    return false;
+  }
+  
+  // AWS SDK errors (retriable)
   if (error.name === 'ThrottlingException' || error.$metadata?.httpStatusCode === 429) {
     return true;
   }
@@ -60,17 +74,28 @@ export function isSystemError(error: any): boolean {
     return true;
   }
   
-  // Network errors
+  // Network errors (retriable)
   if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT' || error.code === 'ENOTFOUND') {
     return true;
   }
   
-  // Timeout errors
+  // Timeout errors (retriable)
   if (error.name === 'TimeoutError' || error.message?.includes('timeout')) {
     return true;
   }
   
-  // Default: treat unknown errors as system errors for safety
-  return true;
+  // HTTP 4xx errors are generally business errors (not retriable)
+  if (error.status && error.status >= 400 && error.status < 500) {
+    return false;
+  }
+  
+  // HTTP 5xx errors are system errors (retriable)
+  if (error.status && error.status >= 500) {
+    return true;
+  }
+  
+  // Changed: Default to business error (no retry) unless explicitly system error
+  // This is safer - if we're unsure, don't spam retries
+  return false;
 }
 

@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
-import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
 import { getAvailableOcrData, mapOcrToFormFields, applyOcrDataToApplication } from '../services/ocrFieldMapper';
 import { audit } from '../services/audit';
 import { z } from 'zod';
@@ -9,7 +8,7 @@ import { documents as QDocuments } from '../queries';
 const router = Router();
 
 // GET /applications/:id/ocr-available - Check if OCR data is ready
-router.get('/applications/:id/ocr-available', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.view_all'), async (req, res) => {
+router.get('/applications/:id/ocr-available', requireAuth, async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     
@@ -29,7 +28,7 @@ router.get('/applications/:id/ocr-available', requireAuth, requireOwnershipOrPer
 });
 
 // GET /applications/:id/ocr-preview - Preview what would be applied
-router.get('/applications/:id/ocr-preview', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.view_all'), async (req, res) => {
+router.get('/applications/:id/ocr-preview', requireAuth, async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     const { documentKey } = req.query;
@@ -80,7 +79,7 @@ router.get('/applications/:id/ocr-preview', requireAuth, requireOwnershipOrPermi
 });
 
 // POST /applications/:id/apply-ocr - Apply OCR data to form
-router.post('/applications/:id/apply-ocr', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.update'), async (req, res) => {
+router.post('/applications/:id/apply-ocr', requireAuth, async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     
@@ -177,7 +176,7 @@ router.post('/applications/:id/apply-ocr', requireAuth, requireOwnershipOrPermis
 });
 
 // GET /applications/:id/ocr-status - Get OCR processing status
-router.get('/applications/:id/ocr-status', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.view_all'), async (req, res) => {
+router.get('/applications/:id/ocr-status', requireAuth, async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     

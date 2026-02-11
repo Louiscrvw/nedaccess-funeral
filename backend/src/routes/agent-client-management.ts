@@ -1,7 +1,6 @@
 import { Router, type Request, type Router as ExpressRouter } from 'express';
 import { z } from 'zod';
-import { requireAuth } from '../middleware/auth';
-import { requirePermission } from '../middleware/permissions';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { audit } from '../services/audit';
 import { env } from '../config/env';
 import { createOrUpdateIdentity } from '../services/identityService';
@@ -37,7 +36,7 @@ const createClientSchema = z.object({
   path: ['email']
 });
 
-router.post('/agents/clients', requireAuth, requirePermission('agents.manage'), async (req: AuthenticatedRequest, res) => {
+router.post('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async (req: AuthenticatedRequest, res) => {
   const parse = createClientSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -217,7 +216,7 @@ router.post('/agents/clients', requireAuth, requirePermission('agents.manage'), 
 
 // GET /agents/clients/search?email=xxx or ?phone=xxx or ?id_number=xxx&id_type=xxx - Check if user exists
 // IMPORTANT: This route MUST come BEFORE /agents/clients/:userId to avoid "search" being treated as :userId
-router.get('/agents/clients/search', requireAuth, requirePermission('agents.manage'), async (req: AuthenticatedRequest, res) => {
+router.get('/agents/clients/search', requireAuth, requireRole('agent', 'admin', 'ops'), async (req: AuthenticatedRequest, res) => {
   try {
     const email = req.query.email as string | undefined;
     const phone = req.query.phone as string | undefined;
@@ -343,7 +342,7 @@ router.get('/agents/clients/search', requireAuth, requirePermission('agents.mana
 });
 
 // GET /agents/clients - List agent's clients (with KYC status)
-router.get('/agents/clients', requireAuth, requirePermission('agents.manage'), async (req: AuthenticatedRequest, res) => {
+router.get('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async (req: AuthenticatedRequest, res) => {
   try {
     const agentId = req.user?.id;
     const isOpsOrAdmin = req.user?.roles?.some(r => r === 'ops' || r === 'admin');
@@ -385,7 +384,7 @@ router.get('/agents/clients', requireAuth, requirePermission('agents.manage'), a
 });
 
 // GET /agents/clients/:userId - Get specific client details
-router.get('/agents/clients/:userId', requireAuth, requirePermission('agents.manage'), async (req: AuthenticatedRequest, res) => {
+router.get('/agents/clients/:userId', requireAuth, requireRole('agent', 'admin', 'ops'), async (req: AuthenticatedRequest, res) => {
   const userId = req.params.userId;
   
   try {
@@ -435,7 +434,7 @@ const identitySchema = z.object({
   passport_issue_country: z.string().max(100).optional(),
 });
 
-router.put('/agents/clients/:userId/identity', requireAuth, requirePermission('agents.manage'), async (req: AuthenticatedRequest, res) => {
+router.put('/agents/clients/:userId/identity', requireAuth, requireRole('agent', 'admin', 'ops'), async (req: AuthenticatedRequest, res) => {
   const userId = req.params.userId;
   const parsed = identitySchema.safeParse(req.body);
   

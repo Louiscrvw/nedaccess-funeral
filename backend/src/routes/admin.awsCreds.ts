@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth';
-import { requirePermission } from '../middleware/permissions';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { z } from 'zod';
 import { sealSecret, openSecret } from '../services/secrets';
 import { STSClient, GetCallerIdentityCommand } from '@aws-sdk/client-sts';
@@ -14,7 +13,7 @@ const router = Router();
 // POST /admin/aws/credentials — create or update
 const writeLimiter = rateLimit({ windowMs: 60_000, max: 10, standardHeaders: true, legacyHeaders: false });
 
-router.post('/aws/credentials', requireAuth, requirePermission('settings.update'), writeLimiter, async (req, res) => {
+router.post('/aws/credentials', requireAuth, requireRole('admin'), writeLimiter, async (req, res) => {
   const body = z.object({
     name: z.string().min(3),
     accessKeyId: z.string().min(10),
@@ -66,7 +65,7 @@ router.post('/aws/credentials', requireAuth, requirePermission('settings.update'
 });
 
 // POST /admin/aws/credentials/validate — call STS GetCallerIdentity
-router.post('/aws/credentials/validate', requireAuth, requirePermission('settings.update'), writeLimiter, async (req, res) => {
+router.post('/aws/credentials/validate', requireAuth, requireRole('admin'), writeLimiter, async (req, res) => {
   const body = z.object({ name: z.string().min(1) }).safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'invalid_request' });
   try {
@@ -87,7 +86,7 @@ router.post('/aws/credentials/validate', requireAuth, requirePermission('setting
 });
 
 // GET /admin/aws/credentials — list (redacted)
-router.get('/aws/credentials', requireAuth, requirePermission('settings.update'), async (_req, res) => {
+router.get('/aws/credentials', requireAuth, requireRole('admin'), async (_req, res) => {
   try {
     const rows = await QAwsConfig.listAwsCredentials();
     res.json({ items: rows });
@@ -99,7 +98,7 @@ router.get('/aws/credentials', requireAuth, requirePermission('settings.update')
 });
 
 // POST /admin/aws/credentials/activate { name }
-router.post('/aws/credentials/activate', requireAuth, requirePermission('settings.update'), writeLimiter, async (req, res) => {
+router.post('/aws/credentials/activate', requireAuth, requireRole('admin'), writeLimiter, async (req, res) => {
   const body = z.object({ name: z.string().min(1) }).safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'invalid_request' });
   try {
@@ -119,7 +118,7 @@ router.post('/aws/credentials/activate', requireAuth, requirePermission('setting
 });
 
 // DELETE /admin/aws/credentials/:name
-router.delete('/aws/credentials/:name', requireAuth, requirePermission('settings.update'), writeLimiter, async (req, res) => {
+router.delete('/aws/credentials/:name', requireAuth, requireRole('admin'), writeLimiter, async (req, res) => {
   const name = String(req.params.name || '').trim();
   if (!name) return res.status(400).json({ error: 'invalid_request' });
   try {

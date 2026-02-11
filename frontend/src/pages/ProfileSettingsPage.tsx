@@ -1417,23 +1417,7 @@ export default function ProfileSettingsPage() {
                 </Typography>
               </Box>
 
-              {/* Data Export Section */}
-              <Box>
-                <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <DownloadIcon />
-                  Download Your Data
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  Request a copy of all your personal data stored in our system. You'll receive a comprehensive export including your profile, applications, and documents.
-                </Typography>
-                <Button 
-                  variant="outlined" 
-                  onClick={() => navigate('/data-export')}
-                  startIcon={<DownloadIcon />}
-                >
-                  Request Data Export
-                </Button>
-              </Box>
+              {/* Data Export Section removed - feature was non-functional */}
 
               <Divider />
 

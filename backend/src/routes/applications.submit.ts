@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
-import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
 import { skipKycForAgents } from '../middleware/agent';
 import { requireProfileComplete } from '../middleware/profilePolicy';
 import { verifyApplicationStatus } from '../middleware/applicationOwnership';
@@ -14,7 +13,7 @@ import { applications as QApplications } from '../queries';
 
 const router = Router();
 
-router.post('/:id/submit', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.update'), verifyApplicationStatus(['DRAFT', 'APPLICATION', 'PENDING_CORRECTION']), skipKycForAgents(), requireProfileComplete, async (req, res) => {
+router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLICATION', 'PENDING_CORRECTION']), skipKycForAgents(), requireProfileComplete, async (req, res) => {
   const applicationId = Number(req.params.id);
   const force = String(req.query.force || 'false') === 'true';
   try {
@@ -173,7 +172,45 @@ router.post('/:id/submit', requireAuth, requireOwnershipOrPermission('applicatio
         }
       }
 
+      // Transition workflow BEFORE commit (ensures atomicity)
+      try {
+        const prod = await QApplications.getProductKeyById(app.product_id);
+        if (prod.length) {
+          const { ensureWorkflowInstanceInTransaction, transitionWorkflowInTransaction } = await import('../services/workflow');
+          
+          // Ensure workflow instance exists within transaction
+          const workflowInstance = await ensureWorkflowInstanceInTransaction(
+            String(prod[0].key_slug),
+            applicationId,
+            req.user!.id,
+            result.isAgentApplication,
+            qr
+          );
+          
+          // Only transition if not already SUBMITTED
+          if (workflowInstance.current_state !== 'SUBMITTED') {
+            await transitionWorkflowInTransaction(
+              workflowInstance,
+              'SUBMITTED',
+              req.user!.id,
+              req.user!.roles || [],
+              qr,
+              'submit'
+            );
+            console.log(`[WORKFLOW_TX] Successfully transitioned workflow for app ${applicationId} within transaction`);
+          } else {
+            console.log(`[WORKFLOW_TX] Workflow for app ${applicationId} already in SUBMITTED state`);
+          }
+        }
+      } catch (wfErr) {
+        console.error('[WORKFLOW_TX] Workflow transition failed within transaction:', wfErr);
+        // Rollback will be handled by the outer try-catch
+        throw wfErr;
+      }
+
+      // Commit transaction (includes both application status and workflow transition)
       await qr.commitTransaction();
+      console.log(`[SUBMIT] Transaction committed successfully for app ${applicationId}`);
       
       // Audit log after successful transaction commit
       await audit({
@@ -185,40 +222,6 @@ router.post('/:id/submit', requireAuth, requireOwnershipOrPermission('applicatio
         ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
         meta: { submitted: true },
       });
-
-      // Initialize or transition workflow for this application (after commit)
-      let workflowTransitionSucceeded = false;
-      try {
-        const prod = await QApplications.getProductKeyById(app.product_id);
-        if (prod.length) {
-          const { transitionWorkflow } = await import('../services/workflow');
-          await transitionWorkflow({
-            productKey: String(prod[0].key_slug),
-            applicationId,
-            actorId: req.user!.id,
-            actorRoles: req.user!.roles || [],
-            action: 'submit',
-            isAgentApplication: result.isAgentApplication,
-          });
-          workflowTransitionSucceeded = true;
-          console.log(`[WORKFLOW] Successfully transitioned application ${applicationId} to SUBMITTED`);
-        }
-      } catch (wfErr) {
-        console.error('[WORKFLOW] Transition on submit failed:', wfErr);
-        console.error('[WORKFLOW] Application marked as SUBMITTED but workflow stuck!');
-        
-        // FALLBACK: Trigger OCR directly even if workflow fails
-        // This ensures critical OCR processing happens despite workflow issues
-        if (productKey) {
-          try {
-            const { triggerDocumentOcr } = await import('../services/documentOcrTrigger');
-            await triggerDocumentOcr(applicationId, 'SUBMITTED');
-            console.log(`[OCR_FALLBACK] Triggered OCR directly after workflow failure for app ${applicationId}`);
-          } catch (ocrErr) {
-            console.error('[OCR_FALLBACK] Failed to trigger OCR:', ocrErr);
-          }
-        }
-      }
 
       // Generate signature documents (after workflow, before SFTP)
       if (productKey) {
@@ -281,7 +284,7 @@ router.get('/drafts', requireAuth, async (req, res) => {
 });
 
 // Get application details with product information and answers (for form editing)
-router.get('/:id', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.view_all'), async (req, res) => {
+router.get('/:id', requireAuth, async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     

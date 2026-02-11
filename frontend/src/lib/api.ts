@@ -525,6 +525,8 @@ export interface KycStatusResponse {
       nationality?: string;
     };
     comparisons: any[];
+    status?: string;
+    notes?: string;
   };
 }
 
@@ -1883,65 +1885,6 @@ export const AdminApi = {
     api.delete<{ success: boolean; userId: number; productId: number }>(`/admin/users/${userId}/product-access/${productId}`),
   getProductUsers: (productId: number | string) =>
     api.get<{ productId: number; productName: string; users: any[]; totalCount: number }>(`/admin/products/${productId}/users`),
-  
-  // Permission Management
-  // Permissions CRUD
-  listPermissions: (params?: { resourceType?: string; action?: string; searchQuery?: string }) =>
-    api.get<{ permissions: any[] }>('/admin/permissions', { params }),
-  createPermission: (data: { key: string; name: string; description?: string; resource_type?: string; action: string }) =>
-    api.post<{ id: number }>('/admin/permissions', data),
-  updatePermission: (id: number | string, data: { name?: string; description?: string }) =>
-    api.put(`/admin/permissions/${id}`, data),
-  deletePermission: (id: number | string) =>
-    api.delete(`/admin/permissions/${id}`),
-  
-  // Roles CRUD
-  listRoles: () =>
-    api.get<{ roles: any[] }>('/admin/roles'),
-  getRoleById: (id: number | string) =>
-    api.get<{ role: any }>(`/admin/roles/${id}`),
-  createRole: (data: { key: string; name: string; description?: string }) =>
-    api.post<{ id: number }>('/admin/roles', data),
-  updateRole: (id: number | string, data: { name?: string; description?: string }) =>
-    api.put(`/admin/roles/${id}`, data),
-  deleteRole: (id: number | string) =>
-    api.delete(`/admin/roles/${id}`),
-  
-  // Role Permissions
-  getRolePermissions: (roleId: number | string) =>
-    api.get<{ permissions: any[] }>(`/admin/roles/${roleId}/permissions`),
-  updateRolePermissions: (roleId: number | string, permissionIds: number[]) =>
-    api.post(`/admin/roles/${roleId}/permissions`, { permission_ids: permissionIds }),
-  assignPermissionToRole: (roleId: number | string, permissionId: number | string) =>
-    api.post(`/admin/roles/${roleId}/permissions/${permissionId}`, {}),
-  revokePermissionFromRole: (roleId: number | string, permissionId: number | string) =>
-    api.delete(`/admin/roles/${roleId}/permissions/${permissionId}`),
-  
-  // User Roles
-  getUserRoles: (userId: number | string) =>
-    api.get<{ roles: any[] }>(`/admin/users/${userId}/roles`),
-  assignRoleToUser: (userId: number | string, data: { roleKey: string; expiresAt?: string }) =>
-    api.post(`/admin/users/${userId}/roles`, data),
-  revokeRoleFromUser: (userId: number | string, roleId: number | string) =>
-    api.delete(`/admin/users/${userId}/roles/${roleId}`),
-  
-  // User Permissions
-  getUserDirectPermissions: (userId: number | string) =>
-    api.get<{ permissions: any[] }>(`/admin/users/${userId}/permissions`),
-  grantPermissionToUser: (userId: number | string, data: { permissionKey: string; expiresAt?: string }) =>
-    api.post(`/admin/users/${userId}/permissions`, data),
-  revokePermissionFromUser: (userId: number | string, permissionId: number | string) =>
-    api.delete(`/admin/users/${userId}/permissions/${permissionId}`),
-  
-  // User Effective Permissions
-  getUserEffectivePermissions: (userId: number | string) =>
-    api.get<{ permissions: any[]; roles: any[]; directPermissions: any[] }>(`/admin/users/${userId}/effective-permissions`),
-  
-  // Permission Audit
-  getPermissionAuditLog: (params?: { userId?: number; action?: string; dateFrom?: string; dateTo?: string; offset?: number; limit?: number }) =>
-    api.get<{ audit: any[]; total: number }>('/admin/permissions/audit', { params }),
-  getUserPermissionHistory: (userId: number | string) =>
-    api.get<{ history: any[] }>(`/admin/users/${userId}/permission-history`),
 };
 
 // ============================================

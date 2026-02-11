@@ -2,6 +2,7 @@ import { AppDataSource } from '../config/typeorm.ops';
 import { workflow as QWorkflow, applications as QApplications } from '../queries';
 import { readFileSync } from 'fs';
 import path from 'path';
+import { QueryRunner } from 'typeorm';
 
 type WorkflowDef = {
   initial: string;
@@ -683,4 +684,105 @@ async function sendWorkflowTransitionEmail(params: {
     console.error(`[WORKFLOW_EMAIL] Failed to send email for app ${applicationId} to state ${toState}:`, err);
     // Don't re-throw - email failures shouldn't block workflow
   }
+}
+
+/**
+ * Ensure workflow instance exists within a transaction
+ * Creates new instance if it doesn't exist, syncing with application status
+ */
+export async function ensureWorkflowInstanceInTransaction(
+  productKey: string,
+  applicationId: number,
+  userId: string,
+  isAgentApplication: boolean,
+  qr: QueryRunner
+) {
+  // Try to find existing instance within transaction
+  const existing = await QWorkflow.findWorkflowInstance(
+    productKey,
+    applicationId,
+    userId,
+    qr
+  );
+  
+  if (existing.length) return existing[0];
+  
+  // Create new instance within transaction
+  const def = await getWorkflowDefinition(productKey);
+  
+  // Check application status to determine initial state
+  const app = await qr.query(
+    'SELECT status FROM applications WHERE id = @0',
+    [applicationId]
+  );
+  
+  const initialState = app[0]?.status === 'SUBMITTED' 
+    ? 'SUBMITTED' 
+    : def.initial;
+  
+  const result = await QWorkflow.insertWorkflowInstance({
+    productKey,
+    applicationId,
+    userId,
+    currentState: initialState,
+    isAgentApplication,
+    contextJson: JSON.stringify({ 
+      createdAt: new Date().toISOString(),
+      productKey
+    })
+  }, qr);
+  
+  return result[0];
+}
+
+/**
+ * Transition workflow state within a transaction
+ * Validates transition is allowed and updates workflow state atomically
+ */
+export async function transitionWorkflowInTransaction(
+  instance: any,
+  toState: string,
+  actorId: string,
+  actorRoles: string[],
+  qr: QueryRunner,
+  action?: string
+) {
+  // Validate transition is allowed (check workflow definition)
+  const def = await getWorkflowDefinition(instance.product_key);
+  const currentState = def.states.find((s: any) => s.key === instance.current_state);
+  
+  if (!currentState) {
+    throw new Error(`Invalid current state: ${instance.current_state}`);
+  }
+  
+  // Find matching transition
+  const transition = currentState.transitions?.find(
+    (t: any) => t.to === toState || (action && t.action === action)
+  );
+  
+  if (!transition) {
+    throw new Error(`Invalid transition from ${instance.current_state} to ${toState}` + (action ? ` with action ${action}` : ''));
+  }
+  
+  console.log(`[WORKFLOW_TX] Transitioning workflow instance ${instance.id}: ${instance.current_state} → ${toState}`);
+  
+  // Update workflow state within transaction
+  await QWorkflow.updateWorkflowInstanceState(
+    instance.id,
+    toState,
+    qr
+  );
+  
+  // Record transition event within transaction
+  await QWorkflow.insertWorkflowEvent({
+    instanceId: instance.id,
+    fromState: instance.current_state,
+    toState,
+    action: action || transition.action || 'transition',
+    actorId,
+    actorRolesJson: JSON.stringify(actorRoles),
+    snapshotJson: JSON.stringify({ transitionedAt: new Date().toISOString() }),
+  }, qr);
+  
+  console.log(`[WORKFLOW_TX] ✓ Successfully transitioned workflow instance ${instance.id}: ${instance.current_state} → ${toState}`);
 }

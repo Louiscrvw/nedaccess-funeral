@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuth } from '../middleware/auth';
-import { requirePermission } from '../middleware/permissions';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { AgentKycService, KycDocument } from '../services/agentKycService';
 import { audit } from '../services/audit';
 import { validateCountry } from '../services/dropdownValidation';
@@ -25,13 +24,14 @@ function maskEmail(email: string): string {
 // Agent KYC only requires ID_FRONT and ID_BACK (agent verifies in person)
 const runKycSchema = z.object({
   clientUserId: z.string().min(1),
-  documentType: z.enum(['ID_CARD', 'DRIVER_LICENCE', 'PASSPORT']),
+  // Only National ID cards are accepted
+  documentType: z.enum(['ID_CARD']),
   documents: z.array(z.object({
     role: z.enum(['ID_FRONT', 'ID_BACK']),
     tempId: z.coerce.number().int().positive(), // Accept string or number, coerce to number
     mimeType: z.string().min(1),
     sizeBytes: z.coerce.number().int().positive() // Accept string or number, coerce to number
-  })).min(2), // Must have at least 2 documents (front and back)
+  })).min(2), // Must have at least 2 documents (front and back - National ID)
   // Identity details captured by agent during physical verification
   identity: z.object({
     // Core identity
@@ -125,23 +125,10 @@ const runKycSchema = z.object({
     srcfundsOther: z.boolean().optional(),
     srcfundsOtherDescription: z.string().optional()
   }).optional()
-}).refine((data) => {
-  // Validate passport fields are required when documentType is PASSPORT
-  if (data.documentType === 'PASSPORT') {
-    return !!(
-      data.identity.passportIssueDate &&
-      data.identity.passportExpiryDate &&
-      data.identity.passportIssuePlace &&
-      data.identity.passportIssueCountry
-    );
-  }
-  return true;
-}, {
-  message: 'passport_fields_required_when_document_type_is_passport',
-  path: ['identity']
 });
+// Passport validation removed - only National ID cards are accepted
 
-router.post('/agents/kyc/run', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.post('/agents/kyc/run', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const parse = await runKycSchema.safeParseAsync(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -250,7 +237,7 @@ router.post('/agents/kyc/run', requireAuth, requirePermission('agents.manage'), 
 });
 
 // GET /agents/kyc/status/:userId - Get KYC status for a client
-router.get('/agents/kyc/status/:userId', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.get('/agents/kyc/status/:userId', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const userId = req.params.userId;
   
   if (!userId) {
@@ -282,7 +269,7 @@ const uploadDocumentSchema = z.object({
   mimeType: z.string()
 });
 
-router.post('/agents/kyc/upload', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const parse = uploadDocumentSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -537,7 +524,7 @@ router.post('/agents/kyc/upload', requireAuth, requirePermission('agents.manage'
 });
 
 // GET /agents/kyc/documents/:clientUserId - Get existing temp uploads for a client
-router.get('/agents/kyc/documents/:clientUserId', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.get('/agents/kyc/documents/:clientUserId', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const { clientUserId } = req.params;
   
   try {
@@ -599,7 +586,7 @@ router.get('/agents/kyc/documents/:clientUserId', requireAuth, requirePermission
 });
 
 // GET /agents/kyc/verify-status/:clientUserId - Get client verification details
-router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const { clientUserId } = req.params;
   
   try {
@@ -711,7 +698,7 @@ const verifyExistingSchema = z.object({
   notes: z.string().optional()
 });
 
-router.post('/agents/kyc/verify-existing', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.post('/agents/kyc/verify-existing', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const parse = verifyExistingSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -806,7 +793,7 @@ router.post('/agents/kyc/verify-existing', requireAuth, requirePermission('agent
 });
 
 // GET /agents/kyc/temp-uploads/:tempId/view - View temp upload by tempId
-router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const { tempId } = req.params;
   
   try {
@@ -874,7 +861,7 @@ router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requirePermissi
 });
 
 // GET /agents/kyc/documents/:clientUserId/:docKey/view - View client document
-router.get('/agents/kyc/documents/:clientUserId/:docKey/view', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.get('/agents/kyc/documents/:clientUserId/:docKey/view', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const { clientUserId, docKey } = req.params;
   
   // Validate parameters exist

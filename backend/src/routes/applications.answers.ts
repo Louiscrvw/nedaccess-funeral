@@ -2,7 +2,6 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { requireAuth, blockAgents } from '../middleware/auth';
-import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
 import { idempotency } from '../middleware/idempotency';
 import { requireRecentKyc } from '../middleware/kycPolicy';
 import { skipKycForAgents } from '../middleware/agent';
@@ -101,7 +100,7 @@ function zodForField(field: any): z.ZodTypeAny {
   }
 }
 
-router.patch('/:id/answers', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.update'), verifyApplicationStatus(['DRAFT', 'RETURNED', 'APPLICATION', 'PENDING_CORRECTION']), limiter, skipKycForAgents(), async (req, res) => {
+router.patch('/:id/answers', requireAuth, verifyApplicationStatus(['DRAFT', 'RETURNED', 'APPLICATION', 'PENDING_CORRECTION']), limiter, skipKycForAgents(), async (req, res) => {
   const parse = bodySchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   const applicationId = req.params.id;
@@ -239,8 +238,8 @@ router.patch('/:id/answers', requireAuth, requireOwnershipOrPermission('applicat
 
 export default router;
 
-// GET /applications/:id/answers — owner read of scalar answers (agents allowed if they created it)
-router.get('/:id/answers', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.view_all'), limiter, async (req, res) => {
+// GET /applications/:id/answers Ã¢â‚¬â€ owner read of scalar answers (agents allowed if they created it)
+router.get('/:id/answers', requireAuth, limiter, async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
@@ -256,8 +255,8 @@ router.get('/:id/answers', requireAuth, requireOwnershipOrPermission('applicatio
   }
 });
 
-// GET /applications/:id/sections — owner read of section/group/repeater data
-router.get('/:id/sections', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.view_all'), limiter, skipKycForAgents(), async (req, res) => {
+// GET /applications/:id/sections Ã¢â‚¬â€ owner read of section/group/repeater data
+router.get('/:id/sections', requireAuth, limiter, skipKycForAgents(), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
@@ -273,8 +272,8 @@ router.get('/:id/sections', requireAuth, requireOwnershipOrPermission('applicati
   }
 });
 
-// GET /applications/:id/state — combined scalars and sections for editing
-router.get('/:id/state', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.view_all'), limiter, skipKycForAgents(), async (req, res) => {
+// GET /applications/:id/state Ã¢â‚¬â€ combined scalars and sections for editing
+router.get('/:id/state', requireAuth, limiter, skipKycForAgents(), async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);

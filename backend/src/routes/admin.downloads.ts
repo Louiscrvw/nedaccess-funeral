@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth';
-import { requirePermission } from '../middleware/permissions';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { AppDataSource } from '../config/typeorm.ops';
 import { ApplicationDownloadService } from '../services/applicationDownloadService';
 import { z } from 'zod';
@@ -13,7 +12,7 @@ const downloadService = new ApplicationDownloadService();
  * Download application package (CSV + documents ZIP)
  * GET /admin/applications/:id/download/package
  */
-router.get('/applications/:id/download/package', requireAuth, requirePermission('applications.export'), async (req, res) => {
+router.get('/applications/:id/download/package', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   const applicationId = String(req.params.id);
   let cleanup: (() => Promise<void>) | null = null;
 

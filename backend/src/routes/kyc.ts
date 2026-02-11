@@ -748,20 +748,12 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       return res.status(404).json({ error: 'session_not_found' });
     }
     const sessRowData = sessRow[0];
-    const docType = (sessRowData.document_type || 'ID_CARD') as 'ID_CARD'|'DRIVER_LICENCE'|'PASSPORT';
+    // Only National ID cards are accepted
     const missing: string[] = [];
     if (!sessRowData.selfie_doc_id) missing.push('selfie');
-    if (docType === 'ID_CARD') {
-      if (!sessRowData.id_front_doc_id) missing.push('id_front');
-      if (!sessRowData.id_back_doc_id) missing.push('id_back');
-      if (!sessRowData.id_hold_doc_id) missing.push('id_hold');
-    } else if (docType === 'DRIVER_LICENCE') {
-      if (!sessRowData.id_front_doc_id) missing.push('drivers_front');
-      if (!sessRowData.id_hold_doc_id) missing.push('id_hold');
-    } else if (docType === 'PASSPORT') {
-      if (!sessRowData.id_front_doc_id) missing.push('passport');
-      if (!sessRowData.id_hold_doc_id) missing.push('id_hold');
-    }
+    if (!sessRowData.id_front_doc_id) missing.push('id_front');
+    if (!sessRowData.id_back_doc_id) missing.push('id_back');
+    if (!sessRowData.id_hold_doc_id) missing.push('id_hold');
     if (missing.length) return res.status(400).json({ error: 'required_documents_missing', missing });
     
     // Attempt limits (per user per 24h)
@@ -998,18 +990,19 @@ router.get('/kyc/sessions/:id/result', requireAuth, requireKycSessionOwner(), as
 // POST /kyc/sessions/:id/type — set intended document type for this session
 router.post('/kyc/sessions/:id/type', requireAuth, requireKycSessionOwner(), async (req: Request, res: Response) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
-  const body = z.object({ documentType: z.enum(['ID_CARD','DRIVER_LICENCE','PASSPORT']) }).safeParse(req.body);
-  if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request' });
+  // Only National ID cards are accepted
+  const body = z.object({ documentType: z.enum(['ID_CARD']) }).safeParse(req.body);
+  if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request', message: 'Only National ID cards are accepted' });
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const rResult: unknown = await QKycSessions.updateKycSessionDocumentType(params.data.id, body.data.documentType);
+    const rResult: unknown = await QKycSessions.updateKycSessionDocumentType(params.data.id, 'ID_CARD');
     const r: any[] = Array.isArray(rResult) ? rResult : [];
     // In SQL Server, check if any rows were affected by looking at the result array length
     if (!r || r.length === 0) {
       return res.status(404).json({ error: 'session_not_found' });
     }
-    await audit({ actorId: req.user!.id, action: 'kyc.set_document_type', resourceType: 'kyc_session', resourceId: String(params.data.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { documentType: body.data.documentType } });
-    res.json({ ok: true, documentType: body.data.documentType });
+    await audit({ actorId: req.user!.id, action: 'kyc.set_document_type', resourceType: 'kyc_session', resourceId: String(params.data.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { documentType: 'ID_CARD' } });
+    res.json({ ok: true, documentType: 'ID_CARD' });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error(err);

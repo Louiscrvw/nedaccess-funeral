@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth';
-import { requirePermission } from '../middleware/permissions';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { ApplicationExportService } from '../services/applicationExportService';
 import { SftpService } from '../services/sftpService';
 import { z } from 'zod';
@@ -12,7 +11,7 @@ const router = Router();
  * List all SFTP exports with optional filters
  * GET /admin/sftp-exports
  */
-router.get('/sftp-exports', requireAuth, requirePermission('settings.update'), async (req, res) => {
+router.get('/sftp-exports', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const page = Math.max(1, Number(req.query.page || 1));
     const size = Math.min(100, Math.max(1, Number(req.query.size || 25)));
@@ -50,7 +49,7 @@ router.get('/sftp-exports', requireAuth, requirePermission('settings.update'), a
  * Get single export details
  * GET /admin/sftp-exports/:id
  */
-router.get('/sftp-exports/:id', requireAuth, requirePermission('settings.update'), async (req, res) => {
+router.get('/sftp-exports/:id', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const exportId = String(req.params.id);
     
@@ -71,7 +70,7 @@ router.get('/sftp-exports/:id', requireAuth, requirePermission('settings.update'
  * Manually retry a failed export
  * POST /admin/sftp-exports/:id/retry
  */
-router.post('/sftp-exports/:id/retry', requireAuth, requirePermission('settings.update'), async (req, res) => {
+router.post('/sftp-exports/:id/retry', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const exportId = String(req.params.id);
     const exportService = new ApplicationExportService();
@@ -89,7 +88,7 @@ router.post('/sftp-exports/:id/retry', requireAuth, requirePermission('settings.
  * Manually trigger SFTP export for an application
  * POST /admin/applications/:id/export-sftp
  */
-router.post('/applications/:id/export-sftp', requireAuth, requirePermission('settings.update'), async (req, res) => {
+router.post('/applications/:id/export-sftp', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const applicationId = String(req.params.id);
     
@@ -116,7 +115,7 @@ router.post('/applications/:id/export-sftp', requireAuth, requirePermission('set
  * List SFTP configurations
  * GET /admin/sftp-configurations
  */
-router.get('/sftp-configurations', requireAuth, requirePermission('settings.update'), async (req, res) => {
+router.get('/sftp-configurations', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const configs = await QSftpExports.listSftpConfigurations();
 
@@ -150,7 +149,7 @@ const sftpConfigSchema = z.object({
   ipWhitelist: z.array(z.string()).optional().nullable(),
 });
 
-router.post('/sftp-configurations', requireAuth, requirePermission('settings.update'), async (req, res) => {
+router.post('/sftp-configurations', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const parsed = sftpConfigSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -222,7 +221,7 @@ router.post('/sftp-configurations', requireAuth, requirePermission('settings.upd
  * Test SFTP connection
  * POST /admin/sftp-configurations/:id/test
  */
-router.post('/sftp-configurations/:id/test', requireAuth, requirePermission('settings.update'), async (req, res) => {
+router.post('/sftp-configurations/:id/test', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const configId = String(req.params.id);
     
@@ -255,7 +254,7 @@ router.post('/sftp-configurations/:id/test', requireAuth, requirePermission('set
  * Delete SFTP configuration
  * DELETE /admin/sftp-configurations/:id
  */
-router.delete('/sftp-configurations/:id', requireAuth, requirePermission('settings.update'), async (req, res) => {
+router.delete('/sftp-configurations/:id', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const configId = String(req.params.id);
     

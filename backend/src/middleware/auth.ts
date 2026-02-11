@@ -90,8 +90,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       
       req.user = { 
         id: claims.sub, 
-        roles: claims.roles || [],
-        permissions: claims.permissions || [] 
+        roles: claims.roles || []
       };
       
       // Hint to frontend to refresh if token expires soon (< 10 minutes)

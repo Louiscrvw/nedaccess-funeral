@@ -255,24 +255,20 @@ export const IdentityForm: FC<IdentityFormProps> = ({ identity, onSubmit, onCanc
       </Typography>
       
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 3 }}>
-        <FormControl fullWidth size="small" required sx={{ flex: 1 }}>
-          <InputLabel>ID Type</InputLabel>
-          <Select
-            name="id_type"
-            value={formData.id_type || ''}
-            onChange={handleChange as any}
-            label="ID Type"
-          >
-            <MenuItem value="NATIONAL_ID">National ID</MenuItem>
-            <MenuItem value="PASSPORT">Passport</MenuItem>
-            <MenuItem value="DRIVERS_LICENSE">Driver's License</MenuItem>
-          </Select>
-        </FormControl>
+        <TextField
+          fullWidth
+          size="small"
+          label="ID Type"
+          value="National ID"
+          disabled
+          helperText="Only National ID cards are accepted"
+          sx={{ flex: 1 }}
+        />
         
         <TextField
           fullWidth
           size="small"
-          label={isPassport ? 'Passport Number' : 'ID Number'}
+          label="ID Number"
           name="id_number"
           value={formData.id_number || ''}
           onChange={handleChange}

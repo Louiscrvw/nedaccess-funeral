@@ -2,7 +2,6 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
-import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
 import { skipKycForAgents } from '../middleware/agent';
 import { verifyApplicationStatus } from '../middleware/applicationOwnership';
 import { AppDataSource } from '../config/typeorm.ops';
@@ -102,7 +101,7 @@ function zodForField(field: any): z.ZodTypeAny {
  */
 router.put('/:id', 
   requireAuth, 
-  requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.update'),
+  requireAuth,
   verifyApplicationStatus(['DRAFT', 'RETURNED', 'APPLICATION', 'PENDING_CORRECTION']), 
   limiter, 
   skipKycForAgents(),

@@ -498,18 +498,18 @@ export async function processIdentity(input: IdentityParseInput) {
   }
 
   // Save identity row (upsert by session)
-  // Determine id_type from session.document_type and user_id
+  // Only National ID cards are supported
   const { kycSessions: QKycSessions } = await import('../queries');
   const sessTypeRows = await QKycSessions.getKycSessionBasicInfo(input.kycSessionId);
-  const idType: 'ID_CARD'|'DRIVER_LICENCE'|'PASSPORT' = (sessTypeRows[0]?.document_type || 'ID_CARD');
+  const idType: 'ID_CARD' = 'ID_CARD';
   const userId = sessTypeRows[0]?.user_id;
   
-  // Ensure we have an id number for identity-bearing documents
-  if ((idType === 'ID_CARD' || idType === 'DRIVER_LICENCE' || idType === 'PASSPORT') && (!parsed.idNumber || String(parsed.idNumber).trim().length === 0)) {
+  // Ensure we have an ID number
+  if (!parsed.idNumber || String(parsed.idNumber).trim().length === 0) {
     const err: any = new Error('document_validation_failed');
     err.code = 'document_validation_failed';
     err.status = 422;
-    err.details = { id_front: { documentType: idType, isValid: false, errors: ['missing_id_number'], warnings: [], hints: [], extractedFields: {} } };
+    err.details = { id_front: { documentType: 'ID_CARD', isValid: false, errors: ['missing_id_number'], warnings: [], hints: [], extractedFields: {} } };
     throw err;
   }
   
@@ -1206,7 +1206,18 @@ export async function getKycResult(kycSessionId: number) {
   const { identities: QIdentities, kycSessions: QKycSessions } = await import('../queries');
   const ident = await QIdentities.getIdentityFormattedBySessionId(kycSessionId);
   const comps = await QKycSessions.getSelfieComparisons(kycSessionId);
-  return { identity: ident[0] || null, comparisons: comps };
+  
+  // Get session status and notes (failure reasons) for user feedback
+  const sessionInfo = await QKycSessions.getKycSessionStatusWithMetadata(kycSessionId);
+  const notes = sessionInfo[0]?.notes || null;
+  const status = sessionInfo[0]?.status || null;
+  
+  return { 
+    identity: ident[0] || null, 
+    comparisons: comps,
+    status,
+    notes  // Include failure reason for display to user
+  };
 }
 
 

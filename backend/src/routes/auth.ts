@@ -18,7 +18,7 @@ import { checkProfileCompleteness } from '../services/profileCompletenessService
 import { revokeToken } from '../services/tokenRevocation';
 import { isUserInactiveByEmail, generateAndStoreOtp, sendOtpEmail, verifyOtp, updateLastLogin, clearOtp } from '../services/otpService';
 import jwt, { Secret, SignOptions } from 'jsonwebtoken';
-import { users as QUsers, userConsents as QUserConsents, userPermissions as QUserPermissions } from '../queries';
+import { users as QUsers, userConsents as QUserConsents } from '../queries';
 
 const router: RouterType = Router();
 
@@ -344,16 +344,7 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
         });
       }
       
-      // Add user to new roles system (user_roles table)
-      const { roles: QRoles } = await import('../queries');
-      const roleRow = await QRoles.getRoleByKey(role);
-      if (roleRow) {
-        await qr.query(
-          `INSERT INTO user_roles (user_id, role_id, granted_by, granted_at) 
-           VALUES (@0, @1, @2, GETUTCDATE())`,
-          [userId, roleRow.id, createdByAdminId || null]
-        );
-      }
+      // Roles are now stored in the JSON column only
       
       await qr.commitTransaction();
       
@@ -904,13 +895,11 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       });
     }
 
-    // Fetch effective permissions and roles from new system
-    const effectivePerms = await QUserPermissions.getUserEffectivePermissions(user.id);
-    const permissions = effectivePerms.map(p => p.permission_key);
-    const roles = await QUserPermissions.getUserRoleKeys(user.id);
+    // Get roles from JSON column
+    const roles = user.roles ? JSON.parse(user.roles) : ['user'];
     
-    const accessToken = signAccessToken({ sub: String(user.id), roles, permissions });
-    const refreshToken = signRefreshToken({ sub: String(user.id), roles, permissions });
+    const accessToken = signAccessToken({ sub: String(user.id), roles });
+    const refreshToken = signRefreshToken({ sub: String(user.id), roles });
     
     // SECURITY: Parse JWT expiration times to set explicit cookie maxAge
     const accessTokenMaxAge = parseJwtExpirationToMs(env.JWT_ACCESS_EXPIRES_IN);
@@ -1077,16 +1066,13 @@ router.post('/auth/refresh', async (req, res) => {
       });
     }
     
-    // Fetch effective permissions from new system
-    const effectivePerms = await QUserPermissions.getUserEffectivePermissions(user.id);
-    const permissions = effectivePerms.map(p => p.permission_key);
-    const roles = await QUserPermissions.getUserRoleKeys(user.id);
+    // Get roles from JSON column
+    const roles = user.roles ? JSON.parse(user.roles) : ['user'];
     
-    // Issue new access token - preserve sessionCreatedAt and include permissions
-    const tokenClaims: { sub: string; roles: string[]; permissions: string[]; sessionCreatedAt?: number } = {
+    // Issue new access token - preserve sessionCreatedAt
+    const tokenClaims: { sub: string; roles: string[]; sessionCreatedAt?: number } = {
       sub: claims.sub,
       roles,
-      permissions,
     };
     if (claims.sessionCreatedAt !== undefined && claims.sessionCreatedAt !== null) {
       tokenClaims.sessionCreatedAt = claims.sessionCreatedAt;
@@ -1419,13 +1405,11 @@ router.post('/auth/otp/verify', limiter, async (req, res) => {
     
     const user = userRows[0];
     
-    // Fetch effective permissions and roles from new system
-    const effectivePerms = await QUserPermissions.getUserEffectivePermissions(user.id);
-    const permissions = effectivePerms.map(p => p.permission_key);
-    const roles = await QUserPermissions.getUserRoleKeys(user.id);
+    // Get roles from JSON column
+    const roles = user.roles ? JSON.parse(user.roles) : ['user'];
     
-    const accessToken = signAccessToken({ sub: String(user.id), roles, permissions });
-    const refreshToken = signRefreshToken({ sub: String(user.id), roles, permissions });
+    const accessToken = signAccessToken({ sub: String(user.id), roles });
+    const refreshToken = signRefreshToken({ sub: String(user.id), roles });
     
     // Parse JWT expiration times
     const accessTokenMaxAge = parseJwtExpirationToMs(env.JWT_ACCESS_EXPIRES_IN);

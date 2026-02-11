@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuth } from '../middleware/auth';
-import { requirePermission } from '../middleware/permissions';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { AppDataSource } from '../config/typeorm.ops';
 import { validateCountry } from '../services/dropdownValidation';
 
@@ -27,7 +26,7 @@ const addressSchema = z.object({
 });
 
 // POST /agents/clients/:userId/address - Save address for client
-router.post('/agents/clients/:userId/address', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.post('/agents/clients/:userId/address', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const userId = String(req.params.userId);
   const agentId = req.user?.id;
   

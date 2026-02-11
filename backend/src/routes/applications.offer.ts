@@ -1,7 +1,6 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
-import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
 import { applications as QApplications } from '../queries';
 import { audit } from '../services/audit';
 
@@ -11,7 +10,7 @@ const router = Router();
  * GET /applications/:id/offer
  * Get loan offer details for the authenticated user's application
  */
-router.get('/:id/offer', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.view_all'), async (req, res) => {
+router.get('/:id/offer', requireAuth, async (req, res) => {
 	try {
 		const applicationId = Number(req.params.id);
 		if (isNaN(applicationId) || applicationId <= 0) {
@@ -141,9 +140,9 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 						actorRoles: ['user'],
 						action: 'make_offer'
 					});
-					console.log(`[OFFER] Successfully transitioned APPROVED → OFFERED for app ${applicationId}`);
+					console.log(`[OFFER] Successfully transitioned APPROVED Ã¢â€ â€™ OFFERED for app ${applicationId}`);
 				} catch (transitionErr) {
-					console.warn('[OFFER] Failed to transition APPROVED → OFFERED:', transitionErr);
+					console.warn('[OFFER] Failed to transition APPROVED Ã¢â€ â€™ OFFERED:', transitionErr);
 					// Continue - might already be in OFFERED or transition failed
 				}
 			} else {
@@ -152,7 +151,7 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 		}
 		
 	// Step 2: Attempt auto-transition from current state (should now be OFFERED)
-	// This will find OFFERED → ACCEPTED/DECLINED transitions based on saved decision
+	// This will find OFFERED Ã¢â€ â€™ ACCEPTED/DECLINED transitions based on saved decision
 	const transitionResult = await attemptAutoTransition(
 		productKey,
 		applicationId,

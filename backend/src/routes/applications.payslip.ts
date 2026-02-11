@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
-import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
 import { idempotency } from '../middleware/idempotency';
 import { AppDataSource } from '../config/typeorm.ops';
 import { analyzeDocument, saveDocumentOcr } from '../services/textract';
@@ -19,7 +18,7 @@ const router = Router();
 
 const bodySchema = z.object({ applicationDocumentId: z.coerce.number().int().positive() });
 
-router.post('/applications/:id/payslip/analyze', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'applications.update'), idempotency(), async (req, res) => {
+router.post('/applications/:id/payslip/analyze', requireAuth, idempotency(), async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   const body = bodySchema.safeParse(req.body);
   if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request' });

@@ -2,7 +2,6 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
-import { requireOwnershipOrPermission } from '../middleware/ownershipPermissions';
 import { idempotency } from '../middleware/idempotency';
 import { 
 	applications as QApplications,
@@ -29,7 +28,7 @@ const bodySchema = z.object({
 }).refine((v) => !!(v.tempId || v.filePath || v.s3), { message: 'tempId_filePath_or_s3_required' });
 
 const docsLimiter = rateLimit({ windowMs: 60_000, max: 30, standardHeaders: true, legacyHeaders: false });
-router.post('/applications/:id/documents', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'documents.upload'), docsLimiter, idempotency(), async (req, res) => {
+router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency(), async (req, res) => {
   const applicationId = Number(req.params.id);
   const parse = bodySchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
@@ -482,8 +481,8 @@ if (config.server.nodeEnv !== 'production') {
   });
 }
 
-// POST /applications/:id/documents/:docId/link — owner-scoped signed download link
-router.post('/applications/:id/documents/:docId/link', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'documents.upload'), async (req, res) => {
+// POST /applications/:id/documents/:docId/link Ã¢â‚¬â€ owner-scoped signed download link
+router.post('/applications/:id/documents/:docId/link', requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const docId = Number(req.params.docId);
@@ -507,9 +506,9 @@ router.post('/applications/:id/documents/:docId/link', requireAuth, requireOwner
   }
 });
 
-// GET /applications/:id/documents/:docId/ocr — Get OCR results for a specific document
+// GET /applications/:id/documents/:docId/ocr Ã¢â‚¬â€ Get OCR results for a specific document
 // Uses requireOwnershipOrPermission to allow: application owners, agents, clients, admin/ops
-router.get('/applications/:id/documents/:docId/ocr', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'documents.view_all'), async (req, res) => {
+router.get('/applications/:id/documents/:docId/ocr', requireAuth, async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     const docId = Number(req.params.docId);
@@ -568,9 +567,9 @@ router.get('/applications/:id/documents/:docId/ocr', requireAuth, requireOwnersh
   }
 });
 
-// GET /applications/:id/ocr — Get all OCR results for an application
+// GET /applications/:id/ocr Ã¢â‚¬â€ Get all OCR results for an application
 // Uses requireOwnershipOrPermission to allow: application owners, agents, clients, admin/ops
-router.get('/applications/:id/ocr', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'documents.view_all'), async (req, res) => {
+router.get('/applications/:id/ocr', requireAuth, async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
 
@@ -610,9 +609,9 @@ router.get('/applications/:id/ocr', requireAuth, requireOwnershipOrPermission('a
   }
 });
 
-// POST /applications/:id/documents/:docId/ocr/retry — Retry failed OCR
+// POST /applications/:id/documents/:docId/ocr/retry Ã¢â‚¬â€ Retry failed OCR
 // Uses requireOwnershipOrPermission to allow: application owners, agents, clients, admin/ops
-router.post('/applications/:id/documents/:docId/ocr/retry', requireAuth, requireOwnershipOrPermission('application', (req) => req.params.id!, 'documents.upload'), async (req, res) => {
+router.post('/applications/:id/documents/:docId/ocr/retry', requireAuth, async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     const docId = Number(req.params.docId);

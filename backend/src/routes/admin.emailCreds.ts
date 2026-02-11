@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth';
-import { requirePermission } from '../middleware/permissions';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { z } from 'zod';
 import { sealSecret, openSecret } from '../services/secrets';
 import rateLimit from 'express-rate-limit';
@@ -14,7 +13,7 @@ const router = Router();
 const writeLimiter = rateLimit({ windowMs: 60_000, max: 10, standardHeaders: true, legacyHeaders: false });
 
 // POST /admin/email/credentials — create or update
-router.post('/email/credentials', requireAuth, requirePermission('settings.update'), writeLimiter, async (req, res) => {
+router.post('/email/credentials', requireAuth, requireRole('admin'), writeLimiter, async (req, res) => {
   const body = z.object({
     name: z.string().min(3),
     apiKey: z.string().regex(/^SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/, 'Invalid SendGrid API key format'),
@@ -81,7 +80,7 @@ router.post('/email/credentials', requireAuth, requirePermission('settings.updat
 });
 
 // POST /admin/email/credentials/validate — validate SendGrid API key
-router.post('/email/credentials/validate', requireAuth, requirePermission('settings.update'), writeLimiter, async (req, res) => {
+router.post('/email/credentials/validate', requireAuth, requireRole('admin'), writeLimiter, async (req, res) => {
   const body = z.object({ name: z.string().min(1) }).safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'invalid_request' });
 
@@ -134,7 +133,7 @@ router.post('/email/credentials/validate', requireAuth, requirePermission('setti
 });
 
 // GET /admin/email/credentials — list (redacted)
-router.get('/email/credentials', requireAuth, requirePermission('settings.update'), async (_req, res) => {
+router.get('/email/credentials', requireAuth, requireRole('admin'), async (_req, res) => {
   try {
     const rows = await QEmailCreds.listEmailCredentials();
 
@@ -146,7 +145,7 @@ router.get('/email/credentials', requireAuth, requirePermission('settings.update
 });
 
 // POST /admin/email/credentials/activate { name }
-router.post('/email/credentials/activate', requireAuth, requirePermission('settings.update'), writeLimiter, async (req, res) => {
+router.post('/email/credentials/activate', requireAuth, requireRole('admin'), writeLimiter, async (req, res) => {
   const body = z.object({ name: z.string().min(1) }).safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'invalid_request' });
 
@@ -179,7 +178,7 @@ router.post('/email/credentials/activate', requireAuth, requirePermission('setti
 });
 
 // DELETE /admin/email/credentials/:name
-router.delete('/email/credentials/:name', requireAuth, requirePermission('settings.update'), writeLimiter, async (req, res) => {
+router.delete('/email/credentials/:name', requireAuth, requireRole('admin'), writeLimiter, async (req, res) => {
   const name = String(req.params.name || '').trim();
   if (!name) return res.status(400).json({ error: 'invalid_request' });
 

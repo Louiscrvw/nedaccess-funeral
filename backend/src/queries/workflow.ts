@@ -8,11 +8,12 @@ export async function getLatestActiveFormSchemaByProductKey(productKey: string) 
 	);
 }
 
-export async function findWorkflowInstance(productKey: string, applicationId?: number, userId?: string) {
+export async function findWorkflowInstance(productKey: string, applicationId?: number, userId?: string, runner?: QueryRunner) {
 	return runQuery<any>(
 		'SELECT TOP 1 * FROM workflow_instances WHERE product_key=@0 AND application_id ' +
 			(applicationId ? '= @1' : 'IS NULL AND user_id=@1'),
-		applicationId ? [productKey, applicationId] : [productKey, userId ?? null]
+		applicationId ? [productKey, applicationId] : [productKey, userId ?? null],
+		runner
 	);
 }
 
@@ -23,7 +24,7 @@ export async function insertWorkflowInstance(params: {
 	currentState: string;
 	isAgentApplication?: boolean;
 	contextJson?: string;
-}) {
+}, runner?: QueryRunner) {
 	return runQuery<any>(
 		'INSERT INTO workflow_instances (product_key, application_id, user_id, current_state, is_agent_application, context_json) OUTPUT INSERTED.* VALUES (@0,@1,@2,@3,@4,@5)',
 		[
@@ -33,7 +34,8 @@ export async function insertWorkflowInstance(params: {
 			params.currentState, 
 			params.isAgentApplication ? 1 : 0,
 			params.contextJson ?? null
-		]
+		],
+		runner
 	);
 }
 

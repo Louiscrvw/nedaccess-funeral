@@ -184,7 +184,8 @@ export function useKycSession(setKycPassed: () => void) {
     if (documentType) {
       try { await KycApi.setType(sid, typeToApiEnum(documentType)); } catch {}
     }
-    const role: KycRole = documentType === 'drivers' ? 'drivers_front' : documentType === 'passport' ? 'passport' : 'id_front';
+    // Only National ID cards are supported
+    const role: KycRole = 'id_front';
     
     // Step 1 & 2: Upload and register
     const reg = await uploadKycDocument(stagedFront, role, stagedFiles?.frontCapture);
@@ -597,31 +598,19 @@ export function useKycSession(setKycPassed: () => void) {
       return;
     }
     await ensureSession();
-    if (documentType === 'id') {
-      if (!uploadedDocs.id_front || !uploadedDocs.id_back || !uploadedDocs.selfie || !uploadedDocs.id_hold) {
-        logger.error('KYC', 'Missing required documents for ID verification', { uploadedDocs });
-        throw new Error('Please upload ID front, ID back, a selfie, and a selfie holding your ID');
-      }
-    } else if (documentType === 'drivers') {
-      if (!uploadedDocs.id_front || !uploadedDocs.selfie || !uploadedDocs.id_hold) {
-        logger.error('KYC', 'Missing required documents for drivers verification', { uploadedDocs });
-        throw new Error('Please upload the front of your driver\'s licence, a selfie, and a selfie holding your licence');
-      }
-    } else if (documentType === 'passport') {
-      if (!uploadedDocs.selfie || !uploadedDocs.id_hold || !uploadedDocs.id_front) {
-        logger.error('KYC', 'Missing required documents for passport verification', { uploadedDocs });
-        throw new Error('Please upload your passport bio-page, a selfie, and a selfie holding your passport');
-      }
+    // Only National ID cards are supported
+    if (!uploadedDocs.id_front || !uploadedDocs.id_back || !uploadedDocs.selfie || !uploadedDocs.id_hold) {
+      logger.error('KYC', 'Missing required documents for National ID verification', { uploadedDocs });
+      throw new Error('Please upload ID front, ID back, a selfie, and a selfie holding your ID');
     }
 
+    // National ID document attachment list
     const toAttach: Array<{ role: KycRole; id?: number }> = [
-      documentType === 'drivers' ? { role: 'drivers_front', id: uploadedDocs.id_front } :
-      documentType === 'passport' ? { role: 'passport', id: uploadedDocs.id_front } :
       { role: 'id_front', id: uploadedDocs.id_front },
-      documentType === 'id' ? { role: 'id_back', id: uploadedDocs.id_back } : undefined,
+      { role: 'id_back', id: uploadedDocs.id_back },
       { role: 'selfie', id: uploadedDocs.selfie },
       { role: 'id_hold', id: uploadedDocs.id_hold },
-    ].filter(Boolean) as any;
+    ];
 
     // Helper to attach all docs to a specific session id
     const attachAllToSession = async (sid: number) => {

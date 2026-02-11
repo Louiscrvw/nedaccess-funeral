@@ -211,7 +211,7 @@ export function PrivacyPolicyPage() {
                 <strong>How to Exercise Your Rights:</strong>
               </Typography>
               <Box component="ul" sx={{ pl: 3, '& li': { mb: 1, lineHeight: 1.8 } }}>
-                <li>Access your data: Visit <Link href="/data-export" sx={{ color: 'primary.main' }}>Data Export</Link> page to request a copy</li>
+                <li>Access your data: Contact us at support@nedbank.com.na to request a copy of your data</li>
                 <li>Delete your account: Visit <Link href="/account-deletion" sx={{ color: 'primary.main' }}>Account Deletion</Link> page</li>
                 <li>Manage consents: Visit your Privacy Settings (coming soon)</li>
                 <li>Contact us: Email support@nedbank.com.na or use the contact details provided at the end of this policy</li>

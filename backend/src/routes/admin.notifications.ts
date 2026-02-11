@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth';
-import { requirePermission } from '../middleware/permissions';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
 import { audit } from '../services/audit';
@@ -11,7 +10,7 @@ const router = Router();
 // POST /admin/notifications — create and optionally schedule
 const writeLimiter = rateLimit({ windowMs: 60_000, max: 10, standardHeaders: true, legacyHeaders: false });
 
-router.post('/notifications', requireAuth, requirePermission('settings.update'), writeLimiter, async (req, res) => {
+router.post('/notifications', requireAuth, requireRole('admin', 'ops'), writeLimiter, async (req, res) => {
   const body = z.object({
     title: z.string().min(1),
     body: z.string().min(1),
@@ -48,7 +47,7 @@ router.post('/notifications', requireAuth, requirePermission('settings.update'),
 });
 
 // POST /admin/notifications/bulk — upload bulk (ids + body/title)
-router.post('/notifications/bulk', requireAuth, requirePermission('settings.update'), writeLimiter, async (req, res) => {
+router.post('/notifications/bulk', requireAuth, requireRole('admin', 'ops'), writeLimiter, async (req, res) => {
   const body = z.object({
     title: z.string().min(1),
     body: z.string().min(1),
@@ -79,7 +78,7 @@ router.post('/notifications/bulk', requireAuth, requirePermission('settings.upda
 });
 
 // GET /admin/notifications — list
-router.get('/notifications', requireAuth, requirePermission('settings.update'), async (req, res) => {
+router.get('/notifications', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const rows = await QNotifications.listNotifications(500);
     res.json({ items: rows });
@@ -91,7 +90,7 @@ router.get('/notifications', requireAuth, requirePermission('settings.update'), 
 });
 
 // GET /admin/notifications/:id/deliveries — list deliveries
-router.get('/notifications/:id/deliveries', requireAuth, requirePermission('settings.update'), async (req, res) => {
+router.get('/notifications/:id/deliveries', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {
     const id = Number(req.params.id);
     const rows = await QNotifications.listNotificationDeliveries(id);

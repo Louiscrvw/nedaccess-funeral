@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuth } from '../middleware/auth';
-import { requirePermission } from '../middleware/permissions';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { audit } from '../services/audit';
 import { users as QUsers, applications as QApplications } from '../queries';
 
@@ -10,7 +9,7 @@ const router = Router();
 // GET /agent-clients - List agent's clients with optional search
 // Now queries the users table where onboarded_by_agent_id matches the agent
 // Supports ?search= parameter to search ALL users (not just agent's clients)
-router.get('/agent-clients', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.get('/agent-clients', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   try {
     const agentId = req.user!.id;
     const searchQuery = req.query.search as string | undefined;
@@ -51,7 +50,7 @@ const createClientSchema = z.object({
   notes: z.string().optional()
 });
 
-router.post('/agent-clients', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.post('/agent-clients', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const parse = createClientSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -145,7 +144,7 @@ const updateClientSchema = z.object({
   notes: z.string().optional()
 });
 
-router.put('/agent-clients/:id', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.put('/agent-clients/:id', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const parse = updateClientSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -220,7 +219,7 @@ router.put('/agent-clients/:id', requireAuth, requirePermission('agents.manage')
 });
 
 // DELETE /agent-clients/:id - Unlink client from agent (does not delete user)
-router.delete('/agent-clients/:id', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.delete('/agent-clients/:id', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const clientId = req.params.id;
   
   try {
@@ -265,7 +264,7 @@ const linkClientSchema = z.object({
   userIdToLink: z.string().min(1)
 });
 
-router.post('/agent-clients/link', requireAuth, requirePermission('agents.manage'), async (req, res) => {
+router.post('/agent-clients/link', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   const parse = linkClientSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   

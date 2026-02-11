@@ -782,7 +782,9 @@ export default function AgentKycWizardPage() {
   const handleFileSelect = async (file: File, role: 'ID_FRONT' | 'ID_BACK') => {
     if (!selectedClient) return;
     
-    const preview = URL.createObjectURL(file);
+    // Convert file to base64 for both upload and preview (more reliable than blob URLs)
+    const base64 = await fileToBase64(file);
+    const preview = `data:${file.type};base64,${base64}`;
     
     // Update state with preview immediately
     setPhotos(prev => ({
@@ -799,8 +801,6 @@ export default function AgentKycWizardPage() {
     }));
     
     try {
-      const base64 = await fileToBase64(file);
-      
       const response = await AgentApi.uploadKycDocument({
         clientUserId: selectedClient.userId,
         role,
@@ -1442,18 +1442,13 @@ export default function AgentKycWizardPage() {
             Client: <strong>{selectedClient?.firstName} {selectedClient?.lastName}</strong>
           </Typography>
                 
-                <FormControl fullWidth>
-                  <InputLabel>Document Type</InputLabel>
-                  <Select
-                    value={documentType}
-              onChange={(e) => setDocumentType(e.target.value as any)}
-                    label="Document Type"
-                  >
-                    <MenuItem value="ID_CARD">ID Card</MenuItem>
-              <MenuItem value="DRIVER_LICENCE">Driver's Licence</MenuItem>
-                    <MenuItem value="PASSPORT">Passport</MenuItem>
-                  </Select>
-                </FormControl>
+                <TextField
+                  fullWidth
+                  label="Document Type"
+                  value="National ID Card"
+                  disabled
+                  helperText="Only National ID cards are accepted for verification"
+                />
 
           <Divider />
           

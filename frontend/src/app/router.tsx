@@ -69,11 +69,6 @@ import DataExportPage from '../pages/DataExportPage.tsx';
 import AccountDeletionPage from '../pages/AccountDeletionPage.tsx';
 import DeletedUsersPage from '../pages/admin/DeletedUsersPage.tsx';
 import RestoreAccountPage from '../pages/RestoreAccountPage.tsx';
-import PermissionsPage from '../pages/admin/PermissionsPage.tsx';
-import RolesPage from '../pages/admin/RolesPage.tsx';
-import RolePermissionsPage from '../pages/admin/RolePermissionsPage.tsx';
-import UserPermissionsPage from '../pages/admin/UserPermissionsPage.tsx';
-import PermissionAuditPage from '../pages/admin/PermissionAuditPage.tsx';
 import logger from '../lib/logger';
 
 export const queryClient = new QueryClient({
@@ -181,12 +176,6 @@ const router = createBrowserRouter([
   { path: '/admin/sftp-configurations', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpConfigurationsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/income-verifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><IncomeVerificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/kyc-reviews', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><KycReviewsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
-  // Permission Management routes
-  { path: '/admin/permissions', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><PermissionsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
-  { path: '/admin/roles', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><RolesPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
-  { path: '/admin/role-permissions', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><RolePermissionsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
-  { path: '/admin/users/:userId/permissions', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><UserPermissionsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
-  { path: '/admin/permission-audit', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><PermissionAuditPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
 ]);
 
 export function AppRouter() {
