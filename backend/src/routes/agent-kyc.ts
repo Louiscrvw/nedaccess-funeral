@@ -3,11 +3,12 @@ import { z } from 'zod';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { AgentKycService, KycDocument } from '../services/agentKycService';
 import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
 import { validateCountry } from '../services/dropdownValidation';
 import { validateFileType } from '../utils/fileValidation';
 import { sanitizeFilename } from '../utils/filenameSanitizer';
 import { scanFileContent } from '../utils/contentScanner';
-import { users as QUsers, agentKyc as QAgentKyc, identities as QIdentities } from '../queries';
+import { users as QUsers, agentKyc as QAgentKyc, identities as QIdentities, kycDocuments as QKycDocuments } from '../queries';
 
 const router = Router();
 
@@ -47,15 +48,15 @@ const runKycSchema = z.object({
     ),
     idType: z.string().optional(),
     idNumber: z.string().min(1),
-    // Extended identity fields
-    maritalStatus: z.string().optional(),
-    qualificationLevel: z.enum(['Graduate', 'Other', 'Postgraduate degree (Other)', 'Postgraduate degree in a specialised field']).optional(),
+    // Extended identity fields (REQUIRED)
+    maritalStatus: z.enum(['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED', 'SEPARATED']),
+    qualificationLevel: z.enum(['Graduate', 'Other', 'Postgraduate degree (Other)', 'Postgraduate degree in a specialised field']),
+    residenceStatus: z.enum(['CITIZEN', 'PERMANENT_RESIDENT', 'WORK_PERMIT', 'VISITOR']),
     placeOfBirth: z.string().optional(),
     countryOfBirth: z.string().optional().refine(
       async (val) => !val || await validateCountry(val),
       { message: 'invalid_country_code_for_country_of_birth' }
     ),
-    residenceStatus: z.string().optional(),
     // Passport fields (conditional)
     passportIssueDate: z.string().optional(),
     passportExpiryDate: z.string().optional(),
@@ -75,12 +76,24 @@ const runKycSchema = z.object({
       { message: 'invalid_country_code_for_country' }
     ),
     postalCode: z.string().optional(),
-    // Compliance fields
-    hasMultipleCitizenships: z.boolean().optional(),
-    isUsCitizen: z.boolean().optional(),
-    hasForeignTaxObligations: z.boolean().optional(),
+    // Compliance fields (REQUIRED)
+    hasMultipleCitizenships: z.boolean(),
+    isUsCitizen: z.boolean(),
+    hasForeignTaxObligations: z.boolean(),
     complianceDetails: z.string().optional()
-  }),
+  }).refine(
+    (data) => {
+      // If any compliance flag is true, complianceDetails is required
+      if (data.hasMultipleCitizenships || data.isUsCitizen || data.hasForeignTaxObligations) {
+        return !!data.complianceDetails && data.complianceDetails.trim().length > 0;
+      }
+      return true;
+    },
+    {
+      message: 'Compliance details are required when you answer yes to any compliance question',
+      path: ['complianceDetails']
+    }
+  ),
   // Contact details (optional)
   contact: z.object({
     mobileCountryCode: z.string().optional(),
@@ -110,9 +123,9 @@ const runKycSchema = z.object({
     ),
     isPrimary: z.boolean().optional()
   }).optional(),
-  // Employment details (optional)
+  // Employment details (REQUIRED)
   employment: z.object({
-    employmentStatus: z.string().optional(),
+    employmentStatus: z.enum(['EMPLOYED', 'SELF_EMPLOYED', 'UNEMPLOYED', 'RETIRED', 'STUDENT']),
     occupation: z.string().optional(),
     employerName: z.string().optional(),
     incomeFrequency: z.string().optional(),
@@ -124,7 +137,7 @@ const runKycSchema = z.object({
     srcfundsPension: z.boolean().optional(),
     srcfundsOther: z.boolean().optional(),
     srcfundsOtherDescription: z.string().optional()
-  }).optional()
+  })
 });
 // Passport validation removed - only National ID cards are accepted
 
@@ -231,7 +244,7 @@ router.post('/agents/kyc/run', requireAuth, requireRole('agent', 'admin', 'ops')
     
     return res.json(result);
   } catch (error) {
-    console.error('Error running agent KYC:', error);
+    logger.error('Error running agent KYC', { err: error, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'internal_error' });
   }
 });
@@ -247,14 +260,22 @@ router.get('/agents/kyc/status/:userId', requireAuth, requireRole('agent', 'admi
   try {
     const status = await AgentKycService.getKycStatus(userId);
     const isValid = await AgentKycService.isKycValid(userId);
-    
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'agent.kyc.status.view',
+      resourceType: 'kyc_status',
+      resourceId: String(userId),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, agentId: req.user!.id, clientUserId: userId },
+    });
     return res.json({
       ...status,
       isValid,
       userId
     });
   } catch (error) {
-    console.error('Error getting KYC status:', error);
+    logger.error('Error getting KYC status', { err: error, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'internal_error' });
   }
 });
@@ -298,13 +319,7 @@ router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin', 'op
       return res.status(401).json({ error: 'unauthorized' });
     }
     
-    console.log('[AGENT_KYC_UPLOAD] Starting upload:', {
-      agentId,
-      clientUserId,
-      fileName,
-      mimeType,
-      role,
-    });
+    logger.debug('AGENT_KYC_UPLOAD: starting upload', { agentId, clientUserId, mimeType, role });
     
     // Decode base64 file data to buffer
     let fileBuffer: Buffer;
@@ -332,13 +347,13 @@ router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin', 'op
     
     // Sanitize filename
     const sanitizedName = sanitizeFilename(fileName);
-    console.log('[AGENT_KYC_UPLOAD] Filename sanitized:', { fileName, sanitizedName });
+    logger.debug('AGENT_KYC_UPLOAD: filename sanitized', { sanitizedName });
     
     // Validate file type using magic bytes (strict - only Textract-supported formats)
     const allowedKycMimes = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
     
     if (!allowedKycMimes.includes(mimeType.toLowerCase())) {
-      console.warn('[AGENT_KYC_UPLOAD] Invalid MIME type:', { mimeType, allowedTypes: allowedKycMimes });
+      logger.warn('AGENT_KYC_UPLOAD: invalid MIME type', { mimeType });
       
       return res.status(400).json({
         error: 'invalid_file_type',
@@ -354,7 +369,7 @@ router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin', 'op
     );
     
     if (!fileTypeValidation.isValid) {
-      console.warn('[AGENT_KYC_UPLOAD] File type validation failed:', {
+      logger.warn('AGENT_KYC_UPLOAD: file type validation failed', {
         fileName: sanitizedName,
         claimedMime: mimeType,
         detectedMime: fileTypeValidation.detectedMime,
@@ -387,7 +402,7 @@ router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin', 'op
     const textractValidation = validateFileFormatForTextract(fileBuffer, fileTypeValidation.detectedMime!);
     
     if (!textractValidation.isValid) {
-      console.warn('[AGENT_KYC_UPLOAD] File format not supported by Textract:', {
+      logger.warn('AGENT_KYC_UPLOAD: file format not supported by Textract', {
         fileName: sanitizedName,
         claimedFormat: textractValidation.claimedFormat,
         detectedFormat: textractValidation.detectedFormat,
@@ -420,7 +435,7 @@ router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin', 'op
     const contentScan = scanFileContent(fileBuffer, fileTypeValidation.detectedMime!);
     
     if (contentScan.isDangerous) {
-      console.warn('[AGENT_KYC_UPLOAD] Dangerous content detected:', {
+      logger.warn('AGENT_KYC_UPLOAD: dangerous content detected', {
         fileName: sanitizedName,
         threats: contentScan.threats,
       });
@@ -446,7 +461,7 @@ router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin', 'op
       });
     }
     
-    console.log('[AGENT_KYC_UPLOAD] All validations passed');
+    logger.debug('AGENT_KYC_UPLOAD: all validations passed');
     
     // Verify client exists and is available for onboarding by this agent
     // Allow if: client has no agent assigned, OR client is already assigned to this agent
@@ -467,14 +482,48 @@ router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin', 'op
       });
     }
     
-    console.log('[AGENT_KYC_UPLOAD] Client verification passed:', {
-      clientUserId,
-      hasAgent: clientHasAgent,
-      belongsToThisAgent: clientBelongsToThisAgent
-    });
+    logger.debug('AGENT_KYC_UPLOAD: client verification passed', { clientUserId });
     
     // Use detected MIME type (trusted) instead of claimed
     const trustedMimeType = fileTypeValidation.detectedMime!;
+    
+    // Check for existing replaceable document with same role
+    // Note: role from capture_metadata maps to doc_key later
+    const docKeyFromRole = role === 'ID_FRONT' ? 'kyc_id_front' : 'kyc_id_back';
+    
+    const replaceableResult = await QKycDocuments.getReplaceableKycDocument(
+      clientUserId,
+      docKeyFromRole
+    );
+    const replaceable = Array.isArray(replaceableResult) ? replaceableResult : [];
+    
+    if (replaceable.length > 0 && replaceable[0]) {
+      const oldDocId = replaceable[0].id;
+      logger.info('AGENT_KYC_UPLOAD: replacing existing document', {
+        agentId,
+        clientUserId,
+        role,
+        docKey: docKeyFromRole,
+        oldDocumentId: oldDocId
+      });
+      
+      await QKycDocuments.deleteKycDocumentsByIds([oldDocId]);
+      
+      await audit({
+        actorId: String(agentId),
+        action: 'agent.kyc.document.replaced',
+        resourceType: 'kyc_document',
+        resourceId: String(oldDocId),
+        applicationId: null,
+        ip: req.ip || null,
+        meta: {
+          clientUserId,
+          role,
+          docKey: docKeyFromRole,
+          oldDocumentId: oldDocId
+        }
+      });
+    }
     
     // Store file content directly in database as blob
     // Use temp_upload as doc_key - will be updated when KYC is run
@@ -518,7 +567,7 @@ router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin', 'op
       message: 'File uploaded successfully. Use tempId when running KYC.'
     });
   } catch (error) {
-    console.error('Error uploading KYC document:', error);
+    logger.error('Error uploading KYC document', { err: error, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'internal_error' });
   }
 });
@@ -575,12 +624,21 @@ router.get('/agents/kyc/documents/:clientUserId', requireAuth, requireRole('agen
       };
     });
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'agent.kyc.documents.list',
+      resourceType: 'kyc_documents',
+      resourceId: String(clientUserId),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, agentId: req.user!.id, clientUserId, count: parsedDocs.length },
+    });
     return res.json({
       documents: parsedDocs,
       clientUserId
     });
   } catch (error) {
-    console.error('Error fetching temp uploads:', error);
+    logger.error('Error fetching temp uploads', { err: error, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'internal_error' });
   }
 });
@@ -685,8 +743,17 @@ router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireRole('
       hasAnotherAgent,
       otherAgentName: hasAnotherAgent ? client.onboardedByAgentName : null
     });
+    await audit({
+      actorId: String(agentId),
+      action: 'agent.kyc.verify_status.view',
+      resourceType: 'kyc_verification',
+      resourceId: String(clientUserId),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, agentId, clientUserId },
+    });
   } catch (error) {
-    console.error('Error fetching client verification status:', error);
+    logger.error('Error fetching client verification status', { err: error, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'internal_error' });
   }
 });
@@ -726,11 +793,7 @@ router.post('/agents/kyc/verify-existing', requireAuth, requireRole('agent', 'ad
     // Validate KYC status (case-insensitive)
     const kycStatus = String(client.kyc_status || '').toUpperCase();
     if (kycStatus !== 'PASSED') {
-      console.log('[AGENT_KYC_VERIFY] KYC status check failed:', {
-        clientUserId,
-        kycStatus: client.kyc_status,
-        kycStatusUpper: kycStatus
-      });
+      logger.warn('AGENT_KYC_VERIFY: KYC status check failed', { clientUserId, kycStatus });
       return res.status(400).json({ 
         error: 'kyc_not_passed', 
         message: 'Client KYC has not been completed or passed' 
@@ -772,12 +835,7 @@ router.post('/agents/kyc/verify-existing', requireAuth, requireRole('agent', 'ad
       }
     });
     
-    console.log('[AGENT_KYC_VERIFY] Client verified and linked:', {
-      clientUserId,
-      agentId,
-      previousAgentId,
-      isAgentTakeover
-    });
+    logger.info('AGENT_KYC_VERIFY: client verified and linked', { clientUserId, isAgentTakeover });
     
     return res.json({
       success: true,
@@ -787,7 +845,7 @@ router.post('/agents/kyc/verify-existing', requireAuth, requireRole('agent', 'ad
         : 'Client verified and linked to your account successfully'
     });
   } catch (error) {
-    console.error('Error verifying existing client:', error);
+    logger.error('Error verifying existing client', { err: error, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'internal_error' });
   }
 });
@@ -855,7 +913,7 @@ router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requireRole('ag
     res.setHeader('Cache-Control', 'private, max-age=3600'); // Cache for 1 hour
     return res.send(fileContent);
   } catch (error) {
-    console.error('Error fetching temp upload for viewing:', error);
+    logger.error('Error fetching temp upload for viewing', { err: error, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'internal_error' });
   }
 });
@@ -896,15 +954,12 @@ router.get('/agents/kyc/documents/:clientUserId/:docKey/view', requireAuth, requ
     // Audit document viewing
     await audit({
       actorId: String(agentId),
-      action: 'agent.client.view_document',
+      action: 'agent.kyc.document.view',
       resourceType: 'kyc_document',
       resourceId: String(doc.id),
       applicationId: null,
-      ip: req.ip || null,
-      meta: {
-        clientUserId,
-        docKey
-      }
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, clientUserId, docKey },
     });
     
     // Return document as image
@@ -917,7 +972,7 @@ router.get('/agents/kyc/documents/:clientUserId/:docKey/view', requireAuth, requ
     res.setHeader('Content-Disposition', `inline; filename="${docKey}.jpg"`);
     return res.send(fileContent);
   } catch (error) {
-    console.error('Error fetching document for viewing:', error);
+    logger.error('Error fetching document for viewing', { err: error, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'internal_error' });
   }
 });

@@ -1,13 +1,32 @@
 module.exports = {
   apps: [
     {
-      name: 'backend-staging',
-      cwd: '/var/www/backend-staging/current',
+      name: 'backend-production',
+      cwd: '/var/www/backend-production/current',
       script: 'node dist/server.js',
       env: {
         NODE_ENV: 'production',
-        PORT: process.env.PORT || '4001',
+        PORT: process.env.PORT || '4000',
         HOST: '0.0.0.0'
+      }
+    },
+    {
+      name: 'ocr-worker-production',
+      cwd: '/var/www/backend-production/current',
+      script: 'node dist/workers/textractWorker.js',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production',
+        OCR_QUEUE_CONCURRENCY: 5
+      }
+    },
+    {
+      name: 'textract-polling-worker-production',
+      cwd: '/var/www/backend-production/current',
+      script: 'node dist/workers/textractPollingWorker.js',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production'
       }
     }
   ]

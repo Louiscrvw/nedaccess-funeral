@@ -273,16 +273,16 @@ export async function processDocument(
       setImmediate(async () => {
         try {
           // Check product before triggering income verification
-          const { lookupApplication } = await import('../queries/applications');
-          const appLookup = await lookupApplication(doc.application_id, 'product_id');
+          const { applications: QApps } = await import('../queries');
+          const productId = await QApps.getApplicationProductIdOnly(doc.application_id);
           
-          if (!appLookup) {
+          if (!productId) {
             console.log(`[OCR] Skipping income verification - application ${doc.application_id} not found`);
             return;
           }
           
           // Get product key
-          const productRows = await QProducts.getProductKeyById(appLookup.app.product_id);
+          const productRows = await QProducts.getProductKeyById(productId);
 
           const productKey = productRows[0]?.key_slug;
           
@@ -439,15 +439,12 @@ export async function createPendingOcrRecord(
   applicationId?: number,
   isAgentDocument?: boolean
 ): Promise<number> {
-  // Use passed isAgentDocument flag or fall back to detection
+  // Use passed isAgentDocument flag or fall back to false (post-migration: unified table)
   let isAgent = isAgentDocument;
-  if (isAgent === undefined && applicationId) {
-    // Fallback detection only if not provided
-    const { lookupApplication } = await import('../queries/applications');
-    const appLookup = await lookupApplication(applicationId, 'id, application_type');
-    isAgent = appLookup?.app?.application_type === 'AGENT';
+  if (isAgent === undefined) {
+    // Post-migration: all applications use unified table
+    isAgent = false;
   }
-  isAgent = isAgent || false;
 
   // Check if record already exists using correct FK column
   const { documents: QDocs } = await import('../queries');

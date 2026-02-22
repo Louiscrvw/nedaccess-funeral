@@ -10,6 +10,8 @@ import { AppDataSource } from '../config/typeorm.ops';
 import { applications as QApplications, forms as QForms } from '../queries';
 import { fetchFormByProductId, flattenScalarFieldMap } from '../services/forms';
 import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 import { collectCurrentAnswers } from '../services/validation';
 import { getWorkflowDefinition, getOrInitWorkflowInstance } from '../services/workflow';
 import { validateDropdownValue } from '../utils/validateDropdownValue';
@@ -122,7 +124,16 @@ router.patch('/:id/answers', requireAuth, verifyApplicationStatus(['DRAFT', 'RET
     if (!state) return res.status(409).json({ error: 'invalid_workflow_state' });
     const roles: string[] = req.user?.roles || [];
     const roleAllowed = (state.editableBy || []).length === 0 || roles.some((r) => (state.editableBy || []).includes(r));
-    if (!roleAllowed) return res.status(403).json({ error: 'forbidden_state_edit' });
+    if (!roleAllowed) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(req.user?.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'forbidden_workflow_state_edit',
+        metadata: { applicationId, currentState: inst.current_state, userRoles: roles },
+      });
+      return res.status(403).json({ error: 'forbidden_state_edit' });
+    }
 
     // Whitelist of system fields that bypass form validation
     const SYSTEM_FIELDS = new Set([
@@ -225,13 +236,12 @@ router.patch('/:id/answers', requireAuth, verifyApplicationStatus(['DRAFT', 'RET
         await attemptAutoTransition(productKey, Number(applicationId), req.user!.id, req.user!.roles || []);
       }
     } catch (wfErr) {
-      console.warn('[WORKFLOW] Auto-transition check failed:', wfErr);
+      logger.warn('Auto-transition check failed', { err: wfErr, applicationId, userId: req.user?.id });
     }
 
     return res.json(response);
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Answer upsert failed', { err, applicationId: req.params.id, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'upsert_failed' });
   }
 });
@@ -243,14 +253,12 @@ router.get('/:id/answers', requireAuth, limiter, async (req, res) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId, 'id');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    const result = await QApplications.getApplicationBasicInfo(applicationId);
+    if (!result || result.length === 0) return res.status(404).json({ error: 'application_not_found' });
     const data = await collectCurrentAnswers(applicationId);
     return res.json({ answers: data.scalars });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Answers read failed', { err, applicationId: req.params.id, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'answers_read_failed' });
   }
 });
@@ -260,14 +268,12 @@ router.get('/:id/sections', requireAuth, limiter, skipKycForAgents(), async (req
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId, 'id');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    const result = await QApplications.getApplicationBasicInfo(applicationId);
+    if (!result || result.length === 0) return res.status(404).json({ error: 'application_not_found' });
     const data = await collectCurrentAnswers(applicationId);
     return res.json({ sections: data.sections });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Sections read failed', { err, applicationId: req.params.id, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'sections_read_failed' });
   }
 });
@@ -277,14 +283,12 @@ router.get('/:id/state', requireAuth, limiter, skipKycForAgents(), async (req, r
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const applicationId = Number(req.params.id);
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId, 'id');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    const result = await QApplications.getApplicationBasicInfo(applicationId);
+    if (!result || result.length === 0) return res.status(404).json({ error: 'application_not_found' });
     const data = await collectCurrentAnswers(applicationId);
     return res.json({ answers: data.scalars, sections: data.sections });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Application state read failed', { err, applicationId: req.params.id, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'application_state_failed' });
   }
 });
@@ -338,6 +342,18 @@ router.post('/', requireAuth, blockAgents, idempotency(), createLimiter, async (
     const result = await QApplications.insertDraftApplication(req.user!.id, pid, formDefinitionId);
     const newId = Number(result[0]?.id);
 
+    // Get product key if not provided (needed for workflow initialization)
+    let pkey = productKey;
+    if (!pkey) {
+      const prodRows = await QApplications.getProductKeyById(pid);
+      pkey = prodRows[0]?.key_slug;
+    }
+
+    // Initialize workflow instance immediately to ensure status is never NULL
+    if (pkey) {
+      await getOrInitWorkflowInstance(pkey, newId);
+    }
+
     await audit({
       actorId: req.user!.id,
       action: 'applications.create',
@@ -350,8 +366,7 @@ router.post('/', requireAuth, blockAgents, idempotency(), createLimiter, async (
 
     return res.status(201).json({ id: newId, status: 'DRAFT' });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Create application failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'create_failed' });
   }
 });

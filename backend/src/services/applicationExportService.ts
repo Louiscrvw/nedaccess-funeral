@@ -114,16 +114,15 @@ export class ApplicationExportService {
    * Fetch application data with all related information
    */
   private async fetchApplicationData(applicationId: string): Promise<ApplicationData | null> {
-    // Determine which table to query
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId);
+    const { getApplicationForWorkflow, getApplicationForSftpExport } = await import('../queries/applications');
+    const result = await getApplicationForWorkflow(Number(applicationId));
     
-    if (!result) {
+    if (!result || result.length === 0) {
       return null;
     }
     
+    const tableName = 'applications'; // Post-migration: unified table
     const { applications: QApps } = await import('../queries');
-    const tableName = result.isAgentApplication ? 'agent_applications' : 'applications';
     const answersTable = 'application_answers'; // Unified table for all applications
     
     const apps = await QApps.getApplicationForSftpExport(Number(applicationId), tableName);

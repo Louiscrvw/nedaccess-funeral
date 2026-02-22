@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
 import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 import { tempUploads as QTempUploads } from '../queries';
 
 const router = Router();
@@ -14,6 +16,13 @@ router.get('/documents/temp-uploads', requireAuth, async (req, res) => {
     // Only admins and ops can access this
     const userPermissions = req.user?.permissions || [];
     if (!userPermissions.includes('documents.view_all')) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(req.user?.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'insufficient_permissions',
+        metadata: { required: 'documents.view_all' },
+      });
       return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
@@ -38,7 +47,7 @@ router.get('/documents/temp-uploads', requireAuth, async (req, res) => {
       message: `Found ${tempUploads.length} temp uploads (showing up to ${limit})`
     });
   } catch (err) {
-    console.error('[ADMIN] Failed to list temp uploads:', err);
+    logger.error('Failed to list temp uploads', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'list_failed' });
   }
 });
@@ -52,6 +61,13 @@ router.post('/documents/cleanup-temp', requireAuth, async (req, res) => {
     // Only admins can cleanup
     const userRoles = req.user?.roles || [];
     if (!userRoles.includes('admin')) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(req.user?.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'insufficient_permissions',
+        metadata: { required: 'admin', action: 'cleanup_temp_uploads' },
+      });
       return res.status(403).json({ error: 'forbidden' });
     }
 
@@ -92,7 +108,7 @@ router.post('/documents/cleanup-temp', requireAuth, async (req, res) => {
       message: `Deleted ${tempUploads.length} temp uploads older than ${ageHours} hours`
     });
   } catch (err) {
-    console.error('[ADMIN] Failed to cleanup temp uploads:', err);
+    logger.error('Failed to cleanup temp uploads', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'cleanup_failed' });
   }
 });
@@ -106,6 +122,13 @@ router.get('/documents/temp-uploads/:id', requireAuth, async (req, res) => {
     // Only admins and ops can access this
     const userPermissions = req.user?.permissions || [];
     if (!userPermissions.includes('documents.view_all')) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(req.user?.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'insufficient_permissions',
+        metadata: { required: 'documents.view_all', tempId: req.params.id },
+      });
       return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
@@ -129,7 +152,7 @@ router.get('/documents/temp-uploads/:id', requireAuth, async (req, res) => {
         : 'No matching application documents found - this temp upload appears to be orphaned'
     });
   } catch (err) {
-    console.error('[ADMIN] Failed to get temp upload details:', err);
+    logger.error('Failed to get temp upload details', { err, userId: req.user?.id, tempId: req.params.id, path: req.path });
     return res.status(500).json({ error: 'get_details_failed' });
   }
 });

@@ -16,6 +16,7 @@ import { upsertEmployment } from '../services/employmentService';
 import { checkProfileCompleteness } from '../services/profileCompletenessService';
 import { normalizeIdentityData } from '../services/normalizeIdentity';
 import { audit } from '../services/audit';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { validatePasswordStrength } from '../services/passwordValidation';
@@ -48,6 +49,15 @@ router.get('/profile', requireAuth, async (req, res) => {
     // SQL Server BIT type can return either number (1/0) or boolean (true/false) depending on driver
     const passwordResetRequired = u?.password_reset_required === 1 || u?.password_reset_required === true;
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'profile.view',
+      resourceType: 'user_profile',
+      resourceId: String(req.user!.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     return res.json({
       id: u?.id,
       email: u?.email,
@@ -79,6 +89,15 @@ router.put('/profile', requireAuth, async (req, res) => {
       await QUsers.updateUserCellPhone(uid, parsed.data.cellphone_number || null);
     }
 
+    await audit({
+      actorId: String(uid),
+      action: 'profile.update',
+      resourceType: 'user_profile',
+      resourceId: String(uid),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     return res.json({ ok: true });
   } catch (err) {
     console.error(err);
@@ -558,6 +577,15 @@ router.put('/profile/identity', requireAuth, async (req, res) => {
 
     // Security: Block changes to sensitive fields
     if (parsed.data.idNumber !== undefined || parsed.data.dateOfBirth !== undefined) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(req.user?.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'sensitive_fields_locked',
+        metadata: {
+          attemptedFields: Object.keys(parsed.data).filter(k => ['idNumber', 'dateOfBirth'].includes(k)),
+        },
+      });
       return res.status(403).json({ 
         error: 'sensitive_fields_locked',
         message: 'ID number and date of birth cannot be changed after verification. Please contact support if you need to update these fields.'
@@ -582,6 +610,15 @@ router.put('/profile/identity', requireAuth, async (req, res) => {
       }
     );
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'profile.identity.update',
+      resourceType: 'identity',
+      resourceId: String(req.user!.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     return res.json({ ok: true, message: 'Identity updated successfully' });
   } catch (err) {
     console.error('[profile/identity] Error:', err);
@@ -628,6 +665,15 @@ router.put('/profile/contact', requireAuth, async (req, res) => {
       await QUsers.updateUserCellPhone(userId, fullNumber);
     }
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'profile.contact.update',
+      resourceType: 'contact_details',
+      resourceId: String(req.user!.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     return res.json({ ok: true, message: 'Contact details updated successfully' });
   } catch (err) {
     console.error('[profile/contact] Error:', err);
@@ -682,6 +728,15 @@ router.put('/profile/address', requireAuth, async (req, res) => {
     if (parsed.data.isPrimary !== undefined) addressData.isPrimary = parsed.data.isPrimary;
     const addressId = await upsertAddress(userId, addressData);
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'profile.address.update',
+      resourceType: 'address',
+      resourceId: String(req.user!.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, addressId, addressType: parsed.data.addressType },
+    });
     return res.json({ 
       ok: true, 
       message: 'Address updated successfully',
@@ -743,6 +798,15 @@ router.put('/profile/employment', requireAuth, async (req, res) => {
     // Use service to handle upsert (service handles SQL internally)
     await upsertEmployment(userId, employmentData);
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'profile.employment.update',
+      resourceType: 'employment_details',
+      resourceId: String(req.user!.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     return res.json({ ok: true, message: 'Employment details updated successfully' });
   } catch (err) {
     console.error('[profile/employment] Error:', err);
@@ -811,6 +875,12 @@ router.post('/profile/change-password', requireAuth, async (req, res) => {
 
     // Check if PayToday user
     if (user.password_hash === '-' || user.paytoday_user_id) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(userId),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'paytoday_user_cannot_change_password',
+      });
       return res.status(403).json({ 
         error: 'paytoday_user_cannot_change_password',
         message: 'Your password is managed by PayToday. Please use PayToday to change your password.'
@@ -820,6 +890,12 @@ router.post('/profile/change-password', requireAuth, async (req, res) => {
     // Verify current password
     const passwordValid = await bcrypt.compare(currentPassword, user.password_hash);
     if (!passwordValid) {
+      await logSecurityEvent(SecurityEventType.UNAUTHORIZED_ACCESS, {
+        userId: String(userId),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'invalid_current_password',
+      });
       return res.status(401).json({ error: 'invalid_current_password' });
     }
 
@@ -955,6 +1031,15 @@ router.post('/profile/change-email', requireAuth, async (req, res) => {
       return res.status(500).json({ error: 'email_send_failed', message: 'Failed to send verification email' });
     }
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'profile.email_change.request',
+      resourceType: 'user',
+      resourceId: String(req.user!.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     return res.json({ 
       ok: true, 
       message: 'Verification email sent. Please check your new email address.',

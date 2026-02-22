@@ -95,7 +95,7 @@ export async function getDocument(
     params = [id];
 
     const { documents: QDocs, applications: QApps } = await import('../queries');
-    const rows = await QDocs.getApplicationDocumentById(id, false);
+    const rows = await QDocs.getApplicationDocumentContentById(id, false);
     if (!rows.length) return null;
 
     const doc = rows[0];
@@ -136,7 +136,7 @@ export async function getDocument(
     params = [id];
 
     const { documents: QDocs, applications: QApps } = await import('../queries');
-    const rows = await QDocs.getApplicationDocumentById(id, true);
+    const rows = await QDocs.getApplicationDocumentContentById(id, true);
     if (!rows.length) return null;
 
     const doc = rows[0];

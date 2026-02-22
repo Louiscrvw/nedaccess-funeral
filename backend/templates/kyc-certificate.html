@@ -356,10 +356,6 @@
               <div class="label">Organisation</div>
               <div class="val">Nedbank Namibia Limited</div>
             </div>
-            <div class="col-6">
-              <div class="label">Verification URL</div>
-              <div class="val">{{verifyUrl}}</div>
-            </div>
           </div>
           <div class="row" style="margin-top:10px;">
             <div class="col-8">
@@ -372,6 +368,10 @@
             <div class="col-4">
               <div class="verify">
                 <img class="qr" src="{{qrPngDataUrl}}" alt="Verification QR" />
+                <div class="label muted" style="margin-top:8px; font-size:10px; text-align:center;">
+                  Scan QR code or visit:<br/>
+                  <a href="{{verifyUrl}}" style="color:#2D21E9; word-break:break-all; font-size:9px;">{{verifyUrl}}</a>
+                </div>
               </div>
             </div>
           </div>

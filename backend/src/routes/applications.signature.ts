@@ -18,13 +18,13 @@ router.get(
       
       // Get application to determine product
       console.log(`[SIGNATURE_PREVIEW_ROUTE] Looking up application... (elapsed: ${Date.now() - startTime}ms)`);
-      const result = await QApplications.lookupApplication(applicationId, 'id, product_id');
-      if (!result) {
+      const result = await QApplications.getApplicationProductInfo(applicationId);
+      if (!result || result.length === 0) {
         return res.status(404).json({ error: 'application_not_found' });
       }
       console.log(`[SIGNATURE_PREVIEW_ROUTE] Application found (elapsed: ${Date.now() - startTime}ms)`);
       
-      const productId = result.app.product_id;
+      const productId = result[0].product_id;
       if (!productId) {
         return res.status(400).json({ error: 'no_product_id' });
       }

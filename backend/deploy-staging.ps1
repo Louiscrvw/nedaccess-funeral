@@ -20,7 +20,7 @@ yarn build
 if (Test-Path build.tgz) { Remove-Item build.tgz -Force }
 
 # Create production-ready ecosystem.config.js - UTF8 without BOM
-# OCR workers omitted when OCR_ENABLED=false; re-add blocks below to re-enable.
+# OCR workers always included; they respect ocr_enabled flag at runtime
 $productionEcosystemConfig = @"
 module.exports = {
   apps: [
@@ -32,6 +32,25 @@ module.exports = {
         NODE_ENV: 'production',
         PORT: process.env.PORT || '4001',
         HOST: '0.0.0.0'
+      }
+    },
+    {
+      name: 'ocr-worker-staging',
+      cwd: '/var/www/backend-staging/current',
+      script: 'node dist/workers/textractWorker.js',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production',
+        OCR_QUEUE_CONCURRENCY: 5
+      }
+    },
+    {
+      name: 'textract-polling-worker-staging',
+      cwd: '/var/www/backend-staging/current',
+      script: 'node dist/workers/textractPollingWorker.js',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production'
       }
     }
   ]
@@ -207,7 +226,7 @@ node dist/scripts/loadAllProductsAndDropdowns.js || {
 }
 echo "[REMOTE] Using pre-configured ecosystem.config.js"
 if command -v pm2 >/dev/null 2>&1; then
-  echo "[REMOTE] Restarting PM2 apps (backend only; OCR workers disabled)"
+  echo "[REMOTE] Restarting PM2 apps (backend + OCR workers)"
   pm2 delete backend-staging >/dev/null 2>&1 || true
   pm2 delete ocr-worker-staging >/dev/null 2>&1 || true
   pm2 delete textract-polling-worker-staging >/dev/null 2>&1 || true
@@ -242,7 +261,8 @@ fi
 echo "[REMOTE] Deploy finished successfully at $(date -Is)"
 '@
 
-[System.IO.File]::WriteAllText($tempScript, $remoteScript, [System.Text.UTF8Encoding]::new($false))
+$remoteScriptLF = $remoteScript -replace "`r`n", "`n"
+[System.IO.File]::WriteAllText($tempScript, $remoteScriptLF, [System.Text.UTF8Encoding]::new($false))
 scp -i $SshKeyPath -P $SshPort -o StrictHostKeyChecking=no $tempScript "$SshUser@$ServerIP`:/tmp/deploy.sh"
 & $sshExe @sshArgs "chmod +x /tmp/deploy.sh && sed -i 's/\r$//' /tmp/deploy.sh && /tmp/deploy.sh"
 Remove-Item $tempScript -Force

@@ -148,7 +148,7 @@ const KYC_STEPS = [
   { key: 'identity_entry', label: 'Identity Details', icon: <Person /> },
   { key: 'address_entry', label: 'Address', icon: <Person /> },
   { key: 'contact_entry', label: 'Contact Info', icon: <Person /> },
-  { key: 'employment_entry', label: 'Employment (Optional)', icon: <Person /> },
+  { key: 'employment_entry', label: 'Employment', icon: <Person /> },
   { key: 'review', label: 'Review', icon: <CheckCircle /> },
   { key: 'submitting', label: 'Verifying', icon: <CircularProgress size={16} /> },
   { key: 'result_success', label: 'Complete', icon: <CheckCircle /> },
@@ -1286,8 +1286,22 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
 
   // NEW: Identity Entry Step
   if (state === 'identity_entry') {
-    const isValid = identityData.firstName && identityData.lastName && identityData.dateOfBirth && 
-      identityData.nationality && identityData.idNumber;
+    const isValid = 
+      identityData.firstName && 
+      identityData.lastName && 
+      identityData.dateOfBirth && 
+      identityData.nationality && 
+      identityData.idNumber &&
+      // NEW: Add compliance validations
+      identityData.maritalStatus &&
+      identityData.residenceStatus &&
+      identityData.qualificationLevel &&
+      identityData.hasMultipleCitizenships !== undefined &&
+      identityData.isUsCitizen !== undefined &&
+      identityData.hasForeignTaxObligations !== undefined &&
+      // complianceDetails required if any compliance flag is true
+      (!(identityData.hasMultipleCitizenships || identityData.isUsCitizen || identityData.hasForeignTaxObligations) ||
+       (identityData.complianceDetails && identityData.complianceDetails.trim().length > 0));
     
     // Passport validation removed - only National ID supported
     const isPassportValid = true;
@@ -1412,16 +1426,19 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     );
   }
 
-  // NEW: Employment Entry Step (Optional)
+  // NEW: Employment Entry Step (Required)
   if (state === 'employment_entry') {
+    const isValid = !!employmentData.employmentStatus;
+    
     return (
       <Shell
         title="Employment Information"
-        description="Step 11 of 11 (Optional)"
+        description="Step 11 of 11"
         primary="Continue to Review"
         onPrimary={() => setState('review')}
-        secondary="Skip"
-        onSecondary={() => setState('review')}
+        primaryDisabled={!isValid}
+        secondary="Back"
+        onSecondary={back}
         back={back}
         getCurrentStep={getCurrentStep}
         getProgressPercentage={getProgressPercentage}
@@ -1430,15 +1447,6 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           data={employmentData} 
           onChange={setEmploymentData}
         />
-        <Button 
-          variant="outlined" 
-          color="inherit" 
-          onClick={back}
-          fullWidth
-          sx={{ mt: 2 }}
-        >
-          Back
-        </Button>
       </Shell>
     );
   }

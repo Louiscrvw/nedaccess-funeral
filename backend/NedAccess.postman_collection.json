@@ -676,7 +676,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["integrations", "applications", "{{applicationId}}", "details"]
             },
-            "description": "Get full application details including answers, sections, documents, KYC session, identity, and comparisons. Requires scope: applications:read"
+            "description": "Get full application details including answers, sections, documents, KYC session, identity, comparisons, and KYC documents (kyc.documents). Requires scope: applications:read"
           }
         },
         {
@@ -791,6 +791,58 @@
               "path": ["integrations", "applications", "{{applicationId}}", "documents"]
             },
             "description": "List all documents for an application with metadata (type, size, mime type, upload date). Requires scope: documents:read"
+          }
+        },
+        {
+          "name": "Download Application Document",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/integrations/applications/{{applicationId}}/documents/{{docId}}/download",
+              "host": ["{{baseUrl}}"],
+              "path": ["integrations", "applications", "{{applicationId}}", "documents", "{{docId}}", "download"]
+            },
+            "description": "Direct download of an application document (proof_of_address, payslip, bank_statement). Use docId from top-level documents array. Requires scope: documents:read, applications:read"
+          }
+        },
+        {
+          "name": "Generate Application Document Link",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/integrations/applications/{{applicationId}}/documents/{{docId}}/link",
+              "host": ["{{baseUrl}}"],
+              "path": ["integrations", "applications", "{{applicationId}}", "documents", "{{docId}}", "link"]
+            },
+            "description": "Generate signed download URL for application document (10 min expiry). Requires scope: documents:read, applications:read"
+          }
+        },
+        {
+          "name": "Download KYC Document",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/integrations/applications/{{applicationId}}/kyc/documents/{{kycDocId}}/download",
+              "host": ["{{baseUrl}}"],
+              "path": ["integrations", "applications", "{{applicationId}}", "kyc", "documents", "{{kycDocId}}", "download"]
+            },
+            "description": "Direct download of a KYC document (ID front/back, selfie, certificate). Use docId from kyc.documents array in application details. Requires scope: documents:read, applications:read"
+          }
+        },
+        {
+          "name": "Generate KYC Document Link",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/integrations/applications/{{applicationId}}/kyc/documents/{{kycDocId}}/link",
+              "host": ["{{baseUrl}}"],
+              "path": ["integrations", "applications", "{{applicationId}}", "kyc", "documents", "{{kycDocId}}", "link"]
+            },
+            "description": "Generate signed download URL for KYC document (10 min expiry). Requires scope: documents:read, applications:read"
           }
         }
       ]

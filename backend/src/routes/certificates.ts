@@ -3,6 +3,8 @@ import crypto from 'crypto';
 import { config } from '../config/config';
 import { certificates as QCertificates } from '../queries';
 import { requireAuth } from '../middleware/auth';
+import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 
 const router = Router();
 
@@ -49,6 +51,12 @@ router.get('/verify/:certificateId', async (req: Request, res: Response) => {
       .digest('hex');
     
     if (sig !== expectedSig) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'invalid_certificate_signature',
+        metadata: { certificateId },
+      });
       return res.status(403).json({ 
         valid: false,
         message: 'Invalid signature - certificate may have been tampered with'
@@ -85,7 +93,7 @@ router.get('/verify/:certificateId', async (req: Request, res: Response) => {
       issuer: 'Nedbank Namibia'
     });
   } catch (error: any) {
-    console.error('[CERTIFICATE_VERIFY] Error:', error);
+    logger.error('Certificate verification failed', { err: error, certificateId, path: req.path });
     return res.status(500).json({ 
       error: 'verification_failed',
       message: 'Failed to verify certificate'
@@ -109,6 +117,13 @@ router.get('/download/:userId', requireAuth, async (req: Request, res: Response)
   // Security check: user can only download their own certificate
   const currentUserId = req.user?.id ? Number(req.user.id) : undefined;
   if (currentUserId !== userId && req.user?.roles?.includes('admin') === false) {
+    await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+      userId: String(req.user?.id),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+      path: req.path,
+      reason: 'unauthorized_certificate_download',
+      metadata: { requestedUserId: userId, currentUserId },
+    });
     return res.status(403).json({ 
       error: 'forbidden',
       message: 'You can only download your own certificate'
@@ -136,7 +151,7 @@ router.get('/download/:userId', requireAuth, async (req: Request, res: Response)
     // Send PDF buffer
     return res.send(cert.file_content);
   } catch (error: any) {
-    console.error('[CERTIFICATE_DOWNLOAD] Error:', error);
+    logger.error('Certificate download failed', { err: error, userId: String(userId), path: req.path });
     return res.status(500).json({ 
       error: 'download_failed',
       message: 'Failed to download certificate'

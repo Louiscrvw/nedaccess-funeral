@@ -88,34 +88,6 @@ function getProductIcon(iconName?: string) {
   return PRODUCT_ICON_MAP[iconName] || AccountBalanceIcon;
 }
 
-// Helper: Determine if field should be half-width on tablet+
-function shouldBeHalfWidth(field: any, allFields: any[], index: number): boolean {
-  // Short text fields that commonly appear together
-  const halfWidthTypes = ['text', 'alphanumeric', 'dropdown', 'date'];
-  
-  if (!halfWidthTypes.includes(field.type)) return false;
-  
-  // Common paired field patterns (case-insensitive matching)
-  const fieldKey = field.key?.toLowerCase() || '';
-  const fieldLabel = field.label?.toLowerCase() || '';
-  
-  const pairPatterns = [
-    ['first', 'last'],           // firstName, lastName
-    ['name', 'surname'],
-    ['street', 'city'],
-    ['postal', 'code'],
-    ['id', 'number'],
-    ['date', 'of', 'birth'],     // Can be paired with ID number
-    ['phone', 'mobile'],
-    ['email', 'confirm'],
-  ];
-  
-  // Check if this field matches any pair pattern
-  return pairPatterns.some(pattern => 
-    pattern.some(word => fieldKey.includes(word) || fieldLabel.includes(word))
-  );
-}
-
 // Wrapper for DependentDropdownField that works with plain state (non-react-hook-form)
 function DependentDropdownFieldWrapper({ 
   field, 
@@ -3534,7 +3506,11 @@ export function UnifiedApplicationFormPage() {
                   {/* Tablet/Desktop: Traditional tabs */}
                   <Tabs
                     value={currentSectionIndex}
-                    onChange={(_, newValue) => setCurrentSectionIndex(newValue)}
+                    onChange={(_, newValue) => {
+                      setCurrentSectionIndex(newValue);
+                      // Scroll to top when switching sections via tabs
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
                     variant="scrollable"
                     scrollButtons="auto"
                     sx={{ 
@@ -3614,12 +3590,12 @@ export function UnifiedApplicationFormPage() {
                         
                         <Box 
                           sx={{ 
-                            display: 'grid',
-                            gridTemplateColumns: { xs: '1fr', sm: 'repeat(12, 1fr)' },
+                            display: 'flex',
+                            flexDirection: 'column',
                             gap: { xs: 2, sm: 2.5, md: 3 }
                           }}
                         >
-                          {(Array.isArray(currentSection.fields) ? currentSection.fields : []).map((field: any, index: number) => {
+                          {(Array.isArray(currentSection.fields) ? currentSection.fields : []).map((field: any) => {
                             // Check field visibility
                             const fieldPath = `${currentSection.key}.${field.key}`;
                             const isVisible = fieldVisibility.get(fieldPath);
@@ -3627,16 +3603,8 @@ export function UnifiedApplicationFormPage() {
                             // Skip hidden fields
                             if (isVisible === false) return null;
                             
-                            // Determine if field should be half-width on larger screens
-                            const isHalfWidth = shouldBeHalfWidth(field, currentSection.fields, index);
-                            
                             return (
-                              <Box
-                                key={field.key}
-                                sx={{
-                                  gridColumn: { xs: 'span 1', sm: isHalfWidth ? 'span 6' : 'span 12' }
-                                }}
-                              >
+                              <Box key={field.key}>
                                 {/* Special handling for dependent dropdowns (Phase 3 will consolidate) */}
                                 {field.type === 'dropdown' && (field as any).dependsOn ? (
                                   <DependentDropdownFieldWrapper
@@ -3672,7 +3640,11 @@ export function UnifiedApplicationFormPage() {
                 >
                   <Button
                     variant="outlined"
-                    onClick={() => setCurrentSectionIndex(Math.max(0, currentSectionIndex - 1))}
+                    onClick={() => {
+                      setCurrentSectionIndex(Math.max(0, currentSectionIndex - 1));
+                      // Scroll to top for better UX, especially on mobile
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
                     disabled={currentSectionIndex === 0}
                     sx={{ 
                       order: { xs: 1, sm: 0 },
@@ -3707,6 +3679,8 @@ export function UnifiedApplicationFormPage() {
                         visibleSections.length - 1,
                         currentSectionIndex + 1
                       ));
+                      // Scroll to top for better UX, especially on mobile
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                     disabled={currentSectionIndex >= visibleSections.length - 1}
                     sx={{ 

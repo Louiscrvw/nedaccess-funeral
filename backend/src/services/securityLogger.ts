@@ -38,6 +38,9 @@ export enum SecurityEventType {
   INVALID_TOKEN = 'token.invalid',
   TOKEN_REFRESH_FAILED = 'token.refresh.failed',
   
+  // OTP Events
+  OTP_FAILED = 'auth.otp.failed',
+
   // Rate Limiting Events
   RATE_LIMIT_EXCEEDED = 'rate_limit.exceeded',
   
@@ -48,15 +51,15 @@ export enum SecurityEventType {
 }
 
 export interface SecurityEventContext {
-  userId?: string;
-  email?: string;
-  ip?: string;
-  userAgent?: string;
-  requestId?: string;
-  reason?: string;
-  path?: string;
-  method?: string;
-  metadata?: Record<string, any>;
+  userId?: string | undefined;
+  email?: string | undefined;
+  ip?: string | undefined;
+  userAgent?: string | undefined;
+  requestId?: string | undefined;
+  reason?: string | undefined;
+  path?: string | undefined;
+  method?: string | undefined;
+  metadata?: Record<string, any> | undefined;
 }
 
 /**

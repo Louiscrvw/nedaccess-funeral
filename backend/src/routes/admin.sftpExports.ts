@@ -4,6 +4,7 @@ import { ApplicationExportService } from '../services/applicationExportService';
 import { SftpService } from '../services/sftpService';
 import { z } from 'zod';
 import { sftpExports as QSftpExports } from '../queries';
+import { audit } from '../services/audit';
 
 const router = Router();
 
@@ -77,6 +78,15 @@ router.post('/sftp-exports/:id/retry', requireAuth, requireRole('admin'), async 
 
     await exportService.retryExport(exportId);
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'sftp.export.retry',
+      resourceType: 'sftp_export',
+      resourceId: exportId,
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, exportId },
+    });
     return res.json({ success: true, message: 'Export retry initiated' });
   } catch (error: any) {
     console.error('[SFTP Exports] Retry failed:', error);
@@ -93,10 +103,10 @@ router.post('/applications/:id/export-sftp', requireAuth, requireRole('admin'), 
     const applicationId = String(req.params.id);
     
     // Check if application exists and is submitted
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId, 'id, status');
+    const { getApplicationWithStatus } = await import('../queries/applications');
+    const result = await getApplicationWithStatus(Number(applicationId));
 
-    if (!result) {
+    if (!result || result.length === 0) {
       return res.status(404).json({ error: 'application_not_found' });
     }
 
@@ -104,6 +114,15 @@ router.post('/applications/:id/export-sftp', requireAuth, requireRole('admin'), 
     const { queueSftpExport } = await import('../services/sftpExportProcessor');
     await queueSftpExport(applicationId);
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'sftp.export.trigger',
+      resourceType: 'application',
+      resourceId: applicationId,
+      applicationId: applicationId,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, applicationId },
+    });
     return res.json({ success: true, message: 'Export queued successfully' });
   } catch (error: any) {
     console.error('[SFTP Exports] Manual export failed:', error);
@@ -185,6 +204,15 @@ router.post('/sftp-configurations', requireAuth, requireRole('admin'), async (re
         ipWhitelist: ipWhitelistJson
       });
 
+      await audit({
+        actorId: String(req.user!.id),
+        action: 'sftp.config.upsert',
+        resourceType: 'sftp_configuration',
+        resourceId: String(config.id),
+        applicationId: null,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        meta: { requestId: req.id, configId: config.id, operation: 'update' },
+      });
       return res.json({ success: true, message: 'Configuration updated', id: config.id });
     } else {
       // Create new configuration
@@ -209,6 +237,15 @@ router.post('/sftp-configurations', requireAuth, requireRole('admin'), async (re
         return res.status(500).json({ error: 'save_failed', message: 'Failed to create configuration' });
       }
       const newId = result[0].id;
+      await audit({
+        actorId: String(req.user!.id),
+        action: 'sftp.config.upsert',
+        resourceType: 'sftp_configuration',
+        resourceId: String(newId),
+        applicationId: null,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        meta: { requestId: req.id, configId: newId, operation: 'create' },
+      });
       return res.json({ success: true, message: 'Configuration created', id: newId });
     }
   } catch (error: any) {
@@ -243,6 +280,15 @@ router.post('/sftp-configurations/:id/test', requireAuth, requireRole('admin'), 
     const config = await sftpService.getConfig(productKeyForConfig);
     const result = await sftpService.testConnection(config);
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'sftp.config.test',
+      resourceType: 'sftp_configuration',
+      resourceId: configId,
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, configId },
+    });
     return res.json(result);
   } catch (error: any) {
     console.error('[SFTP Configs] Test failed:', error);
@@ -260,6 +306,15 @@ router.delete('/sftp-configurations/:id', requireAuth, requireRole('admin'), asy
     
     await QSftpExports.deleteSftpConfiguration(configId);
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'sftp.config.delete',
+      resourceType: 'sftp_configuration',
+      resourceId: configId,
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, configId },
+    });
     return res.json({ success: true, message: 'Configuration deleted' });
   } catch (error: any) {
     console.error('[SFTP Configs] Delete failed:', error);

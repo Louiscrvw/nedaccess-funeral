@@ -5,6 +5,7 @@ import { requireAuth, requireOwnerOrRole, requireKycSessionOwner, requireRole, b
 import { idempotency } from '../middleware/idempotency';
 import { AppDataSource } from '../config/typeorm.ops';
 import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
 import { getKycResult, runKyc } from '../services/kyc';
 import { generateCertificate } from '../services/certificate';
 import crypto from 'crypto';
@@ -35,12 +36,21 @@ router.get('/kyc/documents', requireAuth, blockAgents, async (req: Request, res:
       capture: row.capture_metadata ? JSON.parse(row.capture_metadata) : null
     }));
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'kyc.documents.list',
+      resourceType: 'kyc_documents',
+      resourceId: String(req.user!.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, count: documents.length },
+    });
     return res.json({ 
       items: documents,
       count: documents.length 
     });
   } catch (err) {
-    console.error(err);
+    logger.error('KYC documents list failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'kyc_documents_list_failed' });
   }
 });
@@ -58,24 +68,31 @@ router.get('/applications/:id/documents', requireAuth, async (req: Request, res:
     
     // Check unified applications table
     const QApplications = (await import('../queries')).applications;
-    const app = await QApplications.getApplicationByIdWithFields(
-      applicationId,
-      'id, user_id, created_by_agent_id, application_type'
-    );
+    const appResult = await QApplications.getApplicationOwnership(applicationId);
     
-    if (!app) {
-      console.log('[DOCUMENTS] Application not found:', applicationId);
+    if (!appResult || appResult.length === 0) {
+      logger.warn('Documents: application not found', { applicationId });
       return res.status(404).json({ error: 'application_not_found' });
     }
     
-    // Check authorization: user owns it OR agent created it OR admin/ops
+    const app = appResult[0];
+    
+    // Check authorization: user owns it OR agent created it OR agent has client access OR admin/ops
     const isOwner = String(app.user_id) === String(userId);
     const isCreatingAgent = app.created_by_agent_id && String(app.created_by_agent_id) === String(userId);
     const isAdmin = userRoles.includes('admin') || userRoles.includes('ops');
-    const isAuthorized = isOwner || isCreatingAgent || isAdmin;
+    
+    // For agents: also check if they have access to this client via agent_clients relationship
+    let hasClientAccess = false;
+    if (userRoles.includes('agent') && !isOwner && !isCreatingAgent && !isAdmin) {
+      const { hasAgentClientAccess } = await import('../services/agentClientService');
+      hasClientAccess = await hasAgentClientAccess(Number(userId), Number(app.user_id));
+    }
+    
+    const isAuthorized = isOwner || isCreatingAgent || isAdmin || hasClientAccess;
     
     if (!isAuthorized) {
-      console.log('[DOCUMENTS] User not authorized:', { userId, applicationId, applicationOwner: app.user_id, createdByAgent: app.created_by_agent_id });
+      logger.warn('Documents: user not authorized', { userId, applicationId });
       return res.status(403).json({ error: 'forbidden' });
     }
     
@@ -86,10 +103,10 @@ router.get('/applications/:id/documents', requireAuth, async (req: Request, res:
     const rowsResult: unknown = await QDocuments.getApplicationDocuments(applicationId, isAgentApp);
     const rows: any[] = Array.isArray(rowsResult) ? rowsResult : [];
     
-    console.log('[DOCUMENTS] Found documents for application:', { applicationId, isAgentApp, count: rows.length });
+    logger.debug('Documents found for application', { applicationId, isAgentApp, count: rows.length });
     return res.json({ items: rows });
   } catch (err) {
-    console.error('[DOCUMENTS] List documents failed:', err);
+    logger.error('List documents failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'application_documents_list_failed' });
   }
 });
@@ -144,7 +161,7 @@ router.get('/kyc/documents/:id/content', requireAuth, async (req: Request, res: 
     stream.on('error', () => res.status(404).json({ error: 'file_missing' }));
     stream.pipe(res);
   } catch (err) {
-    console.error(err);
+    logger.error('KYC document stream failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'kyc_document_stream_failed' });
   }
 });
@@ -173,7 +190,7 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, async (
       const apps: any[] = Array.isArray(appsResult) ? appsResult : [];
       
       if (!apps.length) {
-        console.log('[DOCUMENT_CONTENT] Application not found:', applicationId);
+        logger.warn('Document content: application not found', { applicationId });
         return res.status(404).json({ error: 'application_not_found' });
       }
       
@@ -185,12 +202,7 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, async (
       const isAuthorized = isOwner || isCreatingAgent;
       
       if (!isAuthorized) {
-        console.log('[DOCUMENT_CONTENT] User not authorized:', { 
-          userId, 
-          applicationId, 
-          ownerUserId: app.user_id,
-          createdByAgentId: app.created_by_agent_id
-        });
+        logger.warn('Document content: user not authorized', { userId, applicationId });
         return res.status(403).json({ error: 'forbidden' });
       }
     }
@@ -209,7 +221,7 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, async (
     if (row.file_content) {
       const fileBuffer = Buffer.from(row.file_content);
       res.setHeader('Content-Length', String(fileBuffer.length));
-      console.log('[DOCUMENT_CONTENT] Serving document from blob:', { applicationId, docId: params.data.docId });
+      logger.debug('Serving document from blob', { applicationId, docId: params.data.docId });
       return res.send(fileBuffer);
     }
     
@@ -222,10 +234,10 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, async (
     const localPath = decryptPath(fp);
     const stream = fs.createReadStream(localPath);
     stream.on('error', () => res.status(404).json({ error: 'file_missing' }));
-    console.log('[DOCUMENT_CONTENT] Serving document from file path:', { applicationId, docId: params.data.docId });
+    logger.debug('Serving document from file path', { applicationId, docId: params.data.docId });
     stream.pipe(res);
   } catch (err) {
-    console.error('[DOCUMENT_CONTENT] Serve document failed:', err);
+    logger.error('Serve document failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'application_document_stream_failed' });
   }
 });
@@ -272,7 +284,7 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req: Request, r
       const tempDocRow = tempDoc[0];
       
       // Re-validate file content for KYC documents (strict - images only)
-      console.log('[KYC_DOCUMENT] Re-validating file content from temp upload');
+      logger.debug('KYC document: re-validating file content from temp upload');
       
       const fileBuffer = Buffer.from(tempDocRow.file_content);
       const fileName = tempDocRow.original_name || 'kyc_document';
@@ -282,7 +294,7 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req: Request, r
       const allowedKycMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
       
       if (!allowedKycMimes.includes(claimedMimeType)) {
-        console.warn('[KYC_DOCUMENT] Invalid MIME type for KYC document:', {
+        logger.warn('KYC document: invalid MIME type', {
           docKey,
           claimedMimeType,
           allowedTypes: allowedKycMimes,
@@ -303,7 +315,7 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req: Request, r
       );
       
       if (!fileTypeValidation.isValid) {
-        console.warn('[KYC_DOCUMENT] File type validation failed:', {
+        logger.warn('KYC document: file type validation failed', {
           tempId,
           docKey,
           fileName,
@@ -335,7 +347,7 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req: Request, r
       const contentScan = scanFileContent(fileBuffer, fileTypeValidation.detectedMime!);
       
       if (contentScan.isDangerous) {
-        console.warn('[KYC_DOCUMENT] Dangerous content detected:', {
+        logger.warn('KYC document: dangerous content detected', {
           tempId,
           docKey,
           fileName,
@@ -363,7 +375,37 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req: Request, r
         });
       }
       
-      console.log('[KYC_DOCUMENT] File content validation passed');
+      logger.debug('KYC document: file content validation passed');
+      
+      // Check for existing replaceable document (not attached to active/passed sessions)
+      const replaceableResult = await QKycDocuments.getReplaceableKycDocument(
+        req.user!.id,
+        docKey
+      );
+      const replaceable = Array.isArray(replaceableResult) ? replaceableResult : [];
+      
+      if (replaceable.length > 0 && replaceable[0]) {
+        const oldDocId = replaceable[0].id;
+        logger.info('KYC document: replacing existing document', {
+          userId: req.user!.id,
+          docKey,
+          oldDocumentId: oldDocId,
+          tempId
+        });
+        
+        // Delete the old document
+        await QKycDocuments.deleteKycDocumentsByIds([oldDocId]);
+        
+        await audit({
+          actorId: req.user!.id,
+          action: 'kyc.document.replaced',
+          resourceType: 'user',
+          resourceId: String(req.user!.id),
+          applicationId: null,
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+          meta: { docKey, oldDocumentId: oldDocId, newTempId: tempId }
+        });
+      }
       
       // Create a new kyc_documents record with the file content from temp upload
       const insResult: unknown = await QKycDocuments.insertKycDocumentWithContent({
@@ -384,6 +426,35 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req: Request, r
     } 
     // Legacy approach: filePath or S3 (no file_content, store path)
     else {
+      // Check for existing replaceable document (legacy path)
+      const replaceableResult = await QKycDocuments.getReplaceableKycDocument(
+        req.user!.id,
+        docKey
+      );
+      const replaceable = Array.isArray(replaceableResult) ? replaceableResult : [];
+      
+      if (replaceable.length > 0 && replaceable[0]) {
+        const oldDocId = replaceable[0].id;
+        logger.info('KYC document: replacing existing document (legacy)', {
+          userId: req.user!.id,
+          docKey,
+          oldDocumentId: oldDocId
+        });
+        
+        // Delete the old document
+        await QKycDocuments.deleteKycDocumentsByIds([oldDocId]);
+        
+        await audit({
+          actorId: req.user!.id,
+          action: 'kyc.document.replaced',
+          resourceType: 'user',
+          resourceId: String(req.user!.id),
+          applicationId: null,
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+          meta: { docKey, oldDocumentId: oldDocId, legacy: true }
+        });
+      }
+      
       const storedPath = filePath ? encryptPath(filePath) : JSON.stringify({ kind: 's3', bucket: s3!.bucket, key: s3!.key });
       const insResult: unknown = await QKycDocuments.insertKycDocumentLegacy({
         userId: req.user!.id,
@@ -400,7 +471,7 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req: Request, r
     await audit({ actorId: req.user!.id, action: 'kyc.document.register', resourceType: 'user', resourceId: String(req.user!.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { docKey, mimeType, sizeBytes } });
     return res.status(201).json({ ok: true, kycDocumentId });
   } catch (err) {
-    console.error(err);
+    logger.error('KYC document register failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'kyc_document_register_failed' });
   }
 });
@@ -415,19 +486,19 @@ router.post('/kyc/sessions', requireAuth, idempotency(), async (req: Request, re
     const existingSessions: any[] = Array.isArray(existingSessionsResult) ? existingSessionsResult : [];
 
     if (existingSessions.length > 0) {
-      console.log(`🧹 Cleaning up ${existingSessions.length} incomplete KYC session(s) for user ${sessionUserId}`);
+      logger.info(`Cleaning up ${existingSessions.length} incomplete KYC session(s)`, { userId: sessionUserId });
       
       // First, NULL out document references to avoid FK constraint violations
       for (const oldSession of existingSessions) {
         if (oldSession && oldSession.id) {
           await QKycSessions.expireKycSession(oldSession.id);
-          console.log(`   ✅ Cleaned references and expired session ${oldSession.id}`);
+          logger.debug(`Cleaned references and expired session ${oldSession.id}`);
         }
       }
       
       // Now safe to delete documents (no FK constraints)
       await QKycDocuments.deleteUserKycDocuments(sessionUserId);
-      console.log(`   🧹 Deleted old KYC document(s) for clean restart`);
+      logger.debug('Deleted old KYC document(s) for clean restart');
       
       await audit({ 
         actorId: req.user!.id, 
@@ -493,7 +564,7 @@ router.post('/kyc/sessions', requireAuth, idempotency(), async (req: Request, re
       reused: false
     });
   } catch (err) {
-    console.error(err);
+    logger.error('KYC session create failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'kyc_create_failed' });
   }
 });
@@ -515,9 +586,9 @@ async function ensureSessionActive(sessionId: number): Promise<{ ok: boolean; co
 async function cleanupExpiredSessions() {
   try {
     const result = await QKycSessions.updateExpiredKycSessions();
-    console.log(`🧹 Cleaned up expired KYC sessions`);
+    logger.info('Cleaned up expired KYC sessions');
   } catch (error) {
-    console.error('Error cleaning up expired sessions:', error);
+    logger.error('Error cleaning up expired sessions', { err: error });
   }
 }
 
@@ -539,6 +610,15 @@ router.get('/kyc/sessions/current', requireAuth, async (req: Request, res: Respo
     }
 
     const session = activeSession[0];
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'kyc.session.view',
+      resourceType: 'kyc_session',
+      resourceId: String(session.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     res.json({
       id: session.id,
       sessionId: session.session_id,
@@ -555,7 +635,7 @@ router.get('/kyc/sessions/current', requireAuth, async (req: Request, res: Respo
       }
     });
   } catch (err) {
-    console.error(err);
+    logger.error('Get current session failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'get_current_session_failed' });
   }
 });
@@ -577,7 +657,7 @@ router.post('/kyc/sessions/cleanup', requireAuth, requireRole('admin', 'ops'), a
       message: 'Expired sessions cleaned up successfully'
     });
   } catch (err) {
-    console.error(err);
+    logger.error('Cleanup failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'cleanup_failed' });
   }
 });
@@ -620,7 +700,7 @@ router.post('/kyc/sessions/:id/attach', requireAuth, requireKycSessionOwner(), i
     await audit({ actorId: req.user!.id, action: 'kyc.attach', resourceType: 'user', resourceId: String(sess[0].user_id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { role: bodyParsed.data.role } });
     res.json({ ok: true, role: bodyParsed.data.role });
   } catch (err) {
-    console.error(err);
+    logger.error('KYC attach failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'kyc_attach_failed' });
   }
 });
@@ -730,8 +810,7 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
   
   // Log validation failures for debugging
   if (!bodyResult.success) {
-    console.error('[KYC API] Body validation failed:', JSON.stringify(bodyResult.error.issues, null, 2));
-    console.error('[KYC API] Received body keys:', Object.keys(req.body || {}));
+    logger.warn('KYC API body validation failed', { issues: bodyResult.error.issues, bodyKeys: Object.keys(req.body || {}) });
   }
   
   const manualIdentityData = bodyResult.success ? bodyResult.data?.manualIdentityData : undefined;
@@ -784,9 +863,9 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       try {
         const { upsertAddress } = await import('../services/addressService');
         await upsertAddress(req.user!.id, { ...addressData, addressType: 'RESIDENTIAL' });
-        console.log(`[KYC API] Saved residential address for user ${req.user!.id}`);
+        logger.debug('KYC API: saved residential address', { userId: req.user?.id });
       } catch (addrErr: any) {
-        console.error('[KYC API] Failed to save residential address:', addrErr.message);
+        logger.error('KYC API: failed to save residential address', { err: addrErr, userId: req.user?.id });
       }
     }
     
@@ -795,9 +874,9 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       try {
         const { upsertAddress } = await import('../services/addressService');
         await upsertAddress(req.user!.id, { ...postalAddressData, addressType: 'POSTAL' });
-        console.log(`[KYC API] Saved postal address for user ${req.user!.id}`);
+        logger.debug('KYC API: saved postal address', { userId: req.user?.id });
       } catch (postalErr: any) {
-        console.error('[KYC API] Failed to save postal address:', postalErr.message);
+        logger.error('KYC API: failed to save postal address', { err: postalErr, userId: req.user?.id });
       }
     }
     
@@ -806,9 +885,9 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       try {
         const { upsertContactDetails } = await import('../services/contactService');
         await upsertContactDetails(req.user!.id, contactData);
-        console.log(`[KYC API] Saved contact details for user ${req.user!.id}`);
+        logger.debug('KYC API: saved contact details', { userId: req.user?.id });
       } catch (contactErr: any) {
-        console.error('[KYC API] Failed to save contact details:', contactErr.message);
+        logger.error('KYC API: failed to save contact details', { err: contactErr, userId: req.user?.id });
       }
     }
     
@@ -817,9 +896,9 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       try {
         const { upsertEmployment } = await import('../services/employmentService');
         await upsertEmployment(req.user!.id, employmentData);
-        console.log(`[KYC API] Saved employment details for user ${req.user!.id}`);
+        logger.debug('KYC API: saved employment details', { userId: req.user?.id });
       } catch (empErr: any) {
-        console.error('[KYC API] Failed to save employment details:', empErr.message);
+        logger.error('KYC API: failed to save employment details', { err: empErr, userId: req.user?.id });
       }
     }
 
@@ -870,7 +949,7 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
         timeout: env.KYC_JOB_TIMEOUT
       });
       
-      console.log(`[KYC API] Queued job ${job.id} for session ${params.data.id}`);
+      logger.info('KYC API: queued job for session', { jobId: job.id, sessionId: params.data.id });
       
       // Return 202 Accepted with job info
       res.status(202).json({
@@ -881,7 +960,7 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
       });
     } else {
       // Fallback to synchronous processing
-      console.warn(`[KYC API] Redis unavailable, processing session ${params.data.id} synchronously`);
+      logger.warn('KYC API: Redis unavailable, processing session synchronously', { sessionId: params.data.id });
       
       await QKycSessions.updateKycSessionStatus(params.data.id, 'PROCESSING', new Date());
       
@@ -907,7 +986,7 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
             passed: finalStatus === 'PASSED'
           });
         } catch (emailError) {
-          console.error(`[KYC API] Failed to send email:`, emailError);
+          logger.error('KYC API: failed to send email', { err: emailError });
         }
         
         // Return completed result
@@ -917,14 +996,14 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
           status: finalStatus
         });
       } catch (err: any) {
-        console.error(`[KYC API] Synchronous processing failed:`, err);
+        logger.error('KYC API: synchronous processing failed', { err, userId: req.user?.id });
         await QKycSessions.updateKycSessionStatusWithNotes(params.data.id, 'FAILED', err.message);
         return res.status(500).json({ error: 'kyc_processing_failed', message: err.message });
       }
     }
     
   } catch (err: any) {
-    console.error('[KYC API] Error queueing job:', err);
+    logger.error('KYC API: error queueing job', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'kyc_queue_failed' });
   }
 });
@@ -949,6 +1028,15 @@ router.get('/kyc/sessions/:id/status', requireAuth, requireKycSessionOwner(), as
     // If completed, include full result
     if (result.status && ['PASSED', 'FAILED', 'PENDING_REVIEW'].includes(result.status)) {
       const fullResult = await getKycResult(params.data.id);
+      await audit({
+        actorId: String(req.user!.id),
+        action: 'kyc.session.status',
+        resourceType: 'kyc_session',
+        resourceId: String(params.data.id),
+        applicationId: null,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        meta: { requestId: req.id, status: result.status },
+      });
       return res.json({
         status: result.status,
         processedAt: result.processed_at,
@@ -958,6 +1046,15 @@ router.get('/kyc/sessions/:id/status', requireAuth, requireKycSessionOwner(), as
     }
     
     // Still processing
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'kyc.session.status',
+      resourceType: 'kyc_session',
+      resourceId: String(params.data.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, status: result.status },
+    });
     return res.json({
       status: result.status,
       completed: false,
@@ -967,7 +1064,7 @@ router.get('/kyc/sessions/:id/status', requireAuth, requireKycSessionOwner(), as
     });
     
   } catch (err) {
-    console.error('[KYC API] Error checking status:', err);
+    logger.error('KYC API: error checking status', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'status_check_failed' });
   }
 });
@@ -980,9 +1077,18 @@ router.get('/kyc/sessions/:id/result', requireAuth, requireKycSessionOwner(), as
     const active = await ensureSessionActive(params.data.id);
     if (!active.ok) return res.status(409).json({ error: active.code });
     const out = await getKycResult(params.data.id);
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'kyc.session.result',
+      resourceType: 'kyc_session',
+      resourceId: String(params.data.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     res.json(out);
   } catch (err) {
-    console.error(err);
+    logger.error('KYC result failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'kyc_result_failed' });
   }
 });
@@ -1004,8 +1110,7 @@ router.post('/kyc/sessions/:id/type', requireAuth, requireKycSessionOwner(), asy
     await audit({ actorId: req.user!.id, action: 'kyc.set_document_type', resourceType: 'kyc_session', resourceId: String(params.data.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { documentType: 'ID_CARD' } });
     res.json({ ok: true, documentType: 'ID_CARD' });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Set document type failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'set_document_type_failed' });
   }
 });
@@ -1060,7 +1165,7 @@ router.post('/kyc/sessions/:id/certificate', requireAuth, requireKycSessionOwner
 
     return res.status(201).json(out);
   } catch (err) {
-    console.error(err);
+    logger.error('Certificate generation failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'certificate_failed' });
   }
 });
@@ -1096,6 +1201,15 @@ router.get('/kyc/status', requireAuth, async (req: Request, res: Response) => {
     // 3. KYC not expired
     const isActuallyVerified = kycStatus === 'PASSED' && hasIdentity && !isExpired;
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'kyc.status.view',
+      resourceType: 'kyc_status',
+      resourceId: String(req.user!.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, kycStatus, verified: isActuallyVerified },
+    });
     return res.json({
       ok: true,
       verified: isActuallyVerified,
@@ -1107,8 +1221,7 @@ router.get('/kyc/status', requireAuth, async (req: Request, res: Response) => {
       maxAgeDays: days
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('KYC status failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'kyc_status_failed' });
   }
 });
@@ -1133,6 +1246,15 @@ router.get('/kyc/profile', requireAuth, async (req: Request, res: Response) => {
     const identResult: unknown = await QIdentities.getIdentityFormattedBySessionId(sessData.id);
     const ident: any[] = Array.isArray(identResult) ? identResult : [];
     const p = ident[0] || {};
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'kyc.profile.view',
+      resourceType: 'kyc_profile',
+      resourceId: String(req.user!.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, sessionId: sessData.id },
+    });
     return res.json({
       verified: true,
       status: 'PASSED',
@@ -1150,8 +1272,7 @@ router.get('/kyc/profile', requireAuth, async (req: Request, res: Response) => {
       },
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('KYC profile failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'kyc_profile_failed' });
   }
 });

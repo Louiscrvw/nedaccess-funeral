@@ -25,6 +25,15 @@ router.get('/ocr-reviews', requireAuth, requireRole('admin', 'ops'), async (req,
     // Get total count
     const countResult = await QOcrReviews.countOcrReviewsByStatus(statusFilter);
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'ocr.reviews.list',
+      resourceType: 'ocr_reviews',
+      resourceId: 'list',
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, status: statusFilter, count: reviews.length },
+    });
     res.json({
       reviews,
       pagination: {
@@ -63,6 +72,15 @@ router.get('/applications/:id/ocr-review', requireAuth, requireRole('admin', 'op
       query_results: doc.query_results ? JSON.parse(doc.query_results) : null
     }));
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'ocr.review.view',
+      resourceType: 'application',
+      resourceId: String(applicationId),
+      applicationId: String(applicationId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, applicationId },
+    });
     res.json({
       application: app[0],
       review: review.length > 0 ? {

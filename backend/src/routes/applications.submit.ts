@@ -17,10 +17,9 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
   const applicationId = Number(req.params.id);
   const force = String(req.query.force || 'false') === 'true';
   try {
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId, 'id, product_id, status');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
-    const app = result.app;
+    const result = await QApplications.getApplicationWithStatus(applicationId);
+    if (!result || result.length === 0) return res.status(404).json({ error: 'application_not_found' });
+    const app = result[0];
     // Always use unified applications table
     const tableName = 'applications';
     
@@ -57,7 +56,7 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
       scalarCount: Object.keys(data.scalars).length,
       sectionCount: Object.keys(data.sections).length,
       documentCount: data.documents.length,
-      isAgentApp: result.isAgentApplication,
+      isAgentApp: result[0].application_type === 'AGENT',
       productKey,
       scalarKeys: Object.keys(data.scalars).slice(0, 10), // Show first 10 for debugging
       sectionKeys: Object.keys(data.sections)
@@ -114,10 +113,11 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
     await qr.startTransaction();
     
     try {
+      const isAgentApplication = result[0].application_type === 'AGENT';
       await QApplications.updateApplicationSubmission(
         applicationId,
         JSON.stringify(snapshot),
-        result.isAgentApplication,
+        isAgentApplication,
         qr
       );
 
@@ -126,7 +126,7 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
       const statusExists = await QApplications.checkApplicationAnswerExists(
         applicationId,
         'app.status',
-        result.isAgentApplication,
+        isAgentApplication,
         qr
       );
       if (statusExists && statusExists.length) {
@@ -134,7 +134,7 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
           applicationId,
           'app.status',
           statusVal,
-          result.isAgentApplication,
+          isAgentApplication,
           qr
         );
       } else {
@@ -142,7 +142,7 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
           applicationId,
           'app.status',
           statusVal,
-          result.isAgentApplication,
+          isAgentApplication,
           qr
         );
       }
@@ -183,7 +183,7 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
             String(prod[0].key_slug),
             applicationId,
             req.user!.id,
-            result.isAgentApplication,
+            isAgentApplication,
             qr
           );
           
@@ -309,6 +309,15 @@ router.get('/:id', requireAuth, async (req, res) => {
       }
     }
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'application.view',
+      resourceType: 'application',
+      resourceId: String(applicationId),
+      applicationId: String(applicationId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     return res.json({
       application: {
         id: app.id,

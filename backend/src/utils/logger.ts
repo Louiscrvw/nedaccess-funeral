@@ -3,14 +3,14 @@
  */
 
 export interface LogContext {
-  requestId?: string;
-  userId?: string;
-  ip?: string;
-  method?: string;
-  path?: string;
-  statusCode?: number;
-  durationMs?: number;
-  error?: unknown; // Accept any error type, will be converted internally
+  requestId?: string | undefined;
+  userId?: string | undefined;
+  ip?: string | undefined;
+  method?: string | undefined;
+  path?: string | undefined;
+  statusCode?: number | undefined;
+  durationMs?: number | undefined;
+  error?: unknown;
   [key: string]: any;
 }
 

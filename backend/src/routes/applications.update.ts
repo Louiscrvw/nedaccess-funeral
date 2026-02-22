@@ -9,6 +9,8 @@ import { applications as QApplications } from '../queries';
 import { fetchFormByProductId, flattenScalarFieldMap } from '../services/forms';
 import { collectCurrentAnswers } from '../services/validation';
 import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 import { getWorkflowDefinition, getOrInitWorkflowInstance } from '../services/workflow';
 import { validateDropdownValue } from '../utils/validateDropdownValue';
 
@@ -106,7 +108,7 @@ router.put('/:id',
   limiter, 
   skipKycForAgents(),
   async (req, res) => {
-    console.log('[APPLICATION_UPDATE] PUT /:id route HIT!', { id: req.params.id, body: req.body });
+    logger.debug('PUT application update route hit', { applicationId: req.params.id, userId: req.user?.id });
     
     const parse = updateBodySchema.safeParse(req.body);
     if (!parse.success) {
@@ -155,6 +157,13 @@ router.put('/:id',
       const roleAllowed = (state.editableBy || []).length === 0 || roles.some((r) => (state.editableBy || []).includes(r));
       
       if (!roleAllowed) {
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+          userId: String(req.user?.id),
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+          path: req.path,
+          reason: 'forbidden_workflow_state_edit',
+          metadata: { applicationId: req.params.id, currentState: inst.current_state, userRoles: roles },
+        });
         return res.status(403).json({ 
           error: 'forbidden_state_edit',
           message: `Current workflow state (${inst.current_state}) does not allow editing by your role`
@@ -257,14 +266,17 @@ router.put('/:id',
             await qr.release();
             return res.status(409).json({ 
               error: 'invalid_status_transition',
-              message: `Cannot transition from ${app.status} to ${status}`,
-              currentStatus: app.status,
+              message: `Cannot transition from ${inst.current_state} to ${status}`,
+              currentStatus: inst.current_state,
               requestedStatus: status
             });
           }
 
-          // Update application status
-          await QApplications.updateApplicationStatus(applicationId, status, false, qr);
+          // Update workflow instance state
+          await qr.manager.query(
+            `UPDATE workflow_instances SET current_state = @0, updated_at = GETUTCDATE() WHERE application_id = @1`,
+            [status, applicationId]
+          );
 
           // Persist status as an answer for workflow-aware visibility
           const statusVal = JSON.stringify(status);
@@ -334,7 +346,7 @@ router.put('/:id',
             await attemptAutoTransition(productKey, applicationId, req.user!.id, req.user!.roles || []);
           }
         } catch (wfErr) {
-          console.warn('[WORKFLOW] Auto-transition check failed:', wfErr);
+          logger.warn('Auto-transition check failed', { err: wfErr, applicationId, userId: req.user?.id });
         }
 
         // If status changed to SUBMITTED, trigger OCR
@@ -343,7 +355,7 @@ router.put('/:id',
             const { triggerDocumentOcr } = await import('../services/documentOcrTrigger');
             await triggerDocumentOcr(applicationId, 'SUBMITTED');
           } catch (ocrErr) {
-            console.warn('[OCR] Trigger failed on status change to SUBMITTED:', ocrErr);
+            logger.warn('OCR trigger failed on status change to SUBMITTED', { err: ocrErr, applicationId });
           }
           
           // Generate signature documents (after workflow, same as submit endpoint)
@@ -353,7 +365,7 @@ router.put('/:id',
               const data = await collectCurrentAnswers(applicationId);
               await generateSignatureDocuments(applicationId, productKey, data);
             } catch (docErr) {
-              console.warn('[SIGNATURE_DOCS] Generation failed:', docErr);
+              logger.warn('Signature document generation failed', { err: docErr, applicationId, productKey });
               // Don't fail submission if document generation fails
             }
           }
@@ -376,11 +388,7 @@ router.put('/:id',
       }
 
     } catch (err) {
-      console.error('[APPLICATION_UPDATE] Update failed:', {
-        applicationId,
-        error: err instanceof Error ? err.message : String(err),
-        stack: err instanceof Error ? err.stack : undefined
-      });
+      logger.error('Application update failed', { err, applicationId, userId: req.user?.id, path: req.path });
       return res.status(500).json({ error: 'update_failed' });
     }
   }

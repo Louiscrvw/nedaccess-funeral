@@ -5,6 +5,23 @@
 
 import { transitionWorkflow } from './workflow';
 
+export class WorkflowTransitionError extends Error {
+  readonly currentState: string;
+  readonly targetStatus: string;
+  readonly validNextStates: string[];
+
+  constructor(currentState: string, targetStatus: string, validNextStates: string[]) {
+    super(
+      `Invalid transition: Cannot move from ${currentState} to ${targetStatus}. ` +
+        `Valid next states: ${validNextStates.join(', ') || 'none'}.`
+    );
+    this.name = 'WorkflowTransitionError';
+    this.currentState = currentState;
+    this.targetStatus = targetStatus;
+    this.validNextStates = validNextStates;
+  }
+}
+
 export interface StatusTransitionOptions {
   applicationId: number;
   targetStatus: string;
@@ -104,11 +121,7 @@ export async function transitionApplicationStatus(
       const state = def.states.find((s) => s.key === currentState);
       const validTransitions = state?.transitions?.map((t) => t.to) || [];
 
-      throw new Error(
-        `Invalid transition: Cannot move from ${currentState} to ${targetStatus}. ` +
-          `Valid next states: ${validTransitions.join(', ') || 'none'}. ` +
-          `Use force=true query parameter to override (not recommended).`
-      );
+      throw new WorkflowTransitionError(currentState, targetStatus, validTransitions);
     }
 
     if (force && !transition) {
@@ -118,14 +131,13 @@ export async function transitionApplicationStatus(
       );
 
       // Force update (fallback to old behavior with warning)
-      const { applications: QApplications } = await import('../queries');
       const { applicationAnswers: QAnswers } = await import('../queries');
 
-      await QApplications.updateApplicationStatusForIntegration(applicationId, targetStatus);
       await QAnswers.upsertApplicationAnswer(applicationId, 'app.status', JSON.stringify(targetStatus));
 
-      // Manually update workflow instance
+      // Manually update workflow instance (all queries must use qr to avoid deadlock)
       const { workflow: QWorkflow } = await import('../queries');
+      const { runQuery } = await import('../queries/base');
       const { AppDataSource } = await import('../config/typeorm.ops');
       if (!AppDataSource.isInitialized) await AppDataSource.initialize();
       const qr = AppDataSource.createQueryRunner();
@@ -134,8 +146,8 @@ export async function transitionApplicationStatus(
       try {
         await QWorkflow.updateWorkflowInstanceState(instance.id, targetStatus, qr);
         
-        // Update context_json to track force mode usage
-        await AppDataSource.query(
+        // Update context_json to track force mode usage (use qr to stay in same transaction)
+        await runQuery(
           'UPDATE workflow_instances SET context_json = @0, updated_at = GETUTCDATE() WHERE id = @1',
           [
             JSON.stringify({ 
@@ -144,7 +156,8 @@ export async function transitionApplicationStatus(
               notes 
             }),
             instance.id
-          ]
+          ],
+          qr
         );
         
         await QWorkflow.insertWorkflowEvent(
@@ -199,6 +212,10 @@ export async function transitionApplicationStatus(
       message: `Successfully transitioned from ${currentState} to ${targetStatus}`,
     };
   } catch (err: any) {
+    // Re-throw WorkflowTransitionError as-is so route handlers can return 400 with structured response
+    if (err instanceof WorkflowTransitionError) {
+      throw err;
+    }
     throw new Error(`Workflow transition failed: ${err.message}`);
   }
 }

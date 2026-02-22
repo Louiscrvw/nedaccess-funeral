@@ -62,6 +62,23 @@ export class Identity {
   @Column({ name: 'spouse_date_of_birth', type: 'date', nullable: true })
   spouseDateOfBirth!: string | null;
 
+  // Qualification Level
+  @Column({ name: 'qualification_level', type: 'nvarchar', length: 50, nullable: true })
+  qualificationLevel!: string | null;
+
+  // Compliance fields
+  @Column({ name: 'has_multiple_citizenships', type: 'bit', nullable: true })
+  hasMultipleCitizenships!: boolean | null;
+
+  @Column({ name: 'is_us_citizen', type: 'bit', nullable: true })
+  isUsCitizen!: boolean | null;
+
+  @Column({ name: 'has_foreign_tax_obligations', type: 'bit', nullable: true })
+  hasForeignTaxObligations!: boolean | null;
+
+  @Column({ name: 'compliance_details', type: 'nvarchar', length: 1000, nullable: true })
+  complianceDetails!: string | null;
+
   @Column({ name: 'id_type', type: 'nvarchar', length: 50, nullable: true })
   idType!: string | null;
 

@@ -45,25 +45,24 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
   return (
     <Box sx={{ width: '100%', maxWidth: 600, mx: 'auto' }}>
       <Typography variant="h5" sx={{ mb: 1, fontWeight: 600 }}>
-        Employment Information
+        Employment Information (Required)
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        This information is optional but helps us process your applications faster
+        Please provide your employment status for compliance purposes
       </Typography>
 
       <Alert severity="info" sx={{ mb: 3 }}>
-        You can skip this step if you prefer. Employment details can be provided later when applying for financial products.
+        At minimum, please select your employment status below.
       </Alert>
 
       <Stack spacing={3}>
-        <FormControl fullWidth size="small">
+        <FormControl fullWidth size="small" required>
           <InputLabel>Employment Status</InputLabel>
           <Select
             value={data.employmentStatus || ''}
             onChange={(e) => handleChange('employmentStatus', e.target.value)}
             label="Employment Status"
           >
-            <MenuItem value="">Select status</MenuItem>
             <MenuItem value="EMPLOYED">Employed</MenuItem>
             <MenuItem value="SELF_EMPLOYED">Self-Employed</MenuItem>
             <MenuItem value="UNEMPLOYED">Unemployed</MenuItem>

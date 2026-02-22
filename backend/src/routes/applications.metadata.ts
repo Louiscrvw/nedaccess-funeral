@@ -3,6 +3,9 @@ import rateLimit from 'express-rate-limit';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { skipKycForAgents } from '../middleware/agent';
 import { applications as QApplications } from '../queries';
+import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 
 const router = Router();
 
@@ -29,21 +32,27 @@ router.get(
 
     try {
       // Determine if this is an agent application
-      const { lookupApplication } = await import('../queries/applications');
-      const result = await lookupApplication(applicationId, 'id, user_id, api_metadata');
+      const result = await QApplications.getApplicationMetadata(applicationId);
       
-      if (!result) {
+      if (!result || result.length === 0) {
         return res.status(404).json({ 
           error: 'application_not_found',
           message: `Application ${applicationId} not found` 
         });
       }
 
-      const app = result.app;
-      const isAgentApplication = result.isAgentApplication;
+      const app = result[0];
+      const isAgentApplication = result[0].application_type === 'AGENT';
 
       // Verify ownership
       if (!isAgentApplication && req.user?.id !== app.user_id) {
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+          userId: String(req.user?.id),
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+          path: req.path,
+          reason: 'unauthorized_application_access',
+          metadata: { applicationId, action: 'metadata.read' },
+        });
         return res.status(403).json({ 
           error: 'forbidden',
           message: 'You do not have permission to access this application' 
@@ -54,6 +63,13 @@ router.get(
       if (isAgentApplication) {
         const agentRows = await QApplications.getAgentIdFromAgentApplication(applicationId);
         if (agentRows.length === 0 || agentRows[0].agent_id !== req.user?.id) {
+          await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+            userId: String(req.user?.id),
+            ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+            path: req.path,
+            reason: 'agent_unauthorized_application_access',
+            metadata: { applicationId, action: 'metadata.read' },
+          });
           return res.status(403).json({ 
             error: 'forbidden',
             message: 'You do not have permission to access this application' 
@@ -70,7 +86,7 @@ router.get(
       });
 
     } catch (error: any) {
-      console.error(`Error fetching metadata for application ${applicationId}:`, error);
+      logger.error('Error fetching application metadata', { err: error, applicationId, userId: req.user?.id, path: req.path });
       return res.status(500).json({
         error: 'metadata_fetch_failed',
         message: 'Failed to fetch api_metadata',
@@ -105,21 +121,27 @@ router.patch(
 
     try {
       // Determine if this is an agent application
-      const { lookupApplication } = await import('../queries/applications');
-      const result = await lookupApplication(applicationId, 'id, user_id, api_metadata');
+      const result = await QApplications.getApplicationMetadata(applicationId);
       
-      if (!result) {
+      if (!result || result.length === 0) {
         return res.status(404).json({ 
           error: 'application_not_found',
           message: `Application ${applicationId} not found` 
         });
       }
 
-      const app = result.app;
-      const isAgentApplication = result.isAgentApplication;
+      const app = result[0];
+      const isAgentApplication = result[0].application_type === 'AGENT';
 
       // Verify ownership
       if (!isAgentApplication && req.user?.id !== app.user_id) {
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+          userId: String(req.user?.id),
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+          path: req.path,
+          reason: 'unauthorized_application_access',
+          metadata: { applicationId, action: 'metadata.update' },
+        });
         return res.status(403).json({ 
           error: 'forbidden',
           message: 'You do not have permission to access this application' 
@@ -130,6 +152,13 @@ router.patch(
       if (isAgentApplication) {
         const agentRows = await QApplications.getAgentIdFromAgentApplication(applicationId);
         if (agentRows.length === 0 || agentRows[0].agent_id !== req.user?.id) {
+          await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+            userId: String(req.user?.id),
+            ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+            path: req.path,
+            reason: 'agent_unauthorized_application_access',
+            metadata: { applicationId, action: 'metadata.update' },
+          });
           return res.status(403).json({ 
             error: 'forbidden',
             message: 'You do not have permission to access this application' 
@@ -146,14 +175,23 @@ router.patch(
       // Save back to database
       await QApplications.updateApplicationMetadata(applicationId, merged, isAgentApplication);
 
-      return res.json({
-        success: true,
-        applicationId,
-        metadata: merged,
-      });
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'application.metadata.update',
+      resourceType: 'application',
+      resourceId: String(applicationId),
+      applicationId: String(applicationId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
+    return res.json({
+      success: true,
+      applicationId,
+      metadata: merged,
+    });
 
     } catch (error: any) {
-      console.error(`Error updating metadata for application ${applicationId}:`, error);
+      logger.error('Error updating application metadata', { err: error, applicationId, userId: req.user?.id, path: req.path });
       return res.status(500).json({
         error: 'metadata_update_failed',
         message: 'Failed to update api_metadata',
@@ -177,27 +215,36 @@ router.delete(
 
     try {
       // Determine if this is an agent application
-      const { lookupApplication } = await import('../queries/applications');
-      const result = await lookupApplication(applicationId, 'id');
+      const result = await QApplications.getApplicationTypeInfo(applicationId);
       
-      if (!result) {
+      if (!result || result.length === 0) {
         return res.status(404).json({ 
           error: 'application_not_found',
           message: `Application ${applicationId} not found` 
         });
       }
 
+      const isAgentApplication = result[0].application_type === 'AGENT';
       // Clear metadata
-      await QApplications.clearApplicationMetadata(applicationId, result.isAgentApplication);
+      await QApplications.clearApplicationMetadata(applicationId, isAgentApplication);
 
-      return res.json({
-        success: true,
-        applicationId,
-        message: 'api_metadata cleared',
-      });
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'application.metadata.delete',
+      resourceType: 'application',
+      resourceId: String(applicationId),
+      applicationId: String(applicationId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
+    return res.json({
+      success: true,
+      applicationId,
+      message: 'api_metadata cleared',
+    });
 
     } catch (error: any) {
-      console.error(`Error clearing metadata for application ${applicationId}:`, error);
+      logger.error('Error clearing application metadata', { err: error, applicationId, userId: req.user?.id, path: req.path });
       return res.status(500).json({
         error: 'metadata_clear_failed',
         message: 'Failed to clear api_metadata',

@@ -24,6 +24,8 @@ import {
   Edit,
   Cancel as CancelIcon,
   WarningAmber as WarningAmberIcon,
+  LocalOffer as LocalOfferIcon,
+  CheckCircle as CheckCircleIcon,
 } from '@mui/icons-material';
 import { AgentApi, ApplicationsApi } from '../lib/api';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
@@ -83,6 +85,13 @@ export default function AgentApplicationDetailPage() {
     enabled: !!id,
   });
 
+  // Fetch offer details if application is in OFFERED or APPROVED status
+  const offerQuery = useQuery({
+    queryKey: ['agentApplicationOffer', id],
+    queryFn: () => AgentApi.getClientApplicationOffer(id!),
+    enabled: !!id && !!appQuery.data && (appQuery.data.status === 'OFFERED' || appQuery.data.status === 'APPROVED'),
+  });
+
   /**
    * Check if application can be edited
    * Only DRAFT, RETURNED, APPLICATION, and PENDING_CORRECTION statuses allow editing
@@ -113,7 +122,28 @@ export default function AgentApplicationDetailPage() {
     } finally {
       setIsCancelling(false);
     }
+  }
+
+  async function handleOfferResponse(decision: 'ACCEPT' | 'REJECT') {
+    if (!id) return;
+    
+    const message = decision === 'ACCEPT' 
+      ? 'Are you sure you want to accept this offer on behalf of your client?' 
+      : 'Are you sure you want to decline this offer?';
+    
+    if (!window.confirm(message)) return;
+    
+    try {
+      await AgentApi.respondToClientOffer(id, decision);
+      queryClient.invalidateQueries({ queryKey: ['agentApplicationOffer', id] });
+      queryClient.invalidateQueries({ queryKey: ['agentApplication', id] });
+      queryClient.invalidateQueries({ queryKey: ['agentApplications'] });
+      showSuccess(`Offer ${decision.toLowerCase()}ed successfully`, 'offer');
+    } catch (err: any) {
+      showError(err?.response?.data?.message || `Failed to ${decision.toLowerCase()} offer`, 'offer');
+      logger.application(`Failed to ${decision.toLowerCase()} offer`, { id, error: String(err) });
     }
+  }
 
   if (appQuery.isLoading) {
     return (
@@ -185,6 +215,121 @@ export default function AgentApplicationDetailPage() {
           >
             Edit Application
           </Button>
+        </Alert>
+      )}
+
+      {/* Offer Card - Show prominently if offer exists and no decision */}
+      {offerQuery.data && !offerQuery.data.user_decision && (
+        <Card sx={{ 
+          background: (t) => `linear-gradient(135deg, ${t.palette.success.light} 0%, ${t.palette.success.main} 100%)`,
+          color: 'white',
+          border: '3px solid',
+          borderColor: 'success.dark',
+          mb: 3
+        }}>
+          <CardContent>
+            <Stack spacing={2}>
+              <Stack direction="row" alignItems="center" spacing={1.5}>
+                <LocalOfferIcon sx={{ fontSize: 32 }} />
+                <Typography variant="h5" sx={{ fontWeight: 700 }}>
+                  Loan Offer for {app.clientEmail}
+                </Typography>
+              </Stack>
+              
+              <Box sx={{ bgcolor: 'rgba(255,255,255,0.2)', p: 2, borderRadius: 1 }}>
+                <Typography variant="h4" sx={{ fontWeight: 700 }}>
+                  N${offerQuery.data.approved_amount?.toLocaleString()}
+                </Typography>
+                <Typography>Approved Amount</Typography>
+              </Box>
+              
+              <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+                <Box>
+                  <Typography variant="body2" sx={{ opacity: 0.9 }}>Interest Rate</Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                    {offerQuery.data.interest_rate}%
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography variant="body2" sx={{ opacity: 0.9 }}>Loan Term</Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                    {offerQuery.data.loan_term_months} months
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography variant="body2" sx={{ opacity: 0.9 }}>Monthly Payment</Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                    N${offerQuery.data.monthly_payment?.toLocaleString()}
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography variant="body2" sx={{ opacity: 0.9 }}>Expires</Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                    {new Date(offerQuery.data.expires_at).toLocaleDateString()}
+                  </Typography>
+                </Box>
+              </Box>
+              
+              {offerQuery.data.notes && (
+                <Alert severity="info" sx={{ bgcolor: 'rgba(255,255,255,0.9)' }}>
+                  <AlertTitle sx={{ color: 'text.primary', fontWeight: 700 }}>
+                    Credit Team Notes
+                  </AlertTitle>
+                  <Typography variant="body2" color="text.primary">
+                    {offerQuery.data.notes}
+                  </Typography>
+                </Alert>
+              )}
+              
+              <Stack direction="row" spacing={2}>
+                <Button 
+                  variant="contained" 
+                  size="large" 
+                  fullWidth
+                  startIcon={<CheckCircleIcon />}
+                  onClick={() => handleOfferResponse('ACCEPT')}
+                  sx={{ 
+                    bgcolor: 'white', 
+                    color: 'success.dark',
+                    '&:hover': { bgcolor: 'rgba(255,255,255,0.9)' }
+                  }}
+                >
+                  Accept on Behalf of Client
+                </Button>
+                <Button 
+                  variant="outlined" 
+                  size="large" 
+                  fullWidth
+                  onClick={() => handleOfferResponse('REJECT')}
+                  sx={{ 
+                    borderColor: 'white', 
+                    color: 'white',
+                    '&:hover': { 
+                      borderColor: 'white',
+                      bgcolor: 'rgba(255,255,255,0.1)'
+                    }
+                  }}
+                >
+                  Decline Offer
+                </Button>
+              </Stack>
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Decision Confirmation Card */}
+      {offerQuery.data && offerQuery.data.user_decision && (
+        <Alert 
+          severity={offerQuery.data.user_decision === 'ACCEPT' ? 'success' : 'info'} 
+          sx={{ mb: 3 }}
+        >
+          <AlertTitle sx={{ fontWeight: 700 }}>
+            Offer {offerQuery.data.user_decision === 'ACCEPT' ? 'Accepted' : 'Declined'}
+          </AlertTitle>
+          <Typography>
+            You {offerQuery.data.user_decision === 'ACCEPT' ? 'accepted' : 'declined'} this offer on behalf of your client on {new Date(offerQuery.data.decision_date).toLocaleString()}.
+          </Typography>
         </Alert>
       )}
 

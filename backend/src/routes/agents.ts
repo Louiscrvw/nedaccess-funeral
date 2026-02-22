@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { audit } from '../services/audit';
 import { idempotency } from '../middleware/idempotency';
+import { getOrInitWorkflowInstance } from '../services/workflow';
+import { logger } from '../utils/logger';
 import { 
 	applications as QApplications,
 	products as QProducts,
@@ -189,6 +191,18 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), 
     });
     const newId = Number(result[0]?.id);
 
+    // Get product key if not provided (needed for workflow initialization)
+    let pkey = productKey;
+    if (!pkey) {
+      const prodRows = await QApplications.getProductKeyById(pid);
+      pkey = prodRows[0]?.key_slug;
+    }
+
+    // Initialize workflow instance immediately to ensure status is never NULL
+    if (pkey) {
+      await getOrInitWorkflowInstance(pkey, newId);
+    }
+
     await audit({
       actorId: req.user!.id,
       action: 'applications.create',
@@ -296,6 +310,123 @@ router.get('/clients/:clientId/applications', requireAuth, requireRole('agent', 
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'applications_fetch_failed' });
+  }
+});
+
+// GET /agents/applications/:id/offer - Get offer details for client application
+router.get('/applications/:id/offer', requireAuth, requireRole('agent'), async (req, res) => {
+  try {
+    const applicationId = Number(req.params.id);
+    const agentId = req.user!.id;
+    
+    if (isNaN(applicationId) || applicationId <= 0) {
+      return res.status(400).json({ error: 'invalid_id' });
+    }
+    
+    // Verify agent created this application or has client access
+    const app = await QApplications.getApplicationOwnership(applicationId);
+    if (!app || app.length === 0) {
+      return res.status(404).json({ error: 'application_not_found' });
+    }
+    
+    const isCreator = Number(app[0].created_by_agent_id) === Number(agentId);
+    if (!isCreator) {
+      // Check agent_clients relationship
+      const { hasAgentClientAccess } = await import('../services/agentClientService');
+      const hasAccess = await hasAgentClientAccess(Number(agentId), Number(app[0].user_id));
+      if (!hasAccess) {
+        return res.status(403).json({ error: 'forbidden' });
+      }
+    }
+    
+    // Get offer
+    const offer = await QApplications.getOfferFromApplication(applicationId);
+    if (!offer) {
+      return res.status(404).json({ error: 'offer_not_found' });
+    }
+    
+    return res.json(offer);
+  } catch (error) {
+    logger.error('[AGENT] Get offer failed:', { error: error instanceof Error ? error.message : String(error) });
+    return res.status(500).json({ error: 'server_error' });
+  }
+});
+
+// POST /agents/applications/:id/offer/respond - Respond to loan offer on behalf of client
+router.post('/applications/:id/offer/respond', requireAuth, requireRole('agent'), async (req, res) => {
+  try {
+    const applicationId = Number(req.params.id);
+    const agentId = req.user!.id;
+    const { decision } = req.body;
+    
+    if (isNaN(applicationId) || applicationId <= 0) {
+      return res.status(400).json({ error: 'invalid_id' });
+    }
+    
+    if (!['ACCEPT', 'REJECT'].includes(decision)) {
+      return res.status(400).json({ error: 'invalid_decision' });
+    }
+    
+    // Verify agent access
+    const app = await QApplications.getApplicationOwnership(applicationId);
+    if (!app || app.length === 0) {
+      return res.status(404).json({ error: 'application_not_found' });
+    }
+    
+    const isCreator = Number(app[0].created_by_agent_id) === Number(agentId);
+    if (!isCreator) {
+      const { hasAgentClientAccess } = await import('../services/agentClientService');
+      const hasAccess = await hasAgentClientAccess(Number(agentId), Number(app[0].user_id));
+      if (!hasAccess) {
+        return res.status(403).json({ error: 'forbidden' });
+      }
+    }
+    
+    // Get offer
+    const offer = await QApplications.getOfferFromApplication(applicationId);
+    if (!offer) {
+      return res.status(404).json({ error: 'offer_not_found' });
+    }
+    
+    if (offer.user_decision) {
+      return res.status(400).json({ error: 'already_decided', message: `Offer was already ${offer.user_decision.toLowerCase()}ed` });
+    }
+    
+    // Check if offer is expired
+    const now = new Date();
+    const expiresAt = offer.expires_at ? new Date(offer.expires_at) : null;
+    if (expiresAt && expiresAt < now) {
+      return res.status(400).json({ error: 'offer_expired', message: 'This offer has expired' });
+    }
+    
+    // Save decision
+    await QApplications.saveOfferDecision(applicationId, decision);
+    
+    // Get product key for workflow transition
+    const appWithProduct = await QApplications.getApplicationByIdWithProduct(applicationId);
+    if (!appWithProduct || appWithProduct.length === 0) {
+      return res.status(404).json({ error: 'application_not_found' });
+    }
+    const productKey = appWithProduct[0].productKey;
+    
+    // Transition workflow
+    const { transitionWorkflow } = await import('../services/workflow');
+    await transitionWorkflow({
+      productKey,
+      applicationId,
+      actorId: String(agentId),
+      actorRoles: req.user!.roles || ['agent'],
+      to: decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED',
+      payload: { decision, decidedBy: 'agent', decidedAt: new Date().toISOString() },
+      isAgentApplication: app[0].application_type === 'AGENT'
+    });
+    
+    logger.info('[AGENT] Offer response recorded', { applicationId, decision, agentId });
+    
+    return res.json({ success: true, decision, status: decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED' });
+  } catch (error) {
+    logger.error('[AGENT] Offer response failed:', { error: error instanceof Error ? error.message : String(error) });
+    return res.status(500).json({ error: 'server_error', message: 'Failed to process offer response' });
   }
 });
 

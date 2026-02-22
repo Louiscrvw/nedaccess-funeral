@@ -98,15 +98,14 @@ export class ApplicationDownloadService {
    * Fetch application data with all related information
    */
   private async fetchApplicationData(applicationId: string): Promise<ApplicationData | null> {
-    // Determine which table to query
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId);
+    const { getApplicationForWorkflow } = await import('../queries/applications');
+    const result = await getApplicationForWorkflow(Number(applicationId));
     
-    if (!result) {
+    if (!result || result.length === 0) {
       return null;
     }
     
-    const tableName = result.isAgentApplication ? 'agent_applications' : 'applications';
+    const tableName = 'applications'; // Post-migration: unified table
     const answersTable = 'application_answers'; // Unified table for all applications
     
     const apps = await AppDataSource.query(
@@ -116,7 +115,7 @@ export class ApplicationDownloadService {
         u.email as user_email,
         a.product_key,
         p.name as product_name,
-        a.status,
+        wi.current_state as status,
         a.submitted_at,
         a.created_at,
         k.status as kyc_status,
@@ -125,6 +124,7 @@ export class ApplicationDownloadService {
        INNER JOIN users u ON a.user_id = u.id
        LEFT JOIN products p ON a.product_key = p.key_slug
        LEFT JOIN kyc_sessions k ON a.kyc_session_id = k.id
+       LEFT JOIN workflow_instances wi ON wi.application_id = a.id
        WHERE a.id = @0`,
       [applicationId]
     );

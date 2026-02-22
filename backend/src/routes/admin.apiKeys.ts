@@ -4,6 +4,9 @@ import crypto from 'node:crypto';
 import { requireAuth } from '../middleware/auth';
 import { getApiKeyLogs, getApiKeyStats } from '../services/apiKeyLogger';
 import { apiKeys as QApiKeys } from '../queries';
+import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 
 const router = Router();
 
@@ -32,6 +35,13 @@ router.post('/api-keys', requireAuth, async (req, res) => {
     // Check if user is admin
     const user = req.user!;
     if (!user.permissions?.includes('users.manage')) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(user.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'insufficient_permissions',
+        metadata: { required: 'users.manage', action: 'api_key.create' },
+      });
       return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
@@ -76,6 +86,15 @@ router.post('/api-keys', requireAuth, async (req, res) => {
       return res.status(500).json({ error: 'api_key_creation_failed' });
     }
 
+    await audit({
+      actorId: String(user.id),
+      action: 'api_key.create',
+      resourceType: 'api_key',
+      resourceId: String(result[0].id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, name, scopes, keyPrefix: prefix },
+    });
     return res.status(201).json({
       id: result[0].id,
       name,
@@ -87,7 +106,7 @@ router.post('/api-keys', requireAuth, async (req, res) => {
       warning: 'Save this key now. You will not be able to see it again!'
     });
   } catch (err) {
-    console.error('[ADMIN] Create API key failed:', err);
+    logger.error('Create API key failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'create_api_key_failed' });
   }
 });
@@ -98,6 +117,13 @@ router.get('/api-keys', requireAuth, async (req, res) => {
     // Check if user is admin
     const user = req.user!;
     if (!user.permissions?.includes('users.manage')) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(user.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'insufficient_permissions',
+        metadata: { required: 'users.manage', action: 'api_key.list' },
+      });
       return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
@@ -130,7 +156,7 @@ router.get('/api-keys', requireAuth, async (req, res) => {
 
     return res.json({ keys: keysWithStatus });
   } catch (err) {
-    console.error('[ADMIN] List API keys failed:', err);
+    logger.error('List API keys failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'list_api_keys_failed' });
   }
 });
@@ -141,6 +167,13 @@ router.get('/api-keys/:id', requireAuth, async (req, res) => {
     // Check if user is admin
     const user = req.user!;
     if (!user.permissions?.includes('users.manage')) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(user.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'insufficient_permissions',
+        metadata: { required: 'users.manage', action: 'api_key.view', apiKeyId: req.params.id },
+      });
       return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
@@ -178,7 +211,7 @@ router.get('/api-keys/:id', requireAuth, async (req, res) => {
       revokedReason: key.revoked_reason
     });
   } catch (err) {
-    console.error('[ADMIN] Get API key failed:', err);
+    logger.error('Get API key failed', { err, userId: req.user?.id, apiKeyId: req.params.id, path: req.path });
     return res.status(500).json({ error: 'get_api_key_failed' });
   }
 });
@@ -189,6 +222,13 @@ router.patch('/api-keys/:id/revoke', requireAuth, async (req, res) => {
     // Check if user is admin
     const user = req.user!;
     if (!user.permissions?.includes('users.manage')) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(user.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'insufficient_permissions',
+        metadata: { required: 'users.manage', action: 'api_key.revoke', apiKeyId: req.params.id },
+      });
       return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
@@ -227,6 +267,15 @@ router.patch('/api-keys/:id/revoke', requireAuth, async (req, res) => {
       reason: reason || null
     });
 
+    await audit({
+      actorId: String(user.id),
+      action: 'api_key.revoke',
+      resourceType: 'api_key',
+      resourceId: String(id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, apiKeyName: key.name, reason },
+    });
     return res.json({
       ok: true,
       message: `API key "${key.name}" has been revoked`,
@@ -234,7 +283,7 @@ router.patch('/api-keys/:id/revoke', requireAuth, async (req, res) => {
       revokedAt: new Date().toISOString()
     });
   } catch (err) {
-    console.error('[ADMIN] Revoke API key failed:', err);
+    logger.error('Revoke API key failed', { err, userId: req.user?.id, apiKeyId: req.params.id, path: req.path });
     return res.status(500).json({ error: 'revoke_api_key_failed' });
   }
 });
@@ -245,6 +294,13 @@ router.patch('/api-keys/:id/activate', requireAuth, async (req, res) => {
     // Check if user is admin
     const user = req.user!;
     if (!user.permissions?.includes('users.manage')) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(user.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'insufficient_permissions',
+        metadata: { required: 'users.manage', action: 'api_key.activate', apiKeyId: req.params.id },
+      });
       return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
@@ -275,12 +331,21 @@ router.patch('/api-keys/:id/activate', requireAuth, async (req, res) => {
     // Activate the key
     await QApiKeys.activateApiKey(id);
 
+    await audit({
+      actorId: String(user.id),
+      action: 'api_key.activate',
+      resourceType: 'api_key',
+      resourceId: String(id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, apiKeyName: key.name },
+    });
     return res.json({
       ok: true,
       message: `API key "${key.name}" has been activated`
     });
   } catch (err) {
-    console.error('[ADMIN] Activate API key failed:', err);
+    logger.error('Activate API key failed', { err, userId: req.user?.id, apiKeyId: req.params.id, path: req.path });
     return res.status(500).json({ error: 'activate_api_key_failed' });
   }
 });
@@ -291,6 +356,13 @@ router.patch('/api-keys/:id/deactivate', requireAuth, async (req, res) => {
     // Check if user is admin
     const user = req.user!;
     if (!user.permissions?.includes('users.manage')) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(user.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'insufficient_permissions',
+        metadata: { required: 'users.manage', action: 'api_key.deactivate', apiKeyId: req.params.id },
+      });
       return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
@@ -314,12 +386,21 @@ router.patch('/api-keys/:id/deactivate', requireAuth, async (req, res) => {
     // Deactivate the key
     await QApiKeys.deactivateApiKey(id);
 
+    await audit({
+      actorId: String(user.id),
+      action: 'api_key.deactivate',
+      resourceType: 'api_key',
+      resourceId: String(id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, apiKeyName: key.name },
+    });
     return res.json({
       ok: true,
       message: `API key "${key.name}" has been deactivated`
     });
   } catch (err) {
-    console.error('[ADMIN] Deactivate API key failed:', err);
+    logger.error('Deactivate API key failed', { err, userId: req.user?.id, apiKeyId: req.params.id, path: req.path });
     return res.status(500).json({ error: 'deactivate_api_key_failed' });
   }
 });
@@ -329,6 +410,13 @@ router.get('/api-keys/:id/logs', requireAuth, async (req, res) => {
   try {
     const user = req.user!;
     if (!user.permissions?.includes('users.manage')) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(user.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'insufficient_permissions',
+        metadata: { required: 'users.manage', action: 'api_key.logs', apiKeyId: req.params.id },
+      });
       return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
@@ -388,7 +476,7 @@ router.get('/api-keys/:id/logs', requireAuth, async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('[ADMIN] Get API key logs failed:', err);
+    logger.error('Get API key logs failed', { err, userId: req.user?.id, apiKeyId: req.params.id, path: req.path });
     return res.status(500).json({ error: 'get_api_key_logs_failed' });
   }
 });
@@ -398,6 +486,13 @@ router.get('/api-keys/:id/stats', requireAuth, async (req, res) => {
   try {
     const user = req.user!;
     if (!user.permissions?.includes('users.manage')) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(user.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'insufficient_permissions',
+        metadata: { required: 'users.manage', action: 'api_key.stats', apiKeyId: req.params.id },
+      });
       return res.status(403).json({ error: 'insufficient_permissions' });
     }
 
@@ -429,10 +524,9 @@ router.get('/api-keys/:id/stats', requireAuth, async (req, res) => {
       stats
     });
   } catch (err) {
-    console.error('[ADMIN] Get API key stats failed:', err);
+    logger.error('Get API key stats failed', { err, userId: req.user?.id, apiKeyId: req.params.id, path: req.path });
     return res.status(500).json({ error: 'get_api_key_stats_failed' });
   }
 });
 
 export default router;
-

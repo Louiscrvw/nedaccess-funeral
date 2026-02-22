@@ -1,5 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AppDataSource } from '../config/typeorm.ops';
+import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 
 // Enforce: user must have a PASSED KYC session updated within last 90 days for this application
 export async function requireRecentKyc(req: Request, res: Response, next: NextFunction) {
@@ -18,16 +20,42 @@ export async function requireRecentKyc(req: Request, res: Response, next: NextFu
        ORDER BY ks.updated_at DESC`,
       [userId]
     );
-    if (!rows.length) return res.status(403).json({ error: 'kyc_required' });
+    if (!rows.length) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: req.user?.id,
+        ip: req.ip,
+        path: req.path,
+        method: req.method,
+        requestId: req.id,
+        reason: 'kyc_required',
+        metadata: { applicationId },
+      });
+      return res.status(403).json({ error: 'kyc_required' });
+    }
     const updatedAt = Date.parse(rows[0].updated_at);
     const maxAgeMs = 90 * 24 * 60 * 60 * 1000; // 90 days
-    if (Date.now() - updatedAt > maxAgeMs) return res.status(403).json({ error: 'kyc_expired' });
+    if (Date.now() - updatedAt > maxAgeMs) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: req.user?.id,
+        ip: req.ip,
+        path: req.path,
+        method: req.method,
+        requestId: req.id,
+        reason: 'kyc_expired',
+        metadata: { applicationId },
+      });
+      return res.status(403).json({ error: 'kyc_expired' });
+    }
     return next();
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('requireRecentKyc check failed', {
+      error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+      userId: req.user?.id,
+      requestId: req.id,
+      path: req.path,
+      method: req.method,
+      operation: 'requireRecentKyc',
+    });
     return res.status(500).json({ error: 'kyc_policy_failed' });
   }
 }
-
-

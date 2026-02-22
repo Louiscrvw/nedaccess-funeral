@@ -154,11 +154,14 @@ app.use(
     max: 300, // 300 requests per minute per IP (allows multiple users behind NAT)
     standardHeaders: true,
     legacyHeaders: false,
+    validate: { ip: false }, // Disable IPv6 validation to prevent ERR_ERL_KEY_GEN_IPV6
     // Use user ID if authenticated, otherwise fall back to IP
     keyGenerator: (req) => {
       // If user is authenticated (cookie parsed later), use a combination
       // For now, just use IP - route-specific limiters will handle per-user
-      return req.ip || req.socket.remoteAddress || 'unknown';
+      const ip = req.ip || req.socket.remoteAddress || 'unknown';
+      // Strip port number if present (IPv4/IPv6 compatibility)
+      return ip.replace(/:\d+[^:]*$/, '');
     },
     skip: (req) => {
       // Skip rate limiting for health checks

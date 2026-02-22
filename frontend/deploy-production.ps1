@@ -7,6 +7,10 @@ $SshKeyPath  = "$HOME\.ssh\id_ed25519_prod"  # Production SSH key
 $RemoteUpload = "/var/www/frontend-production/uploads/build.tgz"
 $RemoteBase   = "/var/www/frontend-production"
 
+# Lock working directory to the script's location (frontend/)
+$ScriptDir = $PSScriptRoot
+Set-Location $ScriptDir
+
 # --- Build Phase (Local) ---
 Write-Host "Building application for PRODUCTION..." -ForegroundColor Green
 corepack enable | Out-Null
@@ -17,7 +21,7 @@ yarn build
 
 # --- Package for Deployment ---
 Write-Host "Packaging application..." -ForegroundColor Green
-if (Test-Path build.tgz) { Remove-Item build.tgz -Force }
+if (Test-Path (Join-Path $ScriptDir "build.tgz")) { Remove-Item (Join-Path $ScriptDir "build.tgz") -Force }
 
 # Create production-ready PM2 configuration for static site serving - UTF8 without BOM
 $productionEcosystemConfig = @"
@@ -37,13 +41,13 @@ module.exports = {
   ]
 }
 "@
-[System.IO.File]::WriteAllText("ecosystem.config.cjs", $productionEcosystemConfig, [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText((Join-Path $ScriptDir "ecosystem.config.cjs"), $productionEcosystemConfig, [System.Text.UTF8Encoding]::new($false))
 
 # Create .yarnrc.yml to ensure node_modules (not PnP) - UTF8 without BOM
 $yarnrcConfig = @"
 nodeLinker: node-modules
 "@
-[System.IO.File]::WriteAllText(".yarnrc.yml", $yarnrcConfig, [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText((Join-Path $ScriptDir ".yarnrc.yml"), $yarnrcConfig, [System.Text.UTF8Encoding]::new($false))
 
 # Package files for deployment (including .env)
 tar -czf build.tgz `

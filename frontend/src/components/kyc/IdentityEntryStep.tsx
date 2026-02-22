@@ -237,11 +237,11 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
         />
 
         {/* Extended fields */}
-        <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 2 }}>
-          Additional Information (Optional)
+        <Typography variant="subtitle2" fontWeight={600} sx={{ mt: 2 }}>
+          Additional Information (Required)
         </Typography>
 
-        <FormControl fullWidth size="small">
+        <FormControl fullWidth size="small" required>
           <InputLabel>Marital Status</InputLabel>
           <Select
             value={data.maritalStatus || ''}
@@ -263,7 +263,6 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
             }}
             label="Marital Status"
           >
-            <MenuItem value="">Select status</MenuItem>
             <MenuItem value="SINGLE">Single</MenuItem>
             <MenuItem value="MARRIED">Married</MenuItem>
             <MenuItem value="DIVORCED">Divorced</MenuItem>
@@ -272,14 +271,13 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
           </Select>
         </FormControl>
 
-        <FormControl fullWidth size="small">
+        <FormControl fullWidth size="small" required>
           <InputLabel>Qualification Level</InputLabel>
           <Select
             value={data.qualificationLevel || ''}
             onChange={(e) => handleChange('qualificationLevel', e.target.value)}
             label="Qualification Level"
           >
-            <MenuItem value="">Not specified</MenuItem>
             <MenuItem value="Graduate">Graduate</MenuItem>
             <MenuItem value="Other">Other</MenuItem>
             <MenuItem value="Postgraduate degree (Other)">Postgraduate degree (Other)</MenuItem>
@@ -289,12 +287,12 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
 
         {/* Compliance Information */}
         <Divider sx={{ my: 2 }} />
-        <Typography variant="subtitle2" color="text.secondary">
-          Compliance Information
+        <Typography variant="subtitle2" fontWeight={600}>
+          Compliance Information (Required)
         </Typography>
 
-        <FormControl component="fieldset">
-          <FormLabel component="legend">Do you hold multiple citizenships?</FormLabel>
+        <FormControl component="fieldset" required>
+          <FormLabel component="legend">Do you hold multiple citizenships? *</FormLabel>
           <RadioGroup
             row
             value={data.hasMultipleCitizenships === undefined ? '' : data.hasMultipleCitizenships ? 'yes' : 'no'}
@@ -305,8 +303,8 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
           </RadioGroup>
         </FormControl>
 
-        <FormControl component="fieldset">
-          <FormLabel component="legend">Are you a US Citizen?</FormLabel>
+        <FormControl component="fieldset" required>
+          <FormLabel component="legend">Are you a US Citizen? *</FormLabel>
           <RadioGroup
             row
             value={data.isUsCitizen === undefined ? '' : data.isUsCitizen ? 'yes' : 'no'}
@@ -317,8 +315,8 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
           </RadioGroup>
         </FormControl>
 
-        <FormControl component="fieldset">
-          <FormLabel component="legend">Do you have any Tax obligations, Tax liabilities or Tax outside of Namibia?</FormLabel>
+        <FormControl component="fieldset" required>
+          <FormLabel component="legend">Do you have any Tax obligations, Tax liabilities or Tax outside of Namibia? *</FormLabel>
           <RadioGroup
             row
             value={data.hasForeignTaxObligations === undefined ? '' : data.hasForeignTaxObligations ? 'yes' : 'no'}
@@ -452,14 +450,13 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
           </Select>
         </FormControl>
 
-        <FormControl fullWidth size="small">
+        <FormControl fullWidth size="small" required>
           <InputLabel>Residence Status</InputLabel>
           <Select
             value={data.residenceStatus || ''}
             onChange={(e) => handleChange('residenceStatus', e.target.value)}
             label="Residence Status"
           >
-            <MenuItem value="">Select status</MenuItem>
             <MenuItem value="CITIZEN">Citizen</MenuItem>
             <MenuItem value="PERMANENT_RESIDENT">Permanent Resident</MenuItem>
             <MenuItem value="TEMPORARY_RESIDENT">Temporary Resident</MenuItem>

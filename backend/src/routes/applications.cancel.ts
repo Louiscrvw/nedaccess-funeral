@@ -23,14 +23,14 @@ router.post('/:id/cancel', requireAuth, verifyApplicationStatus(['DRAFT', 'SUBMI
   const isAgent = userRoles.includes('agent');
   
   try {
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId, 'id, status, user_id');
+    const result = await QApplications.getApplicationForWorkflow(applicationId);
     
-    if (!result) {
+    if (!result || result.length === 0) {
       return res.status(404).json({ error: 'application_not_found' });
     }
     
-    const app = result.app;
+    const app = result[0];
+    const isAgentApplication = result[0].application_type === 'AGENT';
     // Note: Ownership is already verified by verifyApplicationOwnership middleware
     // (which correctly handles both direct user ownership and agent ownership)
     
@@ -44,14 +44,14 @@ router.post('/:id/cancel', requireAuth, verifyApplicationStatus(['DRAFT', 'SUBMI
     }
     
     // Update status to CANCELLED
-    await QApplications.updateApplicationStatus(applicationId, 'CANCELLED', result.isAgentApplication);
+    await QApplications.updateApplicationStatus(applicationId, 'CANCELLED', isAgentApplication);
     
     // Update status in answers for visibility
     const statusValue = JSON.stringify('CANCELLED');
     const exists = await QApplications.checkApplicationAnswerExists(
       applicationId,
       'app.status',
-      result.isAgentApplication
+      isAgentApplication
     );
     
     if (exists && exists.length) {
@@ -59,14 +59,14 @@ router.post('/:id/cancel', requireAuth, verifyApplicationStatus(['DRAFT', 'SUBMI
         applicationId,
         'app.status',
         statusValue,
-        result.isAgentApplication
+        isAgentApplication
       );
     } else {
       await QApplications.insertApplicationAnswer(
         applicationId,
         'app.status',
         statusValue,
-        result.isAgentApplication
+        isAgentApplication
       );
     }
     
@@ -81,7 +81,7 @@ router.post('/:id/cancel', requireAuth, verifyApplicationStatus(['DRAFT', 'SUBMI
     const cancellationExists = await QApplications.checkApplicationAnswerExists(
       applicationId,
       'app.cancellation',
-      result.isAgentApplication
+      isAgentApplication
     );
     
     if (cancellationExists && cancellationExists.length) {
@@ -89,14 +89,14 @@ router.post('/:id/cancel', requireAuth, verifyApplicationStatus(['DRAFT', 'SUBMI
         applicationId,
         'app.cancellation',
         cancellationData,
-        result.isAgentApplication
+        isAgentApplication
       );
     } else {
       await QApplications.insertApplicationAnswer(
         applicationId,
         'app.cancellation',
         cancellationData,
-        result.isAgentApplication
+        isAgentApplication
       );
     }
     

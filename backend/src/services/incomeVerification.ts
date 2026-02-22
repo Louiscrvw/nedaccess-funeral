@@ -49,14 +49,6 @@ async function getApplicationData(applicationId: number): Promise<{
   incomeType: 'salary' | 'commission';
   accountNumber: string;
 } | null> {
-  // After SQL migration, all applications are in unified tables
-  const { lookupApplication } = await import('../queries/applications');
-  const appLookup = await lookupApplication(applicationId, 'id, user_id');
-  
-  if (!appLookup) {
-    return null;
-  }
-  
   // Use unified tables (post-migration)
   const rows = await AppDataSource.query(
     `SELECT 
@@ -146,11 +138,11 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
   accountNumber: string;
   queryResults: Record<string, any>;
 } | null> {
-  // Check which table this application is in
-  const { lookupApplication } = await import('../queries/applications');
-  const appLookup = await lookupApplication(applicationId, 'id');
+  // Check application exists
+  const { applications: QApps } = await import('../queries');
+  const exists = await QApps.applicationExists(applicationId);
   
-  if (!appLookup) {
+  if (!exists) {
     return null;
   }
   
@@ -764,14 +756,14 @@ export async function verifyIncomeFromOcrResults(
       
       // Directly transition to PENDING_CORRECTION state (don't wait for auto-transition)
       const { transitionWorkflow } = await import('./workflow');
-      const { lookupApplication } = await import('../queries/applications');
+      const { applications: QApps } = await import('../queries');
       
       // Get product key for workflow
-      const appLookup = await lookupApplication(applicationId, 'product_id');
-      if (appLookup) {
+      const productId = await QApps.getApplicationProductIdOnly(applicationId);
+      if (productId) {
         const productQuery = await AppDataSource.query(
           'SELECT key_slug FROM products WHERE id = @0',
-          [appLookup.app.product_id]
+          [productId]
         );
         const productKey = productQuery[0]?.key_slug || 'personal_loan';
         

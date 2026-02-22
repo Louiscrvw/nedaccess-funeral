@@ -7,6 +7,8 @@ import { AppDataSource } from '../config/typeorm.ops';
 import { getOrchestrator } from '../orchestrators/registry';
 import type { OrchestratorContext } from '../orchestrators/base';
 import { collectCurrentAnswers } from '../services/validation';
+import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 
 const router = Router();
 
@@ -67,21 +69,28 @@ router.post(
       }
 
       // Determine if this is an agent application
-      const { lookupApplication } = await import('../queries/applications');
-      const result = await lookupApplication(applicationId, 'id, user_id, product_id, status, api_metadata');
+      const { getApplicationForOrchestration } = await import('../queries/applications');
+      const result = await getApplicationForOrchestration(applicationId);
       
-      if (!result) {
+      if (!result || result.length === 0) {
         return res.status(404).json({ 
           error: 'application_not_found',
           message: `Application ${applicationId} not found` 
         });
       }
 
-      const app = result.app;
-      const isAgentApplication = result.isAgentApplication;
+      const app = result[0];
+      const isAgentApplication = app.application_type === 'AGENT';
 
       // Verify ownership (user or agent)
       if (!isAgentApplication && req.user?.id !== app.user_id) {
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+          userId: String(req.user?.id),
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+          path: req.path,
+          reason: 'unauthorized_application_access',
+          metadata: { applicationId, orchestratorKey, action },
+        });
         return res.status(403).json({ 
           error: 'forbidden',
           message: 'You do not have permission to access this application' 
@@ -93,6 +102,13 @@ router.post(
         const QApplications = (await import('../queries')).applications;
         const agentRows = await QApplications.verifyAgentOwnsApplication(applicationId, req.user!.id);
         if (agentRows.length === 0) {
+          await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+            userId: String(req.user?.id),
+            ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+            path: req.path,
+            reason: 'agent_unauthorized_application_access',
+            metadata: { applicationId, orchestratorKey, action },
+          });
           return res.status(403).json({ 
             error: 'forbidden',
             message: 'You do not have permission to access this application' 
@@ -152,7 +168,7 @@ router.post(
       }
 
     } catch (error: any) {
-      console.error(`Orchestration error [${orchestratorKey}/${action}]:`, error);
+      logger.error('Orchestration error', { err: error, orchestratorKey, action, userId: req.user?.id, path: req.path });
       
       // Handle specific error types
       if (error.message?.includes('not found')) {

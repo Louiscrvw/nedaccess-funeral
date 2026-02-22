@@ -6,6 +6,7 @@ import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
 import { config } from '../config/config';
 import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
 import { idempotency } from '../middleware/idempotency';
 import { keycloakToken, keycloakUserInfo } from '../services/keycloak';
 import { signAccessToken, signRefreshToken, verifyRefreshToken, parseJwtExpirationToMs } from '../services/jwt';
@@ -149,7 +150,7 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
         });
       } catch (emailErr) {
         // Log but don't fail - we still return success message
-        console.error('[AUTH] Failed to send account exists email:', emailErr);
+        logger.error('Failed to send account exists email', { err: emailErr });
       }
       
       // Return same success message as normal registration
@@ -196,12 +197,9 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
       if (!hasValidAdminToken && !isAuthenticatedAdmin) {
         // SECURITY: Log privilege escalation attempt
         const clientIp = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
-        console.error('[SECURITY_ALERT] Privilege escalation attempt:', {
+        logger.error('SECURITY_ALERT: Privilege escalation attempt', {
           attemptedRole: role,
-          email: email.toLowerCase(),
           ip: clientIp,
-          userAgent: req.headers['user-agent'],
-          timestamp: new Date().toISOString(),
           adminTokenProvided: !!adminToken,
         });
         
@@ -222,15 +220,25 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
             }
           });
         } catch (auditErr) {
-          console.error('[AUDIT] Failed to log privilege escalation attempt:', auditErr);
+          logger.error('Failed to log privilege escalation attempt to audit', { err: auditErr });
         }
+
+        // Log as security event
+        const { logSecurityEvent: logSecEv, SecurityEventType: SecEvType } = await import('../services/securityLogger');
+        await logSecEv(SecEvType.FORBIDDEN_ACCESS, {
+          requestId: req.id,
+          ip: clientIp,
+          path: req.path,
+          method: req.method,
+          reason: 'admin_registration_forbidden',
+        });
         
         return res.status(403).json({ error: 'admin_registration_forbidden' });
       }
       
       // Log successful admin user creation
       if (isAuthenticatedAdmin) {
-        console.log('[AUTH] Admin creating elevated role user:', {
+        logger.info('Admin creating elevated role user', {
           creatingAdminId: (req as any).creatingAdminId,
           newUserEmail: email.toLowerCase(),
           newUserRole: role,
@@ -359,9 +367,9 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
             resetUrl,
             temporaryPassword: password, // Send the password that was provided
           });
-          console.log('[AUTH] Admin-created user - welcome email sent with temp password');
+          logger.info('Admin-created user - welcome email sent with temp password');
         } catch (emailError) {
-          console.error('[AUTH] Failed to send welcome email:', emailError);
+          logger.error('Failed to send welcome email', { err: emailError });
           // Don't fail registration if email fails
         }
       } else if (role !== 'agent' && role !== 'ops' && verificationToken) {
@@ -373,7 +381,7 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
             verificationUrl
           });
         } catch (emailError) {
-          console.error('Failed to send verification email:', emailError);
+          logger.error('Failed to send verification email', { err: emailError });
           // Don't fail registration if email fails, but log it
         }
       }
@@ -402,8 +410,7 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
       await qr.release();
     }
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Registration failed', { err, path: req.path });
     return res.status(500).json({ error: 'register_failed' });
   }
 });
@@ -425,8 +432,6 @@ router.post('/auth/verify-email', limiter, async (req, res) => {
     const users = await QUsers.findUserForVerification(token);
     
     if (!users.length) {
-      // Log invalid verification token attempt
-      const { logger } = await import('../utils/logger');
       logger.warn('Email verification failed: invalid or expired token', {
         requestId: req.id,
         tokenPrefix: token.substring(0, 10) + '...',
@@ -439,8 +444,6 @@ router.post('/auth/verify-email', limiter, async (req, res) => {
     
     // Check if token is expired
     if (new Date() > new Date(user.email_verification_expires_at)) {
-      // Log expired verification token
-      const { logger } = await import('../utils/logger');
       logger.warn('Email verification failed: expired token', {
         userId: String(user.id),
         email: user.email,
@@ -469,7 +472,7 @@ router.post('/auth/verify-email', limiter, async (req, res) => {
       message: 'Email verified successfully. You can now log in to your account.' 
     });
   } catch (err) {
-    console.error(err);
+    logger.error('Email verification failed', { err, path: req.path });
     return res.status(500).json({ error: 'verification_failed' });
   }
 });
@@ -516,7 +519,7 @@ router.post('/auth/resend-verification', limiter, async (req, res) => {
         verificationUrl
       });
     } catch (emailError) {
-      console.error('Failed to resend verification email:', emailError);
+      logger.error('Failed to resend verification email', { err: emailError });
       return res.status(500).json({ error: 'failed_to_send_email' });
     }
     
@@ -535,7 +538,7 @@ router.post('/auth/resend-verification', limiter, async (req, res) => {
       message: 'Verification email sent. Please check your inbox.' 
     });
   } catch (err) {
-    console.error(err);
+    logger.error('Resend verification failed', { err, path: req.path });
     return res.status(500).json({ error: 'resend_failed' });
   }
 });
@@ -623,7 +626,7 @@ router.post('/auth/restore-account', limiter, async (req, res) => {
       message: 'Account restored successfully. You can now log in with your new password.'
     });
   } catch (err) {
-    console.error('[AUTH] Restore account error:', err);
+    logger.error('Restore account error', { err, path: req.path });
     return res.status(500).json({ error: 'restore_failed', message: 'Failed to restore account' });
   }
 });
@@ -684,7 +687,7 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
           
           // SECURITY: Check if user is deleted
           if (user.deleted_at !== null && user.deleted_at !== undefined) {
-            console.log(`[login_failed] PayToday login attempt for deleted user: ${emailLower}`);
+            logger.warn('Login failed: PayToday login attempt for deleted user', { email: emailLower });
             
             const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
             await logSecurityEvent(SecurityEventType.LOGIN_FAILED, {
@@ -706,7 +709,7 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       } catch (kcErr: any) {
         // Log detailed error for diagnostics
         // eslint-disable-next-line no-console
-        console.error('[paytoday_login_failed]', kcErr?.message || kcErr);
+        logger.error('PayToday login failed', { err: kcErr?.message || kcErr });
         const msg = (kcErr && (kcErr.message || kcErr.toString())) || '';
         const code = kcErr?.code || kcErr?.errno;
         const isTimeout = code === 'ETIMEDOUT' || /ETIMEDOUT|timed out|timeout/i.test(msg);
@@ -752,11 +755,7 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       }
       
       const rows = await QUsers.getUserByEmailForLogin(emailLower);
-      console.log(`[DEBUG] getUserByEmailForLogin result for ${emailLower}:`, { 
-        rowCount: rows.length, 
-        userId: rows[0]?.id,
-        deleted_at: rows[0]?.deleted_at 
-      });
+      logger.debug('getUserByEmailForLogin result', { rowCount: rows.length });
       
       if (!rows.length) {
         // Check if user exists but is deleted (for better error message)
@@ -765,10 +764,10 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
           [emailLower]
         );
         
-        console.log(`[DEBUG] Deleted check result:`, deletedCheck);
+        logger.debug('Deleted account check', { found: deletedCheck.length > 0 });
         
         if (deletedCheck.length > 0 && deletedCheck[0].deleted_at !== null) {
-          console.log(`[login_failed] Deleted account login attempt: ${emailLower}`);
+          logger.warn('Login failed: deleted account login attempt');
           
           // Log security event
           const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
@@ -789,7 +788,7 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
           });
         }
         
-        console.log(`[login_failed] User not found: ${emailLower}`);
+        logger.warn('Login failed: user not found');
         
         // Log security event
         const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
@@ -811,7 +810,7 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       
       const ok = await bcrypt.compare(password, rows[0].password_hash);
       if (!ok) {
-        console.log(`[login_failed] Password mismatch for user: ${emailLower}`);
+        logger.warn('Login failed: password mismatch');
         
         // Track failed login attempt
         const failedResult = await trackFailedLogin(emailLower, clientIp);
@@ -858,7 +857,7 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       }
       
       user = rows[0];
-      console.log(`[login_success] User logged in: ${emailLower}, roles: ${user.roles}`);
+      logger.info('User logged in', { roles: user.roles });
       
       // Reset failed login attempts on successful login
       await resetFailedLoginAttempts(emailLower);
@@ -866,15 +865,15 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       // SECURITY: Check if user has been inactive for 30+ days - require OTP verification
       const inactivityCheck = await isUserInactiveByEmail(emailLower);
       if (inactivityCheck.inactive && inactivityCheck.userId) {
-        console.log(`[login_otp_required] User inactive for 30+ days: ${emailLower}`);
+        logger.info('Login OTP required: user inactive for 30+ days');
         
         // Generate and send OTP
         try {
           const otp = await generateAndStoreOtp(inactivityCheck.userId);
           await sendOtpEmail(emailLower, otp);
         } catch (otpErr) {
-          console.error('[OTP] Failed to generate/send OTP:', otpErr);
-          return res.status(500).json({ error: 'otp_generation_failed' });
+          logger.error('Failed to generate/send OTP', { err: otpErr });
+          return res.status(500).json({ error: 'auth_failed' });
         }
         
         // Return response indicating OTP is required
@@ -889,10 +888,8 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
 
     // Check email verification for local users
     if (authSource === 'local' && !user.email_verified_at) {
-      return res.status(403).json({ 
-        error: 'email_not_verified', 
-        message: 'Please verify your email address before logging in. Check your inbox for a verification email.' 
-      });
+      logger.warn('Login blocked: email not verified', { email: user.email });
+      return res.status(401).json(AUTH_ERROR);
     }
 
     // Get roles from JSON column
@@ -937,7 +934,7 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
     try {
       await updateLastLogin(String(user.id));
     } catch (updateErr) {
-      console.error('[AUTH] Failed to update last login:', updateErr);
+      logger.error('Failed to update last login', { err: updateErr });
       // Don't fail login if this fails
     }
     
@@ -964,8 +961,7 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       } 
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Authentication failed', { err, path: req.path });
     return res.status(401).json({ error: 'auth_failed' });
   }
 });
@@ -976,25 +972,26 @@ router.post('/auth/refresh', async (req, res) => {
     const refreshToken = req.cookies?.refreshToken;
     const allCookies = req.cookies ? Object.keys(req.cookies) : [];
     
-    console.log('[REFRESH] Refresh request received', {
+    logger.debug('Refresh request received', {
       hasRefreshToken: !!refreshToken,
       cookiesPresent: allCookies,
-      path: req.path,
-      url: req.url
     });
     
+    const { logSecurityEvent: logSecEvent, SecurityEventType: SecEventType } = await import('../services/securityLogger');
+    const clientIp = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
+
     if (!refreshToken) {
-      console.log('[REFRESH] No refresh token found in cookies', {
-        availableCookies: allCookies
-      });
-      
-      // Log token refresh failure
-      const { logger } = await import('../utils/logger');
       logger.warn('Token refresh failed: no refresh token', {
         requestId: req.id,
-        ip: req.ip,
+        ip: clientIp,
         path: req.path,
         availableCookies: allCookies,
+      });
+      await logSecEvent(SecEventType.TOKEN_REFRESH_FAILED, {
+        requestId: req.id,
+        ip: clientIp,
+        path: req.path,
+        reason: 'no_refresh_token',
       });
       
       return res.status(401).json({ 
@@ -1006,12 +1003,16 @@ router.post('/auth/refresh', async (req, res) => {
     const claims = verifyRefreshToken(refreshToken);
     
     if (!claims) {
-      // Log invalid refresh token
-      const { logger } = await import('../utils/logger');
       logger.warn('Token refresh failed: invalid or expired token', {
         requestId: req.id,
-        ip: req.ip,
+        ip: clientIp,
         path: req.path,
+      });
+      await logSecEvent(SecEventType.TOKEN_REFRESH_FAILED, {
+        requestId: req.id,
+        ip: clientIp,
+        path: req.path,
+        reason: 'invalid_refresh_token',
       });
       return res.status(401).json({ 
         error: 'invalid_refresh_token',
@@ -1047,6 +1048,14 @@ router.post('/auth/refresh', async (req, res) => {
       
       // SECURITY: Add Clear-Site-Data header to clear browser storage on session expiration
       res.setHeader('Clear-Site-Data', '"cache", "cookies", "storage"');
+
+      await logSecEvent(SecEventType.TOKEN_REFRESH_FAILED, {
+        userId: claims.sub,
+        requestId: req.id,
+        ip: clientIp,
+        path: req.path,
+        reason: 'session_expired',
+      });
       
       return res.status(401).json({ 
         error: 'session_expired',
@@ -1060,6 +1069,13 @@ router.post('/auth/refresh', async (req, res) => {
     const user = userRows[0];
     
     if (!user) {
+      await logSecEvent(SecEventType.TOKEN_REFRESH_FAILED, {
+        userId: claims.sub,
+        requestId: req.id,
+        ip: clientIp,
+        path: req.path,
+        reason: 'user_not_found',
+      });
       return res.status(401).json({ 
         error: 'user_not_found',
         message: 'User no longer exists. Please login again.' 
@@ -1110,7 +1126,7 @@ router.post('/auth/refresh', async (req, res) => {
       } 
     });
   } catch (err) {
-    console.error('[AUTH] Refresh token error:', err);
+    logger.error('Refresh token error', { err, path: req.path });
     return res.status(401).json({ error: 'refresh_failed' });
   }
 });
@@ -1137,7 +1153,7 @@ router.post('/auth/logout', requireAuth, async (req, res) => {
         if (clientIp) revokeData.ipAddress = clientIp;
         await revokeToken(accessToken, revokeData);
       } catch (revokeErr) {
-        console.error('[LOGOUT] Failed to revoke access token:', revokeErr);
+        logger.error('Failed to revoke access token', { err: revokeErr });
         // Continue with logout even if revocation fails
       }
     }
@@ -1153,7 +1169,7 @@ router.post('/auth/logout', requireAuth, async (req, res) => {
         if (clientIp) revokeData.ipAddress = clientIp;
         await revokeToken(refreshToken, revokeData);
       } catch (revokeErr) {
-        console.error('[LOGOUT] Failed to revoke refresh token:', revokeErr);
+        logger.error('Failed to revoke refresh token', { err: revokeErr });
         // Continue with logout even if revocation fails
       }
     }
@@ -1197,8 +1213,7 @@ router.post('/auth/logout', requireAuth, async (req, res) => {
     }
     return res.status(204).send();
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Logout failed', { err, path: req.path });
     return res.status(500).json({ error: 'logout_failed' });
   }
 });
@@ -1231,8 +1246,7 @@ router.post('/auth/password/change', requireAuth, idempotency(), limiter, async 
     await audit({ actorId: String(user.id), action: 'user.password.change', resourceType: 'user', resourceId: String(user.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { resetRequiredCleared: true } });
     return res.json({ ok: true });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Password change failed', { err, path: req.path });
     return res.status(500).json({ error: 'password_change_failed' });
   }
 });
@@ -1287,7 +1301,7 @@ router.post('/auth/password/reset/request', idempotency(), limiter, async (req, 
       const isDevelopment = env.NODE_ENV !== 'production';
       
       if (isDevelopment) {
-        console.warn('⚠️  WARNING: Password reset token returned in response (development mode only)');
+        logger.warn('Password reset token returned in response (development mode only)');
         return res.json({ 
           ok: true, 
           message: 'Password reset email sent. Token returned for testing only.',
@@ -1300,7 +1314,7 @@ router.post('/auth/password/reset/request', idempotency(), limiter, async (req, 
         message: 'If an account exists with this email, a password reset link has been sent.' 
       });
     } catch (emailError: any) {
-      console.error('[PASSWORD_RESET] Failed to send email:', emailError);
+      logger.error('Failed to send password reset email', { err: emailError });
       
       // Log audit event even if email fails
       await audit({ 
@@ -1317,7 +1331,7 @@ router.post('/auth/password/reset/request', idempotency(), limiter, async (req, 
       const isDevelopment = env.NODE_ENV !== 'production';
       
       if (isDevelopment) {
-        console.warn('⚠️  WARNING: Email failed, returning token for testing (development mode only)');
+        logger.warn('Email failed, returning token for testing (development mode only)');
         return res.json({ 
           ok: true, 
           message: 'Email delivery failed. Token returned for testing only.',
@@ -1330,8 +1344,7 @@ router.post('/auth/password/reset/request', idempotency(), limiter, async (req, 
       return res.status(500).json({ error: 'password_reset_request_failed' });
     }
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Password reset request failed', { err, path: req.path });
     return res.status(500).json({ error: 'password_reset_request_failed' });
   }
 });
@@ -1360,8 +1373,7 @@ router.post('/auth/password/reset/confirm', idempotency(), limiter, async (req, 
     await audit({ actorId: String(user.id), action: 'user.password.reset.confirm', resourceType: 'user', resourceId: String(user.id), applicationId: null, ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, meta: { } });
     return res.json({ ok: true });
   } catch (err: any) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Password reset confirm failed', { err, path: req.path });
     return res.status(400).json({ error: 'invalid_or_expired_token' });
   }
 });
@@ -1390,6 +1402,15 @@ router.post('/auth/otp/verify', limiter, async (req, res) => {
         'otp_expired': 'OTP has expired. Please log in again to get a new code.',
         'invalid_otp': 'Invalid OTP. Please try again.',
       };
+
+      const { logSecurityEvent: logSecOtp, SecurityEventType: SecOtpType } = await import('../services/securityLogger');
+      await logSecOtp(SecOtpType.OTP_FAILED, {
+        userId,
+        requestId: req.id,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown',
+        path: req.path,
+        reason: result.reason || 'invalid_otp',
+      });
       
       return res.status(400).json({ 
         error: result.reason || 'invalid_otp',
@@ -1466,7 +1487,7 @@ router.post('/auth/otp/verify', limiter, async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('[OTP] Verification error:', err);
+    logger.error('OTP verification error', { err, path: req.path });
     return res.status(500).json({ error: 'otp_verification_failed' });
   }
 });
@@ -1496,7 +1517,7 @@ router.post('/auth/otp/resend', limiter, async (req, res) => {
       const otp = await generateAndStoreOtp(userId);
       await sendOtpEmail(email.toLowerCase(), otp);
     } catch (otpErr) {
-      console.error('[OTP] Failed to generate/send OTP:', otpErr);
+      logger.error('Failed to generate/send OTP for resend', { err: otpErr });
       return res.status(500).json({ error: 'otp_send_failed' });
     }
     
@@ -1515,7 +1536,7 @@ router.post('/auth/otp/resend', limiter, async (req, res) => {
       message: 'A new verification code has been sent to your email.' 
     });
   } catch (err) {
-    console.error('[OTP] Resend error:', err);
+    logger.error('OTP resend error', { err, path: req.path });
     return res.status(500).json({ error: 'otp_resend_failed' });
   }
 });

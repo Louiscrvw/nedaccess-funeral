@@ -3,9 +3,10 @@ import { AppDataSource } from '../config/typeorm.ops';
 export async function loadApplication(appId: number): Promise<{ id:number; status:string; product: { keySlug:string } } | null> {
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
   const rows = await AppDataSource.query(`
-    SELECT TOP 1 a.id, a.status, p.key_slug as product_key
+    SELECT TOP 1 a.id, wi.current_state AS status, p.key_slug as product_key
     FROM applications a
     JOIN products p ON p.id = a.product_id
+    LEFT JOIN workflow_instances wi ON wi.application_id = a.id
     WHERE a.id=@0
   `, [appId]);
   if (!rows.length) return null;

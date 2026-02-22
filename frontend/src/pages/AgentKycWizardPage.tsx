@@ -56,7 +56,7 @@ const steps = [
   'Enter Identity Details',
   'Residential Address',
   'Postal Address',
-  'Employment Details (Optional)',
+  'Employment Details',
   'Review & Submit'
 ];
 
@@ -1093,6 +1093,20 @@ export default function AgentKycWizardPage() {
       if (!identityData.nationality) missingFields.push('Nationality');
       if (!identityData.idNumber?.trim()) missingFields.push('ID Number');
       
+      // NEW: Add compliance validations
+      if (!identityData.maritalStatus) missingFields.push('Marital Status');
+      if (!identityData.residenceStatus) missingFields.push('Residence Status');
+      if (!identityData.qualificationLevel) missingFields.push('Qualification Level');
+      if (identityData.hasMultipleCitizenships === undefined) missingFields.push('Multiple Citizenships Question');
+      if (identityData.isUsCitizen === undefined) missingFields.push('US Citizen Question');
+      if (identityData.hasForeignTaxObligations === undefined) missingFields.push('Foreign Tax Obligations Question');
+      
+      // Check if complianceDetails is required
+      if ((identityData.hasMultipleCitizenships || identityData.isUsCitizen || identityData.hasForeignTaxObligations) && 
+          !identityData.complianceDetails?.trim()) {
+        missingFields.push('Compliance Details');
+      }
+      
       if (missingFields.length > 0) {
         setError(`Please fill in the following required fields: ${missingFields.join(', ')}`);
         return;
@@ -1132,7 +1146,11 @@ export default function AgentKycWizardPage() {
       }
       setActiveStep(5); // Move to employment step
     } else if (activeStep === 5) {
-      // Employment step is optional - just move to review
+      // NEW: Validate employment
+      if (!employmentData.employmentStatus) {
+        setError('Please select your employment status');
+        return;
+      }
       setActiveStep(6); // Move to review
     }
     
@@ -1756,11 +1774,11 @@ export default function AgentKycWizardPage() {
           
           <Divider />
           
-          <Typography variant="subtitle1" fontWeight={600}>Extended Information (Optional)</Typography>
+          <Typography variant="subtitle1" fontWeight={600}>Extended Information (Required)</Typography>
           
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <FormControl fullWidth>
-              <InputLabel>Marital Status</InputLabel>
+            <FormControl fullWidth required>
+              <InputLabel>Marital Status *</InputLabel>
               <Select
                 value={identityData.maritalStatus || ''}
                 onChange={(e) => {
@@ -1779,9 +1797,8 @@ export default function AgentKycWizardPage() {
                     } : {})
                   }));
                 }}
-                label="Marital Status"
+                label="Marital Status *"
               >
-                <MenuItem value="">None</MenuItem>
                 <MenuItem value="SINGLE">Single</MenuItem>
                 <MenuItem value="MARRIED">Married</MenuItem>
                 <MenuItem value="DIVORCED">Divorced</MenuItem>
@@ -1790,14 +1807,13 @@ export default function AgentKycWizardPage() {
               </Select>
             </FormControl>
             
-            <FormControl fullWidth>
-              <InputLabel>Residence Status</InputLabel>
+            <FormControl fullWidth required>
+              <InputLabel>Residence Status *</InputLabel>
               <Select
                 value={identityData.residenceStatus || ''}
                 onChange={(e) => handleIdentityChange('residenceStatus', e.target.value)}
-                label="Residence Status"
+                label="Residence Status *"
               >
-                <MenuItem value="">None</MenuItem>
                 <MenuItem value="CITIZEN">Citizen</MenuItem>
                 <MenuItem value="PERMANENT_RESIDENT">Permanent Resident</MenuItem>
                 <MenuItem value="WORK_PERMIT">Work Permit</MenuItem>
@@ -1806,14 +1822,13 @@ export default function AgentKycWizardPage() {
             </FormControl>
           </Stack>
 
-          <FormControl fullWidth>
-            <InputLabel>Qualification Level</InputLabel>
+          <FormControl fullWidth required>
+            <InputLabel>Qualification Level *</InputLabel>
             <Select
               value={identityData.qualificationLevel || ''}
               onChange={(e) => handleIdentityChange('qualificationLevel', e.target.value)}
-              label="Qualification Level"
+              label="Qualification Level *"
             >
-              <MenuItem value="">Not specified</MenuItem>
               <MenuItem value="Graduate">Graduate</MenuItem>
               <MenuItem value="Other">Other</MenuItem>
               <MenuItem value="Postgraduate degree (Other)">Postgraduate degree (Other)</MenuItem>
@@ -1823,12 +1838,12 @@ export default function AgentKycWizardPage() {
 
           {/* Compliance Information */}
           <Divider sx={{ my: 2 }} />
-          <Typography variant="subtitle1" color="text.secondary" sx={{ mb: 2 }}>
-            Compliance Information
+          <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
+            Compliance Information (Required)
           </Typography>
 
-          <FormControl component="fieldset">
-            <FormLabel component="legend">Do you hold multiple citizenships?</FormLabel>
+          <FormControl component="fieldset" required>
+            <FormLabel component="legend">Do you hold multiple citizenships? *</FormLabel>
             <RadioGroup
               row
               value={identityData.hasMultipleCitizenships === undefined ? '' : identityData.hasMultipleCitizenships ? 'yes' : 'no'}
@@ -1839,8 +1854,8 @@ export default function AgentKycWizardPage() {
             </RadioGroup>
           </FormControl>
 
-          <FormControl component="fieldset">
-            <FormLabel component="legend">Are you a US Citizen?</FormLabel>
+          <FormControl component="fieldset" required>
+            <FormLabel component="legend">Are you a US Citizen? *</FormLabel>
             <RadioGroup
               row
               value={identityData.isUsCitizen === undefined ? '' : identityData.isUsCitizen ? 'yes' : 'no'}
@@ -1851,8 +1866,8 @@ export default function AgentKycWizardPage() {
             </RadioGroup>
           </FormControl>
 
-          <FormControl component="fieldset">
-            <FormLabel component="legend">Do you have any Tax obligations, Tax liabilities or Tax outside of Namibia?</FormLabel>
+          <FormControl component="fieldset" required>
+            <FormLabel component="legend">Do you have any Tax obligations, Tax liabilities or Tax outside of Namibia? *</FormLabel>
             <RadioGroup
               row
               value={identityData.hasForeignTaxObligations === undefined ? '' : identityData.hasForeignTaxObligations ? 'yes' : 'no'}
@@ -2114,16 +2129,16 @@ export default function AgentKycWizardPage() {
         <CardContent sx={{ p: 4 }}>
           <Stack spacing={3}>
             <Box>
-              <Typography variant="h6">Employment Details (Optional)</Typography>
+              <Typography variant="h6">Employment Details (Required)</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                This step is completely optional. Click "Continue to Review" to proceed without entering employment details, or fill in the information below if available.
+                Please provide employment information for compliance purposes.
               </Typography>
             </Box>
             
             <Alert severity="info" icon={<InfoIcon />}>
-              <Typography variant="body2" fontWeight={600}>No employment information required</Typography>
+              <Typography variant="body2" fontWeight={600}>Employment information required</Typography>
               <Typography variant="body2">
-                You can skip this step entirely and proceed to review. Employment details can be added later if needed.
+                At minimum, please select your employment status below.
               </Typography>
             </Alert>
 
@@ -2131,14 +2146,13 @@ export default function AgentKycWizardPage() {
             
             <Typography variant="subtitle1" fontWeight={600}>Employment Status</Typography>
             
-            <FormControl fullWidth>
-              <InputLabel>Employment Status</InputLabel>
+            <FormControl fullWidth required>
+              <InputLabel>Employment Status *</InputLabel>
               <Select
                 value={employmentData.employmentStatus || ''}
                 onChange={(e) => handleEmploymentChange('employmentStatus', e.target.value)}
-                label="Employment Status"
+                label="Employment Status *"
               >
-                <MenuItem value="">Select Status</MenuItem>
                 <MenuItem value="EMPLOYED">Employed</MenuItem>
                 <MenuItem value="SELF_EMPLOYED">Self-Employed</MenuItem>
                 <MenuItem value="UNEMPLOYED">Unemployed</MenuItem>

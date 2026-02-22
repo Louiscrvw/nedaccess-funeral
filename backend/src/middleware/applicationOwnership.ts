@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AppDataSource } from '../config/typeorm.ops';
 import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 import { hasAgentClientAccess } from '../services/agentClientService';
 
 export interface ApplicationOwnershipRequest extends Request {
@@ -38,7 +39,10 @@ export const verifyApplicationOwnership = async (
 
   // Check unified applications table only
   const [app] = await AppDataSource.query(
-    'SELECT id, user_id, created_by_agent_id, application_type, status FROM applications WHERE id=@0',
+    `SELECT a.id, a.user_id, a.created_by_agent_id, a.application_type, wi.current_state as status 
+     FROM applications a
+     LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+     WHERE a.id=@0`,
     [applicationId]
   );
 
@@ -70,6 +74,19 @@ export const verifyApplicationOwnership = async (
       endpoint: req.originalUrl,
       method: req.method,
       ip: req.ip,
+    });
+    await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+      userId: String(userId),
+      ip: req.ip,
+      path: req.originalUrl,
+      method: req.method,
+      requestId: req.id,
+      reason: 'not_application_owner',
+      metadata: {
+        applicationId,
+        resourceType: 'application',
+        userRoles,
+      },
     });
 
     return res.status(403).json({ 
@@ -108,7 +125,10 @@ export const verifyApplicationStatus = (allowedStatuses: string[]) => {
       }
 
       const [app] = await AppDataSource.query(
-        'SELECT id, user_id, created_by_agent_id, application_type, status FROM applications WHERE id=@0',
+        `SELECT a.id, a.user_id, a.created_by_agent_id, a.application_type, wi.current_state as status 
+         FROM applications a
+         LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+         WHERE a.id=@0`,
         [applicationId]
       );
 
@@ -128,11 +148,13 @@ export const verifyApplicationStatus = (allowedStatuses: string[]) => {
       req.application = application;
     }
 
-    if (!allowedStatuses.includes(application.status)) {
+    // Treat NULL/undefined status as 'DRAFT' (for applications without workflow instances yet)
+    const effectiveStatus = application.status || 'DRAFT';
+    if (!allowedStatuses.includes(effectiveStatus)) {
       return res.status(400).json({
         error: 'invalid_status',
-        message: `Operation not allowed for applications with status: ${application.status}`,
-        current_status: application.status,
+        message: `Operation not allowed for applications with status: ${effectiveStatus}`,
+        current_status: effectiveStatus,
         allowed_statuses: allowedStatuses,
       });
     }

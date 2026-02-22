@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
 import { AppDataSource } from '../config/typeorm.ops';
 import { z } from 'zod';
+import { logger } from '../utils/logger';
 
 const router = Router();
 
@@ -12,9 +13,13 @@ router.get('/notifications', requireAuth, async (req, res) => {
     const userId = String((req as any).user.id);
     const rows = await QNotifications.getUserNotifications(userId, 200);
     res.json({ items: rows });
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+  } catch (err: any) {
+    // If the notifications table doesn't exist yet, return empty list gracefully
+    const msg: string = err?.message || '';
+    if (msg.includes('Invalid object name') || msg.includes('does not exist')) {
+      return res.json({ items: [] });
+    }
+    logger.error('Notifications list failed', { err });
     res.status(500).json({ error: 'notifications_list_failed' });
   }
 });

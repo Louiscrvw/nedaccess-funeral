@@ -1,52 +1,157 @@
 import { QueryRunner } from 'typeorm';
 import { runQuery, SqlParams } from './base';
 
+// ============================================================================
+// SPECIFIC QUERY FUNCTIONS - Properly encapsulated, no SQL leakage
+// ============================================================================
+
 /**
- * Get application by ID with full details.
- * Replaces the old lookupApplication utility which checked both tables.
- * Now uses unified applications table only.
- * 
- * @param applicationId - Application ID
- * @param selectFields - Fields to select (default: common fields)
- * @returns Application data or null if not found
+ * Check if application exists
  */
-export async function getApplicationByIdWithFields(
-	applicationId: number | string,
-	selectFields: string = 'id, user_id, product_id, status, created_by_agent_id, application_type'
-) {
-	const rows = await runQuery<any>(
-		`SELECT TOP 1 ${selectFields} FROM applications WHERE id = @0`,
+export async function applicationExists(applicationId: number): Promise<boolean> {
+	const rows = await runQuery<Array<{ '': number }>>(
+		'SELECT TOP 1 1 FROM applications WHERE id = @0',
 		[applicationId]
 	);
-	return rows.length > 0 ? rows[0] : null;
+	return rows.length > 0;
 }
 
 /**
- * Drop-in replacement for old lookupApplication utility.
- * Returns app data without the isAgentApplication flag (no longer needed).
- * 
- * @param applicationId - Application ID
- * @param selectFields - Fields to select
- * @returns App data or null
+ * Get basic application info - id, status, application_type
  */
-export async function lookupApplication(
-	applicationId: number | string,
-	selectFields: string = 'id, user_id, product_id, status'
-): Promise<{ app: any; isAgentApplication: boolean } | null> {
-	const rows = await runQuery<any>(
-		`SELECT TOP 1 ${selectFields}, application_type FROM applications WHERE id = @0`,
+export async function getApplicationBasicInfo(applicationId: number) {
+	return runQuery<any>(
+		`SELECT a.id, wi.current_state AS status, a.application_type
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id = @0`,
 		[applicationId]
 	);
-	
-	if (rows.length === 0) {
-		return null;
-	}
-	
-	// Return in old format for backward compatibility
-	return {
-		app: rows[0],
-		isAgentApplication: rows[0].application_type === 'AGENT'
-	};
+}
+
+/**
+ * Get application with product info - id, product_id, application_type
+ */
+export async function getApplicationProductInfo(applicationId: number) {
+	return runQuery<any>(
+		`SELECT a.id, a.product_id, a.application_type
+		 FROM applications a
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application with status - id, product_id, status, application_type
+ */
+export async function getApplicationWithStatus(applicationId: number) {
+	return runQuery<any>(
+		`SELECT a.id, a.product_id, wi.current_state AS status, a.application_type
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application ownership info - id, user_id, application_type
+ */
+export async function getApplicationOwnership(applicationId: number) {
+	return runQuery<any>(
+		`SELECT a.id, a.user_id, a.created_by_agent_id, a.application_type
+		 FROM applications a
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application for workflow transitions - id, user_id, product_id, status, application_type
+ */
+export async function getApplicationForWorkflow(applicationId: number) {
+	return runQuery<any>(
+		`SELECT a.id, a.user_id, a.product_id, wi.current_state AS status, a.application_type
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application for offer creation - id, user_id, product_id, status, timestamps
+ */
+export async function getApplicationForOffer(applicationId: number) {
+	return runQuery<any>(
+		`SELECT a.id, a.user_id, a.product_id, wi.current_state AS status, 
+		        a.created_at, a.updated_at
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application metadata - id, user_id, api_metadata, application_type
+ */
+export async function getApplicationMetadata(applicationId: number) {
+	return runQuery<any>(
+		`SELECT a.id, a.user_id, a.api_metadata, a.application_type
+		 FROM applications a
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application for orchestration - id, user_id, product_id, status, api_metadata
+ */
+export async function getApplicationForOrchestration(applicationId: number) {
+	return runQuery<any>(
+		`SELECT a.id, a.user_id, a.product_id, wi.current_state AS status, a.api_metadata
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application type info - id, application_type
+ */
+export async function getApplicationTypeInfo(applicationId: number) {
+	return runQuery<any>(
+		`SELECT a.id, a.application_type
+		 FROM applications a
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get only product_id (performance optimized)
+ */
+export async function getApplicationProductIdOnly(applicationId: number): Promise<number | null> {
+	const rows = await runQuery<any>(
+		'SELECT product_id FROM applications WHERE id = @0',
+		[applicationId]
+	);
+	return rows.length > 0 ? rows[0].product_id : null;
+}
+
+/**
+ * Get application for integration details - comprehensive data
+ */
+export async function getApplicationForIntegrationDetails(applicationId: number) {
+	return runQuery<any>(
+		`SELECT a.id, a.user_id, a.product_id, wi.current_state AS status, a.created_at
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
 }
 
 /**
@@ -72,13 +177,14 @@ export async function getApplicationByIdWithProduct(applicationId: number): Prom
 			a.id,
 			a.user_id,
 			a.product_id,
-			a.status,
+			wi.current_state AS status,
 			a.created_at,
 			a.updated_at,
 			a.submitted_at,
 			p.key_slug as productKey,
 			p.name as productName
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id
 		WHERE a.id = @0
 	`;
@@ -107,7 +213,7 @@ export async function getAgentCreatedApplications(
 			a.user_id,
 			a.product_id,
 			a.form_definition_id,
-			a.status,
+			wi.current_state AS status,
 			a.submitted_at,
 			a.rejection_reason,
 			a.created_at,
@@ -123,6 +229,7 @@ export async function getAgentCreatedApplications(
 			u.email as client_email,
 			u.cell_phone as client_phone
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		LEFT JOIN products p ON p.id = a.product_id
 		LEFT JOIN users u ON u.id = a.user_id
 		WHERE a.created_by_agent_id = @0`;
@@ -137,7 +244,7 @@ export async function getAgentCreatedApplications(
 	}
 	
 	if (filters?.status) {
-		sql += ` AND a.status = @${paramIndex}`;
+		sql += ` AND wi.current_state = @${paramIndex}`;
 		params.push(filters.status);
 		paramIndex++;
 	}
@@ -160,6 +267,9 @@ export async function getAgentCreatedApplications(
 		paramIndex++;
 	}
 	
+	// Hide completed applications older than 30 days
+	sql += ` AND NOT (wi.current_state IN ('COMPLETED', 'DECLINED', 'REJECTED', 'CANCELLED') AND a.created_at < DATEADD(day, -30, GETDATE()))`;
+	
 	sql += ` ORDER BY a.created_at DESC`;
 	
 	return runQuery<any>(sql, params);
@@ -167,7 +277,10 @@ export async function getAgentCreatedApplications(
 
 export async function getApplicationById(applicationId: number | string) {
 	return runQuery<any>(
-		'SELECT TOP 1 id, user_id, product_id, status FROM applications WHERE id=@0',
+		`SELECT TOP 1 a.id, a.user_id, a.product_id, wi.current_state AS status 
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id=@0`,
 		[applicationId]
 	);
 }
@@ -182,7 +295,11 @@ export async function getProductIdByKey(productKey: string) {
 
 export async function ensureNoDraftForProduct(userId: string, productId: number) {
 	return runQuery<any>(
-		`SELECT TOP 1 id, created_at FROM applications WHERE user_id=@0 AND product_id=@1 AND status='DRAFT' ORDER BY created_at DESC`,
+		`SELECT TOP 1 a.id, a.created_at 
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.user_id=@0 AND a.product_id=@1 AND wi.current_state='APPLICATION' 
+		 ORDER BY a.created_at DESC`,
 		[userId, productId]
 	);
 }
@@ -192,7 +309,11 @@ export async function ensureNoDraftForProduct(userId: string, productId: number)
  */
 export async function getExistingDraftApplication(agentId: number | string, clientUserId: number | string, productId: number): Promise<any[]> {
 	return runQuery<any>(
-		`SELECT TOP 1 id, created_at FROM applications WHERE created_by_agent_id=@0 AND user_id=@1 AND product_id=@2 AND status='DRAFT' ORDER BY created_at DESC`,
+		`SELECT TOP 1 a.id, a.created_at 
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.created_by_agent_id=@0 AND a.user_id=@1 AND a.product_id=@2 AND wi.current_state='APPLICATION' 
+		 ORDER BY a.created_at DESC`,
 		[agentId, clientUserId, productId]
 	);
 }
@@ -206,8 +327,9 @@ export async function createAgentApplication(params: {
 	formDefinitionId: number;
 	agentId: number | string;
 }): Promise<{ id: number }[]> {
+	// Note: status removed - workflow instance will be created with initial state
 	return runQuery<any>(
-		`INSERT INTO applications (user_id, product_id, form_definition_id, status, application_type, created_by_agent_id) OUTPUT INSERTED.id VALUES (@0,@1,@2,'DRAFT','AGENT',@3)`,
+		`INSERT INTO applications (user_id, product_id, form_definition_id, application_type, created_by_agent_id) OUTPUT INSERTED.id VALUES (@0,@1,@2,'AGENT',@3)`,
 		[params.userId, params.productId, params.formDefinitionId, params.agentId]
 	);
 }
@@ -221,7 +343,7 @@ export async function getApplicationByIdWithClientInfo(applicationId: number, ag
 			a.id, 
 			a.user_id, 
 			a.product_id, 
-			a.status, 
+			wi.current_state AS status, 
 			a.created_by_agent_id, 
 			a.application_type, 
 			CONVERT(VARCHAR(33), a.created_at, 127) as created_at, 
@@ -232,6 +354,7 @@ export async function getApplicationByIdWithClientInfo(applicationId: number, ag
 			u.email as client_email, 
 			u.cell_phone as client_phone
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id
 		LEFT JOIN users u ON u.id = a.user_id
 		WHERE a.id = @0 AND a.created_by_agent_id = @1`,
@@ -246,7 +369,7 @@ export async function getApplicationsByClientId(agentId: number | string, client
 	return runQuery<any>(
 		`SELECT 
 			a.id,
-			a.status,
+			wi.current_state AS status,
 			a.submitted_at,
 			a.created_at,
 			a.updated_at,
@@ -255,6 +378,7 @@ export async function getApplicationsByClientId(agentId: number | string, client
 			p.name as product_name,
 			p.key_slug as product_key
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		WHERE a.created_by_agent_id = @0 AND a.user_id = @1
@@ -281,7 +405,7 @@ export async function listApplicationsForIntegration(params: {
 	let paramIndex = 0;
 
 	if (params.status) {
-		whereClauses.push(`a.status = @${paramIndex}`);
+		whereClauses.push(`wi.current_state = @${paramIndex}`);
 		queryParams.push(params.status);
 		paramIndex++;
 	}
@@ -317,6 +441,7 @@ export async function listApplicationsForIntegration(params: {
 	const countQuery = `
 		SELECT COUNT(*) as total
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		LEFT JOIN users u ON u.id = a.user_id
 		LEFT JOIN products p ON p.id = a.product_id
 		${whereClause}
@@ -333,7 +458,7 @@ export async function listApplicationsForIntegration(params: {
 			a.id, 
 			a.user_id, 
 			a.product_id, 
-			a.status, 
+			wi.current_state AS status, 
 			a.created_at, 
 			a.updated_at,
 			u.email as user_email,
@@ -341,6 +466,7 @@ export async function listApplicationsForIntegration(params: {
 			p.key_slug as product_key,
 			a.application_type
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		LEFT JOIN users u ON u.id = a.user_id
 		LEFT JOIN products p ON p.id = a.product_id
 		${whereClause}
@@ -365,6 +491,7 @@ export async function getApplicationDetailsForIntegration(applicationId: number)
 	kycSession: any[];
 	identity: any[];
 	selfieComparisons: any[];
+	kycDocuments: any[];
 	addresses: any[];
 	employment: any[];
 	contact: any[];
@@ -376,13 +503,18 @@ export async function getApplicationDetailsForIntegration(applicationId: number)
 	const { getSelfieComparisonsByUserId } = await import('./kycSessions');
 	const { getIdentityForIntegration } = await import('./identities');
 
-	const [answers, sections, documents, kycSession, identity, selfieComparisons, addresses, employment, contact] = await Promise.all([
+	const [answers, sections, documents, kycSession, identity, selfieComparisons, kycDocuments, addresses, employment, contact] = await Promise.all([
 		runQuery<any>(`SELECT field_key, field_value FROM application_answers WHERE application_id=@0`, [applicationId]),
 		runQuery<any>(`SELECT section_key, section_data FROM application_section_answers WHERE application_id=@0`, [applicationId]),
 		runQuery<any>(`SELECT id, doc_key, file_path, mime_type, size_bytes, created_at FROM application_documents WHERE application_id=@0`, [applicationId]),
 		userId ? runQuery<any>('SELECT TOP 1 id, status, notes, created_at FROM kyc_sessions WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
 		userId ? getIdentityForIntegration(userId) : Promise.resolve([]),
 		userId ? getSelfieComparisonsByUserId(userId) : Promise.resolve([]),
+		userId ? (async () => {
+			const { getUserKycDocuments } = await import('./kycDocuments');
+			const docs = await getUserKycDocuments(userId);
+			return (docs || []).filter((d: any) => d.doc_key !== 'temp_upload');
+		})() : Promise.resolve([]),
 		userId ? runQuery<any>('SELECT * FROM addresses WHERE user_id=@0 ORDER BY is_primary DESC, created_at DESC', [userId]) : Promise.resolve([]),
 		userId ? runQuery<any>('SELECT TOP 1 * FROM employment_details WHERE user_id=@0 ORDER BY created_at DESC', [userId]) : Promise.resolve([]),
 		userId ? runQuery<any>('SELECT TOP 1 mobile_country_code, mobile_number, email, allow_email, allow_sms, allow_phone, allow_direct_mail, created_at, updated_at FROM contact_details WHERE user_id=@0', [userId]) : Promise.resolve([]),
@@ -395,6 +527,7 @@ export async function getApplicationDetailsForIntegration(applicationId: number)
 		kycSession,
 		identity,
 		selfieComparisons,
+		kycDocuments,
 		addresses,
 		employment,
 		contact
@@ -419,24 +552,20 @@ export async function createApplicationForIntegration(params: {
 	productId: number;
 	formDefinitionId: number;
 }): Promise<{ id: number }[]> {
+	// Note: status removed - workflow instance will be created with initial state
 	return runQuery<any>(
-		'INSERT INTO applications (user_id, product_id, form_definition_id, status) OUTPUT INSERTED.id VALUES (@0, @1, @2, @3)',
-		[params.userId, params.productId, params.formDefinitionId, 'DRAFT']
+		'INSERT INTO applications (user_id, product_id, form_definition_id) OUTPUT INSERTED.id VALUES (@0, @1, @2)',
+		[params.userId, params.productId, params.formDefinitionId]
 	);
 }
 
 /**
- * Update application status (for integration)
+ * @deprecated DO NOT USE - Status is now managed via workflow_instances.current_state
+ * Use transitionWorkflowInTransaction from workflow service instead
+ * This function is kept temporarily for backward compatibility but will be removed
  */
 export async function updateApplicationStatusForIntegration(applicationId: number, status: string): Promise<void> {
-	return runQuery<void>(
-		`UPDATE applications 
-		 SET status=@1, 
-		     submitted_at = CASE WHEN @1 = 'SUBMITTED' THEN COALESCE(submitted_at, GETUTCDATE()) ELSE submitted_at END,
-		     updated_at=GETUTCDATE() 
-		 WHERE id=@0`,
-		[applicationId, status]
-	);
+	throw new Error('updateApplicationStatusForIntegration is deprecated - use workflow transitions instead');
 }
 
 /**
@@ -445,24 +574,22 @@ export async function updateApplicationStatusForIntegration(applicationId: numbe
  */
 export async function getActiveApplicationForProduct(userId: string, productId: number) {
 	return runQuery<any>(
-		`SELECT TOP 1 id, status, created_at 
-		 FROM applications 
-		 WHERE user_id=@0 AND product_id=@1 
-		   AND status NOT IN ('COMPLETED', 'REJECTED', 'CANCELLED', 'DISBURSEMENT', 'DECLINED', 'ONBOARDED')
-		 ORDER BY created_at DESC`,
+		`SELECT TOP 1 a.id, wi.current_state AS status, a.created_at 
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.user_id=@0 AND a.product_id=@1 
+		   AND wi.current_state NOT IN ('COMPLETED', 'REJECTED', 'CANCELLED', 'DISBURSEMENT', 'DECLINED', 'ONBOARDED')
+		 ORDER BY a.created_at DESC`,
 		[userId, productId]
 	);
 }
 
 export async function insertDraftApplication(userId: string, productId: number, formDefinitionId: number) {
+	// Note: status removed - workflow instance will be created with initial state
 	return runQuery<any>(
-		"INSERT INTO applications (user_id, product_id, form_definition_id, status) OUTPUT INSERTED.id VALUES (@0,@1,@2,'DRAFT')",
+		"INSERT INTO applications (user_id, product_id, form_definition_id) OUTPUT INSERTED.id VALUES (@0,@1,@2)",
 		[userId, productId, formDefinitionId]
 	);
-}
-
-export async function applicationExists(applicationId: number) {
-	return runQuery<any>('SELECT TOP 1 id FROM applications WHERE id=@0', [applicationId]);
 }
 
 export async function getScalarAnswer(applicationId: number, fieldKey: string) {
@@ -515,7 +642,10 @@ export async function upsertScalarAnswer(
  */
 export async function getApplicationByIdWithStatus(applicationId: number | string) {
 	return runQuery<any>(
-		'SELECT id, status FROM applications WHERE id = @0',
+		`SELECT a.id, wi.current_state AS status 
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id = @0`,
 		[applicationId]
 	);
 }
@@ -601,11 +731,11 @@ export async function updateApplicationSubmission(
 	isAgentApplication: boolean,
 	runner?: QueryRunner
 ) {
-	// Always use unified applications table (isAgentApplication kept for backward compatibility but ignored)
+	// NOTE: status field removed - workflow instance now handles state transitions
+	// This function only updates snapshot and submitted_at timestamp
 	return runQuery<any>(
 		`UPDATE applications 
-		 SET status='SUBMITTED', 
-		     computed_snapshot = @0, 
+		 SET computed_snapshot = @0, 
 		     submitted_at = GETUTCDATE(),
 		     updated_at = GETUTCDATE() 
 		 WHERE id=@1`,
@@ -691,11 +821,12 @@ export async function insertApplicationAnswer(
  */
 export async function getUserDraftApplications(userId: number | string) {
 	return runQuery<any>(
-		`SELECT TOP 1 a.id, a.product_id, a.status, a.created_at, a.updated_at,
+		`SELECT TOP 1 a.id, a.product_id, wi.current_state AS status, a.created_at, a.updated_at,
 		        p.key_slug AS product_key, p.name AS product_name, p.short_description AS product_short_description
 		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		 JOIN products p ON p.id = a.product_id
-		 WHERE a.user_id=@0 AND a.status='DRAFT' AND a.application_type='USER'
+		 WHERE a.user_id=@0 AND wi.current_state='APPLICATION' AND a.application_type='USER'
 		 ORDER BY a.created_at DESC`,
 		[userId]
 	);
@@ -723,27 +854,28 @@ export async function listUserApplications(
 	if (status) {
 		// Include both APPROVED and OFFERED when filtering for "OFFERED"
 		if (status === 'OFFERED') {
-			where = 'a.user_id=@0 AND a.status IN (@1, @2) AND a.application_type=\'USER\'';
+			where = 'a.user_id=@0 AND wi.current_state IN (@1, @2) AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'DECLINED\', \'REJECTED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
 			params = [userId, 'APPROVED', 'OFFERED', offset, limit];
 			offsetParamIndex = 3;
 			sizeParamIndex = 4;
 		} else {
-			where = 'a.user_id=@0 AND a.status=@1 AND a.application_type=\'USER\'';
+			where = 'a.user_id=@0 AND wi.current_state=@1 AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'DECLINED\', \'REJECTED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
 			params = [userId, status, offset, limit];
 			offsetParamIndex = 2;
 			sizeParamIndex = 3;
 		}
 	} else {
-		where = 'a.user_id=@0 AND a.application_type=\'USER\'';
+		where = 'a.user_id=@0 AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'DECLINED\', \'REJECTED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
 		params = [userId, offset, limit];
 		offsetParamIndex = 1;
 		sizeParamIndex = 2;
 	}
 	
 	return runQuery<any>(
-		`SELECT a.id, a.product_id, a.status, a.created_at, a.updated_at,
+		`SELECT a.id, a.product_id, wi.current_state AS status, a.created_at, a.updated_at,
 		        p.key_slug AS product_key, p.name AS product_name, p.short_description AS product_short_description
 		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		 JOIN products p ON p.id = a.product_id
 		 WHERE ${where}
 		 ORDER BY a.created_at DESC
@@ -765,10 +897,10 @@ export async function countUserApplications(userId: number | string, status?: st
 	if (status) {
 		// Include both APPROVED and OFFERED when filtering for "OFFERED"
 		if (status === 'OFFERED') {
-			where = 'a.user_id=@0 AND a.status IN (@1, @2) AND a.application_type=\'USER\'';
+			where = 'a.user_id=@0 AND wi.current_state IN (@1, @2) AND a.application_type=\'USER\'';
 			params = [userId, 'APPROVED', 'OFFERED'];
 		} else {
-			where = 'a.user_id=@0 AND a.status=@1 AND a.application_type=\'USER\'';
+			where = 'a.user_id=@0 AND wi.current_state=@1 AND a.application_type=\'USER\'';
 			params = [userId, status];
 		}
 	} else {
@@ -777,7 +909,10 @@ export async function countUserApplications(userId: number | string, status?: st
 	}
 	
 	return runQuery<any>(
-		`SELECT COUNT(*) as cnt FROM applications a WHERE ${where}`,
+		`SELECT COUNT(*) as cnt 
+		 FROM applications a 
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE ${where}`,
 		params
 	);
 }
@@ -859,12 +994,9 @@ export async function clearApplicationMetadata(
 }
 
 /**
- * Update application status
- * @param applicationId - Application ID
- * @param status - New status
- * @param isAgentApplication - Whether this is an agent application
- * @param runner - Optional query runner for transactions
- * @returns Updated row count
+ * @deprecated DO NOT USE - Status is now managed via workflow_instances.current_state
+ * Use transitionWorkflowInTransaction from workflow service instead
+ * This function is kept temporarily for backward compatibility but will be removed
  */
 export async function updateApplicationStatus(
 	applicationId: number | string,
@@ -872,34 +1004,20 @@ export async function updateApplicationStatus(
 	isAgentApplication: boolean,
 	runner?: QueryRunner
 ) {
-	// Always use unified applications table (isAgentApplication kept for backward compatibility but ignored)
-	return runQuery<any>(
-		`UPDATE applications 
-		 SET status=@1, 
-		     submitted_at = CASE WHEN @1 = 'SUBMITTED' THEN COALESCE(submitted_at, GETUTCDATE()) ELSE submitted_at END,
-		     updated_at=GETUTCDATE() 
-		 WHERE id=@0`,
-		[applicationId, status],
-		runner
-	);
+	throw new Error('updateApplicationStatus is deprecated - use workflow transitions instead');
 }
 
 /**
- * Update application status with dynamic table name
- * @param tableName - Table name (applications or agent_applications)
- * @param applicationId - Application ID
- * @param status - New status
- * @returns Updated row count
+ * @deprecated DO NOT USE - Status is now managed via workflow_instances.current_state
+ * Use transitionWorkflowInTransaction from workflow service instead
+ * This function is kept temporarily for backward compatibility but will be removed
  */
 export async function updateApplicationStatusByTable(
 	tableName: string,
 	applicationId: number,
 	status: string
 ) {
-	return runQuery<any>(
-		`UPDATE ${tableName} SET status=@1, updated_at=GETUTCDATE() WHERE id=@0`,
-		[applicationId, status]
-	);
+	throw new Error('updateApplicationStatusByTable is deprecated - use workflow transitions instead');
 }
 
 /**
@@ -924,7 +1042,7 @@ export async function getSubmittedApplicationsWithPagination(
 	const statusPlaceholders = statusList.map((_, i) => `@${params.length + i}`).join(',');
 	params.push(...statusList);
 	
-	let whereSql = `WHERE a.status IN (${statusPlaceholders})`;
+	let whereSql = `WHERE wi.current_state IN (${statusPlaceholders})`;
 	
 	if (searchQuery) {
 		const emailIdx = params.length;
@@ -942,11 +1060,12 @@ export async function getSubmittedApplicationsWithPagination(
 	params.push(size);
 	
 	const combinedQuery = `
-		SELECT a.id, a.user_id, a.product_id, a.status, a.created_at, a.updated_at,
+		SELECT a.id, a.user_id, a.product_id, wi.current_state AS status, a.created_at, a.updated_at,
 		       u.email AS user_email,
 		       p.key_slug AS product_key, p.name AS product_name,
 		       CASE WHEN a.application_type = 'AGENT' THEN 'agent' ELSE 'user' END as source
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		${whereSql}
@@ -973,7 +1092,7 @@ export async function countSubmittedApplications(searchQuery: string | null, sta
 	const statusPlaceholders = statusList.map((_, i) => `@${params.length + i}`).join(',');
 	params.push(...statusList);
 
-	let whereSql = `WHERE a.status IN (${statusPlaceholders})`;
+	let whereSql = `WHERE wi.current_state IN (${statusPlaceholders})`;
 
 	if (searchQuery) {
 		const emailIdx = params.length;
@@ -987,6 +1106,7 @@ export async function countSubmittedApplications(searchQuery: string | null, sta
 
 	const countQuery = `
 		SELECT COUNT(*) AS cnt FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		${whereSql}
@@ -1066,11 +1186,11 @@ export async function getApplicationsWithStatusFilter(
 	if (statuses && statuses.length > 0) {
 		const statusPlaceholders = statuses.map((_, i) => `@${params.length + i}`).join(',');
 		statuses.forEach(s => params.push(s));
-		statusFilter = `a.status IN (${statusPlaceholders})`;
+		statusFilter = `wi.current_state IN (${statusPlaceholders})`;
 	} else {
-		// Default: exclude DRAFT
-		params.push('DRAFT');
-		statusFilter = `a.status <> @${params.length - 1}`;
+		// Default: exclude APPLICATION (was DRAFT)
+		params.push('APPLICATION');
+		statusFilter = `wi.current_state <> @${params.length - 1}`;
 	}
 	
 	let whereSql = `WHERE ${statusFilter}`;
@@ -1095,17 +1215,21 @@ export async function getApplicationsWithStatusFilter(
 		whereSql += ` AND 1=0`;
 	}
 	
+	// Hide completed applications older than 30 days
+	whereSql += ` AND NOT (wi.current_state IN ('COMPLETED', 'DECLINED', 'REJECTED', 'CANCELLED') AND a.updated_at < DATEADD(day, -30, GETDATE()))`;
+	
 	const offsetIdx = params.length;
 	params.push(offset);
 	const sizeIdx = params.length;
 	params.push(size);
 	
 	const combinedQuery = `
-		SELECT a.id, a.user_id, a.product_id, a.status, a.submitted_at, a.created_at, a.updated_at,
+		SELECT a.id, a.user_id, a.product_id, wi.current_state AS status, a.submitted_at, a.created_at, a.updated_at,
 		       u.email AS user_email,
 		       p.key_slug AS product_key, p.name AS product_name,
 		       CASE WHEN a.application_type = 'AGENT' THEN 'agent' ELSE 'user' END as source
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		${whereSql}
@@ -1135,11 +1259,11 @@ export async function countApplicationsWithStatusFilter(
 	if (statuses && statuses.length > 0) {
 		const statusPlaceholders = statuses.map((_, i) => `@${params.length + i}`).join(',');
 		statuses.forEach(s => params.push(s));
-		statusFilter = `a.status IN (${statusPlaceholders})`;
+		statusFilter = `wi.current_state IN (${statusPlaceholders})`;
 	} else {
-		// Default: exclude DRAFT
-		params.push('DRAFT');
-		statusFilter = `a.status <> @${params.length - 1}`;
+		// Default: exclude APPLICATION (was DRAFT)
+		params.push('APPLICATION');
+		statusFilter = `wi.current_state <> @${params.length - 1}`;
 	}
 	
 	let whereSql = `WHERE ${statusFilter}`;
@@ -1166,6 +1290,7 @@ export async function countApplicationsWithStatusFilter(
 	
 	const countQuery = `
 		SELECT COUNT(*) AS cnt FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		${whereSql}
@@ -1183,7 +1308,7 @@ export async function countApplicationsWithStatusFilter(
 export async function getApplicationFullWithIdentity(applicationId: number) {
 	return runQuery<any>(
 		`SELECT TOP 1 
-			a.id, a.user_id, a.product_id, a.status,
+			a.id, a.user_id, a.product_id, wi.current_state AS status,
 			CONVERT(VARCHAR(33), a.created_at, 127) as created_at,
 			CONVERT(VARCHAR(33), a.updated_at, 127) as updated_at,
 			CONVERT(VARCHAR(33), a.submitted_at, 127) as submitted_at,
@@ -1203,6 +1328,7 @@ export async function getApplicationFullWithIdentity(applicationId: number) {
 			CONVERT(VARCHAR(33), ks.updated_at, 127) as kyc_session_updated_at,
 			'user' as source
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		LEFT JOIN users agent ON agent.id = u.onboarded_by_agent_id
@@ -1222,7 +1348,7 @@ export async function getApplicationFullWithIdentity(applicationId: number) {
 export async function getAgentApplicationFullWithIdentity(applicationId: number) {
 	return runQuery<any>(
 		`SELECT TOP 1 
-			a.id, a.user_id, a.product_id, a.status,
+			a.id, a.user_id, a.product_id, wi.current_state AS status,
 			CONVERT(VARCHAR(33), a.created_at, 127) as created_at,
 			CONVERT(VARCHAR(33), a.updated_at, 127) as updated_at,
 			CONVERT(VARCHAR(33), a.submitted_at, 127) as submitted_at,
@@ -1242,6 +1368,7 @@ export async function getAgentApplicationFullWithIdentity(applicationId: number)
 			CONVERT(VARCHAR(33), ks.updated_at, 127) as kyc_session_updated_at,
 			'agent' as source
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		LEFT JOIN users agent ON agent.id = a.created_by_agent_id
@@ -1429,12 +1556,13 @@ export async function getApplicationExportData(applicationId: number) {
 		  a.user_id,
 		  u.email as user_email,
 		  a.product_key,
-		  a.status as application_status,
+		  wi.current_state as application_status,
 		  a.submitted_at,
 		  a.created_at,
 		  a.updated_at
 		 FROM applications a
 		 LEFT JOIN users u ON a.user_id = u.id
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		 WHERE a.id = @0`,
 		[applicationId]
 	);
@@ -1448,7 +1576,7 @@ export async function getApplicationExportData(applicationId: number) {
 export async function getAgentApplicationsForExport(filters: { productKey?: string; agentId?: number | string; fromDate?: string; toDate?: string }) {
 	const params: any[] = [];
 	const whereClauses: string[] = [
-		"a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')",
+		"wi.current_state IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')",
 		"a.application_type = 'AGENT'"
 	];
 	
@@ -1477,7 +1605,7 @@ export async function getAgentApplicationsForExport(filters: { productKey?: stri
 	const sql = `
 		SELECT 
 			a.id,
-			a.status,
+			wi.current_state AS status,
 			a.submitted_at,
 			a.created_at,
 			a.updated_at,
@@ -1487,6 +1615,7 @@ export async function getAgentApplicationsForExport(filters: { productKey?: stri
 			p.key_slug as product_key,
 			fd.json_schema
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		LEFT JOIN form_definitions fd ON fd.product_id = a.product_id AND fd.is_active = 1
@@ -1505,7 +1634,7 @@ export async function getAgentApplicationsForExport(filters: { productKey?: stri
 export async function getUserApplicationsForExport(filters: { productKey?: string; fromDate?: string; toDate?: string }) {
 	const params: any[] = [];
 	const whereClauses: string[] = [
-		"a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')",
+		"wi.current_state IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')",
 		"(a.application_type IS NULL OR a.application_type != 'AGENT')" // ✅ Exclude agent applications to prevent duplication
 	];
 	
@@ -1529,7 +1658,7 @@ export async function getUserApplicationsForExport(filters: { productKey?: strin
 	const sql = `
 		SELECT 
 			a.id,
-			a.status,
+			wi.current_state AS status,
 			a.submitted_at,
 			a.created_at,
 			a.updated_at,
@@ -1539,6 +1668,7 @@ export async function getUserApplicationsForExport(filters: { productKey?: strin
 			p.key_slug as product_key,
 			fd.json_schema
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		LEFT JOIN form_definitions fd ON fd.product_id = a.product_id AND fd.is_active = 1
@@ -1657,7 +1787,7 @@ export async function getAgentApplicationsForExportOld(agentId: number | string,
 	const sql = `
 		SELECT 
 			a.id,
-			a.status,
+			wi.current_state AS status,
 			a.submitted_at,
 			a.created_at,
 			a.updated_at,
@@ -1667,6 +1797,7 @@ export async function getAgentApplicationsForExportOld(agentId: number | string,
 			p.key_slug as product_key,
 			fd.json_schema
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		LEFT JOIN form_definitions fd ON fd.product_id = a.product_id AND fd.is_active = 1
@@ -1731,17 +1862,18 @@ export async function getApplicationSectionAnswersForExport(applicationId: numbe
 export async function getApplicationsByUserId(userId: number) {
 	return runQuery<any>(
 		`SELECT 
-			id,
-			user_id,
-			product_id,
-			status,
-			created_at,
-			updated_at,
-			submitted_at,
-			application_type
-		FROM applications 
-		WHERE user_id = @0 
-		ORDER BY created_at DESC`,
+			a.id,
+			a.user_id,
+			a.product_id,
+			wi.current_state AS status,
+			a.created_at,
+			a.updated_at,
+			a.submitted_at,
+			a.application_type
+		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		WHERE a.user_id = @0 
+		ORDER BY a.created_at DESC`,
 		[userId]
 	);
 }
@@ -1759,7 +1891,7 @@ export async function getApplicationForSftpExport(applicationId: number, tableNa
 		  u.email as user_email,
 		  a.product_key,
 		  p.name as product_name,
-		  a.status,
+		  wi.current_state as status,
 		  a.submitted_at,
 		  a.created_at,
 		  k.status as kyc_status,
@@ -1768,6 +1900,7 @@ export async function getApplicationForSftpExport(applicationId: number, tableNa
 		 INNER JOIN users u ON a.user_id = u.id
 		 LEFT JOIN products p ON a.product_key = p.key_slug
 		 LEFT JOIN kyc_sessions k ON a.kyc_session_id = k.id
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		 WHERE a.id = @0`,
 		[applicationId]
 	);
@@ -1795,11 +1928,11 @@ export async function getSubmittedApplicationsWithFilters(
 	size: number
 ) {
 	const params: any[] = [];
-	const whereClauses: string[] = ["a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'OFFERED', 'COMPLETED', 'ONBOARDED', 'CANCELLED')"];
+	const whereClauses: string[] = ["wi.current_state IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'OFFERED', 'COMPLETED', 'ONBOARDED', 'CANCELLED')"];
 	let paramIdx = 0;
 	
 	if (filters.status) {
-		whereClauses.push(`a.status = @${paramIdx}`);
+		whereClauses.push(`wi.current_state = @${paramIdx}`);
 		params.push(filters.status);
 		paramIdx++;
 	}
@@ -1854,10 +1987,13 @@ export async function getSubmittedApplicationsWithFilters(
 		whereClauses.push('1=0');
 	}
 	
+	// Hide completed applications older than 30 days
+	whereClauses.push(`NOT (wi.current_state IN ('COMPLETED', 'DECLINED', 'REJECTED', 'CANCELLED') AND COALESCE(a.submitted_at, a.created_at) < DATEADD(day, -30, GETDATE()))`);
+	
 	params.push(offset, size);
 	
 	return runQuery<any>(`
-		SELECT a.id, a.user_id, a.product_id, a.status,
+		SELECT a.id, a.user_id, a.product_id, wi.current_state AS status,
 		       COALESCE(a.submitted_at, a.created_at) as submitted_at,
 		       a.created_at, a.updated_at,
 		       u.email AS user_email,
@@ -1869,6 +2005,7 @@ export async function getSubmittedApplicationsWithFilters(
 		       ag.first_name as agent_first_name,
 		       ag.last_name as agent_last_name
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		LEFT JOIN users u ON u.id = a.user_id
 		LEFT JOIN products p ON p.id = a.product_id
 		LEFT JOIN users ag ON ag.id = a.created_by_agent_id
@@ -1894,11 +2031,11 @@ export async function countSubmittedApplicationsWithFilters(filters: {
 	authorizedProductIds?: string[];
 }) {
 	const params: any[] = [];
-	const whereClauses: string[] = ["a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'OFFERED', 'COMPLETED', 'ONBOARDED', 'CANCELLED')"];
+	const whereClauses: string[] = ["wi.current_state IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'OFFERED', 'COMPLETED', 'ONBOARDED', 'CANCELLED')"];
 	let paramIdx = 0;
 	
 	if (filters.status) {
-		whereClauses.push(`a.status = @${paramIdx}`);
+		whereClauses.push(`wi.current_state = @${paramIdx}`);
 		params.push(filters.status);
 		paramIdx++;
 	}
@@ -1956,6 +2093,7 @@ export async function countSubmittedApplicationsWithFilters(filters: {
 	return runQuery<any>(`
 		SELECT COUNT(*) as cnt
 		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		LEFT JOIN users u ON u.id = a.user_id
 		LEFT JOIN products p ON p.id = a.product_id
 		WHERE ${whereClauses.join(' AND ')}

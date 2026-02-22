@@ -105,10 +105,10 @@ export async function getProductsWithSubmittedApplications() {
 	return runQuery<any>(
 		`SELECT p.id, p.name, p.key_slug,
 		 (
-			 SELECT COUNT(*) FROM applications a WHERE a.product_id = p.id AND a.status='SUBMITTED'
-		 ) +
-		 (
-			 SELECT COUNT(*) FROM agent_applications aa WHERE aa.product_id = p.id AND aa.status='SUBMITTED'
+			 SELECT COUNT(*) 
+			 FROM applications a
+			 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+			 WHERE a.product_id = p.id AND wi.current_state='SUBMITTED'
 		 ) AS application_count
 		 FROM products p
 		 ORDER BY p.name`,

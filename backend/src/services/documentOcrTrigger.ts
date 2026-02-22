@@ -39,12 +39,12 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
 
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
-    // 1. Check which table this application is in (regular or agent)
-    const { lookupApplication } = await import('../queries/applications');
-    const appLookup = await lookupApplication(applicationId, 'product_id');
+    // 1. Get application product
+    const { applications: QApps } = await import('../queries');
+    const productId = await QApps.getApplicationProductIdOnly(applicationId);
 
-    if (!appLookup) {
-      console.log(`[OCR_TRIGGER] Application ${applicationId} not found in either table`);
+    if (!productId) {
+      console.log(`[OCR_TRIGGER] Application ${applicationId} not found`);
       return;
     }
 
@@ -54,7 +54,7 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
        FROM products p 
        LEFT JOIN form_definitions fd ON fd.product_id = p.id AND fd.is_active = 1
        WHERE p.id=@0`,
-      [appLookup.app.product_id]
+      [productId]
     );
 
     if (!appRows || appRows.length === 0) {
@@ -63,7 +63,7 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
     }
 
     const productKey = appRows[0].key_slug;
-    const isAgentApplication = appLookup.isAgentApplication;
+    const isAgentApplication = false; // Post-migration: unified table
     
     console.log(`[OCR_TRIGGER] Application ${applicationId}: product="${productKey}", isAgentApplication=${isAgentApplication}`);
     
@@ -220,10 +220,10 @@ export async function getOcrEnabledDocuments(
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
   // 1. Get application and product info
-  const { lookupApplication } = await import('../queries/applications');
-  const appLookup = await lookupApplication(applicationId, 'product_id');
+  const { applications: QApps } = await import('../queries');
+  const productId = await QApps.getApplicationProductIdOnly(applicationId);
 
-  if (!appLookup) {
+  if (!productId) {
     return { hasOcrEnabled: false, documents: [], productKey: '' };
   }
 
@@ -233,7 +233,7 @@ export async function getOcrEnabledDocuments(
      FROM products p 
      LEFT JOIN form_definitions fd ON fd.product_id = p.id AND fd.is_active = 1
      WHERE p.id=@0`,
-    [appLookup.app.product_id]
+    [productId]
   );
 
   if (!appRows || appRows.length === 0) {

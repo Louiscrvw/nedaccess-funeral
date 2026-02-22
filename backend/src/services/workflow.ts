@@ -56,7 +56,10 @@ export async function getOrInitWorkflowInstance(productKey: string, applicationI
     try {
       // Always use unified applications table (agent and user applications are now unified)
       const statusRows = await AppDataSource.query(
-        `SELECT status, user_id, application_type FROM applications WHERE id=@0`,
+        `SELECT wi.current_state as status, a.user_id, a.application_type 
+         FROM applications a
+         LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+         WHERE a.id=@0`,
         [applicationId]
       );
       const appStatus = statusRows[0]?.status;
@@ -275,20 +278,17 @@ export async function transitionWorkflow(params: {
       setImmediate(async () => {
         try {
           const { applications: QApplications } = await import('../queries');
-          const appDetails = await QApplications.lookupApplication(
-            params.applicationId!, 
-            'id, product_id, user_id'
-          );
+          const appDetails = await QApplications.getApplicationForWorkflow(params.applicationId!);
           
-          if (appDetails) {
+          if (appDetails && appDetails.length > 0) {
             const { identities: QIdentities, products: QProducts } = await import('../queries');
             const answersArray = await QApplications.getApplicationAnswers(params.applicationId!);
             const answers: Record<string, any> = {};
             for (const ans of answersArray) {
               answers[ans.field_key] = ans.field_value;
             }
-            const identity = await QIdentities.getIdentityByUserId(appDetails.app.user_id);
-            const productRows = await QProducts.getProductById(appDetails.app.product_id);
+            const identity = await QIdentities.getIdentityByUserId(appDetails[0].user_id);
+            const productRows = await QProducts.getProductById(appDetails[0].product_id);
             
             const clientName = identity.length 
               ? `${identity[0].first_name} ${identity[0].last_name}`
@@ -321,20 +321,17 @@ export async function transitionWorkflow(params: {
       setImmediate(async () => {
         try {
           const { applications: QApplications } = await import('../queries');
-          const appDetails = await QApplications.lookupApplication(
-            params.applicationId!, 
-            'id, product_id, user_id'
-          );
+          const appDetails = await QApplications.getApplicationForWorkflow(params.applicationId!);
           
-          if (appDetails) {
+          if (appDetails && appDetails.length > 0) {
             const { users: QUsers, identities: QIdentities } = await import('../queries');
-            const user = await QUsers.getUserById(appDetails.app.user_id);
+            const user = await QUsers.getUserById(appDetails[0].user_id);
             const answersArray = await QApplications.getApplicationAnswers(params.applicationId!);
             const answers: Record<string, any> = {};
             for (const ans of answersArray) {
               answers[ans.field_key] = ans.field_value;
             }
-            const identity = await QIdentities.getIdentityByUserId(appDetails.app.user_id);
+            const identity = await QIdentities.getIdentityByUserId(appDetails[0].user_id);
             const offer = await QApplications.getOfferFromApplication(params.applicationId!);
             
             if (user && user.length > 0 && offer) {
@@ -712,7 +709,10 @@ export async function ensureWorkflowInstanceInTransaction(
   
   // Check application status to determine initial state
   const app = await qr.query(
-    'SELECT status FROM applications WHERE id = @0',
+    `SELECT wi.current_state as status 
+     FROM applications a
+     LEFT JOIN workflow_instances wi ON wi.application_id = a.id 
+     WHERE a.id = @0`,
     [applicationId]
   );
   

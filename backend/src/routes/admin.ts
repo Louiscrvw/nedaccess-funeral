@@ -13,6 +13,7 @@ import { unlockAccount } from '../services/accountSecurity';
 import { cleanupUnverifiedUsers, getUnverifiedUserStats } from '../services/unverifiedUserCleanup';
 import { fetchAllApplicationsForExport, applicationsToCSV, getExtensionFromMimeType } from '../services/csvExport';
 import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
 import apiKeysRouter from './admin.apiKeys';
 import { restoreDeletedUser, canRestoreUser } from '../services/userRestorationService';
 import { 
@@ -121,15 +122,14 @@ router.post('/kyc/reviews/:sessionId', requireAuth, requireRole('admin'), idempo
         };
         if (env.FRONTEND_ORIGIN) emailParams.frontendUrl = env.FRONTEND_ORIGIN;
         sendKycPassed(emailParams).catch(err => {
-          console.error('Failed to send KYC passed email:', err);
+          logger.error('Failed to send KYC passed email', { err });
         });
       }
     }
     
     return res.status(200).json({ ok: true, status: newStatus });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Review update failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'review_update_failed' });
   }
 });
@@ -141,10 +141,18 @@ router.get('/kyc/reviews', requireAuth, requireRole('admin'), async (req, res) =
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const rowsResult: unknown = await QKycReviews.getKycReviewsByStatus(status, 200, 0);
     const rows: any[] = Array.isArray(rowsResult) ? rowsResult : [];
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'kyc.reviews.list',
+      resourceType: 'kyc_reviews',
+      resourceId: 'list',
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, status, count: rows.length },
+    });
     return res.json({ items: rows });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Reviews list failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'reviews_list_failed' });
   }
 });
@@ -173,10 +181,18 @@ router.post('/risk/events', requireAuth, requireRole('admin'), idempotency(), as
       metadata: body.data.metadata ? JSON.stringify(body.data.metadata) : null,
     });
     const result: any[] = Array.isArray(resultResult) ? resultResult : [];
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'risk.event.create',
+      resourceType: 'kyc_session',
+      resourceId: String(body.data.kycSessionId),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, eventType: body.data.eventType, riskLevel: body.data.riskLevel },
+    });
     return res.status(201).json({ ok: true, riskEventId: Number(result[0]?.id) });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Risk event creation failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'risk_event_failed' });
   }
 });
@@ -198,10 +214,18 @@ router.post('/forms/:product/activate', requireAuth, requireRole('admin'), idemp
     if (!form.length || !form[0]) return res.status(404).json({ error: 'form_version_not_found' });
     await QForms.deactivateAllFormDefinitionsByProductId(productId);
     await QForms.activateFormDefinitionById(form[0].id);
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'form.activate',
+      resourceType: 'form',
+      resourceId: String(form[0].id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, productKey, version },
+    });
     return res.status(204).send();
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Form activate failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'activate_failed' });
   }
 });
@@ -222,10 +246,18 @@ router.post('/lookups/:category', requireAuth, requireRole('admin'), idempotency
     } else {
       await QDropdownValues.insertDropdownValue({ category, value, label, sortOrder, isActive });
     }
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'lookup.upsert',
+      resourceType: 'lookup',
+      resourceId: String(category),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, category, value },
+    });
     return res.status(204).send();
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Lookup upsert failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'lookup_upsert_failed' });
   }
 });
@@ -300,7 +332,7 @@ router.put('/users/:userId/roles', requireAuth, requireRole('admin'), idempotenc
     });
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error('[ADMIN] Update user roles failed:', err);
+    logger.error('Update user roles failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'update_roles_failed' });
   }
 });
@@ -333,7 +365,7 @@ router.get('/users/:userId/product-access', requireAuth, requireRole('admin'), a
     });
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error('[ADMIN] Get user product access failed:', err);
+    logger.error('Get user product access failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'get_product_access_failed' });
   }
 });
@@ -397,7 +429,7 @@ router.post('/users/:userId/product-access', requireAuth, requireRole('admin'), 
     });
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error('[ADMIN] Grant product access failed:', err);
+    logger.error('Grant product access failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'grant_product_access_failed' });
   }
 });
@@ -451,7 +483,7 @@ router.delete('/users/:userId/product-access/:productId', requireAuth, requireRo
     });
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error('[ADMIN] Revoke product access failed:', err);
+    logger.error('Revoke product access failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'revoke_product_access_failed' });
   }
 });
@@ -468,7 +500,7 @@ router.get('/products', requireAuth, requireRole('admin'), async (req, res) => {
     });
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error('[ADMIN] List products failed:', err);
+    logger.error('List products failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'list_products_failed' });
   }
 });
@@ -501,7 +533,7 @@ router.get('/products/:productId/users', requireAuth, requireRole('admin'), asyn
     });
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error('[ADMIN] Get product users failed:', err);
+    logger.error('Get product users failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'get_product_users_failed' });
   }
 });
@@ -522,14 +554,22 @@ router.post('/users/:email/unlock', requireAuth, requireRole('admin'), idempoten
       return res.status(500).json({ error: 'unlock_failed' });
     }
     
+    await audit({
+      actorId: adminUserId,
+      action: 'user.unlock',
+      resourceType: 'user',
+      resourceId: email,
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, email },
+    });
     return res.json({ 
       ok: true, 
       message: `Account for ${email} has been unlocked`,
       unlockedBy: adminUserId 
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Unlock account failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'unlock_account_failed' });
   }
 });
@@ -614,7 +654,7 @@ router.post('/users/:userId/reset-password', requireAuth, requireRole('admin'), 
           temporaryPassword: tempPassword 
         });
       } catch (emailError) {
-        console.error('[ADMIN] Failed to send password reset email:', emailError);
+        logger.error('Failed to send password reset email', { err: emailError, userId: req.user?.id });
         // Continue even if email fails - admin still has temp password
       }
     }
@@ -626,7 +666,7 @@ router.post('/users/:userId/reset-password', requireAuth, requireRole('admin'), 
       userId: user.id
     });
   } catch (err) {
-    console.error('[ADMIN] Reset password failed:', err);
+    logger.error('Reset password failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'reset_password_failed' });
   }
 });
@@ -700,7 +740,7 @@ router.put('/users/:userId/agent-number', requireAuth, requireRole('admin'), ide
       message: `Agent number ${agentNumber} assigned successfully`
     });
   } catch (err) {
-    console.error('[ADMIN] Assign agent number failed:', err);
+    logger.error('Assign agent number failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'assign_agent_number_failed' });
   }
 });
@@ -721,14 +761,14 @@ router.post('/applications/:id/cancel', requireAuth, requireRole('admin', 'ops')
   const { reason, notes } = body.data;
   
   try {
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId, 'id, status, user_id');
+    const { getApplicationForWorkflow } = await import('../queries/applications');
+    const result = await getApplicationForWorkflow(applicationId);
     
-    if (!result) {
+    if (!result || result.length === 0) {
       return res.status(404).json({ error: 'application_not_found' });
     }
     
-    const app = result.app;
+    const app = result[0];
     // Always use unified applications table
     const tableName = 'applications';
     
@@ -781,7 +821,7 @@ router.post('/applications/:id/cancel', requireAuth, requireRole('admin', 'ops')
       message: 'Application cancelled successfully'
     });
   } catch (err) {
-    console.error('[ADMIN] Cancel application failed:', err);
+    logger.error('Cancel application failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'cancel_failed' });
   }
 });
@@ -803,7 +843,7 @@ router.get('/signature-templates/:productKey', requireAuth, requireRole('admin',
     
     res.json({ templates });
   } catch (err) {
-    console.error('[ADMIN] List signature templates failed:', err);
+    logger.error('List signature templates failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'list_templates_failed' });
   }
 });
@@ -826,7 +866,7 @@ router.get('/signature-templates/:productKey/:templateKey', requireAuth, require
     
     res.json({ template: templates[0] });
   } catch (err) {
-    console.error('[ADMIN] Get signature template failed:', err);
+    logger.error('Get signature template failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'get_template_failed' });
   }
 });
@@ -861,6 +901,15 @@ router.post('/signature-templates', requireAuth, requireRole('admin', 'ops'), as
         isActive: activeFlag,
       });
       
+      await audit({
+        actorId: String(req.user!.id),
+        action: 'signature_template.upsert',
+        resourceType: 'signature_template',
+        resourceId: `${productKey}:${templateKey}`,
+        applicationId: null,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        meta: { requestId: req.id, productKey, templateKey, operation: 'update' },
+      });
       res.json({ message: 'template_updated', productKey, templateKey });
     } else {
       // Insert
@@ -872,11 +921,19 @@ router.post('/signature-templates', requireAuth, requireRole('admin', 'ops'), as
         requiredFields: requiredFieldsJson,
         isActive: activeFlag,
       });
-      
+      await audit({
+        actorId: String(req.user!.id),
+        action: 'signature_template.upsert',
+        resourceType: 'signature_template',
+        resourceId: `${productKey}:${templateKey}`,
+        applicationId: null,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        meta: { requestId: req.id, productKey, templateKey, operation: 'create' },
+      });
       res.json({ message: 'template_created', productKey, templateKey });
     }
   } catch (err) {
-    console.error('[ADMIN] Upsert signature template failed:', err);
+    logger.error('Upsert signature template failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'upsert_template_failed' });
   }
 });
@@ -891,10 +948,18 @@ router.delete('/signature-templates/:productKey/:templateKey', requireAuth, requ
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     await QSignatureTemplates.deleteSignatureTemplate(productKey, templateKey);
-    
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'signature_template.delete',
+      resourceType: 'signature_template',
+      resourceId: `${productKey}:${templateKey}`,
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, productKey, templateKey },
+    });
     res.json({ message: 'template_deleted', productKey, templateKey });
   } catch (err) {
-    console.error('[ADMIN] Delete signature template failed:', err);
+    logger.error('Delete signature template failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'delete_template_failed' });
   }
 });
@@ -922,7 +987,7 @@ router.post('/signature-templates/preview', requireAuth, requireRole('admin', 'o
     
     res.json({ html, message: 'preview_generated' });
   } catch (err) {
-    console.error('[ADMIN] Preview signature template failed:', err);
+    logger.error('Preview signature template failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'preview_failed', details: err instanceof Error ? err.message : 'Unknown error' });
   }
 });
@@ -937,21 +1002,21 @@ router.get('/applications/:id/workflow-actions', requireAuth, requireRole('admin
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   
   try {
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(params.data.id, 'id, product_id, status');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    const { getApplicationWithStatus } = await import('../queries/applications');
+    const result = await getApplicationWithStatus(params.data.id);
+    if (!result || result.length === 0) return res.status(404).json({ error: 'application_not_found' });
     
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     // Get product key
-    const prod = await QApplications.getProductKeySlugById(result.app.product_id);
+    const prod = await QApplications.getProductKeySlugById(result[0].product_id);
     if (!prod.length) return res.status(404).json({ error: 'product_not_found' });
     const productKey = String(prod[0].key_slug);
     
     // Get workflow definition
     const { getWorkflowDefinition, getWorkflowInstance } = await import('../services/workflow');
     
-    let currentState = result.app.status;
+    let currentState = result[0].status;
     let availableTransitions: Array<{ action?: string; to: string; label?: string }> = [];
     
     try {
@@ -1006,7 +1071,7 @@ router.get('/applications/:id/workflow-actions', requireAuth, requireRole('admin
       });
     }
   } catch (err) {
-    console.error('[ADMIN] Get workflow actions failed:', err);
+    logger.error('Get workflow actions failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'workflow_actions_failed' });
   }
 });
@@ -1023,19 +1088,21 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
   if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request' });
   
   try {
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(params.data.id, 'id, product_id, status, user_id');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    const { getApplicationForWorkflow } = await import('../queries/applications');
+    const result = await getApplicationForWorkflow(params.data.id);
+    if (!result || result.length === 0) return res.status(404).json({ error: 'application_not_found' });
     
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     // Get product key
-    const prod = await QApplications.getProductKeySlugById(result.app.product_id);
+    const prod = await QApplications.getProductKeySlugById(result[0].product_id);
     if (!prod.length) return res.status(404).json({ error: 'product_not_found' });
     const productKey = String(prod[0].key_slug);
     
     // Perform workflow transition
     const { transitionWorkflow } = await import('../services/workflow');
+    const typeInfo = await import('../queries/applications').then(m => m.getApplicationTypeInfo(params.data.id));
+    const isAgentApplication = typeInfo && typeInfo.length > 0 && typeInfo[0].application_type === 'AGENT';
     const transition = await transitionWorkflow({
       productKey,
       applicationId: params.data.id,
@@ -1043,7 +1110,7 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
       actorRoles: req.user!.roles || [],
       action: body.data.action,
       payload: body.data.notes ? { notes: body.data.notes } : undefined,
-      isAgentApplication: result.isAgentApplication
+      isAgentApplication
     });
     
     // Mirror status into answers for visibility (unified table)
@@ -1068,7 +1135,7 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
       applicationId: params.data.id
     });
   } catch (err: any) {
-    console.error('[ADMIN] Workflow transition failed:', err);
+    logger.error('Workflow transition failed', { err, userId: req.user?.id, path: req.path });
     
     if (err.message === 'forbidden') {
       return res.status(403).json({ error: 'forbidden', message: 'You do not have permission to perform this action in the current state' });
@@ -1127,14 +1194,15 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 		const { interest_rate, monthly_payment, approved_amount, loan_term_months, notes } = parsed.data;
 		
 		// Check application exists
-		const { lookupApplication } = await import('../queries/applications');
-		const result = await lookupApplication(applicationId, 'id, user_id, product_id, status, created_at, updated_at');
-		if (!result) {
+		const { getApplicationForOffer, getApplicationTypeInfo } = await import('../queries/applications');
+		const result = await getApplicationForOffer(applicationId);
+		if (!result || result.length === 0) {
 			return res.status(404).json({ error: 'application_not_found' });
 		}
 		
-		const app = result.app;
-		const isAgentApplication = result.isAgentApplication;
+		const app = result[0];
+		const typeInfo = await getApplicationTypeInfo(applicationId);
+		const isAgentApplication = typeInfo && typeInfo.length > 0 && typeInfo[0].application_type === 'AGENT';
 		
 		// Get user email for notifications
 		const userRows = await QUsers.getUserById(app.user_id);
@@ -1173,7 +1241,7 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 			payload: notes ? { notes } : undefined,
 		});
 		
-		console.log(`[ADMIN] Workflow transition result:`, transitionResult);
+		logger.info('Workflow transition result', { transitionResult, userId: req.user?.id });
 		
 		// 4. Send approval email with loan details
 		if (userEmail) {
@@ -1201,9 +1269,9 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 					text: emailContent.text,
 				});
 				
-				console.log(`[ADMIN] Approval email sent to ${userEmail} for application ${applicationId}`);
+				logger.info('Approval email sent', { userEmail, applicationId, userId: req.user?.id });
 			} catch (emailErr) {
-				console.error('[ADMIN] Failed to send approval email:', emailErr);
+				logger.error('Failed to send approval email', { err: emailErr, userId: req.user?.id });
 				// Don't fail the request if email fails
 			}
 		}
@@ -1227,7 +1295,7 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 			offer: offerData,
 		});
 	} catch (err) {
-		console.error('[ADMIN] Approval failed:', err);
+		logger.error('Approval failed', { err, userId: req.user?.id, path: req.path });
 		return res.status(500).json({ error: 'approval_failed' });
 	}
 });
@@ -1280,14 +1348,15 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 		const monthly_payment = calculateMonthlyPayment(approved_amount, interest_rate, loan_term_months);
 		
 		// Check application exists
-		const { lookupApplication } = await import('../queries/applications');
-		const result = await lookupApplication(applicationId, 'id, user_id, product_id, status, created_at, updated_at');
-		if (!result) {
+		const { getApplicationForOffer, getApplicationTypeInfo } = await import('../queries/applications');
+		const result = await getApplicationForOffer(applicationId);
+		if (!result || result.length === 0) {
 			return res.status(404).json({ error: 'application_not_found' });
 		}
 		
-		const app = result.app;
-		const isAgentApplication = result.isAgentApplication; // Will be false after migration
+		const app = result[0];
+		const typeInfo = await getApplicationTypeInfo(applicationId);
+		const isAgentApplication = typeInfo && typeInfo.length > 0 && typeInfo[0].application_type === 'AGENT'; // Will be false after migration
 		
 	// Save offer to application_answers
 	await QApplications.saveOfferToApplication(applicationId, {
@@ -1386,9 +1455,9 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 					text: emailContent.text,
 				});
 				
-				console.log(`[ADMIN] Offer email sent to ${userEmail} for application ${applicationId}`);
+				logger.info('Offer email sent', { userEmail, applicationId, userId: req.user?.id });
 			} catch (emailErr) {
-				console.error('[ADMIN] Failed to send offer email:', emailErr);
+				logger.error('Failed to send offer email', { err: emailErr, userId: req.user?.id });
 				// Don't fail the request if email fails
 			}
 		}
@@ -1415,7 +1484,7 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 			},
 		});
 	} catch (err) {
-		console.error('[ADMIN] Create offer failed:', err);
+		logger.error('Create offer failed', { err, userId: req.user?.id, path: req.path });
 		return res.status(500).json({ error: 'create_offer_failed' });
 	}
 });
@@ -1438,7 +1507,7 @@ router.get('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'), 
 		
 		return res.json({ offer });
 	} catch (err) {
-		console.error('[ADMIN] Get offer failed:', err);
+		logger.error('Get offer failed', { err, userId: req.user?.id, path: req.path });
 		return res.status(500).json({ error: 'get_offer_failed' });
 	}
 });
@@ -1470,7 +1539,7 @@ router.get('/products/:id/settings/:key', requireAuth, requireRole('admin'), asy
 			updated_at: result[0].updated_at 
 		});
 	} catch (err) {
-		console.error('[ADMIN] Get product setting failed:', err);
+		logger.error('Get product setting failed', { err, userId: req.user?.id, path: req.path });
 		return res.status(500).json({ error: 'get_setting_failed' });
 	}
 });
@@ -1514,10 +1583,18 @@ router.put('/products/:id/settings/:key', requireAuth, requireRole('admin'), asy
 		
 		const { productSettings: QProductSettings } = await import('../queries');
 		await QProductSettings.upsertProductSetting(productId, settingKey, value);
-		
+		await audit({
+			actorId: String(req.user!.id),
+			action: 'product.setting.update',
+			resourceType: 'product_setting',
+			resourceId: String(productId),
+			applicationId: null,
+			ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+			meta: { requestId: req.id, productId, settingKey },
+		});
 		return res.json({ success: true, message: 'Setting updated successfully' });
 	} catch (err) {
-		console.error('[ADMIN] Update product setting failed:', err);
+		logger.error('Update product setting failed', { err, userId: req.user?.id, path: req.path });
 		return res.status(500).json({ error: 'update_setting_failed' });
 	}
 });
@@ -1536,7 +1613,7 @@ router.get('/products/:id/settings', requireAuth, requireRole('admin'), async (r
 		
 		return res.json({ settings });
 	} catch (err) {
-		console.error('[ADMIN] Get all product settings failed:', err);
+		logger.error('Get all product settings failed', { err, userId: req.user?.id, path: req.path });
 		return res.status(500).json({ error: 'get_settings_failed' });
   }
 });
@@ -1576,7 +1653,7 @@ router.get('/deleted-users', requireAuth, requireRole('admin'), async (req, res)
     
     res.json({ deletedUsers });
   } catch (error) {
-    console.error('[ADMIN] Failed to fetch deleted users:', error);
+    logger.error('Failed to fetch deleted users', { err: error, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'Failed to fetch deleted users' });
   }
 });
@@ -1591,7 +1668,7 @@ router.get('/users/:userId/can-restore', requireAuth, requireRole('admin'), asyn
     const result = await canRestoreUser(userId);
     res.json(result);
   } catch (error) {
-    console.error('[ADMIN] Failed to check restoration eligibility:', error);
+    logger.error('Failed to check restoration eligibility', { err: error, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'Failed to check restoration eligibility' });
   }
 });
@@ -1628,7 +1705,7 @@ router.post('/users/:userId/restore', requireAuth, requireRole('admin'), async (
       email: result.email,
     });
   } catch (error: any) {
-    console.error('[ADMIN] Failed to restore user:', error, 'userId:', req.params.userId);
+    logger.error('Failed to restore user', { err: error, userId: req.user?.id, targetUserId: req.params.userId, path: req.path });
     res.status(500).json({ 
       error: 'restoration_failed',
       message: error.message || 'Failed to restore user' 
@@ -1646,10 +1723,10 @@ router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops')
   const body = z.object({ status: z.enum(['UNDER_REVIEW','APPROVED','REJECTED','OFFERED','CANCELLED']) }).safeParse(req.body);
   if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request' });
   try {
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(params.data.id, 'id, product_id');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
-    const appRows = [result.app];
+    const { getApplicationProductInfo } = await import('../queries/applications');
+    const result = await getApplicationProductInfo(params.data.id);
+    if (!result || result.length === 0) return res.status(404).json({ error: 'application_not_found' });
+    const appRows = result;
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
 
     // Try workflow transition first
@@ -1657,13 +1734,16 @@ router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops')
       const prod = await QApplications.getProductKeySlugById(appRows[0].product_id);
       if (prod.length) {
         const { transitionWorkflow } = await import('../services/workflow');
+        const { getApplicationTypeInfo } = await import('../queries/applications');
+        const typeInfo = await getApplicationTypeInfo(params.data.id);
+        const isAgentApplication = typeInfo && typeInfo.length > 0 && typeInfo[0].application_type === 'AGENT';
         await transitionWorkflow({
           productKey: String(prod[0].key_slug),
           applicationId: params.data.id,
           actorId: req.user!.id,
           actorRoles: req.user!.roles || [],
           to: body.data.status,
-          isAgentApplication: result.isAgentApplication,
+          isAgentApplication,
         });
         // Mirror status into answers for visibility (unified table)
         const val = JSON.stringify(body.data.status);
@@ -1684,7 +1764,7 @@ router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops')
     await QApplicationAnswers.upsertApplicationAnswer(params.data.id, 'app.status', val);
     return res.json({ ok: true, status: body.data.status, via: 'direct' });
   } catch (err) {
-    console.error(err);
+    logger.error('Set application status failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'set_status_failed' });
   }
 });
@@ -1706,21 +1786,21 @@ router.post('/applications/:id/retry-ocr', requireAuth, requireRole('admin', 'op
   const { docKeys, clearExisting } = body.data;
   
   try {
-    console.log(`[OCR_RETRY] Starting OCR retry for application ${applicationId}`);
+    logger.info('Starting OCR retry', { applicationId, userId: req.user?.id });
     
     // 1. Validate application exists
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId, 'id, product_id, status');
-    if (!result) {
+    const { getApplicationWithStatus } = await import('../queries/applications');
+    const result = await getApplicationWithStatus(applicationId);
+    if (!result || result.length === 0) {
       return res.status(404).json({ error: 'application_not_found' });
     }
     
     // 2. Check if application is in valid state (SUBMITTED or later)
     const validStates = ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'OFFERED', 'ACCEPTED', 'PROCESSING', 'FULFILLMENT', 'REFERRED'];
-    if (!validStates.includes(result.app.status)) {
+    if (!validStates.includes(result[0].status)) {
       return res.status(400).json({ 
         error: 'invalid_state',
-        message: `Application must be in SUBMITTED or later state. Current state: ${result.app.status}`
+        message: `Application must be in SUBMITTED or later state. Current state: ${result[0].status}`
       });
     }
     
@@ -1766,7 +1846,7 @@ router.post('/applications/:id/retry-ocr', requireAuth, requireRole('admin', 'op
     );
     
     const currentState = workflowRows.length > 0 ? workflowRows[0].current_state : 'SUBMITTED';
-    console.log(`[OCR_RETRY] Current workflow state: ${currentState}`);
+    logger.debug('OCR retry current workflow state', { currentState, applicationId, userId: req.user?.id });
     
     // 7. Clear existing OCR results if requested
     let clearStats = { ocrCleared: 0, verificationsCleared: 0 };
@@ -1796,7 +1876,7 @@ router.post('/applications/:id/retry-ocr', requireAuth, requireRole('admin', 'op
       }
     });
     
-    console.log(`[OCR_RETRY] Completed for application ${applicationId}`);
+    logger.info('OCR retry completed', { applicationId, userId: req.user?.id });
     
     return res.json({
       success: true,
@@ -1809,7 +1889,7 @@ router.post('/applications/:id/retry-ocr', requireAuth, requireRole('admin', 'op
     });
     
   } catch (err) {
-    console.error('[OCR_RETRY] Failed:', err);
+    logger.error('OCR retry failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ 
       error: 'retry_failed',
       message: err instanceof Error ? err.message : 'Unknown error'
@@ -1829,12 +1909,12 @@ router.post('/applications/:id/override-verification', requireAuth, requireRole(
   const applicationId = params.data.id;
   
   try {
-    console.log(`[VERIFICATION_OVERRIDE] Starting override for application ${applicationId} by user ${req.user?.id}`);
+    logger.info('Starting verification override', { applicationId, userId: req.user?.id });
     
     // Validate application exists
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId, 'id, product_id, status');
-    if (!result) {
+    const { getApplicationWithStatus } = await import('../queries/applications');
+    const result = await getApplicationWithStatus(applicationId);
+    if (!result || result.length === 0) {
       return res.status(404).json({ error: 'application_not_found' });
     }
     
@@ -1890,7 +1970,7 @@ router.post('/applications/:id/override-verification', requireAuth, requireRole(
       }
     });
     
-    console.log(`[VERIFICATION_OVERRIDE] Completed for application ${applicationId}`);
+    logger.info('Verification override completed', { applicationId, userId: req.user?.id });
     
     return res.json({
       success: true,
@@ -1898,7 +1978,7 @@ router.post('/applications/:id/override-verification', requireAuth, requireRole(
     });
     
   } catch (err) {
-    console.error('[VERIFICATION_OVERRIDE] Failed:', err);
+    logger.error('Verification override failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ 
       error: 'override_failed',
       message: err instanceof Error ? err.message : 'Unknown error'
@@ -1932,10 +2012,18 @@ router.get('/applications', requireAuth, requireRole('admin', 'ops'), requirePro
     ]);
     const total = Number(totalRows[0]?.cnt || 0);
     const hasNext = offset + items.length < total;
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'applications.list',
+      resourceType: 'applications',
+      resourceId: 'list',
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, page, size, total, statuses },
+    });
     res.json({ items, page, size, total, hasNext, statuses: statuses || ['all non-DRAFT'] });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Admin list applications failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'admin_list_applications_failed' });
   }
 });
@@ -1980,10 +2068,18 @@ router.get('/applications/submitted', requireAuth, requireRole('admin', 'ops'), 
     ]);
     const total = Number(totalRows[0]?.cnt || 0);
     const hasNext = offset + items.length < total;
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'applications.submitted.list',
+      resourceType: 'applications',
+      resourceId: 'list',
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, page, size, total },
+    });
     res.json({ items, page, size, total, hasNext });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Admin list submitted applications failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'admin_list_submitted_failed' });
   }
 });
@@ -1997,8 +2093,7 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), r
     // Try regular applications first
     let appRows = await QApplications.getApplicationFullWithIdentity(id);
     
-    // eslint-disable-next-line no-console
-    console.log(`[ApplicationFull] App ${id} - Regular query returned ${appRows.length} rows`);
+    logger.debug(`ApplicationFull app ${id} regular query returned ${appRows.length} rows`, { userId: req.user?.id });
 
     let isAgentApplication = false;
     let answersTable = 'application_answers';
@@ -2009,7 +2104,7 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), r
       appRows = await QApplications.getAgentApplicationFullWithIdentity(id);
       
       // eslint-disable-next-line no-console
-      console.log(`[ApplicationFull] App ${id} - Agent query returned ${appRows.length} rows`);
+      logger.debug(`ApplicationFull app ${id} agent query returned ${appRows.length} rows`, { userId: req.user?.id });
 
       if (appRows.length) {
         isAgentApplication = true;
@@ -2020,22 +2115,11 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), r
 
     if (!appRows.length) {
       // eslint-disable-next-line no-console
-      console.log(`[ApplicationFull] App ${id} - Not found in either table`);
+      logger.debug(`ApplicationFull app ${id} not found in either table`, { userId: req.user?.id });
       return res.status(404).json({ error: 'application_not_found' });
     }
 
-    // eslint-disable-next-line no-console
-    console.log(`[ApplicationFull] App ${id} - Found application:`, {
-      user_email: appRows[0].user_email,
-      user_cell_phone: appRows[0].user_cell_phone,
-      agent_email: appRows[0].agent_email,
-      first_name: appRows[0].first_name,
-      last_name: appRows[0].last_name,
-      id_number: appRows[0].id_number,
-      kyc_session_status: appRows[0].kyc_session_status,
-      created_at: appRows[0].created_at,
-      updated_at: appRows[0].updated_at
-    });
+    logger.debug(`ApplicationFull app ${id} found`, { userId: req.user?.id });
 
     const { answers, sections, documents } = await QApplications.getApplicationFullData(answersTable, sectionsTable, id, isAgentApplication);
     
@@ -2066,10 +2150,19 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), r
       }
     };
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'application.full.view',
+      resourceType: 'application',
+      resourceId: String(req.params.id),
+      applicationId: String(req.params.id),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     res.json({ application: applicationWithExtras, answers, sections, documents, kycDocuments });
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error('[ApplicationFull] Error:', err);
+    logger.error('ApplicationFull error', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'admin_application_full_failed' });
   }
 });
@@ -2083,10 +2176,10 @@ router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRol
     }
 
     // Fetch full application data
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId, '*');
+    const { getApplicationProductInfo } = await import('../queries/applications');
+    const result = await getApplicationProductInfo(applicationId);
     
-    if (!result) {
+    if (!result || result.length === 0) {
       return res.status(404).json({ error: 'application_not_found' });
     }
 
@@ -2095,7 +2188,7 @@ router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRol
     const isOps = userRoles.includes('ops');
     if (isOps && req.user?.id) {
       const authorizedProductIds = await QUserProductAccess.getAuthorizedProductIds(req.user.id);
-      const productIdStr = String(result.app.product_id);
+      const productIdStr = String(result[0].product_id);
       if (!authorizedProductIds.includes(productIdStr)) {
         return res.status(403).json({ 
           error: 'product_access_denied',
@@ -2104,12 +2197,19 @@ router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRol
       }
     }
 
+    // Get product key
+    const prod = await QApplications.getProductKeySlugById(result[0].product_id);
+    if (!prod.length) {
+      return res.status(404).json({ error: 'product_not_found' });
+    }
+    const productKey = String(prod[0].key_slug);
+
     // Check if it's a funeral cover application
-    if (result.app.product_key !== 'funeral_cover') {
+    if (productKey !== 'funeral_cover') {
       return res.status(400).json({ 
         error: 'invalid_product', 
         message: 'This endpoint only supports funeral cover applications',
-        productKey: result.app.product_key
+        productKey
       });
     }
 
@@ -2214,7 +2314,7 @@ router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRol
     res.send(csvContent);
   } catch (err: any) {
     // eslint-disable-next-line no-console
-    console.error('Funeral cover CSV export failed:', err);
+    logger.error('Funeral cover CSV export failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'export_failed', message: err.message });
   }
 });
@@ -2251,8 +2351,7 @@ router.post('/forms/:product/upsert', requireAuth, requireRole('admin'), idempot
     }
     return res.status(201).json({ productKey, version, active: !!isActive });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Form upsert failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'form_upsert_failed' });
   }
 });
@@ -2292,8 +2391,7 @@ router.post('/downloads/application-document', requireAuth, requireRole('admin',
     const url = `/api/downloads/${encodedToken}`;
     return res.json({ url, expiresAt: new Date(exp * 1000).toISOString() });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Issue application download link failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'issue_download_link_failed' });
   }
 });
@@ -2315,8 +2413,7 @@ router.post('/downloads/kyc-document', requireAuth, requireRole('admin', 'ops'),
     const url = `/api/downloads/${encodedToken}`;
     return res.json({ url, expiresAt: new Date(exp * 1000).toISOString() });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Issue KYC download link failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'issue_download_link_failed' });
   }
 });
@@ -2327,7 +2424,7 @@ router.get('/users/unverified/stats', requireAuth, requireRole('admin', 'ops'), 
     const stats = await getUnverifiedUserStats();
     return res.json(stats);
   } catch (err) {
-    console.error('[ADMIN] Get unverified user stats failed:', err);
+    logger.error('Get unverified user stats failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'get_stats_failed' });
   }
 });
@@ -2345,7 +2442,7 @@ router.post('/users/unverified/cleanup', requireAuth, requireRole('admin'), asyn
       message: `Successfully deleted ${result.deletedCount} unverified users older than 24 hours`
     });
   } catch (err) {
-    console.error('[ADMIN] Manual cleanup failed:', err);
+    logger.error('Manual cleanup failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'cleanup_failed' });
   }
 });
@@ -2358,7 +2455,7 @@ router.get('/applications/products', requireAuth, requireRole('admin', 'ops'), a
     const products = await QProducts.getProductsWithSubmittedApplications();
     res.json({ products });
   } catch (err) {
-    console.error('[ADMIN] Get products for export failed:', err);
+    logger.error('Get products for export failed', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'failed_to_fetch_products' });
   }
 });
@@ -2451,7 +2548,7 @@ router.get('/applications/export/csv-zip', requireAuth, requireRole('admin', 'op
 
     await archive.finalize();
   } catch (err) {
-    console.error('[ADMIN] ZIP export failed:', err);
+    logger.error('ZIP export failed', { err, userId: req.user?.id, path: req.path });
     if (!res.headersSent) {
       res.status(500).json({ error: 'export_failed' });
     }
@@ -2492,7 +2589,6 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
     if (productKey === 'funeral_cover') {
       const { transformFuneralCoverToRows } = await import('../services/funeralCoverExportTransformer');
       const { createObjectCsvStringifier } = await import('csv-writer');
-      const { lookupApplication } = await import('../queries/applications');
       const { identities: QIdentities } = await import('../queries');
       const { contactDetails: QContactDetails } = await import('../queries');
       const { addresses: QAddresses } = await import('../queries');
@@ -2500,9 +2596,9 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
       const { dropdownValues: QDropdownValues } = await import('../queries');
       
       // Fetch branch lookup map (code -> label) from dropdown_values table
-      console.log('[CSV_EXPORT] Fetching branch lookup map...');
+      logger.debug('CSV_EXPORT: Fetching branch lookup map', { userId: req.user?.id });
       const branchLookup = await QDropdownValues.getDropdownValueMapByCategory('bank_branch');
-      console.log(`[CSV_EXPORT] Loaded ${branchLookup.size} bank branches`);
+      logger.debug(`CSV_EXPORT: Loaded ${branchLookup.size} bank branches`, { userId: req.user?.id });
       
       const { applications } = await fetchAllApplicationsForExport(productKey, agentId, fromDate, toDate);
       
@@ -2520,7 +2616,7 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
         });
       }
       
-      console.log(`[CSV_EXPORT] Processing ${applications.length} funeral cover applications for bulk export`);
+      logger.info(`CSV_EXPORT: Processing ${applications.length} funeral cover applications`, { userId: req.user?.id });
       
       // Transform each application and collect all rows
       const allRows: any[] = [];
@@ -2533,7 +2629,7 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
           const appRows = await QApplications.getApplicationFullWithIdentity(Number(app.id));
           
           if (!appRows || appRows.length === 0) {
-            console.error(`[CSV_EXPORT] Application ${app.id} not found, skipping`);
+            logger.warn(`CSV_EXPORT: Application ${app.id} not found, skipping`, { userId: req.user?.id });
             continue;
           }
           
@@ -2617,11 +2713,11 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
           
           if (planType === 'extended' && !isExtendedPlan) {
             // Exporting extended only, skip non-extended
-            console.log(`[CSV_EXPORT] Skipping app ${app.id}: Not an extended plan`);
+            logger.debug(`CSV_EXPORT: Skipping app ${app.id}: Not an extended plan`, { userId: req.user?.id });
             continue;
           } else if (planType !== 'extended' && isExtendedPlan) {
             // Exporting standard only (or no filter), skip extended
-            console.log(`[CSV_EXPORT] Skipping app ${app.id}: Extended plan (will be exported separately)`);
+            logger.debug(`CSV_EXPORT: Skipping app ${app.id}: Extended plan (will be exported separately)`, { userId: req.user?.id });
             continue;
           }
           
@@ -2630,9 +2726,9 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
           if (headers.length === 0) headers = h;
           allRows.push(...rows); // Each app may have multiple policies (rows)
           totalPolicies += rows.length;
-          console.log(`[CSV_EXPORT] App ${app.id}: ${rows.length} policies`);
+          logger.debug(`CSV_EXPORT App ${app.id}: ${rows.length} policies`, { userId: req.user?.id });
         } catch (appError: any) {
-          console.error(`[CSV_EXPORT] ⚠️  Skipping app ${app.id}: ${appError.message}`);
+          logger.warn(`CSV_EXPORT: Skipping app ${app.id}: ${appError.message}`, { userId: req.user?.id });
           // Continue with other applications
         }
       }
@@ -2644,7 +2740,7 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
         });
       }
       
-      console.log(`[CSV_EXPORT] Total rows for CSV: ${allRows.length} (from ${applications.length} applications)`);
+      logger.debug(`CSV_EXPORT Total rows for CSV: ${allRows.length} from ${applications.length} applications`, { userId: req.user?.id });
       
       // Generate CSV
       const csvStringifier = createObjectCsvStringifier({ header: headers });
@@ -2663,7 +2759,7 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
       res.setHeader('X-Total-Records', allRows.length.toString());
       res.setHeader('X-Total-Applications', applications.length.toString());
       
-      console.log(`[CSV_EXPORT] Funeral cover CSV export complete: ${filename}`);
+      logger.info(`CSV_EXPORT: Funeral cover export complete: ${filename}`, { userId: req.user?.id });
       return res.send(csv);
     }
 
@@ -2711,7 +2807,7 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
 
     return res.send(csv);
   } catch (error) {
-    console.error('[ADMIN] Error exporting applications to CSV:', error);
+    logger.error('Error exporting applications to CSV', { err: error, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'export_failed' });
   }
 });
@@ -2724,7 +2820,7 @@ router.get('/products/visibility', requireAuth, requireRole('admin', 'ops'), asy
     
     res.json({ products });
   } catch (err) {
-    console.error('[ADMIN] Failed to fetch product visibility:', err);
+    logger.error('Failed to fetch product visibility', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'fetch_failed' });
   }
 });
@@ -2792,7 +2888,7 @@ router.patch('/products/:id/visibility', requireAuth, requireRole('admin', 'ops'
     
     res.json({ success: true });
   } catch (err) {
-    console.error('[ADMIN] Failed to update product visibility:', err);
+    logger.error('Failed to update product visibility', { err, userId: req.user?.id, path: req.path });
     res.status(500).json({ error: 'update_failed' });
   }
 });

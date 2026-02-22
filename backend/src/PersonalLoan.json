@@ -18,7 +18,10 @@
         "key": "APPLICATION",
         "label": "Application",
         "editableBy": ["user", "agent", "admin", "ops"],
-        "transitions": [{ "to": "SUBMITTED", "action": "submit" }]
+        "transitions": [
+          { "to": "SUBMITTED", "action": "submit" },
+          { "to": "CANCELLED", "action": "cancel" }
+        ]
       },
       {
         "key": "SUBMITTED",
@@ -26,14 +29,18 @@
         "editableBy": ["admin", "ops"],
         "transitions": [
           { "to": "UNDER_REVIEW", "action": "start_review" },
-          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" }
+          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" },
+          { "to": "CANCELLED", "action": "cancel" }
         ]
       },
       {
         "key": "PENDING_CORRECTION",
         "label": "Pending Corrections",
         "editableBy": ["user", "agent", "admin", "ops"],
-        "transitions": [{ "to": "APPLICATION", "action": "return_to_draft" }]
+        "transitions": [
+          { "to": "APPLICATION", "action": "return_to_draft" },
+          { "to": "CANCELLED", "action": "cancel" }
+        ]
       },
       {
         "key": "UNDER_REVIEW",
@@ -41,7 +48,8 @@
         "editableBy": ["admin", "ops"],
         "transitions": [
           { "to": "PENDING_CREDIT_APPROVAL", "action": "submit_for_credit_review" },
-          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" }
+          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" },
+          { "to": "CANCELLED", "action": "cancel" }
         ]
       },
       {
@@ -78,20 +86,29 @@
         "label": "Accepted",
         "editableBy": ["admin", "ops"],
         "transitions": [
-          { "to": "COMPLETED", "action": "complete_loan" },
+          { "to": "FULFILLMENT", "action": "start_fulfillment" },
           { "to": "PENDING_CORRECTION", "action": "return_for_corrections" }
+        ]
+      },
+      {
+        "key": "FULFILLMENT",
+        "label": "Fulfillment (RPA Processing)",
+        "editableBy": ["admin", "ops"],
+        "transitions": [
+          { "to": "COMPLETED", "action": "complete_loan" }
         ]
       },
       { "key": "COMPLETED", "label": "Completed", "terminal": true },
       { "key": "DECLINED", "label": "Offer Declined", "terminal": true },
       { 
         "key": "REJECTED", 
-        "label": "Rejected", 
-        "editableBy": ["admin", "ops"],
-        "transitions": [
-          { "to": "PENDING_CREDIT_APPROVAL", "action": "reconsider_decision" },
-          { "to": "PENDING_CORRECTION", "action": "return_for_corrections" }
-        ]
+        "label": "Credit Declined", 
+        "terminal": true
+      },
+      {
+        "key": "CANCELLED",
+        "label": "Cancelled",
+        "terminal": true
       },
       { 
         "key": "REFERRED", 
@@ -120,7 +137,81 @@
         { "key": "nedbank_reference_number", "label": "Nedbank Reference Number", "type": "alphanumeric", "required": false, "userside": false },
         { "key": "loan_amount", "label": "Loan Amount", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
         { "key": "loan_term_in_months", "label": "Term", "type": "dropdown", "optionsCategory": "loan_term", "required": true, "userside": true },
-        { "key": "loan_purpose", "label": "Purpose", "type": "dropdown", "optionsCategory": "loan_purpose", "required": true, "userside": true }
+        { "key": "loan_purpose", "label": "Purpose", "type": "dropdown", "optionsCategory": "loan_purpose", "required": true, "userside": true },
+        { "key": "cover_type", "label": "Insurance Cover Type", "type": "dropdown", "optionsCategory": "loan_cover_type", "required": true, "userside": true, "help": "Select the type of insurance cover for your loan. Retrenchment cover provides additional protection." },
+        { "key": "is_asset_purchase", "label": "Is this loan for an asset purchase? (e.g., Phone, Electronics, etc.)", "type": "boolean", "required": true, "userside": true, "defaultValue": false }
+      ]
+    },
+
+    {
+      "key": "asset_details",
+      "title": "Asset Details",
+      "description": "Provide details about the asset you are purchasing with this loan.",
+      "visibleWhen": {
+        "all": [
+          {
+            "fieldKey": "loan_details.is_asset_purchase",
+            "operator": "eq",
+            "value": true
+          }
+        ]
+      },
+      "fields": [
+        {
+          "key": "asset_year",
+          "label": "Asset Year",
+          "type": "numeric",
+          "min": 2000,
+          "max": 2030,
+          "required": true,
+          "userside": true,
+          "requiredWhen": {
+            "all": [
+              {
+                "fieldKey": "loan_details.is_asset_purchase",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          "help": "The year the asset was manufactured or released"
+        },
+        {
+          "key": "asset_make",
+          "label": "Asset Make / Brand",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "requiredWhen": {
+            "all": [
+              {
+                "fieldKey": "loan_details.is_asset_purchase",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          "placeholder": "e.g., iPhone, Samsung, HP, Dell",
+          "help": "The manufacturer or brand of the asset"
+        },
+        {
+          "key": "asset_model",
+          "label": "Asset Model",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "requiredWhen": {
+            "all": [
+              {
+                "fieldKey": "loan_details.is_asset_purchase",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          "placeholder": "e.g., iPhone 16 Pro Max, 1TB",
+          "help": "The specific model and specifications of the asset"
+        }
       ]
     },
 

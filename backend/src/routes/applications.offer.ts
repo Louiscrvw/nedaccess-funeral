@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
 import { applications as QApplications } from '../queries';
 import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 
 const router = Router();
 
@@ -43,7 +45,7 @@ router.get('/:id/offer', requireAuth, async (req, res) => {
 			},
 		});
 	} catch (err) {
-		console.error('[OFFER] Get offer failed:', err);
+		logger.error('Get offer failed', { err, applicationId: req.params.id, userId: req.user?.id, path: req.path });
 		return res.status(500).json({ error: 'get_offer_failed' });
 	}
 });
@@ -82,6 +84,13 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 		const isOwner = appData.user_id === userId || appData.client_id === userId;
 		
 		if (!isOwner) {
+			await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+				userId: String(req.user?.id),
+				ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+				path: req.path,
+				reason: 'unauthorized_offer_access',
+				metadata: { applicationId },
+			});
 			return res.status(403).json({ error: 'forbidden' });
 		}
 		
@@ -132,7 +141,7 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 			const hasOffer = await QApplications.hasCompleteOffer(applicationId);
 			if (hasOffer) {
 				try {
-					console.log(`[OFFER] Application in APPROVED status, transitioning to OFFERED first for app ${applicationId}`);
+					logger.info('Transitioning APPROVED application to OFFERED before accepting offer', { applicationId });
 					await transitionWorkflow({
 						productKey,
 						applicationId,
@@ -140,18 +149,17 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 						actorRoles: ['user'],
 						action: 'make_offer'
 					});
-					console.log(`[OFFER] Successfully transitioned APPROVED Ã¢â€ â€™ OFFERED for app ${applicationId}`);
+					logger.info('Successfully transitioned APPROVED to OFFERED', { applicationId });
 				} catch (transitionErr) {
-					console.warn('[OFFER] Failed to transition APPROVED Ã¢â€ â€™ OFFERED:', transitionErr);
+					logger.warn('Failed to transition APPROVED to OFFERED', { err: transitionErr, applicationId });
 					// Continue - might already be in OFFERED or transition failed
 				}
 			} else {
-				console.warn(`[OFFER] Application ${applicationId} is APPROVED but missing complete offer data`);
+				logger.warn('Application is APPROVED but missing complete offer data', { applicationId });
 			}
 		}
 		
 	// Step 2: Attempt auto-transition from current state (should now be OFFERED)
-	// This will find OFFERED Ã¢â€ â€™ ACCEPTED/DECLINED transitions based on saved decision
 	const transitionResult = await attemptAutoTransition(
 		productKey,
 		applicationId,
@@ -167,7 +175,7 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 			actualStatus = updatedApp[0].status;
 		}
 	} catch (statusErr) {
-		console.warn('[OFFER] Failed to fetch updated status:', statusErr);
+		logger.warn('Failed to fetch updated status after offer decision', { err: statusErr, applicationId });
 	}
 	
 	// Determine actual new status from transition result
@@ -177,9 +185,16 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 		newStatus = actualStatus; // Use DB status if transition didn't happen
 	}
 	
-	console.log(`[OFFER] User ${decision} on application ${applicationId}, workflow transition: ${transitionResult.transitioned ? 'success' : 'failed'}, final status: ${newStatus}, DB status: ${actualStatus}`);
+	logger.info('Offer decision processed', {
+		decision,
+		applicationId,
+		transitioned: transitionResult.transitioned,
+		finalStatus: newStatus,
+		dbStatus: actualStatus,
+		userId,
+	});
 	} catch (wfErr) {
-		console.warn('[OFFER] Workflow transition failed:', wfErr);
+		logger.warn('Workflow transition failed after offer decision', { err: wfErr, applicationId });
 		// Continue - decision is saved even if workflow transition fails
 	}
 	
@@ -199,10 +214,9 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 			new_status: newStatus,
 		});
 	} catch (err) {
-		console.error('[OFFER] Respond to offer failed:', err);
+		logger.error('Respond to offer failed', { err, applicationId: req.params.id, userId: req.user?.id, path: req.path });
 		return res.status(500).json({ error: 'respond_failed' });
 	}
 });
 
 export default router;
-

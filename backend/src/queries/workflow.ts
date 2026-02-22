@@ -83,10 +83,10 @@ export async function insertWorkflowEvent(params: {
 export async function updateApplicationStatus(applicationId: number, toState: string, runner?: QueryRunner, isAgentApplication: boolean = false) {
 	// Note: isAgentApplication parameter kept for backward compatibility but not used
 	// All applications (agent and user) are now in the unified applications table
+	// Note: status column removed - workflow_instances.current_state is the source of truth
 	return runQuery<any>(
 		`UPDATE applications 
-		 SET status=@0, 
-		     submitted_at = CASE WHEN @0 = 'SUBMITTED' THEN COALESCE(submitted_at, GETUTCDATE()) ELSE submitted_at END,
+		 SET submitted_at = CASE WHEN @0 = 'SUBMITTED' THEN COALESCE(submitted_at, GETUTCDATE()) ELSE submitted_at END,
 		     updated_at=GETUTCDATE() 
 		 WHERE id=@1`,
 		[toState, applicationId],

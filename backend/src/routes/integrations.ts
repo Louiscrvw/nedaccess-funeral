@@ -9,6 +9,23 @@ import { fetchAllApplicationsForExport, applicationsToCSV } from '../services/cs
 import { transformAnswers } from '../services/answerTransformer';
 import { getDocument, streamDocument, generateSignedUrl, getDocumentFilename } from '../services/documentDownloadService';
 import { logDocumentAccess, logDocumentAccessFailure } from '../services/documentAuditLog';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
+import { WorkflowTransitionError } from '../services/workflowIntegration';
+import { getOrInitWorkflowInstance } from '../services/workflow';
+
+function handleStatusTransitionError(err: unknown, res: Response): boolean {
+  if (err instanceof WorkflowTransitionError) {
+    res.status(400).json({
+      error: 'invalid_workflow_transition',
+      message: err.message,
+      current_state: err.currentState,
+      requested_status: err.targetStatus,
+      valid_next_states: err.validNextStates,
+    });
+    return true;
+  }
+  return false;
+}
 
 const router: ExpressRouter = Router();
 
@@ -80,9 +97,9 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
 router.get('/applications/:id/details', requireApiKey(['applications:read']), logApiKeyRequest, async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
-    const { lookupApplication, getApplicationDetailsForIntegration } = await import('../queries/applications');
-    const result = await lookupApplication(id, 'id, user_id, product_id, status, created_at');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
+    const { getApplicationForIntegrationDetails, getApplicationDetailsForIntegration } = await import('../queries/applications');
+    const result = await getApplicationForIntegrationDetails(id);
+    if (!result || result.length === 0) return res.status(404).json({ error: 'application_not_found' });
     
     const detailsData = await getApplicationDetailsForIntegration(id);
 
@@ -100,7 +117,7 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
     });
 
     const details = {
-      application: result.app,
+      application: result[0],
       answers: transformAnswers(detailsData.answers),
       sections: parsedSections,
       documents: detailsData.documents,
@@ -108,6 +125,13 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
         session: detailsData.kycSession[0] || null,
         identity: detailsData.identity[0] || null,
         comparisons: detailsData.selfieComparisons,
+        documents: (detailsData.kycDocuments || []).map((d: any) => ({
+          id: d.id,
+          doc_key: d.doc_key,
+          mime_type: d.mime_type,
+          size_bytes: d.size_bytes,
+          created_at: d.created_at,
+        })),
       },
       addresses: detailsData.addresses || [],
       employment: detailsData.employment[0] || null,
@@ -176,11 +200,15 @@ router.post(
 			
 		// Check application exists
 		const { applications: QApplications } = await import('../queries');
-		const { lookupApplication } = await import('../queries/applications');
-		const appResult = await lookupApplication(applicationId, 'id, status, product_id');
-		if (!appResult) {
+		const { getApplicationWithStatus, getApplicationTypeInfo } = await import('../queries/applications');
+		const appResult = await getApplicationWithStatus(applicationId);
+		if (!appResult || appResult.length === 0) {
 			return res.status(404).json({ error: 'application_not_found' });
 		}
+		
+		// Get application type to determine if agent application
+		const typeInfo = await getApplicationTypeInfo(applicationId);
+		const isAgentApplication = typeInfo.length > 0 && typeInfo[0].application_type === 'AGENT';
 		
 		// Save offer
 		await QApplications.saveOfferToApplication(applicationId, {
@@ -193,7 +221,7 @@ router.post(
 		
 		// Get product key for workflow
 		const { products: QProducts } = await import('../queries');
-		const productKeyRows = await QProducts.getProductKeyById(appResult.app.product_id);
+		const productKeyRows = await QProducts.getProductKeyById(appResult[0].product_id);
 		if (!productKeyRows.length) {
 			return res.status(400).json({ error: 'product_not_found' });
 		}
@@ -202,7 +230,7 @@ router.post(
 		// Transition to OFFERED using workflow engine
 		const { transitionWorkflow } = await import('../services/workflow');
 		try {
-			const currentStatus = appResult.app.status;
+			const currentStatus = appResult[0].status;
 			
 			// If in APPROVED, use action to transition to OFFERED
 			if (currentStatus === 'APPROVED') {
@@ -212,7 +240,7 @@ router.post(
 					actorId: String((req as any).apiKey?.id || 'integration_api'),
 					actorRoles: ['admin'],
 					action: 'make_offer',
-					isAgentApplication: appResult.isAgentApplication
+					isAgentApplication
 				});
 			} else if (currentStatus !== 'OFFERED') {
 				// For other statuses, try direct transition
@@ -222,7 +250,7 @@ router.post(
 					actorId: String((req as any).apiKey?.id || 'integration_api'),
 					actorRoles: ['admin'],
 					to: 'OFFERED',
-					isAgentApplication: appResult.isAgentApplication
+					isAgentApplication
 				});
 			}
 			// If already OFFERED, no transition needed
@@ -278,24 +306,27 @@ router.put(
 			
 			const { status } = parsed.data;
 			
-			// Check application exists and get isAgentApplication flag
-			const { lookupApplication } = await import('../queries/applications');
-			const result = await lookupApplication(applicationId, 'id, status, product_id');
-			if (!result) {
-				return res.status(404).json({ error: 'application_not_found' });
-			}
-			const app = result.app;
-			const isAgentApplication = result.isAgentApplication;  // CRITICAL FIX: Extract flag!
-			
-			const oldStatus = app.status;
-			
-			// Get product key for workflow
-			const { products: QProducts } = await import('../queries');
-			const productKeyRows = await QProducts.getProductKeyById(app.product_id);
-			if (!productKeyRows || productKeyRows.length === 0) {
-				return res.status(400).json({ error: 'product_not_found' });
-			}
-			const productKey = productKeyRows[0].key_slug;
+		// Check application exists and get isAgentApplication flag
+		const { getApplicationWithStatus, getApplicationTypeInfo } = await import('../queries/applications');
+		const result = await getApplicationWithStatus(applicationId);
+		if (!result || result.length === 0) {
+			return res.status(404).json({ error: 'application_not_found' });
+		}
+		const app = result[0];
+		
+		// Get application type to determine if agent application
+		const typeInfo = await getApplicationTypeInfo(applicationId);
+		const isAgentApplication = typeInfo.length > 0 && typeInfo[0].application_type === 'AGENT';
+		
+		const oldStatus = app.status;
+		
+		// Get product key for workflow
+		const { products: QProducts } = await import('../queries');
+		const productKeyRows = await QProducts.getProductKeyById(app.product_id);
+		if (!productKeyRows || productKeyRows.length === 0) {
+			return res.status(400).json({ error: 'product_not_found' });
+		}
+		const productKey = productKeyRows[0].key_slug;
 			
 			// Check if force mode requested
 			const force = req.query.force === 'true';
@@ -339,7 +370,8 @@ router.put(
 			});
 		} catch (err: any) {
 			console.error('[INTEGRATION] Update status failed:', err);
-			return res.status(500).json({ error: 'status_update_failed', message: err.message });
+			if (handleStatusTransitionError(err, res)) return;
+			return res.status(500).json({ error: 'status_update_failed', message: err?.message });
 		}
 	}
 );
@@ -376,16 +408,19 @@ router.post(
 			
 			const { interest_rate, monthly_payment, approved_amount, loan_term_months, notes } = parsed.data;
 			
-			// Check application exists
-			const { lookupApplication, saveOfferToApplication, updateApplicationStatus } = await import('../queries/applications');
-			const { applications: QApplications } = await import('../queries');
-			const result = await lookupApplication(applicationId, 'id, user_id, product_id, status, created_at, updated_at');
-			if (!result) {
-				return res.status(404).json({ error: 'application_not_found' });
-			}
-			
-			const app = result.app;
-			const isAgentApplication = result.isAgentApplication;
+		// Check application exists
+		const { getApplicationForOffer, getApplicationTypeInfo, saveOfferToApplication, updateApplicationStatus } = await import('../queries/applications');
+		const { applications: QApplications } = await import('../queries');
+		const result = await getApplicationForOffer(applicationId);
+		if (!result || result.length === 0) {
+			return res.status(404).json({ error: 'application_not_found' });
+		}
+		
+		const app = result[0];
+		
+		// Get application type to determine if agent application
+		const typeInfo = await getApplicationTypeInfo(applicationId);
+		const isAgentApplication = typeInfo.length > 0 && typeInfo[0].application_type === 'AGENT';
 			
 			// Get user email for notifications
 			const { users: QUsers } = await import('../queries');
@@ -470,7 +505,8 @@ router.post(
 			});
 		} catch (err: any) {
 			console.error('[INTEGRATION] Approval failed:', err);
-			return res.status(500).json({ error: 'approval_failed', message: err.message });
+			if (handleStatusTransitionError(err, res)) return;
+			return res.status(500).json({ error: 'approval_failed', message: err?.message });
 		}
 	}
 );
@@ -528,12 +564,12 @@ router.get(
 				return res.status(400).json({ error: 'invalid_id' });
 			}
 
-			// Verify application exists
-			const { lookupApplication } = await import('../queries/applications');
-			const result = await lookupApplication(applicationId, 'id, status');
-			if (!result) {
-				return res.status(404).json({ error: 'application_not_found' });
-			}
+		// Verify application exists
+		const { getApplicationBasicInfo } = await import('../queries/applications');
+		const result = await getApplicationBasicInfo(applicationId);
+		if (!result || result.length === 0) {
+			return res.status(404).json({ error: 'application_not_found' });
+		}
 
 			// Get most recent verification for this application
 			const { incomeVerifications: QIncomeVerifications } = await import('../queries');
@@ -741,11 +777,14 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
     const { status, reason, notes } = parsed.data;
     
     // Check if application exists
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(id, 'id, status, product_id');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
-    const app = result.app;
-    const isAgentApplication = result.isAgentApplication;  // CRITICAL FIX: Extract flag!
+    const { getApplicationWithStatus, getApplicationTypeInfo } = await import('../queries/applications');
+    const result = await getApplicationWithStatus(id);
+    if (!result || result.length === 0) return res.status(404).json({ error: 'application_not_found' });
+    const app = result[0];
+    
+    // Get application type to determine if agent application
+    const typeInfo = await getApplicationTypeInfo(id);
+    const isAgentApplication = typeInfo.length > 0 && typeInfo[0].application_type === 'AGENT';
     
     const oldStatus = app.status;
     
@@ -820,9 +859,10 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
       from_state: transitionResult.fromState,
       to_state: transitionResult.toState
     });
-  } catch (err) {
+  } catch (err: any) {
     console.error('[INTEGRATION] Update status failed:', err);
-    return res.status(500).json({ error: 'update_status_failed' });
+    if (handleStatusTransitionError(err, res)) return;
+    return res.status(500).json({ error: 'update_status_failed', message: err?.message });
   }
 });
 
@@ -919,6 +959,12 @@ router.post('/applications', requireApiKey(['applications:write']), logApiKeyReq
     const result = await QApplications.insertDraftApplication(String(userId), product_id, formDefId);
     const applicationId = result[0].id;
     
+    // Initialize workflow instance immediately to ensure status is never NULL
+    const productKey = productRows[0]?.key_slug;
+    if (productKey) {
+      await getOrInitWorkflowInstance(productKey, applicationId);
+    }
+    
     // Insert answers if provided
     if (answers && Object.keys(answers).length > 0) {
       for (const [key, value] of Object.entries(answers)) {
@@ -952,12 +998,16 @@ router.get('/applications/:id/documents', requireApiKey(['documents:read']), log
     const id = Number(req.params.id);
     
     // Check if this application exists
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(id, 'id');
+    const { applicationExists, getApplicationTypeInfo } = await import('../queries/applications');
+    const exists = await applicationExists(id);
     
-    if (!result) {
+    if (!exists) {
       return res.status(404).json({ error: 'application_not_found' });
     }
+    
+    // Get application type
+    const typeInfo = await getApplicationTypeInfo(id);
+    const applicationType = typeInfo.length > 0 && typeInfo[0].application_type === 'AGENT' ? 'AGENT' : 'USER';
     
     // Get documents
     const { documents: QDocuments } = await import('../queries');
@@ -965,7 +1015,7 @@ router.get('/applications/:id/documents', requireApiKey(['documents:read']), log
     
     return res.json({ 
       documents,
-      application_type: result.app.application_type || 'USER'
+      application_type: applicationType
     });
   } catch (err) {
     console.error('[INTEGRATION] List documents failed:', err);
@@ -991,10 +1041,10 @@ router.get(
       }
 
       // Check if application exists
-      const { lookupApplication } = await import('../queries/applications');
-      const result = await lookupApplication(appId, 'id');
+      const { applicationExists } = await import('../queries/applications');
+      const exists = await applicationExists(appId);
       
-      if (!result) {
+      if (!exists) {
         return res.status(404).json({ error: 'application_not_found' });
       }
 
@@ -1010,6 +1060,12 @@ router.get(
       // Verify document belongs to application
       if (Number((document as any).applicationId) !== appId) {
         await logDocumentAccessFailure(req, documentType, docId, 'api_key', 'forbidden');
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+          path: req.path,
+          reason: 'document_wrong_application',
+          metadata: { appId, docId, apiKeyId },
+        });
         return res.status(403).json({ error: 'document_wrong_application' });
       }
 
@@ -1061,10 +1117,10 @@ router.post(
       }
 
       // Check if application exists
-      const { lookupApplication } = await import('../queries/applications');
-      const result = await lookupApplication(appId, 'id');
+      const { applicationExists } = await import('../queries/applications');
+      const exists = await applicationExists(appId);
       
-      if (!result) {
+      if (!exists) {
         return res.status(404).json({ error: 'application_not_found' });
       }
 
@@ -1079,6 +1135,12 @@ router.post(
       const doc = docRows[0];
 
       if (Number(doc.application_id) !== appId) {
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+          path: req.path,
+          reason: 'document_wrong_application',
+          metadata: { appId, docId, apiKeyId },
+        });
         return res.status(403).json({ error: 'document_wrong_application' });
       }
 
@@ -1101,6 +1163,122 @@ router.post(
       });
     } catch (error: any) {
       console.error('[INTEGRATION] Link generation failed:', error);
+      return res.status(500).json({ error: 'link_generation_failed', message: error.message });
+    }
+  }
+);
+
+// GET /integrations/applications/:id/kyc/documents/:docId/download - Direct download of KYC document
+router.get(
+  '/applications/:id/kyc/documents/:docId/download',
+  requireApiKey(['documents:read', 'applications:read']),
+  logApiKeyRequest,
+  documentDownloadLimiter,
+  async (req, res) => {
+    const appId = Number(req.params.id);
+    const docId = Number(req.params.docId);
+    const apiKeyId = (req as any).apiKeyId;
+
+    try {
+      if (!appId || !docId) {
+        return res.status(400).json({ error: 'invalid_parameters' });
+      }
+
+      const { getApplicationOwnership } = await import('../queries/applications');
+      const result = await getApplicationOwnership(appId);
+      if (!result || result.length === 0) {
+        return res.status(404).json({ error: 'application_not_found' });
+      }
+
+      const userId = result[0].user_id;
+      const { kycDocuments: QKycDocuments } = await import('../queries');
+      const docRows = await QKycDocuments.checkKycDocumentBelongsToUser(docId, userId);
+      if (!docRows || docRows.length === 0) {
+        await logDocumentAccessFailure(req, 'kyc_document', docId, 'api_key', 'not_found');
+        return res.status(404).json({ error: 'document_not_found' });
+      }
+
+      const document = await getDocument('kyc_document', docId, undefined, true);
+      if (!document) {
+        await logDocumentAccessFailure(req, 'kyc_document', docId, 'api_key', 'not_found');
+        return res.status(404).json({ error: 'document_not_found' });
+      }
+
+      const logData: any = {
+        documentType: 'kyc_document',
+        documentId: docId,
+        apiKeyId,
+        accessMethod: 'api_key',
+        status: 'success',
+        disposition: 'attachment',
+      };
+      if (req.ip) logData.ipAddress = req.ip;
+      const ua = req.headers['user-agent'];
+      if (ua) logData.userAgent = ua;
+      await logDocumentAccess(logData).catch(console.error);
+
+      const docKey = docRows[0].doc_key || 'kyc_document';
+      const ext = (docRows[0].mime_type === 'application/pdf') ? 'pdf' : 'jpg';
+      const filename = `${docKey}_${docId}.${ext}`;
+      const streamOpts: any = { disposition: 'attachment', filename };
+      await streamDocument(document, res, streamOpts);
+    } catch (error: any) {
+      console.error('[INTEGRATION] KYC document download failed:', error);
+      await logDocumentAccessFailure(req, 'kyc_document', docId, 'api_key', 'error', error.message).catch(console.error);
+      if (!res.headersSent) {
+        return res.status(500).json({ error: 'download_failed', message: error.message });
+      }
+    }
+  }
+);
+
+// POST /integrations/applications/:id/kyc/documents/:docId/link - Generate signed URL for KYC document
+router.post(
+  '/applications/:id/kyc/documents/:docId/link',
+  requireApiKey(['documents:read', 'applications:read']),
+  logApiKeyRequest,
+  documentDownloadLimiter,
+  async (req, res) => {
+    const appId = Number(req.params.id);
+    const docId = Number(req.params.docId);
+    const apiKeyId = (req as any).apiKeyId;
+
+    try {
+      if (!appId || !docId) {
+        return res.status(400).json({ error: 'invalid_parameters' });
+      }
+
+      const { getApplicationOwnership } = await import('../queries/applications');
+      const result = await getApplicationOwnership(appId);
+      if (!result || result.length === 0) {
+        return res.status(404).json({ error: 'application_not_found' });
+      }
+
+      const userId = result[0].user_id;
+      const { kycDocuments: QKycDocuments } = await import('../queries');
+      const docRows = await QKycDocuments.checkKycDocumentBelongsToUser(docId, userId);
+      if (!docRows || docRows.length === 0) {
+        return res.status(404).json({ error: 'document_not_found' });
+      }
+
+      const docRow = docRows[0];
+      const ext = (docRow.mime_type === 'application/pdf') ? 'pdf' : 'jpg';
+      const filename = `${docRow.doc_key || 'kyc_document'}_${docId}.${ext}`;
+      const signedUrlOpts: any = {
+        ttlSec: 600,
+        disposition: 'attachment',
+        apiKeyId,
+        filename,
+      };
+      const { url, expiresAt } = generateSignedUrl('kyc_document', docId, signedUrlOpts);
+
+      return res.json({
+        download_url: url,
+        expires_at: expiresAt.toISOString(),
+        valid_for_seconds: 600,
+      });
+    } catch (error: any) {
+      console.error('[INTEGRATION] KYC document link generation failed:', error);
       return res.status(500).json({ error: 'link_generation_failed', message: error.message });
     }
   }

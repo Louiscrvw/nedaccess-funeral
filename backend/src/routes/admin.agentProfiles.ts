@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { agentProfiles as QAgentProfiles, users as QUsers } from '../queries';
 import { z } from 'zod';
+import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
 
 const router = Router();
 
@@ -19,7 +21,7 @@ router.get('/agent-profile-fields', requireAuth, requireRole('admin', 'ops'), as
     const definitions = await QAgentProfiles.getFieldDefinitions(activeOnly);
     return res.json({ definitions });
   } catch (err) {
-    console.error('[ADMIN_AGENT_PROFILES] Failed to list field definitions:', err);
+    logger.error('Failed to list field definitions', { err });
     return res.status(500).json({ error: 'list_fields_failed' });
   }
 });
@@ -61,14 +63,19 @@ router.post('/agent-profile-fields', requireAuth, requireRole('admin', 'ops'), a
       display_order: parsed.data.display_order,
     });
 
-    console.log('[ADMIN_AGENT_PROFILES] Created field definition:', { 
-      fieldKey: parsed.data.field_key, 
-      adminId: (req as any).user?.id 
+    await audit({
+      actorId: String((req as any).user?.id),
+      action: 'agent_profile_field.create',
+      resourceType: 'agent_profile_field',
+      resourceId: String(result.id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { field_key: parsed.data.field_key, field_type: parsed.data.field_type },
     });
 
     return res.status(201).json({ ok: true, id: result.id });
   } catch (err) {
-    console.error('[ADMIN_AGENT_PROFILES] Failed to create field definition:', err);
+    logger.error('Failed to create field definition', { err });
     return res.status(500).json({ error: 'create_field_failed' });
   }
 });
@@ -117,15 +124,19 @@ router.patch('/agent-profile-fields/:id', requireAuth, requireRole('admin', 'ops
 
     await QAgentProfiles.updateFieldDefinition(id, updateData);
 
-    console.log('[ADMIN_AGENT_PROFILES] Updated field definition:', { 
-      fieldId: id, 
-      fieldKey: existing.field_key,
-      adminId: (req as any).user?.id 
+    await audit({
+      actorId: String((req as any).user?.id),
+      action: 'agent_profile_field.update',
+      resourceType: 'agent_profile_field',
+      resourceId: String(id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { field_key: existing.field_key, updatedFields: Object.keys(updateData) },
     });
 
     return res.json({ ok: true });
   } catch (err) {
-    console.error('[ADMIN_AGENT_PROFILES] Failed to update field definition:', err);
+    logger.error('Failed to update field definition', { err });
     return res.status(500).json({ error: 'update_field_failed' });
   }
 });
@@ -149,15 +160,19 @@ router.delete('/agent-profile-fields/:id', requireAuth, requireRole('admin', 'op
 
     await QAgentProfiles.deleteFieldDefinition(id);
 
-    console.log('[ADMIN_AGENT_PROFILES] Deleted field definition:', { 
-      fieldId: id, 
-      fieldKey: existing.field_key,
-      adminId: (req as any).user?.id 
+    await audit({
+      actorId: String((req as any).user?.id),
+      action: 'agent_profile_field.delete',
+      resourceType: 'agent_profile_field',
+      resourceId: String(id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { field_key: existing.field_key },
     });
 
     return res.json({ ok: true });
   } catch (err) {
-    console.error('[ADMIN_AGENT_PROFILES] Failed to delete field definition:', err);
+    logger.error('Failed to delete field definition', { err });
     return res.status(500).json({ error: 'delete_field_failed' });
   }
 });
@@ -204,7 +219,7 @@ router.get('/agents/:userId/profile', requireAuth, requireRole('admin', 'ops'), 
       values,
     });
   } catch (err) {
-    console.error('[ADMIN_AGENT_PROFILES] Failed to get agent profile:', err);
+    logger.error('Failed to get agent profile', { err });
     return res.status(500).json({ error: 'get_profile_failed' });
   }
 });
@@ -260,15 +275,19 @@ router.patch('/agents/:userId/profile', requireAuth, requireRole('admin', 'ops')
     // Perform bulk upsert
     await QAgentProfiles.bulkUpsertAgentProfileValues(userId, values);
 
-    console.log('[ADMIN_AGENT_PROFILES] Admin updated agent profile:', { 
-      targetUserId: userId,
-      updatedFields: Object.keys(values),
-      adminId: (req as any).user?.id 
+    await audit({
+      actorId: String((req as any).user?.id),
+      action: 'agent_profile.update',
+      resourceType: 'user',
+      resourceId: String(userId),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { updatedFields: Object.keys(values) },
     });
 
     return res.json({ ok: true, updated: Object.keys(values) });
   } catch (err) {
-    console.error('[ADMIN_AGENT_PROFILES] Failed to update agent profile:', err);
+    logger.error('Failed to update agent profile', { err });
     return res.status(500).json({ error: 'update_profile_failed' });
   }
 });
@@ -312,7 +331,7 @@ router.get('/agents/with-profiles', requireAuth, requireRole('admin', 'ops'), as
 
     return res.json({ agents });
   } catch (err) {
-    console.error('[ADMIN_AGENT_PROFILES] Failed to list agents with profiles:', err);
+    logger.error('Failed to list agents with profiles', { err });
     return res.status(500).json({ error: 'list_agents_failed' });
   }
 });

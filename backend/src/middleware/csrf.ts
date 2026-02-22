@@ -1,6 +1,7 @@
 import csrf from 'csurf';
 import { Request, Response, NextFunction } from 'express';
 import { env } from '../config/env';
+import { logger } from '../utils/logger';
 
 /**
  * CSRF Protection Middleware
@@ -94,8 +95,13 @@ export function conditionalCsrfProtection(req: Request, res: Response, next: Nex
  */
 export function csrfErrorHandler(err: any, req: Request, res: Response, next: NextFunction) {
   if (err.code === 'EBADCSRFTOKEN') {
-    // CSRF token validation failed
-    console.error(`[CSRF] Token validation failed for ${req.method} ${req.path} from ${req.ip}`);
+    logger.warn('CSRF token validation failed', {
+      requestId: req.id,
+      ip: req.ip,
+      path: req.path,
+      method: req.method,
+      userId: (req as any).user?.id,
+    });
     return res.status(403).json({
       error: 'csrf_token_invalid',
       message: 'Invalid or missing CSRF token. Please refresh and try again.',

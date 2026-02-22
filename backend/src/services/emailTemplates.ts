@@ -859,12 +859,12 @@ export async function sendIncomeVerificationFlaggedEmail(params: {
   // Get application details
   const { AppDataSource } = await import('../config/typeorm.ops');
   const { sendMail } = await import('./mailer');
-  const { lookupApplication } = await import('../queries/applications');
+  const { applications: QApps } = await import('../queries');
   
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
   
-  const app = await lookupApplication(applicationId, 'id, product_id');
-  if (!app) {
+  const productId = await QApps.getApplicationProductIdOnly(applicationId);
+  if (!productId) {
     console.error(`[EMAIL] Cannot send verification flagged email: application ${applicationId} not found`);
     return;
   }

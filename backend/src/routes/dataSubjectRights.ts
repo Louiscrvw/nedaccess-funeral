@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth';
 import { generateUserDataExport, getExportMetadata, storeExportMetadata } from '../services/dataExportService';
 import { readFile } from 'fs/promises';
 import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 import { sendMail } from '../services/mailer';
 import { env } from '../config/env';
 import { config } from '../config/config';
@@ -121,6 +122,13 @@ router.get('/data-subject-rights/export/:exportId', requireAuth, async (req, res
 
     // Verify ownership
     if (metadata.userId !== userId) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(userId),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'data_export_access_denied',
+        metadata: { exportId },
+      });
       return res.status(403).json({ error: 'access_denied' });
     }
 
@@ -340,6 +348,12 @@ router.post('/data-subject-rights/delete', requireAuth, async (req, res) => {
     // Verify password
     const passwordValid = await verifyPasswordForDeletion(userId, password);
     if (!passwordValid) {
+      await logSecurityEvent(SecurityEventType.UNAUTHORIZED_ACCESS, {
+        userId: String(userId),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'invalid_password_for_account_deletion',
+      });
       return res.status(401).json({
         error: 'invalid_password',
         message: 'Invalid password. Please try again.',

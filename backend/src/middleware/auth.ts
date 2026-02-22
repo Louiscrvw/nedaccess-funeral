@@ -5,6 +5,7 @@ import { env } from '../config/env';
 import { verifyAccessToken } from '../services/jwt';
 import { logger } from '../utils/logger';
 import { isTokenRevoked } from '../services/tokenRevocation';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 
 export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
   // Prefer JWT cookie or Authorization: Bearer
@@ -88,9 +89,16 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
         // Don't block if we can't check - fail open for availability
       }
       
+      const userRolesForPerms = claims.roles || [];
+      const derivedPermissions: string[] = [];
+      if (userRolesForPerms.includes('admin') || userRolesForPerms.includes('ops')) {
+        derivedPermissions.push('users.manage', 'documents.view_all');
+      }
+
       req.user = { 
         id: claims.sub, 
-        roles: claims.roles || []
+        roles: userRolesForPerms,
+        permissions: derivedPermissions,
       };
       
       // Hint to frontend to refresh if token expires soon (< 10 minutes)
@@ -157,15 +165,12 @@ export function requireOwnerOrRole(role?: string) {
       }
 
       // Check unified applications table - get user_id AND created_by_agent_id
-      console.log('[AUTH] Checking application ownership', { applicationId, userId: req.user.id });
       const rows = await AppDataSource.query(
         'SELECT TOP 1 user_id, created_by_agent_id FROM applications WHERE id = @0',
         [applicationId]
       );
-      console.log('[AUTH] Applications query result:', { found: rows.length > 0, rows });
 
       if (!rows.length) {
-        console.log('[AUTH] Application not found');
         return res.status(404).json({ error: 'application_not_found' });
       }
 
@@ -174,22 +179,13 @@ export function requireOwnerOrRole(role?: string) {
       const userId = String(req.user.id);
       const isOwner = ownerId === userId;
       const isCreatingAgent = rows[0].created_by_agent_id && String(rows[0].created_by_agent_id) === userId;
-      console.log('[AUTH] Application ownership check:', { 
-        ownerId, 
-        userId, 
-        createdByAgentId: rows[0].created_by_agent_id,
-        isOwner, 
-        isCreatingAgent 
-      });
 
       // Check if user has the specified role, or is admin/ops (who can access all applications)
       const userRoles = req.user.roles || [];
       const isAdminOrOps = userRoles.includes('admin') || userRoles.includes('ops');
       const hasRole = role ? userRoles.includes(role) : false;
-      console.log('[AUTH] Final auth check:', { isOwner, isCreatingAgent, hasRole, isAdminOrOps, role, userRoles });
       if (!isOwner && !isCreatingAgent && !hasRole && !isAdminOrOps) {
         // Log forbidden access to application
-        const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
         await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
           userId: req.user.id,
           ip: req.ip,
@@ -208,8 +204,14 @@ export function requireOwnerOrRole(role?: string) {
 
       return next();
     } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error(err);
+      logger.error('requireOwnerOrRole check failed', {
+        error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+        userId: req.user?.id,
+        requestId: req.id,
+        path: req.path,
+        method: req.method,
+        operation: 'requireOwnerOrRole',
+      });
       return res.status(500).json({ error: 'auth_check_failed' });
     }
   };
@@ -240,7 +242,6 @@ export function requireKycSessionOwner(role?: string) {
       const hasRole = role ? userRoles.includes(role) : false;
       if (!isOwner && !hasRole && !isAdminOrOps) {
         // Log forbidden access to KYC session
-        const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
         await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
           userId: req.user.id,
           ip: req.ip,
@@ -259,8 +260,14 @@ export function requireKycSessionOwner(role?: string) {
 
       return next();
     } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error(err);
+      logger.error('requireKycSessionOwner check failed', {
+        error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+        userId: req.user?.id,
+        requestId: req.id,
+        path: req.path,
+        method: req.method,
+        operation: 'requireKycSessionOwner',
+      });
       return res.status(500).json({ error: 'auth_check_failed' });
     }
   };
@@ -268,7 +275,7 @@ export function requireKycSessionOwner(role?: string) {
 
 // Integration token scope check (Bearer <token>)
 export function requireIntegrationScope(scope: string) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
     try {
       const auth = (req.headers['authorization'] as string | undefined) || '';
       const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
@@ -278,22 +285,26 @@ export function requireIntegrationScope(scope: string) {
       const list: Array<{ token: string; scopes: string[] }> = JSON.parse(raw);
       const found = list.find((t) => t.token === token);
       if (!found) {
-        logger.warn('Integration auth failed: invalid token', {
-          requestId: req.id,
+        await logSecurityEvent(SecurityEventType.UNAUTHORIZED_ACCESS, {
           ip: req.ip,
           path: req.path,
           method: req.method,
+          requestId: req.id,
+          reason: 'invalid_integration_token',
         });
         return res.status(403).json({ error: 'forbidden' });
       }
       if (!found.scopes.includes(scope)) {
-        logger.warn('Integration auth failed: insufficient scope', {
-          requestId: req.id,
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
           ip: req.ip,
           path: req.path,
           method: req.method,
-          requiredScope: scope,
-          availableScopes: found.scopes,
+          requestId: req.id,
+          reason: 'insufficient_integration_scope',
+          metadata: {
+            requiredScope: scope,
+            availableScopes: found.scopes,
+          },
         });
         return res.status(403).json({ error: 'forbidden' });
       }
@@ -321,7 +332,6 @@ export function requireRole(...roles: string[]) {
     const ok = roles.some((r) => userRoles.includes(r));
     if (!ok) {
       // Log forbidden access attempt
-      const { logSecurityEvent, SecurityEventType } = await import('../services/securityLogger');
       await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
         userId: req.user.id,
         ip: req.ip,
@@ -346,6 +356,15 @@ export function blockAgents(req: Request, res: Response, next: NextFunction) {
   if (!req.user) return res.status(401).json({ error: 'unauthorized' });
   const userRoles = req.user.roles || [];
   if (userRoles.includes('agent')) {
+    logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+      userId: req.user?.id,
+      ip: req.ip,
+      path: req.path,
+      method: req.method,
+      requestId: req.id,
+      reason: 'agent_route_blocked',
+      metadata: { userRoles },
+    }).catch(() => undefined);
     return res.status(403).json({ error: 'forbidden', message: 'This route is not available for agents' });
   }
   return next();
@@ -353,7 +372,7 @@ export function blockAgents(req: Request, res: Response, next: NextFunction) {
 
 // Either a valid integration token with scope OR a user with any of roles
 export function requireIntegrationScopeOrRole(scope: string, roles: string[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
     try {
       const auth = (req.headers['authorization'] as string | undefined) || '';
       const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : '';
@@ -382,12 +401,29 @@ export function requireIntegrationScopeOrRole(scope: string, roles: string[]) {
         .map((r) => r.trim())
         .filter((r) => r.length > 0);
       const ok = roles.some((r) => userRoles.includes(r));
-      if (!ok) return res.status(403).json({ error: 'forbidden' });
+      if (!ok) {
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+          userId,
+          ip: req.ip,
+          path: req.path,
+          method: req.method,
+          requestId: req.id,
+          reason: 'insufficient_role',
+          metadata: { userRoles, requiredRoles: roles },
+        });
+        return res.status(403).json({ error: 'forbidden' });
+      }
       req.user = { id: userId, roles: userRoles };
       return next();
     } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error(err);
+      logger.error('requireIntegrationScopeOrRole check failed', {
+        error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+        userId: req.user?.id,
+        requestId: req.id,
+        path: req.path,
+        method: req.method,
+        operation: 'requireIntegrationScopeOrRole',
+      });
       return res.status(500).json({ error: 'integration_or_role_failed' });
     }
   };

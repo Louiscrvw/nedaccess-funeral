@@ -64,6 +64,7 @@ import { PrivacyPolicyPage } from '../pages/PrivacyPolicyPage.tsx';
 import { CookiePolicyPage } from '../pages/CookiePolicyPage.tsx';
 import { CertificateVerificationPage } from '../pages/CertificateVerificationPage.tsx';
 import { CookieConsentBanner } from '../components/CookieConsentBanner.tsx';
+import { StagingBanner } from '../components/StagingBanner.tsx';
 import { UserPortalGuard } from '../components/UserPortalGuard.tsx';
 import DataExportPage from '../pages/DataExportPage.tsx';
 import AccountDeletionPage from '../pages/AccountDeletionPage.tsx';
@@ -84,6 +85,7 @@ function Providers({ children }: PropsWithChildren) {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
+      <StagingBanner />
       <QueryClientProvider client={queryClient}>
         <NotificationProvider>
           <LoadingProvider>

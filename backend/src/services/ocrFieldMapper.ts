@@ -57,14 +57,14 @@ export async function mapOcrToFormFields(
 ): Promise<OcrMappingResult> {
   // Get application to find product
   const { applications: QApps, products: QProducts, documents: QDocs, applicationAnswers: QAnswers } = await import('../queries');
-  const app = await QApps.getApplicationByIdWithFields(applicationId, 'product_id');
+  const productId = await QApps.getApplicationProductIdOnly(applicationId);
 
-  if (!app) {
+  if (!productId) {
     throw new Error('Application not found');
   }
 
   // Get product form definition
-  const product = await QProducts.getProductFormDefinition(app.product_id);
+  const product = await QProducts.getProductFormDefinition(productId);
 
   if (!product.length) {
     throw new Error('Product not found');
@@ -193,14 +193,14 @@ export async function applyOcrDataToApplication(
 export async function getAvailableOcrData(applicationId: number): Promise<AvailableOcrData[]> {
   // Get application product
   const { applications: QApps, products: QProducts, documents: QDocs } = await import('../queries');
-  const app = await QApps.getApplicationByIdWithFields(applicationId, 'product_id');
+  const productId = await QApps.getApplicationProductIdOnly(applicationId);
 
-  if (!app) {
+  if (!productId) {
     throw new Error('Application not found');
   }
 
   // Get product form definition
-  const product = await QProducts.getProductFormDefinition(app.product_id);
+  const product = await QProducts.getProductFormDefinition(productId);
 
   if (!product.length) {
     throw new Error('Product not found');

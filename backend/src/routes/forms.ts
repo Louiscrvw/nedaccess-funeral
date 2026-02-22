@@ -48,10 +48,10 @@ export default router;
 router.get('/by-application/:id', requireAuth, requireOwnerOrRole(), async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(id, 'product_id');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
-    const form = await fetchFormByProductId(Number(result.app.product_id));
+    const { getApplicationProductIdOnly } = await import('../queries/applications');
+    const productId = await getApplicationProductIdOnly(id);
+    if (!productId) return res.status(404).json({ error: 'application_not_found' });
+    const form = await fetchFormByProductId(productId);
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     if (!form) return res.status(404).json({ error: 'form_not_found' });
 

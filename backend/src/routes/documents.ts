@@ -10,6 +10,7 @@ import {
 } from '../queries';
 import { fetchFormByProductId } from '../services/forms';
 import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
 import rateLimit from 'express-rate-limit';
 import { encryptPath } from '../services/paths';
 import { config } from '../config/config';
@@ -36,13 +37,7 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
   const { docKey, tempId, filePath, mimeType, sizeBytes, s3: s3ref } = parse.data as any;
 
   try {
-    console.log('[DOCUMENT_REGISTER] Starting registration:', {
-      applicationId,
-      docKey,
-      tempId,
-      userId: req.user!.id,
-      userRoles: req.user!.roles
-    });
+    logger.debug('DOCUMENT_REGISTER: starting registration', { applicationId, docKey, userId: req.user!.id });
     
     // If tempId provided, fetch the temporary upload
     let fileContent: Buffer | null = null;
@@ -50,19 +45,15 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
     let actualSizeBytes = sizeBytes;
     
     if (tempId) {
-      console.log('[DOCUMENT_REGISTER] Fetching temp upload:', { tempId, userId: req.user!.id });
+      logger.debug('DOCUMENT_REGISTER: fetching temp upload', { tempId });
       
       const tempDocResult = await QTempUploads.getTempUploadById(tempId);
       const tempDoc = tempDocResult || [];
       
-      console.log('[DOCUMENT_REGISTER] Temp upload query result:', {
-        found: tempDoc.length > 0,
-        tempUserId: tempDoc[0]?.user_id,
-        requestUserId: req.user!.id
-      });
+      logger.debug('DOCUMENT_REGISTER: temp upload query result', { found: tempDoc.length > 0 });
       
       if (!tempDoc.length || !tempDoc[0].file_content) {
-        console.log('[DOCUMENT_REGISTER] Temp upload not found');
+        logger.warn('DOCUMENT_REGISTER: temp upload not found', { tempId });
         return res.status(404).json({ error: 'temp_upload_not_found' });
       }
       
@@ -74,16 +65,10 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
       const userRoles = req.user!.roles || [];
       const isPrivileged = userRoles.includes('agent') || userRoles.includes('admin') || userRoles.includes('ops');
       
-      console.log('[DOCUMENT_REGISTER] Ownership check:', { 
-        tempUserId, 
-        currentUserId, 
-        isOwner, 
-        isPrivileged,
-        userRoles 
-      });
+      logger.debug('DOCUMENT_REGISTER: ownership check', { isOwner, isPrivileged });
       
       if (!isOwner && !isPrivileged) {
-        console.log('[DOCUMENT_REGISTER] User does not own temp upload:', { tempUserId, currentUserId, userRoles });
+        logger.warn('DOCUMENT_REGISTER: user does not own temp upload', { userId: req.user?.id });
         return res.status(403).json({ error: 'temp_upload_forbidden' });
       }
       
@@ -92,10 +77,10 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
       actualSizeBytes = tempDoc[0].size_bytes;
       
       // Re-validate file content (defense in depth - validate at registration too)
-      console.log('[DOCUMENT_REGISTER] Re-validating file content from temp upload');
+      logger.debug('DOCUMENT_REGISTER: re-validating file content from temp upload');
       
       if (!fileContent) {
-        console.log('[DOCUMENT_REGISTER] File content is null');
+        logger.warn('DOCUMENT_REGISTER: file content is null');
         return res.status(404).json({ error: 'temp_upload_missing_content' });
       }
       
@@ -110,7 +95,7 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
       );
       
       if (!fileTypeValidation.isValid) {
-        console.warn('[DOCUMENT_REGISTER] File type validation failed on registration:', {
+        logger.warn('DOCUMENT_REGISTER: file type validation failed on registration', {
           tempId,
           fileName,
           claimedMime: actualMimeType,
@@ -144,7 +129,7 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
       const textractValidation = validateFileFormatForTextract(fileBuffer, fileTypeValidation.detectedMime!);
       
       if (!textractValidation.isValid) {
-        console.warn('[DOCUMENT_REGISTER] File format not supported by Textract:', {
+        logger.warn('DOCUMENT_REGISTER: file format not supported by Textract', {
           tempId,
           fileName,
           claimedFormat: textractValidation.claimedFormat,
@@ -178,7 +163,7 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
       const contentScan = scanFileContent(fileBuffer, fileTypeValidation.detectedMime!);
       
       if (contentScan.isDangerous) {
-        console.warn('[DOCUMENT_REGISTER] Dangerous content detected on registration:', {
+        logger.warn('DOCUMENT_REGISTER: dangerous content detected on registration', {
           tempId,
           fileName,
           threats: contentScan.threats,
@@ -205,7 +190,7 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
         });
       }
       
-      console.log('[DOCUMENT_REGISTER] File content validation passed');
+      logger.debug('DOCUMENT_REGISTER: file content validation passed');
     }
     
     // Try regular applications first
@@ -265,11 +250,11 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
           
           // Now delete the OCR record
           await QDocuments.deleteDocumentOcrById(ocrRecord[0].id);
-          console.log(`[UPLOAD] Deleted existing OCR record ${ocrRecord[0].id} for document ${existingDocId} (replacing document)`);
+          logger.debug(`UPLOAD: deleted existing OCR record for document ${existingDocId}`);
         }
       } catch (ocrDeleteErr) {
         // Log but don't fail - OCR record might not exist
-        console.log(`[UPLOAD] Error deleting OCR record for document ${existingDocId}:`, ocrDeleteErr);
+        logger.warn(`UPLOAD: error deleting OCR record for document ${existingDocId}`, { err: ocrDeleteErr });
       }
       
       if (fileContent) {
@@ -344,7 +329,7 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
       if (fileRef) {
         // Trigger extraction in background (non-blocking)
         triggerTextExtraction(applicationDocumentId, fileRef, (req as any).user!.id, isAgentApplication, docKey, applicationId);
-        console.log(`[UPLOAD] Triggered text extraction for document ${applicationDocumentId} (${docKey})`);
+        logger.info(`UPLOAD: triggered text extraction for document ${applicationDocumentId}`, { docKey });
       }
     }
 
@@ -367,7 +352,7 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
       const ocrEnabled = await isOcrEnabled();
       
       if (!ocrEnabled) {
-        console.log(`[UPLOAD] OCR disabled globally - skipping OCR for document ${applicationDocumentId} (${docKey})`);
+        logger.debug(`UPLOAD: OCR disabled globally - skipping OCR for document ${applicationDocumentId}`, { docKey });
       } else {
         const { createPendingOcrRecord, processDocument } = await import('../services/documentOcrService');
         const { getOcrQueue, isOcrQueueAvailable } = await import('../config/queue');
@@ -380,7 +365,7 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
         try {
           // Create PENDING record first
           await createPendingOcrRecord(applicationDocumentId, ocrConfig, docKey, applicationId, isAgentApplication);
-          console.log(`[UPLOAD] Created pending OCR record for document ${applicationDocumentId} (${docKey})`);
+          logger.debug(`UPLOAD: created pending OCR record for document ${applicationDocumentId}`, { docKey });
 
           // Try to enqueue to Bull queue, fallback to setImmediate if Redis unavailable
           const ocrQueue = getOcrQueue();
@@ -401,25 +386,25 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
             // agent_application_documents and application_documents with same ID
             jobId: `ocr-${isAgentApplication ? 'agent' : 'user'}-${applicationId}-${applicationDocumentId}`,
           });
-          console.log(`[UPLOAD] Enqueued OCR job for document ${applicationDocumentId} (${docKey}) priority=${priority} isAgent=${isAgentApplication}`);
+          logger.info(`UPLOAD: enqueued OCR job for document ${applicationDocumentId}`, { docKey, priority, isAgentApplication });
         } else {
           // Fallback: process in background without blocking
           setImmediate(async () => {
             try {
               await processDocument(applicationDocumentId, ocrConfig, isAgentApplication);
             } catch (err) {
-              console.error(`[UPLOAD] Background OCR processing failed for document ${applicationDocumentId}:`, err);
+              logger.error(`UPLOAD: background OCR processing failed for document ${applicationDocumentId}`, { err });
             }
           });
-          console.log(`[UPLOAD] Queued OCR via setImmediate for document ${applicationDocumentId} (Redis unavailable)`);
+          logger.info(`UPLOAD: queued OCR via setImmediate for document ${applicationDocumentId} (Redis unavailable)`);
           }
         } catch (ocrErr) {
           // Log but don't fail the upload if OCR queueing fails
-          console.error(`[UPLOAD] Failed to queue OCR for document ${applicationDocumentId}:`, ocrErr);
+          logger.error(`UPLOAD: failed to queue OCR for document ${applicationDocumentId}`, { err: ocrErr });
         }
       }
     } else if (ocrDef?.enabled === true && ocrDef.triggerState) {
-      console.log(`[UPLOAD] OCR for document ${applicationDocumentId} (${docKey}) will be triggered on workflow state: ${ocrDef.triggerState}`);
+      logger.debug(`UPLOAD: OCR for document ${applicationDocumentId} will be triggered on workflow state`, { docKey, triggerState: ocrDef.triggerState });
     }
 
     // Clean up temporary upload if it was used
@@ -428,20 +413,13 @@ router.post('/applications/:id/documents', requireAuth, docsLimiter, idempotency
         await QTempUploads.deleteTempUploadById(tempId);
       } catch (cleanupErr) {
         // Log but don't fail the request if cleanup fails
-        console.warn(`Failed to cleanup temp upload ${tempId}:`, cleanupErr);
+        logger.warn(`Failed to cleanup temp upload ${tempId}`, { err: cleanupErr });
       }
     }
 
     return res.status(201).json({ ok: true, applicationDocumentId });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('[DOCUMENT_UPLOAD] Registration failed:', {
-      applicationId,
-      docKey,
-      tempId,
-      error: err instanceof Error ? err.message : String(err),
-      stack: err instanceof Error ? err.stack : undefined
-    });
+    logger.error('DOCUMENT_UPLOAD: registration failed', { applicationId, docKey, err, userId: req.user?.id });
     return res.status(500).json({ 
       error: 'register_failed',
       details: err instanceof Error ? err.message : 'Unknown error',
@@ -475,7 +453,7 @@ if (config.server.nodeEnv !== 'production') {
         }
       });
     } catch (error) {
-      console.error('Validation test error:', error);
+      logger.error('Validation test error', { err: error });
       res.status(500).json({ error: 'validation_failed', message: String(error) });
     }
   });
@@ -498,10 +476,18 @@ router.post('/applications/:id/documents/:docId/link', requireAuth, async (req, 
     const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
     const token = `${payload}&sig=${sig}`;
     const url = `/downloads/${token}`;
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'document.link.create',
+      resourceType: 'application_document',
+      resourceId: String(docId),
+      applicationId: String(id),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, applicationId: id, docId, ttlSec },
+    });
     return res.json({ url, expiresAt: new Date(exp * 1000).toISOString() });
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('Issue download link failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'issue_download_link_failed' });
   }
 });
@@ -562,7 +548,7 @@ router.get('/applications/:id/documents/:docId/ocr', requireAuth, async (req, re
       updatedAt: ocrResult.updatedAt
     });
   } catch (err) {
-    console.error('[OCR] Get OCR results failed:', err);
+    logger.error('Get OCR results failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'get_ocr_failed' });
   }
 });
@@ -595,6 +581,15 @@ router.get('/applications/:id/ocr', requireAuth, async (req, res) => {
       } : null
     }));
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'document.ocr.list',
+      resourceType: 'application',
+      resourceId: String(applicationId),
+      applicationId: String(applicationId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, count: results.length },
+    });
     return res.json({
       applicationId,
       documents: results,
@@ -604,7 +599,7 @@ router.get('/applications/:id/ocr', requireAuth, async (req, res) => {
       failedDocuments: results.filter((r: any) => r.ocr?.status === 'FAILED').length
     });
   } catch (err) {
-    console.error('[OCR] Get all OCR results failed:', err);
+    logger.error('Get all OCR results failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'get_all_ocr_failed' });
   }
 });
@@ -655,7 +650,7 @@ router.post('/applications/:id/documents/:docId/ocr/retry', requireAuth, async (
       ocrId 
     });
   } catch (err) {
-    console.error('[OCR] Retry OCR failed:', err);
+    logger.error('Retry OCR failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'retry_ocr_failed', message: String(err) });
   }
 });

@@ -369,15 +369,11 @@ export async function generateSignatureDocuments(
 
   // Get application details (including agent ID)
   const appRows = await AppDataSource.query(
-    `SELECT a.id, a.status, a.created_at, a.created_by_agent_id, p.name as product_name
+    `SELECT a.id, wi.current_state as status, a.created_at, a.created_by_agent_id, p.name as product_name
      FROM applications a
      JOIN products p ON p.id = a.product_id
-     WHERE a.id = @0
-     UNION ALL
-     SELECT aa.id, aa.status, aa.created_at, aa.agent_id as created_by_agent_id, p.name as product_name
-     FROM agent_applications aa
-     JOIN products p ON p.id = aa.product_id
-     WHERE aa.id = @0`,
+     LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+     WHERE a.id = @0`,
     [applicationId]
   );
 
@@ -563,15 +559,11 @@ export async function previewSignatureDocument(
   // Get application details (including agent ID)
   console.log(`[SIGNATURE_PREVIEW] Fetching application details... (elapsed: ${Date.now() - startTime}ms)`);
   const appRows = await AppDataSource.query(
-    `SELECT a.id, a.status, a.created_at, a.created_by_agent_id, p.name as product_name
+    `SELECT a.id, wi.current_state as status, a.created_at, a.created_by_agent_id, p.name as product_name
      FROM applications a
      JOIN products p ON p.id = a.product_id
-     WHERE a.id = @0
-     UNION ALL
-     SELECT aa.id, aa.status, aa.created_at, aa.agent_id as created_by_agent_id, p.name as product_name
-     FROM agent_applications aa
-     JOIN products p ON p.id = aa.product_id
-     WHERE aa.id = @0`,
+     LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+     WHERE a.id = @0`,
     [applicationId]
   );
 

@@ -27,17 +27,17 @@ router.get('/applications/:id/download/package', requireAuth, requireRole('admin
     }
 
     // Verify application exists and is SUBMITTED
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(applicationId, 'id, status');
+    const { getApplicationWithStatus } = await import('../queries/applications');
+    const result = await getApplicationWithStatus(Number(applicationId));
     
-    if (!result) {
+    if (!result || result.length === 0) {
       return res.status(404).json({ 
         error: 'application_not_found', 
         message: 'Application not found' 
       });
     }
 
-    const application = result.app;
+    const application = result[0];
     
     // Initialize database
     if (!AppDataSource.isInitialized) {

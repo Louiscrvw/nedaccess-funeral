@@ -10,6 +10,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { incomeVerifications as QIncomeVerifications } from '../queries';
 import { verifyIncome, getVerificationResult } from '../services/incomeVerification';
 import { audit } from '../services/audit';
+import { logger } from '../utils/logger';
 
 const router = Router();
 
@@ -68,6 +69,15 @@ router.get('/admin/income-verifications', requireAuth, requireRole('admin', 'ops
       createdAt: row.created_at,
     }));
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'income_verification.list',
+      resourceType: 'income_verifications',
+      resourceId: 'list',
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, filters: { status, fromDate, toDate }, count: verifications.length },
+    });
     return res.json({
       verifications,
       pagination: {
@@ -78,7 +88,7 @@ router.get('/admin/income-verifications', requireAuth, requireRole('admin', 'ops
       },
     });
   } catch (err) {
-    console.error('[ADMIN] List income verifications failed:', err);
+    logger.error('List income verifications failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'list_failed' });
   }
 });
@@ -96,6 +106,15 @@ router.get('/admin/income-verifications/stats', requireAuth, requireRole('admin'
       QIncomeVerifications.count({ status: 'ERROR' }),
     ]);
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'income_verification.stats.view',
+      resourceType: 'income_verifications',
+      resourceId: 'stats',
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     return res.json({
       stats: {
         flagged: flaggedCount[0]?.count ?? 0,
@@ -105,7 +124,7 @@ router.get('/admin/income-verifications/stats', requireAuth, requireRole('admin'
       },
     });
   } catch (err) {
-    console.error('[ADMIN] Get verification stats failed:', err);
+    logger.error('Get verification stats failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'stats_failed' });
   }
 });
@@ -131,6 +150,15 @@ router.get('/admin/income-verifications/:id', requireAuth, requireRole('admin', 
       return res.status(404).json({ error: 'not_found' });
     }
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'income_verification.view',
+      resourceType: 'income_verification',
+      resourceId: String(id),
+      applicationId: row.application_id ? String(row.application_id) : null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     return res.json({
       verification: {
         id: row.id,
@@ -155,7 +183,7 @@ router.get('/admin/income-verifications/:id', requireAuth, requireRole('admin', 
       },
     });
   } catch (err) {
-    console.error('[ADMIN] Get verification details failed:', err);
+    logger.error('Get verification details failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'get_failed' });
   }
 });
@@ -193,7 +221,7 @@ router.get('/admin/applications/:id/income-verification', requireAuth, requireRo
     
     return res.json({ verification: result });
   } catch (err) {
-    console.error('[ADMIN] Get application verification failed:', err);
+    logger.error('Get application verification failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'get_failed' });
   }
 });
@@ -245,7 +273,7 @@ router.post('/admin/income-verifications/:id/review', requireAuth, requireRole('
     
     return res.json({ ok: true, message: 'Verification updated' });
   } catch (err) {
-    console.error('[ADMIN] Review verification failed:', err);
+    logger.error('Review verification failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'review_failed' });
   }
 });
@@ -273,6 +301,15 @@ router.get('/admin/applications/:applicationId/income-verification', requireAuth
       return res.status(404).json({ error: 'not_found', message: 'No income verification found for this application' });
     }
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'income_verification.view',
+      resourceType: 'income_verification',
+      resourceId: String(row.id),
+      applicationId: String(applicationId),
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, applicationId },
+    });
     return res.json({
       verification: {
         id: row.id,
@@ -297,7 +334,7 @@ router.get('/admin/applications/:applicationId/income-verification', requireAuth
       },
     });
   } catch (err) {
-    console.error('[ADMIN] Get application income verification failed:', err);
+    logger.error('Get application income verification failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'fetch_failed' });
   }
 });
@@ -330,7 +367,7 @@ router.post('/admin/applications/:id/income-verification/retry', requireAuth, re
     
     return res.json({ ok: true, result });
   } catch (err) {
-    console.error('[ADMIN] Retry verification failed:', err);
+    logger.error('Retry verification failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'retry_failed' });
   }
 });
@@ -362,13 +399,13 @@ router.get('/admin/income-verifications/:id/transactions', requireAuth, requireR
     // If allTransactions is empty but we have rawTableData, re-parse it (for existing records)
     let allTransactions = data.allTransactions || [];
     if (allTransactions.length === 0 && data.rawTableData && data.rawTableData.length > 0) {
-      console.log(`[ADMIN] Re-parsing transactions for verification ${id} from raw table data`);
+      logger.info('Re-parsing transactions from raw table data', { verificationId: id, userId: req.user?.id });
       try {
         const { parseBankStatementForVerification } = await import('../services/bankStatementParser');
         const parsed = parseBankStatementForVerification(data.rawTableData, data.detectedBank);
         allTransactions = parsed.transactions;
       } catch (err) {
-        console.error('[ADMIN] Failed to re-parse transactions:', err);
+        logger.error('Failed to re-parse transactions', { err, userId: req.user?.id });
       }
     }
     
@@ -392,6 +429,15 @@ router.get('/admin/income-verifications/:id/transactions', requireAuth, requireR
       }
     };
     
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'income_verification.transactions.view',
+      resourceType: 'income_verification',
+      resourceId: String(id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
     return res.json({
       rawTableData: data.rawTableData,
       allTransactions,
@@ -400,7 +446,7 @@ router.get('/admin/income-verifications/:id/transactions', requireAuth, requireR
       detectedBank: data.detectedBank
     });
   } catch (err) {
-    console.error('[ADMIN] Failed to get transaction data:', err);
+    logger.error('Failed to get transaction data', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'server_error' });
   }
 });

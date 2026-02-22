@@ -5,7 +5,12 @@ import { LogsDataSource } from '../config/typeorm.logs';
  * Get application status counts
  */
 export async function getApplicationStatusCounts(): Promise<any[]> {
-	const sql = `SELECT status, COUNT(*) AS cnt FROM applications GROUP BY status`;
+	const sql = `
+		SELECT wi.current_state as status, COUNT(*) AS cnt 
+		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		GROUP BY wi.current_state
+	`;
 	return runQuery<any[]>(sql);
 }
 
@@ -56,15 +61,16 @@ export async function getApplicationsByDay(params: {
 }): Promise<any[]> {
 	const sql = `
 		SELECT 
-			CAST(created_at AS DATE) AS day,
-			SUM(CASE WHEN status = 'DRAFT' THEN 1 ELSE 0 END) AS DRAFT,
-			SUM(CASE WHEN status = 'SUBMITTED' THEN 1 ELSE 0 END) AS SUBMITTED,
-			SUM(CASE WHEN status = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED,
-			SUM(CASE WHEN status = 'REJECTED' THEN 1 ELSE 0 END) AS REJECTED,
-			SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) AS COMPLETED
-		FROM applications
-		WHERE created_at BETWEEN @0 AND @1
-		GROUP BY CAST(created_at AS DATE)
+			CAST(a.created_at AS DATE) AS day,
+			SUM(CASE WHEN wi.current_state = 'APPLICATION' THEN 1 ELSE 0 END) AS DRAFT,
+			SUM(CASE WHEN wi.current_state = 'SUBMITTED' THEN 1 ELSE 0 END) AS SUBMITTED,
+			SUM(CASE WHEN wi.current_state = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED,
+			SUM(CASE WHEN wi.current_state = 'REJECTED' THEN 1 ELSE 0 END) AS REJECTED,
+			SUM(CASE WHEN wi.current_state = 'COMPLETED' THEN 1 ELSE 0 END) AS COMPLETED
+		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		WHERE a.created_at BETWEEN @0 AND @1
+		GROUP BY CAST(a.created_at AS DATE)
 		ORDER BY day ASC
 	`;
 	const queryParams: SqlParams = [params.from, params.to];
@@ -86,7 +92,7 @@ export async function listApplicationsForReport(params: {
 	const where: string[] = [];
 	
 	if (params.status) {
-		where.push(`a.status = @${queryParams.length}`);
+		where.push(`wi.current_state = @${queryParams.length}`);
 		queryParams.push(params.status);
 	}
 	if (params.from) {
@@ -109,11 +115,12 @@ export async function listApplicationsForReport(params: {
 	queryParams.push(params.offset, params.limit);
 	
 	const sql = `
-		SELECT a.id, a.status, a.created_at, a.updated_at, a.submitted_at,
+		SELECT a.id, wi.current_state as status, a.created_at, a.updated_at, a.submitted_at,
 			u.email AS user_email, p.name AS product_name, p.key_slug AS product_key
 		FROM applications a
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		${whereSql}
 		ORDER BY a.created_at DESC
 		OFFSET @${offsetIdx} ROWS FETCH NEXT @${sizeIdx} ROWS ONLY
@@ -135,7 +142,7 @@ export async function countApplicationsForReport(params: {
 	const where: string[] = [];
 	
 	if (params.status) {
-		where.push(`a.status = @${queryParams.length}`);
+		where.push(`wi.current_state = @${queryParams.length}`);
 		queryParams.push(params.status);
 	}
 	if (params.from) {
@@ -159,6 +166,7 @@ export async function countApplicationsForReport(params: {
 		FROM applications a
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		${whereSql}
 	`;
 	

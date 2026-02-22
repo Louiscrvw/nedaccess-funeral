@@ -264,6 +264,19 @@ export async function checkKycDocumentExists(documentId: number) {
 }
 
 /**
+ * Check if KYC document exists and belongs to the given user
+ * @param documentId - KYC document ID
+ * @param userId - User ID (application's user_id)
+ * @returns Document row if exists and belongs to user, empty array otherwise
+ */
+export async function checkKycDocumentBelongsToUser(documentId: number, userId: string | number) {
+	return runQuery<any>(
+		'SELECT TOP 1 id, doc_key, mime_type FROM kyc_documents WHERE id=@0 AND user_id=@1',
+		[documentId, userId]
+	);
+}
+
+/**
  * Get KYC documents with content for user and doc_key
  * @param userId - User ID
  * @param docKey - Document key
@@ -300,5 +313,31 @@ export async function getIdFrontFilePathBySession(kycSessionId: number) {
 		 JOIN kyc_documents kd ON kd.id = ks.id_front_doc_id
 		 WHERE ks.id=@0`,
 		[kycSessionId]
+	);
+}
+
+/**
+ * Find existing KYC document that can be safely replaced
+ * Returns document if it exists and is NOT attached to an active/passed session
+ * @param userId - User ID
+ * @param docKey - Document key (kyc_id_front, kyc_id_back, kyc_selfie, kyc_id_hold, etc.)
+ * @returns Document row with id, file_path, file_content, or empty array if none can be replaced
+ */
+export async function getReplaceableKycDocument(userId: string | number, docKey: string) {
+	return runQuery<any>(
+		`SELECT TOP 1 kd.id, kd.file_path, kd.file_content
+		 FROM kyc_documents kd
+		 WHERE kd.user_id = @0 AND kd.doc_key = @1
+		   AND NOT EXISTS (
+		     -- Exclude if attached to active or passed session
+		     SELECT 1 FROM kyc_sessions ks
+		     WHERE (ks.selfie_doc_id = kd.id 
+		            OR ks.id_front_doc_id = kd.id 
+		            OR ks.id_back_doc_id = kd.id 
+		            OR ks.id_hold_doc_id = kd.id)
+		       AND ks.status IN ('CREATED', 'PENDING', 'PROCESSING', 'PASSED')
+		   )
+		 ORDER BY kd.created_at DESC`,
+		[userId, docKey]
 	);
 }

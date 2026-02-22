@@ -129,6 +129,30 @@
   },
   {
     "id": null,
+    "category": "loan_cover_type",
+    "value": "NORMAL",
+    "label": "Normal Cover",
+    "is_active": 1,
+    "sort_order": 1
+  },
+  {
+    "id": null,
+    "category": "loan_cover_type",
+    "value": "RETRENCH_6",
+    "label": "Retrenchment Cover (6 months)",
+    "is_active": 1,
+    "sort_order": 2
+  },
+  {
+    "id": null,
+    "category": "loan_cover_type",
+    "value": "RETRENCH_12",
+    "label": "Retrenchment Cover (12 months)",
+    "is_active": 1,
+    "sort_order": 3
+  },
+  {
+    "id": null,
     "category": "bank_name",
     "value": "Bank Windhoek",
     "label": "Bank Windhoek",

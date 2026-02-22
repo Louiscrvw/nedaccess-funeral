@@ -2,6 +2,8 @@ import { Request, Response, NextFunction } from 'express';
 import { AppDataSource } from '../config/typeorm.ops';
 import { AgentKycService } from '../services/agentKycService';
 import { hasAgentClientAccess } from '../services/agentClientService';
+import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 
 /**
  * Middleware to allow agents to create/access applications on behalf of clients.
@@ -15,7 +17,13 @@ import { hasAgentClientAccess } from '../services/agentClientService';
 export function requireAgentOrOwner() {
   return async (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) {
-      console.log('[requireAgentOrOwner] DENIED: No user in request');
+      await logSecurityEvent(SecurityEventType.UNAUTHORIZED_ACCESS, {
+        ip: req.ip,
+        path: req.path,
+        method: req.method,
+        requestId: req.id,
+        reason: 'no_user',
+      });
       return res.status(401).json({ error: 'unauthorized' });
     }
     
@@ -24,18 +32,8 @@ export function requireAgentOrOwner() {
     const isAgent = userRoles.includes('agent');
     const isAdmin = userRoles.includes('admin') || userRoles.includes('ops');
     
-    console.log('[requireAgentOrOwner] Check:', {
-      userId,
-      userRoles,
-      isAgent,
-      isAdmin,
-      path: req.path,
-      method: req.method
-    });
-    
     // Admin/ops have full access
     if (isAdmin) {
-      console.log('[requireAgentOrOwner] ALLOWED: User is admin/ops');
       return next();
     }
     
@@ -43,6 +41,15 @@ export function requireAgentOrOwner() {
     const applicationId = Number(req.params.id);
     if (!applicationId) {
       if (!isAgent) {
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+          userId: req.user.id,
+          ip: req.ip,
+          path: req.path,
+          method: req.method,
+          requestId: req.id,
+          reason: 'agent_access_required',
+          metadata: { userRoles },
+        });
         return res.status(403).json({ error: 'agent_access_required' });
       }
       return next();
@@ -72,23 +79,32 @@ export function requireAgentOrOwner() {
       }
       
       if (!isOwner && !isCreator && !clientAccess) {
-        console.log('[requireAgentOrOwner] DENIED: No access to application', {
-          userId,
-          appUserId: app.user_id,
-          appCreatedBy: app.created_by_agent_id
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+          userId: req.user.id,
+          ip: req.ip,
+          path: req.path,
+          method: req.method,
+          requestId: req.id,
+          reason: 'application_access_denied',
+          metadata: {
+            applicationId,
+            resourceType: 'application',
+            userRoles,
+          },
         });
         return res.status(403).json({ error: 'forbidden' });
       }
       
-      console.log('[requireAgentOrOwner] ALLOWED:', {
-        isOwner,
-        isCreator,
-        clientAccess
-      });
-      
       return next();
     } catch (err) {
-      console.error('[requireAgentOrOwner] Error:', err);
+      logger.error('requireAgentOrOwner ownership check failed', {
+        error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+        userId: req.user?.id,
+        requestId: req.id,
+        path: req.path,
+        method: req.method,
+        operation: 'requireAgentOrOwner',
+      });
       return res.status(500).json({ error: 'ownership_check_failed' });
     }
   };
@@ -97,7 +113,16 @@ export function requireAgentOrOwner() {
 // Middleware to check KYC requirements with agent override
 export function requireKycOrAgentOverride() {
   return async (req: Request, res: Response, next: NextFunction) => {
-    if (!req.user) return res.status(401).json({ error: 'unauthorized' });
+    if (!req.user) {
+      await logSecurityEvent(SecurityEventType.UNAUTHORIZED_ACCESS, {
+        ip: req.ip,
+        path: req.path,
+        method: req.method,
+        requestId: req.id,
+        reason: 'no_user',
+      });
+      return res.status(401).json({ error: 'unauthorized' });
+    }
     
     const userRoles = req.user.roles || [];
     const isAgent = userRoles.includes('agent') || userRoles.includes('admin') || userRoles.includes('ops');
@@ -113,6 +138,15 @@ export function requireKycOrAgentOverride() {
       const isKycValid = await AgentKycService.isKycValid(userId);
       
       if (!isKycValid) {
+        await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+          userId: req.user.id,
+          ip: req.ip,
+          path: req.path,
+          method: req.method,
+          requestId: req.id,
+          reason: 'kyc_required',
+          metadata: { userRoles },
+        });
         return res.status(403).json({ 
           error: 'kyc_required',
           message: 'KYC verification is required to proceed',
@@ -122,7 +156,14 @@ export function requireKycOrAgentOverride() {
       
       return next();
     } catch (error) {
-      console.error('Error checking KYC status:', error);
+      logger.error('KYC status check failed in requireKycOrAgentOverride', {
+        error: error instanceof Error ? { name: error.name, message: error.message } : String(error),
+        userId: req.user?.id,
+        requestId: req.id,
+        path: req.path,
+        method: req.method,
+        operation: 'requireKycOrAgentOverride',
+      });
       return res.status(500).json({ error: 'kyc_check_failed' });
     }
   };
@@ -133,7 +174,16 @@ export function requireKycOrAgentOverride() {
 export function requireKycOrSkipForAgents() {
   return async (req: Request, res: Response, next: NextFunction) => {
     const user = req.user;
-    if (!user) return res.status(401).json({ error: 'unauthorized' });
+    if (!user) {
+      await logSecurityEvent(SecurityEventType.UNAUTHORIZED_ACCESS, {
+        ip: req.ip,
+        path: req.path,
+        method: req.method,
+        requestId: req.id,
+        reason: 'no_user',
+      });
+      return res.status(401).json({ error: 'unauthorized' });
+    }
 
     const roles = user.roles || [];
     const isAgent = roles.includes('agent') || roles.includes('admin') || roles.includes('ops');
@@ -170,12 +220,28 @@ export function requireKycOrSkipForAgents() {
         return next();
       }
       
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: user.id,
+        ip: req.ip,
+        path: req.path,
+        method: req.method,
+        requestId: req.id,
+        reason: 'kyc_required_for_submission',
+        metadata: { userRoles: roles },
+      });
       return res.status(403).json({ 
         error: 'kyc_required',
         message: 'You must complete KYC verification before submitting applications'
       });
     } catch (err) {
-      console.error('KYC check error:', err);
+      logger.error('KYC check failed in requireKycOrSkipForAgents', {
+        error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+        userId: user.id,
+        requestId: req.id,
+        path: req.path,
+        method: req.method,
+        operation: 'requireKycOrSkipForAgents',
+      });
       return res.status(500).json({ error: 'kyc_check_failed' });
     }
   };

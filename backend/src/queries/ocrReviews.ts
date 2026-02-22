@@ -17,7 +17,7 @@ export async function listOcrReviews(params: {
 			r.created_at,
 			r.reviewed_at,
 			r.reviewer_id,
-			a.status as application_status,
+			wi.current_state as application_status,
 			p.name as product_name,
 			p.key_slug as product_key,
 			u.email as user_email
@@ -25,6 +25,7 @@ export async function listOcrReviews(params: {
 		JOIN applications a ON a.id = r.application_id
 		JOIN products p ON p.id = a.product_id
 		JOIN users u ON u.id = a.user_id
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		WHERE r.review_status = @0
 		ORDER BY r.created_at DESC
 		OFFSET @1 ROWS FETCH NEXT @2 ROWS ONLY
@@ -50,13 +51,14 @@ export async function getApplicationDetailsForOcrReview(applicationId: number): 
 			a.id,
 			a.user_id,
 			a.product_id,
-			a.status,
+			wi.current_state as status,
 			p.name as product_name,
 			p.key_slug as product_key,
 			u.email as user_email
 		FROM applications a
 		JOIN products p ON p.id = a.product_id
 		JOIN users u ON u.id = a.user_id
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		WHERE a.id=@0
 	`;
 	return runQuery<any[]>(sql, [applicationId]);

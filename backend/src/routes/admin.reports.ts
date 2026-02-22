@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { z } from 'zod';
 import { reports as QReports } from '../queries';
+import { audit } from '../services/audit';
 
 const router = Router();
 
@@ -124,6 +125,15 @@ router.get('/reports/applications', requireAuth, requireRole('admin'), async (re
     if (q) countParams.searchQuery = `%${q}%`;
     const totalRows = await QReports.countApplicationsForReport(countParams);
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'report.applications.view',
+      resourceType: 'report',
+      resourceId: 'applications',
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, count: items.length },
+    });
     return res.json({ items, total: Number(totalRows[0]?.total || 0), offset, limit });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -181,6 +191,15 @@ router.get('/reports/users', requireAuth, requireRole('admin'), async (req, res)
       searchQuery: q
     });
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'report.users.view',
+      resourceType: 'report',
+      resourceId: 'users',
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, count: items.length },
+    });
     return res.json({ items, total: Number(totalRows[0]?.total || 0), offset, limit });
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -217,6 +236,15 @@ router.get('/reports/kyc/sessions', requireAuth, requireRole('admin'), async (re
     if (to) countParams.to = to;
     const totalRows = await QReports.countKycSessionsForReport(countParams);
 
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'report.kyc_sessions.view',
+      resourceType: 'report',
+      resourceId: 'kyc_sessions',
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, count: items.length },
+    });
     return res.json({ items, total: Number(totalRows[0]?.total || 0), offset, limit });
   } catch (err) {
     // eslint-disable-next-line no-console

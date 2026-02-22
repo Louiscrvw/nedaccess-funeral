@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { AppDataSource } from '../config/typeorm.ops';
 import { validateCountry } from '../services/dropdownValidation';
+import { audit } from '../services/audit';
 
 const router = Router();
 
@@ -65,6 +66,16 @@ router.post('/agents/clients/:userId/address', requireAuth, requireRole('agent',
     if (parse.data.postalCode !== undefined) addressData.postalCode = parse.data.postalCode;
     if (parse.data.isPrimary !== undefined) addressData.isPrimary = parse.data.isPrimary;
     await upsertAddress(String(userId), addressData);
+
+    await audit({
+      actorId: String(agentId),
+      action: 'agent.client.address.upsert',
+      resourceType: 'user',
+      resourceId: String(userId),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { addressType: parse.data.addressType },
+    });
     
     res.json({ success: true });
   } catch (error: any) {

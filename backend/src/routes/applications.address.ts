@@ -101,11 +101,9 @@ router.post('/applications/:id/address-proof/analyze', requireAuth, requireRecen
         }
       }
       // Upsert user_addresses (RESIDENTIAL) with extracted address if available
-      const { lookupApplication } = await import('../queries/applications');
-      const result = await lookupApplication(params.data.id, 'user_id');
-      const app = result ? [result.app] : [];
-      if (app.length && (fields.address || fields.name)) {
-        const userId = app[0].user_id;
+      const result = await QApplications.getApplicationOwnership(params.data.id);
+      if (result && result.length > 0 && (fields.address || fields.name)) {
+        const userId = result[0].user_id;
         const addrLine = fields.address || '';
         const addrExists = await QUserProfiles.getUserAddressExists(userId, 'RESIDENTIAL', qr);
         if (addrExists && addrExists.length) {

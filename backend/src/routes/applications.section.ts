@@ -107,11 +107,10 @@ router.put('/:id/section/:sectionKey', requireAuth, verifyApplicationStatus(['DR
   if (!sectionKey) return res.status(400).json({ error: 'sectionKey_required' });
 
   try {
-    const { lookupApplication } = await import('../queries/applications');
-    const appLookup = await lookupApplication(applicationId, 'id, product_id');
-    if (!appLookup) return res.status(404).json({ error: 'application_not_found' });
+    const appLookup = await QApplications.getApplicationProductInfo(applicationId);
+    if (!appLookup || appLookup.length === 0) return res.status(404).json({ error: 'application_not_found' });
 
-    const form = await fetchFormByProductId(Number(appLookup.app.product_id));
+    const form = await fetchFormByProductId(Number(appLookup[0].product_id));
     if (!form) return res.status(400).json({ error: 'form_not_found' });
 
     const section = form.sections.find((s: any) => s.key === sectionKey);

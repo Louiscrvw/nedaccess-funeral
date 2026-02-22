@@ -15,8 +15,8 @@ export const LogsDataSource = new DataSource({
   password: env.LOGS_DB_PASS,
   database: env.LOGS_DB_NAME,
   synchronize: false,
-  migrationsRun: true,
-  logging: true,
+  migrationsRun: false,
+  logging: false,
   entities: [entityGlob],
   migrations: [migrationGlob],
   extra: {

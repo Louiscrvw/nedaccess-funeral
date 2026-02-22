@@ -7,17 +7,21 @@ $SshKeyPath  = "$HOME\.ssh\id_ed25519_prod"  # Production SSH key
 $RemoteUpload = "/var/www/backend-production/uploads/build.tgz"
 $RemoteBase   = "/var/www/backend-production"
 
+# Lock working directory to the script's location (backend/)
+$ScriptDir = $PSScriptRoot
+Set-Location $ScriptDir
+
 # --- build (CI on your PC) ---
 corepack enable | Out-Null
 corepack prepare yarn@4.10.3 --activate | Out-Null
 yarn -v
-cd ..
+Set-Location (Join-Path $ScriptDir "..")
 yarn install
-cd backend
+Set-Location $ScriptDir
 yarn build
 
 # --- package only what runtime needs ---
-if (Test-Path build.tgz) { Remove-Item build.tgz -Force }
+if (Test-Path (Join-Path $ScriptDir "build.tgz")) { Remove-Item (Join-Path $ScriptDir "build.tgz") -Force }
 
 # Create production-ready ecosystem.config.js - UTF8 without BOM
 $productionEcosystemConfig = @"
@@ -27,22 +31,41 @@ module.exports = {
       name: 'backend-production',
       cwd: '/var/www/backend-production/current',
       script: 'node dist/server.js',
-      env: { 
-        NODE_ENV: 'production', 
+      env: {
+        NODE_ENV: 'production',
         PORT: process.env.PORT || '4000',
         HOST: '0.0.0.0'
       }
+    },
+    {
+      name: 'ocr-worker-production',
+      cwd: '/var/www/backend-production/current',
+      script: 'node dist/workers/textractWorker.js',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production',
+        OCR_QUEUE_CONCURRENCY: 5
+      }
+    },
+    {
+      name: 'textract-polling-worker-production',
+      cwd: '/var/www/backend-production/current',
+      script: 'node dist/workers/textractPollingWorker.js',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production'
+      }
     }
   ]
-}
+};
 "@
-[System.IO.File]::WriteAllText("ecosystem.config.js", $productionEcosystemConfig, [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText((Join-Path $ScriptDir "ecosystem.config.js"), $productionEcosystemConfig, [System.Text.UTF8Encoding]::new($false))
 
 # Create .yarnrc.yml to ensure node_modules (not PnP) - UTF8 without BOM
 $yarnrcConfig = @"
 nodeLinker: node-modules
 "@
-[System.IO.File]::WriteAllText(".yarnrc.yml", $yarnrcConfig, [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText((Join-Path $ScriptDir ".yarnrc.yml"), $yarnrcConfig, [System.Text.UTF8Encoding]::new($false))
 
 tar -czf build.tgz `
   ecosystem.config.js `
@@ -131,8 +154,12 @@ node dist/scripts/loadAllProductsAndDropdowns.js || {
 }
 echo "[REMOTE] Using pre-configured ecosystem.config.js"
 if command -v pm2 >/dev/null 2>&1; then
-  echo "[REMOTE] Restarting PM2 app backend-production"
+  echo "[REMOTE] Restarting PM2 apps (backend + OCR workers)"
   pm2 delete backend-production >/dev/null 2>&1 || true
+  pm2 delete ocr-worker-production >/dev/null 2>&1 || true
+  pm2 delete textract-polling-worker-production >/dev/null 2>&1 || true
+  pm2 delete kyc-worker-production >/dev/null 2>&1 || true
+  pm2 delete textract-worker-production >/dev/null 2>&1 || true
   pm2 start ecosystem.config.js
   pm2 save
   echo "[REMOTE] Waiting 5 seconds for server to start..."
@@ -146,7 +173,7 @@ if command -v pm2 >/dev/null 2>&1; then
     exit 1
   fi
   echo "[REMOTE] PM2 status:"
-  pm2 status backend-production || true
+  pm2 status || true
 else
   echo "pm2 not found in PATH" >&2
   exit 1
@@ -163,7 +190,9 @@ fi
 echo "[REMOTE] PRODUCTION deploy finished successfully at $(date -Is)"
 '@
 
-[System.IO.File]::WriteAllText($tempScript, $remoteScript, [System.Text.UTF8Encoding]::new($false))
+# Normalize CRLF → LF so the bash script runs correctly on Linux
+$remoteScriptLF = $remoteScript -replace "`r`n", "`n"
+[System.IO.File]::WriteAllText($tempScript, $remoteScriptLF, [System.Text.UTF8Encoding]::new($false))
 scp -i $SshKeyPath -P $SshPort -o StrictHostKeyChecking=no $tempScript "$SshUser@$ServerIP`:/tmp/deploy.sh"
 & $sshExe @sshArgs "chmod +x /tmp/deploy.sh && sed -i 's/\r$//' /tmp/deploy.sh && /tmp/deploy.sh"
 Remove-Item $tempScript -Force

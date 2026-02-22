@@ -1,5 +1,11 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn, OneToMany } from 'typeorm';
 
+/**
+ * @deprecated ApplicationStatus enum is no longer used
+ * Application state is now managed via workflow_instances.current_state
+ * Each product defines its own workflow states in workflow JSON files (e.g., PersonalLoan.json)
+ * States are product-specific and dynamic (not a fixed enum)
+ */
 export type ApplicationStatus = 'DRAFT' | 'SUBMITTED' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 @Entity({ name: 'applications' })
@@ -15,14 +21,9 @@ export class Application {
   @Column({ name: 'product_id', type: 'bigint' })
   productId!: string;
 
-  @Index('idx_app_status')
-  @Column({ 
-    type: 'varchar', 
-    length: 20, 
-    default: 'DRAFT',
-    enum: ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'CANCELLED']
-  })
-  status!: ApplicationStatus;
+  // NOTE: status column has been removed - use workflow_instances.current_state instead
+  // Application state is now managed exclusively through the workflow system
+  // Each product can define its own states in workflow JSON files
 
   @Column({ name: 'computed_snapshot', type: 'text', nullable: true })
   computedSnapshot!: string | null;

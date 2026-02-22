@@ -6,6 +6,7 @@ import { requireRecentKyc } from '../middleware/kycPolicy';
 import { AppDataSource } from '../config/typeorm.ops';
 import { fetchFormByProductId } from '../services/forms';
 import { prefillFromKyc } from '../services/prefillFromKyc';
+import { applications as QApplications } from '../queries';
 
 const router = Router();
 
@@ -13,10 +14,9 @@ router.post('/applications/:id/prefill-from-kyc', requireAuth, requireRecentKyc,
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   if (!params.success) return res.status(400).json({ error: 'invalid_request' });
   try {
-    const { lookupApplication } = await import('../queries/applications');
-    const result = await lookupApplication(params.data.id, 'id, product_id');
-    if (!result) return res.status(404).json({ error: 'application_not_found' });
-    const form = await fetchFormByProductId(Number(result.app.product_id));
+    const result = await QApplications.getApplicationProductInfo(params.data.id);
+    if (!result || result.length === 0) return res.status(404).json({ error: 'application_not_found' });
+    const form = await fetchFormByProductId(Number(result[0].product_id));
     if (!form) return res.status(400).json({ error: 'form_not_found' });
     const out = await prefillFromKyc(params.data.id, form as any);
     res.json(out);

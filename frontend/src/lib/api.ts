@@ -189,7 +189,8 @@ api.interceptors.response.use(
       url?.includes('/forms/') && url?.includes('/prefill') ||  // Prefill endpoint
       url?.includes('/applications/') ||                          // Application resources (ownership check) - unified endpoint
       url?.includes('/agents/') ||                                // Agent client management
-      errorData?.error === 'forbidden'                            // Generic permission denied
+      errorData?.error === 'forbidden' ||                         // Generic permission denied
+      errorData?.error === 'insufficient_permissions'             // Fine-grained permission denied (admin features)
     );
     
     // Handle CSRF errors by refreshing CSRF token and retrying request
@@ -1159,6 +1160,12 @@ export interface Identity {
   is_us_citizen?: boolean | null;
   has_foreign_tax_obligations?: boolean | null;
   compliance_details?: string | null;
+  marital_status?: string | null;
+  married_in_community_of_property?: boolean | null;
+  spouse_first_name?: string | null;
+  spouse_last_name?: string | null;
+  spouse_id_number?: string | null;
+  spouse_date_of_birth?: string | null;
   verification_source: 'AWS' | 'AGENT';
   verified_at: string;
   confidence_score?: number;
@@ -1247,6 +1254,12 @@ export interface IdentityUpdate {
   isUsCitizen?: boolean;
   hasForeignTaxObligations?: boolean;
   complianceDetails?: string;
+  maritalStatus?: string;
+  marriedInCommunityOfProperty?: boolean;
+  spouseFirstName?: string;
+  spouseLastName?: string;
+  spouseIdNumber?: string;
+  spouseDateOfBirth?: string;
 }
 
 export interface ContactUpdate {
@@ -1643,6 +1656,16 @@ export const AgentApi = {
     api.put(`/agent/clients/${userId}/address`, data),
   updateClientEmployment: (userId: string, data: any) => 
     api.put(`/agent/clients/${userId}/employment`, data),
+  
+  // Offer Management
+  getClientApplicationOffer: async (applicationId: string | number) => {
+    const response = await api.get(`/agents/applications/${applicationId}/offer`);
+    return response.data;
+  },
+  respondToClientOffer: async (applicationId: string | number, decision: 'ACCEPT' | 'REJECT') => {
+    const response = await api.post(`/agents/applications/${applicationId}/offer/respond`, { decision });
+    return response.data;
+  },
 };
 
 // Admin APIs

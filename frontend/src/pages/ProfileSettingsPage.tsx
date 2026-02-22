@@ -119,6 +119,12 @@ export default function ProfileSettingsPage() {
     isUsCitizen?: boolean;
     hasForeignTaxObligations?: boolean;
     complianceDetails: string;
+    maritalStatus: string;
+    marriedInCommunityOfProperty: boolean;
+    spouseFirstName: string;
+    spouseLastName: string;
+    spouseIdNumber: string;
+    spouseDateOfBirth: string;
   }>({
     title: '',
     firstName: '',
@@ -137,7 +143,13 @@ export default function ProfileSettingsPage() {
     hasMultipleCitizenships: undefined,
     isUsCitizen: undefined,
     hasForeignTaxObligations: undefined,
-    complianceDetails: ''
+    complianceDetails: '',
+    maritalStatus: '',
+    marriedInCommunityOfProperty: false,
+    spouseFirstName: '',
+    spouseLastName: '',
+    spouseIdNumber: '',
+    spouseDateOfBirth: ''
   });
 
   // Contact form
@@ -210,6 +222,15 @@ export default function ProfileSettingsPage() {
     staleTime: 10 * 60 * 1000 // 10 minutes
   });
 
+  const { data: maritalStatuses = [] } = useQuery({
+    queryKey: ['lookups', 'marital_status'],
+    queryFn: async () => {
+      const res = await LookupsApi.list('marital_status');
+      return res.data as Array<{ value: string; label: string }>;
+    },
+    staleTime: 10 * 60 * 1000 // 10 minutes
+  });
+
   useEffect(() => {
     loadProfile();
     checkPasswordCapability();
@@ -241,7 +262,13 @@ export default function ProfileSettingsPage() {
           hasMultipleCitizenships: data.identity.has_multiple_citizenships ?? undefined,
           isUsCitizen: data.identity.is_us_citizen ?? undefined,
           hasForeignTaxObligations: data.identity.has_foreign_tax_obligations ?? undefined,
-          complianceDetails: data.identity.compliance_details || ''
+          complianceDetails: data.identity.compliance_details || '',
+          maritalStatus: data.identity.marital_status || '',
+          marriedInCommunityOfProperty: data.identity.married_in_community_of_property ?? false,
+          spouseFirstName: data.identity.spouse_first_name || '',
+          spouseLastName: data.identity.spouse_last_name || '',
+          spouseIdNumber: data.identity.spouse_id_number || '',
+          spouseDateOfBirth: data.identity.spouse_date_of_birth || ''
         });
       }
 
@@ -525,12 +552,11 @@ export default function ProfileSettingsPage() {
       {isRegularUser && (
         <Alert severity="info" sx={{ mb: 2 }}>
           <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-            Profile Editing Disabled
+            Identity Information is Read-Only
           </Typography>
           <Typography variant="body2">
-            Profile information (Identity, Contact, Addresses, Employment) cannot be edited directly. 
-            This data is managed through the KYC verification process and application forms. 
-            You can still change your password in the Security tab.
+            Your verified identity details (name, ID, nationality, etc.) are managed through the KYC verification process and cannot be edited directly.
+            You can freely update your contact details, addresses, and employment information below.
           </Typography>
         </Alert>
       )}
@@ -671,6 +697,7 @@ export default function ProfileSettingsPage() {
                     <MenuItem value="Mr">Mr</MenuItem>
                     <MenuItem value="Mrs">Mrs</MenuItem>
                     <MenuItem value="Ms">Ms</MenuItem>
+                    <MenuItem value="Miss">Miss</MenuItem>
                     <MenuItem value="Dr">Dr</MenuItem>
                     <MenuItem value="Prof">Prof</MenuItem>
                   </Select>
@@ -729,26 +756,39 @@ export default function ProfileSettingsPage() {
               )}
 
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <FormControl fullWidth>
-                  <InputLabel>Sex</InputLabel>
-                  <Select
+                <FormControl component="fieldset" disabled={isRegularUser} fullWidth>
+                  <FormLabel component="legend">Sex</FormLabel>
+                  <RadioGroup
+                    row
                     value={identityForm.sex}
-                    onChange={(e) => setIdentityForm({ ...identityForm, sex: e.target.value })}
-                    label="Sex"
-                    disabled={isRegularUser}
+                    onChange={(e) => setIdentityForm({ ...identityForm, sex: e.target.value as 'M' | 'F' | 'Other' })}
                   >
-                    <MenuItem value="M">Male</MenuItem>
-                    <MenuItem value="F">Female</MenuItem>
-                    <MenuItem value="Other">Other</MenuItem>
-                  </Select>
+                    <FormControlLabel value="M" control={<Radio />} label="Male" />
+                    <FormControlLabel value="F" control={<Radio />} label="Female" />
+                    <FormControlLabel value="Other" control={<Radio />} label="Other" />
+                  </RadioGroup>
                 </FormControl>
 
-                <TextField
-                  label="Nationality"
-                  value={identityForm.nationality}
-                  onChange={(e) => setIdentityForm({ ...identityForm, nationality: e.target.value })}
+                <Autocomplete
+                  options={countries}
+                  getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
+                  value={countries.find(c => c.value === identityForm.nationality || c.label === identityForm.nationality) || null}
+                  onChange={(_, newValue) => {
+                    setIdentityForm({
+                      ...identityForm,
+                      nationality: newValue ? (typeof newValue === 'string' ? newValue : newValue.value) : ''
+                    });
+                  }}
+                  isOptionEqualToValue={(option, value) => option.value === value?.value || option.label === value?.label}
+                  renderInput={(params) => <TextField {...params} label="Nationality" disabled={isRegularUser} />}
                   fullWidth
+                  freeSolo
                   disabled={isRegularUser}
+                  onInputChange={(_, inputValue, reason) => {
+                    if (reason === 'input') {
+                      setIdentityForm({ ...identityForm, nationality: inputValue });
+                    }
+                  }}
                 />
               </Stack>
 
@@ -764,12 +804,26 @@ export default function ProfileSettingsPage() {
                   disabled={isRegularUser}
                 />
 
-                <TextField
-                  label="Country of Birth"
-                  value={identityForm.countryOfBirth}
-                  onChange={(e) => setIdentityForm({ ...identityForm, countryOfBirth: e.target.value })}
+                <Autocomplete
+                  options={countries}
+                  getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
+                  value={countries.find(c => c.value === identityForm.countryOfBirth || c.label === identityForm.countryOfBirth) || null}
+                  onChange={(_, newValue) => {
+                    setIdentityForm({
+                      ...identityForm,
+                      countryOfBirth: newValue ? (typeof newValue === 'string' ? newValue : newValue.value) : ''
+                    });
+                  }}
+                  isOptionEqualToValue={(option, value) => option.value === value?.value || option.label === value?.label}
+                  renderInput={(params) => <TextField {...params} label="Country of Birth" disabled={isRegularUser} />}
                   fullWidth
+                  freeSolo
                   disabled={isRegularUser}
+                  onInputChange={(_, inputValue, reason) => {
+                    if (reason === 'input') {
+                      setIdentityForm({ ...identityForm, countryOfBirth: inputValue });
+                    }
+                  }}
                 />
               </Stack>
 
@@ -783,10 +837,121 @@ export default function ProfileSettingsPage() {
                 >
                   <MenuItem value="CITIZEN">Citizen</MenuItem>
                   <MenuItem value="PERMANENT_RESIDENT">Permanent Resident</MenuItem>
+                  <MenuItem value="TEMPORARY_RESIDENT">Temporary Resident</MenuItem>
                   <MenuItem value="WORK_PERMIT">Work Permit</MenuItem>
-                  <MenuItem value="VISITOR">Visitor</MenuItem>
                 </Select>
               </FormControl>
+
+              <FormControl fullWidth>
+                <InputLabel>Marital Status</InputLabel>
+                <Select
+                  value={identityForm.maritalStatus}
+                  onChange={(e) => {
+                    const newStatus = e.target.value;
+                    setIdentityForm({
+                      ...identityForm,
+                      maritalStatus: newStatus,
+                      ...(newStatus !== 'MARRIED' ? {
+                        marriedInCommunityOfProperty: false,
+                        spouseFirstName: '',
+                        spouseLastName: '',
+                        spouseIdNumber: '',
+                        spouseDateOfBirth: ''
+                      } : {})
+                    });
+                  }}
+                  label="Marital Status"
+                  disabled={isRegularUser}
+                >
+                  {maritalStatuses.length > 0
+                    ? maritalStatuses.map((ms) => (
+                        <MenuItem key={ms.value} value={ms.value.toUpperCase()}>{ms.label}</MenuItem>
+                      ))
+                    : <>
+                        <MenuItem value="SINGLE">Single</MenuItem>
+                        <MenuItem value="MARRIED">Married</MenuItem>
+                        <MenuItem value="DIVORCED">Divorced</MenuItem>
+                        <MenuItem value="WIDOWED">Widowed</MenuItem>
+                        <MenuItem value="SEPARATED">Separated</MenuItem>
+                        <MenuItem value="OTHER">Other</MenuItem>
+                      </>
+                  }
+                </Select>
+              </FormControl>
+
+              {/* Married in Community of Property + Spouse Details */}
+              {identityForm.maritalStatus === 'MARRIED' && (
+                <>
+                  <FormControl component="fieldset" disabled={isRegularUser}>
+                    <FormLabel component="legend">Married in Community of Property?</FormLabel>
+                    <RadioGroup
+                      row
+                      value={identityForm.marriedInCommunityOfProperty ? 'yes' : 'no'}
+                      onChange={(e) => {
+                        const isYes = e.target.value === 'yes';
+                        setIdentityForm({
+                          ...identityForm,
+                          marriedInCommunityOfProperty: isYes,
+                          ...(!isYes ? {
+                            spouseFirstName: '',
+                            spouseLastName: '',
+                            spouseIdNumber: '',
+                            spouseDateOfBirth: ''
+                          } : {})
+                        });
+                      }}
+                    >
+                      <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+                      <FormControlLabel value="no" control={<Radio />} label="No" />
+                    </RadioGroup>
+                  </FormControl>
+
+                  {identityForm.marriedInCommunityOfProperty && (
+                    <Box sx={{ pl: 2, borderLeft: 3, borderColor: 'primary.main', ml: 1 }}>
+                      <Typography variant="subtitle2" color="primary" sx={{ mb: 2, fontWeight: 600 }}>
+                        Spouse Details
+                      </Typography>
+                      <Stack spacing={2}>
+                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                          <TextField
+                            label="Spouse First Name"
+                            value={identityForm.spouseFirstName}
+                            onChange={(e) => setIdentityForm({ ...identityForm, spouseFirstName: e.target.value })}
+                            fullWidth
+                            disabled={isRegularUser}
+                          />
+                          <TextField
+                            label="Spouse Last Name"
+                            value={identityForm.spouseLastName}
+                            onChange={(e) => setIdentityForm({ ...identityForm, spouseLastName: e.target.value })}
+                            fullWidth
+                            disabled={isRegularUser}
+                          />
+                        </Stack>
+                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                          <TextField
+                            label="Spouse ID Number"
+                            value={identityForm.spouseIdNumber}
+                            onChange={(e) => setIdentityForm({ ...identityForm, spouseIdNumber: e.target.value })}
+                            fullWidth
+                            helperText="Format: YYMMDD#####"
+                            disabled={isRegularUser}
+                          />
+                          <TextField
+                            label="Spouse Date of Birth"
+                            type="date"
+                            value={identityForm.spouseDateOfBirth}
+                            onChange={(e) => setIdentityForm({ ...identityForm, spouseDateOfBirth: e.target.value })}
+                            fullWidth
+                            InputLabelProps={{ shrink: true }}
+                            disabled={isRegularUser}
+                          />
+                        </Stack>
+                      </Stack>
+                    </Box>
+                  )}
+                </>
+              )}
 
               <FormControl fullWidth>
                 <InputLabel>Qualification Level</InputLabel>
@@ -934,16 +1099,14 @@ export default function ProfileSettingsPage() {
                   fullWidth
                   helperText="Use the button to change your email"
                 />
-                {!isRegularUser && (
-                  <Button
-                    variant="outlined"
-                    startIcon={<EmailIcon />}
-                    onClick={() => setEmailDialogOpen(true)}
-                    sx={{ minWidth: { xs: '100%', sm: 150 }, height: 56 }}
-                  >
-                    Change Email
-                  </Button>
-                )}
+                <Button
+                  variant="outlined"
+                  startIcon={<EmailIcon />}
+                  onClick={() => setEmailDialogOpen(true)}
+                  sx={{ minWidth: { xs: '100%', sm: 150 }, height: 56 }}
+                >
+                  Change Email
+                </Button>
               </Box>
 
               <PhoneInput
@@ -963,7 +1126,6 @@ export default function ProfileSettingsPage() {
                 error={contactErrors.mobile}
                 countryCode={contactForm.mobileCountryCode}
                 fullWidth
-                disabled={isRegularUser}
               />
 
               <Divider sx={{ my: 2 }} />
@@ -975,7 +1137,6 @@ export default function ProfileSettingsPage() {
                     <Checkbox
                       checked={contactForm.allowEmail}
                       onChange={(e) => setContactForm({ ...contactForm, allowEmail: e.target.checked })}
-                      disabled={isRegularUser}
                     />
                   }
                   label="Allow Email Communications"
@@ -986,7 +1147,6 @@ export default function ProfileSettingsPage() {
                     <Checkbox
                       checked={contactForm.allowSms}
                       onChange={(e) => setContactForm({ ...contactForm, allowSms: e.target.checked })}
-                      disabled={isRegularUser}
                     />
                   }
                   label="Allow SMS Communications"
@@ -997,7 +1157,6 @@ export default function ProfileSettingsPage() {
                     <Checkbox
                       checked={contactForm.allowPhone}
                       onChange={(e) => setContactForm({ ...contactForm, allowPhone: e.target.checked })}
-                      disabled={isRegularUser}
                     />
                   }
                   label="Allow Phone Communications"
@@ -1008,23 +1167,20 @@ export default function ProfileSettingsPage() {
                     <Checkbox
                       checked={contactForm.allowDirectMail}
                       onChange={(e) => setContactForm({ ...contactForm, allowDirectMail: e.target.checked })}
-                      disabled={isRegularUser}
                     />
                   }
                   label="Allow Direct Mail"
                 />
               </Stack>
 
-              {!isRegularUser && (
-                <Button
-                  variant="contained"
-                  onClick={handleContactSave}
-                  disabled={saving}
-                  sx={{ alignSelf: 'flex-start' }}
-                >
-                  {saving ? <CircularProgress size={24} /> : 'Save Contact Information'}
-                </Button>
-              )}
+              <Button
+                variant="contained"
+                onClick={handleContactSave}
+                disabled={saving}
+                sx={{ alignSelf: 'flex-start' }}
+              >
+                {saving ? <CircularProgress size={24} /> : 'Save Contact Information'}
+              </Button>
             </Stack>
           </TabPanel>
 
@@ -1042,7 +1198,6 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.unitNumber}
                       onChange={(e) => setResidentialForm({ ...residentialForm, unitNumber: e.target.value })}
                       fullWidth
-                      disabled={isRegularUser}
                     />
 
                     <TextField
@@ -1050,7 +1205,6 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.buildingName}
                       onChange={(e) => setResidentialForm({ ...residentialForm, buildingName: e.target.value })}
                       fullWidth
-                      disabled={isRegularUser}
                     />
                   </Stack>
 
@@ -1060,7 +1214,6 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.streetNumber}
                       onChange={(e) => setResidentialForm({ ...residentialForm, streetNumber: e.target.value })}
                       fullWidth
-                      disabled={isRegularUser}
                     />
 
                     <TextField
@@ -1068,7 +1221,6 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.streetName}
                       onChange={(e) => setResidentialForm({ ...residentialForm, streetName: e.target.value })}
                       fullWidth
-                      disabled={isRegularUser}
                     />
                   </Stack>
 
@@ -1077,7 +1229,6 @@ export default function ProfileSettingsPage() {
                     value={residentialForm.addressLine1}
                     onChange={(e) => setResidentialForm({ ...residentialForm, addressLine1: e.target.value })}
                     fullWidth
-                    disabled={isRegularUser}
                   />
 
                   <TextField
@@ -1085,7 +1236,6 @@ export default function ProfileSettingsPage() {
                     value={residentialForm.addressLine2}
                     onChange={(e) => setResidentialForm({ ...residentialForm, addressLine2: e.target.value })}
                     fullWidth
-                    disabled={isRegularUser}
                   />
 
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
@@ -1094,7 +1244,6 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.suburb}
                       onChange={(e) => setResidentialForm({ ...residentialForm, suburb: e.target.value })}
                       fullWidth
-                      disabled={isRegularUser}
                     />
 
                     <TextField
@@ -1102,7 +1251,6 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.city}
                       onChange={(e) => setResidentialForm({ ...residentialForm, city: e.target.value })}
                       fullWidth
-                      disabled={isRegularUser}
                     />
                   </Stack>
 
@@ -1122,10 +1270,9 @@ export default function ProfileSettingsPage() {
                         }
                       }}
                       isOptionEqualToValue={(option, value) => option.value === value?.value || option.label === value?.label}
-                      renderInput={(params) => <TextField {...params} label="Region" disabled={isRegularUser} />}
+                      renderInput={(params) => <TextField {...params} label="Region" />}
                       fullWidth
                       freeSolo
-                      disabled={isRegularUser}
                       onInputChange={(_, inputValue, reason) => {
                         if (reason === 'input') {
                           setResidentialForm({ ...residentialForm, region: inputValue });
@@ -1138,7 +1285,6 @@ export default function ProfileSettingsPage() {
                       value={residentialForm.postalCode}
                       onChange={(e) => setResidentialForm({ ...residentialForm, postalCode: e.target.value })}
                       fullWidth
-                      disabled={isRegularUser}
                     />
                   </Stack>
 
@@ -1157,10 +1303,9 @@ export default function ProfileSettingsPage() {
                       }
                     }}
                     isOptionEqualToValue={(option, value) => option.value === value?.value || option.label === value?.label}
-                    renderInput={(params) => <TextField {...params} label="Country" disabled={isRegularUser} />}
+                    renderInput={(params) => <TextField {...params} label="Country" />}
                     fullWidth
                     freeSolo
-                    disabled={isRegularUser}
                     onInputChange={(_, inputValue, reason) => {
                       if (reason === 'input') {
                         setResidentialForm({ ...residentialForm, country: inputValue });
@@ -1168,16 +1313,14 @@ export default function ProfileSettingsPage() {
                     }}
                   />
 
-                  {!isRegularUser && (
-                    <Button
-                      variant="contained"
-                      onClick={() => handleAddressSave('RESIDENTIAL')}
-                      disabled={saving}
-                      sx={{ alignSelf: 'flex-start' }}
-                    >
-                      {saving ? <CircularProgress size={24} /> : 'Save Residential Address'}
-                    </Button>
-                  )}
+                  <Button
+                    variant="contained"
+                    onClick={() => handleAddressSave('RESIDENTIAL')}
+                    disabled={saving}
+                    sx={{ alignSelf: 'flex-start' }}
+                  >
+                    {saving ? <CircularProgress size={24} /> : 'Save Residential Address'}
+                  </Button>
                 </Stack>
               </Box>
 
@@ -1199,7 +1342,6 @@ export default function ProfileSettingsPage() {
                           postalAddressType: e.target.value as 'PO BOX' | 'PRIVATE BAG' 
                         })}
                         label="Address Type"
-                        disabled={isRegularUser}
                       >
                         <MenuItem value="PO BOX">PO BOX</MenuItem>
                         <MenuItem value="PRIVATE BAG">PRIVATE BAG</MenuItem>
@@ -1213,7 +1355,6 @@ export default function ProfileSettingsPage() {
                       fullWidth
                       placeholder="e.g., 12345"
                       helperText={`Will be saved as: ${postalForm.postalAddressType} ${postalForm.postalNumber || '...'}`}
-                      disabled={isRegularUser}
                     />
                   </Stack>
 
@@ -1224,19 +1365,16 @@ export default function ProfileSettingsPage() {
                     onChange={(e) => setPostalForm({ ...postalForm, addressLine2: e.target.value })}
                     fullWidth
                     placeholder="Additional address information"
-                    disabled={isRegularUser}
                   />
 
-                  {!isRegularUser && (
-                    <Button
-                      variant="contained"
-                      onClick={() => handleAddressSave('POSTAL')}
-                      disabled={saving}
-                      sx={{ alignSelf: 'flex-start' }}
-                    >
-                      {saving ? <CircularProgress size={24} /> : 'Save Postal Address'}
-                    </Button>
-                  )}
+                  <Button
+                    variant="contained"
+                    onClick={() => handleAddressSave('POSTAL')}
+                    disabled={saving}
+                    sx={{ alignSelf: 'flex-start' }}
+                  >
+                    {saving ? <CircularProgress size={24} /> : 'Save Postal Address'}
+                  </Button>
                 </Stack>
               </Box>
             </Stack>
@@ -1253,7 +1391,6 @@ export default function ProfileSettingsPage() {
                   value={employmentForm.employmentStatus}
                   onChange={(e) => setEmploymentForm({ ...employmentForm, employmentStatus: e.target.value })}
                   label="Employment Status"
-                  disabled={isRegularUser}
                 >
                   <MenuItem value="EMPLOYED">Employed</MenuItem>
                   <MenuItem value="SELF_EMPLOYED">Self-Employed</MenuItem>
@@ -1270,7 +1407,6 @@ export default function ProfileSettingsPage() {
                     value={employmentForm.occupation}
                     onChange={(e) => setEmploymentForm({ ...employmentForm, occupation: e.target.value })}
                     fullWidth
-                    disabled={isRegularUser}
                   />
 
                   <TextField
@@ -1278,7 +1414,6 @@ export default function ProfileSettingsPage() {
                     value={employmentForm.employerName}
                     onChange={(e) => setEmploymentForm({ ...employmentForm, employerName: e.target.value })}
                     fullWidth
-                    disabled={isRegularUser}
                   />
 
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
@@ -1288,7 +1423,6 @@ export default function ProfileSettingsPage() {
                         value={employmentForm.incomeFrequency}
                         onChange={(e) => setEmploymentForm({ ...employmentForm, incomeFrequency: e.target.value })}
                         label="Income Frequency"
-                        disabled={isRegularUser}
                       >
                         <MenuItem value="MONTHLY">Monthly</MenuItem>
                         <MenuItem value="WEEKLY">Weekly</MenuItem>
@@ -1303,20 +1437,8 @@ export default function ProfileSettingsPage() {
                       onChange={(e) => setEmploymentForm({ ...employmentForm, totalMonthlyIncome: e.target.value })}
                       fullWidth
                       InputProps={{ startAdornment: <InputAdornment position="start">N$</InputAdornment> }}
-                      disabled={isRegularUser}
                     />
                   </Stack>
-
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={employmentForm.marriedInCommunityOfProperty}
-                        onChange={(e) => setEmploymentForm({ ...employmentForm, marriedInCommunityOfProperty: e.target.checked })}
-                        disabled={isRegularUser}
-                      />
-                    }
-                    label="Married in Community of Property"
-                  />
 
                   <Divider sx={{ my: 2 }} />
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Source of Funds</Typography>
@@ -1327,7 +1449,6 @@ export default function ProfileSettingsPage() {
                         <Checkbox
                           checked={employmentForm.srcfundsSalary}
                           onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsSalary: e.target.checked })}
-                          disabled={isRegularUser}
                         />
                       }
                       label="Salary"
@@ -1338,7 +1459,6 @@ export default function ProfileSettingsPage() {
                         <Checkbox
                           checked={employmentForm.srcfundsBusiness}
                           onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsBusiness: e.target.checked })}
-                          disabled={isRegularUser}
                         />
                       }
                       label="Business Income"
@@ -1349,7 +1469,6 @@ export default function ProfileSettingsPage() {
                         <Checkbox
                           checked={employmentForm.srcfundsInvestment}
                           onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsInvestment: e.target.checked })}
-                          disabled={isRegularUser}
                         />
                       }
                       label="Investment Income"
@@ -1360,7 +1479,6 @@ export default function ProfileSettingsPage() {
                         <Checkbox
                           checked={employmentForm.srcfundsPension}
                           onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsPension: e.target.checked })}
-                          disabled={isRegularUser}
                         />
                       }
                       label="Pension"
@@ -1371,7 +1489,6 @@ export default function ProfileSettingsPage() {
                         <Checkbox
                           checked={employmentForm.srcfundsOther}
                           onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsOther: e.target.checked })}
-                          disabled={isRegularUser}
                         />
                       }
                       label="Other"
@@ -1385,23 +1502,20 @@ export default function ProfileSettingsPage() {
                         fullWidth
                         multiline
                         rows={2}
-                        disabled={isRegularUser}
                       />
                     )}
                   </Stack>
                 </>
               )}
 
-              {!isRegularUser && (
-                <Button
-                  variant="contained"
-                  onClick={handleEmploymentSave}
-                  disabled={saving}
-                  sx={{ alignSelf: 'flex-start' }}
-                >
-                  {saving ? <CircularProgress size={24} /> : 'Save Employment Details'}
-                </Button>
-              )}
+              <Button
+                variant="contained"
+                onClick={handleEmploymentSave}
+                disabled={saving}
+                sx={{ alignSelf: 'flex-start' }}
+              >
+                {saving ? <CircularProgress size={24} /> : 'Save Employment Details'}
+              </Button>
             </Stack>
           </TabPanel>
 

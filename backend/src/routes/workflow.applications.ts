@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { logger } from '../utils/logger';
 import { requireAuth } from '../middleware/auth';
 import { getWorkflowInstance, transitionWorkflow, listWorkflowEvents, getWorkflowDefinition } from '../services/workflow';
 import { workflow as QWorkflow } from '../queries';
@@ -29,9 +30,9 @@ router.post('/applications/:id/workflow/transition', requireAuth, async (req, re
   if (!Number.isFinite(applicationId)) return res.status(400).json({ error: 'invalid_id' });
   
   // Get application details including type
-  const { lookupApplication } = await import('../queries/applications');
-  const appResult = await lookupApplication(applicationId, 'id, product_id');
-  if (!appResult) return res.status(404).json({ error: 'not_found' });
+  const { getApplicationTypeInfo } = await import('../queries/applications');
+  const appResult = await getApplicationTypeInfo(applicationId);
+  if (!appResult || appResult.length === 0) return res.status(404).json({ error: 'not_found' });
   
   const row = await QWorkflow.getProductKeyByApplicationId(applicationId);
   if (!row.length) return res.status(404).json({ error: 'not_found' });
@@ -44,7 +45,7 @@ router.post('/applications/:id/workflow/transition', requireAuth, async (req, re
       action,
       to,
       payload,
-      isAgentApplication: appResult.isAgentApplication,
+      isAgentApplication: appResult[0].application_type === 'AGENT',
     });
     return res.json({ ok: true, ...result });
   } catch (e: any) {
@@ -85,7 +86,7 @@ router.get('/applications/:id/workflow/actions', requireAuth, async (req, res) =
     
     return res.json({ state: { key: state.key, label: (state as any).label || state.key, canEdit, isTerminal: !!(state as any).terminal }, actions });
   } catch (err) {
-    console.error('[WORKFLOW] actions failed:', err);
+    logger.error('Workflow actions failed', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'get_actions_failed' });
   }
 });

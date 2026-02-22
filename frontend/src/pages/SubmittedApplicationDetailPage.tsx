@@ -313,6 +313,17 @@ export default function SubmittedApplicationDetailPage() {
                   </Stack>
                 </Box>
                 
+                {offerData.notes && (
+                  <Alert severity="info" sx={{ bgcolor: 'rgba(255,255,255,0.9)', mb: 2 }}>
+                    <AlertTitle sx={{ color: 'text.primary', fontWeight: 700 }}>
+                      Credit Team Notes
+                    </AlertTitle>
+                    <Typography variant="body2" color="text.primary">
+                      {offerData.notes}
+                    </Typography>
+                  </Alert>
+                )}
+                
                 {offerData.is_expired ? (
                   <Typography variant="body2" sx={{ fontWeight: 600, opacity: 0.9 }}>
                     This offer has expired

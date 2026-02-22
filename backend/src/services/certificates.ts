@@ -54,8 +54,8 @@ export async function buildCertificatePayload(params: {
 }): Promise<KycCertificatePayload> {
   const certificateId = crypto.randomUUID();
   const signature = crypto.createHmac('sha256', params.secret).update(`${certificateId}.${params.kyc.id}.${params.userId}`).digest('hex');
-  const verifyUrl = `${params.publicVerifyBaseUrl.replace(/\/$/, '')}/cert/${certificateId}`;
-  const qrText = `${verifyUrl}?sig=${signature}`;
+  const verifyUrl = `${params.publicVerifyBaseUrl.replace(/\/$/, '')}/cert/${certificateId}?sig=${signature}`;
+  const qrText = verifyUrl; // QR code and verification URL are now identical
   const qrPngDataUrl = await QRCode.toDataURL(qrText, { margin: 1, scale: 4 });
   const issuedAtISO = new Date().toISOString();
   const issuedAtPretty = format(new Date(), 'dd MMM yyyy, HH:mm');

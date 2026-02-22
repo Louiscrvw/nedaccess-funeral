@@ -465,8 +465,6 @@ export function AgentDashboardPage() {
                         <MenuItem value="APPROVED">Approved</MenuItem>
                         <MenuItem value="OFFERED">Offer Made</MenuItem>
                         <MenuItem value="ACCEPTED">Accepted</MenuItem>
-                        <MenuItem value="REJECTED">Rejected</MenuItem>
-                        <MenuItem value="DECLINED">Declined</MenuItem>
                         <MenuItem value="PROCESSING">Processing</MenuItem>
                         <MenuItem value="FULFILLMENT">Fulfillment</MenuItem>
                         <MenuItem value="DISBURSEMENT">Disbursed</MenuItem>

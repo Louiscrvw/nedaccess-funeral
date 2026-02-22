@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import { env } from '../config/env';
 import { AppDataSource } from '../config/typeorm.ops';
+import { logger } from '../utils/logger';
+import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 
 type Key = { token: string; scopes: string[]; name?: string };
 
@@ -35,7 +37,10 @@ async function loadDatabaseKeys(): Promise<Key[]> {
       name: k.name
     }));
   } catch (err) {
-    console.error('[API_KEY] Failed to load database keys:', err);
+    logger.error('Failed to load database API keys', {
+      error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+      operation: 'loadDatabaseKeys',
+    });
     return [];
   }
 }
@@ -45,7 +50,16 @@ export function requireApiKey(requiredScopes: string[] = []) {
     const auth = String(req.get('authorization') || '');
     const fromAuth = auth.startsWith('ApiKey ') ? auth.slice('ApiKey '.length).trim() : '';
     const presented = String(req.get('x-api-key') || fromAuth || '');
-    if (!presented) return res.status(401).json({ error: 'api_key_required' });
+    if (!presented) {
+      await logSecurityEvent(SecurityEventType.UNAUTHORIZED_ACCESS, {
+        ip: req.ip,
+        path: req.path,
+        method: req.method,
+        requestId: req.id,
+        reason: 'api_key_missing',
+      });
+      return res.status(401).json({ error: 'api_key_required' });
+    }
 
     // Hash the presented key for database comparison
     const presentedHash = crypto.createHash('sha256').update(presented).digest('hex');
@@ -64,9 +78,30 @@ export function requireApiKey(requiredScopes: string[] = []) {
       return false;
     });
 
-    if (!match) return res.status(401).json({ error: 'invalid_api_key' });
+    if (!match) {
+      await logSecurityEvent(SecurityEventType.UNAUTHORIZED_ACCESS, {
+        ip: req.ip,
+        path: req.path,
+        method: req.method,
+        requestId: req.id,
+        reason: 'invalid_api_key',
+      });
+      return res.status(401).json({ error: 'invalid_api_key' });
+    }
 
     if (requiredScopes.length && !requiredScopes.every((s) => match.scopes.includes(s))) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        ip: req.ip,
+        path: req.path,
+        method: req.method,
+        requestId: req.id,
+        reason: 'insufficient_scope',
+        metadata: {
+          requiredScopes,
+          availableScopes: match.scopes,
+          apiKeyName: match.name,
+        },
+      });
       return res.status(403).json({ error: 'insufficient_scope', requiredScopes });
     }
 
@@ -89,10 +124,17 @@ export function requireApiKey(requiredScopes: string[] = []) {
           AppDataSource.query(
             'UPDATE api_keys SET last_used_at = GETUTCDATE() WHERE id = @0',
             [apiKeyId]
-          ).catch((err) => console.error('[API_KEY] Failed to update last_used_at:', err));
+          ).catch((err) => logger.error('Failed to update API key last_used_at', {
+            error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+            apiKeyId,
+            operation: 'updateApiKeyLastUsed',
+          }));
         }
       } catch (err) {
-        console.error('[API_KEY] Failed to fetch key details:', err);
+        logger.error('Failed to fetch API key details', {
+          error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+          operation: 'fetchApiKeyDetails',
+        });
       }
     }
 
@@ -106,5 +148,3 @@ export function requireApiKey(requiredScopes: string[] = []) {
     return next();
   };
 }
-
-

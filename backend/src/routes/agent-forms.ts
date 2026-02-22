@@ -48,12 +48,11 @@ router.get('/agent-forms/:id', requireAuth, requireRole('agent', 'admin', 'ops')
       const applicationId = Number(applicationIdParam);
       
       // Fetch application (unified table - check if it's an agent application)
-      const app = await QApplications.getApplicationByIdWithFields(
-        applicationId,
-        'id, status, application_type'
-      );
+      const appResult = await QApplications.getApplicationWithStatus(applicationId);
       
-      if (app && app.application_type === 'AGENT') {
+      if (appResult && appResult.length > 0 && appResult[0].application_type === 'AGENT') {
+        const app = appResult[0];
+        
         // Get answers for the application
         const answers = await QApplicationAnswers.getApplicationScalarAnswers(applicationId, 'application_answers');
         const answersObj: Record<string, any> = {};

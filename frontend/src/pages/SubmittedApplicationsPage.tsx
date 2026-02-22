@@ -15,9 +15,12 @@ import {
   Skeleton,
   Tabs,
   Tab,
+  IconButton,
+  CircularProgress,
 } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import DescriptionIcon from '@mui/icons-material/Description';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { formatDateTimeDMY } from '../lib/date';
@@ -40,7 +43,7 @@ export default function SubmittedApplicationsPage() {
     });
   }, [page, statusFilter]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['submitted', statusFilter, page],
     queryFn: async () => {
       const { data } = await ApplicationsApi.list(statusFilter, page, size);
@@ -69,7 +72,14 @@ export default function SubmittedApplicationsPage() {
         sx={{ mb: 2 }}
       >
         <Typography variant="h5" sx={{ fontWeight: 800 }}>My Applications</Typography>
-        <Chip label={`Total: ${total}`} color="info" variant="outlined" />
+        <Stack direction="row" alignItems="center" spacing={1}>
+          <Chip label={`Total: ${total}`} color="info" variant="outlined" />
+          <Tooltip title="Refresh list">
+            <IconButton onClick={() => refetch()} disabled={isFetching} size="small">
+              {isFetching ? <CircularProgress size={18} /> : <RefreshIcon />}
+            </IconButton>
+          </Tooltip>
+        </Stack>
       </Stack>
 
       <Tabs 
@@ -99,7 +109,6 @@ export default function SubmittedApplicationsPage() {
         <Tab label="Under Review" value="UNDER_REVIEW" />
         <Tab label="Approved / Offered" value="OFFERED" />
         <Tab label="Accepted" value="ACCEPTED" />
-        <Tab label="Declined" value="DECLINED" />
         <Tab label="Processing" value="PROCESSING" />
         <Tab label="Fulfillment" value="FULFILLMENT" />
         <Tab label="Disbursed" value="DISBURSEMENT" />
