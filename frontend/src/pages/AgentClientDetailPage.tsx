@@ -32,6 +32,7 @@ import {
 import { AgentApi } from '../lib/api';
 import logger from '../lib/logger';
 import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
+import { formatDateDMY, formatDateTimeDMY } from '../lib/date';
 
 interface ClientDetail {
   id: string;
@@ -282,7 +283,7 @@ export function AgentClientDetailPage() {
                         Verified On
                       </Typography>
                       <Typography variant="body1">
-                        {new Date(client.kyc_passed_at).toLocaleString()}
+                        {formatDateTimeDMY(client.kyc_passed_at)}
                       </Typography>
                     </Box>
                   )}
@@ -292,7 +293,7 @@ export function AgentClientDetailPage() {
                         Valid Until
                       </Typography>
                       <Typography variant="body1">
-                        {new Date(client.kyc_valid_until).toLocaleString()}
+                        {formatDateTimeDMY(client.kyc_valid_until)}
                       </Typography>
                     </Box>
                   )}
@@ -362,7 +363,7 @@ export function AgentClientDetailPage() {
                   Created
                 </Typography>
                 <Typography variant="body1">
-                  {new Date(client.created_at).toLocaleString()}
+                  {formatDateTimeDMY(client.created_at)}
                 </Typography>
               </Box>
               <Box>
@@ -370,7 +371,7 @@ export function AgentClientDetailPage() {
                   Last Updated
                 </Typography>
                 <Typography variant="body1">
-                  {new Date(client.updated_at).toLocaleString()}
+                  {formatDateTimeDMY(client.updated_at)}
                 </Typography>
               </Box>
             </Stack>
@@ -399,12 +400,12 @@ export function AgentClientDetailPage() {
                 >
                   Create New Application
                 </Button>
-                {applications.some(app => app.status === 'DRAFT') && (
+                {applications.some(app => ['DRAFT', 'APPLICATION'].includes(app.status)) && (
                   <Button
                     variant="outlined"
                     startIcon={<Edit />}
                     onClick={() => {
-                      const draftApp = applications.find(app => app.status === 'DRAFT');
+                      const draftApp = applications.find(app => ['DRAFT', 'APPLICATION'].includes(app.status));
                       if (draftApp) {
                         navigate(`/agent/applications/${draftApp.id}/edit`);
                       }
@@ -464,26 +465,20 @@ export function AgentClientDetailPage() {
                       </TableCell>
                     <TableCell>
                       <Typography variant="body2">
-                        {new Date(app.createdAt || app.created_at).toLocaleDateString()}
+                        {formatDateDMY(app.createdAt || app.created_at)}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        {new Date(app.createdAt || app.created_at).toLocaleTimeString([], { 
-                          hour: '2-digit', 
-                          minute: '2-digit' 
-                        })}
+                        {(formatDateTimeDMY(app.createdAt || app.created_at) || '').split(' ')[1] || ''}
                       </Typography>
                     </TableCell>
                     <TableCell>
                       {(app.submittedAt || app.submitted_at) ? (
                         <>
                           <Typography variant="body2">
-                            {new Date(app.submittedAt || app.submitted_at!).toLocaleDateString()}
+                            {formatDateDMY(app.submittedAt || app.submitted_at!)}
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
-                            {new Date(app.submittedAt || app.submitted_at!).toLocaleTimeString([], { 
-                              hour: '2-digit', 
-                              minute: '2-digit' 
-                            })}
+                            {(formatDateTimeDMY(app.submittedAt || app.submitted_at!) || '').split(' ')[1] || ''}
                           </Typography>
                         </>
                       ) : (
@@ -491,13 +486,25 @@ export function AgentClientDetailPage() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        onClick={() => navigate(`/agent/applications/${app.id}`)}
-                      >
-                        View
-                      </Button>
+                      <Stack direction="row" spacing={1}>
+                        {['DRAFT', 'APPLICATION', 'RETURNED', 'PENDING_CORRECTION'].includes(app.status) && (
+                          <Button
+                            size="small"
+                            variant="contained"
+                            color="primary"
+                            onClick={() => navigate(`/agent/applications/${app.id}/edit`)}
+                          >
+                            Continue
+                          </Button>
+                        )}
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={() => navigate(`/agent/applications/${app.id}`)}
+                        >
+                          View
+                        </Button>
+                      </Stack>
                     </TableCell>
                   </TableRow>
                 ))}

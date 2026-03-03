@@ -5,7 +5,7 @@ import Mustache from 'mustache';
 import puppeteer from 'puppeteer';
 import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
-import { encryptPath } from './paths';
+import { encryptPath, decryptPath } from './paths';
 import { escapeHtml } from '../utils/sanitize';
 import type { CollectedData } from './validation';
 
@@ -16,12 +16,16 @@ interface TemplateData {
     submittedAt: string;
     status: string;
     policyNumber?: string;
+    application_date?: string;
+    facility_letter?: string;
   };
   applicant: Record<string, any>;
   signatures: Record<string, string>;
   termsAndConditions?: string;
   generatedAt: string;
   certificateId: string;
+  // VAF-specific top-level context (populated by buildVafContext)
+  [key: string]: any;
 }
 
 interface SignatureTemplate {
@@ -335,7 +339,29 @@ async function saveToApplicationDocuments(
   const mimeType = 'application/pdf';
   const encPath = encryptPath(filePath);
 
-  // Insert into application_documents table
+  // Delete any existing records for this (application_id, doc_key) before inserting
+  const existing = await AppDataSource.query(
+    `SELECT id, file_path FROM application_documents WHERE application_id = @0 AND doc_key = @1`,
+    [applicationId, docKey]
+  );
+  if (existing.length > 0) {
+    await AppDataSource.query(
+      `DELETE FROM application_documents WHERE application_id = @0 AND doc_key = @1`,
+      [applicationId, docKey]
+    );
+    // Best-effort cleanup of old files on disk
+    for (const row of existing) {
+      try {
+        const oldFilePath = decryptPath(row.file_path);
+        if (fs.existsSync(oldFilePath)) fs.unlinkSync(oldFilePath);
+      } catch {
+        // Ignore missing or unreadable files
+      }
+    }
+    console.log(`[SIGNATURE_DOCS] Replaced ${existing.length} existing record(s) for ${docKey}, application ${applicationId}`);
+  }
+
+  // Insert fresh record
   await AppDataSource.query(
     `INSERT INTO application_documents (application_id, doc_key, file_path, size_bytes, mime_type, file_content)
      VALUES (@0, @1, @2, @3, @4, @5)`,
@@ -343,6 +369,224 @@ async function saveToApplicationDocuments(
   );
 
   console.log(`[SIGNATURE_DOCS] Saved document: ${docKey} for application ${applicationId}`);
+}
+
+/**
+ * Build VAF-specific Mustache context with nested namespaces.
+ * Maps flat form data to the structured context used in loanApplicationForm_VAF.html.
+ */
+function buildVafContext(
+  flattenedData: Record<string, any>,
+  applicantProfile: ReturnType<typeof fetchApplicantProfile> extends Promise<infer T> ? T : never,
+  agentProfile: { consultant_name: string; staff_code?: string } | null,
+  formatCurrency: (v: string | number | null | undefined) => string
+): Record<string, any> {
+  const s = flattenedData; // short alias
+
+  const fullName = [
+    applicantProfile?.identity?.first_name || '',
+    applicantProfile?.identity?.last_name || '',
+  ].filter(Boolean).join(' ');
+
+  const vehicleYear = parseInt(s.vehicle_details_vehicle_year || '0', 10);
+  const currentYear = new Date().getFullYear();
+  const vehicleAge = vehicleYear > 0 ? currentYear - vehicleYear : 0;
+
+  const cashPrice = parseFloat(s.finance_details_cash_price || '0') || 0;
+  const extras = parseFloat(s.finance_details_extras || '0') || 0;
+  const deposit = parseFloat(s.finance_details_deposit_trade_in || '0') || 0;
+  const principalDebt = parseFloat(s.finance_details_principal_debt || '0') || 0;
+  const balloonAmt = parseFloat(s.finance_details_balloon_payment_amount || '0') || 0;
+  const balloonPct = parseFloat(s.finance_details_balloon_payment_percentage || '0') || 0;
+  const interestRate = parseFloat(s.finance_details_interest_rate || '0') || 0;
+  const termMonths = s.finance_details_term_of_loan_months || '';
+  const instalment = parseFloat(s.finance_details_proposed_monthly_instalment || '0') || 0;
+  const totalCash = parseFloat(s.finance_details_total_cash_price_including_vat || '0') || 0;
+  const tradeValue = parseFloat(s.vehicle_details_trade_value || '0') || 0;
+  const retailValue = parseFloat(s.vehicle_details_retail_value || '0') || 0;
+
+  const depositPct = cashPrice > 0 ? `${((deposit / cashPrice) * 100).toFixed(1)}%` : '0%';
+  const balloonPctDisplay = balloonPct > 0 ? `${balloonPct}%` : '';
+
+  const consultantName = agentProfile?.consultant_name || s.banker_info_banker_name_surname || '';
+
+  // Checklist: convert boolean strings to Y/N
+  const yn = (val: any): string => {
+    if (val === true || val === 'true' || val === '1') return 'Y';
+    if (val === false || val === 'false' || val === '0') return 'N';
+    return val || '';
+  };
+
+  return {
+    borrower: {
+      client_group_name: fullName,
+      cif_number: s.banker_info_cif_number || '',
+      customer_number: '',
+      group_number: '',
+      pbs_dated: '',
+      authority_initial: '',
+      audited_accounts_per: '',
+      management_accounts_per: '',
+      client_since: '',
+      review_month: '',
+      roe: '',
+    },
+    application: {
+      application_date: s.banker_info_application_date || '',
+      facility_letter: '',
+    },
+    consultant: {
+      name: consultantName,
+    },
+    checklist: {
+      names_confirmed: yn(s.banker_checklist_names_confirmed),
+      spouse_names_confirmed: yn(s.banker_checklist_spouse_names_confirmed),
+      marital_status_confirmed: yn(s.banker_checklist_marital_status_confirmed),
+      marriage_docs_checked: yn(s.banker_checklist_marriage_docs_checked),
+      physical_address_confirmed: yn(s.banker_checklist_physical_address_confirmed),
+      contact_confirmed: yn(s.banker_checklist_contact_confirmed),
+      employer_address_confirmed: yn(s.banker_checklist_employer_address_confirmed),
+      payslip_verified: yn(s.banker_checklist_payslip_verified),
+      spouse_employment_confirmed: yn(s.banker_checklist_spouse_employment_confirmed),
+      orphan_client: yn(s.banker_checklist_orphan_client),
+      bank_details_confirmed: yn(s.banker_checklist_bank_details_confirmed),
+      itc_report_obtained: yn(s.banker_checklist_itc_report_obtained),
+      itc_date: s.banker_checklist_itc_date || '',
+      itc_spouse_obtained: yn(s.banker_checklist_itc_spouse_obtained),
+      itc_spouse_date: s.banker_checklist_itc_spouse_date || '',
+      bl_ln_obtained: yn(s.banker_checklist_bl_ln_obtained),
+      bl_ln_date: s.banker_checklist_bl_ln_date || '',
+    },
+    resources: {
+      nbn_policies_link: '',
+      nbn_policies_label: 'NBN Policies',
+      retail_credit_policy_link: '',
+      retail_credit_policy_label: 'Retail Credit Policy',
+      mortgage_finance_policy_link: '',
+      mortgage_finance_policy_label: 'Mortgage Finance Policy',
+      vaf_policy_link: '',
+      vaf_policy_label: 'Vehicle & Asset Finance Policy',
+    },
+    annual_review: { od_amount: '', od_name: '', od_review_until: '', od_monthly_interest: '', crc_amount: '', crc_name: '', crc_review_until: '', da_amount: '', da_name: '', da_review_until: '' },
+    loan: { product_name: '', amount_required: '', term_months: '', interest_rate: '', roe: '', calculated_installment: '' },
+    home_loan: { property_owner: '', purchase_price: '', deposit: '', finance_amount: '', term_months: '', interest_rate: '', roe: '', calculated_installment: '', emp_term: '', emp_rate: '', takeover_campaign_note: '' },
+    vehicle: {
+      make_model: `${s.vehicle_details_vehicle_make || ''} ${s.vehicle_details_vehicle_model || ''}`.trim(),
+      purchase_price: formatCurrency(cashPrice || null),
+      deposit: formatCurrency(deposit || null),
+      finance_amount: formatCurrency(principalDebt || null),
+      rv_amount: formatCurrency(balloonAmt || null),
+      rv_percent: balloonPctDisplay,
+      term_months: termMonths,
+      interest_rate: interestRate > 0 ? `Prime + ${interestRate}%` : '',
+      roe: '',
+      calculated_installment: formatCurrency(instalment || null),
+      emp_term: termMonths,
+      emp_rate: interestRate > 0 ? `${interestRate}%` : '',
+      retail_vaf_policy_link: '',
+      risk_bucket: '',
+      nav: '',
+      vehicle_age: vehicleAge > 0 ? String(vehicleAge) : '',
+      trade_value: formatCurrency(tradeValue || null),
+      retail_value: formatCurrency(retailValue || null),
+      finance_parameters_link: '',
+      deposit_percent: depositPct,
+      max_term: '72',
+      max_rv: '30%',
+    },
+    rv: {
+      total_cost: formatCurrency((cashPrice + extras) || null),
+      rv_percent: balloonPctDisplay,
+      rv_amount: formatCurrency(balloonAmt || null),
+      rate: interestRate > 0 ? `${interestRate}%` : '',
+      deposit: formatCurrency(deposit || null),
+      deposit_percent: depositPct,
+      pv: formatCurrency(principalDebt || null),
+      term: termMonths,
+      payment: formatCurrency(instalment || null),
+    },
+    facility: {
+      purpose: s.banker_narrative_facility_purpose || '',
+    },
+    background: {
+      summary: s.banker_narrative_background_summary || '',
+    },
+    family_tree: { business_name: '', business_reg_no: '', member_1_name: '', member_1_id: '', member_1_percent: '', member_2_name: '', member_2_id: '', member_2_percent: '' },
+    exposure: { updated_at: '', rows: [], total_present_limit: '', total_proposed_limit: '', total_outstanding: '', total_credit: '', total_installment: '' },
+    rates: { repo_rate: '', prime_rate: '', home_loan_base: '', max_usury: '' },
+    collateral: { rows: [], total_security_value: '', total_advance_value: '', notes: '' },
+    other_banks: { rows: [], total_limit: '', total_balance: '', total_rate: '', total_installment: '', comments: '' },
+    business: { name: fullName, annual_financials_date: '', financial_discussion: '' },
+    financials: {
+      comp_income_1: '', comp_income_2: '', comp_income_3: '', comp_income_4: '', comp_income_5: '',
+      comp_expenses_1: '', comp_expenses_2: '', comp_expenses_3: '', comp_expenses_4: '', comp_expenses_5: '',
+      comp_surplus_1: '', comp_surplus_2: '', comp_surplus_3: '', comp_surplus_4: '', comp_surplus_5: '',
+      comp_assets_1: '', comp_assets_2: '', comp_assets_3: '', comp_assets_4: '', comp_assets_5: '',
+      comp_liabilities_1: '', comp_liabilities_2: '', comp_liabilities_3: '', comp_liabilities_4: '', comp_liabilities_5: '',
+      comp_nav_1: '', comp_nav_2: '', comp_nav_3: '', comp_nav_4: '', comp_nav_5: '',
+      monthly_surplus: formatCurrency(null),
+      pbs_date: '',
+      nav_surplus: formatCurrency(null),
+      managers_estimate_nav: formatCurrency(null),
+    },
+    account_stats: { credits_per_year: '', credits_per_month: '', debits_per_year: '', debits_per_month: '' },
+    repayment: {
+      proposed_installment: formatCurrency(instalment || null),
+      stress_test_installment: '',
+      total_monthly_debt_obligation: '',
+      loan_amount: formatCurrency(cashPrice || null),
+      deposit: formatCurrency(deposit || null),
+      term_months: termMonths,
+      interest_rate: interestRate > 0 ? `${interestRate}%` : '',
+      provision_for_charges: '',
+      finance_amount: formatCurrency(principalDebt || null),
+      installment: formatCurrency(instalment || null),
+      deposit_percent: depositPct,
+      loan_end_period: '',
+      interest_income: '',
+      stress_loan_amount: formatCurrency(cashPrice || null),
+      stress_deposit: formatCurrency(deposit || null),
+      stress_term_months: termMonths,
+      stress_rate: interestRate > 0 ? `${interestRate + 2}%` : '',
+      stress_provision_for_charges: '',
+      stress_finance_amount: formatCurrency(principalDebt || null),
+      stress_installment: '',
+      stress_deposit_percent: depositPct,
+      stress_loan_end_period: '',
+      stress_interest_income: '',
+      remaining_surplus: '',
+    },
+    overdraft: { limit_amount: '', interest_rate: '', interest_per_year: '', interest_per_month: '', interest_per_day: '' },
+    stress_table: { rows: [], total_balance: '', total_current_installment: '', total_stress_installment: '', impact: '' },
+    previous_conditions: { commentary: '' },
+    credit_recommendation: { text: '' },
+    decision: { status: '', decision_date: '' },
+    decision_page: {
+      group: fullName,
+      client: fullName,
+      risk_rating: '',
+      roe: '',
+      nbn_limit: '',
+      nbn_collateral_advance: '',
+      group_limit: '',
+      group_collateral_advance: '',
+      facility_od: '', facility_crc: '', facility_lg: '', facility_tl: '', facility_abf: '', facility_rhl: '',
+      adv_od: '', adv_crc: '', adv_lg: '', adv_tl: '', adv_abf: '', adv_rhl: '',
+      presented_by: consultantName,
+      presented_date: s.banker_info_application_date || '',
+      relationship_manager: consultantName,
+      credit_manager: '',
+      decision_text: '',
+      decision_points: [],
+      conditions_before_disbursement: [],
+      collateral_to_be_perfected: [],
+    },
+    fees: { od_application_fee: '', od_review_fee: '', temp_od_fee: '', abf_pl_fee: '', credit_card_fee: '' },
+    assets: {
+      nedbank_logo: '',
+      nedbank_africa_logo: '',
+    },
+  };
 }
 
 /**
@@ -483,6 +727,7 @@ export async function generateSignatureDocuments(
           submittedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
           status: app.status || 'SUBMITTED',
           policyNumber: policyNumber,
+          application_date: flattenedData.banker_info_application_date || '',
         },
         applicant: applicantData,
         signatures,
@@ -490,6 +735,14 @@ export async function generateSignatureDocuments(
         generatedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
         certificateId: `SIG-${applicationId}-${template.templateKey}-${Date.now()}`,
       };
+
+      // Inject VAF-specific nested context for vehicle_finance templates
+      if (productKey === 'vehicle_finance') {
+        const vafContext = buildVafContext(flattenedData, applicantProfile, agentProfile, formatCurrency);
+        Object.assign(templateData, vafContext);
+        // Merge application fields that VAF template uses at top-level
+        Object.assign(templateData.application, vafContext.application);
+      }
 
       // Debug: Log template data before rendering
       console.log('[SIGNATURE_DEBUG] Template data applicant keys with "signature":', 
@@ -669,6 +922,7 @@ export async function previewSignatureDocument(
       submittedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
       status: app.status || 'DRAFT',
       policyNumber: policyNumber,
+      application_date: flattenedData.banker_info_application_date || '',
     },
     applicant: applicantData,  // Merged client profile + form data
     signatures,
@@ -676,6 +930,13 @@ export async function previewSignatureDocument(
     generatedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
     certificateId: `PREVIEW-${applicationId}-${Date.now()}`,
   };
+
+  // Inject VAF-specific nested context for vehicle_finance templates
+  if (productKey === 'vehicle_finance') {
+    const vafContext = buildVafContext(flattenedData, applicantProfile, agentProfile, formatCurrency);
+    Object.assign(templateData, vafContext);
+    Object.assign(templateData.application, vafContext.application);
+  }
 
   // Debug: Log template data before rendering (same as generate function)
   console.log('[SIGNATURE_DEBUG] (PREVIEW) Template data applicant keys with "signature":', 

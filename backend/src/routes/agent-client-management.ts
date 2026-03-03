@@ -25,15 +25,12 @@ const router = Router() as ExpressRouter;
 
 // POST /agents/clients - Create or upsert client (agent-only)
 const createClientSchema = z.object({
-  email: z.string().email().optional(), // Email is optional for agent-onboarded clients
+  email: z.string().email(), // Required - used as primary identifier
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
-  mobile: z.string().regex(/^\+[1-9]\d{1,14}$/, 'Invalid E.164 format').optional(),
-  idNumber: z.string().optional(), // Optional ID number for early conflict detection
+  mobile: z.string().regex(/^\+[1-9]\d{1,14}$/, 'Invalid E.164 format').optional(), // Stored only, not used for matching
+  idNumber: z.string().min(1), // Required - used as secondary identifier check
   metadata: z.record(z.string(), z.any()).optional()
-}).refine((data) => data.email || data.mobile, {
-  message: 'Either email or mobile must be provided',
-  path: ['email']
 });
 
 router.post('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async (req: AuthenticatedRequest, res) => {
@@ -44,69 +41,64 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops')
   
   try {
     const agentId = req.user?.id;
-    const emailLower = email ? email.toLowerCase() : null;
-    
-    // Check if user already exists (by email, phone, OR ID number)
-    let existingUser;
-    if (emailLower) {
-      existingUser = await QUsers.checkEmailExists(emailLower);
-    } else if (mobile) {
-      existingUser = await QUsers.getUserByPhone(mobile);
-    } else if (idNumber) {
-      // Check by ID number (early detection before KYC submission)
-      existingUser = await QUsers.getUserByIdNumber(idNumber);
-    } else {
-      existingUser = [];
-    }
-    
-    if (existingUser.length) {
-      const userId = existingUser[0].id;
-      const userEmail = existingUser[0].email || emailLower;
-      
-    await audit({ 
-        actorId: String(agentId), 
-        action: 'agent_client_upsert', 
-        resourceType: 'user', 
-        resourceId: String(userId), 
-        applicationId: null, 
-        ip: req.ip || null, 
-        meta: { 
-          target_user_id: String(userId),
-          created: false,
-          email: emailLower,
-          metadata 
-        } 
-      });
+    const emailLower = email.toLowerCase();
 
-    // Ensure ownership is recorded on users table for listing endpoint
-    // (agent_clients table is deprecated - clients are tracked via users.onboarded_by_agent_id)
     if (!agentId) {
       return res.status(401).json({ error: 'unauthorized' });
     }
-    await QUsers.linkUserToAgent(userId, agentId);
-      
-      return res.status(200).json({ 
-        userId: userId, 
+
+    // Check by email first (primary identifier)
+    const emailMatch = await QUsers.checkEmailExists(emailLower);
+    if (emailMatch.length) {
+      const userId = emailMatch[0].id;
+      await QUsers.linkUserToAgent(userId, agentId);
+      await audit({
+        actorId: String(agentId),
+        action: 'agent_client_upsert',
+        resourceType: 'user',
+        resourceId: String(userId),
+        applicationId: null,
+        ip: req.ip || null,
+        meta: { target_user_id: String(userId), created: false, match_by: 'email', email: emailLower, metadata }
+      });
+      return res.status(200).json({
+        userId: userId,
         created: false,
-        email: userEmail,
-        firstName: firstName,
-        lastName: lastName
+        email: emailMatch[0].email || emailLower,
+        firstName,
+        lastName
+      });
+    }
+
+    // Check by ID number (secondary identifier)
+    const idMatch = await QUsers.getUserByIdNumber(idNumber);
+    if (idMatch.length) {
+      const userId = idMatch[0].id;
+      await QUsers.linkUserToAgent(userId, agentId);
+      await audit({
+        actorId: String(agentId),
+        action: 'agent_client_upsert',
+        resourceType: 'user',
+        resourceId: String(userId),
+        applicationId: null,
+        ip: req.ip || null,
+        meta: { target_user_id: String(userId), created: false, match_by: 'id_number', email: emailLower, metadata }
+      });
+      return res.status(200).json({
+        userId: userId,
+        created: false,
+        email: idMatch[0].email || emailLower,
+        firstName,
+        lastName
       });
     }
     
     // Create new user
     const roles = JSON.stringify(['user']);
     const passwordHash = '-'; // No password for agent-created users
-    
-    // Generate username: use email if available, otherwise use phone or firstName.lastName
-    let username;
-    if (emailLower) {
-      username = emailLower.split('@')[0];
-    } else if (mobile) {
-      username = mobile.replace(/\+/g, '');
-    } else {
-      username = `${firstName.toLowerCase()}.${lastName.toLowerCase()}`;
-    }
+
+    // Username is always derived from email (email is now required)
+    let username = emailLower.split('@')[0];
     
     // Try to insert user, handle duplicate username by adding suffix
     let userId;
@@ -120,12 +112,8 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops')
     
     while (attempts < maxAttempts) {
       try {
-        if (!agentId) {
-          return res.status(401).json({ error: 'unauthorized' });
-        }
-        
         const result = await QUsers.insertUserForAgent({
-          email: emailLower || null,
+          email: emailLower,
           username: finalUsername,
           passwordHash,
           rolesJson: roles,

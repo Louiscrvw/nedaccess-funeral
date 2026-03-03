@@ -1,5 +1,5 @@
 import { AppDataSource } from '../config/typeorm.ops';
-import { transitionWorkflow, attemptAutoTransition } from '../services/workflow';
+import { transitionWorkflow } from '../services/workflow';
 import { applications as QApplications } from '../queries';
 
 async function main() {
@@ -40,24 +40,11 @@ async function main() {
 			
 			console.log(`✅ Transitioned app ${app.id}: ${result.from} → ${result.to}`);
 			
-			// Check if user already made a decision
-			const offer = await QApplications.getOfferFromApplication(app.id);
-			if (offer?.user_decision) {
-				console.log(`  User decision already saved: ${offer.user_decision}, attempting final transition...`);
-				
-				// Attempt auto-transition to ACCEPTED/DECLINED
-				const autoResult = await attemptAutoTransition(
-					app.product_key,
-					app.id,
-					'system_fix',
-					['user']
-				);
-				
-				if (autoResult.transitioned) {
-					console.log(`  ✅ Auto-transitioned to ${autoResult.to}`);
-				} else {
-					console.log(`  ⚠️  Auto-transition did not occur (may already be in final state)`);
-				}
+			// Check if app is already in a decided state after transitioning to OFFERED
+			const updatedApp = await QApplications.getApplicationById(app.id);
+			const updatedStatus = updatedApp?.[0]?.status;
+			if (updatedStatus && ['ACCEPTED', 'DECLINED'].includes(updatedStatus)) {
+				console.log(`  App ${app.id} is already in ${updatedStatus} state — no further action needed.`);
 			}
 		} catch (err) {
 			console.error(`❌ Failed to process app ${app.id}:`, err);

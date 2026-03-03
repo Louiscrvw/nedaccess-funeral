@@ -6,7 +6,7 @@ module.exports = {
       script: 'node dist/server.js',
       env: {
         NODE_ENV: 'production',
-        PORT: process.env.PORT || '4000',
+        PORT: '4000',
         HOST: '0.0.0.0'
       }
     },

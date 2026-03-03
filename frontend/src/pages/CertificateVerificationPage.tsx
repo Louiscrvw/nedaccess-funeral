@@ -12,6 +12,7 @@ import {
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CancelIcon from '@mui/icons-material/Cancel';
 import { CertificatesApi } from '../lib/api';
+import { formatDateDMY } from '../lib/date';
 
 export function CertificateVerificationPage() {
   const { certificateId } = useParams();
@@ -85,11 +86,11 @@ export function CertificateVerificationPage() {
           {result?.valid && (
             <Box sx={{ mt: 3, p: 2, bgcolor: 'grey.50', borderRadius: 1 }}>
               <Typography variant="body2">
-                <strong>Issued:</strong> {result.issued_at ? new Date(result.issued_at).toLocaleDateString() : 'N/A'}
+                <strong>Issued:</strong> {result.issued_at ? formatDateDMY(result.issued_at) : 'N/A'}
               </Typography>
               {result.expires_at && (
                 <Typography variant="body2" sx={{ mt: 1 }}>
-                  <strong>Expires:</strong> {new Date(result.expires_at).toLocaleDateString()}
+                  <strong>Expires:</strong> {formatDateDMY(result.expires_at)}
                 </Typography>
               )}
               <Typography variant="body2" sx={{ mt: 1 }}>

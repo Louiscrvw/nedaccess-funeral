@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Box,
@@ -63,6 +63,38 @@ function TabPanel(props: TabPanelProps) {
     </div>
   );
 }
+
+interface LookupOption { value: string; label: string; }
+
+const matchDesignation = (text: string, options: LookupOption[]): string => {
+  if (!text || options.length === 0) return '';
+  const input = text.toUpperCase().trim();
+  const inputWords = input.split(/[\s\-\/,()]+/).filter(w => w.length > 1);
+
+  const scored = options.map(o => {
+    const label = o.label.toUpperCase();
+    const labelWords = label.split(/[\s\-\/,()]+/).filter(w => w.length > 1);
+    let score = 0;
+
+    if (label === input) return { value: o.value, score: 1000 };
+    if (label.startsWith(input)) score += 200;
+    if (label.includes(input)) score += 120;
+
+    for (const iw of inputWords) {
+      for (const lw of labelWords) {
+        if (lw === iw) score += 80;
+        else if (lw.startsWith(iw) && iw.length >= 4) score += iw.length * 4;
+        else if (iw.startsWith(lw) && lw.length >= 4) score += lw.length * 2;
+      }
+    }
+
+    if (score > 0) score -= (label.length - input.length) * 0.1;
+    return { value: o.value, score };
+  });
+
+  const best = scored.reduce((a, b) => (b.score > a.score ? b : a), { value: '', score: 0 });
+  return best.score > 0 ? best.value : '';
+};
 
 export default function ProfileSettingsPage() {
   const user = useAuthStore((s) => s.user);
@@ -191,6 +223,7 @@ export default function ProfileSettingsPage() {
   const [employmentForm, setEmploymentForm] = useState({
     employmentStatus: '',
     occupation: '',
+    designation: '',
     employerName: '',
     incomeFrequency: '',
     totalMonthlyIncome: '',
@@ -231,10 +264,71 @@ export default function ProfileSettingsPage() {
     staleTime: 10 * 60 * 1000 // 10 minutes
   });
 
+  const { data: residenceStatuses = [] } = useQuery({
+    queryKey: ['lookups', 'residence_status'],
+    queryFn: async () => {
+      const res = await LookupsApi.list('residence_status');
+      return res.data as Array<{ value: string; label: string }>;
+    },
+    staleTime: 10 * 60 * 1000 // 10 minutes
+  });
+
+  const { data: designationOptions = [] } = useQuery({
+    queryKey: ['lookups', 'designation'],
+    queryFn: async () => {
+      const res = await LookupsApi.list('designation');
+      return res.data as Array<{ value: string; label: string }>;
+    },
+    staleTime: 10 * 60 * 1000 // 10 minutes
+  });
+
+  const { data: titleOptions = [] } = useQuery({
+    queryKey: ['lookups', 'title'],
+    queryFn: async () => {
+      const res = await LookupsApi.list('title');
+      return res.data as Array<{ value: string; label: string }>;
+    },
+    staleTime: 10 * 60 * 1000 // 10 minutes
+  });
+
+  const { data: qualificationOptions = [] } = useQuery({
+    queryKey: ['lookups', 'qualification_level'],
+    queryFn: async () => {
+      const res = await LookupsApi.list('qualification_level');
+      return res.data as Array<{ value: string; label: string }>;
+    },
+    staleTime: 10 * 60 * 1000 // 10 minutes
+  });
+
+  const { data: employmentStatusOptions = [] } = useQuery({
+    queryKey: ['lookups', 'employment_status'],
+    queryFn: async () => {
+      const res = await LookupsApi.list('employment_status');
+      return res.data as Array<{ value: string; label: string }>;
+    },
+    staleTime: 10 * 60 * 1000
+  });
+
+  const { data: incomeFrequencyOptions = [] } = useQuery({
+    queryKey: ['lookups', 'income_frequency'],
+    queryFn: async () => {
+      const res = await LookupsApi.list('income_frequency');
+      return res.data as Array<{ value: string; label: string }>;
+    },
+    staleTime: 10 * 60 * 1000
+  });
+
   useEffect(() => {
     loadProfile();
     checkPasswordCapability();
   }, []);
+
+  const handleOccupationBlur = useCallback(() => {
+    if (employmentForm.occupation && !employmentForm.designation && designationOptions.length > 0) {
+      const matched = matchDesignation(employmentForm.occupation, designationOptions);
+      if (matched) setEmploymentForm(prev => ({ ...prev, designation: matched }));
+    }
+  }, [employmentForm.occupation, employmentForm.designation, designationOptions]);
 
   const loadProfile = async () => {
     try {
@@ -333,6 +427,7 @@ export default function ProfileSettingsPage() {
         setEmploymentForm({
           employmentStatus: data.employment.employment_status || '',
           occupation: data.employment.occupation || '',
+          designation: data.employment.designation || '',
           employerName: data.employment.employer_name || '',
           incomeFrequency: data.employment.income_frequency || '',
           totalMonthlyIncome: data.employment.total_monthly_income?.toString() || '',
@@ -694,12 +789,10 @@ export default function ProfileSettingsPage() {
                     label="Title"
                     disabled={isRegularUser}
                   >
-                    <MenuItem value="Mr">Mr</MenuItem>
-                    <MenuItem value="Mrs">Mrs</MenuItem>
-                    <MenuItem value="Ms">Ms</MenuItem>
-                    <MenuItem value="Miss">Miss</MenuItem>
-                    <MenuItem value="Dr">Dr</MenuItem>
-                    <MenuItem value="Prof">Prof</MenuItem>
+                    <MenuItem value="">Select title</MenuItem>
+                    {titleOptions.map((t) => (
+                      <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>
+                    ))}
                   </Select>
                 </FormControl>
 
@@ -835,10 +928,10 @@ export default function ProfileSettingsPage() {
                   label="Residence Status"
                   disabled={isRegularUser}
                 >
-                  <MenuItem value="CITIZEN">Citizen</MenuItem>
-                  <MenuItem value="PERMANENT_RESIDENT">Permanent Resident</MenuItem>
-                  <MenuItem value="TEMPORARY_RESIDENT">Temporary Resident</MenuItem>
-                  <MenuItem value="WORK_PERMIT">Work Permit</MenuItem>
+                  <MenuItem value="">Select status</MenuItem>
+                  {residenceStatuses.map(opt => (
+                    <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+                  ))}
                 </Select>
               </FormControl>
 
@@ -863,19 +956,9 @@ export default function ProfileSettingsPage() {
                   label="Marital Status"
                   disabled={isRegularUser}
                 >
-                  {maritalStatuses.length > 0
-                    ? maritalStatuses.map((ms) => (
-                        <MenuItem key={ms.value} value={ms.value.toUpperCase()}>{ms.label}</MenuItem>
-                      ))
-                    : <>
-                        <MenuItem value="SINGLE">Single</MenuItem>
-                        <MenuItem value="MARRIED">Married</MenuItem>
-                        <MenuItem value="DIVORCED">Divorced</MenuItem>
-                        <MenuItem value="WIDOWED">Widowed</MenuItem>
-                        <MenuItem value="SEPARATED">Separated</MenuItem>
-                        <MenuItem value="OTHER">Other</MenuItem>
-                      </>
-                  }
+                  {maritalStatuses.map((ms) => (
+                    <MenuItem key={ms.value} value={ms.value.toUpperCase()}>{ms.label}</MenuItem>
+                  ))}
                 </Select>
               </FormControl>
 
@@ -943,7 +1026,7 @@ export default function ProfileSettingsPage() {
                             value={identityForm.spouseDateOfBirth}
                             onChange={(e) => setIdentityForm({ ...identityForm, spouseDateOfBirth: e.target.value })}
                             fullWidth
-                            InputLabelProps={{ shrink: true }}
+                            slotProps={{ inputLabel: { shrink: true } }}
                             disabled={isRegularUser}
                           />
                         </Stack>
@@ -962,10 +1045,9 @@ export default function ProfileSettingsPage() {
                   disabled={isRegularUser}
                 >
                   <MenuItem value="">Not specified</MenuItem>
-                  <MenuItem value="Graduate">Graduate</MenuItem>
-                  <MenuItem value="Other">Other</MenuItem>
-                  <MenuItem value="Postgraduate degree (Other)">Postgraduate degree (Other)</MenuItem>
-                  <MenuItem value="Postgraduate degree in a specialised field">Postgraduate degree in a specialised field</MenuItem>
+                  {qualificationOptions.map((q) => (
+                    <MenuItem key={q.value} value={q.value}>{q.label}</MenuItem>
+                  ))}
                 </Select>
               </FormControl>
 
@@ -1038,7 +1120,7 @@ export default function ProfileSettingsPage() {
                       value={identityForm.passportIssueDate}
                       onChange={(e) => setIdentityForm({ ...identityForm, passportIssueDate: e.target.value })}
                       fullWidth
-                      InputLabelProps={{ shrink: true }}
+                      slotProps={{ inputLabel: { shrink: true } }}
                       disabled={isRegularUser}
                     />
 
@@ -1048,7 +1130,7 @@ export default function ProfileSettingsPage() {
                       value={identityForm.passportExpiryDate}
                       onChange={(e) => setIdentityForm({ ...identityForm, passportExpiryDate: e.target.value })}
                       fullWidth
-                      InputLabelProps={{ shrink: true }}
+                      slotProps={{ inputLabel: { shrink: true } }}
                       disabled={isRegularUser}
                     />
                   </Stack>
@@ -1392,11 +1474,9 @@ export default function ProfileSettingsPage() {
                   onChange={(e) => setEmploymentForm({ ...employmentForm, employmentStatus: e.target.value })}
                   label="Employment Status"
                 >
-                  <MenuItem value="EMPLOYED">Employed</MenuItem>
-                  <MenuItem value="SELF_EMPLOYED">Self-Employed</MenuItem>
-                  <MenuItem value="UNEMPLOYED">Unemployed</MenuItem>
-                  <MenuItem value="RETIRED">Retired</MenuItem>
-                  <MenuItem value="STUDENT">Student</MenuItem>
+                  {employmentStatusOptions.map(opt => (
+                    <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+                  ))}
                 </Select>
               </FormControl>
 
@@ -1406,9 +1486,20 @@ export default function ProfileSettingsPage() {
                     label="Occupation"
                     value={employmentForm.occupation}
                     onChange={(e) => setEmploymentForm({ ...employmentForm, occupation: e.target.value })}
+                    onBlur={handleOccupationBlur}
                     fullWidth
                   />
 
+                  <Autocomplete
+                    options={designationOptions}
+                    getOptionLabel={(o) => o.label}
+                    value={designationOptions.find(o => o.value === employmentForm.designation) || null}
+                    onChange={(_, selected) => setEmploymentForm({ ...employmentForm, designation: selected?.value || '' })}
+                    renderInput={(params) => (
+                      <TextField {...params} label="Designation (select one that best matches your occupation)" fullWidth />
+                    )}
+                  />
+                  
                   <TextField
                     label="Employer Name"
                     value={employmentForm.employerName}
@@ -1424,9 +1515,9 @@ export default function ProfileSettingsPage() {
                         onChange={(e) => setEmploymentForm({ ...employmentForm, incomeFrequency: e.target.value })}
                         label="Income Frequency"
                       >
-                        <MenuItem value="MONTHLY">Monthly</MenuItem>
-                        <MenuItem value="WEEKLY">Weekly</MenuItem>
-                        <MenuItem value="ANNUALLY">Annually</MenuItem>
+                        {incomeFrequencyOptions.map(opt => (
+                          <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+                        ))}
                       </Select>
                     </FormControl>
 

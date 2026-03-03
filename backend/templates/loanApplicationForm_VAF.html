@@ -1,0 +1,1284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Private Banking Credit Application</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 18mm;
+    }
+
+    body {
+      font-family: Arial, sans-serif;
+      font-size: 12px;
+      line-height: 1.25;
+      color: #111;
+      margin: 0;
+      padding: 0;
+      background: #fff;
+    }
+
+    .page {
+      width: 100%;
+      max-width: 980px;
+      margin: 0 auto 24px auto;
+      padding: 10px 12px 18px 12px;
+      box-sizing: border-box;
+      page-break-after: always;
+      border: 1px solid #222;
+    }
+
+    .decision-page {
+      border: 4px solid #111;
+      padding: 18px;
+    }
+
+    .top-logos {
+      display: flex;
+      justify-content: flex-start;
+      align-items: flex-end;
+      gap: 120px;
+      margin-bottom: 12px;
+    }
+
+    .top-logos img {
+      max-height: 120px;
+      object-fit: contain;
+    }
+
+    .doc-title {
+      text-align: center;
+      font-weight: bold;
+      text-transform: uppercase;
+      margin: 4px 0 6px 0;
+      font-size: 17px;
+      border-top: 4px solid #111;
+      padding-top: 8px;
+    }
+
+    .section-bar {
+      background: #d9d9d9;
+      border-top: 1px solid #111;
+      border-bottom: 1px solid #111;
+      font-weight: bold;
+      text-transform: uppercase;
+      text-align: center;
+      padding: 3px 6px;
+      margin-top: 10px;
+    }
+
+    .subheading {
+      font-weight: bold;
+      margin: 10px 0 6px 0;
+    }
+
+    .highlight {
+      background: #fff200;
+      padding: 0 2px;
+    }
+
+    .small {
+      font-size: 11px;
+    }
+
+    .tiny {
+      font-size: 10px;
+    }
+
+    .muted {
+      color: #777;
+    }
+
+    .right {
+      text-align: right;
+    }
+
+    .center {
+      text-align: center;
+    }
+
+    .bold {
+      font-weight: bold;
+    }
+
+    .underline {
+      text-decoration: underline;
+    }
+
+    .spacer-8 {
+      height: 8px;
+    }
+
+    .spacer-12 {
+      height: 12px;
+    }
+
+    .spacer-20 {
+      height: 20px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    th, td {
+      border: 1px solid #111;
+      padding: 4px 6px;
+      vertical-align: top;
+      word-wrap: break-word;
+    }
+
+    th {
+      background: #e6e6e6;
+      font-weight: bold;
+    }
+
+    .no-border td,
+    .no-border th {
+      border: none;
+      padding: 2px 4px;
+    }
+
+    .tight td,
+    .tight th {
+      padding: 3px 5px;
+    }
+
+    .sheet td,
+    .sheet th {
+      min-height: 24px;
+    }
+
+    .grey {
+      background: #ededed;
+    }
+
+    .green {
+      background: #a9d18e;
+    }
+
+    .light-green {
+      background: #e2f0d9;
+    }
+
+    .orange {
+      background: #f4b183;
+    }
+
+    .blue {
+      background: #b4c7e7;
+    }
+
+    .dark {
+      background: #4f4f4f;
+      color: #fff;
+    }
+
+    .black {
+      background: #000;
+      color: #fff;
+    }
+
+    .box {
+      border: 1px solid #111;
+      padding: 8px;
+      min-height: 70px;
+    }
+
+    .line {
+      display: inline-block;
+      min-width: 180px;
+      border-bottom: 2px dashed #111;
+      height: 16px;
+      vertical-align: bottom;
+    }
+
+    .line.short {
+      min-width: 90px;
+    }
+
+    .line.medium {
+      min-width: 140px;
+    }
+
+    .line.long {
+      min-width: 280px;
+    }
+
+    ul {
+      margin: 6px 0 6px 22px;
+    }
+
+    li {
+      margin-bottom: 4px;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .three-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 12px;
+    }
+
+    .family-tree {
+      text-align: center;
+      padding: 12px 0 16px 0;
+      min-height: 470px;
+    }
+
+    .family-title {
+      font-size: 16px;
+      font-weight: bold;
+      text-decoration: underline;
+      margin-bottom: 22px;
+    }
+
+    .family-note {
+      font-size: 15px;
+      margin-bottom: 20px;
+    }
+
+    .tree-wrap {
+      position: relative;
+      width: 100%;
+      height: 250px;
+      margin: 0 auto;
+    }
+
+    .tree-box {
+      position: absolute;
+      border-radius: 12px;
+      padding: 18px 10px;
+      text-align: center;
+      font-size: 14px;
+      box-sizing: border-box;
+    }
+
+    .tree-box.green-box {
+      background: #a9d18e;
+      width: 260px;
+      left: 50%;
+      transform: translateX(-50%);
+      top: 10px;
+    }
+
+    .tree-box.blue-box.left {
+      background: #9dc3e6;
+      width: 260px;
+      left: 180px;
+      top: 150px;
+    }
+
+    .tree-box.blue-box.right {
+      background: #9dc3e6;
+      width: 260px;
+      right: 180px;
+      top: 150px;
+    }
+
+    .tree-line {
+      position: absolute;
+      height: 2px;
+      background: #111;
+      transform-origin: left center;
+    }
+
+    .tree-line.left {
+      width: 170px;
+      top: 108px;
+      left: calc(50% - 5px);
+      transform: rotate(153deg);
+    }
+
+    .tree-line.right {
+      width: 170px;
+      top: 108px;
+      left: calc(50% + 5px);
+      transform: rotate(27deg);
+    }
+
+    .tree-percent {
+      position: absolute;
+      top: 112px;
+      font-size: 14px;
+    }
+
+    .tree-percent.left {
+      left: calc(50% - 70px);
+    }
+
+    .tree-percent.right {
+      right: calc(50% - 70px);
+    }
+
+    .calc-table td,
+    .calc-table th {
+      padding: 3px 5px;
+    }
+
+    .signature-line {
+      border-bottom: 2px solid #111;
+      min-height: 26px;
+      margin-top: 14px;
+      margin-bottom: 4px;
+    }
+
+    .decision-grid {
+      margin-top: 12px;
+    }
+
+    .decision-label {
+      font-weight: bold;
+      font-size: 15px;
+      margin: 16px 0 8px 0;
+      text-transform: uppercase;
+      text-decoration: underline;
+    }
+
+    .dashed-area {
+      min-height: 42px;
+      border-top: 2px dashed #111;
+      padding-top: 10px;
+      margin-top: 6px;
+    }
+
+    .footer-note {
+      text-align: right;
+      color: #b3b3b3;
+      font-size: 11px;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- PAGE 1 -->
+  <div class="page">
+    <div class="top-logos">
+      <img src="{{assets.nedbank_logo}}" alt="Nedbank Logo" />
+      <img src="{{assets.nedbank_africa_logo}}" alt="Nedbank Africa Logo" />
+    </div>
+
+    <div class="doc-title">Private Banking Credit Application</div>
+
+    <div class="section-bar">Details of Borrower</div>
+    <table class="tight">
+      <tr>
+        <td class="bold" style="width:28%;">Client / Group Name</td>
+        <td style="width:24%;">{{borrower.client_group_name}}</td>
+        <td class="bold" style="width:24%;">Facility Letter</td>
+        <td style="width:24%;">{{application.facility_letter}}</td>
+      </tr>
+      <tr>
+        <td class="bold">Application Date</td>
+        <td>{{application.application_date}}</td>
+        <td class="bold">Group Number</td>
+        <td>{{borrower.group_number}}</td>
+      </tr>
+      <tr>
+        <td class="bold">Customer Number</td>
+        <td>{{borrower.customer_number}}</td>
+        <td class="bold">CIF</td>
+        <td>{{borrower.cif_number}}</td>
+      </tr>
+      <tr>
+        <td class="bold">PBS dated</td>
+        <td>{{borrower.pbs_dated}}</td>
+        <td class="bold">Authority Initial</td>
+        <td>{{borrower.authority_initial}}</td>
+      </tr>
+      <tr>
+        <td class="bold">Audited Accounts Per</td>
+        <td>{{borrower.audited_accounts_per}}</td>
+        <td class="bold">Client Since</td>
+        <td>{{borrower.client_since}}</td>
+      </tr>
+      <tr>
+        <td class="bold">Management Acc's Per</td>
+        <td>{{borrower.management_accounts_per}}</td>
+        <td class="bold">Review Month</td>
+        <td>{{borrower.review_month}}</td>
+      </tr>
+      <tr>
+        <td class="bold">RM Name</td>
+        <td>{{consultant.name}}</td>
+        <td class="bold">ROE (including this request)</td>
+        <td>{{borrower.roe}}</td>
+      </tr>
+    </table>
+
+    <div class="section-bar">Application Process Checklist</div>
+    <table class="tight">
+      <tr>
+        <td style="width:40%;">Names confirmed according to ID</td>
+        <td class="center" style="width:10%;">{{checklist.names_confirmed}}</td>
+        <td style="width:40%;">If married, spouse names confirmed against ID</td>
+        <td class="center" style="width:10%;">{{checklist.spouse_names_confirmed}}</td>
+      </tr>
+      <tr>
+        <td>Marital Status Confirmed?</td>
+        <td class="center">{{checklist.marital_status_confirmed}}</td>
+        <td>MSD held according to the Marriage Certificate & ANC?</td>
+        <td class="center">{{checklist.marriage_docs_checked}}</td>
+      </tr>
+      <tr>
+        <td>Physical address confirmed <span class="small">(Visit, Google, Municipal bill, etc.)</span></td>
+        <td class="center">{{checklist.physical_address_confirmed}}</td>
+        <td>Contact number confirmed</td>
+        <td class="center">{{checklist.contact_confirmed}}</td>
+      </tr>
+      <tr>
+        <td>Employer address confirmed <span class="small">(Visit, Google, Municipal bill, etc.)</span></td>
+        <td class="center">{{checklist.employer_address_confirmed}}</td>
+        <td>Verification of the client's payslip</td>
+        <td class="center">{{checklist.payslip_verified}}</td>
+      </tr>
+      <tr>
+        <td>Spouse employment confirmed</td>
+        <td class="center">{{checklist.spouse_employment_confirmed}}</td>
+        <td>Orphan Client?</td>
+        <td class="center">{{checklist.orphan_client}}</td>
+      </tr>
+      <tr>
+        <td>Bank Details confirmed if orphan?</td>
+        <td class="center">{{checklist.bank_details_confirmed}}</td>
+        <td>ITC Report obtained? <span class="highlight">{{checklist.itc_date}}</span></td>
+        <td class="center">{{checklist.itc_report_obtained}}</td>
+      </tr>
+      <tr>
+        <td>BL & LN Obtained. <span class="highlight">{{checklist.bl_ln_date}}</span></td>
+        <td class="center">{{checklist.bl_ln_obtained}}</td>
+        <td>ITC of Spouse obtained? <span class="highlight">{{checklist.itc_spouse_date}}</span></td>
+        <td class="center">{{checklist.itc_spouse_obtained}}</td>
+      </tr>
+    </table>
+
+    <div class="section-bar">References & Resources</div>
+    <table class="tight small">
+      <tr>
+        <td>Link to all NBN Policies</td>
+        <td><a href="{{resources.nbn_policies_link}}">{{resources.nbn_policies_label}}</a></td>
+        <td>Retail Credit Policy <span class="small">(app. 23/02/23)</span></td>
+        <td><a href="{{resources.retail_credit_policy_link}}">{{resources.retail_credit_policy_label}}</a></td>
+      </tr>
+      <tr>
+        <td>Mortgage Finance Policy <span class="small">(app. 23/02/23)</span></td>
+        <td><a href="{{resources.mortgage_finance_policy_link}}">{{resources.mortgage_finance_policy_label}}</a></td>
+        <td>Vehicle & Asset Finance Policy <span class="small">(app 23/02/23)</span></td>
+        <td><a href="{{resources.vaf_policy_link}}">{{resources.vaf_policy_label}}</a></td>
+      </tr>
+    </table>
+
+    <div class="section-bar">Request / Requirement</div>
+
+    <div class="subheading"><span class="highlight">Annual Review</span></div>
+    <div class="small">
+      We herewith apply for the annual review of the client’s facilities / group’s facilities as follows,
+    </div>
+    <ul>
+      <li>N$ <span class="highlight">{{annual_review.od_amount}}</span> - O/D i.n.o <span class="highlight">{{annual_review.od_name}}</span> to be reviewed until <span class="highlight">{{annual_review.od_review_until}}</span></li>
+      <li>At current interest rates, the monthly interest that the client will pay on the facility will amount to N$ <span class="highlight">{{annual_review.od_monthly_interest}}</span> if assumed fully utilized.</li>
+      <li>N$ <span class="highlight">{{annual_review.crc_amount}}</span> - CrC i.n.o <span class="highlight">{{annual_review.crc_name}}</span> to be reviewed until <span class="highlight">{{annual_review.crc_review_until}}</span></li>
+      <li>N$ <span class="highlight">{{annual_review.da_amount}}</span> - D/A i.n.o <span class="highlight">{{annual_review.da_name}}</span> to be reviewed until <span class="highlight">{{annual_review.da_review_until}}</span></li>
+    </ul>
+
+    <div class="subheading"><span class="highlight">Other - P/L / CrC</span></div>
+    <div class="small">We herewith seek approval for a new {{loan.product_name}} for the client</div>
+    <ul>
+      <li>N$ {{loan.amount_required}} - Amount Required</li>
+      <li>{{loan.term_months}} month Term</li>
+      <li>Rate = {{loan.interest_rate}} - at this rate the ROE is acceptable @ {{loan.roe}} for the client - in line with the PB offer</li>
+      <li><span class="bold">N$ {{loan.calculated_installment}} - Calculated installment</span></li>
+    </ul>
+
+    <div class="subheading"><span class="highlight">Home Loan Finance</span></div>
+    <div class="small">We herewith seek approval to finance a new property in the name of <span class="highlight">{{home_loan.property_owner}}</span>.</div>
+    <ul>
+      <li>N$ {{home_loan.purchase_price}} - Purchase Price</li>
+      <li>N$ {{home_loan.deposit}} - Deposit (10%)</li>
+      <li><span class="bold">N$ {{home_loan.finance_amount}} - Finance Amount</span></li>
+      <li>{{home_loan.term_months}} month Term</li>
+      <li>Rate = {{home_loan.interest_rate}} - at this rate the ROE is acceptable @ {{home_loan.roe}} for the client - in line with the PB offer</li>
+      <li><span class="bold">N$ {{home_loan.calculated_installment}} - Calculated installment over {{home_loan.emp_term}} EMP @ {{home_loan.emp_rate}}</span></li>
+      <li>Is this home loan part of the takeover campaign? If so, please specify it here. {{home_loan.takeover_campaign_note}}</li>
+    </ul>
+
+    <div class="footer-note">Format by: Piet Steenkamp</div>
+  </div>
+
+  <!-- PAGE 2 -->
+  <div class="page">
+    <div class="subheading"><span class="highlight">Vehicle Finance</span></div>
+    <div>We herewith seek approval for vehicle finance for a new/used <span class="highlight">{{vehicle.make_model}}</span></div>
+    <ul>
+      <li>N$ {{vehicle.purchase_price}} - Purchase Price</li>
+      <li>N$ {{vehicle.deposit}} - Deposit (10%)</li>
+      <li><span class="bold">N$ {{vehicle.finance_amount}} - Finance Amount</span></li>
+      <li>N$ {{vehicle.rv_amount}} - RV ({{vehicle.rv_percent}})</li>
+      <li>{{vehicle.term_months}} month Term</li>
+      <li>Rate = {{vehicle.interest_rate}} - at this rate the ROE is acceptable @ {{vehicle.roe}} for the client - in line with the PB offer</li>
+      <li><span class="bold">N$ {{vehicle.calculated_installment}} - Calculated installment over {{vehicle.emp_term}} EMP @ {{vehicle.emp_rate}} with {{vehicle.rv_percent}} RV</span></li>
+    </ul>
+
+    <div style="margin-left: 95px; margin-top: 14px;">
+      <div><a href="{{vehicle.retail_vaf_policy_link}}">Retail VAF Policy Guidelines</a></div>
+      <ul>
+        <li>Risk Bucket = {{vehicle.risk_bucket}} (NAV = N$ {{vehicle.nav}})</li>
+        <li>New Vehicle / Used Vehicle ({{vehicle.vehicle_age}} years old)</li>
+        <li>Trade Value: N$ {{vehicle.trade_value}}</li>
+        <li>Retail Value: N$ {{vehicle.retail_value}}</li>
+        <li><a href="{{vehicle.finance_parameters_link}}">Also see Finance Parameters</a></li>
+        <li>{{vehicle.deposit_percent}} Deposit (NBN Client)</li>
+        <li>{{vehicle.max_term}} Months = Max Term</li>
+        <li>{{vehicle.max_rv}} RV Max</li>
+      </ul>
+      <div>The finance requested is therefore in line with the retail VAF policy and PB offering</div>
+    </div>
+
+    <div class="spacer-20"></div>
+
+    <div style="width:320px;">
+      <div class="bold" style="font-size:18px; margin-bottom:8px;">RV CALCULATOR</div>
+      <table class="calc-table tight">
+        <tr><td>Total Cost</td><td class="green right">{{rv.total_cost}}</td></tr>
+        <tr><td>% of RV</td><td class="green right">{{rv.rv_percent}}</td></tr>
+        <tr><td class="bold">RV Amount</td><td class="grey right">{{rv.rv_amount}}</td></tr>
+        <tr><td class="bold">Rate</td><td class="green right">{{rv.rate}}</td></tr>
+        <tr><td class="bold">Deposit</td><td class="green right">{{rv.deposit}} <span class="small">{{rv.deposit_percent}}</span></td></tr>
+        <tr><td class="bold">PV</td><td class="grey right">{{rv.pv}} <span class="small">Finance Amount</span></td></tr>
+        <tr><td class="bold">Term</td><td class="green right">{{rv.term}} <span class="small">Months</span></td></tr>
+      </table>
+      <div class="spacer-8"></div>
+      <table class="calc-table tight" style="width:110px;">
+        <tr><td class="green right bold">{{rv.payment}}</td></tr>
+      </table>
+    </div>
+
+    <div class="section-bar">Purpose of the Facility</div>
+    <div class="box">{{facility.purpose}}</div>
+
+    <div class="section-bar">Background</div>
+    <div class="box">
+      {{background.summary}}
+    </div>
+
+    <div class="footer-note">Format by: Piet Steenkamp</div>
+  </div>
+
+  <!-- PAGE 3 -->
+  <div class="page">
+    <div class="section-bar">Family Tree</div>
+    <div class="family-tree">
+      <div class="family-title">INSERT FAMILY TREE HERE:</div>
+      <div class="family-note">
+        Start by deleting this content of this textbox.<br />
+        Make use of the templates below, by copying and pasting.
+      </div>
+
+      <div class="tree-wrap">
+        <div class="tree-box green-box">
+          {{family_tree.business_name}}<br />
+          <span class="small">(Reg No: {{family_tree.business_reg_no}})</span>
+        </div>
+
+        <div class="tree-line left"></div>
+        <div class="tree-line right"></div>
+
+        <div class="tree-percent left">{{family_tree.member_1_percent}}</div>
+        <div class="tree-percent right">{{family_tree.member_2_percent}}</div>
+
+        <div class="tree-box blue-box left">
+          {{family_tree.member_1_name}}<br />
+          <span class="small">(ID: {{family_tree.member_1_id}})</span>
+        </div>
+
+        <div class="tree-box blue-box right">
+          {{family_tree.member_2_name}}<br />
+          <span class="small">(ID: {{family_tree.member_2_id}})</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-bar">Exposure Section</div>
+    <div class="small" style="margin:8px 0 10px 0;">
+      <span class="highlight">Information on the table below was updated on {{exposure.updated_at}}</span>
+    </div>
+
+    <table class="tight sheet">
+      <tr>
+        <th style="width:5%;">Entity No.</th>
+        <th style="width:22%;">FACILITIES:<br />Borrower's Name:</th>
+        <th style="width:7%;">Type of Facility</th>
+        <th style="width:11%;">Present Limit (N$)</th>
+        <th style="width:11%;">Proposed Limit (N$)</th>
+        <th style="width:10%;">Outstanding Balance (N$)</th>
+        <th style="width:10%;">Credit Balances (N$)</th>
+        <th style="width:7%;">Rate</th>
+        <th style="width:8%;">Exp / Review Date</th>
+        <th style="width:9%;">Installment (p/m) (N$)</th>
+      </tr>
+      {{#exposure.rows}}
+      <tr>
+        <td>{{entity_no}}</td>
+        <td>{{borrower_name}}</td>
+        <td>{{facility_type}}</td>
+        <td class="right">{{present_limit}}</td>
+        <td class="right">{{proposed_limit}}</td>
+        <td class="right">{{outstanding_balance}}</td>
+        <td class="right">{{credit_balances}}</td>
+        <td class="center">{{rate}}</td>
+        <td class="center">{{review_date}}</td>
+        <td class="right">{{installment}}</td>
+      </tr>
+      {{/exposure.rows}}
+      <tr>
+        <td colspan="3" class="bold center">TOTAL FACILITIES WITH NEDBANK</td>
+        <td class="center bold">{{exposure.total_present_limit}}</td>
+        <td class="center bold">{{exposure.total_proposed_limit}}</td>
+        <td class="center bold">{{exposure.total_outstanding}}</td>
+        <td class="center bold">{{exposure.total_credit}}</td>
+        <td></td>
+        <td></td>
+        <td class="center bold">{{exposure.total_installment}}</td>
+      </tr>
+    </table>
+
+    <div class="subheading underline">Notes to the exposure:</div>
+    <ul>
+      <li>Nedbank Namibia Interest rates at the time of this approval:
+        <ul>
+          <li>Repo Rate : {{rates.repo_rate}}</li>
+          <li>Prime Rate : {{rates.prime_rate}}</li>
+          <li>Home loan base : {{rates.home_loan_base}}</li>
+          <li>Max usury : {{rates.max_usury}}</li>
+        </ul>
+      </li>
+    </ul>
+
+    <div class="footer-note">Format by: Piet Steenkamp</div>
+  </div>
+
+  <!-- PAGE 4 -->
+  <div class="page">
+    <div class="section-bar">Collateral Section</div>
+
+    <table class="tight sheet">
+      <tr>
+        <th style="width:8%;">Status</th>
+        <th style="width:6%;">Entity No.</th>
+        <th style="width:55%;">COLLATERAL:<br />Borrower's Name:</th>
+        <th style="width:12%;">Security Value (N$)</th>
+        <th style="width:9%;">Security Norm %</th>
+        <th style="width:10%;">Advance Value (N$)</th>
+      </tr>
+      {{#collateral.rows}}
+      <tr>
+        <td class="center">{{status}}</td>
+        <td class="center">{{entity_no}}</td>
+        <td>{{description}}</td>
+        <td class="right">{{security_value}}</td>
+        <td class="right">{{security_norm}}</td>
+        <td class="right">{{advance_value}}</td>
+      </tr>
+      {{/collateral.rows}}
+      <tr>
+        <td colspan="3" class="bold center">TANGIBLE SECURITY FOR NEDBANK NAMIBIA</td>
+        <td class="right bold">{{collateral.total_security_value}}</td>
+        <td></td>
+        <td class="right bold">{{collateral.total_advance_value}}</td>
+      </tr>
+    </table>
+
+    <div class="spacer-12"></div>
+
+    <div class="subheading underline">Notes to the collateral:</div>
+    <div>{{collateral.notes}}</div>
+
+    <div class="spacer-20"></div>
+
+    <div class="center bold" style="font-size:18px; margin-bottom:6px;">Facilities at other banks:</div>
+    <table class="tight">
+      <tr class="green">
+        <th style="width:13%;">Facility i.n.o</th>
+        <th style="width:9%;">Loan Type</th>
+        <th style="width:9%;">Reference Nr. (if any)</th>
+        <th style="width:8%;">Name of Institution</th>
+        <th style="width:9%;">Limit</th>
+        <th style="width:9%;">Balance</th>
+        <th style="width:5%;">Rate</th>
+        <th style="width:8%;">Installment</th>
+        <th style="width:30%;">Security held at other bank for facility</th>
+      </tr>
+      {{#other_banks.rows}}
+      <tr>
+        <td>{{facility_name}}</td>
+        <td>{{loan_type}}</td>
+        <td>{{reference_no}}</td>
+        <td>{{institution}}</td>
+        <td class="right">{{limit}}</td>
+        <td class="right">{{balance}}</td>
+        <td class="right">{{rate}}</td>
+        <td class="right">{{installment}}</td>
+        <td>{{security}}</td>
+      </tr>
+      {{/other_banks.rows}}
+      <tr class="green bold">
+        <td></td>
+        <td></td>
+        <td></td>
+        <td></td>
+        <td class="right">{{other_banks.total_limit}}</td>
+        <td class="right">{{other_banks.total_balance}}</td>
+        <td class="right">{{other_banks.total_rate}}</td>
+        <td class="right">{{other_banks.total_installment}}</td>
+        <td></td>
+      </tr>
+    </table>
+
+    <div class="spacer-20"></div>
+    <div>Comments on facilities with other banks here</div>
+    <div class="box">{{other_banks.comments}}</div>
+
+    <div class="footer-note">Format by: Piet Steenkamp</div>
+  </div>
+
+  <!-- PAGE 5 -->
+  <div class="page">
+    <div class="section-bar">Business Financial Analysis</div>
+
+    <div class="center bold" style="font-size:18px; margin-top:14px;">{{business.name}}</div>
+    <div class="center bold underline" style="font-size:16px; margin-bottom:14px;">
+      Annual Financials Dated: {{business.annual_financials_date}}
+    </div>
+
+    <table class="tight">
+      <tr>
+        <th style="width:16%;">INITIAL INPUT</th>
+        <th colspan="3" class="grey">YEAR 2</th>
+        <th colspan="3" class="grey">YEAR 3</th>
+      </tr>
+      <tr class="dark">
+        <th></th>
+        <th>Date</th>
+        <th>Change Amount</th>
+        <th>Change %</th>
+        <th>Date</th>
+        <th>Change Amount</th>
+        <th>Change %</th>
+      </tr>
+
+      <tr><td class="green bold">Total Assets</td><td class="center">{{business.total_assets_y2_date}}</td><td class="right">{{business.total_assets_y2_change}}</td><td class="center">{{business.total_assets_y2_pct}}</td><td class="center">{{business.total_assets_y3_date}}</td><td class="right">{{business.total_assets_y3_change}}</td><td class="center">{{business.total_assets_y3_pct}}</td></tr>
+      <tr><td class="light-green bold">Current</td><td>{{business.current_assets_y2_date}}</td><td>{{business.current_assets_y2_change}}</td><td>{{business.current_assets_y2_pct}}</td><td>{{business.current_assets_y3_date}}</td><td>{{business.current_assets_y3_change}}</td><td>{{business.current_assets_y3_pct}}</td></tr>
+      <tr><td class="light-green bold">Non-Current</td><td>{{business.noncurrent_assets_y2_date}}</td><td>{{business.noncurrent_assets_y2_change}}</td><td>{{business.noncurrent_assets_y2_pct}}</td><td>{{business.noncurrent_assets_y3_date}}</td><td>{{business.noncurrent_assets_y3_change}}</td><td>{{business.noncurrent_assets_y3_pct}}</td></tr>
+
+      <tr><td class="orange bold">Total Liabilities</td><td>{{business.total_liabilities_y2_date}}</td><td>{{business.total_liabilities_y2_change}}</td><td>{{business.total_liabilities_y2_pct}}</td><td>{{business.total_liabilities_y3_date}}</td><td>{{business.total_liabilities_y3_change}}</td><td>{{business.total_liabilities_y3_pct}}</td></tr>
+      <tr><td class="orange bold">Current</td><td>{{business.current_liabilities_y2_date}}</td><td>{{business.current_liabilities_y2_change}}</td><td>{{business.current_liabilities_y2_pct}}</td><td>{{business.current_liabilities_y3_date}}</td><td>{{business.current_liabilities_y3_change}}</td><td>{{business.current_liabilities_y3_pct}}</td></tr>
+      <tr><td class="orange bold">Non-Current</td><td>{{business.noncurrent_liabilities_y2_date}}</td><td>{{business.noncurrent_liabilities_y2_change}}</td><td>{{business.noncurrent_liabilities_y2_pct}}</td><td>{{business.noncurrent_liabilities_y3_date}}</td><td>{{business.noncurrent_liabilities_y3_change}}</td><td>{{business.noncurrent_liabilities_y3_pct}}</td></tr>
+
+      <tr><td class="blue bold">Equity</td><td>{{business.equity_y2_date}}</td><td>{{business.equity_y2_change}}</td><td>{{business.equity_y2_pct}}</td><td>{{business.equity_y3_date}}</td><td>{{business.equity_y3_change}}</td><td>{{business.equity_y3_pct}}</td></tr>
+      <tr><td class="bold">M/E</td><td>{{business.me_y2_date}}</td><td>{{business.me_y2_change}}</td><td>{{business.me_y2_pct}}</td><td>{{business.me_y3_date}}</td><td>{{business.me_y3_change}}</td><td>{{business.me_y3_pct}}</td></tr>
+
+      <tr><td colspan="7" style="border:none; height:12px;"></td></tr>
+
+      <tr><td class="bold">Inventory / Stock</td><td>{{business.inventory_y2_date}}</td><td>{{business.inventory_y2_change}}</td><td>{{business.inventory_y2_pct}}</td><td>{{business.inventory_y3_date}}</td><td>{{business.inventory_y3_change}}</td><td>{{business.inventory_y3_pct}}</td></tr>
+      <tr><td class="bold">Debtors / Acc. Receivable</td><td>{{business.debtors_y2_date}}</td><td>{{business.debtors_y2_change}}</td><td>{{business.debtors_y2_pct}}</td><td>{{business.debtors_y3_date}}</td><td>{{business.debtors_y3_change}}</td><td>{{business.debtors_y3_pct}}</td></tr>
+      <tr><td class="bold">Creditors / Acc. Payable</td><td>{{business.creditors_y2_date}}</td><td>{{business.creditors_y2_change}}</td><td>{{business.creditors_y2_pct}}</td><td>{{business.creditors_y3_date}}</td><td>{{business.creditors_y3_change}}</td><td>{{business.creditors_y3_pct}}</td></tr>
+
+      <tr><td colspan="7" style="border:none; height:12px;"></td></tr>
+
+      <tr><td class="bold">Turnover</td><td>{{business.turnover_y2_date}}</td><td>{{business.turnover_y2_change}}</td><td>{{business.turnover_y2_pct}}</td><td>{{business.turnover_y3_date}}</td><td>{{business.turnover_y3_change}}</td><td>{{business.turnover_y3_pct}}</td></tr>
+      <tr><td class="bold">Other Income</td><td>{{business.other_income_y2_date}}</td><td>{{business.other_income_y2_change}}</td><td>{{business.other_income_y2_pct}}</td><td>{{business.other_income_y3_date}}</td><td>{{business.other_income_y3_change}}</td><td>{{business.other_income_y3_pct}}</td></tr>
+      <tr><td class="bold">Cost of Sales</td><td>{{business.cost_sales_y2_date}}</td><td>{{business.cost_sales_y2_change}}</td><td>{{business.cost_sales_y2_pct}}</td><td>{{business.cost_sales_y3_date}}</td><td>{{business.cost_sales_y3_change}}</td><td>{{business.cost_sales_y3_pct}}</td></tr>
+      <tr><td class="bold">GP</td><td>{{business.gp_y2_date}}</td><td>{{business.gp_y2_change}}</td><td>{{business.gp_y2_pct}}</td><td>{{business.gp_y3_date}}</td><td>{{business.gp_y3_change}}</td><td>{{business.gp_y3_pct}}</td></tr>
+      <tr><td class="bold">NPBT</td><td>{{business.npbt_y2_date}}</td><td>{{business.npbt_y2_change}}</td><td>{{business.npbt_y2_pct}}</td><td>{{business.npbt_y3_date}}</td><td>{{business.npbt_y3_change}}</td><td>{{business.npbt_y3_pct}}</td></tr>
+      <tr><td class="bold">NPAT</td><td>{{business.npat_y2_date}}</td><td>{{business.npat_y2_change}}</td><td>{{business.npat_y2_pct}}</td><td>{{business.npat_y3_date}}</td><td>{{business.npat_y3_change}}</td><td>{{business.npat_y3_pct}}</td></tr>
+      <tr><td class="bold">NPAT + Deprec</td><td>{{business.npat_deprec_y2_date}}</td><td>{{business.npat_deprec_y2_change}}</td><td>{{business.npat_deprec_y2_pct}}</td><td>{{business.npat_deprec_y3_date}}</td><td>{{business.npat_deprec_y3_change}}</td><td>{{business.npat_deprec_y3_pct}}</td></tr>
+      <tr><td class="bold">Depreciation</td><td>{{business.depreciation_y2_date}}</td><td>{{business.depreciation_y2_change}}</td><td>{{business.depreciation_y2_pct}}</td><td>{{business.depreciation_y3_date}}</td><td>{{business.depreciation_y3_change}}</td><td>{{business.depreciation_y3_pct}}</td></tr>
+      <tr><td class="bold">Interest paid</td><td>{{business.interest_paid_y2_date}}</td><td>{{business.interest_paid_y2_change}}</td><td>{{business.interest_paid_y2_pct}}</td><td>{{business.interest_paid_y3_date}}</td><td>{{business.interest_paid_y3_change}}</td><td>{{business.interest_paid_y3_pct}}</td></tr>
+
+      <tr><td colspan="7" style="border:none; height:12px;"></td></tr>
+
+      <tr>
+        <td class="black bold">RATIO CALCULATIONS</td>
+        <td colspan="6"></td>
+      </tr>
+      <tr><td class="bold">Solvency Ratio</td><td>{{business.solvency_y1}}</td><td>{{business.solvency_y2}}</td><td>{{business.solvency_chg_y2}}</td><td>{{business.solvency_y3}}</td><td>{{business.solvency_chg_y3}}</td><td>{{business.solvency_chg_pct}}</td></tr>
+      <tr><td class="bold">Gearing / Debt Ratio</td><td>{{business.gearing_y1}}</td><td>{{business.gearing_y2}}</td><td>{{business.gearing_chg_y2}}</td><td>{{business.gearing_y3}}</td><td>{{business.gearing_chg_y3}}</td><td>{{business.gearing_chg_pct}}</td></tr>
+      <tr><td class="bold">Current / Liquidity Ratio</td><td>{{business.current_ratio_y1}}</td><td>{{business.current_ratio_y2}}</td><td>{{business.current_ratio_chg_y2}}</td><td>{{business.current_ratio_y3}}</td><td>{{business.current_ratio_chg_y3}}</td><td>{{business.current_ratio_chg_pct}}</td></tr>
+      <tr><td class="bold">Equity Ratio</td><td>{{business.equity_ratio_y1}}</td><td>{{business.equity_ratio_y2}}</td><td>{{business.equity_ratio_chg_y2}}</td><td>{{business.equity_ratio_y3}}</td><td>{{business.equity_ratio_chg_y3}}</td><td>{{business.equity_ratio_chg_pct}}</td></tr>
+      <tr><td class="bold">Interest Cover Ratio</td><td>{{business.interest_cover_y1}}</td><td>{{business.interest_cover_y2}}</td><td>{{business.interest_cover_chg_y2}}</td><td>{{business.interest_cover_y3}}</td><td>{{business.interest_cover_chg_y3}}</td><td>{{business.interest_cover_chg_pct}}</td></tr>
+      <tr><td class="bold">Cash Flow Ratio</td><td>{{business.cash_flow_y1}}</td><td>{{business.cash_flow_y2}}</td><td>{{business.cash_flow_chg_y2}}</td><td>{{business.cash_flow_y3}}</td><td>{{business.cash_flow_chg_y3}}</td><td>{{business.cash_flow_chg_pct}}</td></tr>
+      <tr><td class="bold">ROA</td><td>{{business.roa_y1}}</td><td>{{business.roa_y2}}</td><td>{{business.roa_chg_y2}}</td><td>{{business.roa_y3}}</td><td>{{business.roa_chg_y3}}</td><td>{{business.roa_chg_pct}}</td></tr>
+      <tr><td class="bold">ROE</td><td>{{business.roe_y1}}</td><td>{{business.roe_y2}}</td><td>{{business.roe_chg_y2}}</td><td>{{business.roe_y3}}</td><td>{{business.roe_chg_y3}}</td><td>{{business.roe_chg_pct}}</td></tr>
+      <tr><td class="bold">GP Margin</td><td>{{business.gp_margin_y1}}</td><td>{{business.gp_margin_y2}}</td><td>{{business.gp_margin_chg_y2}}</td><td>{{business.gp_margin_y3}}</td><td>{{business.gp_margin_chg_y3}}</td><td>{{business.gp_margin_chg_pct}}</td></tr>
+      <tr><td class="bold">NP Margin</td><td>{{business.np_margin_y1}}</td><td>{{business.np_margin_y2}}</td><td>{{business.np_margin_chg_y2}}</td><td>{{business.np_margin_y3}}</td><td>{{business.np_margin_chg_y3}}</td><td>{{business.np_margin_chg_pct}}</td></tr>
+    </table>
+
+    <div class="subheading">Financial Discussion:</div>
+    <div class="box">{{business.financial_discussion}}</div>
+
+    <div class="section-bar">Individual: Income Statement & Personal Balance Sheet</div>
+
+    <div class="footer-note">Format by: Piet Steenkamp</div>
+  </div>
+
+  <!-- PAGE 6 -->
+  <div class="page">
+    <div class="center bold underline" style="font-size:18px; margin-top:8px;">{{borrower.client_group_name}}</div>
+
+    <table class="tight" style="width:78%; margin: 10px auto 18px auto;">
+      <tr>
+        <th colspan="5" class="center">Comparitive Figures</th>
+      </tr>
+      <tr>
+        <th>Date</th>
+        <th>Date</th>
+        <th>Date</th>
+        <th>Date</th>
+        <th>Date</th>
+      </tr>
+      <tr><td>Income<br />{{financials.comp_income_1}}</td><td>{{financials.comp_income_2}}</td><td>{{financials.comp_income_3}}</td><td>{{financials.comp_income_4}}</td><td>{{financials.comp_income_5}}</td></tr>
+      <tr><td>Expenses<br />{{financials.comp_expenses_1}}</td><td>{{financials.comp_expenses_2}}</td><td>{{financials.comp_expenses_3}}</td><td>{{financials.comp_expenses_4}}</td><td>{{financials.comp_expenses_5}}</td></tr>
+      <tr><td class="bold">Surplus / (Shortfall)<br />{{financials.comp_surplus_1}}</td><td>{{financials.comp_surplus_2}}</td><td>{{financials.comp_surplus_3}}</td><td>{{financials.comp_surplus_4}}</td><td>{{financials.comp_surplus_5}}</td></tr>
+      <tr><td colspan="5" style="border:none; height:12px;"></td></tr>
+      <tr><td>Assets<br />{{financials.comp_assets_1}}</td><td>{{financials.comp_assets_2}}</td><td>{{financials.comp_assets_3}}</td><td>{{financials.comp_assets_4}}</td><td>{{financials.comp_assets_5}}</td></tr>
+      <tr><td>Liabilities<br />{{financials.comp_liabilities_1}}</td><td>{{financials.comp_liabilities_2}}</td><td>{{financials.comp_liabilities_3}}</td><td>{{financials.comp_liabilities_4}}</td><td>{{financials.comp_liabilities_5}}</td></tr>
+      <tr><td class="bold">Surplus / (Shortfall)<br />{{financials.comp_nav_1}}</td><td>{{financials.comp_nav_2}}</td><td>{{financials.comp_nav_3}}</td><td>{{financials.comp_nav_4}}</td><td>{{financials.comp_nav_5}}</td></tr>
+    </table>
+
+    <ul>
+      <li>The client’s latest income statement indicates a monthly surplus of N$ {{financials.monthly_surplus}} after all expenses have been paid.</li>
+      <li><span class="highlight">If the client’s monthly surplus is substantial, please insert comments on your discussion with the client here w.r.t. how this surplus is saved or utilized. If not comments are to be made here, please delete this bullet point. (Also remove all highlights from the document)</span></li>
+      <li>The latest signed PBS dated {{financials.pbs_date}} not older than 3 months, indicates that the client has a NAV surplus of N$ {{financials.nav_surplus}}.</li>
+      <li>When applying a Managers Estimate, a NAV of N$ {{financials.managers_estimate_nav}} has been derived.</li>
+    </ul>
+
+    <div class="center bold" style="margin:18px 0;">(INSERT ACCOUNT PROFIT STATS HERE)</div>
+
+    <div class="subheading underline">Acc. T/O Stats</div>
+    <table class="no-border" style="width:60%;">
+      <tr>
+        <td>Account Credits</td>
+        <td>: N$ {{account_stats.credits_per_year}} per year</td>
+        <td>: N$ {{account_stats.credits_per_month}} per month average</td>
+      </tr>
+      <tr>
+        <td>Account Debits</td>
+        <td>: N$ {{account_stats.debits_per_year}} per year</td>
+        <td>: N$ {{account_stats.debits_per_month}} per month average</td>
+      </tr>
+    </table>
+
+    <div style="margin-top:12px;">
+      Looking at the account turnover stats we can see that this is roughly in line with the income that the client has declared.
+    </div>
+
+    <div class="highlight" style="display:inline;">
+      Looking at the account turnover stats we can see that the account turnover does not match the figures provided by the client. Discussion around this has revealed the following factors influenced the stats, which needs to be considered;
+    </div>
+    <ul>
+      <li>The client receives bonus</li>
+      <li>The client gets dividends paid to him from xxx</li>
+      <li>Large payments were made to xxx</li>
+      <li>Etc.</li>
+    </ul>
+
+    <div class="section-bar">Repayment Ability</div>
+
+    <div style="margin:10px 0;">
+      As per the table below, the proposed installment of the facilities requested will amount to <span class="bold">±N$ {{repayment.proposed_installment}} per month.</span><br />
+      When applying a stress test to Prime +2% on the same facility the installment comes to N$ {{repayment.stress_test_installment}} per month<br />
+      Total monthly debt obligation with the stress tested installment amount to <span class="bold">±N$ {{repayment.total_monthly_debt_obligation}} per month</span>
+    </div>
+
+    <div class="two-col">
+      <div>
+        <table class="tight calc-table">
+          <tr>
+            <th style="width:8%;">No</th>
+            <th style="width:42%;">Description</th>
+            <th style="width:35%;">Data</th>
+            <th style="width:15%;">Calculation</th>
+          </tr>
+          <tr><td>1</td><td>Loan Amount</td><td class="right">{{repayment.loan_amount}}</td><td>input</td></tr>
+          <tr><td>2</td><td>Deposit</td><td class="right">{{repayment.deposit}}</td><td>input</td></tr>
+          <tr><td>3</td><td>Term (Months)</td><td class="right">{{repayment.term_months}}</td><td>input</td></tr>
+          <tr><td>4</td><td>Interest Rate</td><td class="right">{{repayment.interest_rate}}</td><td>input</td></tr>
+          <tr><td>5</td><td>Provision for charges</td><td class="right">{{repayment.provision_for_charges}}</td><td>input</td></tr>
+          <tr><td>6</td><td class="bold">Finance Amount</td><td class="right bold">{{repayment.finance_amount}}</td><td>1+2</td></tr>
+          <tr><td>7</td><td class="bold">Installment</td><td class="right bold" style="color:#d60000;">{{repayment.installment}}</td><td>3,4,6</td></tr>
+          <tr><td>8</td><td>Deposit %</td><td class="right">{{repayment.deposit_percent}}</td><td>2÷1</td></tr>
+          <tr><td>9</td><td>Loan at end of period</td><td class="right">{{repayment.loan_end_period}}</td><td>3x7</td></tr>
+          <tr><td>10</td><td>Interest Income</td><td class="right">{{repayment.interest_income}}</td><td>9-6</td></tr>
+        </table>
+      </div>
+
+      <div>
+        <table class="tight calc-table">
+          <tr><th colspan="2" class="center highlight">STRESS TEST OF LOAN</th></tr>
+          <tr><td>Loan Amount</td><td class="right">{{repayment.stress_loan_amount}}</td></tr>
+          <tr><td>Deposit</td><td class="right">{{repayment.stress_deposit}}</td></tr>
+          <tr><td>Term (Months)</td><td class="right">{{repayment.stress_term_months}}</td></tr>
+          <tr><td class="highlight">Stress Tested +2%</td><td class="right">{{repayment.stress_rate}}</td></tr>
+          <tr><td>Provision for charges</td><td class="right">{{repayment.stress_provision_for_charges}}</td></tr>
+          <tr><td class="bold">Finance Amount</td><td class="right bold">{{repayment.stress_finance_amount}}</td></tr>
+          <tr><td class="bold">Installment</td><td class="right bold" style="color:#d60000;">{{repayment.stress_installment}}</td></tr>
+          <tr><td>Deposit %</td><td class="right">{{repayment.stress_deposit_percent}}</td></tr>
+          <tr><td>Loan at end of period</td><td class="right">{{repayment.stress_loan_end_period}}</td></tr>
+          <tr><td>Interest Income</td><td class="right">{{repayment.stress_interest_income}}</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="spacer-20"></div>
+
+    <div style="width:340px;">
+      <div class="box">
+        <div class="center bold underline" style="font-size:16px; margin-bottom:10px;">Overdraft interest calculator:</div>
+        <table class="no-border" style="width:100%;">
+          <tr><td>Limit amount:</td><td class="right">{{overdraft.limit_amount}}</td></tr>
+          <tr><td>Interest rate:</td><td class="right">{{overdraft.interest_rate}}</td></tr>
+          <tr><td>*Interest per year:</td><td class="right">{{overdraft.interest_per_year}}</td></tr>
+          <tr><td>*Interest per month:</td><td class="right grey bold">{{overdraft.interest_per_month}}</td></tr>
+          <tr><td>*Interest per day:</td><td class="right">{{overdraft.interest_per_day}}</td></tr>
+        </table>
+        <div class="small center" style="margin-top:10px;">
+          This calculator assumes 100% utilization<br />
+          - Approximately
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-note">Format by: Piet Steenkamp</div>
+  </div>
+
+  <!-- PAGE 7 -->
+  <div class="page">
+    <div class="center bold" style="font-size:18px;">Stress Test - All facilities held by client:</div>
+
+    <table class="tight" style="width:78%; margin: 8px auto 0 auto;">
+      <tr class="green">
+        <th style="width:30%;">Account / Reference / Description</th>
+        <th style="width:14%;">Current Outstanding Balance</th>
+        <th style="width:14%;">Current Rate</th>
+        <th style="width:12%;">Remaining Term</th>
+        <th style="width:15%;">CALC: Current Installment</th>
+        <th style="width:15%;">CALC: Stress Test installment (+2%)</th>
+      </tr>
+      {{#stress_table.rows}}
+      <tr>
+        <td>{{description}}</td>
+        <td class="right">{{balance}}</td>
+        <td class="right">{{current_rate}}</td>
+        <td class="center">{{remaining_term}}</td>
+        <td class="right light-green">{{current_installment}}</td>
+        <td class="right light-green">{{stress_installment}}</td>
+      </tr>
+      {{/stress_table.rows}}
+      <tr class="green bold">
+        <td>Totals</td>
+        <td class="right">{{stress_table.total_balance}}</td>
+        <td></td>
+        <td></td>
+        <td class="right">{{stress_table.total_current_installment}}</td>
+        <td class="right">{{stress_table.total_stress_installment}}</td>
+      </tr>
+    </table>
+
+    <div class="bold" style="margin:2px auto 18px auto; width:78%;">
+      Stress test impact: <span style="display:inline-block; min-width:80px; text-align:right;">{{stress_table.impact}}</span>
+    </div>
+
+    <div style="margin-top:12px;">
+      <span class="bold">Disclaimer:</span>
+      Please note that the figures in the table above might have been manipulated to some degree w.r.t. to the terms or rates to align with the current confirmed installment that the client is servicing. The information is merely to give an indication of the changes in installment in the event of unexpected increased interest rate hikes. Please do not consider the terms nor the rates of other banks or vehicles with RV’s as accurate, as we only have a few parameters available when making these calculations.
+    </div>
+
+    <div style="margin-top:18px;">
+      Having perused the client’s income statement in the previous section, I am confident that the client will be able to service the additional installment and will still have a monthly surplus of N$ {{repayment.remaining_surplus}} after the loan installment and existing debt has been paid.
+    </div>
+
+    <div class="section-bar">Previous Approval Conditions</div>
+    <div class="box">
+      Screenshot previous approval conditions here.<br />
+      Make comments on the conditions, i.e. all conditions were met and in legal order / items outstanding, comment on them.<br /><br />
+      {{previous_conditions.commentary}}
+    </div>
+
+    <div class="section-bar">Recommendation & Motivation</div>
+    <div class="highlight bold">Please note that this template should be customized and tailored to the specific details and circumstances of each client.</div>
+
+    <div style="margin-top:14px;">
+      Based on the information provided, I recommend the approval of the facility as sought and base the recommendation on the following factors:
+    </div>
+
+    <ol style="margin-top:10px;">
+      <li><span class="bold">Affordability:</span> A thorough analysis of the client's financial position indicates that they have sufficient income to comfortably meet the proposed repayment obligations. The requested facility aligns with their income and expense profile, ensuring affordability and minimizing the risk of default.</li>
+      <li><span class="bold">Strong Balance Sheet:</span> The client possesses a strong balance sheet with assets that can serve as collateral, providing added security for the requested facility. This strengthens their creditworthiness and mitigates potential risks associated with the loan.</li>
+      <li><span class="bold">Clean Credit Record:</span> The client has maintained a clean credit record, demonstrating a responsible approach to credit management. Their history of timely repayments and absence of negative credit incidents further supports their creditworthiness and reduces the likelihood of default.</li>
+      <li><span class="bold">Primary Banking Relationship:</span> The client has expressed their intent to establish NBN as their primary bank. This signifies their commitment and loyalty to our institution, enhancing the long-term relationship potential. Consolidating their banking activities with NBN offers convenience, streamlines financial management, and strengthens the overall customer relationship.</li>
+      <li><span class="bold">Additional Relationship Opportunities:</span> By approving the requested facility, we not only meet the immediate financial needs of the client but also create opportunities for further engagement. This includes exploring additional products and services that align with their financial goals, such as investment solutions, insurance coverage, and wealth management options.</li>
+      <li><span class="bold">Potential for Business Growth:</span> Supporting the client's financial aspirations contributes to their overall growth and success. By providing the necessary facilities, we demonstrate our commitment to helping clients achieve their financial objectives, positioning our institution as a trusted partner for future business opportunities.</li>
+      <li><span class="bold">Competitive Advantage:</span> Approving the requested facility showcases our institution's willingness to meet the unique needs of our clients. This competitive advantage positions us as a reliable and supportive financial partner, potentially attracting more customers seeking comprehensive banking solutions.</li>
+      <li><span class="bold">Stable Employment and Income:</span> The client's stable employment history and consistent income source provide reassurance regarding their ability to meet the repayment obligations. This stability minimizes the risk of income disruptions and enhances the client's capacity to honor their financial commitments.</li>
+      <li><span class="bold">Long-Term Relationship Potential:</span> The client's intention to establish a long-term relationship with our institution indicates their trust and confidence in our services. By approving the requested facility, we not only meet their immediate financial needs but also create the foundation for ongoing collaboration and future business opportunities.</li>
+      <li><span class="bold">Alignment with Risk Appetite:</span> The requested facility aligns with our institution's risk appetite and lending policies. The proposed terms and conditions are within acceptable risk parameters, ensuring a balanced approach between meeting the client's needs and mitigating potential credit risks.</li>
+      <li><span class="bold">Financial Planning and Advisory Services:</span> By approving the facility, we can offer the client access to our comprehensive financial planning and advisory services.</li>
+    </ol>
+
+    <div class="footer-note">Format by: Piet Steenkamp</div>
+  </div>
+
+  <!-- PAGE 8 -->
+  <div class="page">
+    <div style="margin-top:8px;">
+      services. This includes personalized guidance on wealth management, investment strategies, and risk mitigation, providing added value to the client and deepening our relationship.
+    </div>
+
+    <ol start="12">
+      <li><span class="bold">Positive Market Outlook:</span> The client's financial goals and investment opportunities align with a positive market outlook, which enhances the viability and potential return on the requested facility. This alignment increases the probability of a successful outcome for both the client and our institution.</li>
+      <li><span class="bold">Diversification of Client Base:</span> Approving the requested facility allows us to diversify our client base and expand our market reach. By catering to a broader range of customer profiles, we can mitigate concentration risk and adapt to changing market dynamics, ensuring the long-term sustainability of our institution.</li>
+      <li><span class="bold">Competitive Interest Rates and Terms:</span> The interest rates and terms offered in the facility are competitive within the market. This positions our institution as an attractive choice for clients seeking favorable lending conditions, enhancing our competitive advantage and potentially attracting more customers.</li>
+      <li><span class="bold">Supporting Economic Growth:</span> By providing the requested facility, we contribute to the economic growth and development of our community. The funds will be utilized by the client for productive purposes, such as business expansion, property acquisition, or investment, stimulating economic activity and creating employment opportunities.</li>
+    </ol>
+
+    <div class="spacer-20"></div>
+
+    <div>We note the following aspects of concern on this client’s application:</div>
+    <ol style="margin-top:12px;">
+      <li><span class="bold">Debt Exposure:</span> Although the client's overall debt exposure is manageable and within acceptable limits, it is important to consider the cumulative effect of the requested facility on their debt-to-income ratio. A thorough analysis of their repayment capacity and ongoing financial obligations should be conducted to ensure that the additional debt does not strain their financial stability.</li>
+      <li><span class="bold">Market Volatility and Risk:</span> The proposed facility is subject to market risks, such as interest rate fluctuations or asset price volatility. While the client's investment plans may be well-founded, it is essential to highlight the inherent risks associated with their intended use of the funds and the potential impact on their ability to repay the facility.</li>
+      <li><span class="bold">Changing Economic Landscape:</span> The client's financial goals and income sources may be influenced by the evolving economic landscape. Factors such as inflation, changes in industry dynamics, or regulatory developments can impact their ability to generate sufficient income or maintain their desired level of financial stability. A comprehensive risk assessment should be conducted to evaluate the potential impact of these factors.</li>
+      <li><span class="bold">Collateral Valuation and Risk:</span> In cases where the facility is secured by collateral, such as property or assets, there may be a concern regarding the valuation and risk associated with the collateral. A thorough appraisal and evaluation of the collateral should be performed to ascertain its current market value and mitigate any potential loss in the event of default.</li>
+      <li><span class="bold">External Factors and Contingencies:</span> External factors beyond the client's control, such as natural disasters, political instability, or global economic downturns, can significantly impact their financial situation. It is important to acknowledge these potential contingencies and assess their potential impact on the client's ability to meet their obligations under the proposed facility.</li>
+    </ol>
+
+    <div class="spacer-20"></div>
+
+    <div class="bold">Fees & Charges:</div>
+    <div class="spacer-8"></div>
+    <table class="no-border" style="width:65%;">
+      <tr><td>OD Application Fee</td><td>: N$ {{fees.od_application_fee}} (Private Banking <span class="bold">Arrangement Fee</span>)</td></tr>
+      <tr><td>OD Review Fee</td><td>: N$ {{fees.od_review_fee}} (Private Banking <span class="bold">Review Fee</span>)</td></tr>
+      <tr><td>Temp OD Fee</td><td>: N$ {{fees.temp_od_fee}}</td></tr>
+      <tr><td>ABF / PL Fee</td><td>: N$ {{fees.abf_pl_fee}}</td></tr>
+      <tr><td>Credit Card Fee</td><td>: N$ {{fees.credit_card_fee}} annually (VISA Platinum)</td></tr>
+    </table>
+
+    <div class="spacer-20"></div>
+    <div class="bold">{{consultant.name}}</div>
+    <div class="bold">Relationship Manager</div>
+
+    <div class="footer-note">Format by: Piet Steenkamp</div>
+  </div>
+
+  <!-- SIGNATURE PAGE -->
+  <div class="page">
+    <div class="section-bar">Client Declaration & Signatures</div>
+
+    <div style="margin: 12px 0; font-size: 12px;">
+      I, the undersigned, hereby confirm that all information provided in this Vehicle Asset Finance application is true, accurate and complete to the best of my knowledge. I confirm that all documents submitted are authentic and have not been altered or falsified. I authorise Nedbank Namibia Limited to conduct any enquiries deemed necessary to process this application and I authorise a debit order against the account specified in this application for the monthly instalment amount as agreed.
+    </div>
+
+    <table class="tight" style="margin-top: 16px;">
+      <tr>
+        <td style="width: 50%; vertical-align: bottom; padding-bottom: 4px;">
+          <div class="bold">Applicant Signature:</div>
+          <div style="min-height: 80px; border: 1px solid #aaa; padding: 4px; margin-top: 6px; background: #fafafa;">
+            {{{signatures.signatures_applicant_signature}}}
+          </div>
+          <div style="margin-top: 6px;">
+            <span class="bold">Name:</span> {{applicant.identity_first_name}} {{applicant.identity_last_name}}
+          </div>
+          <div style="margin-top: 4px;">
+            <span class="bold">ID Number:</span> {{applicant.identity_id_number}}
+          </div>
+          <div style="margin-top: 4px;">
+            <span class="bold">Date:</span> {{applicant.signatures_applicant_signature_date}}
+          </div>
+        </td>
+        <td style="width: 50%; vertical-align: bottom; padding-bottom: 4px;">
+          <div class="bold">Consultant / Banker Signature:</div>
+          <div style="min-height: 80px; border: 1px solid #aaa; padding: 4px; margin-top: 6px; background: #fafafa;">
+            {{{signatures.signatures_consultant_signature}}}
+          </div>
+          <div style="margin-top: 6px;">
+            <span class="bold">Name:</span> {{consultant.name}}
+          </div>
+          <div style="margin-top: 4px;">
+            <span class="bold">Staff Code:</span> {{applicant.banker_info_banker_cc_number}}
+          </div>
+          <div style="margin-top: 4px;">
+            <span class="bold">Date:</span> {{applicant.signatures_consultant_signature_date}}
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <div class="footer-note">Format by: Piet Steenkamp</div>
+  </div>
+
+  <!-- PAGE 9 -->
+  <div class="page">
+    <div class="section-bar">Credit Recommendation:</div>
+    <div class="box">{{credit_recommendation.text}}</div>
+
+    <div class="section-bar">Credit Decision</div>
+    <div style="padding:12px 8px 0 8px;">
+      <div style="font-size:18px;">Decision: {{decision.status}}</div>
+
+      <div class="spacer-20"></div>
+      <div class="signature-line" style="width:170px;"></div>
+      <div style="font-size:16px;">Manager: Credit</div>
+      <div style="font-size:16px;">Date: {{decision.decision_date}}</div>
+    </div>
+  </div>
+
+  <!-- PAGE 10 -->
+  <div class="page decision-page">
+    <div class="center bold underline" style="font-size:20px;">Nedbank Namibia Limited</div>
+    <div class="center bold underline" style="font-size:18px;">Credit Department</div>
+    <div class="center bold underline" style="font-size:22px; margin-bottom:16px;">Decision Page</div>
+
+    <div class="decision-label">Applicant:</div>
+
+    <table class="no-border" style="width:100%; font-size:15px;">
+      <tr>
+        <td style="width:16%;">Group:</td>
+        <td style="width:50%;"><span class="line long">{{decision_page.group}}</span></td>
+        <td style="width:34%;"></td>
+      </tr>
+      <tr>
+        <td>Client:</td>
+        <td><span class="line long">{{decision_page.client}}</span></td>
+        <td></td>
+      </tr>
+      <tr><td colspan="3" style="height:10px;"></td></tr>
+      <tr>
+        <td>Risk Rating:</td>
+        <td><span class="line medium">{{decision_page.risk_rating}}</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td>ROE:</td>
+        <td><span class="line medium">{{decision_page.roe}}</span></td>
+        <td></td>
+      </tr>
+    </table>
+
+    <div class="spacer-20"></div>
+
+    <div class="two-col">
+      <div>
+        <div style="font-size:16px;">Nedbank Namibia Limit: <span class="line medium">{{decision_page.nbn_limit}}</span></div>
+        <div style="font-size:16px;">Nedbank Namibia<br />Collateral Advance value: <span class="line medium">{{decision_page.nbn_collateral_advance}}</span></div>
+      </div>
+      <div>
+        <div style="font-size:16px;">Nedbank Group Limit: <span class="line medium">{{decision_page.group_limit}}</span></div>
+        <div style="font-size:16px;">Nedbank Group<br />Collateral Advance value: <span class="line medium">{{decision_page.group_collateral_advance}}</span></div>
+      </div>
+    </div>
+
+    <div class="spacer-20"></div>
+
+    <table class="tight">
+      <tr>
+        <th style="width:38%;">Application Specific</th>
+        <th colspan="3" class="center">Bank Facilities</th>
+        <th colspan="3" class="center">Asset Based Facilities</th>
+      </tr>
+      <tr>
+        <th>N$ '000</th>
+        <th style="width:9%;">OD</th>
+        <th style="width:9%;">CrC</th>
+        <th style="width:9%;">LG</th>
+        <th style="width:9%;">TL</th>
+        <th style="width:9%;">ABF</th>
+        <th style="width:9%;">RHL</th>
+      </tr>
+      <tr>
+        <td>Facility Applied for:</td>
+        <td>{{decision_page.facility_od}}</td>
+        <td>{{decision_page.facility_crc}}</td>
+        <td>{{decision_page.facility_lg}}</td>
+        <td>{{decision_page.facility_tl}}</td>
+        <td>{{decision_page.facility_abf}}</td>
+        <td>{{decision_page.facility_rhl}}</td>
+      </tr>
+      <tr>
+        <td>Application Collateral Advance value:</td>
+        <td>{{decision_page.adv_od}}</td>
+        <td>{{decision_page.adv_crc}}</td>
+        <td>{{decision_page.adv_lg}}</td>
+        <td>{{decision_page.adv_tl}}</td>
+        <td>{{decision_page.adv_abf}}</td>
+        <td>{{decision_page.adv_rhl}}</td>
+      </tr>
+    </table>
+
+    <div class="spacer-20"></div>
+
+    <div class="two-col" style="font-size:16px;">
+      <div>
+        <span class="bold underline">Presented by:</span>
+        <span class="line medium">{{decision_page.presented_by}}</span>
+      </div>
+      <div>
+        <span class="bold underline">Date:</span>
+        <span class="line medium">{{decision_page.presented_date}}</span>
+      </div>
+    </div>
+
+    <div class="spacer-20"></div>
+
+    <div style="font-size:16px;" class="bold underline">Invitees Present:</div>
+    <div class="two-col" style="font-size:16px; margin-top:6px;">
+      <div>Relationship Manager: <span class="line medium">{{decision_page.relationship_manager}}</span></div>
+      <div>Credit Manager: <span class="line medium">{{decision_page.credit_manager}}</span></div>
+    </div>
+
+    <div class="decision-label">Decision:</div>
+
+    <div style="font-size:20px; margin-bottom:10px;">
+      The following was {{decision_page.decision_text}}
+    </div>
+
+    <div class="dashed-area">
+      <ul>
+        {{#decision_page.decision_points}}
+        <li>{{.}}</li>
+        {{/decision_page.decision_points}}
+      </ul>
+    </div>
+
+    <div class="dashed-area">
+      <div class="bold" style="font-size:16px;">Subject to (Conditions to be perfected before limit load/fund execution):</div>
+      <ul>
+        {{#decision_page.conditions_before_disbursement}}
+        <li>{{.}}</li>
+        {{/decision_page.conditions_before_disbursement}}
+      </ul>
+    </div>
+
+    <div style="margin-top:18px;">
+      <div class="bold" style="font-size:16px;">Collateral to be perfected:</div>
+      <ul>
+        {{#decision_page.collateral_to_be_perfected}}
+        <li>{{.}}</li>
+        {{/decision_page.collateral_to_be_perfected}}
+      </ul>
+    </div>
+
+    <div class="footer-note">Format by: Piet Steenkamp</div>
+  </div>
+
+</body>
+</html>

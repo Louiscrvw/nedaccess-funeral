@@ -16,7 +16,7 @@ import {
   CircularProgress,
   Divider
 } from '@mui/material';
-import { api } from '../../lib/api';
+import { api, LookupsApi } from '../../lib/api';
 
 interface IdentityData {
   title?: string;
@@ -63,12 +63,15 @@ interface CountryOption {
 export default function IdentityEntryStep({ data, onChange, docType }: IdentityEntryStepProps) {
   const [countries, setCountries] = useState<CountryOption[]>([]);
   const [loadingCountries, setLoadingCountries] = useState(true);
+  const [residenceOptions, setResidenceOptions] = useState<CountryOption[]>([]);
+  const [titleOptions, setTitleOptions] = useState<CountryOption[]>([]);
+  const [maritalStatusOptions, setMaritalStatusOptions] = useState<CountryOption[]>([]);
+  const [qualificationOptions, setQualificationOptions] = useState<CountryOption[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const isPassport = docType === 'passport';
 
   useEffect(() => {
-    // Fetch countries from dropdown API
     const fetchCountries = async () => {
       try {
         setLoadingCountries(true);
@@ -82,7 +85,33 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
       }
     };
 
+    const fetchResidenceOptions = async () => {
+      try {
+        const response = await api.get('/lookups/residence_status');
+        setResidenceOptions(response.data || []);
+      } catch (err) {
+        console.error('Failed to load residence status options:', err);
+      }
+    };
+
+    const fetchLookups = async () => {
+      try {
+        const [titleRes, maritalRes, qualRes] = await Promise.all([
+          LookupsApi.list('title'),
+          LookupsApi.list('marital_status'),
+          LookupsApi.list('qualification_level'),
+        ]);
+        setTitleOptions(titleRes.data || []);
+        setMaritalStatusOptions(maritalRes.data || []);
+        setQualificationOptions(qualRes.data || []);
+      } catch (err) {
+        console.error('Failed to load lookups:', err);
+      }
+    };
+
     fetchCountries();
+    fetchResidenceOptions();
+    fetchLookups();
   }, []);
 
   const handleChange = (field: keyof IdentityData, value: any) => {
@@ -139,12 +168,9 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
             label="Title"
           >
             <MenuItem value="">Select title</MenuItem>
-            <MenuItem value="Mr">Mr</MenuItem>
-            <MenuItem value="Mrs">Mrs</MenuItem>
-            <MenuItem value="Ms">Ms</MenuItem>
-            <MenuItem value="Miss">Miss</MenuItem>
-            <MenuItem value="Dr">Dr</MenuItem>
-            <MenuItem value="Prof">Prof</MenuItem>
+            {titleOptions.map((t) => (
+              <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>
+            ))}
           </Select>
         </FormControl>
 
@@ -183,7 +209,7 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
           type="date"
           value={data.dateOfBirth}
           onChange={(e) => handleChange('dateOfBirth', e.target.value)}
-          InputLabelProps={{ shrink: true }}
+          slotProps={{ inputLabel: { shrink: true } }}
           size="small"
           helperText={age !== null ? `Age: ${age} years` : ''}
           error={isUnder18}
@@ -263,11 +289,10 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
             }}
             label="Marital Status"
           >
-            <MenuItem value="SINGLE">Single</MenuItem>
-            <MenuItem value="MARRIED">Married</MenuItem>
-            <MenuItem value="DIVORCED">Divorced</MenuItem>
-            <MenuItem value="WIDOWED">Widowed</MenuItem>
-            <MenuItem value="SEPARATED">Separated</MenuItem>
+            <MenuItem value="">Select status</MenuItem>
+            {maritalStatusOptions.map((ms) => (
+              <MenuItem key={ms.value} value={ms.value.toUpperCase()}>{ms.label}</MenuItem>
+            ))}
           </Select>
         </FormControl>
 
@@ -278,10 +303,10 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
             onChange={(e) => handleChange('qualificationLevel', e.target.value)}
             label="Qualification Level"
           >
-            <MenuItem value="Graduate">Graduate</MenuItem>
-            <MenuItem value="Other">Other</MenuItem>
-            <MenuItem value="Postgraduate degree (Other)">Postgraduate degree (Other)</MenuItem>
-            <MenuItem value="Postgraduate degree in a specialised field">Postgraduate degree in a specialised field</MenuItem>
+            <MenuItem value="">Not specified</MenuItem>
+            {qualificationOptions.map((q) => (
+              <MenuItem key={q.value} value={q.value}>{q.label}</MenuItem>
+            ))}
           </Select>
         </FormControl>
 
@@ -292,7 +317,7 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
         </Typography>
 
         <FormControl component="fieldset" required>
-          <FormLabel component="legend">Do you hold multiple citizenships? *</FormLabel>
+          <FormLabel component="legend">Do you hold multiple citizenships?</FormLabel>
           <RadioGroup
             row
             value={data.hasMultipleCitizenships === undefined ? '' : data.hasMultipleCitizenships ? 'yes' : 'no'}
@@ -304,7 +329,7 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
         </FormControl>
 
         <FormControl component="fieldset" required>
-          <FormLabel component="legend">Are you a US Citizen? *</FormLabel>
+          <FormLabel component="legend">Are you a US Citizen?</FormLabel>
           <RadioGroup
             row
             value={data.isUsCitizen === undefined ? '' : data.isUsCitizen ? 'yes' : 'no'}
@@ -316,7 +341,7 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
         </FormControl>
 
         <FormControl component="fieldset" required>
-          <FormLabel component="legend">Do you have any Tax obligations, Tax liabilities or Tax outside of Namibia? *</FormLabel>
+          <FormLabel component="legend">Do you have any Tax obligations, Tax liabilities or Tax outside of Namibia?</FormLabel>
           <RadioGroup
             row
             value={data.hasForeignTaxObligations === undefined ? '' : data.hasForeignTaxObligations ? 'yes' : 'no'}
@@ -404,9 +429,27 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
                     required
                     label="Spouse ID Number"
                     value={data.spouseIdNumber || ''}
-                    onChange={(e) => handleChange('spouseIdNumber', e.target.value)}
+                    onChange={(e) => {
+                      const numericValue = e.target.value.replace(/\D/g, '');
+                      const limitedValue = numericValue.slice(0, 11);
+                      const currentYearLast2 = new Date().getFullYear() % 100;
+                      const updates: Partial<IdentityData> = { spouseIdNumber: limitedValue };
+                      if (limitedValue.length >= 6) {
+                        const yy = limitedValue.slice(0, 2);
+                        const mm = limitedValue.slice(2, 4);
+                        const dd = limitedValue.slice(4, 6);
+                        const fullYear = parseInt(yy, 10) > currentYearLast2 ? `19${yy}` : `20${yy}`;
+                        const month = parseInt(mm, 10);
+                        const day = parseInt(dd, 10);
+                        if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+                          updates.spouseDateOfBirth = `${fullYear}-${mm}-${dd}`;
+                        }
+                      }
+                      onChange({ ...data, ...updates });
+                    }}
                     size="small"
-                    helperText="Format: YYMMDD#####"
+                    helperText="Auto-fills Date of Birth — Namibian ID format: YYMMDD##### (11 digits)"
+                    inputProps={{ maxLength: 11, inputMode: 'numeric' }}
                   />
 
                   <TextField
@@ -416,7 +459,7 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
                     type="date"
                     value={data.spouseDateOfBirth || ''}
                     onChange={(e) => handleChange('spouseDateOfBirth', e.target.value)}
-                    InputLabelProps={{ shrink: true }}
+                    slotProps={{ inputLabel: { shrink: true } }}
                     size="small"
                   />
                 </Stack>
@@ -457,10 +500,10 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
             onChange={(e) => handleChange('residenceStatus', e.target.value)}
             label="Residence Status"
           >
-            <MenuItem value="CITIZEN">Citizen</MenuItem>
-            <MenuItem value="PERMANENT_RESIDENT">Permanent Resident</MenuItem>
-            <MenuItem value="TEMPORARY_RESIDENT">Temporary Resident</MenuItem>
-            <MenuItem value="WORK_PERMIT">Work Permit</MenuItem>
+            <MenuItem value="">Select status</MenuItem>
+            {residenceOptions.map(opt => (
+              <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+            ))}
           </Select>
         </FormControl>
 
@@ -478,7 +521,7 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
               type="date"
               value={data.passportIssueDate || ''}
               onChange={(e) => handleChange('passportIssueDate', e.target.value)}
-              InputLabelProps={{ shrink: true }}
+              slotProps={{ inputLabel: { shrink: true } }}
               size="small"
             />
 
@@ -489,7 +532,7 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
               type="date"
               value={data.passportExpiryDate || ''}
               onChange={(e) => handleChange('passportExpiryDate', e.target.value)}
-              InputLabelProps={{ shrink: true }}
+              slotProps={{ inputLabel: { shrink: true } }}
               size="small"
             />
 

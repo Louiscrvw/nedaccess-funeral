@@ -8,7 +8,7 @@ import { validateCountry } from '../services/dropdownValidation';
 import { validateFileType } from '../utils/fileValidation';
 import { sanitizeFilename } from '../utils/filenameSanitizer';
 import { scanFileContent } from '../utils/contentScanner';
-import { users as QUsers, agentKyc as QAgentKyc, identities as QIdentities, kycDocuments as QKycDocuments } from '../queries';
+import { users as QUsers, agentKyc as QAgentKyc, identities as QIdentities, kycDocuments as QKycDocuments, kycSessions as QKycSessions } from '../queries';
 
 const router = Router();
 
@@ -51,7 +51,7 @@ const runKycSchema = z.object({
     // Extended identity fields (REQUIRED)
     maritalStatus: z.enum(['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED', 'SEPARATED']),
     qualificationLevel: z.enum(['Graduate', 'Other', 'Postgraduate degree (Other)', 'Postgraduate degree in a specialised field']),
-    residenceStatus: z.enum(['CITIZEN', 'PERMANENT_RESIDENT', 'WORK_PERMIT', 'VISITOR']),
+    residenceStatus: z.enum(['C', 'PR', 'TR', 'NR', 'WP']),
     placeOfBirth: z.string().optional(),
     countryOfBirth: z.string().optional().refine(
       async (val) => !val || await validateCountry(val),
@@ -127,6 +127,7 @@ const runKycSchema = z.object({
   employment: z.object({
     employmentStatus: z.enum(['EMPLOYED', 'SELF_EMPLOYED', 'UNEMPLOYED', 'RETIRED', 'STUDENT']),
     occupation: z.string().optional(),
+    designation: z.string().max(200).optional(),
     employerName: z.string().optional(),
     incomeFrequency: z.string().optional(),
     totalMonthlyIncome: z.number().optional(),
@@ -506,7 +507,11 @@ router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin', 'op
         docKey: docKeyFromRole,
         oldDocumentId: oldDocId
       });
-      
+
+      // NULL out FK references in kyc_sessions before deleting to avoid constraint violations
+      for (const col of ['id_front_doc_id', 'id_back_doc_id', 'selfie_doc_id', 'id_hold_doc_id'] as const) {
+        await QKycSessions.clearKycSessionDocumentReference(0, col, oldDocId);
+      }
       await QKycDocuments.deleteKycDocumentsByIds([oldDocId]);
       
       await audit({

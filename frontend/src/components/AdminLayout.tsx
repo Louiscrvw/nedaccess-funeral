@@ -22,6 +22,7 @@ export function AdminLayout({ children }: PropsWithChildren) {
   const showSftpExports = canViewSftpExports(user);
 
   const adminNav = [
+    { label: 'Dashboard', path: '/admin/dashboard' },
     { label: 'Submitted Apps', path: '/admin/applications/submitted' },
     { label: 'Income Verifications', path: '/admin/income-verifications' },
     { label: 'KYC Reviews', path: '/admin/kyc-reviews' },

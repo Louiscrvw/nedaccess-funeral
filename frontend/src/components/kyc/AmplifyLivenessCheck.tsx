@@ -121,7 +121,20 @@ export function AmplifyLivenessCheck({
         region: session.region 
       });
 
-      // Configure Amplify with session credentials
+      setSessionData(session);
+
+      // Bypass mode: backend created a PASSED session with no real AWS credentials
+      // Skip FaceLivenessDetector and poll for the pre-seeded result directly
+      if (!session.credentials) {
+        console.log('[LIVENESS COMPONENT] Bypass mode detected (credentials: null), auto-completing');
+        setState('analyzing');
+        setProgress(60);
+        setStatusMessage('Completing verification...');
+        await handleAnalysisComplete(session);
+        return;
+      }
+
+      // Configure Amplify with session credentials for real AWS liveness
       Amplify.configure({
         Auth: {
           Cognito: {
@@ -132,7 +145,6 @@ export function AmplifyLivenessCheck({
         },
       });
 
-      setSessionData(session);
       setState('ready');
       setProgress(30);
       setStatusMessage('Session ready. Starting face detection...');
@@ -173,8 +185,10 @@ export function AmplifyLivenessCheck({
   }, []);
 
   // Handle liveness detection completion
-  const handleAnalysisComplete = async () => {
-    if (!sessionData) {
+  // Accepts an optional session override for bypass mode (called before state is set)
+  const handleAnalysisComplete = async (sessionOverride?: LivenessSessionResponse) => {
+    const activeSession = sessionOverride ?? sessionData;
+    if (!activeSession) {
       setError('Session data missing');
       setState('error');
       return;
@@ -186,11 +200,11 @@ export function AmplifyLivenessCheck({
 
     try {
       logger.kyc('Liveness analysis complete, polling for results', {
-        kycSessionId: sessionData.kycSessionId
+        kycSessionId: activeSession.kycSessionId
       });
 
       // Poll backend for results
-      const result = await pollLivenessResult(sessionData.kycSessionId, {
+      const result = await pollLivenessResult(activeSession.kycSessionId, {
         maxAttempts: 20,
         pollInterval: 2000,
         onProgress: (attempt) => {

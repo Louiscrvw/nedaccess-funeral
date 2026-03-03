@@ -7,6 +7,7 @@ import {
 } from '@mui/material';
 import { ExpandMore as ExpandMoreIcon, ExpandLess as ExpandLessIcon } from '@mui/icons-material';
 import { AdminIncomeVerificationApi } from '../../lib/api';
+import { formatDateDMY } from '../../lib/date';
 import { RawTableBlocksView } from './RawTableBlocksView';
 
 interface Props {
@@ -28,7 +29,7 @@ export function TransactionDetailsPanel({ verificationId }: Props) {
   const { rawTableData, allTransactions, calculationBreakdown, detectedBank } = data;
 
   const formatCurrency = (val: number) => `N$ ${val.toLocaleString('en-NA', { minimumFractionDigits: 2 })}`;
-  const formatDate = (date: string) => new Date(date).toLocaleDateString('en-NA');
+  const formatDate = (date: string) => formatDateDMY(date);
 
   return (
     <Stack spacing={3}>

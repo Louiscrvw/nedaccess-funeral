@@ -12,6 +12,7 @@ export interface EmploymentDetailsRow {
   user_id: number;
   employment_status: string | null;
   occupation: string | null;
+  designation: string | null;
   employer_name: string | null;
   income_frequency: string | null;
   total_monthly_income: string | null; // DECIMAL as string

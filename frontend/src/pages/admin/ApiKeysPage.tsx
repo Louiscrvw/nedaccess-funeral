@@ -50,6 +50,7 @@ import {
 } from '@mui/icons-material';
 import { AdminApi } from '../../lib/api';
 import { formatDistanceToNow } from 'date-fns';
+import { formatDateDMY } from '../../lib/date';
 import AdminLayout from '../../components/AdminLayout';
 import { useNavigate } from 'react-router-dom';
 
@@ -129,15 +130,7 @@ function formatLastUsed(date: string | null): string {
 
 function formatDate(date: string | null): string {
   if (!date) return 'Never';
-  try {
-    return new Date(date).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-  } catch {
-    return 'Invalid date';
-  }
+  return formatDateDMY(date) || 'Invalid date';
 }
 
 export default function ApiKeysPage() {

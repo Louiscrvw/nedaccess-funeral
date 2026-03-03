@@ -394,7 +394,7 @@
   {
     "id": null,
     "category": "gender",
-    "value": "Male",
+    "value": "M",
     "label": "Male",
     "is_active": 1,
     "sort_order": 1
@@ -402,10 +402,18 @@
   {
     "id": null,
     "category": "gender",
-    "value": "Female",
+    "value": "F",
     "label": "Female",
     "is_active": 1,
     "sort_order": 2
+  },
+  {
+    "id": null,
+    "category": "gender",
+    "value": "Other",
+    "label": "Other",
+    "is_active": 1,
+    "sort_order": 3
   },
   {
     "id": null,
@@ -946,7 +954,7 @@
   {
     "id": null,
     "category": "employment_type",
-    "value": "CasualWorker",
+    "value": "Casual Worker",
     "label": "Casual worker",
     "is_active": 1,
     "sort_order": 1
@@ -954,7 +962,7 @@
   {
     "id": null,
     "category": "employment_type",
-    "value": "CommissionEarner",
+    "value": "Commission Earner",
     "label": "Commission Earner",
     "is_active": 1,
     "sort_order": 2
@@ -970,7 +978,7 @@
   {
     "id": null,
     "category": "employment_type",
-    "value": "PartTimeWorker",
+    "value": "Part Time Worker",
     "label": "Part Time Worker",
     "is_active": 1,
     "sort_order": 4
@@ -986,7 +994,7 @@
   {
     "id": null,
     "category": "employment_type",
-    "value": "PermanentEmployee",
+    "value": "Permanent Employee",
     "label": "Permanent Employee",
     "is_active": 1,
     "sort_order": 6
@@ -1002,7 +1010,7 @@
   {
     "id": null,
     "category": "employment_type",
-    "value": "SalaryEarner",
+    "value": "Salary Earner",
     "label": "Salary Earner",
     "is_active": 1,
     "sort_order": 8
@@ -1010,7 +1018,7 @@
   {
     "id": null,
     "category": "employment_type",
-    "value": "SelfEmployed",
+    "value": "Self-Employed",
     "label": "Self-Employed",
     "is_active": 1,
     "sort_order": 9
@@ -5369,1963 +5377,67 @@
   },
   {
     "id": null,
-    "category": "occupation",
-    "value": "413",
-    "label": "Entertainer",
+    "category": "employment_status",
+    "value": "EMPLOYED",
+    "label": "Employed",
     "is_active": 1,
     "sort_order": 1
   },
   {
     "id": null,
-    "category": "occupation",
-    "value": "416",
-    "label": "Environmentalist",
+    "category": "employment_status",
+    "value": "SELF_EMPLOYED",
+    "label": "Self-Employed",
     "is_active": 1,
     "sort_order": 2
   },
   {
     "id": null,
-    "category": "occupation",
-    "value": "419",
-    "label": "Estate Agent",
+    "category": "employment_status",
+    "value": "UNEMPLOYED",
+    "label": "Unemployed",
     "is_active": 1,
     "sort_order": 3
   },
   {
     "id": null,
-    "category": "occupation",
-    "value": "424",
-    "label": "Executive Management",
-    "is_active": 1,
-    "sort_order": 4
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "430",
-    "label": "Factory Worker",
-    "is_active": 1,
-    "sort_order": 5
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "432",
-    "label": "Farmer",
-    "is_active": 1,
-    "sort_order": 6
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "447",
-    "label": "Financial Advisor",
-    "is_active": 1,
-    "sort_order": 7
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "451",
-    "label": "Fireman",
-    "is_active": 1,
-    "sort_order": 8
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "452",
-    "label": "First Lady",
-    "is_active": 1,
-    "sort_order": 9
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "456",
-    "label": "Fishery And Related Occupations",
-    "is_active": 1,
-    "sort_order": 10
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "458",
-    "label": "Fitter/Turner",
-    "is_active": 1,
-    "sort_order": 11
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "461",
-    "label": "Florist",
-    "is_active": 1,
-    "sort_order": 12
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "462",
-    "label": "Food & Bvg Prep",
-    "is_active": 1,
-    "sort_order": 13
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "466",
-    "label": "Foreman",
-    "is_active": 1,
-    "sort_order": 14
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "472",
-    "label": "Franchisee",
-    "is_active": 1,
-    "sort_order": 15
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "477",
-    "label": "Furniture Remover",
-    "is_active": 1,
-    "sort_order": 16
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "482",
-    "label": "Gardener",
-    "is_active": 1,
-    "sort_order": 17
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "484",
-    "label": "General Dealer",
-    "is_active": 1,
-    "sort_order": 18
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "489",
-    "label": "Geologist",
-    "is_active": 1,
-    "sort_order": 19
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "503",
-    "label": "Graphic Designer",
-    "is_active": 1,
-    "sort_order": 20
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "505",
-    "label": "Groundsman",
-    "is_active": 1,
-    "sort_order": 21
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "520",
-    "label": "Headmaster",
-    "is_active": 1,
-    "sort_order": 22
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "521",
-    "label": "Health & Nutritionist",
-    "is_active": 1,
-    "sort_order": 23
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "535",
-    "label": "Housewife",
-    "is_active": 1,
-    "sort_order": 24
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "542",
-    "label": "Hunting, Trapping And Related Occ",
-    "is_active": 1,
-    "sort_order": 25
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "548",
-    "label": "Import/Export Trader",
-    "is_active": 1,
-    "sort_order": 26
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "551",
-    "label": "Inspector",
-    "is_active": 1,
-    "sort_order": 27
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "554",
-    "label": "Instructor",
-    "is_active": 1,
-    "sort_order": 28
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "555",
-    "label": "Insurance Broker",
-    "is_active": 1,
-    "sort_order": 29
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "564",
-    "label": "Jeweller",
-    "is_active": 1,
-    "sort_order": 30
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "566",
-    "label": "Journalist",
-    "is_active": 1,
-    "sort_order": 31
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "568",
-    "label": "Judge",
-    "is_active": 1,
-    "sort_order": 32
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "576",
-    "label": "Labourer",
-    "is_active": 1,
-    "sort_order": 33
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "579",
-    "label": "Lawyer",
-    "is_active": 1,
-    "sort_order": 34
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "582",
-    "label": "Lecturer",
-    "is_active": 1,
-    "sort_order": 35
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "587",
-    "label": "Librarian",
-    "is_active": 1,
-    "sort_order": 36
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "593",
-    "label": "Lodging And Related Svc Occupation",
-    "is_active": 1,
-    "sort_order": 37
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "598",
-    "label": "Machine Trades Occup Nec",
-    "is_active": 1,
-    "sort_order": 38
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "599",
-    "label": "Machinist",
-    "is_active": 1,
-    "sort_order": 39
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "602",
-    "label": "Magistrate",
-    "is_active": 1,
-    "sort_order": 40
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "607",
-    "label": "Manager",
-    "is_active": 1,
-    "sort_order": 41
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "617",
-    "label": "Marketing Agent",
-    "is_active": 1,
-    "sort_order": 42
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "102",
-    "label": "Academical",
-    "is_active": 1,
-    "sort_order": 43
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "104",
-    "label": "Accountant",
-    "is_active": 1,
-    "sort_order": 44
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "109",
-    "label": "Actuary",
-    "is_active": 1,
-    "sort_order": 45
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "121",
-    "label": "Administrator",
-    "is_active": 1,
-    "sort_order": 46
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "123",
-    "label": "Advocate",
-    "is_active": 1,
-    "sort_order": 47
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "130",
-    "label": "Airline Cabin Staff",
-    "is_active": 1,
-    "sort_order": 48
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "133",
-    "label": "Ambassador",
-    "is_active": 1,
-    "sort_order": 49
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "141",
-    "label": "Analyst",
-    "is_active": 1,
-    "sort_order": 50
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "147",
-    "label": "Apprentice",
-    "is_active": 1,
-    "sort_order": 51
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "149",
-    "label": "Architect",
-    "is_active": 1,
-    "sort_order": 52
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "155",
-    "label": "Artisan",
-    "is_active": 1,
-    "sort_order": 53
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "157",
-    "label": "Artist",
-    "is_active": 1,
-    "sort_order": 54
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "162",
-    "label": "Assistant",
-    "is_active": 1,
-    "sort_order": 55
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "176",
-    "label": "Attache For Embassy",
-    "is_active": 1,
-    "sort_order": 56
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "177",
-    "label": "Attorney",
-    "is_active": 1,
-    "sort_order": 57
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "179",
-    "label": "Auditor",
-    "is_active": 1,
-    "sort_order": 58
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "186",
-    "label": "Banker",
-    "is_active": 1,
-    "sort_order": 59
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "196",
-    "label": "Biologist",
-    "is_active": 1,
-    "sort_order": 60
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "198",
-    "label": "Blaster",
-    "is_active": 1,
-    "sort_order": 61
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "199",
-    "label": "Boilermaker",
-    "is_active": 1,
-    "sort_order": 62
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "205",
-    "label": "Bookkeeper",
-    "is_active": 1,
-    "sort_order": 63
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "206",
-    "label": "Bookmaker",
-    "is_active": 1,
-    "sort_order": 64
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "213",
-    "label": "Broker",
-    "is_active": 1,
-    "sort_order": 65
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "216",
-    "label": "Building Contractor",
-    "is_active": 1,
-    "sort_order": 66
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "234",
-    "label": "Butcher",
-    "is_active": 1,
-    "sort_order": 67
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "235",
-    "label": "Buyer",
-    "is_active": 1,
-    "sort_order": 68
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "250",
-    "label": "Cashier",
-    "is_active": 1,
-    "sort_order": 69
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "252",
-    "label": "Casino Dealer",
-    "is_active": 1,
-    "sort_order": 70
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "262",
-    "label": "Chemical Engineer",
-    "is_active": 1,
-    "sort_order": 71
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "263",
-    "label": "Chemist",
-    "is_active": 1,
-    "sort_order": 72
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "264",
-    "label": "Chief Accounting Officer",
-    "is_active": 1,
-    "sort_order": 73
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "272",
-    "label": "Tax Consultant",
-    "is_active": 1,
-    "sort_order": 74
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "273",
-    "label": "Prison Warden",
-    "is_active": 1,
-    "sort_order": 75
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "280",
-    "label": "Civil Servant - Executive",
-    "is_active": 1,
-    "sort_order": 76
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "285",
-    "label": "Cleaner",
-    "is_active": 1,
-    "sort_order": 77
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "290",
-    "label": "Clerk",
-    "is_active": 1,
-    "sort_order": 78
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "295",
-    "label": "Coach",
-    "is_active": 1,
-    "sort_order": 79
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "296",
-    "label": "Comissioner Of Police",
-    "is_active": 1,
-    "sort_order": 80
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "301",
-    "label": "Computer Engineer",
-    "is_active": 1,
-    "sort_order": 81
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "303",
-    "label": "Computer Programmer",
-    "is_active": 1,
-    "sort_order": 82
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "310",
-    "label": "Construction Occ",
-    "is_active": 1,
-    "sort_order": 83
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "314",
-    "label": "Consultant",
-    "is_active": 1,
-    "sort_order": 84
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "336",
-    "label": "Credit Controller",
-    "is_active": 1,
-    "sort_order": 85
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "347",
-    "label": "Customs Officer",
-    "is_active": 1,
-    "sort_order": 86
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "353",
-    "label": "Dean Of University",
-    "is_active": 1,
-    "sort_order": 87
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "360",
-    "label": "Dentist",
-    "is_active": 1,
-    "sort_order": 88
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "361",
-    "label": "Dep Sherrif Of Court",
-    "is_active": 1,
-    "sort_order": 89
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "366",
-    "label": "Deputy Governor Of Central Bank",
-    "is_active": 1,
-    "sort_order": 90
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "367",
-    "label": "Deputy President",
-    "is_active": 1,
-    "sort_order": 91
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "369",
-    "label": "Designer",
-    "is_active": 1,
-    "sort_order": 92
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "371",
-    "label": "Detective",
-    "is_active": 1,
-    "sort_order": 93
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "373",
-    "label": "Diamond Digger",
-    "is_active": 1,
-    "sort_order": 94
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "375",
-    "label": "Diamond Sorter",
-    "is_active": 1,
-    "sort_order": 95
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "377",
-    "label": "Diplomat",
-    "is_active": 1,
-    "sort_order": 96
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "385",
-    "label": "Doctor",
-    "is_active": 1,
-    "sort_order": 97
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "386",
-    "label": "Domestic Helper/Maid",
-    "is_active": 1,
-    "sort_order": 98
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "389",
-    "label": "Draughtsman",
-    "is_active": 1,
-    "sort_order": 99
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "393",
-    "label": "Dry Cleaner",
-    "is_active": 1,
-    "sort_order": 100
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "394",
-    "label": "Economist",
-    "is_active": 1,
-    "sort_order": 101
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "396",
-    "label": "Editor",
-    "is_active": 1,
-    "sort_order": 102
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "404",
-    "label": "Electrician",
-    "is_active": 1,
-    "sort_order": 103
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "406",
-    "label": "Engineer",
-    "is_active": 1,
-    "sort_order": 104
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1172",
-    "label": "Minister",
-    "is_active": 1,
-    "sort_order": 105
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "628",
-    "label": "Mechanic",
-    "is_active": 1,
-    "sort_order": 106
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "631",
-    "label": "Mechanics And Machinery Repairers",
-    "is_active": 1,
-    "sort_order": 107
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "633",
-    "label": "Medical Officer",
-    "is_active": 1,
-    "sort_order": 108
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "634",
-    "label": "Medical Rep",
-    "is_active": 1,
-    "sort_order": 109
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "636",
-    "label": "Medical Specialist",
-    "is_active": 1,
-    "sort_order": 110
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "641",
-    "label": "Member Of Parliament",
-    "is_active": 1,
-    "sort_order": 111
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "647",
-    "label": "Metal Machining Occupations",
-    "is_active": 1,
-    "sort_order": 112
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "648",
-    "label": "Metallurgist",
-    "is_active": 1,
-    "sort_order": 113
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "651",
-    "label": "Metalworking Occupations Nec",
-    "is_active": 1,
-    "sort_order": 114
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "654",
-    "label": "Miner",
-    "is_active": 1,
-    "sort_order": 115
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "655",
-    "label": "Mining Engineer",
-    "is_active": 1,
-    "sort_order": 116
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "669",
-    "label": "Minor",
-    "is_active": 1,
-    "sort_order": 117
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "670",
-    "label": "Misc Agricultural And Rel Occup",
-    "is_active": 1,
-    "sort_order": 118
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "675",
-    "label": "Model Freight Occ",
-    "is_active": 1,
-    "sort_order": 119
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "676",
-    "label": "Monk",
-    "is_active": 1,
-    "sort_order": 120
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "677",
-    "label": "Motor Freight Occupations",
-    "is_active": 1,
-    "sort_order": 121
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "695",
-    "label": "Nanny",
-    "is_active": 1,
-    "sort_order": 122
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "700",
-    "label": "Network Specialist",
-    "is_active": 1,
-    "sort_order": 123
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "710",
-    "label": "Nun",
-    "is_active": 1,
-    "sort_order": 124
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "711",
-    "label": "Nurse",
-    "is_active": 1,
-    "sort_order": 125
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "722",
-    "label": "Oc In Process Of Food, Tobacco Rel",
-    "is_active": 1,
-    "sort_order": 126
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "724",
-    "label": "Oc In Prod And Distr Of Utilities",
-    "is_active": 1,
-    "sort_order": 127
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "735",
-    "label": "Operator",
-    "is_active": 1,
-    "sort_order": 128
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "742",
-    "label": "Ore Refining And Foundry Occup",
-    "is_active": 1,
-    "sort_order": 129
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "754",
-    "label": "Packaging And Materials Handling Oc",
-    "is_active": 1,
-    "sort_order": 130
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "761",
-    "label": "Panel Beater",
-    "is_active": 1,
-    "sort_order": 131
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "764",
-    "label": "Paperworking Occupations",
-    "is_active": 1,
-    "sort_order": 132
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "765",
-    "label": "Paramedic",
-    "is_active": 1,
-    "sort_order": 133
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "767",
-    "label": "Pastor",
-    "is_active": 1,
-    "sort_order": 134
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "785",
-    "label": "Petrol Stn Attendant",
-    "is_active": 1,
-    "sort_order": 135
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "787",
-    "label": "Pharmacist",
-    "is_active": 1,
-    "sort_order": 136
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "792",
-    "label": "Pilot",
-    "is_active": 1,
-    "sort_order": 137
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "808",
-    "label": "Porter",
-    "is_active": 1,
-    "sort_order": 138
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "810",
-    "label": "Postman",
-    "is_active": 1,
-    "sort_order": 139
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "812",
-    "label": "Preacher",
-    "is_active": 1,
-    "sort_order": 140
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "814",
-    "label": "Priest",
-    "is_active": 1,
-    "sort_order": 141
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "819",
-    "label": "Printing Occupations",
-    "is_active": 1,
-    "sort_order": 142
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "821",
-    "label": "Prison Warder",
-    "is_active": 1,
-    "sort_order": 143
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "829",
-    "label": "Processing Occupations Nec",
-    "is_active": 1,
-    "sort_order": 144
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "839",
-    "label": "Professor",
-    "is_active": 1,
-    "sort_order": 145
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "844",
-    "label": "Project Manager",
-    "is_active": 1,
-    "sort_order": 146
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "848",
-    "label": "Property Consultant",
-    "is_active": 1,
-    "sort_order": 147
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "849",
-    "label": "Property Developer",
-    "is_active": 1,
-    "sort_order": 148
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "850",
-    "label": "Property Investor",
-    "is_active": 1,
-    "sort_order": 149
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "853",
-    "label": "Protective Service Occupation",
-    "is_active": 1,
-    "sort_order": 150
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "855",
-    "label": "Psychologist",
-    "is_active": 1,
-    "sort_order": 151
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "856",
-    "label": "Public Prosecutor",
-    "is_active": 1,
-    "sort_order": 152
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "859",
-    "label": "Publisher",
-    "is_active": 1,
-    "sort_order": 153
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "864",
-    "label": "Quantity Surveyor",
-    "is_active": 1,
-    "sort_order": 154
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "870",
-    "label": "Receptionist",
-    "is_active": 1,
-    "sort_order": 155
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "882",
-    "label": "Researcher",
-    "is_active": 1,
-    "sort_order": 156
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "886",
+    "category": "employment_status",
+    "value": "RETIRED",
     "label": "Retired",
     "is_active": 1,
-    "sort_order": 157
+    "sort_order": 4
   },
   {
     "id": null,
-    "category": "occupation",
-    "value": "888",
-    "label": "Rigger",
-    "is_active": 1,
-    "sort_order": 158
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "905",
-    "label": "Salesperson",
-    "is_active": 1,
-    "sort_order": 159
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "914",
-    "label": "Secretary",
-    "is_active": 1,
-    "sort_order": 160
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "957",
-    "label": "Shop Owner",
-    "is_active": 1,
-    "sort_order": 161
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "969",
-    "label": "Social Worker",
-    "is_active": 1,
-    "sort_order": 162
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "977",
-    "label": "Specialist",
-    "is_active": 1,
-    "sort_order": 163
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "979",
-    "label": "Sports Professional",
-    "is_active": 1,
-    "sort_order": 164
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "991",
-    "label": "State President",
-    "is_active": 1,
-    "sort_order": 165
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "997",
-    "label": "Stock Broker",
-    "is_active": 1,
-    "sort_order": 166
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1008",
+    "category": "employment_status",
+    "value": "STUDENT",
     "label": "Student",
     "is_active": 1,
-    "sort_order": 167
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1015",
-    "label": "Superintendent",
-    "is_active": 1,
-    "sort_order": 168
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1017",
-    "label": "Supervisor",
-    "is_active": 1,
-    "sort_order": 169
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1019",
-    "label": "Surgeon",
-    "is_active": 1,
-    "sort_order": 170
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1020",
-    "label": "Surveyor",
-    "is_active": 1,
-    "sort_order": 171
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1023",
-    "label": "Tailor",
-    "is_active": 1,
-    "sort_order": 172
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1027",
-    "label": "Taxi Owner",
-    "is_active": 1,
-    "sort_order": 173
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1029",
-    "label": "Teacher/Lecturer",
-    "is_active": 1,
-    "sort_order": 174
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1033",
-    "label": "Technician",
-    "is_active": 1,
-    "sort_order": 175
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1035",
-    "label": "Technologist",
-    "is_active": 1,
-    "sort_order": 176
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1038",
-    "label": "Teller",
-    "is_active": 1,
-    "sort_order": 177
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1039",
-    "label": "Temp Contract Worker",
-    "is_active": 1,
-    "sort_order": 178
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1041",
-    "label": "Textile Occupations",
-    "is_active": 1,
-    "sort_order": 179
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1049",
-    "label": "Town Planner",
-    "is_active": 1,
-    "sort_order": 180
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1050",
-    "label": "Trader",
-    "is_active": 1,
-    "sort_order": 181
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1054",
-    "label": "Trainer",
-    "is_active": 1,
-    "sort_order": 182
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1058",
-    "label": "Transportation Occupations Nec",
-    "is_active": 1,
-    "sort_order": 183
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1059",
-    "label": "Travel Agent",
-    "is_active": 1,
-    "sort_order": 184
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1068",
-    "label": "Unemployed",
-    "is_active": 1,
-    "sort_order": 185
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1073",
-    "label": "Valuer",
-    "is_active": 1,
-    "sort_order": 186
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1079",
-    "label": "Veterinarian",
-    "is_active": 1,
-    "sort_order": 187
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1086",
-    "label": "Waitron",
-    "is_active": 1,
-    "sort_order": 188
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1097",
-    "label": "Welders, Cutter And Related Oc",
-    "is_active": 1,
-    "sort_order": 189
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1102",
-    "label": "Wood Machining Occupations",
-    "is_active": 1,
-    "sort_order": 190
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1107",
-    "label": "Zoologist",
-    "is_active": 1,
-    "sort_order": 191
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1108",
-    "label": "Allied Medical Service",
-    "is_active": 1,
-    "sort_order": 192
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1118",
-    "label": "Amuse,Recreat,Motion Pic,Radio,Tv",
-    "is_active": 1,
-    "sort_order": 193
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1129",
-    "label": "Civil Servant",
-    "is_active": 1,
-    "sort_order": 194
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1138",
-    "label": "Police",
-    "is_active": 1,
-    "sort_order": 195
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1163",
-    "label": "Barber/Hairdresser, Cosmet/Rel Occ",
-    "is_active": 1,
-    "sort_order": 196
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1164",
-    "label": "Human Resources Occupations",
-    "is_active": 1,
-    "sort_order": 197
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1173",
-    "label": "Coordinator",
-    "is_active": 1,
-    "sort_order": 198
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1174",
-    "label": "Safety Officer",
-    "is_active": 1,
-    "sort_order": 199
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1175",
-    "label": "Guide (Tour)",
-    "is_active": 1,
-    "sort_order": 200
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1176",
-    "label": "Driver",
-    "is_active": 1,
-    "sort_order": 201
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1177",
-    "label": "Bus Conducter/Driver",
-    "is_active": 1,
-    "sort_order": 202
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1178",
-    "label": "Taxi Driver",
-    "is_active": 1,
-    "sort_order": 203
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1179",
-    "label": "Shop Assistant / Cashier",
-    "is_active": 1,
-    "sort_order": 204
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1180",
-    "label": "Chief Regional Officer",
-    "is_active": 1,
-    "sort_order": 205
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1181",
-    "label": "Deputy Commissioner",
-    "is_active": 1,
-    "sort_order": 206
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1182",
-    "label": "Optometrist",
-    "is_active": 1,
-    "sort_order": 207
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1183",
-    "label": "Chartered Accountant",
-    "is_active": 1,
-    "sort_order": 208
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1184",
-    "label": "Asset Manager",
-    "is_active": 1,
-    "sort_order": 209
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1185",
-    "label": "Wealth Manager",
-    "is_active": 1,
-    "sort_order": 210
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1186",
-    "label": "Middle Manager",
-    "is_active": 1,
-    "sort_order": 211
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1187",
-    "label": "Senior Manager",
-    "is_active": 1,
-    "sort_order": 212
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1188",
-    "label": "Game Ranger",
-    "is_active": 1,
-    "sort_order": 213
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1189",
-    "label": "Carpenter",
-    "is_active": 1,
-    "sort_order": 214
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1190",
-    "label": "Hospitality / Catering Occ",
-    "is_active": 1,
-    "sort_order": 215
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1191",
-    "label": "Director(Exec)",
-    "is_active": 1,
-    "sort_order": 216
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1192",
-    "label": "Director Of Company (Non-Exec)",
-    "is_active": 1,
-    "sort_order": 217
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1193",
-    "label": "Managing Director",
-    "is_active": 1,
-    "sort_order": 218
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1194",
-    "label": "Handyman",
-    "is_active": 1,
-    "sort_order": 219
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1195",
-    "label": "Security Guard",
-    "is_active": 1,
-    "sort_order": 220
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1196",
-    "label": "Member Of Foreign Mission",
-    "is_active": 1,
-    "sort_order": 221
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1197",
-    "label": "Member Of High Commission",
-    "is_active": 1,
-    "sort_order": 222
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1198",
-    "label": "Beautician",
-    "is_active": 1,
-    "sort_order": 223
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1199",
-    "label": "Civil Servant - Managerial",
-    "is_active": 1,
-    "sort_order": 224
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1200",
-    "label": "Armed Response",
-    "is_active": 1,
-    "sort_order": 225
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1201",
-    "label": "Barman/Maid",
-    "is_active": 1,
-    "sort_order": 226
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1202",
-    "label": "Contract Worker",
-    "is_active": 1,
-    "sort_order": 227
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1203",
-    "label": "Regional Officer",
-    "is_active": 1,
-    "sort_order": 228
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1204",
-    "label": "Witchdoctors/Sangoma",
-    "is_active": 1,
-    "sort_order": 229
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1205",
-    "label": "Interior Designer / Decorator",
-    "is_active": 1,
-    "sort_order": 230
-  },
-  {
-    "id": null,
-    "category": "occupation",
-    "value": "1206",
-    "label": "Photographer",
-    "is_active": 1,
-    "sort_order": 231
-  },
-  {
-    "id": null,
-    "category": "employment_status",
-    "value": "F",
-    "label": "Full Time Permanent",
-    "is_active": 1,
-    "sort_order": 1
-  },
-  {
-    "id": null,
-    "category": "employment_status",
-    "value": "N",
-    "label": "Retired Non Pensioned",
-    "is_active": 1,
-    "sort_order": 2
-  },
-  {
-    "id": null,
-    "category": "employment_status",
-    "value": "O",
-    "label": "Other",
-    "is_active": 1,
-    "sort_order": 3
-  },
-  {
-    "id": null,
-    "category": "employment_status",
-    "value": "P",
-    "label": "Part Time",
-    "is_active": 1,
-    "sort_order": 4
-  },
-  {
-    "id": null,
-    "category": "employment_status",
-    "value": "R",
-    "label": "Retired Pensioned",
-    "is_active": 1,
     "sort_order": 5
   },
   {
     "id": null,
-    "category": "employment_status",
-    "value": "S",
-    "label": "Self Employed",
-    "is_active": 1,
-    "sort_order": 6
-  },
-  {
-    "id": null,
-    "category": "employment_status",
-    "value": "T",
-    "label": "Full Time Temporar",
-    "is_active": 1,
-    "sort_order": 7
-  },
-  {
-    "id": null,
-    "category": "employment_status",
-    "value": "U",
-    "label": "Unemployed",
-    "is_active": 1,
-    "sort_order": 8
-  },
-  {
-    "id": null,
     "category": "income_frequency",
-    "value": "W",
-    "label": "Weekly",
-    "is_active": 1,
-    "sort_order": 1
-  },
-  {
-    "id": null,
-    "category": "income_frequency",
-    "value": "B",
-    "label": "Biweekly",
-    "is_active": 1,
-    "sort_order": 2
-  },
-  {
-    "id": null,
-    "category": "income_frequency",
-    "value": "M",
+    "value": "MONTHLY",
     "label": "Monthly",
     "is_active": 1,
-    "sort_order": 3
+    "sort_order": 1
   },
   {
     "id": null,
     "category": "income_frequency",
-    "value": "Q",
-    "label": "Quarterly",
+    "value": "WEEKLY",
+    "label": "Weekly",
     "is_active": 1,
-    "sort_order": 4
+    "sort_order": 2
   },
   {
     "id": null,
     "category": "income_frequency",
-    "value": "A",
+    "value": "ANNUALLY",
     "label": "Annually",
     "is_active": 1,
-    "sort_order": 5
-  },
-  {
-    "id": null,
-    "category": "income_frequency",
-    "value": "O",
-    "label": "Other",
-    "is_active": 1,
-    "sort_order": 6
+    "sort_order": 3
   },
   {
     "id": null,
@@ -7362,18 +5474,10 @@
   {
     "id": null,
     "category": "residence_status",
-    "value": "CM",
-    "label": "Common Monetary Area",
+    "value": "WP",
+    "label": "Work Permit",
     "is_active": 1,
     "sort_order": 5
-  },
-  {
-    "id": null,
-    "category": "residence_status",
-    "value": "AP",
-    "label": "Affected Persons",
-    "is_active": 1,
-    "sort_order": 6
   },
   {
     "id": null,
@@ -7618,14 +5722,6 @@
   {
     "id": null,
     "category": "title",
-    "value": "DR",
-    "label": "Dr",
-    "is_active": 1,
-    "sort_order": 5
-  },
-  {
-    "id": null,
-    "category": "title",
     "value": "CONST",
     "label": "Const",
     "is_active": 1,
@@ -7698,14 +5794,6 @@
   {
     "id": null,
     "category": "title",
-    "value": "PROF",
-    "label": "Prof",
-    "is_active": 1,
-    "sort_order": 15
-  },
-  {
-    "id": null,
-    "category": "title",
     "value": "COL",
     "label": "Col",
     "is_active": 1,
@@ -7766,14 +5854,6 @@
     "label": "Baroness",
     "is_active": 1,
     "sort_order": 23
-  },
-  {
-    "id": null,
-    "category": "title",
-    "value": "MRS",
-    "label": "Mrs",
-    "is_active": 1,
-    "sort_order": 24
   },
   {
     "id": null,
@@ -7898,14 +5978,6 @@
   {
     "id": null,
     "category": "title",
-    "value": "MR",
-    "label": "Mr",
-    "is_active": 1,
-    "sort_order": 40
-  },
-  {
-    "id": null,
-    "category": "title",
     "value": "MINISTER",
     "label": "Minister",
     "is_active": 1,
@@ -7934,14 +6006,6 @@
     "label": "Cardinal",
     "is_active": 1,
     "sort_order": 44
-  },
-  {
-    "id": null,
-    "category": "title",
-    "value": "MS",
-    "label": "Ms",
-    "is_active": 1,
-    "sort_order": 45
   },
   {
     "id": null,
@@ -10510,5 +8574,1949 @@
     "label": "Rukavango",
     "is_active": 1,
     "sort_order": 6
+  },
+  {
+    "id": null,
+    "category": "vehicle_condition",
+    "value": "new",
+    "label": "New",
+    "is_active": 1,
+    "sort_order": 1
+  },
+  {
+    "id": null,
+    "category": "vehicle_condition",
+    "value": "used",
+    "label": "Used",
+    "is_active": 1,
+    "sort_order": 2
+  },
+  {
+    "id": null,
+    "category": "vehicle_loan_term",
+    "value": "12",
+    "label": "12 months",
+    "is_active": 1,
+    "sort_order": 1
+  },
+  {
+    "id": null,
+    "category": "vehicle_loan_term",
+    "value": "24",
+    "label": "24 months",
+    "is_active": 1,
+    "sort_order": 2
+  },
+  {
+    "id": null,
+    "category": "vehicle_loan_term",
+    "value": "36",
+    "label": "36 months",
+    "is_active": 1,
+    "sort_order": 3
+  },
+  {
+    "id": null,
+    "category": "vehicle_loan_term",
+    "value": "48",
+    "label": "48 months",
+    "is_active": 1,
+    "sort_order": 4
+  },
+  {
+    "id": null,
+    "category": "vehicle_loan_term",
+    "value": "60",
+    "label": "60 months",
+    "is_active": 1,
+    "sort_order": 5
+  },
+  {
+    "id": null,
+    "category": "vehicle_loan_term",
+    "value": "72",
+    "label": "72 months",
+    "is_active": 1,
+    "sort_order": 6
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ACADEMICAL",
+    "label": "ACADEMICAL",
+    "is_active": 1,
+    "sort_order": 1
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ACCOUNTANT",
+    "label": "ACCOUNTANT",
+    "is_active": 1,
+    "sort_order": 2
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ACTUARY",
+    "label": "ACTUARY",
+    "is_active": 1,
+    "sort_order": 3
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ADMINISTRATOR",
+    "label": "ADMINISTRATOR",
+    "is_active": 1,
+    "sort_order": 4
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ADVOCATE",
+    "label": "ADVOCATE",
+    "is_active": 1,
+    "sort_order": 5
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "AIRLINE CABIN STAFF",
+    "label": "AIRLINE CABIN STAFF",
+    "is_active": 1,
+    "sort_order": 6
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ALLIED MEDICAL SERVICE",
+    "label": "ALLIED MEDICAL SERVICE",
+    "is_active": 1,
+    "sort_order": 7
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "AMBASSADOR",
+    "label": "AMBASSADOR",
+    "is_active": 1,
+    "sort_order": 8
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "AMUSE,RECREAT,MOTION PIC,RADIO,TV",
+    "label": "AMUSE,RECREAT,MOTION PIC,RADIO,TV",
+    "is_active": 1,
+    "sort_order": 9
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ANALYST",
+    "label": "ANALYST",
+    "is_active": 1,
+    "sort_order": 10
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "APPRENTICE",
+    "label": "APPRENTICE",
+    "is_active": 1,
+    "sort_order": 11
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ARCHITECT",
+    "label": "ARCHITECT",
+    "is_active": 1,
+    "sort_order": 12
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ARMED RESPONSE",
+    "label": "ARMED RESPONSE",
+    "is_active": 1,
+    "sort_order": 13
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ARTISAN",
+    "label": "ARTISAN",
+    "is_active": 1,
+    "sort_order": 14
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ARTIST",
+    "label": "ARTIST",
+    "is_active": 1,
+    "sort_order": 15
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ASSET MANAGER",
+    "label": "ASSET MANAGER",
+    "is_active": 1,
+    "sort_order": 16
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ASSISTANT",
+    "label": "ASSISTANT",
+    "is_active": 1,
+    "sort_order": 17
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ATTACHE FOR EMBASSY",
+    "label": "ATTACHE FOR EMBASSY",
+    "is_active": 1,
+    "sort_order": 18
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ATTORNEY",
+    "label": "ATTORNEY",
+    "is_active": 1,
+    "sort_order": 19
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "AUDITOR",
+    "label": "AUDITOR",
+    "is_active": 1,
+    "sort_order": 20
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BANKER",
+    "label": "BANKER",
+    "is_active": 1,
+    "sort_order": 21
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BARBER/HAIRDRESSER, COSMET/REL OCC",
+    "label": "BARBER/HAIRDRESSER, COSMET/REL OCC",
+    "is_active": 1,
+    "sort_order": 22
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BARMAN/MAID",
+    "label": "BARMAN/MAID",
+    "is_active": 1,
+    "sort_order": 23
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BEAUTICIAN",
+    "label": "BEAUTICIAN",
+    "is_active": 1,
+    "sort_order": 24
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BIOLOGIST",
+    "label": "BIOLOGIST",
+    "is_active": 1,
+    "sort_order": 25
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BLASTER",
+    "label": "BLASTER",
+    "is_active": 1,
+    "sort_order": 26
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BOILERMAKER",
+    "label": "BOILERMAKER",
+    "is_active": 1,
+    "sort_order": 27
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BOOKKEEPER",
+    "label": "BOOKKEEPER",
+    "is_active": 1,
+    "sort_order": 28
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BOOKMAKER",
+    "label": "BOOKMAKER",
+    "is_active": 1,
+    "sort_order": 29
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BROKER",
+    "label": "BROKER",
+    "is_active": 1,
+    "sort_order": 30
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BUILDING CONTRACTOR",
+    "label": "BUILDING CONTRACTOR",
+    "is_active": 1,
+    "sort_order": 31
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BUS CONDUCTER/DRIVER",
+    "label": "BUS CONDUCTER/DRIVER",
+    "is_active": 1,
+    "sort_order": 32
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BUTCHER",
+    "label": "BUTCHER",
+    "is_active": 1,
+    "sort_order": 33
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "BUYER",
+    "label": "BUYER",
+    "is_active": 1,
+    "sort_order": 34
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CARPENTER",
+    "label": "CARPENTER",
+    "is_active": 1,
+    "sort_order": 35
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CASHIER",
+    "label": "CASHIER",
+    "is_active": 1,
+    "sort_order": 36
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CASINO DEALER",
+    "label": "CASINO DEALER",
+    "is_active": 1,
+    "sort_order": 37
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CHARTERED ACCOUNTANT",
+    "label": "CHARTERED ACCOUNTANT",
+    "is_active": 1,
+    "sort_order": 38
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CHEMICAL ENGINEER",
+    "label": "CHEMICAL ENGINEER",
+    "is_active": 1,
+    "sort_order": 39
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CHEMIST",
+    "label": "CHEMIST",
+    "is_active": 1,
+    "sort_order": 40
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CHIEF ACCOUNTING OFFICER",
+    "label": "CHIEF ACCOUNTING OFFICER",
+    "is_active": 1,
+    "sort_order": 41
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CHIEF REGIONAL OFFICER",
+    "label": "CHIEF REGIONAL OFFICER",
+    "is_active": 1,
+    "sort_order": 42
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CIVIL SERVANT",
+    "label": "CIVIL SERVANT",
+    "is_active": 1,
+    "sort_order": 43
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CIVIL SERVANT - EXECUTIVE",
+    "label": "CIVIL SERVANT - EXECUTIVE",
+    "is_active": 1,
+    "sort_order": 44
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CIVIL SERVANT - MANAGERIAL",
+    "label": "CIVIL SERVANT - MANAGERIAL",
+    "is_active": 1,
+    "sort_order": 45
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CLEANER",
+    "label": "CLEANER",
+    "is_active": 1,
+    "sort_order": 46
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CLERK",
+    "label": "CLERK",
+    "is_active": 1,
+    "sort_order": 47
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "COACH",
+    "label": "COACH",
+    "is_active": 1,
+    "sort_order": 48
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "COMISSIONER OF POLICE",
+    "label": "COMISSIONER OF POLICE",
+    "is_active": 1,
+    "sort_order": 49
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "COMPUTER ENGINEER",
+    "label": "COMPUTER ENGINEER",
+    "is_active": 1,
+    "sort_order": 50
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "COMPUTER PROGRAMMER",
+    "label": "COMPUTER PROGRAMMER",
+    "is_active": 1,
+    "sort_order": 51
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CONSTRUCTION OCC",
+    "label": "CONSTRUCTION OCC",
+    "is_active": 1,
+    "sort_order": 52
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CONSULTANT",
+    "label": "CONSULTANT",
+    "is_active": 1,
+    "sort_order": 53
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CONTRACT WORKER",
+    "label": "CONTRACT WORKER",
+    "is_active": 1,
+    "sort_order": 54
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "COORDINATOR",
+    "label": "COORDINATOR",
+    "is_active": 1,
+    "sort_order": 55
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CREDIT CONTROLLER",
+    "label": "CREDIT CONTROLLER",
+    "is_active": 1,
+    "sort_order": 56
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "CUSTOMS OFFICER",
+    "label": "CUSTOMS OFFICER",
+    "is_active": 1,
+    "sort_order": 57
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DEAN OF UNIVERSITY",
+    "label": "DEAN OF UNIVERSITY",
+    "is_active": 1,
+    "sort_order": 58
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DENTIST",
+    "label": "DENTIST",
+    "is_active": 1,
+    "sort_order": 59
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DEP SHERRIF OF COURT",
+    "label": "DEP SHERRIF OF COURT",
+    "is_active": 1,
+    "sort_order": 60
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DEPUTY COMMISSIONER",
+    "label": "DEPUTY COMMISSIONER",
+    "is_active": 1,
+    "sort_order": 61
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DEPUTY GOVERNOR OF CENTRAL BANK",
+    "label": "DEPUTY GOVERNOR OF CENTRAL BANK",
+    "is_active": 1,
+    "sort_order": 62
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DEPUTY PRESIDENT",
+    "label": "DEPUTY PRESIDENT",
+    "is_active": 1,
+    "sort_order": 63
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DESIGNER",
+    "label": "DESIGNER",
+    "is_active": 1,
+    "sort_order": 64
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DETECTIVE",
+    "label": "DETECTIVE",
+    "is_active": 1,
+    "sort_order": 65
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DIAMOND DIGGER",
+    "label": "DIAMOND DIGGER",
+    "is_active": 1,
+    "sort_order": 66
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DIAMOND SORTER",
+    "label": "DIAMOND SORTER",
+    "is_active": 1,
+    "sort_order": 67
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DIPLOMAT",
+    "label": "DIPLOMAT",
+    "is_active": 1,
+    "sort_order": 68
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DIRECTOR (EXEC)",
+    "label": "DIRECTOR (EXEC)",
+    "is_active": 1,
+    "sort_order": 69
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DIRECTOR OF COMPANY (NON-EXEC)",
+    "label": "DIRECTOR OF COMPANY (NON-EXEC)",
+    "is_active": 1,
+    "sort_order": 70
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DOCTOR",
+    "label": "DOCTOR",
+    "is_active": 1,
+    "sort_order": 71
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DOMESTIC HELPER/MAID",
+    "label": "DOMESTIC HELPER/MAID",
+    "is_active": 1,
+    "sort_order": 72
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DRAUGHTSMAN",
+    "label": "DRAUGHTSMAN",
+    "is_active": 1,
+    "sort_order": 73
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DRIVER",
+    "label": "DRIVER",
+    "is_active": 1,
+    "sort_order": 74
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "DRY CLEANER",
+    "label": "DRY CLEANER",
+    "is_active": 1,
+    "sort_order": 75
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ECONOMIST",
+    "label": "ECONOMIST",
+    "is_active": 1,
+    "sort_order": 76
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "EDITOR",
+    "label": "EDITOR",
+    "is_active": 1,
+    "sort_order": 77
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ELECTRICIAN",
+    "label": "ELECTRICIAN",
+    "is_active": 1,
+    "sort_order": 78
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ENGINEER",
+    "label": "ENGINEER",
+    "is_active": 1,
+    "sort_order": 79
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ENTERTAINER",
+    "label": "ENTERTAINER",
+    "is_active": 1,
+    "sort_order": 80
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ENVIRONMENTALIST",
+    "label": "ENVIRONMENTALIST",
+    "is_active": 1,
+    "sort_order": 81
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ESTATE AGENT",
+    "label": "ESTATE AGENT",
+    "is_active": 1,
+    "sort_order": 82
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "EXECUTIVE MANAGEMENT",
+    "label": "EXECUTIVE MANAGEMENT",
+    "is_active": 1,
+    "sort_order": 83
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "FACTORY WORKER",
+    "label": "FACTORY WORKER",
+    "is_active": 1,
+    "sort_order": 84
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "FARMER",
+    "label": "FARMER",
+    "is_active": 1,
+    "sort_order": 85
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "FINANCIAL ADVISOR",
+    "label": "FINANCIAL ADVISOR",
+    "is_active": 1,
+    "sort_order": 86
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "FIREMAN",
+    "label": "FIREMAN",
+    "is_active": 1,
+    "sort_order": 87
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "FIRST LADY",
+    "label": "FIRST LADY",
+    "is_active": 1,
+    "sort_order": 88
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "FISHERY AND RELATED OCCUPATIONS",
+    "label": "FISHERY AND RELATED OCCUPATIONS",
+    "is_active": 1,
+    "sort_order": 89
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "FITTER/TURNER",
+    "label": "FITTER/TURNER",
+    "is_active": 1,
+    "sort_order": 90
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "FLORIST",
+    "label": "FLORIST",
+    "is_active": 1,
+    "sort_order": 91
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "FOOD & BVG PREP",
+    "label": "FOOD & BVG PREP",
+    "is_active": 1,
+    "sort_order": 92
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "FOREMAN",
+    "label": "FOREMAN",
+    "is_active": 1,
+    "sort_order": 93
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "FRANCHISEE",
+    "label": "FRANCHISEE",
+    "is_active": 1,
+    "sort_order": 94
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "FURNITURE REMOVER",
+    "label": "FURNITURE REMOVER",
+    "is_active": 1,
+    "sort_order": 95
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "GAME RANGER",
+    "label": "GAME RANGER",
+    "is_active": 1,
+    "sort_order": 96
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "GARDENER",
+    "label": "GARDENER",
+    "is_active": 1,
+    "sort_order": 97
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "GENERAL DEALER",
+    "label": "GENERAL DEALER",
+    "is_active": 1,
+    "sort_order": 98
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "GEOLOGIST",
+    "label": "GEOLOGIST",
+    "is_active": 1,
+    "sort_order": 99
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "GRAPHIC DESIGNER",
+    "label": "GRAPHIC DESIGNER",
+    "is_active": 1,
+    "sort_order": 100
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "GROUNDSMAN",
+    "label": "GROUNDSMAN",
+    "is_active": 1,
+    "sort_order": 101
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "GUIDE (TOUR)",
+    "label": "GUIDE (TOUR)",
+    "is_active": 1,
+    "sort_order": 102
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "HANDYMAN",
+    "label": "HANDYMAN",
+    "is_active": 1,
+    "sort_order": 103
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "HEADMASTER",
+    "label": "HEADMASTER",
+    "is_active": 1,
+    "sort_order": 104
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "HEALTH & NUTRITIONIST",
+    "label": "HEALTH & NUTRITIONIST",
+    "is_active": 1,
+    "sort_order": 105
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "HOSPITALITY / CATERING OCC",
+    "label": "HOSPITALITY / CATERING OCC",
+    "is_active": 1,
+    "sort_order": 106
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "HOUSEWIFE",
+    "label": "HOUSEWIFE",
+    "is_active": 1,
+    "sort_order": 107
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "HUMAN RESOURCES OCCUPATIONS",
+    "label": "HUMAN RESOURCES OCCUPATIONS",
+    "is_active": 1,
+    "sort_order": 108
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "HUNTING, TRAPPING AND RELATED OCC",
+    "label": "HUNTING, TRAPPING AND RELATED OCC",
+    "is_active": 1,
+    "sort_order": 109
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "IMPORT/EXPORT TRADER",
+    "label": "IMPORT/EXPORT TRADER",
+    "is_active": 1,
+    "sort_order": 110
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "INSPECTOR",
+    "label": "INSPECTOR",
+    "is_active": 1,
+    "sort_order": 111
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "INSTRUCTOR",
+    "label": "INSTRUCTOR",
+    "is_active": 1,
+    "sort_order": 112
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "INSURANCE BROKER",
+    "label": "INSURANCE BROKER",
+    "is_active": 1,
+    "sort_order": 113
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "INTERIOR DESIGNER / DECORATOR",
+    "label": "INTERIOR DESIGNER / DECORATOR",
+    "is_active": 1,
+    "sort_order": 114
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "JEWELLER",
+    "label": "JEWELLER",
+    "is_active": 1,
+    "sort_order": 115
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "JOURNALIST",
+    "label": "JOURNALIST",
+    "is_active": 1,
+    "sort_order": 116
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "JUDGE",
+    "label": "JUDGE",
+    "is_active": 1,
+    "sort_order": 117
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "LABOURER",
+    "label": "LABOURER",
+    "is_active": 1,
+    "sort_order": 118
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "LAWYER",
+    "label": "LAWYER",
+    "is_active": 1,
+    "sort_order": 119
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "LECTURER",
+    "label": "LECTURER",
+    "is_active": 1,
+    "sort_order": 120
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "LIBRARIAN",
+    "label": "LIBRARIAN",
+    "is_active": 1,
+    "sort_order": 121
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "LODGING AND RELATED SVC OCCUPATION",
+    "label": "LODGING AND RELATED SVC OCCUPATION",
+    "is_active": 1,
+    "sort_order": 122
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MACHINE TRADES OCCUP NEC",
+    "label": "MACHINE TRADES OCCUP NEC",
+    "is_active": 1,
+    "sort_order": 123
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MACHINIST",
+    "label": "MACHINIST",
+    "is_active": 1,
+    "sort_order": 124
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MAGISTRATE",
+    "label": "MAGISTRATE",
+    "is_active": 1,
+    "sort_order": 125
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MANAGER",
+    "label": "MANAGER",
+    "is_active": 1,
+    "sort_order": 126
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MANAGING DIRECTOR",
+    "label": "MANAGING DIRECTOR",
+    "is_active": 1,
+    "sort_order": 127
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MARKETING AGENT",
+    "label": "MARKETING AGENT",
+    "is_active": 1,
+    "sort_order": 128
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MECHANIC",
+    "label": "MECHANIC",
+    "is_active": 1,
+    "sort_order": 129
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MECHANICS AND MACHINERY REPAIRERS",
+    "label": "MECHANICS AND MACHINERY REPAIRERS",
+    "is_active": 1,
+    "sort_order": 130
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MEDICAL OFFICER",
+    "label": "MEDICAL OFFICER",
+    "is_active": 1,
+    "sort_order": 131
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MEDICAL REP",
+    "label": "MEDICAL REP",
+    "is_active": 1,
+    "sort_order": 132
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MEDICAL SPECIALIST",
+    "label": "MEDICAL SPECIALIST",
+    "is_active": 1,
+    "sort_order": 133
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MEMBER OF FOREIGN MISSION",
+    "label": "MEMBER OF FOREIGN MISSION",
+    "is_active": 1,
+    "sort_order": 134
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MEMBER OF HIGH COMMISSION",
+    "label": "MEMBER OF HIGH COMMISSION",
+    "is_active": 1,
+    "sort_order": 135
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MEMBER OF PARLIAMENT",
+    "label": "MEMBER OF PARLIAMENT",
+    "is_active": 1,
+    "sort_order": 136
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "METAL MACHINING OCCUPATIONS",
+    "label": "METAL MACHINING OCCUPATIONS",
+    "is_active": 1,
+    "sort_order": 137
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "METALLURGIST",
+    "label": "METALLURGIST",
+    "is_active": 1,
+    "sort_order": 138
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "METALWORKING OCCUPATIONS NEC",
+    "label": "METALWORKING OCCUPATIONS NEC",
+    "is_active": 1,
+    "sort_order": 139
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MIDDLE MANAGER",
+    "label": "MIDDLE MANAGER",
+    "is_active": 1,
+    "sort_order": 140
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MINER",
+    "label": "MINER",
+    "is_active": 1,
+    "sort_order": 141
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MINING ENGINEER",
+    "label": "MINING ENGINEER",
+    "is_active": 1,
+    "sort_order": 142
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MINISTER",
+    "label": "MINISTER",
+    "is_active": 1,
+    "sort_order": 143
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MINOR",
+    "label": "MINOR",
+    "is_active": 1,
+    "sort_order": 144
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MISC AGRICULTURAL AND REL OCCUP",
+    "label": "MISC AGRICULTURAL AND REL OCCUP",
+    "is_active": 1,
+    "sort_order": 145
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MODEL FREIGHT OCC",
+    "label": "MODEL FREIGHT OCC",
+    "is_active": 1,
+    "sort_order": 146
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MONK",
+    "label": "MONK",
+    "is_active": 1,
+    "sort_order": 147
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "MOTOR FREIGHT OCCUPATIONS",
+    "label": "MOTOR FREIGHT OCCUPATIONS",
+    "is_active": 1,
+    "sort_order": 148
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "NANNY",
+    "label": "NANNY",
+    "is_active": 1,
+    "sort_order": 149
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "NETWORK SPECIALIST",
+    "label": "NETWORK SPECIALIST",
+    "is_active": 1,
+    "sort_order": 150
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "NUN",
+    "label": "NUN",
+    "is_active": 1,
+    "sort_order": 151
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "NURSE",
+    "label": "NURSE",
+    "is_active": 1,
+    "sort_order": 152
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "OC IN PROCESS OF FOOD, TOBACCO REL",
+    "label": "OC IN PROCESS OF FOOD, TOBACCO REL",
+    "is_active": 1,
+    "sort_order": 153
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "OC IN PROD AND DISTR OF UTILITIES",
+    "label": "OC IN PROD AND DISTR OF UTILITIES",
+    "is_active": 1,
+    "sort_order": 154
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "OPERATOR",
+    "label": "OPERATOR",
+    "is_active": 1,
+    "sort_order": 155
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "OPTOMETRIST",
+    "label": "OPTOMETRIST",
+    "is_active": 1,
+    "sort_order": 156
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ORE REFINING AND FOUNDRY OCCUP",
+    "label": "ORE REFINING AND FOUNDRY OCCUP",
+    "is_active": 1,
+    "sort_order": 157
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PACKAGING AND MATERIALS HANDLING OC",
+    "label": "PACKAGING AND MATERIALS HANDLING OC",
+    "is_active": 1,
+    "sort_order": 158
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PANEL BEATER",
+    "label": "PANEL BEATER",
+    "is_active": 1,
+    "sort_order": 159
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PAPERWORKING OCCUPATIONS",
+    "label": "PAPERWORKING OCCUPATIONS",
+    "is_active": 1,
+    "sort_order": 160
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PARAMEDIC",
+    "label": "PARAMEDIC",
+    "is_active": 1,
+    "sort_order": 161
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PASTOR",
+    "label": "PASTOR",
+    "is_active": 1,
+    "sort_order": 162
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PETROL STN ATTENDANT",
+    "label": "PETROL STN ATTENDANT",
+    "is_active": 1,
+    "sort_order": 163
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PHARMACIST",
+    "label": "PHARMACIST",
+    "is_active": 1,
+    "sort_order": 164
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PHOTOGRAPHER",
+    "label": "PHOTOGRAPHER",
+    "is_active": 1,
+    "sort_order": 165
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PILOT",
+    "label": "PILOT",
+    "is_active": 1,
+    "sort_order": 166
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "POLICE",
+    "label": "POLICE",
+    "is_active": 1,
+    "sort_order": 167
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PORTER",
+    "label": "PORTER",
+    "is_active": 1,
+    "sort_order": 168
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "POSTMAN",
+    "label": "POSTMAN",
+    "is_active": 1,
+    "sort_order": 169
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PREACHER",
+    "label": "PREACHER",
+    "is_active": 1,
+    "sort_order": 170
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PRIEST",
+    "label": "PRIEST",
+    "is_active": 1,
+    "sort_order": 171
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PRINTING OCCUPATIONS",
+    "label": "PRINTING OCCUPATIONS",
+    "is_active": 1,
+    "sort_order": 172
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PRISON WARDER",
+    "label": "PRISON WARDER",
+    "is_active": 1,
+    "sort_order": 173
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PRISON WARDEN",
+    "label": "PRISON WARDEN",
+    "is_active": 1,
+    "sort_order": 174
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PROCESSING OCCUPATIONS NEC",
+    "label": "PROCESSING OCCUPATIONS NEC",
+    "is_active": 1,
+    "sort_order": 175
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PROFESSOR",
+    "label": "PROFESSOR",
+    "is_active": 1,
+    "sort_order": 176
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PROJECT MANAGER",
+    "label": "PROJECT MANAGER",
+    "is_active": 1,
+    "sort_order": 177
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PROPERTY CONSULTANT",
+    "label": "PROPERTY CONSULTANT",
+    "is_active": 1,
+    "sort_order": 178
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PROPERTY DEVELOPER",
+    "label": "PROPERTY DEVELOPER",
+    "is_active": 1,
+    "sort_order": 179
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PROPERTY INVESTOR",
+    "label": "PROPERTY INVESTOR",
+    "is_active": 1,
+    "sort_order": 180
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PROTECTIVE SERVICE OCCUPATION",
+    "label": "PROTECTIVE SERVICE OCCUPATION",
+    "is_active": 1,
+    "sort_order": 181
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PSYCHOLOGIST",
+    "label": "PSYCHOLOGIST",
+    "is_active": 1,
+    "sort_order": 182
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PUBLIC PROSECUTOR",
+    "label": "PUBLIC PROSECUTOR",
+    "is_active": 1,
+    "sort_order": 183
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "PUBLISHER",
+    "label": "PUBLISHER",
+    "is_active": 1,
+    "sort_order": 184
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "QUANTITY SURVEYOR",
+    "label": "QUANTITY SURVEYOR",
+    "is_active": 1,
+    "sort_order": 185
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "RECEPTIONIST",
+    "label": "RECEPTIONIST",
+    "is_active": 1,
+    "sort_order": 186
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "REGIONAL OFFICER",
+    "label": "REGIONAL OFFICER",
+    "is_active": 1,
+    "sort_order": 187
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "RESEARCHER",
+    "label": "RESEARCHER",
+    "is_active": 1,
+    "sort_order": 188
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "RETIRED",
+    "label": "RETIRED",
+    "is_active": 1,
+    "sort_order": 189
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "RIGGER",
+    "label": "RIGGER",
+    "is_active": 1,
+    "sort_order": 190
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SAFETY OFFICER",
+    "label": "SAFETY OFFICER",
+    "is_active": 1,
+    "sort_order": 191
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SALESPERSON",
+    "label": "SALESPERSON",
+    "is_active": 1,
+    "sort_order": 192
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SECRETARY",
+    "label": "SECRETARY",
+    "is_active": 1,
+    "sort_order": 193
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SECURITY GUARD",
+    "label": "SECURITY GUARD",
+    "is_active": 1,
+    "sort_order": 194
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SENIOR MANAGER",
+    "label": "SENIOR MANAGER",
+    "is_active": 1,
+    "sort_order": 195
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SHOP ASSISTANT / CASHIER",
+    "label": "SHOP ASSISTANT / CASHIER",
+    "is_active": 1,
+    "sort_order": 196
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SHOP OWNER",
+    "label": "SHOP OWNER",
+    "is_active": 1,
+    "sort_order": 197
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SOCIAL WORKER",
+    "label": "SOCIAL WORKER",
+    "is_active": 1,
+    "sort_order": 198
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SPECIALIST",
+    "label": "SPECIALIST",
+    "is_active": 1,
+    "sort_order": 199
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SPORTS PROFESSIONAL",
+    "label": "SPORTS PROFESSIONAL",
+    "is_active": 1,
+    "sort_order": 200
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "STATE PRESIDENT",
+    "label": "STATE PRESIDENT",
+    "is_active": 1,
+    "sort_order": 201
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "STOCK BROKER",
+    "label": "STOCK BROKER",
+    "is_active": 1,
+    "sort_order": 202
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "STUDENT",
+    "label": "STUDENT",
+    "is_active": 1,
+    "sort_order": 203
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SUPERINTENDENT",
+    "label": "SUPERINTENDENT",
+    "is_active": 1,
+    "sort_order": 204
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SUPERVISOR",
+    "label": "SUPERVISOR",
+    "is_active": 1,
+    "sort_order": 205
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SURGEON",
+    "label": "SURGEON",
+    "is_active": 1,
+    "sort_order": 206
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "SURVEYOR",
+    "label": "SURVEYOR",
+    "is_active": 1,
+    "sort_order": 207
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TAILOR",
+    "label": "TAILOR",
+    "is_active": 1,
+    "sort_order": 208
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TAX CONSULTANT",
+    "label": "TAX CONSULTANT",
+    "is_active": 1,
+    "sort_order": 209
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TAXI DRIVER",
+    "label": "TAXI DRIVER",
+    "is_active": 1,
+    "sort_order": 210
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TAXI OWNER",
+    "label": "TAXI OWNER",
+    "is_active": 1,
+    "sort_order": 211
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TEACHER/LECTURER",
+    "label": "TEACHER/LECTURER",
+    "is_active": 1,
+    "sort_order": 212
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TECHNICIAN",
+    "label": "TECHNICIAN",
+    "is_active": 1,
+    "sort_order": 213
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TECHNOLOGIST",
+    "label": "TECHNOLOGIST",
+    "is_active": 1,
+    "sort_order": 214
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TELLER",
+    "label": "TELLER",
+    "is_active": 1,
+    "sort_order": 215
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TEMP CONTRACT WORKER",
+    "label": "TEMP CONTRACT WORKER",
+    "is_active": 1,
+    "sort_order": 216
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TEXTILE OCCUPATIONS",
+    "label": "TEXTILE OCCUPATIONS",
+    "is_active": 1,
+    "sort_order": 217
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TOWN PLANNER",
+    "label": "TOWN PLANNER",
+    "is_active": 1,
+    "sort_order": 218
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TRADER",
+    "label": "TRADER",
+    "is_active": 1,
+    "sort_order": 219
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TRAINER",
+    "label": "TRAINER",
+    "is_active": 1,
+    "sort_order": 220
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TRANSPORTATION OCCUPATIONS NEC",
+    "label": "TRANSPORTATION OCCUPATIONS NEC",
+    "is_active": 1,
+    "sort_order": 221
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "TRAVEL AGENT",
+    "label": "TRAVEL AGENT",
+    "is_active": 1,
+    "sort_order": 222
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "UNEMPLOYED",
+    "label": "UNEMPLOYED",
+    "is_active": 1,
+    "sort_order": 223
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "VALUER",
+    "label": "VALUER",
+    "is_active": 1,
+    "sort_order": 224
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "VETERINARIAN",
+    "label": "VETERINARIAN",
+    "is_active": 1,
+    "sort_order": 225
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "WAITRON",
+    "label": "WAITRON",
+    "is_active": 1,
+    "sort_order": 226
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "WEALTH MANAGER",
+    "label": "WEALTH MANAGER",
+    "is_active": 1,
+    "sort_order": 227
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "WELDERS, CUTTER AND RELATED OC",
+    "label": "WELDERS, CUTTER AND RELATED OC",
+    "is_active": 1,
+    "sort_order": 228
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "WITCHDOCTORS/SANGOMA",
+    "label": "WITCHDOCTORS/SANGOMA",
+    "is_active": 1,
+    "sort_order": 229
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "WOOD MACHINING OCCUPATIONS",
+    "label": "WOOD MACHINING OCCUPATIONS",
+    "is_active": 1,
+    "sort_order": 230
+  },
+  {
+    "id": null,
+    "category": "designation",
+    "value": "ZOOLOGIST",
+    "label": "ZOOLOGIST",
+    "is_active": 1,
+    "sort_order": 231
+  },
+  {
+    "id": null,
+    "category": "qualification_level",
+    "value": "Graduate",
+    "label": "Graduate",
+    "is_active": 1,
+    "sort_order": 1
+  },
+  {
+    "id": null,
+    "category": "qualification_level",
+    "value": "Postgraduate degree in a specialised field",
+    "label": "Postgraduate degree in a specialised field",
+    "is_active": 1,
+    "sort_order": 2
+  },
+  {
+    "id": null,
+    "category": "qualification_level",
+    "value": "Postgraduate degree (Other)",
+    "label": "Postgraduate degree (Other)",
+    "is_active": 1,
+    "sort_order": 3
+  },
+  {
+    "id": null,
+    "category": "qualification_level",
+    "value": "Other",
+    "label": "Other",
+    "is_active": 1,
+    "sort_order": 4
   }
 ]

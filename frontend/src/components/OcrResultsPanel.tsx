@@ -16,6 +16,7 @@ import {
   Button
 } from '@mui/material';
 import type { OcrResult } from '../lib/api';
+import { formatDateTimeDMY } from '../lib/date';
 import { OcrStatusBadge } from './OcrStatusBadge';
 import { OcrConfidenceIndicator } from './OcrConfidenceIndicator';
 import { useFeatureFlag } from '../hooks/useFeatureFlags';
@@ -153,7 +154,7 @@ export function OcrResultsPanel({ ocr, onRetry }: OcrResultsPanelProps) {
         )}
 
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
-          Processed: {ocr.processedAt ? new Date(ocr.processedAt).toLocaleString() : 'N/A'} • Mode: {ocr.mode}
+          Processed: {ocr.processedAt ? formatDateTimeDMY(ocr.processedAt) : 'N/A'} • Mode: {ocr.mode}
         </Typography>
       </CardContent>
     </Card>

@@ -234,6 +234,19 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
         }
       }
 
+      // Fire auto-transition after submit (e.g., VAF: SUBMITTED -> PENDING_CREDIT_APPROVAL)
+      if (productKey) {
+        const _productKeyForAutoTransition = productKey;
+        setImmediate(async () => {
+          try {
+            const { attemptAutoTransition } = await import('../services/workflow');
+            await attemptAutoTransition(_productKeyForAutoTransition, applicationId, 'system', ['admin', 'ops', 'system']);
+          } catch (err) {
+            console.error('[SUBMIT] Auto-transition check failed:', err);
+          }
+        });
+      }
+
       // Trigger SFTP export asynchronously (after commit and workflow)
       try {
         const { queueSftpExport } = await import('../services/sftpExportProcessor');

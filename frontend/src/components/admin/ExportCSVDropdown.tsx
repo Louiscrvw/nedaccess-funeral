@@ -241,7 +241,7 @@ export const ExportCSVDropdown: FC = () => {
               type="date"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              InputLabelProps={{ shrink: true }}
+              slotProps={{ inputLabel: { shrink: true } }}
               fullWidth
               helperText="Leave empty to include all applications from the beginning"
             />
@@ -250,7 +250,7 @@ export const ExportCSVDropdown: FC = () => {
               type="date"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              InputLabelProps={{ shrink: true }}
+              slotProps={{ inputLabel: { shrink: true } }}
               fullWidth
               helperText="Leave empty to include all applications up to today"
               inputProps={{

@@ -33,8 +33,9 @@ import CancelIcon from '@mui/icons-material/Cancel';
 import DownloadIcon from '@mui/icons-material/Download';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
+import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 import AdminLayout from '../../components/AdminLayout';
-import { AdminApi, FormsApi, AdminIncomeVerificationApi } from '../../lib/api';
+import { AdminApi, FormsApi, AdminIncomeVerificationApi, AdminInvoiceVerificationApi } from '../../lib/api';
 import type { ApplicationOcrSummary, WorkflowActionsResponse } from '../../lib/api';
 import type { FormJson } from '../../types/form';
 import { formatDateTimeDMY } from '../../lib/date';
@@ -127,16 +128,22 @@ export function ApplicationReviewPage() {
   const { applicationId } = useParams<{ applicationId: string }>();
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
-  const { showError, showWarning, showInfo } = useNotificationHelpers();
+  const { showError, showWarning, showInfo, showSuccess } = useNotificationHelpers();
   const [currentTab, setCurrentTab] = useState(0);
   const [approveDialogOpen, setApproveDialogOpen] = useState(false);
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+  const defaultExpiryDate = () => {
+    const d = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    return d.toISOString().slice(0, 10); // YYYY-MM-DD
+  };
+
   const [approvalData, setApprovalData] = useState({
     approved_amount: '',
     interest_rate: '',
     loan_term_months: '',
     monthly_payment: '',
     notes: '',
+    offer_expires_at: defaultExpiryDate(),
   });
   const [approveNotes, setApproveNotes] = useState('');
   const [rejectReason, setRejectReason] = useState('');
@@ -169,22 +176,16 @@ export function ApplicationReviewPage() {
     }
   }, [approvalData.approved_amount, approvalData.interest_rate, approvalData.loan_term_months]);
 
-  // Fetch application details
+  // Fetch application details — staleTime: 0 ensures data is always fresh on mount,
+  // bypassing the global 5-minute staleTime so CDE-written answers are always visible.
   const { data, isLoading, error } = useQuery({
     queryKey: ['adminApplicationDetails', applicationId],
     queryFn: async () => {
-      console.log('[ApplicationReview] Fetching application:', applicationId);
       const response = await AdminApi.getApplicationFull(applicationId!);
-      console.log('[ApplicationReview] Response:', response.data);
-      console.log('[ApplicationReview] Application object:', response.data.application);
-      console.log('[ApplicationReview] User email:', response.data.application?.user_email);
-      console.log('[ApplicationReview] User phone:', response.data.application?.user_cell_phone);
-      console.log('[ApplicationReview] Agent email:', response.data.application?.agent_email);
-      console.log('[ApplicationReview] Created at:', response.data.application?.created_at);
-      console.log('[ApplicationReview] Updated at:', response.data.application?.updated_at);
       return response.data;
     },
     enabled: !!applicationId,
+    staleTime: 0,
   });
 
   // Fetch form schema for formatting
@@ -235,6 +236,24 @@ export function ApplicationReviewPage() {
     retry: false, // Don't retry on 404
   });
 
+  // Fetch invoice verification for this application (VAF only)
+  const { data: invoiceVerificationData, isLoading: invoiceVerLoading } = useQuery({
+    queryKey: ['applicationInvoiceVerification', applicationId],
+    queryFn: async () => {
+      try {
+        const response = await AdminInvoiceVerificationApi.getByApplicationId(Number(applicationId!));
+        return response.data;
+      } catch (err: any) {
+        if (err.response?.status === 404) {
+          return null;
+        }
+        throw err;
+      }
+    },
+    enabled: !!applicationId,
+    retry: false,
+  });
+
   // Generic transition mutation - handles all workflow actions
   const transitionMutation = useMutation({
     mutationFn: async ({ action, notes }: { action: string; notes?: string }) => {
@@ -269,6 +288,7 @@ export function ApplicationReviewPage() {
       approved_amount: number;
       loan_term_months: number;
       notes?: string;
+      expires_at?: string;
     }) => {
       await AdminApi.approveApplication(applicationId!, data);
     },
@@ -284,11 +304,37 @@ export function ApplicationReviewPage() {
         loan_term_months: '',
         monthly_payment: '',
         notes: '',
+        offer_expires_at: defaultExpiryDate(),
       });
     },
     onError: (error: any) => {
       logger.error('ADMIN', 'Failed to approve application', { applicationId, error });
       showError('Approval Failed', error?.response?.data?.message || error.message);
+    },
+  });
+
+  // Create offer mutation — used when app is already APPROVED (no offer data yet)
+  const createOfferMutation = useMutation({
+    mutationFn: async (data: { interest_rate: number; approved_amount: number; loan_term_months: number; expires_at: string }) => {
+      await AdminApi.createOffer(applicationId!, {
+        approved_amount: data.approved_amount,
+        interest_rate: data.interest_rate,
+        loan_term_months: data.loan_term_months,
+        expires_at: data.expires_at,
+      });
+    },
+    onSuccess: () => {
+      logger.info('ADMIN', 'Offer created for approved application', { applicationId });
+      queryClient.invalidateQueries({ queryKey: ['adminApplicationDetails', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['adminApplications'] });
+      queryClient.invalidateQueries({ queryKey: ['workflowActions', applicationId] });
+      setApproveDialogOpen(false);
+      setApprovalData({ approved_amount: '', interest_rate: '', loan_term_months: '', monthly_payment: '', notes: '', offer_expires_at: defaultExpiryDate() });
+      showSuccess('Offer Created', 'Loan offer sent to agent/client');
+    },
+    onError: (error: any) => {
+      logger.error('ADMIN', 'Failed to create offer', { applicationId, error });
+      showError('Create Offer Failed', error?.response?.data?.message || error.message);
     },
   });
 
@@ -345,19 +391,49 @@ export function ApplicationReviewPage() {
   });
 
   const handleApprove = () => {
-    // Validate required fields
-    if (!approvalData.approved_amount || !approvalData.interest_rate || !approvalData.loan_term_months) {
+    const amount = parseFloat(approvalData.approved_amount);
+    const rate = parseFloat(approvalData.interest_rate);
+    const term = parseInt(approvalData.loan_term_months);
+
+    if (!amount || !rate || !term) {
       showWarning('Missing Loan Terms', 'Please provide approved amount, interest rate, and loan term');
       return;
     }
 
-    // Call approve mutation with loan terms
+    if (!approvalData.offer_expires_at) {
+      showWarning('Missing Expiry Date', 'Please provide an offer expiry date');
+      return;
+    }
+    const expiryDate = new Date(approvalData.offer_expires_at);
+    if (isNaN(expiryDate.getTime()) || expiryDate <= new Date()) {
+      showWarning('Invalid Expiry Date', 'Offer expiry date must be a future date');
+      return;
+    }
+    // Convert local date (YYYY-MM-DD) to end-of-day UTC ISO string
+    const expiresAt = new Date(`${approvalData.offer_expires_at}T23:59:59`).toISOString();
+
+    // When app is already APPROVED (no offer yet), call createOffer to save offer + move to OFFERED
+    if (data?.application?.status === 'APPROVED') {
+      createOfferMutation.mutate({ approved_amount: amount, interest_rate: rate, loan_term_months: term, expires_at: expiresAt });
+      return;
+    }
+
+    // monthly_payment is auto-calculated; recalculate here as a fallback in case state hasn't updated
+    let monthly = parseFloat(approvalData.monthly_payment);
+    if (!monthly || monthly <= 0) {
+      const monthlyRate = rate / 12 / 100;
+      monthly = monthlyRate === 0
+        ? amount / term
+        : amount * (monthlyRate * Math.pow(1 + monthlyRate, term)) / (Math.pow(1 + monthlyRate, term) - 1);
+    }
+
     approveMutation.mutate({
-      interest_rate: parseFloat(approvalData.interest_rate),
-      monthly_payment: parseFloat(approvalData.monthly_payment),
-      approved_amount: parseFloat(approvalData.approved_amount),
-      loan_term_months: parseInt(approvalData.loan_term_months),
+      interest_rate: rate,
+      monthly_payment: monthly,
+      approved_amount: amount,
+      loan_term_months: term,
       notes: approvalData.notes || undefined,
+      expires_at: expiresAt,
     });
   };
 
@@ -366,9 +442,13 @@ export function ApplicationReviewPage() {
       showWarning('Missing Reason', 'Please provide a reason for rejection');
       return;
     }
-    // Use the transition mutation instead of the legacy reject mutation
+    // Look up the actual reject action from the workflow — it varies by state
+    // (e.g. 'reject' in UNDER_REVIEW, 'credit_reject' in PENDING_CREDIT_APPROVAL)
+    const transitions = workflowActions?.availableTransitions || [];
+    const rejectTransition = transitions.find((t: any) => t.action === 'reject' || t.to === 'REJECTED');
+    const rejectAction = rejectTransition?.action || 'reject';
     transitionMutation.mutate({ 
-      action: 'reject', 
+      action: rejectAction,
       notes: `${rejectReason}${rejectNotes ? ` - ${rejectNotes}` : ''}` 
     });
   };
@@ -435,7 +515,7 @@ export function ApplicationReviewPage() {
     ? (canApprove || canReject)
     : (status === 'SUBMITTED' || status === 'UNDER_REVIEW');
 
-  // Parse answers into key-value pairs
+  // Parse answers into key-value pairs (application_answers table — individual fields)
   const answersMap = answers.reduce((acc: any, answer: any) => {
     try {
       acc[answer.field_key] = JSON.parse(answer.field_value);
@@ -444,6 +524,7 @@ export function ApplicationReviewPage() {
     }
     return acc;
   }, {});
+
 
   return (
     <AdminLayout>
@@ -519,7 +600,17 @@ export function ApplicationReviewPage() {
                     variant="contained"
                     color="success"
                     startIcon={<CheckCircleIcon />}
-                    onClick={() => setApproveDialogOpen(true)}
+                    onClick={() => {
+                      setApprovalData({
+                        approved_amount:  String(answersMap['admin_decision.approved_amount'] ?? ''),
+                        interest_rate:    String(answersMap['admin_decision.interest_rate'] ?? ''),
+                        loan_term_months: String(answersMap['admin_decision.loan_term_months'] ?? ''),
+                        monthly_payment:  String(answersMap['admin_decision.monthly_payment'] ?? ''),
+                        notes:            String(answersMap['admin_decision.admin_notes'] ?? ''),
+                        offer_expires_at: defaultExpiryDate(),
+                      });
+                      setApproveDialogOpen(true);
+                    }}
                     disabled={transitionMutation.isPending}
                   >
                     Approve Application
@@ -534,6 +625,28 @@ export function ApplicationReviewPage() {
                     disabled={transitionMutation.isPending}
                   >
                     Reject Application
+                  </Button>
+                )}
+                {/* Create Offer button for APPROVED apps that don't have offer data yet */}
+                {status === 'APPROVED' && !canApprove && (
+                  <Button
+                    variant="contained"
+                    color="success"
+                    startIcon={<LocalOfferIcon />}
+                    onClick={() => {
+                      setApprovalData({
+                        approved_amount:  String(answersMap['admin_decision.approved_amount'] ?? ''),
+                        interest_rate:    String(answersMap['admin_decision.interest_rate'] ?? ''),
+                        loan_term_months: String(answersMap['admin_decision.loan_term_months'] ?? ''),
+                        monthly_payment:  String(answersMap['admin_decision.monthly_payment'] ?? ''),
+                        notes:            String(answersMap['admin_decision.admin_notes'] ?? ''),
+                        offer_expires_at: defaultExpiryDate(),
+                      });
+                      setApproveDialogOpen(true);
+                    }}
+                    disabled={createOfferMutation.isPending || transitionMutation.isPending}
+                  >
+                    Create Offer
                   </Button>
                 )}
                 {/* Reconsider button for REJECTED or REFERRED applications */}
@@ -618,6 +731,7 @@ export function ApplicationReviewPage() {
             <Tab label="Documents" />
             <Tab label="KYC Verification" />
             <Tab label="Income Verification" />
+            <Tab label="Invoice Verification" />
             <Tab label="History" />
             {canAccessOcr && <Tab label="OCR Results" />}
           </Tabs>
@@ -1485,8 +1599,166 @@ export function ApplicationReviewPage() {
             </Stack>
           </TabPanel>
 
-          {/* Tab 6: History */}
+          {/* Tab 6: Invoice Verification */}
           <TabPanel value={currentTab} index={5}>
+            <Stack spacing={2}>
+              {invoiceVerLoading ? (
+                <CircularProgress size={24} />
+              ) : !invoiceVerificationData?.verification ? (
+                <Alert severity="info">
+                  No invoice verification has been performed for this application yet. Invoice verification runs automatically when the vehicle quote document is OCR-processed.
+                </Alert>
+              ) : (
+                <>
+                  <Card variant="outlined">
+                    <CardContent>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+                        <Typography variant="h6">Invoice Verification Result</Typography>
+                        <Chip
+                          label={invoiceVerificationData.verification.status}
+                          color={
+                            invoiceVerificationData.verification.status === 'PASSED' ? 'success' :
+                            invoiceVerificationData.verification.status === 'FLAGGED' ? 'warning' : 'default'
+                          }
+                        />
+                      </Stack>
+                      <Table size="small">
+                        <TableBody>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600, width: '35%' }}>Field</TableCell>
+                            <TableCell sx={{ fontWeight: 600 }}>Declared (Form)</TableCell>
+                            <TableCell sx={{ fontWeight: 600 }}>Extracted (Invoice)</TableCell>
+                            <TableCell sx={{ fontWeight: 600 }}>Match</TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell>Make</TableCell>
+                            <TableCell>{invoiceVerificationData.verification.declaredMake || 'N/A'}</TableCell>
+                            <TableCell>{invoiceVerificationData.verification.extractedMake || 'N/A'}</TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                label={invoiceVerificationData.verification.makeMatchStatus || 'N/A'}
+                                color={invoiceVerificationData.verification.makeMatchStatus === 'MATCH' ? 'success' : 'error'}
+                              />
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell>Model</TableCell>
+                            <TableCell>{invoiceVerificationData.verification.declaredModel || 'N/A'}</TableCell>
+                            <TableCell>{invoiceVerificationData.verification.extractedModel || 'N/A'}</TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                label={invoiceVerificationData.verification.modelMatchStatus || 'N/A'}
+                                color={invoiceVerificationData.verification.modelMatchStatus === 'MATCH' ? 'success' : 'error'}
+                              />
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell>Year</TableCell>
+                            <TableCell>{invoiceVerificationData.verification.declaredYear ?? 'N/A'}</TableCell>
+                            <TableCell>{invoiceVerificationData.verification.extractedYear ?? 'N/A'}</TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                label={invoiceVerificationData.verification.yearMatchStatus || 'N/A'}
+                                color={invoiceVerificationData.verification.yearMatchStatus === 'MATCH' ? 'success' : 'error'}
+                              />
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell>
+                              Price
+                              {invoiceVerificationData.verification.priceVariancePercent !== null && (
+                                <Typography variant="caption" display="block" color={
+                                  Math.abs(invoiceVerificationData.verification.priceVariancePercent) > 5 ? 'error' : 'text.secondary'
+                                }>
+                                  Variance: {invoiceVerificationData.verification.priceVariancePercent?.toFixed(2)}%
+                                </Typography>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {invoiceVerificationData.verification.declaredPrice != null
+                                ? `N$ ${invoiceVerificationData.verification.declaredPrice.toLocaleString()}`
+                                : 'N/A'}
+                            </TableCell>
+                            <TableCell>
+                              {invoiceVerificationData.verification.extractedPrice != null
+                                ? `N$ ${invoiceVerificationData.verification.extractedPrice.toLocaleString()}`
+                                : 'N/A'}
+                            </TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                label={invoiceVerificationData.verification.priceVariancePercent !== null
+                                  ? (Math.abs(invoiceVerificationData.verification.priceVariancePercent) <= 5 ? 'MATCH' : 'MISMATCH')
+                                  : 'N/A'}
+                                color={invoiceVerificationData.verification.priceVariancePercent !== null
+                                  ? (Math.abs(invoiceVerificationData.verification.priceVariancePercent) <= 5 ? 'success' : 'error')
+                                  : 'default'}
+                              />
+                            </TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell>Supplier / Dealership</TableCell>
+                            <TableCell>{invoiceVerificationData.verification.declaredSupplier || 'N/A'}</TableCell>
+                            <TableCell>{invoiceVerificationData.verification.extractedSupplier || 'N/A'}</TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                label={invoiceVerificationData.verification.supplierMatchStatus || 'N/A'}
+                                color={invoiceVerificationData.verification.supplierMatchStatus === 'MATCH' ? 'success' : 'warning'}
+                              />
+                            </TableCell>
+                          </TableRow>
+                          {invoiceVerificationData.verification.extractedInvoiceNumber && (
+                            <TableRow>
+                              <TableCell>Invoice Number</TableCell>
+                              <TableCell colSpan={2}>{invoiceVerificationData.verification.extractedInvoiceNumber}</TableCell>
+                              <TableCell />
+                            </TableRow>
+                          )}
+                          {invoiceVerificationData.verification.extractedInvoiceDate && (
+                            <TableRow>
+                              <TableCell>Invoice Date</TableCell>
+                              <TableCell colSpan={2}>{invoiceVerificationData.verification.extractedInvoiceDate}</TableCell>
+                              <TableCell />
+                            </TableRow>
+                          )}
+                          {invoiceVerificationData.verification.extractedVin && (
+                            <TableRow>
+                              <TableCell>VIN / Chassis</TableCell>
+                              <TableCell colSpan={2}>{invoiceVerificationData.verification.extractedVin}</TableCell>
+                              <TableCell />
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </CardContent>
+                  </Card>
+
+                  {/* Flags */}
+                  {invoiceVerificationData.verification.flags && invoiceVerificationData.verification.flags.length > 0 && (
+                    <Card variant="outlined">
+                      <CardContent>
+                        <Typography variant="h6" sx={{ mb: 1 }}>Flags</Typography>
+                        <Stack spacing={1}>
+                          {invoiceVerificationData.verification.flags.map((flag: string, index: number) => (
+                            <Alert key={index} severity="warning" sx={{ py: 0.5 }}>
+                              {flag}
+                            </Alert>
+                          ))}
+                        </Stack>
+                      </CardContent>
+                    </Card>
+                  )}
+                </>
+              )}
+            </Stack>
+          </TabPanel>
+
+          {/* Tab 7: History */}
+          <TabPanel value={currentTab} index={6}>
             <Card variant="outlined">
               <CardContent>
                 <Typography variant="h6" sx={{ mb: 2 }}>Audit Trail</Typography>
@@ -1518,9 +1790,9 @@ export function ApplicationReviewPage() {
             </Card>
           </TabPanel>
 
-          {/* Tab 7: OCR Results */}
+          {/* Tab 8: OCR Results */}
           {canAccessOcr && (
-            <TabPanel value={currentTab} index={6}>
+            <TabPanel value={currentTab} index={7}>
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
                 <Typography variant="h6">OCR Results</Typography>
                 <Button
@@ -1641,6 +1913,17 @@ export function ApplicationReviewPage() {
                 </Alert>
               )}
               <TextField
+                label="Offer Expiry Date"
+                type="date"
+                required
+                fullWidth
+                value={approvalData.offer_expires_at}
+                onChange={(e) => setApprovalData({ ...approvalData, offer_expires_at: e.target.value })}
+                inputProps={{ min: new Date(Date.now() + 86400000).toISOString().slice(0, 10) }}
+                helperText="Last date the client can accept the offer"
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+              <TextField
                 fullWidth
                 multiline
                 rows={3}
@@ -1652,16 +1935,16 @@ export function ApplicationReviewPage() {
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setApproveDialogOpen(false)} disabled={approveMutation.isPending}>
+            <Button onClick={() => setApproveDialogOpen(false)} disabled={approveMutation.isPending || createOfferMutation.isPending}>
               Cancel
             </Button>
             <Button
               variant="contained"
               color="success"
               onClick={handleApprove}
-              disabled={approveMutation.isPending || !approvalData.approved_amount || !approvalData.interest_rate || !approvalData.loan_term_months}
+              disabled={(approveMutation.isPending || createOfferMutation.isPending) || !approvalData.approved_amount || !approvalData.interest_rate || !approvalData.loan_term_months || !approvalData.offer_expires_at}
             >
-              {approveMutation.isPending ? 'Approving...' : 'Approve with Terms'}
+              {(approveMutation.isPending || createOfferMutation.isPending) ? 'Processing...' : (data?.application?.status === 'APPROVED' ? 'Create Offer' : 'Approve with Terms')}
             </Button>
           </DialogActions>
         </Dialog>

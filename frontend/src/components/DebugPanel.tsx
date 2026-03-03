@@ -15,6 +15,7 @@ import {
 } from '@mui/material';
 import { BugReport, Close, DeleteSweep, ExpandMore, ExpandLess } from '@mui/icons-material';
 import logger from '../lib/logger';
+import { formatDateTimeDMY } from '../lib/date';
 
 export function DebugPanel() {
   const [open, setOpen] = useState(false);
@@ -171,7 +172,7 @@ export function DebugPanel() {
                           {error.message}
                         </Typography>
                         <Typography variant="caption" color="text.disabled">
-                          {new Date(error.timestamp).toLocaleString()}
+                          {formatDateTimeDMY(error.timestamp)}
                         </Typography>
                       </Box>
                       <IconButton size="small">

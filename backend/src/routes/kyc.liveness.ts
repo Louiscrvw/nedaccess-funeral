@@ -11,6 +11,7 @@ import { audit } from '../services/audit';
 import { faceLivenessService } from '../services/faceLiveness'; // New service
 import { compareFaceBytesToLocal } from '../services/rekognition';
 import { decryptPath } from '../services/paths';
+import { getAwsConfig } from '../services/awsConfig';
 
 const router = Router();
 
@@ -75,7 +76,10 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
       }
     }
 
-    if (env.BYPASS_LIVELINESS) {
+    const bypassLiveness = await getAwsConfig('BYPASS_LIVELINESS', env.BYPASS_LIVELINESS);
+    const confidenceThreshold = await getAwsConfig('LIVENESS_CONFIDENCE_THRESHOLD', env.LIVENESS_CONFIDENCE_THRESHOLD);
+
+    if (bypassLiveness) {
       // Create a synthetic session record marked as PASSED
       const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
       const result = await QKycSessions.insertKycSessionForLiveness({
@@ -90,7 +94,7 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
       await QLivenessVerifications.insertLivenessVerificationBypass({
         kycSessionId,
         confidenceScore: 100.0,
-        confidenceThreshold: env.LIVENESS_CONFIDENCE_THRESHOLD
+        confidenceThreshold
       });
 
       await audit({
@@ -104,7 +108,7 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
       });
       return res.status(201).json({
         kycSessionId,
-        awsSessionId: null,
+        sessionId: null,
         region: env.AWS_REGION,
         credentials: null,
         reused: false,
@@ -129,14 +133,14 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
         throw new Error('aws_session_creation_failed');
       }
       
-      const awsSessionId = livenessResult.sessionId;
-      console.log(`[LIVENESS] ✅ AWS SessionId received for user ${userId}: ${awsSessionId}`);
+      const sessionId = livenessResult.sessionId;
+      console.log(`[LIVENESS] ✅ AWS SessionId received for user ${userId}: ${sessionId}`);
 
       // Create new KYC session for liveliness
       const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
       const result = await QKycSessions.insertKycSessionForLiveness({
         userId,
-        sessionId: awsSessionId,
+        sessionId,
         status: 'CREATED',
         expiresAt
       });
@@ -145,12 +149,12 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
       // Create initial liveness verification record
       await QLivenessVerifications.insertLivenessVerification({
         kycSessionId,
-        awsSessionId,
-        confidenceThreshold: env.LIVENESS_CONFIDENCE_THRESHOLD
+        awsSessionId: sessionId,
+        confidenceThreshold
       });
 
       // Log session creation for debugging
-      console.log(`[LIVENESS] 🆕 Created new liveliness session: KYC=${kycSessionId}, AWS=${awsSessionId}, User=${userId}`);
+      console.log(`[LIVENESS] 🆕 Created new liveliness session: KYC=${kycSessionId}, AWS=${sessionId}, User=${userId}`);
 
       await audit({
         actorId: req.user!.id,
@@ -159,12 +163,12 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
         resourceId: userId,
         applicationId: null,
         ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
-        meta: { kycSessionId, awsSessionId, mode: 'rekognition', reused: false, requestNumber: requestCount },
+        meta: { kycSessionId, awsSessionId: sessionId, mode: 'rekognition', reused: false, requestNumber: requestCount },
       });
 
       return { 
         kycSessionId, 
-        awsSessionId, 
+        sessionId,
         region: livenessResult.region, 
         credentials: livenessResult.credentials,
         reused: false
@@ -207,7 +211,10 @@ router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) =
     if (!rows.length) return res.status(404).json({ error: 'session_not_found' });
     const kycRow = rows[0];
 
-    if (env.BYPASS_LIVELINESS) {
+    const bypassLiveness = await getAwsConfig('BYPASS_LIVELINESS', env.BYPASS_LIVELINESS);
+    const confidenceThreshold = await getAwsConfig('LIVENESS_CONFIDENCE_THRESHOLD', env.LIVENESS_CONFIDENCE_THRESHOLD);
+
+    if (bypassLiveness) {
       // Immediately return a PASSED result when bypassing
       await audit({
         actorId: req.user!.id,
@@ -264,7 +271,7 @@ router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) =
     
     const confidence = livenessResult.confidence;
     const statusRaw = livenessResult.status;
-    const passed = statusRaw === 'SUCCEEDED' && typeof confidence === 'number' && confidence >= env.LIVENESS_CONFIDENCE_THRESHOLD;
+    const passed = statusRaw === 'SUCCEEDED' && typeof confidence === 'number' && confidence >= confidenceThreshold;
 
     // Optional selfie comparison using reference frame
     let similaritySelfie: number | null = null;
@@ -319,7 +326,7 @@ router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) =
 
     return res.json({
       status: finalStatus,
-      liveness: { status: statusRaw, confidence, threshold: env.LIVENESS_CONFIDENCE_THRESHOLD },
+      liveness: { status: statusRaw, confidence, threshold: confidenceThreshold },
       similaritySelfie,
       similarityIdFront,
     });

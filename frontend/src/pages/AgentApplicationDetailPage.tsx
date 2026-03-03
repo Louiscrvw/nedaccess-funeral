@@ -26,8 +26,10 @@ import {
   WarningAmber as WarningAmberIcon,
   LocalOffer as LocalOfferIcon,
   CheckCircle as CheckCircleIcon,
+  ThumbDown as ThumbDownIcon,
 } from '@mui/icons-material';
 import { AgentApi, ApplicationsApi } from '../lib/api';
+import { formatDateDMY, formatDateTimeDMY } from '../lib/date';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import logger from '../lib/logger';
 import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
@@ -55,6 +57,8 @@ export default function AgentApplicationDetailPage() {
 
   const [cancelDialog, setCancelDialog] = useState({ open: false, reason: '' });
   const [isCancelling, setIsCancelling] = useState(false);
+  const [offerDialog, setOfferDialog] = useState<{ open: boolean; decision: 'ACCEPT' | 'REJECT' | null }>({ open: false, decision: null });
+  const [isRespondingToOffer, setIsRespondingToOffer] = useState(false);
 
   // Fetch application details
   const appQuery = useQuery({
@@ -85,11 +89,11 @@ export default function AgentApplicationDetailPage() {
     enabled: !!id,
   });
 
-  // Fetch offer details if application is in OFFERED or APPROVED status
+  // Fetch offer details only when application is in OFFERED state (offer data only exists after admin creates it)
   const offerQuery = useQuery({
     queryKey: ['agentApplicationOffer', id],
     queryFn: () => AgentApi.getClientApplicationOffer(id!),
-    enabled: !!id && !!appQuery.data && (appQuery.data.status === 'OFFERED' || appQuery.data.status === 'APPROVED'),
+    enabled: !!id && !!appQuery.data && appQuery.data.status === 'OFFERED',
   });
 
   /**
@@ -124,24 +128,31 @@ export default function AgentApplicationDetailPage() {
     }
   }
 
-  async function handleOfferResponse(decision: 'ACCEPT' | 'REJECT') {
-    if (!id) return;
-    
-    const message = decision === 'ACCEPT' 
-      ? 'Are you sure you want to accept this offer on behalf of your client?' 
-      : 'Are you sure you want to decline this offer?';
-    
-    if (!window.confirm(message)) return;
-    
+  function handleOfferResponse(decision: 'ACCEPT' | 'REJECT') {
+    setOfferDialog({ open: true, decision });
+  }
+
+  async function confirmOfferResponse() {
+    if (!id || !offerDialog.decision) return;
+    const decision = offerDialog.decision;
+    setIsRespondingToOffer(true);
     try {
       await AgentApi.respondToClientOffer(id, decision);
+      setOfferDialog({ open: false, decision: null });
+      // Optimistically update status so offer card disappears immediately
+      queryClient.setQueryData(['agentApplication', id], (old: any) =>
+        old ? { ...old, status: decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED' } : old
+      );
+      // Then background-refresh everything for consistency
       queryClient.invalidateQueries({ queryKey: ['agentApplicationOffer', id] });
       queryClient.invalidateQueries({ queryKey: ['agentApplication', id] });
       queryClient.invalidateQueries({ queryKey: ['agentApplications'] });
-      showSuccess(`Offer ${decision.toLowerCase()}ed successfully`, 'offer');
+      showSuccess(`Offer ${decision === 'ACCEPT' ? 'accepted' : 'declined'} successfully`, 'offer');
     } catch (err: any) {
-      showError(err?.response?.data?.message || `Failed to ${decision.toLowerCase()} offer`, 'offer');
-      logger.application(`Failed to ${decision.toLowerCase()} offer`, { id, error: String(err) });
+      showError(err?.response?.data?.message || `Failed to ${decision === 'ACCEPT' ? 'accept' : 'decline'} offer`, 'offer');
+      logger.application(`Failed to ${decision === 'ACCEPT' ? 'accept' : 'decline'} offer`, { id, error: String(err) });
+    } finally {
+      setIsRespondingToOffer(false);
     }
   }
 
@@ -218,8 +229,8 @@ export default function AgentApplicationDetailPage() {
         </Alert>
       )}
 
-      {/* Offer Card - Show prominently if offer exists and no decision */}
-      {offerQuery.data && !offerQuery.data.user_decision && (
+      {/* Offer Card - Show prominently when application is in OFFERED state and awaiting decision */}
+      {offerQuery.data && appQuery.data?.status === 'OFFERED' && (
         <Card sx={{ 
           background: (t) => `linear-gradient(135deg, ${t.palette.success.light} 0%, ${t.palette.success.main} 100%)`,
           color: 'white',
@@ -265,7 +276,7 @@ export default function AgentApplicationDetailPage() {
                 <Box>
                   <Typography variant="body2" sx={{ opacity: 0.9 }}>Expires</Typography>
                   <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                    {new Date(offerQuery.data.expires_at).toLocaleDateString()}
+                    {formatDateDMY(offerQuery.data.expires_at)}
                   </Typography>
                 </Box>
               </Box>
@@ -318,17 +329,17 @@ export default function AgentApplicationDetailPage() {
         </Card>
       )}
 
-      {/* Decision Confirmation Card */}
-      {offerQuery.data && offerQuery.data.user_decision && (
-        <Alert 
-          severity={offerQuery.data.user_decision === 'ACCEPT' ? 'success' : 'info'} 
+      {/* Decision Confirmation Card — shown once workflow has moved past OFFERED */}
+      {(appQuery.data?.status === 'ACCEPTED' || appQuery.data?.status === 'DECLINED') && (
+        <Alert
+          severity={appQuery.data.status === 'ACCEPTED' ? 'success' : 'info'}
           sx={{ mb: 3 }}
         >
           <AlertTitle sx={{ fontWeight: 700 }}>
-            Offer {offerQuery.data.user_decision === 'ACCEPT' ? 'Accepted' : 'Declined'}
+            Offer {appQuery.data.status === 'ACCEPTED' ? 'Accepted' : 'Declined'}
           </AlertTitle>
           <Typography>
-            You {offerQuery.data.user_decision === 'ACCEPT' ? 'accepted' : 'declined'} this offer on behalf of your client on {new Date(offerQuery.data.decision_date).toLocaleString()}.
+            The offer was {appQuery.data.status === 'ACCEPTED' ? 'accepted' : 'declined'} on behalf of your client.
           </Typography>
         </Alert>
       )}
@@ -368,20 +379,20 @@ export default function AgentApplicationDetailPage() {
             <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
               <Typography variant="body2" color="text.secondary">Created</Typography>
               <Typography variant="body2" fontWeight={500}>
-                      {new Date(app.createdAt).toLocaleString()}
+                      {formatDateTimeDMY(app.createdAt)}
                     </Typography>
                   </Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
               <Typography variant="body2" color="text.secondary">Last Updated</Typography>
               <Typography variant="body2" fontWeight={500}>
-                {new Date(app.updatedAt).toLocaleString()}
+                {formatDateTimeDMY(app.updatedAt)}
               </Typography>
             </Box>
                   {app.submittedAt && (
               <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                 <Typography variant="body2" color="text.secondary">Submitted</Typography>
                 <Typography variant="body2" fontWeight={500}>
-                        {new Date(app.submittedAt).toLocaleString()}
+                        {formatDateTimeDMY(app.submittedAt)}
                       </Typography>
                     </Box>
                   )}
@@ -441,6 +452,86 @@ export default function AgentApplicationDetailPage() {
           </Stack>
               </CardContent>
             </Card>
+
+      {/* Offer Response Confirmation Dialog */}
+      <Dialog
+        open={offerDialog.open}
+        onClose={() => !isRespondingToOffer && setOfferDialog({ open: false, decision: null })}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          {offerDialog.decision === 'ACCEPT' ? (
+            <CheckCircleIcon color="success" />
+          ) : (
+            <ThumbDownIcon color="error" />
+          )}
+          {offerDialog.decision === 'ACCEPT' ? 'Accept Loan Offer' : 'Decline Loan Offer'}
+        </DialogTitle>
+        <DialogContent>
+          {offerDialog.decision === 'ACCEPT' ? (
+            <>
+              <Typography variant="body1" gutterBottom>
+                You are about to <strong>accept</strong> this loan offer on behalf of your client.
+              </Typography>
+              {offerQuery.data && (
+                <Box sx={{ bgcolor: 'success.50', border: '1px solid', borderColor: 'success.200', borderRadius: 1, p: 2, mt: 2 }}>
+                  <Stack spacing={1}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <Typography variant="body2" color="text.secondary">Approved Amount</Typography>
+                      <Typography variant="body2" fontWeight={700}>N$ {Number(offerQuery.data.approved_amount).toLocaleString('en-NA', { minimumFractionDigits: 2 })}</Typography>
+                    </Box>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <Typography variant="body2" color="text.secondary">Interest Rate</Typography>
+                      <Typography variant="body2" fontWeight={600}>{offerQuery.data.interest_rate}% per annum</Typography>
+                    </Box>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <Typography variant="body2" color="text.secondary">Loan Term</Typography>
+                      <Typography variant="body2" fontWeight={600}>{offerQuery.data.loan_term_months} months</Typography>
+                    </Box>
+                    <Divider />
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <Typography variant="body2" color="text.secondary">Monthly Payment</Typography>
+                      <Typography variant="body1" fontWeight={700} color="success.dark">N$ {Number(offerQuery.data.monthly_payment).toLocaleString('en-NA', { minimumFractionDigits: 2 })}</Typography>
+                    </Box>
+                  </Stack>
+                </Box>
+              )}
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+                By confirming, the application will proceed to the next processing stage. This action cannot be undone.
+              </Typography>
+            </>
+          ) : (
+            <>
+              <Typography variant="body1" gutterBottom>
+                You are about to <strong>decline</strong> this loan offer on behalf of your client.
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                The application will be marked as declined. This action cannot be undone.
+              </Typography>
+            </>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
+          <Button
+            onClick={() => setOfferDialog({ open: false, decision: null })}
+            disabled={isRespondingToOffer}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={confirmOfferResponse}
+            variant="contained"
+            color={offerDialog.decision === 'ACCEPT' ? 'success' : 'error'}
+            disabled={isRespondingToOffer}
+            startIcon={isRespondingToOffer ? <CircularProgress size={18} /> : offerDialog.decision === 'ACCEPT' ? <CheckCircleIcon /> : <ThumbDownIcon />}
+          >
+            {isRespondingToOffer
+              ? (offerDialog.decision === 'ACCEPT' ? 'Accepting...' : 'Declining...')
+              : (offerDialog.decision === 'ACCEPT' ? 'Yes, Accept Offer' : 'Yes, Decline Offer')}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Cancel Dialog */}
       <Dialog

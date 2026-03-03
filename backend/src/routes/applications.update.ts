@@ -187,7 +187,14 @@ router.put('/:id',
             'verification.flags',
             'verification.notes',
             'verification.reviewed_by',
-            'verification.reviewed_at'
+            'verification.reviewed_at',
+            'invoice_verification.status',
+            'invoice_verification.flags',
+            'offer.approved_amount',
+            'offer.interest_rate',
+            'offer.loan_term_months',
+            'offer.monthly_payment',
+            'offer.expires_at',
           ]);
 
           const fieldMap = flattenScalarFieldMap(form);
@@ -340,10 +347,11 @@ router.put('/:id',
         }
 
         // Attempt auto-transition if conditions are met for current state
+        // Use system roles so workflow auto-transitions are not blocked by the editing user's role
         try {
           if (productKey) {
             const { attemptAutoTransition } = await import('../services/workflow');
-            await attemptAutoTransition(productKey, applicationId, req.user!.id, req.user!.roles || []);
+            await attemptAutoTransition(productKey, applicationId, 'system', ['admin', 'ops', 'system']);
           }
         } catch (wfErr) {
           logger.warn('Auto-transition check failed', { err: wfErr, applicationId, userId: req.user?.id });

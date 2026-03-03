@@ -392,7 +392,11 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req: Request, r
           oldDocumentId: oldDocId,
           tempId
         });
-        
+
+        // NULL out FK references in kyc_sessions before deleting to avoid constraint violations
+        for (const col of ['id_front_doc_id', 'id_back_doc_id', 'selfie_doc_id', 'id_hold_doc_id'] as const) {
+          await QKycSessions.clearKycSessionDocumentReference(0, col, oldDocId);
+        }
         // Delete the old document
         await QKycDocuments.deleteKycDocumentsByIds([oldDocId]);
         
@@ -440,7 +444,11 @@ router.post('/kyc/documents', requireAuth, idempotency(), async (req: Request, r
           docKey,
           oldDocumentId: oldDocId
         });
-        
+
+        // NULL out FK references in kyc_sessions before deleting to avoid constraint violations
+        for (const col of ['id_front_doc_id', 'id_back_doc_id', 'selfie_doc_id', 'id_hold_doc_id'] as const) {
+          await QKycSessions.clearKycSessionDocumentReference(0, col, oldDocId);
+        }
         // Delete the old document
         await QKycDocuments.deleteKycDocumentsByIds([oldDocId]);
         
@@ -783,6 +791,7 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
     employmentData: z.object({
       employmentStatus: z.string().optional(),
       occupation: z.string().optional(),
+      designation: z.string().max(200).optional(),
       employerName: z.string().optional(),
       incomeFrequency: z.string().optional(),
       totalMonthlyIncome: z.number().optional(),

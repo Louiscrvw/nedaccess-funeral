@@ -25,25 +25,29 @@
           "key": "individual_plan",
           "label": "Option A: Individual Funeral Plan",
           "type": "boolean",
-          "helperText": "Coverage for yourself only"
+          "helperText": "Coverage for yourself only",
+          "stats": { "aggregate": ["count_by_value"], "label": "Individual Plan" }
         },
         {
           "key": "family_plan",
           "label": "Option B: Family Funeral Plan",
           "type": "boolean",
-          "helperText": "Coverage for spouse and up to 9 children under 21"
+          "helperText": "Coverage for spouse and up to 9 children under 21",
+          "stats": { "aggregate": ["count_by_value"], "label": "Family Plan" }
         },
         {
           "key": "parents_plan",
           "label": "Option C: Parents Funeral Plan",
           "type": "boolean",
-          "helperText": "Coverage for parents and parents-in-law"
+          "helperText": "Coverage for parents and parents-in-law",
+          "stats": { "aggregate": ["count_by_value"], "label": "Parents Plan" }
         },
         {
           "key": "extended_plan",
           "label": "Option D: Extended Family Funeral Plan",
           "type": "boolean",
-          "helperText": "Coverage for up to 4 extended family members"
+          "helperText": "Coverage for up to 4 extended family members",
+          "stats": { "aggregate": ["count_by_value"], "label": "Extended Family Plan" }
         },
         {
           "key": "individual_cover",
@@ -992,14 +996,16 @@
           "type": "numeric",
           "format": "currency",
           "required": true,
-          "readonly": true
+          "readonly": true,
+          "stats": { "aggregate": ["sum", "avg", "min", "max", "distribution"], "label": "Cover Amount", "format": "currency" }
         },
         {
           "key": "plan_type",
           "label": "Plan Type",
           "type": "text",
           "required": true,
-          "readonly": true
+          "readonly": true,
+          "stats": { "aggregate": ["count_by_value"], "label": "Plan Type" }
         },
         {
           "key": "policy_status",

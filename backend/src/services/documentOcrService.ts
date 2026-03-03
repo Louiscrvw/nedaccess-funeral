@@ -267,7 +267,7 @@ export async function processDocument(
     // Trigger income verification for bank_statement documents (QUERIES mode is synchronous)
     // OCR results are already stored at this point, so verifyIncome can fetch them
     // Only trigger for specific products that require income verification
-    const INCOME_VERIFICATION_PRODUCTS = ['personal_loan', 'test_income_verification'];
+    const INCOME_VERIFICATION_PRODUCTS = ['personal_loan', 'vehicle_finance', 'test_income_verification'];
     
     if (ocrConfig.mode === 'QUERIES' && doc.doc_key === 'bank_statement' && doc.application_id) {
       setImmediate(async () => {
@@ -313,6 +313,52 @@ export async function processDocument(
           }
         } catch (err) {
           console.error(`[OCR] Income verification failed for application ${doc.application_id}:`, err);
+        }
+      });
+    }
+
+    // Trigger invoice verification for vehicle_quote documents on vehicle_finance product
+    if (ocrConfig.mode === 'QUERIES' && doc.doc_key === 'vehicle_quote' && doc.application_id) {
+      setImmediate(async () => {
+        try {
+          const { applications: QApps } = await import('../queries');
+          const productId = await QApps.getApplicationProductIdOnly(doc.application_id);
+
+          if (!productId) {
+            console.log(`[OCR] Skipping invoice verification - application ${doc.application_id} not found`);
+            return;
+          }
+
+          const productRows = await QProducts.getProductKeyById(productId);
+          const productKey = productRows[0]?.key_slug;
+
+          if (productKey !== 'vehicle_finance') {
+            console.log(`[OCR] Skipping invoice verification for product "${productKey}" (only runs for vehicle_finance)`);
+            return;
+          }
+
+          console.log(`[OCR] Triggering invoice verification for application ${doc.application_id}`);
+
+          const { verifyInvoiceFromOcrResults } = await import('./invoiceVerification');
+          const { mergeInvoiceFields, extractKvPairs, extractRawLines } = await import('./invoiceOcrExtractor');
+          const ocrRecord = await QDocs.getDocumentOcrIdByDocId(applicationDocumentId);
+
+          if (ocrRecord && ocrRecord.length > 0) {
+            // Multi-strategy extraction: merge QUERIES + FORMS KV + raw text regex
+            const allBlocks = result.raw?.blocks || [];
+            const kvPairs = extractKvPairs(allBlocks);
+            const rawText = extractRawLines(allBlocks);
+            const enrichedFields = mergeInvoiceFields(queryResults || {}, kvPairs, rawText);
+
+            await verifyInvoiceFromOcrResults(
+              doc.application_id,
+              ocrRecord[0].id,
+              enrichedFields
+            );
+            console.log(`[OCR] Invoice verification triggered for application ${doc.application_id}`);
+          }
+        } catch (err) {
+          console.error(`[OCR] Invoice verification failed for application ${doc.application_id}:`, err);
         }
       });
     }
@@ -565,7 +611,23 @@ export async function clearExistingOcrResults(
     verificationResult = await QDocs.deleteIncomeVerifications(applicationId);
     console.log(`[OCR_CLEAR] Deleted ${verificationResult.rowsAffected} income verification records`);
   }
-  
+
+  // Delete invoice verifications (only if vehicle_quote is included)
+  if (!docKeys || docKeys.includes('vehicle_quote')) {
+    try {
+      const { AppDataSource } = await import('../config/typeorm.ops');
+      const invoiceResult = await AppDataSource.query(
+        'DELETE FROM invoice_verifications WHERE application_id = @0',
+        [applicationId]
+      );
+      const invoiceRows = Array.isArray(invoiceResult) ? invoiceResult.length : (invoiceResult?.rowsAffected || 0);
+      console.log(`[OCR_CLEAR] Deleted ${invoiceRows} invoice verification records`);
+    } catch (err) {
+      // Table may not exist yet (pre-migration) — log and continue
+      console.warn(`[OCR_CLEAR] Could not delete invoice_verifications (table may not exist yet):`, err);
+    }
+  }
+
   return {
     ocrCleared: ocrResult.rowsAffected,
     verificationsCleared: verificationResult.rowsAffected

@@ -26,7 +26,14 @@ export function validateAnswerKeys(
     'verification.flags',
     'verification.notes',
     'verification.reviewed_by',
-    'verification.reviewed_at'
+    'verification.reviewed_at',
+    'invoice_verification.status',
+    'invoice_verification.flags',
+    'offer.approved_amount',
+    'offer.interest_rate',
+    'offer.loan_term_months',
+    'offer.monthly_payment',
+    'offer.expires_at',
   ]);
   
   // Extract valid section keys from schema

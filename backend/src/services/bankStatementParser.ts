@@ -138,6 +138,72 @@ export function calculateAverageIncome(
 }
 
 /**
+ * Calculate average income for commission-based earners.
+ *
+ * Algorithm:
+ *   1. Sort months by amount (ascending)
+ *   2. Remove the single lowest and single highest month
+ *   3. Apply 80% factor to each remaining month
+ *   4. Return the average of those adjusted figures
+ *
+ * Falls back to a simple average when fewer than 3 months are available
+ * (not enough data to meaningfully strip the extremes).
+ */
+export function calculateCommissionIncome(largestCredits: MonthlyCredit[]): {
+  average: number;
+  adjustedMonths: Array<{ month: string; rawAmount: number; adjustedAmount: number }>;
+  removedHighest: MonthlyCredit | null;
+  removedLowest: MonthlyCredit | null;
+} {
+  if (largestCredits.length === 0) {
+    return { average: 0, adjustedMonths: [], removedHighest: null, removedLowest: null };
+  }
+
+  if (largestCredits.length < 3) {
+    // Not enough months to strip extremes — use simple average as fallback
+    const total = largestCredits.reduce((sum, c) => sum + c.amount, 0);
+    return {
+      average: total / largestCredits.length,
+      adjustedMonths: largestCredits.map(c => ({
+        month: c.month,
+        rawAmount: c.amount,
+        adjustedAmount: c.amount,
+      })),
+      removedHighest: null,
+      removedLowest: null,
+    };
+  }
+
+  // Sort by amount ascending to easily identify min and max
+  const sorted = [...largestCredits].sort((a, b) => a.amount - b.amount);
+
+  const removedLowest = sorted[0]!;
+  const removedHighest = sorted[sorted.length - 1]!;
+
+  // Middle months (everything except first and last in sorted order)
+  const middle = sorted.slice(1, sorted.length - 1);
+
+  // Apply 80% factor to each remaining month
+  const adjustedMonths = middle.map(c => ({
+    month: c.month,
+    rawAmount: c.amount,
+    adjustedAmount: Math.round(c.amount * 0.8 * 100) / 100,
+  }));
+
+  const average =
+    adjustedMonths.length > 0
+      ? adjustedMonths.reduce((sum, m) => sum + m.adjustedAmount, 0) / adjustedMonths.length
+      : 0;
+
+  return {
+    average: Math.round(average * 100) / 100,
+    adjustedMonths,
+    removedHighest,
+    removedLowest,
+  };
+}
+
+/**
  * Calculate variance percentage between two amounts
  */
 export function calculateVariance(declared: number, extracted: number): number {

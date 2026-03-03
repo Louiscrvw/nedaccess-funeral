@@ -502,7 +502,6 @@ export function RepeaterEditor({
               hasLocalEdits.current = true;
             }}
             slotProps={{ inputLabel: { shrink: true } }}
-            InputLabelProps={undefined}
             sx={{ '& .MuiInputBase-input': { py: 1 } }}
           />
         </TableCell>
@@ -647,7 +646,6 @@ export function RepeaterEditor({
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
                             slotProps={{ inputLabel: { shrink: true } }}
-                            InputLabelProps={undefined}
                           />
                         )}
                       />

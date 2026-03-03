@@ -261,7 +261,7 @@ function ProfileField({ definition, value, onChange }: ProfileFieldProps) {
             onChange={(e) => onChange(e.target.value || null)}
             required={definition.required}
             helperText={definition.helper_text}
-            InputLabelProps={{ shrink: true }}
+            slotProps={{ inputLabel: { shrink: true } }}
           />
         );
       

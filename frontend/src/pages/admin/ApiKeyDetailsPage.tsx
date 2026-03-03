@@ -30,6 +30,7 @@ import {
 } from '@mui/icons-material';
 import { AdminApi } from '../../lib/api';
 import { formatDistanceToNow } from 'date-fns';
+import { formatDateTimeDMY } from '../../lib/date';
 import AdminLayout from '../../components/AdminLayout';
 
 interface ApiKey {
@@ -82,17 +83,7 @@ function formatLastUsed(date: string | null): string {
 
 function formatDate(date: string | null): string {
   if (!date) return 'Never';
-  try {
-    return new Date(date).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return 'Invalid date';
-  }
+  return formatDateTimeDMY(date) || 'Invalid date';
 }
 
 export default function ApiKeyDetailsPage() {

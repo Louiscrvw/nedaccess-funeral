@@ -379,6 +379,7 @@ router.put('/profile/complete/address', requireAuth, async (req, res) => {
 const completeEmploymentSchema = z.object({
   employment_status: z.enum(['EMPLOYED', 'SELF_EMPLOYED', 'UNEMPLOYED', 'RETIRED', 'STUDENT']),
   occupation: z.string().max(200).optional(),
+  designation: z.string().max(200).optional(),
   employer_name: z.string().max(200).optional(),
   income_frequency: z.enum(['MONTHLY', 'WEEKLY', 'ANNUALLY']).optional(),
   total_monthly_income: z.number().min(0),
@@ -420,6 +421,7 @@ router.put('/profile/complete/employment', requireAuth, async (req, res) => {
     await upsertEmployment(userId, {
       employmentStatus: parsed.data.employment_status,
       ...(parsed.data.occupation && { occupation: parsed.data.occupation }),
+      ...(parsed.data.designation && { designation: parsed.data.designation }),
       ...(parsed.data.employer_name && { employerName: parsed.data.employer_name }),
       ...(parsed.data.income_frequency && { incomeFrequency: parsed.data.income_frequency }),
       totalMonthlyIncome: parsed.data.total_monthly_income,
@@ -755,6 +757,7 @@ router.put('/profile/address', requireAuth, async (req, res) => {
 const employmentSchema = z.object({
   employmentStatus: z.string().max(50).optional(),
   occupation: z.string().max(200).optional(),
+  designation: z.string().max(200).optional(),
   employerName: z.string().max(200).optional(),
   incomeFrequency: z.string().max(50).optional(),
   totalMonthlyIncome: z.number().optional(),
@@ -784,6 +787,7 @@ router.put('/profile/employment', requireAuth, async (req, res) => {
     const employmentData: any = {};
     if (parsed.data.employmentStatus !== undefined) employmentData.employmentStatus = parsed.data.employmentStatus;
     if (parsed.data.occupation !== undefined) employmentData.occupation = parsed.data.occupation;
+    if (parsed.data.designation !== undefined) employmentData.designation = parsed.data.designation;
     if (parsed.data.employerName !== undefined) employmentData.employerName = parsed.data.employerName;
     if (parsed.data.incomeFrequency !== undefined) employmentData.incomeFrequency = parsed.data.incomeFrequency;
     if (parsed.data.totalMonthlyIncome !== undefined) employmentData.totalMonthlyIncome = parsed.data.totalMonthlyIncome;

@@ -1,3 +1,4 @@
+import { QueryRunner } from 'typeorm';
 import { runQuery } from './base';
 
 export async function ensureClientBelongsToAgent(clientUserId: string, agentId: string) {
@@ -63,7 +64,7 @@ export async function attachDocumentToSession(sessionId: number, role: string, d
 	);
 }
 
-export async function markSessionAgentVerified(sessionId: number, documentType: string, agentId?: string) {
+export async function markSessionAgentVerified(sessionId: number, documentType: string, agentId?: string, runner?: QueryRunner) {
 	return runQuery<any>(
 		`UPDATE kyc_sessions 
 		 SET 
@@ -73,7 +74,8 @@ export async function markSessionAgentVerified(sessionId: number, documentType: 
 		   agent_verified_by = @2,
 		   processed_at = GETUTCDATE()
 		 WHERE id = @1`,
-		[documentType, sessionId, agentId || null]
+		[documentType, sessionId, agentId || null],
+		runner
 	);
 }
 
@@ -85,7 +87,7 @@ export async function upsertKycProfile(userId: string, expiresAt: Date, agentId:
 	return Promise.resolve({ affected: 0 });
 }
 
-export async function updateUserKycPassed(userId: string, validUntil: Date, sessionId: number) {
+export async function updateUserKycPassed(userId: string, validUntil: Date, sessionId: number, runner?: QueryRunner) {
 	return runQuery<any>(
 		`UPDATE users 
 		 SET 
@@ -94,7 +96,8 @@ export async function updateUserKycPassed(userId: string, validUntil: Date, sess
 		   kyc_valid_until = @0,
 		   last_kyc_session_id = @1
 		 WHERE id = @2`,
-		[validUntil, sessionId, userId]
+		[validUntil, sessionId, userId],
+		runner
 	);
 }
 
@@ -102,8 +105,8 @@ export async function getUserEmail(userId: string) {
 	return runQuery<any>(`SELECT TOP 1 email FROM users WHERE id = @0`, [userId]);
 }
 
-export async function setSessionPassed(sessionId: number) {
-	return runQuery<any>(`UPDATE kyc_sessions SET status = 'PASSED' WHERE id = @0`, [sessionId]);
+export async function setSessionPassed(sessionId: number, runner?: QueryRunner) {
+	return runQuery<any>(`UPDATE kyc_sessions SET status = 'PASSED' WHERE id = @0`, [sessionId], runner);
 }
 
 export async function getKycProfile(userId: string) {

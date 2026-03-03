@@ -77,8 +77,8 @@
         "label": "Offer Made",
         "editableBy": ["user", "agent"],
         "transitions": [
-          { "to": "ACCEPTED", "when": { "field": "offer.user_decision", "equals": "ACCEPT" } },
-          { "to": "DECLINED", "when": { "field": "offer.user_decision", "equals": "REJECT" } }
+          { "to": "ACCEPTED", "action": "accept_offer" },
+          { "to": "DECLINED", "action": "decline_offer" }
         ]
       },
       {
@@ -135,11 +135,11 @@
       "description": "Tell us how much you want to borrow, for how long, and why. If you have a Nedbank reference number from a previous enquiry, include it.",
       "fields": [
         { "key": "nedbank_reference_number", "label": "Nedbank Reference Number", "type": "alphanumeric", "required": false, "userside": false },
-        { "key": "loan_amount", "label": "Loan Amount", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
-        { "key": "loan_term_in_months", "label": "Term", "type": "dropdown", "optionsCategory": "loan_term", "required": true, "userside": true },
-        { "key": "loan_purpose", "label": "Purpose", "type": "dropdown", "optionsCategory": "loan_purpose", "required": true, "userside": true },
-        { "key": "cover_type", "label": "Insurance Cover Type", "type": "dropdown", "optionsCategory": "loan_cover_type", "required": true, "userside": true, "help": "Select the type of insurance cover for your loan. Retrenchment cover provides additional protection." },
-        { "key": "is_asset_purchase", "label": "Is this loan for an asset purchase? (e.g., Phone, Electronics, etc.)", "type": "boolean", "required": true, "userside": true, "defaultValue": false }
+        { "key": "loan_amount", "label": "Loan Amount", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "stats": { "aggregate": ["sum", "avg", "min", "max", "distribution"], "label": "Loan Amount", "format": "currency" } },
+        { "key": "loan_term_in_months", "label": "Term", "type": "dropdown", "optionsCategory": "loan_term", "required": true, "userside": true, "stats": { "aggregate": ["count_by_value"], "label": "Loan Term" } },
+        { "key": "loan_purpose", "label": "Purpose", "type": "dropdown", "optionsCategory": "loan_purpose", "required": true, "userside": true, "stats": { "aggregate": ["count_by_value"], "label": "Loan Purpose" } },
+        { "key": "cover_type", "label": "Insurance Cover Type", "type": "dropdown", "optionsCategory": "loan_cover_type", "required": true, "userside": true, "help": "Select the type of insurance cover for your loan. Retrenchment cover provides additional protection.", "stats": { "aggregate": ["count_by_value"], "label": "Cover Type" } },
+        { "key": "is_asset_purchase", "label": "Is this loan for an asset purchase? (e.g., Phone, Electronics, etc.)", "type": "boolean", "required": true, "userside": true, "defaultValue": false, "stats": { "aggregate": ["count_by_value"], "label": "Asset Purchase" } }
       ]
     },
 
@@ -259,7 +259,7 @@
       "description": "Provide your monthly income details. Your net salary will be automatically calculated based on your gross income, allowances, and payslip deductions entered in the previous section.",
       "fields": [
         { "key": "income_type", "label": "Income Type", "type": "dropdown", "optionsCategory": "income_type", "required": true, "userside": true, "help": "Salary earners require 3-month bank statement. Commission/variable income requires 6-month statement." },
-        { "key": "gross_monthly_salary", "label": "Gross Monthly Salary", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
+        { "key": "gross_monthly_salary", "label": "Gross Monthly Salary", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0, "stats": { "aggregate": ["avg", "min", "max"], "label": "Gross Monthly Salary", "format": "currency" } },
         { "key": "permanent_allowances", "label": "Permanent Allowances", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
         { "key": "pension_or_retirement_annuities", "label": "Pension or Retirement Annuities", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
         { "key": "thirteenth_cheque_bonus", "label": "13th Cheque / Bonus", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
@@ -600,6 +600,61 @@
           "type": "text",
           "required": false,
           "userside": false
+        }
+      ]
+    },
+    {
+      "key": "offer_details",
+      "title": "Loan Offer",
+      "description": "Final offer terms presented to the client",
+      "restrictedToRoles": ["admin", "ops", "agent"],
+      "visibleWhen": {
+        "any": [
+          { "fieldKey": "app.status", "operator": "in", "value": ["OFFERED", "ACCEPTED", "DECLINED", "PROCESSING", "FULFILLMENT", "COMPLETED"] }
+        ]
+      },
+      "fields": [
+        {
+          "key": "approved_amount",
+          "label": "Approved Loan Amount (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": false,
+          "userside": false,
+          "readonly": true
+        },
+        {
+          "key": "interest_rate",
+          "label": "Interest Rate (% p.a.)",
+          "type": "numeric",
+          "required": false,
+          "userside": false,
+          "readonly": true
+        },
+        {
+          "key": "loan_term_months",
+          "label": "Loan Term (Months)",
+          "type": "numeric",
+          "required": false,
+          "userside": false,
+          "readonly": true
+        },
+        {
+          "key": "monthly_payment",
+          "label": "Monthly Instalment (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": false,
+          "userside": false,
+          "readonly": true
+        },
+        {
+          "key": "expires_at",
+          "label": "Offer Expires",
+          "type": "date",
+          "required": false,
+          "userside": false,
+          "readonly": true
         }
       ]
     }

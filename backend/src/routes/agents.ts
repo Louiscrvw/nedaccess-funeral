@@ -4,13 +4,16 @@ import { audit } from '../services/audit';
 import { idempotency } from '../middleware/idempotency';
 import { getOrInitWorkflowInstance } from '../services/workflow';
 import { logger } from '../utils/logger';
+import { z } from 'zod';
+import { cacheGet, cacheSet } from '../services/dashboardCache';
 import { 
 	applications as QApplications,
 	products as QProducts,
 	forms as QForms,
 	users as QUsers,
 	applicationAnswers as QApplicationAnswers,
-	applicationSections as QApplicationSections
+	applicationSections as QApplicationSections,
+	dashboard as QDashboard
 } from '../queries';
 
 const router = Router();
@@ -382,14 +385,26 @@ router.post('/applications/:id/offer/respond', requireAuth, requireRole('agent')
       }
     }
     
-    // Get offer
-    const offer = await QApplications.getOfferFromApplication(applicationId);
-    if (!offer) {
-      return res.status(404).json({ error: 'offer_not_found' });
+    // Check workflow state — already decided if not in OFFERED
+    const currentApp = await QApplications.getApplicationById(applicationId);
+    if (!currentApp || currentApp.length === 0) {
+      return res.status(404).json({ error: 'application_not_found' });
     }
-    
-    if (offer.user_decision) {
-      return res.status(400).json({ error: 'already_decided', message: `Offer was already ${offer.user_decision.toLowerCase()}ed` });
+    const currentStatus = currentApp[0].status;
+    if (currentStatus === 'ACCEPTED') {
+      return res.status(400).json({ error: 'already_decided', message: 'Offer was already accepted' });
+    }
+    if (currentStatus === 'DECLINED') {
+      return res.status(400).json({ error: 'already_decided', message: 'Offer was already declined' });
+    }
+    if (currentStatus !== 'OFFERED') {
+      return res.status(400).json({ error: 'offer_not_available', message: 'Application is not in OFFERED state' });
+    }
+
+    // Get offer and check expiry
+    const offer = await QApplications.getOfferFromApplication(applicationId);
+    if (!offer || !offer.approved_amount) {
+      return res.status(404).json({ error: 'offer_not_found' });
     }
     
     // Check if offer is expired
@@ -399,9 +414,6 @@ router.post('/applications/:id/offer/respond', requireAuth, requireRole('agent')
       return res.status(400).json({ error: 'offer_expired', message: 'This offer has expired' });
     }
     
-    // Save decision
-    await QApplications.saveOfferDecision(applicationId, decision);
-    
     // Get product key for workflow transition
     const appWithProduct = await QApplications.getApplicationByIdWithProduct(applicationId);
     if (!appWithProduct || appWithProduct.length === 0) {
@@ -409,15 +421,15 @@ router.post('/applications/:id/offer/respond', requireAuth, requireRole('agent')
     }
     const productKey = appWithProduct[0].productKey;
     
-    // Transition workflow
+    // Transition workflow — this IS the decision
     const { transitionWorkflow } = await import('../services/workflow');
     await transitionWorkflow({
       productKey,
       applicationId,
       actorId: String(agentId),
       actorRoles: req.user!.roles || ['agent'],
-      to: decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED',
-      payload: { decision, decidedBy: 'agent', decidedAt: new Date().toISOString() },
+      action: decision === 'ACCEPT' ? 'accept_offer' : 'decline_offer',
+      payload: { decidedBy: 'agent', decidedAt: new Date().toISOString() },
       isAgentApplication: app[0].application_type === 'AGENT'
     });
     
@@ -427,6 +439,38 @@ router.post('/applications/:id/offer/respond', requireAuth, requireRole('agent')
   } catch (error) {
     logger.error('[AGENT] Offer response failed:', { error: error instanceof Error ? error.message : String(error) });
     return res.status(500).json({ error: 'server_error', message: 'Failed to process offer response' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /agents/dashboard/stats — Agent self-stats (scoped to logged-in agent)
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/dashboard/stats', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+  try {
+    const agentId = req.user!.id;
+    const cacheKey = `dashboard:agent-stats:${agentId}:` + JSON.stringify(req.query);
+    const cached = cacheGet(cacheKey);
+    if (cached) return res.json(cached);
+
+    const qs = z.object({
+      from: z.string().optional(),
+      to: z.string().optional(),
+      productKey: z.string().optional(),
+    }).safeParse(req.query);
+
+    const filters: { from?: Date; to?: Date; productKey?: string } = {};
+    if (qs.success) {
+      if (qs.data.from) filters.from = new Date(qs.data.from);
+      if (qs.data.to) filters.to = new Date(qs.data.to);
+      if (qs.data.productKey) filters.productKey = qs.data.productKey;
+    }
+
+    const data = await QDashboard.getAgentSelfStats(agentId, filters);
+    cacheSet(cacheKey, data);
+    return res.json(data);
+  } catch (err) {
+    logger.error('[AGENT] dashboard stats failed', { error: err instanceof Error ? err.message : String(err) });
+    return res.status(500).json({ error: 'agent_dashboard_stats_failed' });
   }
 });
 

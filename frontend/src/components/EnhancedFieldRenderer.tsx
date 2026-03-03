@@ -389,7 +389,6 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                 '& .MuiInputBase-input': { cursor: 'not-allowed' }
               } : undefined}
               slotProps={{ inputLabel: { shrink: true } }}
-              InputLabelProps={undefined}
               inputProps={{
                 'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
               }}
@@ -660,7 +659,6 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
                   } : undefined}
                   slotProps={{ inputLabel: { shrink: true } }}
-                  InputLabelProps={undefined}
                   inputProps={{
                     'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
                   }}

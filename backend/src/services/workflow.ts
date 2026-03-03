@@ -11,7 +11,7 @@ type WorkflowDef = {
     label?: string;
     editableBy?: string[];
     terminal?: boolean;
-    transitions?: Array<{ to: string; action?: string; when?: any }>;
+    transitions?: Array<{ to: string; action?: string; when?: any; roles?: string[] }>;
   }>;
 };
 
@@ -104,6 +104,7 @@ function findState(def: WorkflowDef, stateKey: string) {
 
 async function evaluateSimpleWhen(cond: any, applicationId?: number): Promise<boolean> {
   if (!cond) return true;
+  if (cond === 'always') return true;
   
   // Check if offer exists
   if (cond === 'has_offer' || cond?.has_offer === true) {
@@ -226,6 +227,15 @@ export async function transitionWorkflow(params: {
     if (!t) {
       console.log('[WORKFLOW_ERROR] No valid transition found');
       throw new Error('invalid_transition');
+    }
+
+    // Per-transition role guard (stricter than state-level editableBy)
+    if (t.roles && t.roles.length > 0) {
+      const transitionRoleAllowed = params.actorRoles.some((r) => t.roles!.includes(r));
+      if (!transitionRoleAllowed) {
+        console.log('[WORKFLOW_ERROR] Role not allowed for this transition', { required: t.roles, actorRoles: params.actorRoles });
+        throw new Error('forbidden');
+      }
     }
 
     // condition
@@ -387,23 +397,6 @@ export async function transitionWorkflow(params: {
         } catch (err) {
           console.error('[WORKFLOW] Email notification failed:', err);
           // Don't throw - email failures shouldn't affect workflow
-        }
-      });
-    }
-
-    // Auto-accept agent-initiated applications when they reach OFFERED state
-    if (t.to === 'OFFERED' && params.applicationId) {
-      setImmediate(async () => {
-        try {
-          const isAgent = await QApplications.isAgentInitiatedApplication(params.applicationId!);
-          if (isAgent) {
-            console.log('[WORKFLOW] Auto-accepting agent-initiated application', { applicationId: params.applicationId });
-            // Set offer decision to ACCEPT
-            await QApplications.saveOfferDecision(params.applicationId!, 'ACCEPT');
-            console.log('[WORKFLOW] Auto-acceptance completed for agent application', { applicationId: params.applicationId });
-          }
-        } catch (err) {
-          console.error('[WORKFLOW] Auto-acceptance failed:', err);
         }
       });
     }

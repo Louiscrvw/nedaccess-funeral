@@ -9,10 +9,10 @@ export async function startQueriesAnalysis(
   if (!textract) {
     throw new Error('Textract client not initialized');
   }
-  const q = queries.map((qq) => ({ Text: qq.text, Alias: qq.alias.slice(0, 32), Pages: ['1'] }));
+  const q = queries.map((qq) => ({ Text: qq.text, Alias: qq.alias.slice(0, 32), Pages: ['*'] }));
   const out = await textract.send(new StartDocumentAnalysisCommand({
     DocumentLocation: { S3Object: { Bucket: s3Bucket, Name: s3Key } },
-    FeatureTypes: ['QUERIES', 'TABLES'],
+    FeatureTypes: ['QUERIES', 'TABLES', 'FORMS'],
     QueriesConfig: { Queries: q as any },
   } as any));
   return out.JobId!;

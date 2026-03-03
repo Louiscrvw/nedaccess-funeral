@@ -295,9 +295,28 @@ router.put(
 			}
 			
 			// Validate status
-			const statusSchema = z.object({
-				status: z.enum(['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'OFFERED', 'ACCEPTED', 'DECLINED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION']),
-			});
+		const statusSchema = z.object({
+		status: z.string().trim().pipe(z.enum([
+			'APPLICATION',
+			'DRAFT',
+			'SUBMITTED',
+			'UNDER_REVIEW',
+			'APPROVED',
+			'REJECTED',
+			'OFFERED',
+			'ACCEPTED',
+			'DECLINED',
+			'REFERRED',
+			'PENDING_DOCUMENTS',
+			'PENDING_INFORMATION',
+			'PENDING_CREDIT_APPROVAL',
+			'PENDING_CORRECTION',
+			'PROCESSING',
+			'FULFILLMENT',
+			'COMPLETED',
+			'CANCELLED'
+		])),
+	});
 			
 			const parsed = statusSchema.safeParse(req.body);
 			if (!parsed.success) {
@@ -631,6 +650,81 @@ router.get(
 	}
 );
 
+/**
+ * GET /integrations/applications/:id/invoice-verification
+ * Get invoice (vehicle quote) verification summary for a VAF application
+ * Returns the most recent verification record with summary data only
+ */
+router.get(
+	'/applications/:id/invoice-verification',
+	requireApiKey(['applications:read']),
+	logApiKeyRequest,
+	async (req: Request, res: Response) => {
+		try {
+			const applicationId = Number(req.params.id);
+			if (isNaN(applicationId) || applicationId <= 0) {
+				return res.status(400).json({ error: 'invalid_id' });
+			}
+
+			const { getApplicationBasicInfo } = await import('../queries/applications');
+			const appResult = await getApplicationBasicInfo(applicationId);
+			if (!appResult || appResult.length === 0) {
+				return res.status(404).json({ error: 'application_not_found' });
+			}
+
+			const { invoiceVerifications: QInvoiceVerifications } = await import('../queries');
+			const verifications = await QInvoiceVerifications.getByApplicationId(applicationId);
+
+			if (!verifications || verifications.length === 0 || !verifications[0]) {
+				return res.status(404).json({
+					error: 'no_verification_found',
+					message: 'No invoice verification found for this application'
+				});
+			}
+
+			const v = verifications[0];
+
+			// Parse flags from JSON string
+			let flags: string[] = [];
+			if (v.flags) {
+				try { flags = JSON.parse(v.flags); } catch {}
+			}
+
+			return res.json({
+				id: v.id,
+				application_id: v.application_id,
+				status: v.status,
+				declared_make: v.declared_make,
+				declared_model: v.declared_model,
+				declared_year: v.declared_year,
+				declared_price: v.declared_price ? parseFloat(v.declared_price) : null,
+				declared_supplier: v.declared_supplier,
+				extracted_make: v.extracted_make,
+				extracted_model: v.extracted_model,
+				extracted_year: v.extracted_year,
+				extracted_price: v.extracted_price ? parseFloat(v.extracted_price) : null,
+				extracted_supplier: v.extracted_supplier,
+				extracted_invoice_number: v.extracted_invoice_number,
+				extracted_invoice_date: v.extracted_invoice_date,
+				extracted_vin: v.extracted_vin,
+				price_variance_percent: v.price_variance_percent ? parseFloat(v.price_variance_percent) : null,
+				make_match_status: v.make_match_status,
+				model_match_status: v.model_match_status,
+				year_match_status: v.year_match_status,
+				supplier_match_status: v.supplier_match_status,
+				flags: flags,
+				reviewed_at: v.reviewed_at,
+				created_at: v.created_at,
+				updated_at: v.updated_at
+			});
+
+		} catch (err: any) {
+			console.error('[INTEGRATIONS] Failed to get invoice verification:', err);
+			return res.status(500).json({ error: 'server_error' });
+		}
+	}
+);
+
 export default router;
 
 // POST /integrations/applications/:id/edit-answers { edits: [{ key, value }], reason }
@@ -751,22 +845,29 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'invalid_request' });
     
     const bodySchema = z.object({
-      status: z.enum([
-        'DRAFT', 
-        'SUBMITTED', 
-        'UNDER_REVIEW', 
-        'APPROVED', 
-        'REJECTED', 
-        'OFFERED', 
-        'ACCEPTED', 
+      status: z.string().trim().pipe(z.enum([
+        'APPLICATION',
+        'DRAFT',
+        'SUBMITTED',
+        'UNDER_REVIEW',
+        'APPROVED',
+        'REJECTED',
+        'OFFERED',
+        'ACCEPTED',
         'DECLINED',
         'REFERRED',
         'PENDING_DOCUMENTS',
+        'PENDING_CREDIT_APPROVAL',
+        'PENDING_CORRECTION',
+        'PENDING_INFORMATION',
+        'PROCESSING',
+        'FULFILLMENT',
         'COMPLETED',
         'CANCELLED'
-      ]),
+      ])),
       reason: z.string().optional(),
-      notes: z.string().optional()
+      notes: z.string().optional(),
+      force: z.boolean().optional()
     });
     
     const parsed = bodySchema.safeParse(req.body);

@@ -234,10 +234,10 @@ export function ProductsPage() {
 
         <Dialog open={dupOpen} onClose={() => setDupOpen(false)} fullWidth maxWidth="sm">
           <DialogTitle>
-            {dupInfo?.status === 'DRAFT' ? 'Existing Draft Application' : 'Active Application Exists'}
+            {['DRAFT', 'APPLICATION'].includes(dupInfo?.status || '') ? 'Existing Draft Application' : 'Active Application Exists'}
           </DialogTitle>
           <DialogContent>
-            {dupInfo?.status === 'DRAFT' ? (
+            {['DRAFT', 'APPLICATION'].includes(dupInfo?.status || '') ? (
               <Typography>
                 You already have a draft application for <strong>{dupInfo?.productName}</strong>. 
                 Would you like to continue editing it?
@@ -275,7 +275,7 @@ export function ProductsPage() {
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setDupOpen(false)}>Close</Button>
-            {dupInfo && dupInfo.status === 'DRAFT' && (
+            {dupInfo && ['DRAFT', 'APPLICATION'].includes(dupInfo.status) && (
               <Button 
                 variant="contained" 
                 onClick={() => { 

@@ -1209,6 +1209,7 @@ export interface Employment {
   id: string;
   employment_status: string;
   occupation?: string;
+  designation?: string;
   employer_name?: string;
   income_frequency?: string;
   total_monthly_income?: number;
@@ -1291,6 +1292,7 @@ export interface AddressUpdate {
 export interface EmploymentUpdate {
   employmentStatus?: string;
   occupation?: string;
+  designation?: string;
   employerName?: string;
   incomeFrequency?: string;
   totalMonthlyIncome?: number;
@@ -1488,7 +1490,7 @@ export const AgentApi = {
   // Client Management
   searchClient: (params: { email?: string; phone?: string; id_number?: string; id_type?: 'NATIONAL_ID' | 'PASSPORT' | 'DRIVER_LICENSE' }) =>
     api.get('/agents/clients/search', { params }),
-  createClient: (body: { email?: string; firstName: string; lastName: string; mobile?: string; idNumber?: string; metadata?: any }) =>
+  createClient: (body: { email: string; firstName: string; lastName: string; idNumber: string; metadata?: any }) =>
     api.post('/agents/clients', body),
   listClients: (params?: { search?: string; kycStatus?: string }) => api.get('/agents/clients', {
     params,
@@ -1666,6 +1668,10 @@ export const AgentApi = {
     const response = await api.post(`/agents/applications/${applicationId}/offer/respond`, { decision });
     return response.data;
   },
+
+  // Self-stats dashboard
+  getDashboardStats: (params?: { from?: string; to?: string; productKey?: string }) =>
+    api.get('/agents/dashboard/stats', { params }),
 };
 
 // Admin APIs
@@ -1700,11 +1706,12 @@ export const AdminApi = {
   getWorkflowActions: (applicationId: number | string) => api.get<WorkflowActionsResponse>(`/admin/applications/${applicationId}/workflow-actions`),
   transitionApplication: (applicationId: number | string, body: { action: string; notes?: string }) => 
     api.post<{ ok: boolean; from: string; to: string; applicationId: number }>(`/admin/applications/${applicationId}/transition`, body),
-  // Legacy endpoints - now use transitionApplication instead
-  approveApplication: (applicationId: number | string, body?: { notes?: string }) => 
-    api.post(`/admin/applications/${applicationId}/transition`, { action: 'approve', notes: body?.notes }),
-  rejectApplication: (applicationId: number | string, body: { reason: string; notes?: string }) => 
-    api.post(`/admin/applications/${applicationId}/transition`, { action: 'reject', notes: `${body.reason}${body.notes ? ` - ${body.notes}` : ''}` }),
+  approveApplication: (applicationId: number | string, body?: { interest_rate?: number; monthly_payment?: number; approved_amount?: number; loan_term_months?: number; notes?: string; expires_at?: string }) =>
+    api.post(`/admin/applications/${applicationId}/approve`, body),
+  createOffer: (applicationId: number | string, body: { approved_amount: number; interest_rate: number; loan_term_months: number; expires_at: string }) =>
+    api.post(`/admin/applications/${applicationId}/offer`, body),
+  rejectApplication: (applicationId: number | string, body: { reason: string; notes?: string; action?: string }) =>
+    api.post(`/admin/applications/${applicationId}/transition`, { action: body.action || 'reject', notes: `${body.reason}${body.notes ? ` - ${body.notes}` : ''}` }),
   cancelApplication: (applicationId: number | string, body: { reason: string; notes?: string }) => api.post<{ success: boolean; applicationId: number; status: string; message: string }>(`/admin/applications/${applicationId}/cancel`, body),
   exportApplicationsCSV: (productKey?: string, agentId?: string, fromDate?: string, toDate?: string, planType?: string) => {
     const params = new URLSearchParams();
@@ -1784,6 +1791,18 @@ export const AdminApi = {
   listUsersReport: (params?: { kycStatus?: string; role?: string; q?: string; offset?: number; limit?: number }) => api.get('/admin/reports/users', { params }),
   listKycSessionsReport: (params?: { status?: string; from?: string; to?: string; offset?: number; limit?: number }) => api.get('/admin/reports/kyc/sessions', { params }),
   listAuditRecent: (params?: { action?: string; userId?: string|number; limit?: number }) => api.get('/admin/audit/recent', { params }),
+
+  // ── Dashboard endpoints ────────────────────────────────────────────────────
+  getDashboardOverview: (params?: { from?: string; to?: string; productKey?: string; source?: string; status?: string; agentId?: number }) =>
+    api.get('/admin/dashboard/overview', { params }),
+  getDashboardTrend: (params?: { from?: string; to?: string; productKey?: string; source?: string }) =>
+    api.get('/admin/dashboard/trend', { params }),
+  getDashboardProcessingTimes: (params?: { from?: string; to?: string; productKey?: string }) =>
+    api.get('/admin/dashboard/processing-times', { params }),
+  getDashboardPortfolio: (params?: { from?: string; to?: string; productKey?: string; source?: string; status?: string }) =>
+    api.get('/admin/dashboard/portfolio', { params }),
+  getDashboardAgentPerf: (params?: { from?: string; to?: string; productKey?: string }) =>
+    api.get('/admin/dashboard/agents', { params }),
 
   // Downloads (issue tokens)
   issueApplicationDocumentDownload: (body: { applicationId: number; documentId: number }) => api.post('/admin/downloads/application-document', body),
@@ -1867,17 +1886,6 @@ export const AdminApi = {
     api.post<SftpTestConnectionResponse>(`/admin/sftp-configurations/${id}/test`, {}),
   deleteSftpConfiguration: (id: string) =>
     api.delete(`/admin/sftp-configurations/${id}`),
-  
-  // Loan Offers
-  createOffer: (applicationId: number | string, data: {
-    approved_amount: number;
-    interest_rate: number;
-    loan_term_months: number;
-    expires_at: string;
-  }) =>
-    api.post<{ success: boolean; offer: any }>(`/admin/applications/${applicationId}/offer`, data),
-  getOffer: (applicationId: number | string) =>
-    api.get<{ offer: any }>(`/admin/applications/${applicationId}/offer`),
   
   // Email Credentials Management
   listEmailCredentials: () =>
@@ -2207,6 +2215,52 @@ export const AdminIncomeVerificationApi = {
       };
       detectedBank: string;
     }>(`/admin/income-verifications/${id}/transactions`),
+};
+
+// Invoice Verification API
+// ============================================================
+
+export interface InvoiceVerification {
+  id: number;
+  applicationId: number;
+  documentOcrId?: number | null;
+  declaredMake: string | null;
+  declaredModel: string | null;
+  declaredYear: number | null;
+  declaredPrice: number | null;
+  declaredSupplier: string | null;
+  extractedMake: string | null;
+  extractedModel: string | null;
+  extractedYear: number | null;
+  extractedPrice: number | null;
+  extractedSupplier: string | null;
+  extractedInvoiceNumber: string | null;
+  extractedInvoiceDate: string | null;
+  extractedVin: string | null;
+  priceVariancePercent: number | null;
+  makeMatchStatus: 'MATCH' | 'MISMATCH' | null;
+  modelMatchStatus: 'MATCH' | 'MISMATCH' | null;
+  yearMatchStatus: 'MATCH' | 'MISMATCH' | null;
+  supplierMatchStatus: 'MATCH' | 'MISMATCH' | null;
+  flags: string[];
+  status: 'PENDING' | 'PASSED' | 'FLAGGED' | 'REVIEWED' | 'ERROR';
+  reviewNotes?: string | null;
+  reviewedBy?: number | null;
+  reviewedAt?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface InvoiceVerificationResponse {
+  verification: InvoiceVerification;
+}
+
+export const AdminInvoiceVerificationApi = {
+  getByApplicationId: (applicationId: number) =>
+    api.get<InvoiceVerificationResponse>(`/admin/applications/${applicationId}/invoice-verification`),
+
+  review: (id: number, data: { status: 'REVIEWED' | 'PASSED' | 'FLAGGED'; reviewNotes?: string }) =>
+    api.post<{ ok: boolean; message: string }>(`/admin/invoice-verifications/${id}/review`, data),
 };
 
 /**

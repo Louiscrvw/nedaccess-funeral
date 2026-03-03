@@ -35,6 +35,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminApi } from '../../lib/api';
 import { formatDistanceToNow } from 'date-fns';
+import { formatDateTimeDMY } from '../../lib/date';
 
 interface EmailCredential {
   name: string;
@@ -95,7 +96,7 @@ export default function EmailCredentialsManager() {
       queryClient.invalidateQueries({ queryKey: ['email-credentials'] });
       setValidationMessage({ 
         type: 'success', 
-        message: `API key validated successfully at ${new Date(data.data.testedAt).toLocaleString()}` 
+        message: `API key validated successfully at ${formatDateTimeDMY(data.data.testedAt)}` 
       });
       setTimeout(() => setValidationMessage(null), 5000);
     },
@@ -240,7 +241,7 @@ export default function EmailCredentialsManager() {
                       </TableCell>
                       <TableCell>
                         {cred.validated_at ? (
-                          <Tooltip title={new Date(cred.validated_at).toLocaleString()}>
+                          <Tooltip title={formatDateTimeDMY(cred.validated_at)}>
                             <Typography variant="body2" color="text.secondary">
                               {formatDistanceToNow(new Date(cred.validated_at), { addSuffix: true })}
                             </Typography>

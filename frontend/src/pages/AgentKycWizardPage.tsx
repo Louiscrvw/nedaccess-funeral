@@ -23,7 +23,8 @@ import {
   Divider,
   Container,
   LinearProgress,
-  Checkbox
+  Checkbox,
+  Autocomplete
 } from '@mui/material';
 import {
   ArrowBack,
@@ -35,8 +36,9 @@ import {
   Upload as UploadIcon,
   Info as InfoIcon
 } from '@mui/icons-material';
-import { AgentApi, api } from '../lib/api';
+import { AgentApi, api, LookupsApi } from '../lib/api';
 import logger from '../lib/logger';
+import { formatDateDMY } from '../lib/date';
 import { CameraCapture } from '../components/CameraCapture';
 import { DocumentPreview } from '../components/DocumentPreview';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
@@ -140,9 +142,15 @@ interface PostalAddressData {
   postalCode?: string;
 }
 
+interface LookupOption {
+  value: string;
+  label: string;
+}
+
 interface EmploymentData {
   employmentStatus?: string;
   occupation?: string;
+  designation?: string;
   employerName?: string;
   incomeFrequency?: string;
   totalMonthlyIncome?: number;
@@ -154,6 +162,36 @@ interface EmploymentData {
   srcfundsOther?: boolean;
   srcfundsOtherDescription?: string;
 }
+
+const matchDesignation = (text: string, options: LookupOption[]): string => {
+  if (!text || options.length === 0) return '';
+  const input = text.toUpperCase().trim();
+  const inputWords = input.split(/[\s\-\/,()]+/).filter(w => w.length > 1);
+
+  const scored = options.map(o => {
+    const label = o.label.toUpperCase();
+    const labelWords = label.split(/[\s\-\/,()]+/).filter(w => w.length > 1);
+    let score = 0;
+
+    if (label === input) return { value: o.value, score: 1000 };
+    if (label.startsWith(input)) score += 200;
+    if (label.includes(input)) score += 120;
+
+    for (const iw of inputWords) {
+      for (const lw of labelWords) {
+        if (lw === iw) score += 80;
+        else if (lw.startsWith(iw) && iw.length >= 4) score += iw.length * 4;
+        else if (iw.startsWith(lw) && lw.length >= 4) score += lw.length * 2;
+      }
+    }
+
+    if (score > 0) score -= (label.length - input.length) * 0.1;
+    return { value: o.value, score };
+  });
+
+  const best = scored.reduce((a, b) => (b.score > a.score ? b : a), { value: '', score: 0 });
+  return best.score > 0 ? best.value : '';
+};
 
 export default function AgentKycWizardPage() {
   const navigate = useNavigate();
@@ -181,7 +219,7 @@ export default function AgentKycWizardPage() {
   
   // Step 0: Search or Create Client
   const [searchMode, setSearchMode] = useState<'search' | 'create'>('search');
-  const [searchBy, setSearchBy] = useState<'email' | 'phone' | 'id_number'>('email');
+  const [searchBy, setSearchBy] = useState<'email' | 'id_number'>('email');
   const [searchValue, setSearchValue] = useState('');
   const [searchResult, setSearchResult] = useState<any>(null);
   // Track if identity fields came from existing verified record (makes some fields read-only)
@@ -201,6 +239,11 @@ export default function AgentKycWizardPage() {
   // Country options for dropdowns
   const [countryOptions, setCountryOptions] = useState<Array<{ value: string; label: string }>>([]);
   const [titleOptions, setTitleOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [residenceOptions, setResidenceOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [maritalStatusOptions, setMaritalStatusOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [qualificationOptions, setQualificationOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [employmentStatusOptions, setEmploymentStatusOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [incomeFrequencyOptions, setIncomeFrequencyOptions] = useState<Array<{ value: string; label: string }>>([]);
   
   // Step 1: Document Upload
   const [documentType, setDocumentType] = useState<'ID_CARD' | 'DRIVER_LICENCE' | 'PASSPORT'>('ID_CARD');
@@ -267,6 +310,7 @@ export default function AgentKycWizardPage() {
   const [employmentData, setEmploymentData] = useState<EmploymentData>({
     employmentStatus: '',
     occupation: '',
+    designation: '',
     employerName: '',
     incomeFrequency: 'MONTHLY',
     totalMonthlyIncome: undefined,
@@ -278,6 +322,7 @@ export default function AgentKycWizardPage() {
     srcfundsOther: false,
     srcfundsOtherDescription: ''
   });
+  const [designationOptions, setDesignationOptions] = useState<LookupOption[]>([]);
   
   // Step 4: Result
   const [kycResult, setKycResult] = useState<any>(null);
@@ -286,17 +331,35 @@ export default function AgentKycWizardPage() {
   useEffect(() => {
     const fetchDropdownOptions = async () => {
       try {
-        // Fetch country options
         const countryResponse = await api.get('/lookups/country');
         if (Array.isArray(countryResponse.data)) {
           setCountryOptions(countryResponse.data);
         }
         
-        // Fetch title options
         const titleResponse = await api.get('/lookups/title');
         if (Array.isArray(titleResponse.data)) {
           setTitleOptions(titleResponse.data);
         }
+
+        const residenceResponse = await api.get('/lookups/residence_status');
+        if (Array.isArray(residenceResponse.data)) {
+          setResidenceOptions(residenceResponse.data);
+        }
+
+        const designationResponse = await LookupsApi.list('designation');
+        if (Array.isArray(designationResponse.data)) setDesignationOptions(designationResponse.data);
+
+        const maritalResponse = await LookupsApi.list('marital_status');
+        if (Array.isArray(maritalResponse.data)) setMaritalStatusOptions(maritalResponse.data);
+
+        const qualificationResponse = await LookupsApi.list('qualification_level');
+        if (Array.isArray(qualificationResponse.data)) setQualificationOptions(qualificationResponse.data);
+
+        const employmentStatusResponse = await LookupsApi.list('employment_status');
+        if (Array.isArray(employmentStatusResponse.data)) setEmploymentStatusOptions(employmentStatusResponse.data);
+
+        const incomeFrequencyResponse = await LookupsApi.list('income_frequency');
+        if (Array.isArray(incomeFrequencyResponse.data)) setIncomeFrequencyOptions(incomeFrequencyResponse.data);
       } catch (error) {
         setCountryOptions([]);
         setTitleOptions([]);
@@ -304,6 +367,13 @@ export default function AgentKycWizardPage() {
     };
     fetchDropdownOptions();
   }, []);
+
+  const handleOccupationBlur = () => {
+    if (employmentData.occupation && !employmentData.designation && designationOptions.length > 0) {
+      const matched = matchDesignation(employmentData.occupation, designationOptions);
+      if (matched) setEmploymentData(prev => ({ ...prev, designation: matched }));
+    }
+  };
 
   // Load existing KYC documents when client is selected
   useEffect(() => {
@@ -449,10 +519,8 @@ export default function AgentKycWizardPage() {
     setError(null);
     
     try {
-      const params = searchBy === 'email' 
+      const params = searchBy === 'email'
         ? { email: searchValue }
-        : searchBy === 'phone'
-        ? { phone: searchValue }
         : { id_number: searchValue, id_type: 'NATIONAL_ID' as const };
       
       const response = await AgentApi.searchClient(params);
@@ -643,26 +711,19 @@ export default function AgentKycWizardPage() {
       validationErrors.lastName = lastNameValidation.error || 'Invalid last name';
     }
     
-    // Validate email if provided
-    if (clientData.email.trim()) {
+    // Email is required
+    if (!clientData.email.trim()) {
+      validationErrors.email = 'Email address is required';
+    } else {
       const emailValidation = validateEmail(clientData.email);
       if (!emailValidation.valid) {
         validationErrors.email = emailValidation.error || 'Invalid email';
       }
     }
-    
-    // Validate mobile if provided
-    if (clientData.mobile && clientData.mobile !== '+264') {
-      const phoneValidation = validatePhone(clientData.mobile);
-      if (!phoneValidation.valid) {
-        validationErrors.mobile = phoneValidation.error || 'Invalid mobile number';
-      }
-    }
-    
-    // Check that at least one contact method is provided
-    if (!clientData.email.trim() && (!clientData.mobile || clientData.mobile === '+264')) {
-      validationErrors.email = 'Either email or mobile number is required';
-      validationErrors.mobile = 'Either email or mobile number is required';
+
+    // ID number is required
+    if (!clientData.idNumber.trim()) {
+      validationErrors.idNumber = 'ID number is required';
     }
     
     // If there are validation errors, show them and return
@@ -677,11 +738,10 @@ export default function AgentKycWizardPage() {
       
     try {
       const response = await AgentApi.createClient({
-        email: clientData.email || undefined,
-        mobile: (clientData.mobile && clientData.mobile !== '+264') ? clientData.mobile : undefined,
+        email: clientData.email,
         firstName: clientData.firstName,
         lastName: clientData.lastName,
-        idNumber: clientData.idNumber || undefined // Pass ID number for early conflict detection
+        idNumber: clientData.idNumber
       });
       
       const data = response.data;
@@ -691,7 +751,7 @@ export default function AgentKycWizardPage() {
         email: data.email || clientData.email,
         firstName: data.firstName || clientData.firstName,
         lastName: data.lastName || clientData.lastName,
-        cellPhone: clientData.mobile
+        cellPhone: ''
       };
       
       setSelectedClient(client);
@@ -958,6 +1018,7 @@ export default function AgentKycWizardPage() {
           employment: {
             ...(employmentData.employmentStatus && { employmentStatus: employmentData.employmentStatus }),
             ...(employmentData.occupation && { occupation: employmentData.occupation }),
+            ...(employmentData.designation && { designation: employmentData.designation }),
             ...(employmentData.employerName && { employerName: employmentData.employerName }),
             ...(employmentData.incomeFrequency && { incomeFrequency: employmentData.incomeFrequency }),
             ...(employmentData.totalMonthlyIncome !== undefined && { totalMonthlyIncome: employmentData.totalMonthlyIncome }),
@@ -1265,21 +1326,20 @@ export default function AgentKycWizardPage() {
                     <InputLabel>Search By</InputLabel>
                     <Select
                       value={searchBy}
-                      onChange={(e) => setSearchBy(e.target.value as 'email' | 'phone' | 'id_number')}
+                      onChange={(e) => setSearchBy(e.target.value as 'email' | 'id_number')}
                       label="Search By"
                     >
                       <MenuItem value="email">Email</MenuItem>
-                      <MenuItem value="phone">Phone</MenuItem>
                       <MenuItem value="id_number">ID Number</MenuItem>
                     </Select>
                   </FormControl>
 
                   <TextField
                     fullWidth
-                    label={searchBy === 'email' ? 'Email Address' : searchBy === 'phone' ? 'Phone Number' : 'ID Number'}
+                    label={searchBy === 'email' ? 'Email Address' : 'ID Number'}
                     value={searchValue}
                     onChange={(e) => setSearchValue(e.target.value)}
-                    placeholder={searchBy === 'email' ? 'john@example.com' : searchBy === 'phone' ? '+264812345678' : '12345678'}
+                    placeholder={searchBy === 'email' ? 'john@example.com' : '12345678'}
                   />
                   
                   <Button
@@ -1362,55 +1422,37 @@ export default function AgentKycWizardPage() {
                       name="lastName"
                   />
                   </Stack>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                   <TextField
                     fullWidth
-                      label="Email"
+                    required
+                    label="Email"
                     type="email"
                     value={clientData.email}
-                      onChange={(e) => {
-                        setClientData({ ...clientData, email: e.target.value });
-                        formErrors.clearFieldError('email');
-                      }}
-                      placeholder="john@example.com"
-                      error={!!formErrors.getFieldError('email')}
-                      helperText={formErrors.getFieldError('email')}
-                      name="email"
+                    onChange={(e) => {
+                      setClientData({ ...clientData, email: e.target.value });
+                      formErrors.clearFieldError('email');
+                    }}
+                    placeholder="john@example.com"
+                    error={!!formErrors.getFieldError('email')}
+                    helperText={formErrors.getFieldError('email')}
+                    name="email"
                   />
-                  <PhoneInput
-                    fullWidth
-                      label="Mobile Number"
-                      value={clientData.mobile}
-                      onChange={(value) => {
-                        setClientData({ ...clientData, mobile: value });
-                        formErrors.clearFieldError('mobile');
-                      }}
-                      error={formErrors.getFieldError('mobile') || undefined}
-                      countryCode="+264"
-                    />
-                  </Stack>
-                  
+
                   <TextField
                     fullWidth
-                    label="ID Number (Optional)"
+                    required
+                    label="ID Number"
                     value={clientData.idNumber}
                     onChange={(e) => {
                       setClientData({ ...clientData, idNumber: e.target.value });
                       formErrors.clearFieldError('idNumber');
                     }}
-                    placeholder="Enter ID number to check for duplicates"
-                    helperText={
-                      formErrors.getFieldError('idNumber') || 
-                      "Recommended: Enter ID number now to avoid duplicate users"
-                    }
+                    placeholder="e.g. 00010100123"
+                    helperText={formErrors.getFieldError('idNumber')}
                     error={!!formErrors.getFieldError('idNumber')}
                     name="idNumber"
                     inputProps={{ maxLength: 50 }}
                   />
-                  
-                  <Alert severity="info">
-                    Either email or mobile number is required. Both can be provided.
-                  </Alert>
                   
                   <Button
                     variant="contained"
@@ -1778,7 +1820,7 @@ export default function AgentKycWizardPage() {
           
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <FormControl fullWidth required>
-              <InputLabel>Marital Status *</InputLabel>
+              <InputLabel>Marital Status</InputLabel>
               <Select
                 value={identityData.maritalStatus || ''}
                 onChange={(e) => {
@@ -1797,42 +1839,41 @@ export default function AgentKycWizardPage() {
                     } : {})
                   }));
                 }}
-                label="Marital Status *"
+                label="Marital Status"
               >
-                <MenuItem value="SINGLE">Single</MenuItem>
-                <MenuItem value="MARRIED">Married</MenuItem>
-                <MenuItem value="DIVORCED">Divorced</MenuItem>
-                <MenuItem value="WIDOWED">Widowed</MenuItem>
-                <MenuItem value="SEPARATED">Separated</MenuItem>
+                <MenuItem value="">Select status</MenuItem>
+                {maritalStatusOptions.map((ms) => (
+                  <MenuItem key={ms.value} value={ms.value.toUpperCase()}>{ms.label}</MenuItem>
+                ))}
               </Select>
             </FormControl>
             
             <FormControl fullWidth required>
-              <InputLabel>Residence Status *</InputLabel>
+              <InputLabel>Residence Status</InputLabel>
               <Select
                 value={identityData.residenceStatus || ''}
                 onChange={(e) => handleIdentityChange('residenceStatus', e.target.value)}
-                label="Residence Status *"
+                label="Residence Status"
               >
-                <MenuItem value="CITIZEN">Citizen</MenuItem>
-                <MenuItem value="PERMANENT_RESIDENT">Permanent Resident</MenuItem>
-                <MenuItem value="WORK_PERMIT">Work Permit</MenuItem>
-                <MenuItem value="VISITOR">Visitor</MenuItem>
+                <MenuItem value="">Select status</MenuItem>
+                {residenceOptions.map(opt => (
+                  <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+                ))}
               </Select>
             </FormControl>
           </Stack>
 
           <FormControl fullWidth required>
-            <InputLabel>Qualification Level *</InputLabel>
+            <InputLabel>Qualification Level</InputLabel>
             <Select
               value={identityData.qualificationLevel || ''}
               onChange={(e) => handleIdentityChange('qualificationLevel', e.target.value)}
-              label="Qualification Level *"
+              label="Qualification Level"
             >
-              <MenuItem value="Graduate">Graduate</MenuItem>
-              <MenuItem value="Other">Other</MenuItem>
-              <MenuItem value="Postgraduate degree (Other)">Postgraduate degree (Other)</MenuItem>
-              <MenuItem value="Postgraduate degree in a specialised field">Postgraduate degree in a specialised field</MenuItem>
+              <MenuItem value="">Not specified</MenuItem>
+              {qualificationOptions.map((q) => (
+                <MenuItem key={q.value} value={q.value}>{q.label}</MenuItem>
+              ))}
             </Select>
           </FormControl>
 
@@ -1843,7 +1884,7 @@ export default function AgentKycWizardPage() {
           </Typography>
 
           <FormControl component="fieldset" required>
-            <FormLabel component="legend">Do you hold multiple citizenships? *</FormLabel>
+            <FormLabel component="legend">Do you hold multiple citizenships?</FormLabel>
             <RadioGroup
               row
               value={identityData.hasMultipleCitizenships === undefined ? '' : identityData.hasMultipleCitizenships ? 'yes' : 'no'}
@@ -1855,7 +1896,7 @@ export default function AgentKycWizardPage() {
           </FormControl>
 
           <FormControl component="fieldset" required>
-            <FormLabel component="legend">Are you a US Citizen? *</FormLabel>
+            <FormLabel component="legend">Are you a US Citizen?</FormLabel>
             <RadioGroup
               row
               value={identityData.isUsCitizen === undefined ? '' : identityData.isUsCitizen ? 'yes' : 'no'}
@@ -1867,7 +1908,7 @@ export default function AgentKycWizardPage() {
           </FormControl>
 
           <FormControl component="fieldset" required>
-            <FormLabel component="legend">Do you have any Tax obligations, Tax liabilities or Tax outside of Namibia? *</FormLabel>
+            <FormLabel component="legend">Do you have any Tax obligations, Tax liabilities or Tax outside of Namibia?</FormLabel>
             <RadioGroup
               row
               value={identityData.hasForeignTaxObligations === undefined ? '' : identityData.hasForeignTaxObligations ? 'yes' : 'no'}
@@ -1959,9 +2000,26 @@ export default function AgentKycWizardPage() {
                         required
                         label="Spouse ID Number"
                         value={identityData.spouseIdNumber || ''}
-                        onChange={(e) => handleIdentityChange('spouseIdNumber', e.target.value)}
+                        onChange={(e) => {
+                          const numericValue = e.target.value.replace(/\D/g, '');
+                          const limitedValue = numericValue.slice(0, 11);
+                          handleIdentityChange('spouseIdNumber', limitedValue);
+                          if (limitedValue.length >= 6) {
+                            const yy = limitedValue.slice(0, 2);
+                            const mm = limitedValue.slice(2, 4);
+                            const dd = limitedValue.slice(4, 6);
+                            const currentYearLast2 = new Date().getFullYear() % 100;
+                            const fullYear = parseInt(yy, 10) > currentYearLast2 ? `19${yy}` : `20${yy}`;
+                            const month = parseInt(mm, 10);
+                            const day = parseInt(dd, 10);
+                            if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+                              handleIdentityChange('spouseDateOfBirth', `${fullYear}-${mm}-${dd}`);
+                            }
+                          }
+                        }}
                         error={identityData.marriedInCommunityOfProperty && !identityData.spouseIdNumber}
-                        helperText="Format: YYMMDD#####"
+                        helperText="Auto-fills Date of Birth — Namibian ID format: YYMMDD##### (11 digits)"
+                        inputProps={{ maxLength: 11, inputMode: 'numeric' }}
                       />
 
                       <TextField
@@ -2147,17 +2205,15 @@ export default function AgentKycWizardPage() {
             <Typography variant="subtitle1" fontWeight={600}>Employment Status</Typography>
             
             <FormControl fullWidth required>
-              <InputLabel>Employment Status *</InputLabel>
+              <InputLabel>Employment Status</InputLabel>
               <Select
                 value={employmentData.employmentStatus || ''}
                 onChange={(e) => handleEmploymentChange('employmentStatus', e.target.value)}
-                label="Employment Status *"
+                label="Employment Status"
               >
-                <MenuItem value="EMPLOYED">Employed</MenuItem>
-                <MenuItem value="SELF_EMPLOYED">Self-Employed</MenuItem>
-                <MenuItem value="UNEMPLOYED">Unemployed</MenuItem>
-                <MenuItem value="RETIRED">Retired</MenuItem>
-                <MenuItem value="STUDENT">Student</MenuItem>
+                {employmentStatusOptions.map(opt => (
+                  <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+                ))}
               </Select>
             </FormControl>
             
@@ -2169,6 +2225,7 @@ export default function AgentKycWizardPage() {
                     label="Occupation"
                     value={employmentData.occupation}
                     onChange={(e) => handleEmploymentChange('occupation', e.target.value)}
+                    onBlur={handleOccupationBlur}
                   />
                   <TextField
                     fullWidth
@@ -2177,6 +2234,16 @@ export default function AgentKycWizardPage() {
                     onChange={(e) => handleEmploymentChange('employerName', e.target.value)}
                   />
                 </Stack>
+
+                <Autocomplete
+                  options={designationOptions}
+                  getOptionLabel={(o) => o.label}
+                  value={designationOptions.find(o => o.value === employmentData.designation) || null}
+                  onChange={(_, selected) => handleEmploymentChange('designation', selected?.value || '')}
+                  renderInput={(params) => (
+                    <TextField {...params} label="Designation (select one that best matches the occupation)" size="small" />
+                  )}
+                />
                 
                 <Divider />
                 
@@ -2190,9 +2257,9 @@ export default function AgentKycWizardPage() {
                       onChange={(e) => handleEmploymentChange('incomeFrequency', e.target.value)}
                       label="Income Frequency"
                     >
-                      <MenuItem value="MONTHLY">Monthly</MenuItem>
-                      <MenuItem value="WEEKLY">Weekly</MenuItem>
-                      <MenuItem value="ANNUALLY">Annually</MenuItem>
+                      {incomeFrequencyOptions.map(opt => (
+                        <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+                      ))}
                     </Select>
                   </FormControl>
                   
@@ -2342,7 +2409,7 @@ export default function AgentKycWizardPage() {
                     <Box display="flex" justifyContent="space-between">
                       <Typography variant="body2" color="text.secondary">Valid Until:</Typography>
                       <Typography variant="body2" fontWeight={600}>
-                        {new Date(kycResult.result.validUntil).toLocaleDateString()}
+                        {formatDateDMY(kycResult.result.validUntil)}
                       </Typography>
                     </Box>
                   )}

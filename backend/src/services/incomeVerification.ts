@@ -11,6 +11,7 @@ import { audit } from './audit';
 import {
   parseBankStatementForVerification,
   calculateVariance,
+  calculateCommissionIncome,
   compareNames,
   validateStatementPeriod,
   validateStatementRecency,
@@ -442,6 +443,20 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     
     // Determine required months based on income type
     const requiredMonths = appData.incomeType === 'commission' ? 6 : 3;
+
+    // For commission earners: strip highest/lowest month, apply 80% to remainder
+    let effectiveAverage = parsed.averageIncome;
+    let commissionCalcMeta: ReturnType<typeof calculateCommissionIncome> | undefined;
+
+    if (appData.incomeType === 'commission') {
+      commissionCalcMeta = calculateCommissionIncome(parsed.largestCreditsPerMonth);
+      effectiveAverage = commissionCalcMeta.average;
+      console.log(
+        `[INCOME_VERIFY] Commission calc: removed lowest=${commissionCalcMeta.removedLowest?.amount}, ` +
+        `highest=${commissionCalcMeta.removedHighest?.amount}, ` +
+        `adjusted average=${effectiveAverage}`
+      );
+    }
     
     // Validate statement period
     const periodValidation = validateStatementPeriod(parsed.transactions, requiredMonths);
@@ -455,8 +470,8 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     // Compare account numbers
     const accountComparison = compareAccountNumbers(appData.accountNumber, ocrData.accountNumber);
     
-    // Calculate variance
-    const variance = calculateVariance(appData.declaredIncome, parsed.averageIncome);
+    // Calculate variance against the effective average
+    const variance = calculateVariance(appData.declaredIncome, effectiveAverage);
     
     // Determine flags
     const flags: string[] = [];
@@ -479,7 +494,8 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     
     const tolerancePercent = env.INCOME_VERIFICATION_TOLERANCE_PERCENT;
     if (variance > tolerancePercent) {
-      flags.push(`Income variance ${variance.toFixed(1)}% exceeds tolerance ${tolerancePercent}%`);
+      const calcNote = appData.incomeType === 'commission' ? ' (commission: stripped highest/lowest, 80% applied)' : '';
+      flags.push(`Income variance ${variance.toFixed(1)}% exceeds tolerance ${tolerancePercent}%${calcNote}`);
     }
     
     if (parsed.largestCreditsPerMonth.length === 0) {
@@ -502,7 +518,7 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     const result: any = {
       status,
       declaredIncome: appData.declaredIncome,
-      extractedAverage: Math.round(parsed.averageIncome * 100) / 100,
+      extractedAverage: Math.round(effectiveAverage * 100) / 100,
       variancePercent: variance,
       monthlyCredits: parsed.largestCreditsPerMonth,
       detectedBank: parsed.bankType,
@@ -518,6 +534,9 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     };
     if (unpaidDebitCheck.count > 0) {
       result.unpaidDebitOrders = unpaidDebitCheck;
+    }
+    if (commissionCalcMeta) {
+      result.commissionCalc = commissionCalcMeta;
     }
     
     // Save to database
@@ -540,9 +559,10 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       meta: {
         status,
         declaredIncome: appData.declaredIncome,
-        extractedAverage: parsed.averageIncome,
+        extractedAverage: effectiveAverage,
         variancePercent: variance,
         flagCount: flags.length,
+        incomeType: appData.incomeType,
       },
     });
     
@@ -636,6 +656,20 @@ export async function verifyIncomeFromOcrResults(
     
     // Determine required months based on income type
     const requiredMonths = appData.incomeType === 'commission' ? 6 : 3;
+
+    // For commission earners: strip highest/lowest month, apply 80% to remainder
+    let effectiveAverage = parsed.averageIncome;
+    let commissionCalcMeta: ReturnType<typeof calculateCommissionIncome> | undefined;
+
+    if (appData.incomeType === 'commission') {
+      commissionCalcMeta = calculateCommissionIncome(parsed.largestCreditsPerMonth);
+      effectiveAverage = commissionCalcMeta.average;
+      console.log(
+        `[INCOME_VERIFY] Commission calc: removed lowest=${commissionCalcMeta.removedLowest?.amount}, ` +
+        `highest=${commissionCalcMeta.removedHighest?.amount}, ` +
+        `adjusted average=${effectiveAverage}`
+      );
+    }
     
     // Validate statement period
     const periodValidation = validateStatementPeriod(parsed.transactions, requiredMonths);
@@ -649,8 +683,8 @@ export async function verifyIncomeFromOcrResults(
     // Compare account numbers
     const accountComparison = compareAccountNumbers(appData.accountNumber, accountNumber);
     
-    // Calculate variance
-    const variance = calculateVariance(appData.declaredIncome, parsed.averageIncome);
+    // Calculate variance against the effective average
+    const variance = calculateVariance(appData.declaredIncome, effectiveAverage);
     
     // Determine flags
     const flags: string[] = [];
@@ -673,7 +707,8 @@ export async function verifyIncomeFromOcrResults(
     
     const tolerancePercent = env.INCOME_VERIFICATION_TOLERANCE_PERCENT;
     if (variance > tolerancePercent) {
-      flags.push(`Income variance ${variance.toFixed(1)}% exceeds tolerance ${tolerancePercent}%`);
+      const calcNote = appData.incomeType === 'commission' ? ' (commission: stripped highest/lowest, 80% applied)' : '';
+      flags.push(`Income variance ${variance.toFixed(1)}% exceeds tolerance ${tolerancePercent}%${calcNote}`);
     }
     
     if (parsed.largestCreditsPerMonth.length === 0) {
@@ -698,7 +733,7 @@ export async function verifyIncomeFromOcrResults(
     const result: any = {
       status,
       declaredIncome: appData.declaredIncome,
-      extractedAverage: Math.round(parsed.averageIncome * 100) / 100,
+      extractedAverage: Math.round(effectiveAverage * 100) / 100,
       variancePercent: variance,
       monthlyCredits: parsed.largestCreditsPerMonth,
       detectedBank: parsed.bankType,
@@ -710,10 +745,13 @@ export async function verifyIncomeFromOcrResults(
       },
       flags,
       rawTransactions: parsed.transactions,
-      rawTableBlocks: tableBlocks, // Include raw Textract blocks
+      rawTableBlocks: tableBlocks,
     };
     if (unpaidDebitCheck.count > 0) {
       result.unpaidDebitOrders = unpaidDebitCheck;
+    }
+    if (commissionCalcMeta) {
+      result.commissionCalc = commissionCalcMeta;
     }
     
     console.log(`[INCOME_VERIFY] Result object has rawTableBlocks:`, !!result.rawTableBlocks, 'length:', result.rawTableBlocks?.length);
@@ -738,9 +776,10 @@ export async function verifyIncomeFromOcrResults(
       meta: {
         status,
         declaredIncome: appData.declaredIncome,
-        extractedAverage: parsed.averageIncome,
+        extractedAverage: effectiveAverage,
         variancePercent: variance,
         flagCount: flags.length,
+        incomeType: appData.incomeType,
       },
     });
     
@@ -751,34 +790,39 @@ export async function verifyIncomeFromOcrResults(
     if (status === 'FLAGGED') {
       // Store flags for email notification and frontend display
       await upsertApplicationAnswer(applicationId, 'verification.flags', JSON.stringify(flags));
-      
-      console.log(`[INCOME_VERIFY] Application ${applicationId} flagged with ${flags.length} issues - transitioning to PENDING_CORRECTION`);
-      
-      // Directly transition to PENDING_CORRECTION state (don't wait for auto-transition)
+
+      // Determine product key — some products are flag-only and must not be pushed back
       const { transitionWorkflow } = await import('./workflow');
       const { applications: QApps } = await import('../queries');
-      
-      // Get product key for workflow
+
       const productId = await QApps.getApplicationProductIdOnly(applicationId);
-      if (productId) {
-        const productQuery = await AppDataSource.query(
-          'SELECT key_slug FROM products WHERE id = @0',
-          [productId]
+      const productQuery = productId
+        ? await AppDataSource.query('SELECT key_slug FROM products WHERE id = @0', [productId])
+        : [];
+      const productKey = productQuery[0]?.key_slug || 'personal_loan';
+
+      // Products that should NOT be pushed to PENDING_CORRECTION on income verification flags
+      // (ops team reviews these manually via the verifications panel)
+      const FLAG_ONLY_PRODUCTS = ['vehicle_finance'];
+
+      if (FLAG_ONLY_PRODUCTS.includes(productKey)) {
+        console.log(
+          `[INCOME_VERIFY] Application ${applicationId} (${productKey}) income flagged with ${flags.length} issue(s) — flag-only product, no status change`
         );
-        const productKey = productQuery[0]?.key_slug || 'personal_loan';
-        
+      } else {
+        console.log(`[INCOME_VERIFY] Application ${applicationId} flagged with ${flags.length} issues - transitioning to PENDING_CORRECTION`);
+
         try {
           await transitionWorkflow({
             productKey,
             applicationId,
             actorId: 'system',
             actorRoles: ['admin', 'ops'],
-            action: 'flag_for_correction' // Use explicit action (no condition check)
+            action: 'flag_for_correction'
           });
           console.log(`[INCOME_VERIFY] Application ${applicationId} successfully transitioned to PENDING_CORRECTION`);
         } catch (transitionErr) {
           console.error(`[INCOME_VERIFY] Failed to transition application ${applicationId} to PENDING_CORRECTION:`, transitionErr);
-          // Continue to send email even if transition fails
         }
       }
       

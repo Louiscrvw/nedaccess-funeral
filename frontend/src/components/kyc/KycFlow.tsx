@@ -22,7 +22,7 @@ import { useKycStatus } from '../../hooks/useKycStatus';
 import { useFeatureFlag } from '../../hooks/useFeatureFlags';
 import { CameraCapture } from '../CameraCapture';
 import type { KycStatusResponse } from '../../lib/api';
-import { ProfileApi } from '../../lib/api';
+import { ProfileApi, LookupsApi } from '../../lib/api';
 import { mapKycResultToProfile } from '../../lib/kycResultToProfile';
 import IdentityEntryStep from './IdentityEntryStep';
 import AddressEntryStep from './AddressEntryStep';
@@ -124,6 +124,7 @@ interface ContactData {
 interface EmploymentData {
   employmentStatus?: string;
   occupation?: string;
+  designation?: string;
   employerName?: string;
   incomeFrequency?: string;
   totalMonthlyIncome?: number;
@@ -404,6 +405,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   const [employmentData, setEmploymentData] = useState<EmploymentData>({
     employmentStatus: '',
     occupation: '',
+    designation: '',
     employerName: '',
     incomeFrequency: '',
     totalMonthlyIncome: undefined,
@@ -415,6 +417,19 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     srcfundsOther: false,
     srcfundsOtherDescription: ''
   });
+
+  const [residenceOptions, setResidenceOptions] = useState<Array<{ value: string; label: string }>>([]);
+
+  useEffect(() => {
+    LookupsApi.list('residence_status').then(res => {
+      setResidenceOptions(res.data || []);
+    }).catch(() => {
+      setResidenceOptions([]);
+    });
+  }, []);
+
+  const resolveResidenceLabel = (code: string) =>
+    residenceOptions.find(o => o.value === code)?.label ?? code;
 
   const getCameraFacing = (): 'user' | 'environment' => {
     return currentCaptureType === 'selfie' || currentCaptureType === 'hold' ? 'user' : 'environment';
@@ -657,6 +672,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           await ProfileApi.updateEmployment({
             employmentStatus: employmentData.employmentStatus,
             ...(employmentData.occupation && { occupation: employmentData.occupation }),
+            ...(employmentData.designation && { designation: employmentData.designation }),
             ...(employmentData.employerName && { employerName: employmentData.employerName }),
             ...(employmentData.incomeFrequency && { incomeFrequency: employmentData.incomeFrequency }),
             ...(employmentData.totalMonthlyIncome && { totalMonthlyIncome: employmentData.totalMonthlyIncome }),
@@ -1640,7 +1656,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             )}
             {identityData.placeOfBirth && <Typography variant="body2"><strong>Place of Birth:</strong> {identityData.placeOfBirth}</Typography>}
             {identityData.countryOfBirth && <Typography variant="body2"><strong>Country of Birth:</strong> {identityData.countryOfBirth}</Typography>}
-            {identityData.residenceStatus && <Typography variant="body2"><strong>Residence Status:</strong> {identityData.residenceStatus}</Typography>}
+            {identityData.residenceStatus && <Typography variant="body2"><strong>Residence Status:</strong> {resolveResidenceLabel(identityData.residenceStatus)}</Typography>}
           </Stack>
         </Card>
 
@@ -1707,6 +1723,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             <Stack spacing={1}>
               <Typography variant="body2"><strong>Employment Status:</strong> {employmentData.employmentStatus}</Typography>
               {employmentData.occupation && <Typography variant="body2"><strong>Occupation:</strong> {employmentData.occupation}</Typography>}
+              {employmentData.designation && <Typography variant="body2"><strong>Designation:</strong> {employmentData.designation}</Typography>}
               {employmentData.employerName && <Typography variant="body2"><strong>Employer:</strong> {employmentData.employerName}</Typography>}
               {employmentData.incomeFrequency && <Typography variant="body2"><strong>Income Frequency:</strong> {employmentData.incomeFrequency}</Typography>}
               {employmentData.totalMonthlyIncome && <Typography variant="body2"><strong>Monthly Income:</strong> N$ {employmentData.totalMonthlyIncome}</Typography>}

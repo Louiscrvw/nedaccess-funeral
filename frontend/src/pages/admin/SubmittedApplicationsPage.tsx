@@ -106,9 +106,11 @@ export function SubmittedApplicationsPage() {
     { value: 'SUBMITTED', label: 'Submitted' },
     { value: 'PENDING_CORRECTION', label: 'Corrections Required' },
     { value: 'UNDER_REVIEW', label: 'Under Review' },
+    { value: 'PENDING_CREDIT_APPROVAL', label: 'Credit Review' },
     { value: 'APPROVED', label: 'Approved' },
     { value: 'OFFERED', label: 'Offered' },
     { value: 'ACCEPTED', label: 'Accepted' },
+    { value: 'REFERRED', label: 'Referred' },
     { value: 'DECLINED', label: 'Declined' },
     { value: 'PROCESSING', label: 'Processing' },
     { value: 'FULFILLMENT', label: 'Fulfillment' },
@@ -184,7 +186,7 @@ export function SubmittedApplicationsPage() {
                 type="date"
                 value={filters.fromDate}
                 onChange={(e) => setFilters({ ...filters, fromDate: e.target.value })}
-                InputLabelProps={{ shrink: true }}
+                slotProps={{ inputLabel: { shrink: true } }}
                 fullWidth
                 size="small"
                 sx={{ flex: 0.8 }}
@@ -194,7 +196,7 @@ export function SubmittedApplicationsPage() {
                 type="date"
                 value={filters.toDate}
                 onChange={(e) => setFilters({ ...filters, toDate: e.target.value })}
-                InputLabelProps={{ shrink: true }}
+                slotProps={{ inputLabel: { shrink: true } }}
                 fullWidth
                 size="small"
                 sx={{ flex: 0.8 }}

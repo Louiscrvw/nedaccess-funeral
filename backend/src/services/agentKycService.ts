@@ -1,5 +1,6 @@
 import { AppDataSource } from '../config/typeorm.ops';
 import { agentKyc as QAgentKyc } from '../queries';
+import { withTransaction } from '../queries/base';
 import { audit } from './audit';
 import { env } from '../config/env';
 import { renderKycPassed } from './emailTemplates';
@@ -174,21 +175,21 @@ export class AgentKycService {
         }
       }
 
-      // Step 4: Mark session as agent verified (skip AWS processing)
-      await QAgentKyc.markSessionAgentVerified(sessionId, documentType, agentId);
-
-      // Step 5: Create/Update Identity record with agent-verified data
+      // Step 4: Create/Update Identity record with agent-verified data
       await this.upsertIdentity(clientUserId, identityData, documentType, sessionId, agentId, contactData, addressData, employmentData);
 
-      // Step 6: Create KYC profile with agent verification
+      // Step 5: Mark session as PASSED and update user KYC status atomically.
+      // Both writes happen together so they cannot diverge if one fails.
       const validityDays = env.KYC_VALIDITY_DAYS || 90;
       const validUntil = new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000);
 
-      // Upsert KYC profile
-      await QAgentKyc.upsertKycProfile(clientUserId, validUntil, agentId);
+      await withTransaction(async (qr) => {
+        await QAgentKyc.markSessionAgentVerified(sessionId, documentType, agentId, qr);
+        await QAgentKyc.updateUserKycPassed(clientUserId, validUntil, sessionId, qr);
+      });
 
-      // Step 7: Update user KYC status
-      await QAgentKyc.updateUserKycPassed(clientUserId, validUntil, sessionId);
+      // Upsert KYC profile (no-op, kept for backwards compatibility)
+      await QAgentKyc.upsertKycProfile(clientUserId, validUntil, agentId);
 
       // Step 8: Send KYC completion email to client
       try {
@@ -515,9 +516,10 @@ export class AgentKycService {
     const validityDays = env.KYC_VALIDITY_DAYS || 90;
     const validUntil = new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000);
 
-    await QAgentKyc.updateUserKycPassed(userId, validUntil, sessionId);
-
-    await QAgentKyc.setSessionPassed(sessionId);
+    await withTransaction(async (qr) => {
+      await QAgentKyc.updateUserKycPassed(userId, validUntil, sessionId, qr);
+      await QAgentKyc.setSessionPassed(sessionId, qr);
+    });
   }
 
   /**

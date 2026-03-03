@@ -57,7 +57,8 @@ import VerifyEmailChangePage from '../pages/VerifyEmailChangePage.tsx';
 import ChangePasswordPage from '../pages/ChangePasswordPage.tsx';
 import { ForgotPasswordPage } from '../pages/ForgotPasswordPage.tsx';
 import { ResetPasswordPage } from '../pages/ResetPasswordPage.tsx';
-import { OpsDashboard } from '../pages/OpsDashboard.tsx';
+import OpsDashboard from '../pages/OpsDashboard.tsx';
+import AdminDashboardPage from '../pages/admin/DashboardPage.tsx';
 import { ComingSoonPage } from '../pages/ComingSoonPage.tsx';
 import { MaintenancePage } from '../pages/MaintenancePage.tsx';
 import { PrivacyPolicyPage } from '../pages/PrivacyPolicyPage.tsx';
@@ -153,6 +154,8 @@ const router = createBrowserRouter([
   { path: '/agent/applications/:id/edit', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/applications/:id', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentApplicationDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/profile', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentProfilePage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  // Admin dashboard (accessible by admin and ops)
+  { path: '/admin/dashboard', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><AdminDashboardPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   // Admin routes
   { path: '/admin', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SubmittedApplicationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/applications/submitted', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SubmittedApplicationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },

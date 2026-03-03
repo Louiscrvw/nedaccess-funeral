@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react';
 import {
   Box,
   Typography,
@@ -9,12 +10,20 @@ import {
   Stack,
   FormControlLabel,
   Checkbox,
-  Alert
+  Alert,
+  Autocomplete
 } from '@mui/material';
+import { LookupsApi } from '../../lib/api';
+
+interface LookupOption {
+  value: string;
+  label: string;
+}
 
 interface EmploymentData {
   employmentStatus?: string;
   occupation?: string;
+  designation?: string;
   employerName?: string;
   incomeFrequency?: string;
   totalMonthlyIncome?: number;
@@ -32,7 +41,54 @@ interface EmploymentEntryStepProps {
   onChange: (data: EmploymentData) => void;
 }
 
+const matchDesignation = (text: string, options: LookupOption[]): string => {
+  if (!text || options.length === 0) return '';
+  const input = text.toUpperCase().trim();
+  const inputWords = input.split(/[\s\-\/,()]+/).filter(w => w.length > 1);
+
+  const scored = options.map(o => {
+    const label = o.label.toUpperCase();
+    const labelWords = label.split(/[\s\-\/,()]+/).filter(w => w.length > 1);
+    let score = 0;
+
+    if (label === input) return { value: o.value, score: 1000 };
+    if (label.startsWith(input)) score += 200;
+    if (label.includes(input)) score += 120;
+
+    for (const iw of inputWords) {
+      for (const lw of labelWords) {
+        if (lw === iw) score += 80;
+        else if (lw.startsWith(iw) && iw.length >= 4) score += iw.length * 4;
+        else if (iw.startsWith(lw) && lw.length >= 4) score += lw.length * 2;
+      }
+    }
+
+    if (score > 0) score -= (label.length - input.length) * 0.1;
+    return { value: o.value, score };
+  });
+
+  const best = scored.reduce((a, b) => (b.score > a.score ? b : a), { value: '', score: 0 });
+  return best.score > 0 ? best.value : '';
+};
+
 export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryStepProps) {
+  const [designationOptions, setDesignationOptions] = useState<LookupOption[]>([]);
+  const [employmentStatusOptions, setEmploymentStatusOptions] = useState<LookupOption[]>([]);
+  const [incomeFrequencyOptions, setIncomeFrequencyOptions] = useState<LookupOption[]>([]);
+
+  useEffect(() => {
+    LookupsApi.list('designation').then(res => setDesignationOptions(res.data)).catch(() => {});
+    LookupsApi.list('employment_status').then(res => setEmploymentStatusOptions(res.data)).catch(() => {});
+    LookupsApi.list('income_frequency').then(res => setIncomeFrequencyOptions(res.data)).catch(() => {});
+  }, []);
+
+  const handleOccupationBlur = () => {
+    if (data.occupation && !data.designation && designationOptions.length > 0) {
+      const matched = matchDesignation(data.occupation, designationOptions);
+      if (matched) onChange({ ...data, designation: matched });
+    }
+  };
+
   const handleChange = (field: keyof EmploymentData, value: any) => {
     onChange({
       ...data,
@@ -63,11 +119,9 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
             onChange={(e) => handleChange('employmentStatus', e.target.value)}
             label="Employment Status"
           >
-            <MenuItem value="EMPLOYED">Employed</MenuItem>
-            <MenuItem value="SELF_EMPLOYED">Self-Employed</MenuItem>
-            <MenuItem value="UNEMPLOYED">Unemployed</MenuItem>
-            <MenuItem value="RETIRED">Retired</MenuItem>
-            <MenuItem value="STUDENT">Student</MenuItem>
+            {employmentStatusOptions.map(opt => (
+              <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+            ))}
           </Select>
         </FormControl>
 
@@ -78,7 +132,18 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
               label="Occupation"
               value={data.occupation || ''}
               onChange={(e) => handleChange('occupation', e.target.value)}
+              onBlur={handleOccupationBlur}
               size="small"
+            />
+
+            <Autocomplete
+              options={designationOptions}
+              getOptionLabel={(o) => o.label}
+              value={designationOptions.find(o => o.value === data.designation) || null}
+              onChange={(_, selected) => handleChange('designation', selected?.value || '')}
+              renderInput={(params) => (
+                <TextField {...params} label="Designation (select one that best matches your occupation)" size="small" />
+              )}
             />
 
             <TextField
@@ -97,9 +162,9 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
                 label="Income Frequency"
               >
                 <MenuItem value="">Select frequency</MenuItem>
-                <MenuItem value="MONTHLY">Monthly</MenuItem>
-                <MenuItem value="WEEKLY">Weekly</MenuItem>
-                <MenuItem value="ANNUALLY">Annually</MenuItem>
+                {incomeFrequencyOptions.map(opt => (
+                  <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+                ))}
               </Select>
             </FormControl>
 

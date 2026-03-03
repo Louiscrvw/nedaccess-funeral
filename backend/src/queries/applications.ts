@@ -1435,13 +1435,12 @@ export async function getOfferFromApplication(
 	loan_term_months: number | null;
 	monthly_payment: number | null;
 	expires_at: string | null;
-	user_decision: string | null;
-	decided_at: string | null;
 } | null> {
 	const rows = await runQuery<any[]>(
 		`SELECT field_key, field_value
 		 FROM application_answers
-		 WHERE application_id = @0 AND field_key LIKE 'offer.%'`,
+		 WHERE application_id = @0
+		   AND field_key IN ('offer.approved_amount','offer.interest_rate','offer.loan_term_months','offer.monthly_payment','offer.expires_at')`,
 		[applicationId],
 		runner
 	);
@@ -1456,8 +1455,6 @@ export async function getOfferFromApplication(
 		loan_term_months: null,
 		monthly_payment: null,
 		expires_at: null,
-		user_decision: null,
-		decided_at: null,
 	};
 	
 	for (const row of rows) {
@@ -1470,40 +1467,6 @@ export async function getOfferFromApplication(
 	}
 	
 	return offer;
-}
-
-/**
- * Save client's offer decision
- * @param applicationId - Application ID
- * @param decision - ACCEPT or REJECT
- * @param runner - Optional query runner
- */
-export async function saveOfferDecision(
-	applicationId: number,
-	decision: 'ACCEPT' | 'REJECT',
-	runner?: QueryRunner
-) {
-	const decidedAt = new Date().toISOString();
-	
-	const fields = [
-		{ key: 'offer.user_decision', value: JSON.stringify(decision) },
-		{ key: 'offer.decided_at', value: JSON.stringify(decidedAt) },
-	];
-	
-	for (const field of fields) {
-		await runQuery(
-			`MERGE application_answers AS target
-			 USING (SELECT @0 AS application_id, @1 AS field_key) AS source
-			 ON target.application_id = source.application_id AND target.field_key = source.field_key
-			 WHEN MATCHED THEN
-			   UPDATE SET field_value = @2, updated_at = GETUTCDATE()
-			 WHEN NOT MATCHED THEN
-			   INSERT (application_id, field_key, field_value, created_at, updated_at)
-			   VALUES (@0, @1, @2, GETUTCDATE(), GETUTCDATE());`,
-			[applicationId, field.key, field.value],
-			runner
-		);
-	}
 }
 
 /**
@@ -1928,7 +1891,8 @@ export async function getSubmittedApplicationsWithFilters(
 	size: number
 ) {
 	const params: any[] = [];
-	const whereClauses: string[] = ["wi.current_state IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'OFFERED', 'COMPLETED', 'ONBOARDED', 'CANCELLED')"];
+	// Default: show all non-draft applications (exclude APPLICATION/in-progress state only)
+	const whereClauses: string[] = ["wi.current_state <> 'APPLICATION'"];
 	let paramIdx = 0;
 	
 	if (filters.status) {
@@ -2031,7 +1995,8 @@ export async function countSubmittedApplicationsWithFilters(filters: {
 	authorizedProductIds?: string[];
 }) {
 	const params: any[] = [];
-	const whereClauses: string[] = ["wi.current_state IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'OFFERED', 'COMPLETED', 'ONBOARDED', 'CANCELLED')"];
+	// Default: show all non-draft applications (exclude APPLICATION/in-progress state only)
+	const whereClauses: string[] = ["wi.current_state <> 'APPLICATION'"];
 	let paramIdx = 0;
 	
 	if (filters.status) {

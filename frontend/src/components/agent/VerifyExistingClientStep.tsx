@@ -28,6 +28,7 @@ import {
   ZoomIn as ZoomInIcon
 } from '@mui/icons-material';
 import { AgentApi } from '../../lib/api';
+import { formatDateLong } from '../../lib/date';
 import { logger } from '../../lib/logger';
 
 interface VerifyExistingClientStepProps {
@@ -125,11 +126,7 @@ export function VerifyExistingClientStep({
 
   const formatDate = (dateString: string | null) => {
     if (!dateString) return 'N/A';
-    return new Date(dateString).toLocaleDateString('en-NA', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    });
+    return formatDateLong(dateString) || 'N/A';
   };
 
   const handleDocumentView = (docKey: string) => {

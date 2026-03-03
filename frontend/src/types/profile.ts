@@ -86,6 +86,7 @@ export interface EmploymentDetail {
   id: string;
   employment_status?: string | null; // 'EMPLOYED' | 'SELF_EMPLOYED' | 'UNEMPLOYED' | 'RETIRED' | 'STUDENT'
   occupation?: string | null;
+  designation?: string | null;
   employer_name?: string | null;
   income_frequency?: string | null; // 'MONTHLY' | 'WEEKLY' | 'ANNUALLY'
   total_monthly_income?: number | null;

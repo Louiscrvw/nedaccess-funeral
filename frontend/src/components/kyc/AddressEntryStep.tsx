@@ -192,20 +192,10 @@ export default function AddressEntryStep({ data, onChange }: AddressEntryStepPro
 
         <Autocomplete
           options={regions}
-          getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
+          getOptionLabel={(option) => option.label}
           value={regions.find(r => r.value === localData.region || r.label === localData.region) || null}
-          onChange={(_, newValue) => {
-            if (typeof newValue === 'string') {
-              updateAndSync('region', newValue);
-            } else {
-              updateAndSync('region', newValue ? newValue.label : '');
-            }
-          }}
-          freeSolo
-          onInputChange={(_, newInputValue) => {
-            if (!newInputValue) return;
-            updateAndSync('region', newInputValue);
-          }}
+          onChange={(_, newValue) => updateAndSync('region', newValue ? newValue.label : '')}
+          isOptionEqualToValue={(option, value) => option.value === value.value}
           loading={loadingRegions}
           renderInput={(params) => (
             <TextField

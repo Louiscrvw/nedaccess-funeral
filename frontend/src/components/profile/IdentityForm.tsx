@@ -1,4 +1,4 @@
-import { useState, type FC, type ReactNode, type ChangeEvent, type FormEvent, type MouseEvent, type KeyboardEvent, type ChangeEventHandler } from 'react';
+import { useState, useEffect, type FC, type ReactNode, type ChangeEvent, type FormEvent, type MouseEvent, type KeyboardEvent, type ChangeEventHandler } from 'react';
 import {
   Box,
   TextField,
@@ -12,6 +12,7 @@ import {
   Typography,
 } from '@mui/material';
 import type { Identity, IdentityFormData } from '../../types/profile';
+import { LookupsApi } from '../../lib/api';
 
 interface IdentityFormProps {
   identity: Identity | null;
@@ -31,7 +32,7 @@ export const IdentityForm: FC<IdentityFormProps> = ({ identity, onSubmit, onCanc
     nationality: identity?.nationality || 'Namibian',
     place_of_birth: identity?.place_of_birth || '',
     country_of_birth: identity?.country_of_birth || 'Namibia',
-    residence_status: identity?.residence_status || 'CITIZEN',
+    residence_status: identity?.residence_status || '',
     id_type: identity?.id_type || 'NATIONAL_ID',
     id_number: identity?.id_number || '',
     passport_issue_date: identity?.passport_issue_date || '',
@@ -42,6 +43,26 @@ export const IdentityForm: FC<IdentityFormProps> = ({ identity, onSubmit, onCanc
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [residenceOptions, setResidenceOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [titleOptions, setTitleOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [maritalStatusOptions, setMaritalStatusOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [genderOptions, setGenderOptions] = useState<Array<{ value: string; label: string }>>([]);
+
+  useEffect(() => {
+    Promise.all([
+      LookupsApi.list('residence_status'),
+      LookupsApi.list('title'),
+      LookupsApi.list('marital_status'),
+      LookupsApi.list('gender'),
+    ]).then(([residenceRes, titleRes, maritalRes, genderRes]) => {
+      setResidenceOptions(residenceRes.data || []);
+      setTitleOptions(titleRes.data || []);
+      setMaritalStatusOptions(maritalRes.data || []);
+      setGenderOptions(genderRes.data || []);
+    }).catch(() => {
+      setResidenceOptions([]);
+    });
+  }, []);
   
   const handleChange = (e: ChangeEvent<HTMLInputElement | { name?: string; value: unknown }>) => {
     const { name, value } = e.target;
@@ -97,12 +118,9 @@ export const IdentityForm: FC<IdentityFormProps> = ({ identity, onSubmit, onCanc
               label="Title"
             >
               <MenuItem value="">Select title</MenuItem>
-              <MenuItem value="Mr">Mr</MenuItem>
-              <MenuItem value="Mrs">Mrs</MenuItem>
-              <MenuItem value="Ms">Ms</MenuItem>
-              <MenuItem value="Miss">Miss</MenuItem>
-              <MenuItem value="Dr">Dr</MenuItem>
-              <MenuItem value="Prof">Prof</MenuItem>
+              {titleOptions.map((t) => (
+                <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>
+              ))}
             </Select>
           </FormControl>
           
@@ -152,7 +170,7 @@ export const IdentityForm: FC<IdentityFormProps> = ({ identity, onSubmit, onCanc
             value={formData.date_of_birth || ''}
             onChange={handleChange}
             required
-            InputLabelProps={{ shrink: true }}
+            slotProps={{ inputLabel: { shrink: true } }}
             sx={{ flex: 1 }}
           />
           
@@ -164,9 +182,9 @@ export const IdentityForm: FC<IdentityFormProps> = ({ identity, onSubmit, onCanc
               onChange={handleChange as any}
               label="Sex"
             >
-              <MenuItem value="M">Male</MenuItem>
-              <MenuItem value="F">Female</MenuItem>
-              <MenuItem value="Other">Other</MenuItem>
+              {genderOptions.map(opt => (
+                <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+              ))}
             </Select>
           </FormControl>
         </Stack>
@@ -180,11 +198,9 @@ export const IdentityForm: FC<IdentityFormProps> = ({ identity, onSubmit, onCanc
             label="Marital Status"
           >
             <MenuItem value="">Select marital status</MenuItem>
-            <MenuItem value="SINGLE">Single</MenuItem>
-            <MenuItem value="MARRIED">Married</MenuItem>
-            <MenuItem value="DIVORCED">Divorced</MenuItem>
-            <MenuItem value="WIDOWED">Widowed</MenuItem>
-            <MenuItem value="SEPARATED">Separated</MenuItem>
+            {maritalStatusOptions.map((ms) => (
+              <MenuItem key={ms.value} value={ms.value.toUpperCase()}>{ms.label}</MenuItem>
+            ))}
           </Select>
         </FormControl>
       </Stack>
@@ -216,10 +232,9 @@ export const IdentityForm: FC<IdentityFormProps> = ({ identity, onSubmit, onCanc
               label="Residence Status"
             >
               <MenuItem value="">Select status</MenuItem>
-              <MenuItem value="CITIZEN">Citizen</MenuItem>
-              <MenuItem value="PERMANENT_RESIDENT">Permanent Resident</MenuItem>
-              <MenuItem value="TEMPORARY_RESIDENT">Temporary Resident</MenuItem>
-              <MenuItem value="WORK_PERMIT">Work Permit Holder</MenuItem>
+              {residenceOptions.map(opt => (
+                <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+              ))}
             </Select>
           </FormControl>
         </Stack>
@@ -295,7 +310,7 @@ export const IdentityForm: FC<IdentityFormProps> = ({ identity, onSubmit, onCanc
                 type="date"
                 value={formData.passport_issue_date || ''}
                 onChange={handleChange}
-                InputLabelProps={{ shrink: true }}
+                slotProps={{ inputLabel: { shrink: true } }}
                 sx={{ flex: 1 }}
               />
               
@@ -307,7 +322,7 @@ export const IdentityForm: FC<IdentityFormProps> = ({ identity, onSubmit, onCanc
                 type="date"
                 value={formData.passport_expiry_date || ''}
                 onChange={handleChange}
-                InputLabelProps={{ shrink: true }}
+                slotProps={{ inputLabel: { shrink: true } }}
                 sx={{ flex: 1 }}
               />
             </Stack>

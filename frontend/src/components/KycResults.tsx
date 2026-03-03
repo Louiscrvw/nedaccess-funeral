@@ -16,7 +16,7 @@ import BadgeIcon from '@mui/icons-material/Badge';
 import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import PublicIcon from '@mui/icons-material/Public';
 import FaceIcon from '@mui/icons-material/Face';
-// Simple date formatting function
+import { formatDateDMY } from '../lib/date';
 
 interface KycResultsProps {
   data: {
@@ -42,18 +42,7 @@ interface KycResultsProps {
 export function KycResults({ data }: KycResultsProps) {
   const { identity, comparisons } = data;
   
-  const formatDate = (dateString: string) => {
-    try {
-      const date = new Date(dateString);
-      return date.toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric'
-      });
-    } catch {
-      return dateString;
-    }
-  };
+  const formatDate = (dateString: string) => formatDateDMY(dateString) || dateString;
 
   const getSimilarityColor = (similarity: string, threshold: string) => {
     const sim = parseFloat(similarity);

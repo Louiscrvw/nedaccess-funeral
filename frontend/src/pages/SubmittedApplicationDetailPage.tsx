@@ -116,7 +116,7 @@ export default function SubmittedApplicationDetailPage() {
   // Combine loading states for critical data
   const isPageLoading = answersLoading || detailsLoading;
 
-  // Fetch real offer data
+  // Fetch real offer data — only when application is in OFFERED state (offer data only exists then)
   const { data: offerData, isLoading: offerLoading } = useQuery({
     queryKey: ['applicationOffer', applicationId],
     queryFn: async () => {
@@ -124,11 +124,11 @@ export default function SubmittedApplicationDetailPage() {
         const { data } = await ApplicationsApi.getOffer(applicationId!);
         return data.offer;
       } catch (err: any) {
-        if (err.response?.status === 404) return null; // No offer yet
+        if (err.response?.status === 404) return null;
         throw err;
       }
     },
-    enabled: !!applicationId,
+    enabled: !!applicationId && effectiveStatus === 'OFFERED',
   });
 
   // Fetch form definition based on product key
@@ -266,8 +266,8 @@ export default function SubmittedApplicationDetailPage() {
                 </Alert>
               )}
 
-              {/* Offer Card - Show prominently if offer exists */}
-              {offerData && !offerData.user_decision && (
+              {/* Offer Card - Show when application is in OFFERED state and awaiting decision */}
+              {offerData && effectiveStatus === 'OFFERED' && (
             <Card sx={{ 
               background: (t) => `linear-gradient(135deg, ${t.palette.success.light} 0%, ${t.palette.success.main} 100%)`,
               color: 'white',
@@ -331,7 +331,7 @@ export default function SubmittedApplicationDetailPage() {
                 ) : (
                   <>
                     <Typography variant="caption" sx={{ display: 'block', mb: 2, opacity: 0.9 }}>
-                      Offer expires: {new Date(offerData.expires_at).toLocaleString('en-NA')}
+                      Offer expires: {formatDateTimeDMY(offerData.expires_at)}
                     </Typography>
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                       <Button 
@@ -390,18 +390,18 @@ export default function SubmittedApplicationDetailPage() {
             </Card>
           )}
 
-          {/* Offer Decision Made */}
-          {offerData && offerData.user_decision && (
+          {/* Offer Decision Made — shown once workflow has moved past OFFERED */}
+          {(effectiveStatus === 'ACCEPTED' || effectiveStatus === 'DECLINED') && (
             <Card>
               <CardContent>
                 <Stack direction="row" alignItems="center" spacing={1.5}>
-                  <CheckCircleIcon color={offerData.user_decision === 'ACCEPT' ? 'success' : 'error'} sx={{ fontSize: 32 }} />
+                  <CheckCircleIcon color={effectiveStatus === 'ACCEPTED' ? 'success' : 'error'} sx={{ fontSize: 32 }} />
                   <Box>
                     <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                      Offer {offerData.user_decision === 'ACCEPT' ? 'Accepted' : 'Declined'}
+                      Offer {effectiveStatus === 'ACCEPTED' ? 'Accepted' : 'Declined'}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      Decision made: {new Date(offerData.decided_at).toLocaleString('en-NA')}
+                      The loan offer has been {effectiveStatus === 'ACCEPTED' ? 'accepted' : 'declined'}.
                     </Typography>
                   </Box>
                 </Stack>

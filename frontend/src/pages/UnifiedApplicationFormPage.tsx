@@ -72,6 +72,7 @@ import { extractSchemaDefaults, mergeDefaultsWithAnswers } from '../lib/formSche
 import type { FormJson } from '../types/form';
 import { useAuthStore } from '../app/auth';
 import { extractDOBFromNamibianID, validateDOBMatchesID } from '../lib/idNumberUtils';
+import { formatDateDMY } from '../lib/date';
 
 // Map icon names from JSON to actual MUI icon components
 const PRODUCT_ICON_MAP: Record<string, React.ComponentType<any>> = {
@@ -633,7 +634,6 @@ function RepeaterEditor({
               hasLocalEdits.current = true;
             }}
             slotProps={{ inputLabel: { shrink: true } }}
-            InputLabelProps={undefined}
             sx={{ '& .MuiInputBase-input': { py: 1 } }}
           />
         </TableCell>
@@ -780,7 +780,6 @@ function RepeaterEditor({
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
                             slotProps={{ inputLabel: { shrink: true } }}
-                            InputLabelProps={undefined}
                           />
                         )}
                       />
@@ -1323,7 +1322,7 @@ function AgentDocumentUpload({
             {existingDoc && uploadStatus === 'success' && (
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
                 {(existingDoc as any).mime_type} * {(Number((existingDoc as any).size_bytes || 0) / 1024).toFixed(1)} KB
-                {(existingDoc as any).created_at && ` * Uploaded ${new Date((existingDoc as any).created_at).toLocaleDateString()}`}
+                {(existingDoc as any).created_at && ` * Uploaded ${formatDateDMY((existingDoc as any).created_at)}`}
               </Typography>
             )}
           </Box>
@@ -3194,12 +3193,7 @@ export function UnifiedApplicationFormPage() {
 
     // Date fields
     if (type === 'date' && value) {
-      try {
-        const date = new Date(value);
-        return <Typography variant="body2">{date.toLocaleDateString()}</Typography>;
-      } catch {
-        return <Typography variant="body2">{String(value)}</Typography>;
-      }
+      return <Typography variant="body2">{formatDateDMY(String(value)) || String(value)}</Typography>;
     }
 
     // Arrays/Objects (e.g., repeater data shown elsewhere)
@@ -4102,10 +4096,10 @@ export function UnifiedApplicationFormPage() {
           fullWidth
         >
           <DialogTitle>
-            {duplicateDraftConfirm.status === 'DRAFT' ? 'Draft Already Exists' : 'Active Application Exists'}
+            {['DRAFT', 'APPLICATION'].includes(duplicateDraftConfirm.status || '') ? 'Draft Already Exists' : 'Active Application Exists'}
           </DialogTitle>
           <DialogContent>
-            {duplicateDraftConfirm.status === 'DRAFT' ? (
+            {['DRAFT', 'APPLICATION'].includes(duplicateDraftConfirm.status || '') ? (
               <Typography variant="body2">
                 A draft application for <strong>{duplicateDraftConfirm.productName || 'this product'}</strong> already exists for this client.
                 Would you like to continue editing the existing draft?
@@ -4143,9 +4137,9 @@ export function UnifiedApplicationFormPage() {
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setDuplicateDraftConfirm({ open: false })}>
-              {duplicateDraftConfirm.status === 'DRAFT' ? 'Cancel' : 'Close'}
+              {['DRAFT', 'APPLICATION'].includes(duplicateDraftConfirm.status || '') ? 'Cancel' : 'Close'}
             </Button>
-            {duplicateDraftConfirm.status === 'DRAFT' && (
+            {['DRAFT', 'APPLICATION'].includes(duplicateDraftConfirm.status || '') && (
               <Button
                 variant="contained"
                 onClick={() => {

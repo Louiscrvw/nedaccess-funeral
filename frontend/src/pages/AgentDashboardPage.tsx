@@ -25,17 +25,27 @@ import {
   FormControl,
   InputLabel,
   Select,
-  MenuItem
+  MenuItem,
+  Grid,
+  Skeleton,
+  ToggleButton,
+  ToggleButtonGroup
 } from '@mui/material';
 import { 
   PersonAdd, 
   Assignment, 
-  Visibility
+  Visibility,
+  BarChart as BarChartIcon
 } from '@mui/icons-material';
+import { BarChart, LineChart, PieChart } from '@mui/x-charts';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
+import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
+import dayjs from 'dayjs';
 import { useAuthStore, isAgent } from '../app/auth';
 import { AgentApi, ProductsApi } from '../lib/api';
 import logger from '../lib/logger';
 import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
+import { formatDateDMY } from '../lib/date';
 
 interface Client {
   id: string;
@@ -65,6 +75,192 @@ interface AgentApplication {
   clientPhone?: string;
   clientFirstName?: string;
   clientLastName?: string;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Agent My Stats Component
+// ─────────────────────────────────────────────────────────────────────────────
+
+const fmt = new Intl.NumberFormat('en-NA');
+function formatNAD(n: number) {
+  if (n >= 1_000_000) return `N$${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `N$${(n / 1_000).toFixed(0)}k`;
+  return `N$${fmt.format(n)}`;
+}
+
+function AgentMyStats() {
+  const [trendPeriod, setTrendPeriod] = useState<'30' | '60' | '90'>('30');
+
+  const from = dayjs().subtract(Number(trendPeriod), 'day').toISOString();
+  const to = dayjs().toISOString();
+
+  const statsQ = useQuery({
+    queryKey: ['agent', 'dashboard-stats', trendPeriod],
+    queryFn: () => AgentApi.getDashboardStats({ from, to }).then(r => r.data),
+  });
+
+  const data = statsQ.data;
+
+  if (statsQ.isLoading) {
+    return (
+      <Stack spacing={2}>
+        <Skeleton variant="rectangular" height={80} />
+        <Skeleton variant="rectangular" height={240} />
+        <Skeleton variant="rectangular" height={200} />
+      </Stack>
+    );
+  }
+
+  if (statsQ.isError) {
+    return (
+      <Alert
+        severity="error"
+        action={<Button size="small" onClick={() => statsQ.refetch()}>Retry</Button>}
+      >
+        Failed to load your stats.
+      </Alert>
+    );
+  }
+
+  if (!data) return null;
+
+  const STATUS_COLOURS: Record<string, string> = {
+    APPLICATION: '#9e9e9e', SUBMITTED: '#1976d2', UNDER_REVIEW: '#f57c00',
+    APPROVED: '#2e7d32', OFFERED: '#00bcd4', ACCEPTED: '#3f51b5',
+    COMPLETED: '#2e7d32', REJECTED: '#c62828', DECLINED: '#ad1457',
+    CANCELLED: '#546e7a',
+  };
+
+  return (
+    <LocalizationProvider dateAdapter={AdapterDayjs}>
+      <Stack spacing={3}>
+        {/* Period selector */}
+        <Stack direction="row" justifyContent="flex-end">
+          <ToggleButtonGroup
+            size="small"
+            value={trendPeriod}
+            exclusive
+            onChange={(_, v) => v && setTrendPeriod(v)}
+          >
+            <ToggleButton value="30">Last 30 days</ToggleButton>
+            <ToggleButton value="60">Last 60 days</ToggleButton>
+            <ToggleButton value="90">Last 90 days</ToggleButton>
+          </ToggleButtonGroup>
+        </Stack>
+
+        {/* KPI Row */}
+        <Grid container spacing={2}>
+          {[
+            { label: 'Total Applications', value: fmt.format(data.totals.total) },
+            { label: 'Submitted', value: fmt.format(data.totals.submitted) },
+            { label: 'Approved', value: fmt.format(data.totals.approved), color: 'success.main' },
+            { label: 'Approval Rate', value: `${data.totals.approval_rate}%`, color: data.totals.approval_rate >= 50 ? 'success.main' : 'error.main' },
+            { label: 'Requested Value', value: formatNAD(data.requestedLoanValue) },
+            { label: 'Approved Value', value: formatNAD(data.approvedLoanValue), color: 'success.main' },
+          ].map((kpi) => (
+            <Grid key={kpi.label} size={{ xs: 12, sm: 6, md: 4 }}>
+              <Paper variant="outlined" sx={{ p: 2, height: '100%' }}>
+                <Typography variant="caption" color="text.secondary" textTransform="uppercase" fontWeight={600} letterSpacing={0.5}>
+                  {kpi.label}
+                </Typography>
+                <Typography variant="h5" fontWeight={700} color={kpi.color ?? 'text.primary'} mt={0.5}>
+                  {kpi.value}
+                </Typography>
+              </Paper>
+            </Grid>
+          ))}
+        </Grid>
+
+        {/* My Submissions Over Time */}
+        <Card variant="outlined">
+          <CardContent>
+            <Typography variant="subtitle1" fontWeight={600} mb={1}>My Submissions Over Time</Typography>
+            {data.trend.length === 0 ? (
+              <Typography color="text.secondary" textAlign="center" py={4}>No data for this period.</Typography>
+            ) : (
+              <LineChart
+                height={240}
+                series={[{ data: data.trend.map((d: any) => d.count), label: 'Applications', color: '#1976d2', curve: 'natural', area: true }]}
+                xAxis={[{ data: data.trend.map((d: any) => d.day), scaleType: 'point', tickLabelStyle: { fontSize: 11 } }]}
+              />
+            )}
+          </CardContent>
+        </Card>
+
+        <Grid container spacing={2}>
+          {/* By Status */}
+          <Grid size={{ xs: 12, md: 6 }}>
+            <Card variant="outlined">
+              <CardContent>
+                <Typography variant="subtitle1" fontWeight={600} mb={1}>My Applications by Status</Typography>
+                {data.byStatus.length === 0 ? (
+                  <Typography color="text.secondary" textAlign="center" py={4}>No data.</Typography>
+                ) : (
+                  <BarChart
+                    height={220}
+                    series={[{ data: data.byStatus.map((s: any) => s.count), label: 'Count', color: '#1976d2' }]}
+                    xAxis={[{
+                      data: data.byStatus.map((s: any) => s.status),
+                      scaleType: 'band',
+                      tickLabelStyle: { fontSize: 10 },
+                      colorMap: {
+                        type: 'ordinal',
+                        values: data.byStatus.map((s: any) => s.status),
+                        colors: data.byStatus.map((s: any) => STATUS_COLOURS[s.status] ?? '#757575'),
+                      },
+                    }]}
+                    sx={{ '& .MuiBarElement-root': { rx: 4 } }}
+                  />
+                )}
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {/* By Product */}
+          <Grid size={{ xs: 12, md: 6 }}>
+            <Card variant="outlined">
+              <CardContent>
+                <Typography variant="subtitle1" fontWeight={600} mb={1}>My Applications by Product</Typography>
+                {data.byProduct.length === 0 ? (
+                  <Typography color="text.secondary" textAlign="center" py={4}>No data.</Typography>
+                ) : (
+                  <PieChart
+                    height={220}
+                    series={[{
+                      data: data.byProduct.map((p: any, i: number) => ({
+                        id: i, value: p.count, label: p.product_name,
+                        color: ['#1976d2', '#2e7d32', '#ad1457', '#f57c00'][i % 4],
+                      })),
+                      innerRadius: 50,
+                      paddingAngle: 2,
+                      cornerRadius: 4,
+                    }]}
+                  />
+                )}
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {/* Loan Purpose */}
+          {data.byPurpose.length > 0 && (
+            <Grid size={{ xs: 12 }}>
+              <Card variant="outlined">
+                <CardContent>
+                  <Typography variant="subtitle1" fontWeight={600} mb={1}>My Loan Purpose Distribution</Typography>
+                  <BarChart
+                    height={200}
+                    series={[{ data: data.byPurpose.map((p: any) => p.count), label: 'Applications', color: '#1976d2' }]}
+                    xAxis={[{ data: data.byPurpose.map((p: any) => p.value), scaleType: 'band', tickLabelStyle: { fontSize: 10, angle: -20 } }]}
+                    sx={{ '& .MuiBarElement-root': { rx: 4 } }}
+                  />
+                </CardContent>
+              </Card>
+            </Grid>
+          )}
+        </Grid>
+      </Stack>
+    </LocalizationProvider>
+  );
 }
 
 export function AgentDashboardPage() {
@@ -260,6 +456,7 @@ export function AgentDashboardPage() {
           <Tabs value={activeTab} onChange={(_, v) => setActiveTab(v)}>
             <Tab label={`Clients (${clients.length})`} />
             <Tab label={`Applications (${applications.length})`} />
+            <Tab label="My Stats" icon={<BarChartIcon fontSize="small" />} iconPosition="start" />
           </Tabs>
         </Box>
 
@@ -379,7 +576,7 @@ export function AgentDashboardPage() {
                           </TableCell>
                           <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                             <Typography variant="body2">
-                              {new Date(client.createdAt).toLocaleDateString()}
+                              {formatDateDMY(client.createdAt)}
                             </Typography>
                           </TableCell>
                           <TableCell align="center">
@@ -477,7 +674,7 @@ export function AgentDashboardPage() {
                       type="date"
                       value={appFilters.fromDate}
                       onChange={(e) => setAppFilters({ ...appFilters, fromDate: e.target.value })}
-                      InputLabelProps={{ shrink: true }}
+                      slotProps={{ inputLabel: { shrink: true } }}
                       size="small"
                       fullWidth
                       sx={{ flex: 1 }}
@@ -487,7 +684,7 @@ export function AgentDashboardPage() {
                       type="date"
                       value={appFilters.toDate}
                       onChange={(e) => setAppFilters({ ...appFilters, toDate: e.target.value })}
-                      InputLabelProps={{ shrink: true }}
+                      slotProps={{ inputLabel: { shrink: true } }}
                       size="small"
                       fullWidth
                       sx={{ flex: 1 }}
@@ -571,7 +768,7 @@ export function AgentDashboardPage() {
                           </TableCell>
                           <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                             <Typography variant="body2">
-                              {new Date(app.createdAt).toLocaleDateString()}
+                              {formatDateDMY(app.createdAt)}
                             </Typography>
                           </TableCell>
                           <TableCell align="center">
@@ -591,6 +788,11 @@ export function AgentDashboardPage() {
                 </TableContainer>
               )}
             </Box>
+          )}
+
+          {/* My Stats Tab */}
+          {activeTab === 2 && (
+            <AgentMyStats />
           )}
         </CardContent>
       </Card>

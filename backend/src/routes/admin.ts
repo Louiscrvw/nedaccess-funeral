@@ -32,6 +32,7 @@ import {
 	employmentDetails as QEmploymentDetails,
 	userProductAccess as QUserProductAccess
 } from '../queries';
+import { withTransaction } from '../queries/base';
 
 const router = Router();
 
@@ -97,18 +98,17 @@ router.post('/kyc/reviews/:sessionId', requireAuth, requireRole('admin'), idempo
     if (body.data.notes) reviewParams.notes = body.data.notes;
     await updateReviewDecision(reviewParams);
     
-    // Update KYC session status based on review decision
+    // Update KYC session and user status atomically
     const newStatus = body.data.action === 'APPROVE' ? 'PASSED' : 'FAILED';
-    await QKycSessions.updateKycSessionStatusSimple(sessionId, newStatus);
-    
-    // Update user KYC status
-    if (body.data.action === 'APPROVE' && userId) {
-      const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
-      await QUsers.updateUserKycStatusPassed(userId, validUntil, sessionId);
-      await QUsers.updateUserKycPassedDate(userId, validUntil);
-    } else if (body.data.action === 'REJECT' && userId) {
-      await QUsers.updateUserKycStatusFailed(userId, sessionId);
-    }
+    await withTransaction(async (qr) => {
+      await QKycSessions.updateKycSessionStatusSimple(sessionId, newStatus, qr);
+      if (body.data.action === 'APPROVE' && userId) {
+        const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
+        await QUsers.updateUserKycStatusPassed(userId, validUntil, sessionId, qr);
+      } else if (body.data.action === 'REJECT' && userId) {
+        await QUsers.updateUserKycStatusFailed(userId, sessionId, qr);
+      }
+    });
     
     // Send email notification (async, don't wait)
     if (userId && body.data.action === 'APPROVE') {
@@ -1103,15 +1103,62 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
     const { transitionWorkflow } = await import('../services/workflow');
     const typeInfo = await import('../queries/applications').then(m => m.getApplicationTypeInfo(params.data.id));
     const isAgentApplication = typeInfo && typeInfo.length > 0 && typeInfo[0].application_type === 'AGENT';
+
+    // Map generic action aliases to target states so that callers using 'approve'/'reject'/etc.
+    // still work even when the workflow defines custom action names like 'credit_approve'.
+    const ACTION_ALIASES: Record<string, string> = {
+      approve:  'APPROVED',
+      reject:   'REJECTED',
+      complete: 'COMPLETED',
+      cancel:   'CANCELLED',
+      refer:    'REFERRED',
+    };
+    const aliasTo = ACTION_ALIASES[body.data.action];
+
     const transition = await transitionWorkflow({
       productKey,
       applicationId: params.data.id,
       actorId: req.user!.id,
       actorRoles: req.user!.roles || [],
       action: body.data.action,
+      to: aliasTo,           // fallback: match by target state when action name differs
       payload: body.data.notes ? { notes: body.data.notes } : undefined,
       isAgentApplication
     });
+
+    // When the transition lands on APPROVED, copy admin_decision.* → offer.* so the
+    // has_offer auto-transition to OFFERED fires correctly.
+    if (transition.to === 'APPROVED') {
+      try {
+        const answers = await QApplications.getApplicationAnswers(params.data.id);
+        const amap: Record<string, string> = {};
+        for (const r of answers) amap[r.field_key] = r.field_value;
+
+        const amt  = parseFloat(amap['admin_decision.approved_amount'] ?? '0');
+        const rate = parseFloat(amap['admin_decision.interest_rate'] ?? '0');
+        const term = parseInt(amap['admin_decision.loan_term_months'] ?? '0', 10);
+
+        if (amt > 0 && rate >= 0 && term > 0) {
+          const { calculateMonthlyPayment } = await import('../services/loanCalculations');
+          const monthly = parseFloat(amap['admin_decision.monthly_payment'] ?? '0') ||
+            calculateMonthlyPayment(amt, rate, term);
+
+          await QApplications.saveOfferToApplication(params.data.id, {
+            approved_amount: amt,
+            interest_rate:   rate,
+            loan_term_months: term,
+            monthly_payment:  monthly,
+            expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+          });
+
+          const { attemptAutoTransition } = await import('../services/workflow');
+          await attemptAutoTransition(productKey, params.data.id, String(req.user!.id), req.user!.roles || []);
+        }
+      } catch (offerErr) {
+        logger.warn('Could not auto-save offer on APPROVED transition', { err: offerErr });
+        // Non-fatal — transition already succeeded
+      }
+    }
     
     // Mirror status into answers for visibility (unified table)
     const val = JSON.stringify(transition.to);
@@ -1184,6 +1231,7 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 			approved_amount: z.number().positive().optional(),
 			loan_term_months: z.number().int().positive().optional(),
 			notes: z.string().optional(),
+			expires_at: z.string().datetime().optional(),
 		});
 		
 		const parsed = approvalSchema.safeParse(req.body);
@@ -1191,7 +1239,7 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 			return res.status(400).json({ error: 'invalid_body', issues: parsed.error.issues });
 		}
 		
-		const { interest_rate, monthly_payment, approved_amount, loan_term_months, notes } = parsed.data;
+		const { interest_rate, monthly_payment, approved_amount, loan_term_months, notes, expires_at } = parsed.data;
 		
 		// Check application exists
 		const { getApplicationForOffer, getApplicationTypeInfo } = await import('../queries/applications');
@@ -1220,7 +1268,7 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 			interest_rate,
 			loan_term_months: loan_term_months || 12,
 			monthly_payment,
-			expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(), // 30 days from now
+			expires_at: expires_at ?? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
 		};
 		
 		await QApplications.saveOfferToApplication(applicationId, offerData);
@@ -1230,8 +1278,8 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 			await QApplicationAnswers.upsertApplicationAnswer(applicationId, 'admin_decision.admin_notes', JSON.stringify(notes));
 		}
 		
-		// 3. Transition to APPROVED status using workflow engine (enables auto-transition to OFFERED)
-		const { transitionWorkflow } = await import('../services/workflow');
+		// 3. Transition to APPROVED status using workflow engine, then auto-transition to OFFERED
+		const { transitionWorkflow, attemptAutoTransition } = await import('../services/workflow');
 		const transitionResult = await transitionWorkflow({
 			productKey,
 			applicationId,
@@ -1242,6 +1290,9 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 		});
 		
 		logger.info('Workflow transition result', { transitionResult, userId: req.user?.id });
+
+		// Offer data was saved above — fire the has_offer auto-transition to move APPROVED → OFFERED
+		await attemptAutoTransition(productKey, applicationId, String(req.user!.id), req.user!.roles || []);
 		
 		// 4. Send approval email with loan details
 		if (userEmail) {
@@ -1380,14 +1431,14 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 		const currentApp = await QApplications.getApplicationById(applicationId);
 		const currentStatus = currentApp[0]?.status;
 		
-		// If in APPROVED, use action to transition to OFFERED
+		// If in APPROVED, transition to OFFERED by target state (has_offer condition is now satisfied)
 		if (currentStatus === 'APPROVED') {
 			await transitionWorkflow({
 				productKey,
 				applicationId,
 				actorId: String(req.user!.id),
 				actorRoles: req.user!.roles || [],
-				action: 'make_offer'
+				to: 'OFFERED'
 			});
 		} else if (currentStatus !== 'OFFERED') {
 			// For other statuses, try direct transition
@@ -1401,9 +1452,8 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 		}
 		// If already OFFERED, no transition needed
 	} catch (transitionErr) {
-		console.warn('[ADMIN] Workflow transition to OFFERED failed, using direct update:', transitionErr);
-		// Fallback to direct update for backward compatibility
-		await QApplications.updateApplicationStatus(applicationId, 'OFFERED', isAgentApplication);
+		// Log the failure but don't block — offer data is already saved
+		console.warn('[ADMIN] Workflow transition to OFFERED failed:', transitionErr);
 	}
 		
 		// Get user email and product for notification
@@ -1463,9 +1513,8 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 		}
 		
 		// Audit log
-		const adminUserId = (req as any).user?.userId;
 		await audit({
-			actorId: String(adminUserId),
+			actorId: String(req.user?.id),
 			action: 'application.offer.created',
 			resourceType: 'application',
 			resourceId: String(applicationId),

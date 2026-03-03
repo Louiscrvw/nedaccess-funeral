@@ -191,7 +191,7 @@ export function CreateOfferDialog({ open, onClose, applicationId, onSuccess }: C
             value={expiresAt}
             onChange={(e) => setExpiresAt(e.target.value)}
             helperText="Select when this offer should expire"
-            InputLabelProps={{ shrink: true }}
+            slotProps={{ inputLabel: { shrink: true } }}
           />
 
           {monthlyPayment > 0 && (
