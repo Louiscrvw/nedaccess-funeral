@@ -83,6 +83,41 @@ export async function compareFaces(selfieRef: FileRef, idRef: FileRef, threshold
   };
 }
 
+/**
+ * Compare two face images provided as raw byte arrays directly.
+ * Use this instead of compareFaceBytesToLocal when images come from DB file_content.
+ */
+export async function compareFaceBytes(
+  sourceBytes: Uint8Array,
+  targetBytes: Uint8Array,
+  threshold: number
+) {
+  guardSyncSize(sourceBytes);
+  guardSyncSize(targetBytes);
+  const rekognition = await getRekognition();
+  const out = await rekognition.send(
+    new CompareFacesCommand({
+      SourceImage: { Bytes: sourceBytes },
+      TargetImage: { Bytes: targetBytes },
+      SimilarityThreshold: threshold,
+    })
+  );
+  if (config.kyc.debug) {
+    // eslint-disable-next-line no-console
+    console.log('[KYC_DEBUG] Rekognition CompareFaceBytes raw:', JSON.stringify(out, null, 2));
+    try {
+      const p = path.join(process.cwd(), 'storage', `rekog-compare-bytes-${Date.now()}.json`);
+      fsNode.writeFileSync(p, JSON.stringify(out, null, 2), 'utf8');
+    } catch {}
+  }
+  // Zero buffers to avoid lingering biometric data in memory
+  sourceBytes.fill(0);
+  targetBytes.fill(0);
+  const match = out.FaceMatches?.[0];
+  const similarity = match?.Similarity ?? 0;
+  return { similarity, passed: similarity >= threshold };
+}
+
 export async function compareFaceBytesToLocal(
   sourceBytes: Uint8Array,
   targetLocalPath: string,

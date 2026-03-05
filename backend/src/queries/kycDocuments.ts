@@ -317,6 +317,68 @@ export async function getIdFrontFilePathBySession(kycSessionId: number) {
 }
 
 /**
+ * Get ID front document id + file_content by user ID
+ * Used for face comparison against liveness reference image
+ * @param userId - User ID
+ * @returns Document row with id and file_content
+ */
+export async function getIdFrontContentByUserId(userId: number) {
+	return runQuery<any>(
+		`SELECT TOP 1 id, file_content FROM kyc_documents
+		 WHERE user_id = @0 AND doc_key = 'kyc_id_front'
+		 ORDER BY created_at DESC`,
+		[userId]
+	);
+}
+
+/**
+ * Get ID hold document id + file_content by user ID
+ * Used for face comparison against liveness reference image
+ * @param userId - User ID
+ * @returns Document row with id and file_content
+ */
+export async function getIdHoldContentByUserId(userId: number) {
+	return runQuery<any>(
+		`SELECT TOP 1 id, file_content FROM kyc_documents
+		 WHERE user_id = @0 AND doc_key = 'kyc_id_hold'
+		 ORDER BY created_at DESC`,
+		[userId]
+	);
+}
+
+/**
+ * Get selfie (id_hold) document id + file_content by user ID for precompute face match
+ * @param userId - User ID
+ * @returns Document row with id and file_content
+ */
+export async function getSelfieContentByUserId(userId: number) {
+	return runQuery<any>(
+		`SELECT TOP 1 id, file_content FROM kyc_documents
+		 WHERE user_id = @0 AND doc_key = 'kyc_id_hold'
+		 ORDER BY created_at DESC`,
+		[userId]
+	);
+}
+
+/**
+ * Insert the AWS liveness reference image as a permanent KYC document record
+ * @param params - userId, kycSessionId, fileContent buffer
+ * @returns Inserted row with id
+ */
+export async function insertLivenessReferenceImage(params: {
+	userId: number;
+	kycSessionId: number;
+	fileContent: Buffer;
+}) {
+	return runQuery<any>(
+		`INSERT INTO kyc_documents (user_id, kyc_session_id, doc_key, file_content, file_path, mime_type, size_bytes)
+		 OUTPUT INSERTED.id
+		 VALUES (@0, @1, 'kyc_liveness_reference', @2, '', 'image/jpeg', @3)`,
+		[params.userId, params.kycSessionId, params.fileContent as any, params.fileContent.length]
+	);
+}
+
+/**
  * Find existing KYC document that can be safely replaced
  * Returns document if it exists and is NOT attached to an active/passed session
  * @param userId - User ID

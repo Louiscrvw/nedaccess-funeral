@@ -482,6 +482,58 @@ export async function getSelfieComparisons(sessionId: number) {
 }
 
 /**
+ * Insert selfie comparison with source and target document IDs (for precomputed cache)
+ * @param sessionId - KYC session ID
+ * @param comparedTo - Comparison label (e.g. 'id_front', 'id_hold')
+ * @param similarity - Similarity score (0-100)
+ * @param threshold - Pass threshold
+ * @param passed - Whether comparison passed
+ * @param selfieDocId - ID of the source (selfie) kyc_document row
+ * @param targetDocId - ID of the target (id_front / id_hold) kyc_document row
+ */
+export async function insertSelfieComparisonWithDocIds(
+  sessionId: number,
+  comparedTo: string,
+  similarity: number,
+  threshold: number,
+  passed: boolean,
+  selfieDocId: number,
+  targetDocId: number
+) {
+  return runQuery<any>(
+    `INSERT INTO selfie_comparisons (kyc_session_id, compared_to, similarity, threshold, passed, selfie_doc_id, target_doc_id)
+     VALUES (@0, @1, @2, @3, @4, @5, @6)`,
+    [sessionId, comparedTo, similarity, threshold, passed ? 1 : 0, selfieDocId, targetDocId]
+  );
+}
+
+/**
+ * Get cached selfie comparison for specific document IDs
+ * Used by processIdentity to skip re-running Rekognition when precomputed results exist
+ * @param sessionId - KYC session ID
+ * @param comparedTo - Comparison label
+ * @param selfieDocId - Expected source document ID
+ * @param targetDocId - Expected target document ID
+ */
+export async function getCachedSelfieComparison(
+  sessionId: number,
+  comparedTo: string,
+  selfieDocId: number,
+  targetDocId: number
+) {
+  return runQuery<any>(
+    `SELECT TOP 1 compared_to, similarity, threshold, passed
+     FROM selfie_comparisons
+     WHERE kyc_session_id = @0
+       AND compared_to = @1
+       AND selfie_doc_id = @2
+       AND target_doc_id = @3
+     ORDER BY id DESC`,
+    [sessionId, comparedTo, selfieDocId, targetDocId]
+  );
+}
+
+/**
  * Insert certificate into certificate registry
  * @param certificateId - Certificate ID (UUID)
  * @param userId - User ID

@@ -9,15 +9,21 @@ import {
   CardContent,
   CircularProgress,
   LinearProgress,
+  List,
+  ListItem,
+  ListItemIcon,
+  ListItemText,
 } from '@mui/material';
 import {
   Videocam,
   CheckCircle,
   Error as ErrorIcon,
-  Security,
+  LightMode,
+  Face,
+  RemoveCircleOutline,
+  Straighten,
 } from '@mui/icons-material';
-import { FaceLivenessDetector } from '@aws-amplify/ui-react-liveness';
-import { Amplify } from 'aws-amplify';
+import { FaceLivenessDetectorCore } from '@aws-amplify/ui-react-liveness';
 import '@aws-amplify/ui-react/styles.css';
 import {
   startLivenessSession,
@@ -34,7 +40,7 @@ interface AmplifyLivenessCheckProps {
   onCancel?: () => void;
 }
 
-type LivenessState = 
+type LivenessState =
   | 'init'
   | 'starting_session'
   | 'ready'
@@ -43,149 +49,97 @@ type LivenessState =
   | 'success'
   | 'error';
 
-export function AmplifyLivenessCheck({ 
-  onComplete, 
-  onError, 
-  onCancel 
+const PREP_TIPS = [
+  { icon: <LightMode fontSize="small" />, text: 'Move to a well-lit area — avoid strong backlighting' },
+  { icon: <Face fontSize="small" />, text: 'Look directly at the camera and centre your face' },
+  { icon: <RemoveCircleOutline fontSize="small" />, text: 'Remove glasses, hat, or face coverings if possible' },
+  { icon: <Straighten fontSize="small" />, text: 'Hold the device at arm\'s length and keep steady' },
+];
+
+const DETECTOR_TEXT = {
+  hintCenterFaceText: 'Centre your face in the oval',
+  hintTooFarText: 'Move closer to the camera',
+  hintTooCloseText: 'Move further away',
+  hintHoldFaceText: 'Hold still...',
+  hintConnectingText: 'Connecting...',
+  hintVerifyingText: 'Verifying...',
+  hintCheckCompleteText: 'Check complete',
+  hintFaceOffCenterText: 'Keep your face centred',
+  hintMoveFaceFrontOfCameraText: 'Position your face in front of the camera',
+  hintTooManyFacesText: 'Ensure only one face is visible',
+  hintFaceDetectedText: 'Face detected',
+  hintCanNotIdentifyText: 'Face not detected — ensure good lighting',
+  photosensitivityWarningHeadingText: 'Flashing light warning',
+  photosensitivityWarningBodyText:
+    'This check uses brief flashing lights. Do not proceed if you are sensitive to flashing lights.',
+  photosensitivityWarningInfoText: 'Some people may experience seizures from flashing lights.',
+  photosensitivityWarningDismissText: 'I understand',
+  retryCameraPermissionsText: 'Allow camera access to continue',
+  cancelLivenessCheckText: 'Cancel',
+  recordingIndicatorText: 'Recording',
+  a11yVideoLabelText: 'Webcam video for liveness check',
+};
+
+export function AmplifyLivenessCheck({
+  onComplete,
+  onError,
+  onCancel,
 }: AmplifyLivenessCheckProps) {
   const [state, setState] = useState<LivenessState>('init');
   const [sessionData, setSessionData] = useState<LivenessSessionResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
-  const [statusMessage, setStatusMessage] = useState('');
-  
-  // Mount guard to prevent React 18 StrictMode double-mounting
+
   const initialized = useRef(false);
-  
-  // Throttling to prevent rapid retries
   const lastAttemptRef = useRef<number>(0);
 
-  // Component lifecycle logging
-  useEffect(() => {
-    const mountTime = Date.now();
-    console.log('[LIVENESS COMPONENT] Mounted', { timestamp: new Date().toISOString() });
-    
-    return () => {
-      const unmountTime = Date.now();
-      const lifetime = unmountTime - mountTime;
-      console.log('[LIVENESS COMPONENT] Unmounted', { 
-        timestamp: new Date().toISOString(),
-        lifetimeMs: lifetime
-      });
-    };
-  }, []);
-
-  // Initialize liveness session
   const initializeSession = async () => {
     const now = Date.now();
-    const timeSinceLastAttempt = now - lastAttemptRef.current;
-    
-    // Throttle: minimum 5 seconds between attempts
-    if (lastAttemptRef.current > 0 && timeSinceLastAttempt < 5000) {
-      console.warn('[LIVENESS COMPONENT] Throttling initialization', {
-        timeSinceLastMs: timeSinceLastAttempt,
-        minimumWaitMs: 5000
-      });
-      return;
-    }
-    
+    if (lastAttemptRef.current > 0 && now - lastAttemptRef.current < 5000) return;
     lastAttemptRef.current = now;
-    
-    const callTime = Date.now();
-    console.log('[LIVENESS COMPONENT] initializeSession called', { 
-      timestamp: new Date().toISOString(),
-      stackTrace: new Error().stack?.split('\n')[2]?.trim(),
-      timeSinceLastAttempt: timeSinceLastAttempt || 'first_attempt'
-    });
-    
+
     setState('starting_session');
     setError(null);
     setProgress(10);
-    setStatusMessage('Initializing face verification...');
 
     try {
-      logger.kyc('Starting Amplify liveness session');
-      console.log('[LIVENESS COMPONENT] Calling startLivenessSession API');
-      
+      logger.kyc('Starting liveness session');
       const session = await startLivenessSession();
-      
-      const responseTime = Date.now() - callTime;
-      console.log('[LIVENESS COMPONENT] API responded', { 
-        durationMs: responseTime,
-        sessionId: session.sessionId 
-      });
-      
-      logger.kyc('Liveness session created', { 
+      logger.kyc('Liveness session created', {
         sessionId: session.sessionId,
         kycSessionId: session.kycSessionId,
-        region: session.region 
+        region: session.region,
       });
 
       setSessionData(session);
 
-      // Bypass mode: backend created a PASSED session with no real AWS credentials
-      // Skip FaceLivenessDetector and poll for the pre-seeded result directly
       if (!session.credentials) {
-        console.log('[LIVENESS COMPONENT] Bypass mode detected (credentials: null), auto-completing');
+        // Bypass mode
         setState('analyzing');
         setProgress(60);
-        setStatusMessage('Completing verification...');
         await handleAnalysisComplete(session);
         return;
       }
 
-      // Configure Amplify with session credentials for real AWS liveness
-      Amplify.configure({
-        Auth: {
-          Cognito: {
-            userPoolId: 'dummy-pool', // Not used but required by Amplify
-            userPoolClientId: 'dummy-client',
-            identityPoolId: 'dummy-identity',
-          },
-        },
-      });
-
       setState('ready');
       setProgress(30);
-      setStatusMessage('Session ready. Starting face detection...');
-      console.log('[LIVENESS COMPONENT] Initialization successful');
-      
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       const awsError = handleAwsError(error);
-      
-      console.error('[LIVENESS COMPONENT] Initialization failed', { 
-        error: awsError.message,
-        stack: awsError.stack?.split('\n').slice(0, 3)
-      });
-      
       logger.error('Liveness', 'Failed to initialize session', { error: awsError.message });
-      
       setError(awsError.message);
       setState('error');
       onError(awsError);
     }
   };
 
-  // Start session on component mount
   useEffect(() => {
-    console.log('[LIVENESS COMPONENT] Mount useEffect triggered', {
-      alreadyInitialized: initialized.current
-    });
-    
-    // Prevent double initialization from React 18 StrictMode
-    if (initialized.current) {
-      console.log('[LIVENESS COMPONENT] Already initialized, skipping');
-      return;
-    }
-    
+    if (initialized.current) return;
     initialized.current = true;
     initializeSession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Handle liveness detection completion
-  // Accepts an optional session override for bypass mode (called before state is set)
   const handleAnalysisComplete = async (sessionOverride?: LivenessSessionResponse) => {
     const activeSession = sessionOverride ?? sessionData;
     if (!activeSession) {
@@ -196,90 +150,119 @@ export function AmplifyLivenessCheck({
 
     setState('polling_results');
     setProgress(70);
-    setStatusMessage('Analyzing results...');
 
     try {
       logger.kyc('Liveness analysis complete, polling for results', {
-        kycSessionId: activeSession.kycSessionId
+        kycSessionId: activeSession.kycSessionId,
       });
 
-      // Poll backend for results
       const result = await pollLivenessResult(activeSession.kycSessionId, {
         maxAttempts: 20,
         pollInterval: 2000,
         onProgress: (attempt) => {
-          setProgress(70 + (attempt * 1.5)); // Gradually increase to 100
-          setStatusMessage(`Verifying (attempt ${attempt}/20)...`);
-        }
+          setProgress(70 + attempt * 1.5);
+        },
       });
 
       logger.kyc('Liveness result received', {
         status: result.status,
         confidence: result.confidence,
-        comparisons: result.comparisons?.length || 0
       });
 
       if (result.status === 'PASSED') {
         setState('success');
         setProgress(100);
-        setStatusMessage('Verification successful!');
-        
-        // Delay to show success message
-        setTimeout(() => {
-          onComplete(result);
-        }, 1000);
+        setTimeout(() => onComplete(result), 1000);
       } else {
         throw new Error('Face verification failed. Please try again with better lighting.');
       }
-
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       const awsError = handleAwsError(error);
-      
       logger.error('Liveness', 'Failed to get results', { error: awsError.message });
-      
       setError(awsError.message);
       setState('error');
       onError(awsError);
     }
   };
 
-  // Handle errors from FaceLivenessDetector
   const handleDetectorError = (err: any) => {
     const error = err instanceof Error ? err : new Error(String(err));
     const awsError = handleAwsError(error);
-    
     logger.error('Liveness', 'Detector error', { error: awsError.message });
-    
     setError(awsError.message);
     setState('error');
     onError(awsError);
   };
 
-  // Render loading state
+  // Loading / preparing session — show tips card while AWS initialises
   if (state === 'init' || state === 'starting_session') {
     return (
-      <Card>
+      <Card variant="outlined">
         <CardContent>
-          <Stack spacing={3} alignItems="center" sx={{ py: 4 }}>
-            <CircularProgress size={60} />
-            <Stack spacing={1} alignItems="center">
-              <Typography variant="h6">Initializing Face Verification</Typography>
-              <Typography variant="body2" color="text.secondary">
-                {statusMessage}
+          <Stack spacing={3} sx={{ py: 2 }}>
+            <Stack direction="row" spacing={2} alignItems="center">
+              <CircularProgress size={32} />
+              <Typography variant="subtitle1" fontWeight={600}>
+                Preparing face verification...
               </Typography>
             </Stack>
-            <LinearProgress variant="determinate" value={progress} sx={{ width: '100%' }} />
+
+            <Typography variant="body2" color="text.secondary">
+              While we set up the check, please make sure:
+            </Typography>
+
+            <List dense disablePadding>
+              {PREP_TIPS.map((tip, i) => (
+                <ListItem key={i} disableGutters sx={{ py: 0.5 }}>
+                  <ListItemIcon sx={{ minWidth: 36, color: 'primary.main' }}>
+                    {tip.icon}
+                  </ListItemIcon>
+                  <ListItemText
+                    primary={tip.text}
+                    primaryTypographyProps={{ variant: 'body2' }}
+                  />
+                </ListItem>
+              ))}
+            </List>
+
+            <LinearProgress variant="determinate" value={progress} />
           </Stack>
         </CardContent>
       </Card>
     );
   }
 
-  // Render error state
+  // Polling results or success
+  if (state === 'polling_results' || state === 'success') {
+    return (
+      <Card variant="outlined">
+        <CardContent>
+          <Stack spacing={3} alignItems="center" sx={{ py: 4 }}>
+            {state === 'success' ? (
+              <CheckCircle color="success" sx={{ fontSize: 60 }} />
+            ) : (
+              <CircularProgress size={60} />
+            )}
+            <Typography variant="h6">
+              {state === 'success' ? 'Verification Successful!' : 'Verifying your identity...'}
+            </Typography>
+            <LinearProgress
+              variant="determinate"
+              value={progress}
+              sx={{ width: '100%' }}
+              color={state === 'success' ? 'success' : 'primary'}
+            />
+          </Stack>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  // Error state
   if (state === 'error' && error) {
     return (
-      <Card>
+      <Card variant="outlined">
         <CardContent>
           <Stack spacing={3}>
             <Stack direction="row" spacing={2} alignItems="center">
@@ -295,24 +278,26 @@ export function AmplifyLivenessCheck({
             </Stack>
 
             <Alert severity="info">
-              <Typography variant="body2">
-                <strong>Tips for successful verification:</strong>
+              <Typography variant="body2" fontWeight={600} gutterBottom>
+                Tips for a successful check:
               </Typography>
-              <ul style={{ margin: '8px 0', paddingLeft: '20px' }}>
-                <li>Ensure you're in a well-lit area</li>
-                <li>Remove glasses or hats if possible</li>
-                <li>Look directly at the camera</li>
-                <li>Keep your face in the oval guide</li>
-              </ul>
+              <List dense disablePadding>
+                {PREP_TIPS.map((tip, i) => (
+                  <ListItem key={i} disableGutters sx={{ py: 0.25 }}>
+                    <ListItemIcon sx={{ minWidth: 32, color: 'info.main' }}>
+                      {tip.icon}
+                    </ListItemIcon>
+                    <ListItemText
+                      primary={tip.text}
+                      primaryTypographyProps={{ variant: 'body2' }}
+                    />
+                  </ListItem>
+                ))}
+              </List>
             </Alert>
 
             <Stack direction="row" spacing={2}>
-              <Button
-                variant="contained"
-                onClick={initializeSession}
-                startIcon={<Videocam />}
-                fullWidth
-              >
+              <Button variant="contained" onClick={initializeSession} startIcon={<Videocam />} fullWidth>
                 Try Again
               </Button>
               {onCancel && (
@@ -327,68 +312,32 @@ export function AmplifyLivenessCheck({
     );
   }
 
-  // Render processing/success state
-  if (state === 'polling_results' || state === 'success') {
-    return (
-      <Card>
-        <CardContent>
-          <Stack spacing={3} alignItems="center" sx={{ py: 4 }}>
-            {state === 'success' ? (
-              <CheckCircle color="success" sx={{ fontSize: 60 }} />
-            ) : (
-              <CircularProgress size={60} />
-            )}
-            <Stack spacing={1} alignItems="center">
-              <Typography variant="h6">
-                {state === 'success' ? 'Verification Successful!' : 'Processing Verification'}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {statusMessage}
-              </Typography>
-            </Stack>
-            <LinearProgress 
-              variant="determinate" 
-              value={progress} 
-              sx={{ width: '100%' }}
-              color={state === 'success' ? 'success' : 'primary'}
-            />
-          </Stack>
-        </CardContent>
-      </Card>
-    );
-  }
+  // Ready — render the AWS detector widget directly (no redundant header card)
+  if (state === 'ready' && sessionData?.credentials) {
+    const credentialProvider = async () => ({
+      accessKeyId: sessionData.credentials.accessKeyId,
+      secretAccessKey: sessionData.credentials.secretAccessKey,
+      sessionToken: sessionData.credentials.sessionToken,
+      expiration: new Date(sessionData.credentials.expiration),
+    });
 
-  // Render AWS Amplify FaceLivenessDetector
-  if (state === 'ready' && sessionData) {
     return (
       <Box>
-        <Card sx={{ mb: 2 }}>
-          <CardContent>
-            <Stack direction="row" spacing={2} alignItems="center">
-              <Security color="primary" />
-              <Box>
-                <Typography variant="subtitle1" fontWeight={600}>
-                  Face Liveness Verification
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Follow the on-screen instructions to complete verification
-                </Typography>
-              </Box>
-            </Stack>
-          </CardContent>
-        </Card>
-
-        <Box sx={{ 
-          '& .amplify-liveness': { 
-            borderRadius: 2,
-            overflow: 'hidden' 
-          }
-        }}>
-          <FaceLivenessDetector
+        <Box
+          sx={{
+            '& .amplify-liveness': {
+              borderRadius: 2,
+              overflow: 'hidden',
+            },
+          }}
+        >
+          <FaceLivenessDetectorCore
             sessionId={sessionData.sessionId}
             region={sessionData.region}
             onAnalysisComplete={handleAnalysisComplete}
             onError={handleDetectorError}
+            config={{ credentialProvider }}
+            displayText={DETECTOR_TEXT}
           />
         </Box>
 
@@ -405,4 +354,3 @@ export function AmplifyLivenessCheck({
 
   return null;
 }
-

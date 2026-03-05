@@ -209,6 +209,15 @@ export async function getSTS(): Promise<STSClient> {
   return sts;
 }
 
+/**
+ * Get the AWS region from the database (aws_credentials table), falling back to env.
+ * Reuses the existing 5-minute cachedCredentials — no extra DB calls.
+ */
+export async function getRegion(): Promise<string> {
+  const credentials = await loadAwsCredentials();
+  return credentials?.region || env.AWS_REGION;
+}
+
 // Legacy exports for backward compatibility (deprecated)
 export { rekognition, textract, s3, sts };
 

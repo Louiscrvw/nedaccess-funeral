@@ -937,6 +937,11 @@ export const KycApi = {
   
   // Generate PDF certificate (after PASSED)
   certificate: (sessionId: number | string) => api.post(`/kyc/sessions/${sessionId}/certificate`),
+
+  // Pre-compute face comparisons in the background after liveness passes.
+  // Fire-and-forget: always returns 202; errors are swallowed by the backend.
+  precomputeFaceMatch: (sessionId: number | string) =>
+    api.post(`/kyc/sessions/${sessionId}/precompute-face-match`, {}),
   
   // Check user's KYC status (legacy endpoint for compatibility)
   // Force fresh data with cache-busting headers to prevent stale 304 responses
@@ -960,6 +965,20 @@ export const KycApi = {
   
   // View/download a KYC document
   viewDocument: (documentId: number | string) => api.get(`/kyc/documents/${documentId}/content`, { responseType: 'blob' }),
+};
+
+export const MobileHandoffApi = {
+  create: (kycSessionId: number | string) =>
+    api.post<{ token: string; pin: string; url: string; expiresAt: string }>('/kyc/mobile-handoff/create', { kycSessionId }),
+
+  authenticate: (token: string, pin: string) =>
+    api.post<{ ok: boolean; kycSessionId: number; userId: string }>('/kyc/mobile-handoff/authenticate', { token, pin }),
+
+  getStatus: (token: string) =>
+    api.get<{ status: 'PENDING' | 'AUTHENTICATED' | 'COMPLETED' | 'EXPIRED'; expiresAt: string }>(`/kyc/mobile-handoff/${token}/status`),
+
+  complete: (token: string) =>
+    api.post<{ ok: boolean }>(`/kyc/mobile-handoff/${token}/complete`, {}),
 };
 
 export const ApplicationsApi = {

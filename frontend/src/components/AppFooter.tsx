@@ -1,270 +1,160 @@
-import { Box, Container, Typography, Link, Stack, Divider } from '@mui/material';
-import { Security, Email, Phone, LocationOn } from '@mui/icons-material';
+import { Box, Container, Typography, Link, Stack } from '@mui/material';
+import { EmailOutlined, PhoneOutlined, LocationOnOutlined } from '@mui/icons-material';
 import branding from '../branding';
+
+function ContactItem({
+  icon,
+  href,
+  children,
+}: {
+  icon: React.ReactNode;
+  href?: string;
+  children: React.ReactNode;
+}) {
+  const sx = {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    color: 'rgba(255,255,255,0.72)',
+    fontSize: '0.875rem',
+    lineHeight: 1.5,
+    textDecoration: 'none',
+    transition: 'color 0.18s',
+    '&:hover': { color: '#fff' },
+  };
+
+  return href ? (
+    <Link href={href} sx={sx}>
+      <Box sx={{ display: 'flex', flexShrink: 0, opacity: 0.7, '& svg': { fontSize: 15 } }}>
+        {icon}
+      </Box>
+      {children}
+    </Link>
+  ) : (
+    <Box sx={{ ...sx, cursor: 'default' }}>
+      <Box sx={{ display: 'flex', flexShrink: 0, opacity: 0.7, '& svg': { fontSize: 15 } }}>
+        {icon}
+      </Box>
+      {children}
+    </Box>
+  );
+}
 
 export function AppFooter() {
   return (
     <Box
       component="footer"
       sx={{
-        background: (theme) => theme.palette.footer.bg,
-        color: (theme) => theme.palette.footer.text,
-        py: { xs: 10, md: 12 },
-        px: 4,
+        background: 'linear-gradient(160deg, #006341 0%, #004028 100%)',
+        color: '#fff',
         position: 'relative',
         zIndex: 2,
+        '&::before': {
+          content: '""',
+          display: 'block',
+          height: 3,
+          background: 'linear-gradient(90deg, #00e677 0%, #10a867 60%, #006341 100%)',
+        },
       }}
     >
-      <Container maxWidth="lg">
+      <Container maxWidth="lg" sx={{ py: { xs: 5, md: 6 } }}>
+        {/* Main row */}
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: {
-              xs: '1fr',
-              md: 'repeat(2, 1fr)',
-              lg: 'repeat(4, 1fr)',
-            },
-            gap: 6,
+            gridTemplateColumns: { xs: '1fr', md: '1fr auto' },
+            gap: { xs: 5, md: 8 },
+            alignItems: 'start',
           }}
         >
-          {/* Brand Section */}
-          <Box sx={{ mt: { xs: 4, md: 0 } }}>
-            <Stack spacing={3}>
-              <Stack direction="row" alignItems="center" spacing={2}>
-                <Security sx={{ fontSize: 32, color: 'white' }} />
-                <Typography
-                  variant="h5"
-                  sx={{
-                    fontWeight: 700,
-                    color: (theme) => theme.palette.footer.text,
-                  }}
-                >
-                  {branding.brandName}
-                </Typography>
-              </Stack>
-              <Typography
-                variant="body2"
-                sx={{
-                  color: (theme) => theme.palette.footer.muted,
-                  fontSize: { xs: '0.875rem', md: '1rem' },
-                  lineHeight: 1.6,
-                  maxWidth: '300px',
-                }}
-              >
-                Seamless identity verification for modern businesses. Secure, reliable, and compliant solutions that scale with your business needs.
-              </Typography>
-            </Stack>
-          </Box>
-
-          {/* Quick Links */}
-          <Box sx={{ mt: { xs: 4, md: 0 } }}>
-            <Typography
-              variant="h6"
-              sx={{
-                fontWeight: 600,
-                color: (theme) => theme.palette.footer.text,
-                fontSize: '1.125rem',
-                mb: 3,
-              }}
-            >
-              Quick Links
-            </Typography>
-            <Stack spacing={1}>
-              <Link
-                href="/products"
-                sx={{
-                  color: (theme) => theme.palette.footer.muted,
-                  textDecoration: 'none',
-                  fontSize: { xs: '0.875rem', md: '1rem' },
-                  transition: 'color 0.2s ease-in-out',
-                  '&:hover': {
-                    color: (theme) => theme.palette.paytoday.accent,
-                  },
-                }}
-              >
-                Browse Products
-              </Link>
-              <Link
-                href="/kyc-verify"
-                sx={{
-                  color: (theme) => theme.palette.footer.muted,
-                  textDecoration: 'none',
-                  fontSize: { xs: '0.875rem', md: '1rem' },
-                  transition: 'color 0.2s ease-in-out',
-                  '&:hover': {
-                    color: (theme) => theme.palette.paytoday.accent,
-                  },
-                }}
-              >
-                KYC Verification
-              </Link>
-              <Link
-                href="/privacy"
-                sx={{
-                  color: (theme) => theme.palette.footer.muted,
-                  textDecoration: 'none',
-                  fontSize: { xs: '0.875rem', md: '1rem' },
-                  transition: 'color 0.2s ease-in-out',
-                  '&:hover': {
-                    color: (theme) => theme.palette.paytoday.accent,
-                  },
-                }}
-              >
-                Privacy Policy
-              </Link>
-              <Link
-                href="/cookie-policy"
-                sx={{
-                  color: (theme) => theme.palette.footer.muted,
-                  textDecoration: 'none',
-                  fontSize: { xs: '0.875rem', md: '1rem' },
-                  transition: 'color 0.2s ease-in-out',
-                  '&:hover': {
-                    color: (theme) => theme.palette.paytoday.accent,
-                  },
-                }}
-              >
-                Cookie Policy
-              </Link>
-            </Stack>
-          </Box>
-
-          {/* Services */}
-          <Box sx={{ mt: { xs: 4, md: 0 } }}>
-            <Typography
-              variant="h6"
-              sx={{
-                fontWeight: 600,
-                color: (theme) => theme.palette.footer.text,
-                fontSize: '1.125rem',
-                mb: 3,
-              }}
-            >
-              Services
-            </Typography>
-            <Stack spacing={1}>
-              <Link
-                href="/kyc-verify"
-                sx={{
-                  color: (theme) => theme.palette.footer.muted,
-                  textDecoration: 'none',
-                  fontSize: { xs: '0.875rem', md: '1rem' },
-                  transition: 'color 0.2s ease-in-out',
-                  '&:hover': {
-                    color: (theme) => theme.palette.paytoday.accent,
-                  },
-                }}
-              >
-                Identity Verification
-              </Link>
-              <Link
-                href="/admin"
-                sx={{
-                  color: (theme) => theme.palette.footer.muted,
-                  textDecoration: 'none',
-                  fontSize: { xs: '0.875rem', md: '1rem' },
-                  transition: 'color 0.2s ease-in-out',
-                  '&:hover': {
-                    color: (theme) => theme.palette.paytoday.accent,
-                  },
-                }}
-              >
-                Admin Portal
-              </Link>
-            </Stack>
-          </Box>
-
-          {/* Contact Info */}
-          <Box sx={{ mt: { xs: 4, md: 0 } }}>
-            <Typography
-              variant="h6"
-              sx={{
-                fontWeight: 600,
-                color: (theme) => theme.palette.footer.text,
-                fontSize: '1.125rem',
-                mb: 3,
-              }}
-            >
-              Contact Info
-            </Typography>
-            <Stack spacing={2}>
-              <Stack direction="row" alignItems="center" spacing={2}>
-                <Email sx={{ fontSize: 16, color: (theme) => theme.palette.footer.muted, flexShrink: 0 }} />
-                <Typography
-                  sx={{
-                    color: (theme) => theme.palette.footer.muted,
-                    fontSize: { xs: '0.875rem', md: '1rem' },
-                  }}
-                >
-                {branding.supportEmail}
-                </Typography>
-              </Stack>
-              <Stack direction="row" alignItems="center" spacing={2}>
-                <Phone sx={{ fontSize: 16, color: (theme) => theme.palette.footer.muted, flexShrink: 0 }} />
-                <Typography
-                  sx={{
-                    color: (theme) => theme.palette.footer.muted,
-                    fontSize: { xs: '0.875rem', md: '1rem' },
-                  }}
-                >
-                  +264814578396
-                </Typography>
-              </Stack>
-              <Stack direction="row" alignItems="center" spacing={2}>
-                <Phone sx={{ fontSize: 16, color: (theme) => theme.palette.footer.muted, flexShrink: 0 }} />
-                <Typography
-                  sx={{
-                    color: (theme) => theme.palette.footer.muted,
-                    fontSize: { xs: '0.875rem', md: '1rem' },
-                  }}
-                >
-                  +264818162280
-                </Typography>
-              </Stack>
-              <Stack direction="row" alignItems="center" spacing={2}>
-                <LocationOn sx={{ fontSize: 16, color: (theme) => theme.palette.footer.muted, flexShrink: 0 }} />
-                <Typography
-                  sx={{
-                    color: (theme) => theme.palette.footer.muted,
-                    fontSize: { xs: '0.875rem', md: '1rem' },
-                  }}
-                >
-                  Windhoek, Namibia
-                </Typography>
-              </Stack>
-            </Stack>
-          </Box>
-        </Box>
-
-        {/* Bottom Section */}
-        <Divider sx={{ mt: 4, pt: 4, borderColor: (theme) => theme.palette.footer.divider }} />
-        <Box
-          sx={{
-            display: 'flex',
-            flexDirection: { xs: 'column', md: 'row' },
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
-          <Box sx={{ mb: { xs: 4, md: 0 } }}>
+          {/* Brand */}
+          <Stack spacing={2.5} sx={{ maxWidth: 380 }}>
             <Box
               component="img"
               src={branding.assetPaths.footerLogo}
-              alt={`${branding.brandName} Footer Logo`}
-              sx={{
-                height: { xs: 32, md: 40 },
-                width: 'auto',
-              }}
+              alt={branding.brandName}
+              sx={{ height: 36, width: 'auto', objectFit: 'contain', objectPosition: 'left' }}
             />
-          </Box>
-          <Typography
-            sx={{
-              color: (theme) => theme.palette.footer.muted,
-              fontSize: { xs: '0.75rem', md: '0.875rem' },
-            }}
-          >
-            (c) {new Date().getFullYear()} {branding.brandName}. All rights reserved.
+            <Typography
+              sx={{
+                color: 'rgba(255,255,255,0.6)',
+                fontSize: '0.875rem',
+                lineHeight: 1.75,
+                letterSpacing: 0.1,
+              }}
+            >
+              Seamless identity verification and digital onboarding for modern banking.
+              Secure, reliable, and fully compliant.
+            </Typography>
+          </Stack>
+
+          {/* Contact */}
+          <Stack spacing={1.75}>
+            <Typography
+              sx={{
+                color: 'rgba(255,255,255,0.35)',
+                fontSize: '0.7rem',
+                fontWeight: 700,
+                letterSpacing: 1.4,
+                textTransform: 'uppercase',
+                mb: 0.5,
+              }}
+            >
+              Get in touch
+            </Typography>
+            <ContactItem icon={<EmailOutlined />} href={`mailto:${branding.supportEmail}`}>
+              {branding.supportEmail}
+            </ContactItem>
+            <ContactItem icon={<PhoneOutlined />} href="tel:+264814578396">
+              +264 814 578 396
+            </ContactItem>
+            <ContactItem icon={<PhoneOutlined />} href="tel:+264818162280">
+              +264 818 162 280
+            </ContactItem>
+            <ContactItem icon={<LocationOnOutlined />}>
+              Windhoek, Namibia
+            </ContactItem>
+          </Stack>
+        </Box>
+
+        {/* Bottom strip */}
+        <Box
+          sx={{
+            mt: { xs: 5, md: 6 },
+            pt: 3,
+            borderTop: '1px solid rgba(255,255,255,0.1)',
+            display: 'flex',
+            flexDirection: { xs: 'column', sm: 'row' },
+            alignItems: { xs: 'flex-start', sm: 'center' },
+            justifyContent: 'space-between',
+            gap: 2,
+          }}
+        >
+          <Typography sx={{ color: 'rgba(255,255,255,0.35)', fontSize: '0.78rem' }}>
+            © {new Date().getFullYear()} {branding.brandName}. All rights reserved.
           </Typography>
+
+          <Stack direction="row" spacing={3} alignItems="center">
+            {[
+              { label: 'Privacy Policy', href: '/privacy' },
+              { label: 'Cookie Policy', href: '/cookie-policy' },
+            ].map(({ label, href }) => (
+              <Link
+                key={href}
+                href={href}
+                sx={{
+                  color: 'rgba(255,255,255,0.5)',
+                  fontSize: '0.78rem',
+                  textDecoration: 'none',
+                  letterSpacing: 0.2,
+                  transition: 'color 0.18s',
+                  '&:hover': { color: '#fff' },
+                }}
+              >
+                {label}
+              </Link>
+            ))}
+          </Stack>
         </Box>
       </Container>
     </Box>

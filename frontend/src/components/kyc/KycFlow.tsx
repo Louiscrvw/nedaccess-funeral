@@ -22,7 +22,7 @@ import { useKycStatus } from '../../hooks/useKycStatus';
 import { useFeatureFlag } from '../../hooks/useFeatureFlags';
 import { CameraCapture } from '../CameraCapture';
 import type { KycStatusResponse } from '../../lib/api';
-import { ProfileApi, LookupsApi } from '../../lib/api';
+import { ProfileApi, LookupsApi, KycApi } from '../../lib/api';
 import { mapKycResultToProfile } from '../../lib/kycResultToProfile';
 import IdentityEntryStep from './IdentityEntryStep';
 import AddressEntryStep from './AddressEntryStep';
@@ -38,7 +38,8 @@ import {
   Person,
   CreditCard,
   Delete,
-  HourglassEmpty
+  HourglassEmpty,
+  PhoneAndroid,
 } from '@mui/icons-material';
 import { FormControlLabel, Checkbox, Link } from '@mui/material';
 import { DataSubjectRightsApi } from '../../lib/api';
@@ -46,6 +47,7 @@ import { useNotificationHelpers } from '../../contexts/NotificationContext';
 import { useAuthStore } from '../../app/auth';
 import logger from '../../lib/logger';
 import { AmplifyLivenessCheck } from './AmplifyLivenessCheck';
+import { MobileHandoffQR } from './MobileHandoffQR';
 import type { LivenessResultResponse } from '../../lib/livenessApi';
 
 type FlowState = 'consent' | 'id_front' | 'id_back' | 'biometric_consent' | 'liveness' | 'selfie' | 'selfie_with_id' 
@@ -143,9 +145,9 @@ const KYC_STEPS = [
   { key: 'biometric_consent', label: 'Biometric Consent', icon: <Security /> },
   { key: 'id_front', label: 'Front Photo', icon: <CameraAlt /> },
   { key: 'id_back', label: 'Back Photo', icon: <CameraAlt /> },
-  { key: 'liveness', label: 'Face Verification', icon: <Person /> },
   { key: 'selfie', label: 'Selfie', icon: <Person /> },
   { key: 'selfie_with_id', label: 'Hold ID', icon: <CreditCard /> },
+  { key: 'liveness', label: 'Face Verification', icon: <Person /> },
   { key: 'identity_entry', label: 'Identity Details', icon: <Person /> },
   { key: 'address_entry', label: 'Address', icon: <Person /> },
   { key: 'contact_entry', label: 'Contact Info', icon: <Person /> },
@@ -329,6 +331,22 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   const setKycPassed = () => {};
   const session = useKycSession(setKycPassed);
 
+  // Camera availability check — null while checking, true/false once known
+  const [cameraAvailable, setCameraAvailable] = useState<boolean | null>(null);
+  const [showMobileHandoff, setShowMobileHandoff] = useState(false);
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    navigator.mediaDevices?.getUserMedia({ video: true })
+      .then((s) => {
+        stream = s;
+        s.getTracks().forEach(t => t.stop());
+        setCameraAvailable(true);
+      })
+      .catch(() => setCameraAvailable(false));
+    return () => { stream?.getTracks().forEach(t => t.stop()); };
+  }, []);
+
   // Camera capture state
   const [cameraOpen, setCameraOpen] = useState(false);
   const [currentCaptureType, setCurrentCaptureType] = useState<'front' | 'back' | 'selfie' | 'hold' | null>(null);
@@ -338,6 +356,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     selfie?: { file: File; preview: string };
     hold?: { file: File; preview: string };
   }>({});
+  // Ref to always hold the latest capturedPhotos for unmount cleanup
+  const capturedPhotosRef = useRef(capturedPhotos);
 
   // Manual data entry state
   const [identityData, setIdentityData] = useState<IdentityData>({
@@ -454,20 +474,11 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         onCapture={handlePhotoCapture}
         title={getCameraTitle()}
         facingMode={getCameraFacing()}
+        disableFileUpload
       />
     </>
   );
 
-  // Debug logging
-  useEffect(() => {
-    console.log('KycFlow mounted, state:', state);
-    console.log('KycFlow props:', { onComplete, onCancel });
-  }, []);
-
-  useEffect(() => {
-    console.log('KycFlow state changed to:', state);
-    console.trace('State change stack trace');
-  }, [state]);
   const createdUrlsRef = useRef<string[]>([]);
   const [tick, setTick] = useState(0);
 
@@ -592,25 +603,18 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     if (state === 'biometric_consent') { setState('consent'); return; }
     if (state === 'id_front') { setState('biometric_consent'); session.resetUploads(); return; }
     if (state === 'id_back') { setState('id_front'); return; }
-    if (state === 'liveness') {
-      // Go back to last document capture step (always ID back for National ID)
+    if (state === 'selfie') {
       setState('id_back');
       return;
     }
-    if (state === 'selfie') { 
-      // Go back to liveness or id_back (if liveness disabled)
-      if (livenessEnabled) {
-        setState('liveness');
-      } else {
-        setState('id_back');
-      }
+    if (state === 'selfie_with_id') { setState('selfie'); return; }
+    if (state === 'liveness') {
+      setState('selfie_with_id');
       return;
     }
-    if (state === 'selfie_with_id') { setState('selfie'); return; }
     // NEW: Data entry steps
     if (state === 'identity_entry') {
-      // Go back to selfie_with_id (National ID flow)
-      setState('selfie_with_id');
+      setState(livenessEnabled ? 'liveness' : 'selfie_with_id');
       return;
     }
     if (state === 'address_entry') { setState('identity_entry'); return; }
@@ -718,9 +722,18 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     }
   };
 
+  const MAX_PHOTO_AGE_MS = 10 * 60 * 1000; // 10 minutes
+
   const handlePhotoCapture = (file: File) => {
     if (!currentCaptureType) return;
-    
+
+    // Freshness check: camera captures have lastModified set to capture time.
+    // Reject photos that are older than 10 minutes to prevent reuse of old images.
+    if (file.lastModified && Date.now() - file.lastModified > MAX_PHOTO_AGE_MS) {
+      showError('Photo Too Old', 'This photo appears to be old. Please take a new photo.');
+      return;
+    }
+
     const preview = URL.createObjectURL(file);
     setCapturedPhotos(prev => ({
       ...prev,
@@ -757,16 +770,19 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     });
   };
 
-  // Cleanup preview URLs on unmount
+  // Keep ref in sync with latest capturedPhotos so unmount cleanup can revoke correctly
+  useEffect(() => {
+    capturedPhotosRef.current = capturedPhotos;
+  }, [capturedPhotos]);
+
+  // Revoke all blob URLs only when the KYC flow component unmounts entirely
   useEffect(() => {
     return () => {
-      Object.values(capturedPhotos).forEach(photo => {
-        if (photo?.preview) {
-          URL.revokeObjectURL(photo.preview);
-        }
+      Object.values(capturedPhotosRef.current).forEach(photo => {
+        if (photo?.preview) URL.revokeObjectURL(photo.preview);
       });
     };
-  }, [capturedPhotos]);
+  }, []);
 
   // Expiry gate: Block KYC flow if already verified and not expired
   if (isKycValid && state === 'consent') {
@@ -870,6 +886,41 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   // Document type selection removed - only National ID cards are supported
   // Auto-proceed directly to biometric consent
 
+  // Show mobile handoff when camera is unavailable or user explicitly requested it
+  const isCameraStep = ['id_front', 'id_back', 'selfie', 'selfie_with_id', 'liveness'].includes(state);
+  if (isCameraStep && (showMobileHandoff || cameraAvailable === false)) {
+    const kycSessionId = session.sessionId;
+    return (
+      <Shell
+        title="Use Your Phone"
+        description="Complete the photo and face verification steps on your mobile device."
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
+        back={() => { setShowMobileHandoff(false); setState('biometric_consent'); }}
+        showBack
+      >
+        {cameraAvailable === false && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            No camera was detected on this device. Scan the QR code below on your phone to continue.
+          </Alert>
+        )}
+        {kycSessionId ? (
+          <MobileHandoffQR
+            kycSessionId={kycSessionId}
+            onComplete={() => {
+              setShowMobileHandoff(false);
+              setState('identity_entry');
+            }}
+          />
+        ) : (
+          <Stack alignItems="center" spacing={2} sx={{ py: 3 }}>
+            <CircularProgress />
+            <Typography variant="body2" color="text.secondary">Setting up session...</Typography>
+          </Stack>
+        )}
+      </Shell>
+    );
+  }
 
   if (state === 'id_front') {
     const getDocumentName = () => 'National ID Card';
@@ -946,6 +997,39 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             Capture Document Front
           </Button>
         )}
+
+        {/* Use phone instead */}
+        {cameraAvailable !== null && (
+          <Box sx={{ mt: 2 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2 }}>
+              <Box sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, whiteSpace: 'nowrap' }}>
+                no camera on this device?
+              </Typography>
+              <Box sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
+            </Box>
+            <Button
+              variant="outlined"
+              fullWidth
+              size="large"
+              startIcon={<PhoneAndroid />}
+              onClick={() => setShowMobileHandoff(true)}
+              sx={{
+                py: 1.5,
+                borderStyle: 'dashed',
+                borderColor: 'primary.main',
+                color: 'primary.main',
+                fontWeight: 600,
+                '&:hover': {
+                  borderStyle: 'solid',
+                  bgcolor: 'primary.main' + '08',
+                }
+              }}
+            >
+              Use my phone instead
+            </Button>
+          </Box>
+        )}
       </Shell>
     );
   }
@@ -958,8 +1042,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         primary="Continue"
         onPrimary={async () => { 
           await session.commitBack(); 
-          // After back: go to liveness (if enabled) or selfie
-          setState(livenessEnabled ? 'liveness' : 'selfie'); 
+          setState('selfie'); 
         }}
         primaryDisabled={!session.staged.backReady}
         back={back}
@@ -1120,15 +1203,26 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   // Step: AWS Face Liveness Check
   if (state === 'liveness') {
     return (
-      <Box sx={{ maxWidth: 800, mx: 'auto', p: 3 }}>
+      <Shell
+        title="Face Verification"
+        description="We need to confirm you are physically present. This takes about 10 seconds."
+        showProgress
+        getCurrentStep={getCurrentStep}
+        getProgressPercentage={getProgressPercentage}
+        back={back}
+        showBack
+      >
         <AmplifyLivenessCheck
           onComplete={(result: LivenessResultResponse) => {
-            logger.kyc('Liveness verification passed', { 
-              confidence: result.confidence
-            });
-            
-            // Navigate to selfie step (National ID flow)
-            setState('selfie');
+            logger.kyc('Liveness verification passed', { confidence: result.confidence });
+            // Fire-and-forget: pre-compute face comparisons while user fills in details.
+            // processIdentity will reuse these cached results at submit time.
+            if (session.sessionId) {
+              KycApi.precomputeFaceMatch(session.sessionId).catch(() => {
+                // Silent fail — processIdentity re-runs comparisons at submit time
+              });
+            }
+            setState('identity_entry');
           }}
           onError={(error: Error) => {
             logger.error('Liveness', 'Verification failed', { error: error.message });
@@ -1138,10 +1232,10 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             );
           }}
           onCancel={() => {
-            setState('biometric_consent');
+            setState('selfie_with_id');
           }}
         />
-      </Box>
+      </Shell>
     );
   }
 
@@ -1231,7 +1325,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         primary="Continue"
         onPrimary={async () => { 
           await session.commitHold(); 
-          setState('identity_entry'); 
+          setState(livenessEnabled ? 'liveness' : 'identity_entry'); 
         }}
         primaryDisabled={!session.staged.holdReady}
         back={back}

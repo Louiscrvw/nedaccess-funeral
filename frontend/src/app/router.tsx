@@ -72,6 +72,7 @@ import AccountDeletionPage from '../pages/AccountDeletionPage.tsx';
 import DeletedUsersPage from '../pages/admin/DeletedUsersPage.tsx';
 import RestoreAccountPage from '../pages/RestoreAccountPage.tsx';
 import logger from '../lib/logger';
+import MobileKycPage from '../pages/MobileKycPage';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -131,6 +132,7 @@ const router = createBrowserRouter([
   { path: '/privacy', element: <><RouteLogger /><PrivacyPolicyPage /></> },
   { path: '/cookie-policy', element: <><RouteLogger /><CookiePolicyPage /></> },
   { path: '/cert/:certificateId', element: <><RouteLogger /><CertificateVerificationPage /></> },
+  { path: '/mobile-kyc', element: <><RouteLogger /><MobileKycPage /></> },
   { path: '/dashboard', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AgentRedirect /><UserPortalGuard><DashboardPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/products', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><ProductsPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/kyc-verify', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><KycVerifyPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },

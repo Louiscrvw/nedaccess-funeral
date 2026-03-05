@@ -1,39 +1,25 @@
 import { Router } from 'express';
-import { requireAuth, requireOwnerOrRole } from '../middleware/auth';
+import { requireAuth } from '../middleware/auth';
 import { 
 	kycSessions as QKycSessions,
+	kycDocuments as QKycDocs,
 	livenessVerifications as QLivenessVerifications
 } from '../queries';
-import { getRekognition } from '../config/aws'; // Fixed: use async getter
-import { CreateFaceLivenessSessionCommand, GetFaceLivenessSessionResultsCommand } from '@aws-sdk/client-rekognition';
 import { env } from '../config/env';
 import { audit } from '../services/audit';
-import { faceLivenessService } from '../services/faceLiveness'; // New service
-import { compareFaceBytesToLocal } from '../services/rekognition';
-import { decryptPath } from '../services/paths';
+import { faceLivenessService } from '../services/faceLiveness';
 import { getAwsConfig } from '../services/awsConfig';
+import { compareFaceBytes } from '../services/rekognition';
 
 const router = Router();
 
-// Request tracking for diagnostics and deduplication
-const requestCounters = new Map<string, number>();
-const lastRequestTimes = new Map<string, number>();
+// In-flight deduplication per user (prevents double-session creation on fast re-renders)
 const inFlightRequests = new Map<string, { promise: Promise<any>, timestamp: number }>();
 
-// Clean up old tracking data periodically (every 5 minutes)
 setInterval(() => {
   const now = Date.now();
-  const CLEANUP_THRESHOLD = 300000; // 5 minutes
-  
-  for (const [userId, timestamp] of lastRequestTimes.entries()) {
-    if (now - timestamp > CLEANUP_THRESHOLD) {
-      requestCounters.delete(userId);
-      lastRequestTimes.delete(userId);
-    }
-  }
-  
   for (const [userId, data] of inFlightRequests.entries()) {
-    if (now - data.timestamp > 30000) { // 30 seconds
+    if (now - data.timestamp > 30000) {
       inFlightRequests.delete(userId);
     }
   }
@@ -43,35 +29,14 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
   try {
     const userId = String(req.user!.id);
     const now = Date.now();
-    
-    // Track request count and timing
-    const requestCount = (requestCounters.get(userId) || 0) + 1;
-    const lastRequestTime = lastRequestTimes.get(userId);
-    const timeSinceLastRequest = lastRequestTime ? now - lastRequestTime : null;
-    
-    requestCounters.set(userId, requestCount);
-    lastRequestTimes.set(userId, now);
-    
-    // Diagnostic logging
-    console.log(`[LIVENESS] Request #${requestCount} from user ${userId}`, {
-      userId,
-      requestNumber: requestCount,
-      timestamp: new Date(now).toISOString(),
-      timeSinceLastMs: timeSinceLastRequest,
-      ip: (req.headers['x-forwarded-for'] as string) || req.ip
-    });
-    
+
     // Check for in-flight request (deduplication)
     const inFlight = inFlightRequests.get(userId);
     if (inFlight && (now - inFlight.timestamp) < 10000) {
-      const waitTime = now - inFlight.timestamp;
-      console.log(`[LIVENESS] Deduplicating request for user ${userId} (${waitTime}ms since in-flight started)`);
       try {
         const result = await inFlight.promise;
-        console.log(`[LIVENESS] Returning deduplicated result for user ${userId}`);
         return res.status(201).json(result);
-      } catch (error) {
-        console.log(`[LIVENESS] In-flight request failed, allowing new attempt for user ${userId}`);
+      } catch {
         inFlightRequests.delete(userId);
       }
     }
@@ -80,8 +45,7 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
     const confidenceThreshold = await getAwsConfig('LIVENESS_CONFIDENCE_THRESHOLD', env.LIVENESS_CONFIDENCE_THRESHOLD);
 
     if (bypassLiveness) {
-      // Create a synthetic session record marked as PASSED
-      const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
       const result = await QKycSessions.insertKycSessionForLiveness({
         userId,
         sessionId: `bypass-${Date.now()}`,
@@ -90,7 +54,6 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
       });
       const kycSessionId = Number(result[0]?.id);
 
-      // Create liveness verification record (bypass mode)
       await QLivenessVerifications.insertLivenessVerificationBypass({
         kycSessionId,
         confidenceScore: 100.0,
@@ -115,29 +78,19 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
       });
     }
 
-    // Wrap main logic in promise for deduplication
     const requestPromise = (async () => {
-      // Use new Face Liveness Service (AWS best practices)
       let livenessResult;
       try {
-        console.log(`[LIVENESS] Calling AWS SDK for user ${userId}`);
         livenessResult = await faceLivenessService.createSession(userId);
-        console.log(`[LIVENESS] AWS SDK responded for user ${userId}`);
       } catch (awsError: any) {
-        console.error(`[LIVENESS] ❌ AWS CreateFaceLivenessSession failed for user ${userId}:`, {
-          error: awsError.message,
-          code: awsError.code,
-          userId,
-          requestNumber: requestCount
-        });
+        // eslint-disable-next-line no-console
+        console.error(`[Liveness] AWS CreateFaceLivenessSession failed for user ${userId}:`, awsError.message);
         throw new Error('aws_session_creation_failed');
       }
       
       const sessionId = livenessResult.sessionId;
-      console.log(`[LIVENESS] ✅ AWS SessionId received for user ${userId}: ${sessionId}`);
 
-      // Create new KYC session for liveliness
-      const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
       const result = await QKycSessions.insertKycSessionForLiveness({
         userId,
         sessionId,
@@ -146,15 +99,11 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
       });
       const kycSessionId = Number(result[0]?.id);
       
-      // Create initial liveness verification record
       await QLivenessVerifications.insertLivenessVerification({
         kycSessionId,
         awsSessionId: sessionId,
         confidenceThreshold
       });
-
-      // Log session creation for debugging
-      console.log(`[LIVENESS] 🆕 Created new liveliness session: KYC=${kycSessionId}, AWS=${sessionId}, User=${userId}`);
 
       await audit({
         actorId: req.user!.id,
@@ -163,7 +112,7 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
         resourceId: userId,
         applicationId: null,
         ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
-        meta: { kycSessionId, awsSessionId: sessionId, mode: 'rekognition', reused: false, requestNumber: requestCount },
+        meta: { kycSessionId, awsSessionId: sessionId, mode: 'rekognition' },
       });
 
       return { 
@@ -175,15 +124,12 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
       };
     })();
     
-    // Store in-flight request for deduplication
     inFlightRequests.set(userId, { promise: requestPromise, timestamp: now });
     
     try {
       const responseData = await requestPromise;
-      console.log(`[LIVENESS] ✅ Successfully completed request for user ${userId}`);
       return res.status(201).json(responseData);
     } catch (error: any) {
-      console.error(`[LIVENESS] ❌ Request failed for user ${userId}:`, error.message);
       if (error.message === 'aws_session_creation_failed') {
         return res.status(500).json({ 
           error: 'aws_session_creation_failed',
@@ -192,7 +138,6 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
       }
       throw error;
     } finally {
-      // Clean up in-flight request
       inFlightRequests.delete(userId);
     }
   } catch (err) {
@@ -202,7 +147,6 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
   }
 });
 
-// Get liveliness results for a user's session
 router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) => {
   const { kycSessionId } = req.params as { kycSessionId: string };
   try {
@@ -215,7 +159,6 @@ router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) =
     const confidenceThreshold = await getAwsConfig('LIVENESS_CONFIDENCE_THRESHOLD', env.LIVENESS_CONFIDENCE_THRESHOLD);
 
     if (bypassLiveness) {
-      // Immediately return a PASSED result when bypassing
       await audit({
         actorId: req.user!.id,
         action: 'kyc.liveness.result.bypass',
@@ -233,16 +176,12 @@ router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) =
       });
     }
 
-    // Query AWS for final result using new service
     let livenessResult;
     try {
       livenessResult = await faceLivenessService.getSessionResults(kycRow.session_id);
     } catch (error: any) {
       if (error.message?.includes('not found or expired')) {
-        // AWS session expired or was never started
         await QKycSessions.updateKycSessionStatusSimple(kycRow.id, 'FAILED');
-
-        // Update liveness verification record
         await QLivenessVerifications.updateLivenessVerificationExpired(kycRow.id);
         
         await audit({
@@ -257,23 +196,17 @@ router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) =
         
         return res.status(410).json({ 
           error: 'session_expired',
-          message: 'Liveliness session has expired. Please start a new session.',
+          message: 'Liveness session has expired. Please start a new session.',
           status: 'FAILED'
         });
       }
-      throw error; // Re-throw other errors
+      throw error;
     }
-    const { config } = await import('../config/config');
-    if (config.kyc.debug) {
-      // eslint-disable-next-line no-console
-      console.log('[KYC_DEBUG] Liveness Results:', JSON.stringify(livenessResult, null, 2));
-    }
-    
+
     const confidence = livenessResult.confidence;
     const statusRaw = livenessResult.status;
     const passed = statusRaw === 'SUCCEEDED' && typeof confidence === 'number' && confidence >= confidenceThreshold;
 
-    // Optional selfie comparison using reference frame
     let similaritySelfie: number | null = null;
     let similarityIdFront: number | null = null;
     let comparisonResults;
@@ -293,15 +226,14 @@ router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) =
           similarityIdFront = comparisonResults.idFront.similarity;
         }
       } catch (compError: any) {
+        // eslint-disable-next-line no-console
         console.error('[Liveness] Face comparison failed:', compError.message);
-        // Don't fail the whole request if comparison fails
       }
     }
 
     const finalStatus = passed ? 'PASSED' : (statusRaw === 'FAILED' ? 'FAILED' : 'PROCESSING');
     await QKycSessions.updateKycSessionStatusSimple(kycRow.id, finalStatus);
 
-    // Save liveness verification results to normalized table
     try {
       await faceLivenessService.saveLivenessVerification(
         kycRow.id,
@@ -310,8 +242,8 @@ router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) =
         comparisonResults
       );
     } catch (saveError: any) {
+      // eslint-disable-next-line no-console
       console.error('[Liveness] Failed to save verification:', saveError.message);
-      // Don't fail the request if saving fails
     }
 
     await audit({
@@ -337,6 +269,110 @@ router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) =
   }
 });
 
+/**
+ * POST /kyc/sessions/:kycSessionId/precompute-face-match
+ *
+ * Fire-and-forget endpoint called immediately after liveness passes.
+ * Runs selfie vs id_front and selfie vs id_hold comparisons from DB file_content
+ * while the user fills in their identity details, so processIdentity can reuse
+ * the cached results instead of re-running Rekognition at submit time.
+ *
+ * Returns 202 immediately; work runs in background.
+ * Idempotent: if valid cached results already exist for the current doc IDs, does nothing.
+ */
+router.post('/kyc/sessions/:kycSessionId/precompute-face-match', requireAuth, async (req, res) => {
+  const kycSessionId = Number(req.params.kycSessionId);
+  if (isNaN(kycSessionId)) {
+    return res.status(400).json({ error: 'invalid_session_id' });
+  }
+
+  // Respond immediately — caller must not await this
+  res.status(202).json({ ok: true });
+
+  // Run comparisons in background (errors are logged but not surfaced to caller)
+  setImmediate(async () => {
+    try {
+      // Get session to confirm ownership and get document IDs
+      const sessionRows = await QKycSessions.getKycSessionWithDocuments(kycSessionId);
+      if (!sessionRows.length) {
+        console.warn(`[Precompute] Session ${kycSessionId} not found — skipping`);
+        return;
+      }
+      const session = sessionRows[0];
+      if (Number(session.user_id) !== Number(req.user!.id)) {
+        console.warn(`[Precompute] Session ${kycSessionId} ownership mismatch — skipping`);
+        return;
+      }
+
+      const selfieDocId = session.selfie_doc_id;
+      const idFrontDocId = session.id_front_doc_id;
+      const idHoldDocId = session.id_hold_doc_id;
+
+      if (!selfieDocId || !idFrontDocId || !idHoldDocId) {
+        console.warn(`[Precompute] Session ${kycSessionId} missing document IDs — skipping`);
+        return;
+      }
+
+      // Fetch document content for all three
+      const docIds = [selfieDocId, idFrontDocId, idHoldDocId];
+      const docRows = await QKycDocs.getKycDocumentsByIds(docIds);
+      const getDoc = (id: number) => docRows.find((r: any) => Number(r.id) === Number(id));
+
+      const selfieDoc = getDoc(selfieDocId);
+      const idFrontDoc = getDoc(idFrontDocId);
+      const idHoldDoc = getDoc(idHoldDocId);
+
+      if (!selfieDoc?.file_content || !idFrontDoc?.file_content || !idHoldDoc?.file_content) {
+        console.warn(`[Precompute] Session ${kycSessionId} has documents with missing file_content — skipping`);
+        return;
+      }
+
+      const selfieBytes = Buffer.from(selfieDoc.file_content);
+      const idFrontBytes = Buffer.from(idFrontDoc.file_content);
+      const idHoldBytes = Buffer.from(idHoldDoc.file_content);
+      const threshold = env.FACE_MATCH_THRESHOLD;
+
+      // Check if valid cached results already exist for these exact doc IDs
+      const [cachedFront, cachedHold] = await Promise.all([
+        QKycSessions.getCachedSelfieComparison(kycSessionId, 'id_front', selfieDocId, idFrontDocId),
+        QKycSessions.getCachedSelfieComparison(kycSessionId, 'id_hold', selfieDocId, idHoldDocId),
+      ]);
+
+      const tasks: Promise<void>[] = [];
+
+      if (!cachedFront.length) {
+        tasks.push((async () => {
+          const result = await compareFaceBytes(selfieBytes, idFrontBytes, threshold);
+          await QKycSessions.insertSelfieComparisonWithDocIds(
+            kycSessionId, 'id_front', result.similarity, threshold, result.passed,
+            selfieDocId, idFrontDocId
+          );
+          console.log(`[Precompute] id_front: ${result.similarity.toFixed(1)}% (session ${kycSessionId})`);
+        })());
+      }
+
+      if (!cachedHold.length) {
+        tasks.push((async () => {
+          const result = await compareFaceBytes(selfieBytes, idHoldBytes, threshold);
+          await QKycSessions.insertSelfieComparisonWithDocIds(
+            kycSessionId, 'id_hold', result.similarity, threshold, result.passed,
+            selfieDocId, idHoldDocId
+          );
+          console.log(`[Precompute] id_hold: ${result.similarity.toFixed(1)}% (session ${kycSessionId})`);
+        })());
+      }
+
+      if (tasks.length > 0) {
+        await Promise.all(tasks);
+        console.log(`✅ [Precompute] Face comparisons cached for session ${kycSessionId}`);
+      } else {
+        console.log(`[Precompute] Already cached for session ${kycSessionId}`);
+      }
+    } catch (err: any) {
+      // Non-fatal: processIdentity will re-run comparisons at submit time
+      console.error(`⚠️ [Precompute] Failed for session ${kycSessionId}:`, err.message);
+    }
+  });
+});
+
 export default router;
-
-

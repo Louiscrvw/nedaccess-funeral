@@ -13,8 +13,6 @@ import {
   Pagination,
   Stack,
   Skeleton,
-  Tabs,
-  Tab,
   IconButton,
   CircularProgress,
 } from '@mui/material';
@@ -31,22 +29,20 @@ export default function SubmittedApplicationsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [page, setPage] = useState<number>(Number(searchParams.get('page') || 1));
-  const [statusFilter, setStatusFilter] = useState<string>(searchParams.get('status') || 'SUBMITTED');
   const size = 25;
 
   useEffect(() => {
     setSearchParams((prev) => {
       const p = new URLSearchParams(prev);
       p.set('page', String(page));
-      p.set('status', statusFilter);
       return p;
     });
-  }, [page, statusFilter]);
+  }, [page]);
 
   const { data, isLoading, isFetching, refetch } = useQuery({
-    queryKey: ['submitted', statusFilter, page],
+    queryKey: ['submitted', page],
     queryFn: async () => {
-      const { data } = await ApplicationsApi.list(statusFilter, page, size);
+      const { data } = await ApplicationsApi.list('', page, size);
       return data as any as { items: any[]; page: number; size: number; total: number; hasNext: boolean };
     },
   });
@@ -82,39 +78,6 @@ export default function SubmittedApplicationsPage() {
         </Stack>
       </Stack>
 
-      <Tabs 
-        value={statusFilter} 
-        onChange={(e, val) => {
-          setStatusFilter(val);
-          setPage(1);
-        }}
-        sx={{ 
-          mb: 2, 
-          borderBottom: 1, 
-          borderColor: 'divider',
-          width: '100%',
-          '& .MuiTabs-flexContainer': {
-            width: '100%'
-          },
-          '& .MuiTabs-scroller': {
-            overflow: 'auto !important'
-          }
-        }}
-        variant="scrollable"
-        scrollButtons="auto"
-        allowScrollButtonsMobile
-      >
-        <Tab label="Submitted" value="SUBMITTED" />
-        <Tab label="Corrections Required" value="PENDING_CORRECTION" />
-        <Tab label="Under Review" value="UNDER_REVIEW" />
-        <Tab label="Approved / Offered" value="OFFERED" />
-        <Tab label="Accepted" value="ACCEPTED" />
-        <Tab label="Processing" value="PROCESSING" />
-        <Tab label="Fulfillment" value="FULFILLMENT" />
-        <Tab label="Disbursed" value="DISBURSEMENT" />
-        <Tab label="All" value="" />
-      </Tabs>
-
       {(!isLoading && items.length === 0) ? (
         <Card sx={{ p: { xs: 2, sm: 3 } }}>
           <Stack direction="row" alignItems="center" spacing={2}>
@@ -122,7 +85,7 @@ export default function SubmittedApplicationsPage() {
               <DescriptionIcon />
             </Avatar>
             <Box>
-              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>No submitted applications yet</Typography>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>No applications yet</Typography>
               <Typography color="text.secondary">When you submit an application, it will appear here.</Typography>
             </Box>
           </Stack>

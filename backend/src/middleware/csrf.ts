@@ -52,8 +52,10 @@ export function conditionalCsrfProtection(req: Request, res: Response, next: Nex
     (req.headers['authorization'] as string).startsWith('Bearer ');
   
   const hasJwtCookie = req.cookies?.accessToken;
+  // Mobile KYC handoff sessions authenticate via a scoped cookie (no accessToken)
+  const hasMobileKycCookie = req.cookies?.mobile_kyc_access;
   
-  if (hasJwtToken || hasJwtCookie) {
+  if (hasJwtToken || hasJwtCookie || hasMobileKycCookie) {
     return next();
   }
 
@@ -72,6 +74,9 @@ export function conditionalCsrfProtection(req: Request, res: Response, next: Nex
     '/cert/',
     '/healthz',
     '/readyz',
+    // Mobile KYC handoff: authenticate is called on a fresh mobile session with no cookies.
+    // Security is provided by the 64-byte random token + 4-digit PIN — not by CSRF tokens.
+    '/kyc/mobile-handoff/authenticate',
   ];
 
   const isPublicPath = publicPaths.some(path => req.path.startsWith(path));

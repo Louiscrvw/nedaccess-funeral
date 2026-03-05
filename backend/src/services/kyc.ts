@@ -445,65 +445,131 @@ export async function processIdentity(input: IdentityParseInput) {
     throw err;
   }
 
-  // OCR + parse front/back
-  let parsed: { surname?: string | undefined; firstNames?: string | undefined; idNumber?: string | undefined; dob?: string | undefined; gender?: string | undefined; country?: string | undefined } = {};
-  if (front && tempFiles[0]) {
-    const frontPath = tempFiles[0]; // Already created above during validation
-    let ocr = await analyzeDocument({ kind: 'local', path: frontPath });
-    // Try AnalyzeID when available; fall back to OCR
-    try {
-      const idOut = await analyzeIdSmart({ kind: 'local', path: frontPath });
-      // Map common keys if present
-      const surname = idOut.fields['SURNAME'];
-      const given = idOut.fields['GIVEN_NAMES'] || idOut.fields['GIVEN NAME'] || idOut.fields['GIVENNAME'] || idOut.fields['FIRST_NAMES'];
-      const idno = idOut.fields['IDENTITY_NUMBER'] || idOut.fields['IDENTITY NO'] || idOut.fields['ID_NUMBER'] || idOut.fields['DOCUMENT_NUMBER'];
-      const dob = idOut.fields['DATE_OF_BIRTH'] || idOut.fields['BIRTH_DATE'];
-      if (surname || given || idno || dob) {
-        parsed = { ...parsed, surname: surname || parsed.surname, firstNames: given || parsed.firstNames, idNumber: (idno || parsed.idNumber)?.replace?.(/\s+/g, ''), dob: dob || parsed.dob };
-      }
-    } catch {}
-    if (input.docSource === 'application') {
-      await saveDocumentOcr(front.id, 'ANALYZE_DOCUMENT', ocr as any);
-    }
-    // Detect if it's a driver's licence (heuristic); otherwise parse as ID card
-    const upper = (ocr.text || '').toUpperCase();
-    if (upper.includes('DRIVING LICENCE') || upper.includes('DRIVER') || upper.includes('LICENCE NO')) {
-      const pd = parseDriver(ocr.text);
-      parsed = { ...parsed, surname: pd.surname, firstNames: pd.firstNames, idNumber: pd.idNumber ?? pd.licenceNumber, dob: pd.dob, country: pd.country };
-    } else {
-      const pf = parseFront(ocr.text);
-      parsed = { ...parsed, surname: pf.surname, firstNames: pf.firstNames, idNumber: pf.idNumber, dob: pf.dob, country: pf.country };
-    }
-    if (env.KYC_DEBUG) {
-      // eslint-disable-next-line no-console
-      console.log('[KYC_DEBUG] Parsed fields (front):', parsed);
-      // eslint-disable-next-line no-console
-      console.log('[KYC_DEBUG] OCR text (head 800):', (ocr.text || '').slice(0, 800));
-    }
-  }
-  if (back && tempFiles[1]) {
-    const backPath = tempFiles[1]; // Already created above during validation
-    const ocrb = await analyzeDocument({ kind: 'local', path: backPath });
-    if (input.docSource === 'application') {
-      await saveDocumentOcr(back.id, 'ANALYZE_DOCUMENT', ocrb as any);
-    }
-    const pb = parseBack(ocrb.text);
-    parsed = { ...parsed, dob: parsed.dob || pb.dob, gender: pb.gender, country: parsed.country || pb.country };
-    if (env.KYC_DEBUG) {
-      // eslint-disable-next-line no-console
-      console.log('[KYC_DEBUG] Parsed fields (back):', parsed);
-      // eslint-disable-next-line no-console
-      console.log('[KYC_DEBUG] OCR back text (head 800):', (ocrb.text || '').slice(0, 800));
-    }
-  }
-
   // Save identity row (upsert by session)
   // Only National ID cards are supported
   const { kycSessions: QKycSessions } = await import('../queries');
   const sessTypeRows = await QKycSessions.getKycSessionBasicInfo(input.kycSessionId);
   const idType: 'ID_CARD' = 'ID_CARD';
   const userId = sessTypeRows[0]?.user_id;
-  
+
+  // Run OCR (front + back) and face comparisons in parallel — none of these depend on each other.
+  // validateDeclaredVsExtracted is the only step that needs all three to finish first.
+  const threshold = env.FACE_MATCH_THRESHOLD;
+  const selfieDocId = input.selfieDocId;
+  const idFrontDocId = input.idFrontDocId;
+  const idHoldDocId = input.idHoldDocId;
+
+  // Build OCR tasks
+  const frontOcrTask = (front && tempFiles[0])
+    ? (async () => {
+        const frontPath = tempFiles[0]!;
+        let ocr = await analyzeDocument({ kind: 'local', path: frontPath });
+        let parsedFront: typeof parsed = {};
+        try {
+          const idOut = await analyzeIdSmart({ kind: 'local', path: frontPath });
+          const surname = idOut.fields['SURNAME'];
+          const given = idOut.fields['GIVEN_NAMES'] || idOut.fields['GIVEN NAME'] || idOut.fields['GIVENNAME'] || idOut.fields['FIRST_NAMES'];
+          const idno = idOut.fields['IDENTITY_NUMBER'] || idOut.fields['IDENTITY NO'] || idOut.fields['ID_NUMBER'] || idOut.fields['DOCUMENT_NUMBER'];
+          const dob = idOut.fields['DATE_OF_BIRTH'] || idOut.fields['BIRTH_DATE'];
+          if (surname || given || idno || dob) {
+            parsedFront = { surname: surname || undefined, firstNames: given || undefined, idNumber: (idno || undefined)?.replace?.(/\s+/g, ''), dob: dob || undefined };
+          }
+        } catch {}
+        if (input.docSource === 'application') {
+          await saveDocumentOcr(front!.id, 'ANALYZE_DOCUMENT', ocr as any);
+        }
+        const upper = (ocr.text || '').toUpperCase();
+        if (upper.includes('DRIVING LICENCE') || upper.includes('DRIVER') || upper.includes('LICENCE NO')) {
+          const pd = parseDriver(ocr.text);
+          parsedFront = { ...parsedFront, surname: pd.surname, firstNames: pd.firstNames, idNumber: pd.idNumber ?? pd.licenceNumber, dob: pd.dob, country: pd.country };
+        } else {
+          const pf = parseFront(ocr.text);
+          parsedFront = { ...parsedFront, surname: parsedFront.surname || pf.surname, firstNames: parsedFront.firstNames || pf.firstNames, idNumber: parsedFront.idNumber || pf.idNumber, dob: parsedFront.dob || pf.dob, country: pf.country };
+        }
+        if (env.KYC_DEBUG) {
+          // eslint-disable-next-line no-console
+          console.log('[KYC_DEBUG] Parsed fields (front):', parsedFront);
+          // eslint-disable-next-line no-console
+          console.log('[KYC_DEBUG] OCR text (head 800):', (ocr.text || '').slice(0, 800));
+        }
+        return parsedFront;
+      })()
+    : Promise.resolve({} as typeof parsed);
+
+  const backOcrTask = (back && tempFiles[1])
+    ? (async () => {
+        const backPath = tempFiles[1]!;
+        const ocrb = await analyzeDocument({ kind: 'local', path: backPath });
+        if (input.docSource === 'application') {
+          await saveDocumentOcr(back!.id, 'ANALYZE_DOCUMENT', ocrb as any);
+        }
+        const pb = parseBack(ocrb.text);
+        if (env.KYC_DEBUG) {
+          // eslint-disable-next-line no-console
+          console.log('[KYC_DEBUG] Parsed fields (back):', pb);
+          // eslint-disable-next-line no-console
+          console.log('[KYC_DEBUG] OCR back text (head 800):', (ocrb.text || '').slice(0, 800));
+        }
+        return pb;
+      })()
+    : Promise.resolve({} as ReturnType<typeof parseBack>);
+
+  // Build face comparison task — checks precomputed cache first to skip Rekognition
+  const faceCompTask = (selfie && tempFiles[2])
+    ? (async () => {
+        const comps: Array<{ compared_to: 'id_front' | 'id_back' | 'id_hold'; similarity: number; passed: boolean }> = [];
+
+        // Check for precomputed id_front comparison
+        const cachedFront = (selfieDocId && idFrontDocId)
+          ? await QKycSessions.getCachedSelfieComparison(input.kycSessionId, 'id_front', selfieDocId, idFrontDocId)
+          : [];
+
+        if (cachedFront.length && cachedFront[0]) {
+          comps.push({ compared_to: 'id_front', similarity: cachedFront[0].similarity, passed: cachedFront[0].passed });
+          if (env.KYC_DEBUG) console.log('[KYC_DEBUG] Reusing cached id_front comparison:', cachedFront[0].similarity);
+        } else if (front && tempFiles[0]) {
+          const frontCompare = await compareFaces(
+            { kind: 'local', path: tempFiles[2]! },
+            { kind: 'local', path: tempFiles[0]! },
+            threshold
+          );
+          comps.push({ compared_to: 'id_front', ...frontCompare });
+          await QKycSessions.insertSelfieComparison(input.kycSessionId, 'id_front', frontCompare.similarity, threshold, frontCompare.passed);
+        }
+
+        // Check for precomputed id_hold comparison
+        const cachedHold = (selfieDocId && idHoldDocId)
+          ? await QKycSessions.getCachedSelfieComparison(input.kycSessionId, 'id_hold', selfieDocId, idHoldDocId)
+          : [];
+
+        if (cachedHold.length && cachedHold[0]) {
+          comps.push({ compared_to: 'id_hold', similarity: cachedHold[0].similarity, passed: cachedHold[0].passed });
+          if (env.KYC_DEBUG) console.log('[KYC_DEBUG] Reusing cached id_hold comparison:', cachedHold[0].similarity);
+        } else if (idHold && tempFiles[3]) {
+          const holdCompare = await compareFaces(
+            { kind: 'local', path: tempFiles[2]! },
+            { kind: 'local', path: tempFiles[3]! },
+            threshold
+          );
+          comps.push({ compared_to: 'id_hold', ...holdCompare });
+          await QKycSessions.insertSelfieComparison(input.kycSessionId, 'id_hold', holdCompare.similarity, threshold, holdCompare.passed);
+        }
+
+        return comps;
+      })()
+    : Promise.resolve([] as Array<{ compared_to: 'id_front' | 'id_back' | 'id_hold'; similarity: number; passed: boolean }>);
+
+  // Run all three in parallel
+  const [parsedFront, parsedBack, comparisons] = await Promise.all([frontOcrTask, backOcrTask, faceCompTask]);
+
+  // Merge OCR results
+  let parsed: { surname?: string | undefined; firstNames?: string | undefined; idNumber?: string | undefined; dob?: string | undefined; gender?: string | undefined; country?: string | undefined } = {
+    ...parsedFront,
+    dob: parsedFront.dob || parsedBack.dob,
+    gender: parsedBack.gender,
+    country: parsedFront.country || parsedBack.country,
+  };
+
   // Ensure we have an ID number
   if (!parsed.idNumber || String(parsed.idNumber).trim().length === 0) {
     const err: any = new Error('document_validation_failed');
@@ -511,45 +577,6 @@ export async function processIdentity(input: IdentityParseInput) {
     err.status = 422;
     err.details = { id_front: { documentType: 'ID_CARD', isValid: false, errors: ['missing_id_number'], warnings: [], hints: [], extractedFields: {} } };
     throw err;
-  }
-  
-  // Enhanced face comparisons: selfie vs id_front, id_back, id_hold
-  const comparisons: Array<{ compared_to: 'id_front' | 'id_back' | 'id_hold'; similarity: number; passed: boolean }> = [];
-
-  if (selfie && tempFiles[2]) {
-    // Compare selfie vs id_front
-    if (front && tempFiles[0]) {
-      const frontCompare = await compareFaces(
-        { kind: 'local', path: tempFiles[2] },
-        { kind: 'local', path: tempFiles[0] },
-        env.FACE_MATCH_THRESHOLD
-      );
-      comparisons.push({ compared_to: 'id_front', ...frontCompare });
-    }
-    
-    // Note: ID back comparison removed - Namibian IDs don't have photos on the back
-    // Only text information (DOB, address, etc.) is present
-    
-    // Compare selfie vs id_hold
-    if (idHold && tempFiles[3]) {
-      const holdCompare = await compareFaces(
-        { kind: 'local', path: tempFiles[2] },
-        { kind: 'local', path: tempFiles[3] },
-        env.FACE_MATCH_THRESHOLD
-      );
-      comparisons.push({ compared_to: 'id_hold', ...holdCompare });
-    }
-    
-    // Save all comparisons
-    for (const comp of comparisons) {
-      await QKycSessions.insertSelfieComparison(
-        input.kycSessionId,
-        comp.compared_to,
-        comp.similarity,
-        env.FACE_MATCH_THRESHOLD,
-        comp.passed
-      );
-    }
   }
 
   // Cleanup temp files

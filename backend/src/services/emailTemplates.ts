@@ -363,54 +363,16 @@ export async function renderNewApplicationAdmin(data: NewApplicationAdminData): 
 
 export async function renderAccountLockout(data: AccountLockoutData): Promise<{ subject: string; html: string; text: string }> {
   const lockoutMinutes = Math.ceil((data.lockoutExpiresAt.getTime() - Date.now()) / (60 * 1000));
-  
-  // Simple HTML email (no template file needed for security alerts)
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Account Temporarily Locked</title>
-    </head>
-    <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-      <div style="background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin-bottom: 20px;">
-        <h2 style="color: #856404; margin: 0 0 10px 0;">⚠️ Account Temporarily Locked</h2>
-      </div>
-      
-      <p>Hello,</p>
-      
-      <p>Your account has been temporarily locked due to multiple failed login attempts.</p>
-      
-      <div style="background-color: #f8f9fa; border: 1px solid #dee2e6; border-radius: 4px; padding: 15px; margin: 20px 0;">
-        <p style="margin: 5px 0;"><strong>Lock Duration:</strong> ${lockoutMinutes} minutes</p>
-        <p style="margin: 5px 0;"><strong>Unlock Time:</strong> ${data.lockoutExpiresAt.toLocaleString()}</p>
-        <p style="margin: 5px 0;"><strong>IP Address:</strong> ${data.ipAddress}</p>
-      </div>
-      
-      <h3 style="color: #dc3545;">Why was my account locked?</h3>
-      <p>After 5 unsuccessful login attempts within 15 minutes, we temporarily lock accounts to protect against unauthorized access.</p>
-      
-      <h3 style="color: #28a745;">What should I do?</h3>
-      <ul>
-        <li>Wait ${lockoutMinutes} minutes for the lockout to expire automatically</li>
-        <li>Make sure you're using the correct password</li>
-        <li>If you forgot your password, use the "Forgot Password" link on the login page</li>
-        <li>If you didn't attempt to log in, contact support immediately</li>
-      </ul>
-      
-      <div style="background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin: 20px 0;">
-        <p style="margin: 0;"><strong>⚠️ Security Tip:</strong> If this wasn't you, someone may be trying to access your account. We recommend changing your password immediately after the lockout expires.</p>
-      </div>
-      
-      <p style="color: #6c757d; font-size: 12px; margin-top: 30px; padding-top: 20px; border-top: 1px solid #dee2e6;">
-        This is an automated security notification from ${data.brandName || 'NedAccess'}.<br>
-        ${data.footerText || 'Powered by Nedbank Namibia'}
-      </p>
-    </body>
-    </html>
-  `;
-  
+  const template = loadTemplate('account-lockout-content');
+  const html = template({
+    lockoutMinutes,
+    lockoutExpiresAt: data.lockoutExpiresAt.toLocaleString(),
+    ipAddress: data.ipAddress,
+    emailType: data.emailType || 'SECURITY ALERT',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+  });
+
   const text = `
 Account Temporarily Locked
 
@@ -420,8 +382,7 @@ Lock Duration: ${lockoutMinutes} minutes
 Unlock Time: ${data.lockoutExpiresAt.toLocaleString()}
 IP Address: ${data.ipAddress}
 
-Why was my account locked?
-After 5 unsuccessful login attempts within 15 minutes, we temporarily lock accounts to protect against unauthorized access.
+After 5 unsuccessful login attempts within 15 minutes, accounts are automatically locked to protect against unauthorised access.
 
 What should I do?
 - Wait ${lockoutMinutes} minutes for the lockout to expire automatically
@@ -429,13 +390,13 @@ What should I do?
 - If you forgot your password, use the "Forgot Password" link on the login page
 - If you didn't attempt to log in, contact support immediately
 
-Security Tip: If this wasn't you, someone may be trying to access your account. We recommend changing your password immediately after the lockout expires.
-  `;
-  
+Security Tip: If this wasn't you, someone may be trying to access your account. We recommend changing your password as soon as the lockout expires.
+  `.trim();
+
   return {
     subject: '⚠️ Account Temporarily Locked - Security Alert',
     html,
-    text
+    text,
   };
 }
 
@@ -484,45 +445,16 @@ export interface AccountExistsData {
  * SECURITY: This email is sent privately to the existing user to prevent enumeration.
  */
 export async function renderAccountExists(data: AccountExistsData): Promise<{ subject: string; html: string; text: string }> {
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Account Registration Attempt</title>
-    </head>
-    <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-      <div style="background-color: #d1ecf1; border-left: 4px solid #17a2b8; padding: 15px; margin-bottom: 20px;">
-        <h2 style="color: #0c5460; margin: 0 0 10px 0;">Account Registration Attempt</h2>
-      </div>
-      
-      <p>Hello,</p>
-      
-      <p>Someone tried to create a new account using your email address (<strong>${data.email}</strong>), but you already have an account with us.</p>
-      
-      <h3 style="color: #17a2b8;">Was this you?</h3>
-      
-      <p>If you were trying to register:</p>
-      <ul>
-        <li>You don't need to create a new account</li>
-        <li><a href="${data.loginUrl}" style="color: #0d6efd;">Log in to your existing account</a></li>
-        <li>If you forgot your password, <a href="${data.resetPasswordUrl}" style="color: #0d6efd;">reset it here</a></li>
-      </ul>
-      
-      <div style="background-color: #f8d7da; border-left: 4px solid #dc3545; padding: 15px; margin: 20px 0;">
-        <p style="margin: 0;"><strong>🔒 Wasn't you?</strong><br>
-        No need to worry - your account remains secure. The person who attempted this registration <strong>cannot access your account</strong>. However, if you're concerned, you can change your password as a precaution.</p>
-      </div>
-      
-      <p style="color: #6c757d; font-size: 12px; margin-top: 30px; padding-top: 20px; border-top: 1px solid #dee2e6;">
-        This is an automated security notification from ${data.brandName || 'NedAccess'}.<br>
-        ${data.footerText || 'Powered by Nedbank Namibia'}
-      </p>
-    </body>
-    </html>
-  `;
-  
+  const template = loadTemplate('account-exists-content');
+  const html = template({
+    email: data.email,
+    loginUrl: data.loginUrl,
+    resetPasswordUrl: data.resetPasswordUrl,
+    emailType: data.emailType || 'SECURITY NOTIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+  });
+
   const text = `
 Account Registration Attempt
 
@@ -538,15 +470,15 @@ If you were trying to register:
 - If you forgot your password, reset it at: ${data.resetPasswordUrl}
 
 Wasn't you?
-No need to worry - your account remains secure. The person who attempted this registration cannot access your account.
+No need to worry - your account remains secure. The person who attempted this registration cannot access your account. As a precaution, you may wish to change your password.
 
 This is an automated security notification from ${data.brandName || 'NedAccess'}.
-  `;
-  
+  `.trim();
+
   return {
     subject: 'Account Registration Attempt - Action May Be Required',
     html,
-    text
+    text,
   };
 }
 

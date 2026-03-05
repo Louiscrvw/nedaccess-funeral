@@ -8,9 +8,12 @@ interface CameraCaptureProps {
   onCapture: (file: File) => void;
   title?: string;
   facingMode?: 'user' | 'environment';
+  /** When true, hides the upload-from-gallery button and disables the file-picker fallback.
+   *  Use for user-facing KYC capture to enforce live photos only. Agents leave this false. */
+  disableFileUpload?: boolean;
 }
 
-export function CameraCapture({ open, onClose, onCapture, title = 'Capture Photo', facingMode = 'environment' }: CameraCaptureProps) {
+export function CameraCapture({ open, onClose, onCapture, title = 'Capture Photo', facingMode = 'environment', disableFileUpload = false }: CameraCaptureProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -195,7 +198,7 @@ export function CameraCapture({ open, onClose, onCapture, title = 'Capture Photo
             }}
           >
             {error ? (
-              // Show upload fallback when camera fails
+              // Camera error fallback
               <Box
                 sx={{
                   display: 'flex',
@@ -207,35 +210,50 @@ export function CameraCapture({ open, onClose, onCapture, title = 'Capture Photo
                   p: 4
                 }}
               >
-                <Upload sx={{ fontSize: 80, mb: 2, opacity: 0.7 }} />
-                <Typography variant="h6" sx={{ mb: 2 }}>
-                  Camera Not Available
-                </Typography>
-                <Typography variant="body2" sx={{ mb: 3, opacity: 0.8 }}>
-                  Please upload a photo from your device instead
-                </Typography>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  style={{ display: 'none' }}
-                  onChange={handleFileSelect}
-                />
-                <IconButton
-                  onClick={() => fileInputRef.current?.click()}
-                  sx={{
-                    bgcolor: 'white',
-                    color: 'black',
-                    px: 3,
-                    py: 1,
-                    '&:hover': {
-                      bgcolor: 'rgba(255, 255, 255, 0.9)'
-                    }
-                  }}
-                >
-                  <Upload sx={{ mr: 1 }} />
-                  Choose Photo
-                </IconButton>
+                {disableFileUpload ? (
+                  // Users must use the live camera — no file upload allowed
+                  <>
+                    <Typography variant="h6" sx={{ mb: 2 }}>
+                      Camera Not Available
+                    </Typography>
+                    <Typography variant="body2" sx={{ mb: 3, opacity: 0.8 }}>
+                      Please allow camera access to continue. File uploads are not permitted for identity verification.
+                    </Typography>
+                    <IconButton
+                      onClick={() => { setError(null); startCamera(); }}
+                      sx={{ bgcolor: 'white', color: 'black', px: 3, py: 1, '&:hover': { bgcolor: 'rgba(255,255,255,0.9)' } }}
+                    >
+                      <CameraAlt sx={{ mr: 1 }} />
+                      Retry Camera
+                    </IconButton>
+                  </>
+                ) : (
+                  // Agent / non-restricted mode — allow file upload fallback
+                  <>
+                    <Upload sx={{ fontSize: 80, mb: 2, opacity: 0.7 }} />
+                    <Typography variant="h6" sx={{ mb: 2 }}>
+                      Camera Not Available
+                    </Typography>
+                    <Typography variant="body2" sx={{ mb: 3, opacity: 0.8 }}>
+                      Please upload a photo from your device instead
+                    </Typography>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="user"
+                      style={{ display: 'none' }}
+                      onChange={handleFileSelect}
+                    />
+                    <IconButton
+                      onClick={() => fileInputRef.current?.click()}
+                      sx={{ bgcolor: 'white', color: 'black', px: 3, py: 1, '&:hover': { bgcolor: 'rgba(255,255,255,0.9)' } }}
+                    >
+                      <Upload sx={{ mr: 1 }} />
+                      Choose Photo
+                    </IconButton>
+                  </>
+                )}
               </Box>
             ) : (
               <>
@@ -299,26 +317,30 @@ export function CameraCapture({ open, onClose, onCapture, title = 'Capture Photo
                 alignItems: 'center'
               }}
             >
-            {/* Upload from file */}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              style={{ display: 'none' }}
-              onChange={handleFileSelect}
-            />
-            <IconButton
-              onClick={() => fileInputRef.current?.click()}
-              sx={{
-                bgcolor: 'rgba(255, 255, 255, 0.2)',
-                color: 'white',
-                '&:hover': {
-                  bgcolor: 'rgba(255, 255, 255, 0.3)'
-                }
-              }}
-            >
-              <Upload />
-            </IconButton>
+            {/* Upload from file — hidden for users (disableFileUpload), visible for agents */}
+            {!disableFileUpload && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={handleFileSelect}
+                />
+                <IconButton
+                  onClick={() => fileInputRef.current?.click()}
+                  sx={{
+                    bgcolor: 'rgba(255, 255, 255, 0.2)',
+                    color: 'white',
+                    '&:hover': {
+                      bgcolor: 'rgba(255, 255, 255, 0.3)'
+                    }
+                  }}
+                >
+                  <Upload />
+                </IconButton>
+              </>
+            )}
 
             {/* Capture button */}
             <IconButton

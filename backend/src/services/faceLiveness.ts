@@ -10,12 +10,11 @@ import {
   type CreateFaceLivenessSessionCommandOutput,
   type GetFaceLivenessSessionResultsCommandOutput,
 } from '@aws-sdk/client-rekognition';
-import { getRekognition, getSTS } from '../config/aws';
+import { getRekognition, getSTS, getRegion } from '../config/aws';
 import { AssumeRoleCommand } from '@aws-sdk/client-sts';
 import { env } from '../config/env';
 import { retryWithBackoff, getAwsErrorMessage } from '../utils/awsErrorHandler';
-import { compareFaceBytesToLocal } from './rekognition';
-import { decryptPath } from './paths';
+import { compareFaceBytes } from './rekognition';
 import { getAwsConfig } from './awsConfig';
 
 export interface LivenessCredentials {
@@ -68,13 +67,16 @@ export class FaceLivenessService {
     console.log(`[Face Liveness] Creating session for user ${userId}`);
 
     try {
+      // Get region from aws_credentials table (authoritative source)
+      const region = await getRegion();
+
       // Get credentials for session creation
       const creationCreds = await this.getCreationCredentials();
 
       // Create Rekognition client with creation credentials
       const { RekognitionClient } = await import('@aws-sdk/client-rekognition');
       const tempRekognition = new RekognitionClient({
-        region: env.AWS_REGION,
+        region,
         credentials: {
           accessKeyId: creationCreds.accessKeyId,
           secretAccessKey: creationCreds.secretAccessKey,
@@ -106,7 +108,7 @@ export class FaceLivenessService {
 
       return {
         sessionId,
-        region: env.AWS_REGION,
+        region,
         credentials: sessionCreds,
       };
 
@@ -210,7 +212,6 @@ export class FaceLivenessService {
     const results: ComparisonResults = {};
 
     try {
-      // Get user ID from KYC session
       const { kycSessions: QKycSessions, kycDocuments: QKycDocs } = await import('../queries');
       const sessions = await QKycSessions.getKycSessionWithUserId(kycSessionId);
 
@@ -220,23 +221,33 @@ export class FaceLivenessService {
 
       const userId = sessions[0].user_id;
 
-      // Compare against selfie
-      const selfie = await QKycDocs.getKycSelfieFilePath(userId);
+      // Save reference image as a permanent KYC document record
+      try {
+        await QKycDocs.insertLivenessReferenceImage({
+          userId,
+          kycSessionId,
+          fileContent: Buffer.from(referenceImageBytes),
+        });
+        console.log(`✅ [Face Liveness] Reference image saved for user ${userId}`);
+      } catch (saveErr: any) {
+        console.error(`⚠️ [Face Liveness] Failed to save reference image (non-fatal):`, saveErr.message);
+      }
 
-      if (selfie.length) {
-        const selfiePath = decryptPath(selfie[0].file_path);
-        const comparison = await compareFaceBytesToLocal(
-          referenceImageBytes,
-          selfiePath,
+      // Compare reference image against selfie-holding-ID (kyc_id_hold)
+      // Use Uint8Array copies — compareFaceBytes zeroes both buffers after use for security,
+      // so we must not reuse the same referenceImageBytes object across multiple calls.
+      const idHoldRows = await QKycDocs.getIdHoldContentByUserId(userId);
+      if (idHoldRows.length && idHoldRows[0]?.file_content) {
+        const targetBytes = Buffer.from(idHoldRows[0].file_content);
+        const comparison = await compareFaceBytes(
+          new Uint8Array(referenceImageBytes),
+          targetBytes,
           env.FACE_MATCH_THRESHOLD
         );
-
         results.selfie = {
           similarity: comparison.similarity,
           passed: comparison.passed,
         };
-
-        // Store comparison result
         await QKycSessions.insertSelfieComparison(
           kycSessionId,
           'liveness_reference',
@@ -244,27 +255,24 @@ export class FaceLivenessService {
           env.FACE_MATCH_THRESHOLD,
           comparison.passed
         );
-
-        console.log(`✅ [Face Liveness] Selfie comparison: similarity=${comparison.similarity}%, passed=${comparison.passed}`);
+        console.log(`✅ [Face Liveness] id_hold comparison: similarity=${comparison.similarity}%, passed=${comparison.passed}`);
+      } else {
+        console.warn(`⚠️ [Face Liveness] No kyc_id_hold document found for user ${userId}`);
       }
 
-      // Compare against ID front
-      const idFront = await QKycDocs.getIdFrontFilePathBySession(kycSessionId);
-
-      if (idFront.length) {
-        const idFrontPath = decryptPath(idFront[0].file_path);
-        const comparison = await compareFaceBytesToLocal(
-          referenceImageBytes,
-          idFrontPath,
+      // Compare reference image against ID front (kyc_id_front)
+      const idFrontRows = await QKycDocs.getIdFrontContentByUserId(userId);
+      if (idFrontRows.length && idFrontRows[0]?.file_content) {
+        const targetBytes = Buffer.from(idFrontRows[0].file_content);
+        const comparison = await compareFaceBytes(
+          new Uint8Array(referenceImageBytes),
+          targetBytes,
           env.FACE_MATCH_ID_THRESHOLD
         );
-
         results.idFront = {
           similarity: comparison.similarity,
           passed: comparison.passed,
         };
-
-        // Store comparison result
         await QKycSessions.insertSelfieComparison(
           kycSessionId,
           'id_front_liveness',
@@ -272,8 +280,9 @@ export class FaceLivenessService {
           env.FACE_MATCH_ID_THRESHOLD,
           comparison.passed
         );
-
-        console.log(`✅ [Face Liveness] ID front comparison: similarity=${comparison.similarity}%, passed=${comparison.passed}`);
+        console.log(`✅ [Face Liveness] id_front comparison: similarity=${comparison.similarity}%, passed=${comparison.passed}`);
+      } else {
+        console.warn(`⚠️ [Face Liveness] No kyc_id_front document found for user ${userId}`);
       }
 
       return results;
@@ -430,12 +439,27 @@ export class FaceLivenessService {
       const sts = await getSTS();
       const duration = env.LIVENESS_SESSION_DURATION_SECONDS;
 
+      // Scope down frontend credentials to StartFaceLivenessSession only.
+      // Even if these credentials leak (XSS / devtools), the attacker can only
+      // call StartFaceLivenessSession — not CompareFaces, SearchFaces, etc.
+      const scopedPolicy = JSON.stringify({
+        Version: '2012-10-17',
+        Statement: [
+          {
+            Effect: 'Allow',
+            Action: 'rekognition:StartFaceLivenessSession',
+            Resource: '*',
+          },
+        ],
+      });
+
       const result = await retryWithBackoff(
         async () => {
           return await sts.send(new AssumeRoleCommand({
             RoleArn: roleArn,
             RoleSessionName: `liveness-${sessionId}`,
             DurationSeconds: duration,
+            Policy: scopedPolicy,
           }));
         },
         { maxAttempts: 3 }

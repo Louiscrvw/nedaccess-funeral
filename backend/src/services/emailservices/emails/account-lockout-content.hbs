@@ -1,0 +1,42 @@
+<p>Hello,</p>
+
+<p>Your account has been <strong>temporarily locked</strong> due to multiple failed login attempts. This is an automatic security measure to protect your account from unauthorised access.</p>
+
+<div style="background: #fff3cd; padding: 20px; border-radius: 8px; border-left: 4px solid #f59e0b; margin: 24px 0;">
+  <p style="margin: 0 0 12px 0; font-weight: 600; color: #78350f; font-size: 15px;">⚠️ Lockout Details</p>
+  <table style="width: 100%; border-collapse: collapse; font-size: 14px; color: #374151;">
+    <tr>
+      <td style="padding: 4px 0; font-weight: 600; width: 140px;">Lock duration:</td>
+      <td style="padding: 4px 0;">{{lockoutMinutes}} minutes</td>
+    </tr>
+    <tr>
+      <td style="padding: 4px 0; font-weight: 600;">Unlocks at:</td>
+      <td style="padding: 4px 0;">{{lockoutExpiresAt}}</td>
+    </tr>
+    <tr>
+      <td style="padding: 4px 0; font-weight: 600;">IP address:</td>
+      <td style="padding: 4px 0; font-family: 'SF Mono', Monaco, Consolas, monospace; font-size: 13px;">{{ipAddress}}</td>
+    </tr>
+  </table>
+</div>
+
+<div style="background: #f0f9ff; padding: 20px; border-radius: 8px; border-left: 4px solid #10a867; margin: 24px 0;">
+  <p style="margin: 0 0 8px 0; font-weight: 600; color: #006341;">What should I do?</p>
+  <ul style="margin: 0; padding-left: 20px; color: #374151; font-size: 14px; line-height: 1.8;">
+    <li>Wait <strong>{{lockoutMinutes}} minutes</strong> — the lock will expire automatically</li>
+    <li>Make sure you are using the correct email and password</li>
+    <li>If you have forgotten your password, use the <strong>Forgot Password</strong> link on the login page</li>
+    <li>If you did not attempt to log in, contact support immediately</li>
+  </ul>
+</div>
+
+<div style="background: #fef2f2; padding: 16px; border-radius: 8px; border-left: 4px solid #ef4444; margin: 24px 0;">
+  <p style="margin: 0; color: #991b1b; font-size: 14px; font-weight: 600;">🔒 Security tip</p>
+  <p style="margin: 8px 0 0 0; color: #991b1b; font-size: 14px;">
+    If this was not you, someone may be trying to access your account. We recommend changing your password as soon as the lockout expires.
+  </p>
+</div>
+
+<p style="color: #6b7280; font-size: 14px; margin-top: 24px;">
+  After 5 unsuccessful login attempts within 15 minutes, accounts are automatically locked to protect against unauthorised access. This is an automated security notification.
+</p>

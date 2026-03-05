@@ -7,7 +7,22 @@ import { logger } from '../utils/logger';
 import { isTokenRevoked } from '../services/tokenRevocation';
 import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 
+const MOBILE_JWT_AUDIENCE = 'mobile_kyc';
+
 export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
+  // Accept scoped mobile_kyc_access cookie (set during mobile handoff authenticate)
+  const mobileKycCookie = req.cookies?.mobile_kyc_access as string | undefined;
+  if (mobileKycCookie) {
+    try {
+      const claims = jwt.verify(mobileKycCookie, env.JWT_SECRET, { audience: MOBILE_JWT_AUDIENCE }) as any;
+      req.user = { id: String(claims.sub), roles: ['user'] };
+      (req as any).mobileKycSessionId = claims.kycSessionId;
+      return next();
+    } catch {
+      // Invalid mobile token — fall through to normal auth
+    }
+  }
+
   // Prefer JWT cookie or Authorization: Bearer
   const bearer = ((req.headers['authorization'] as string) || '').startsWith('Bearer ')
     ? (req.headers['authorization'] as string).slice(7)
