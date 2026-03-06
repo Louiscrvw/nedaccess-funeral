@@ -702,6 +702,21 @@ export function useKycSession(setKycPassed: () => void) {
     }
   };
 
+  const hydrateUploadedDocs = (docs: {
+    id_front?: number | null;
+    id_back?: number | null;
+    selfie?: number | null;
+    id_hold?: number | null;
+  }) => {
+    setUploadedDocs(prev => ({
+      ...prev,
+      ...(docs.id_front != null && { id_front: docs.id_front }),
+      ...(docs.id_back  != null && { id_back:  docs.id_back  }),
+      ...(docs.selfie   != null && { selfie:   docs.selfie   }),
+      ...(docs.id_hold  != null && { id_hold:  docs.id_hold  }),
+    } as any));
+  };
+
   return {
     // state
     sessionId,
@@ -752,6 +767,7 @@ export function useKycSession(setKycPassed: () => void) {
     commitHold,
     commitAllStaged,
     startVerification,
+    hydrateUploadedDocs,
     resetUploads,
     resetSession,
   } as const;

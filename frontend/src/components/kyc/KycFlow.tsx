@@ -568,30 +568,10 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
 
   // Liveliness bypassed
 
-  // draft persistence
+  // Purge any stale draft left by the old localStorage persistence mechanism
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem('kyc_draft');
-      if (raw) {
-        const d = JSON.parse(raw);
-        // Don't restore terminal states (exit, result_success, result_error, result_pending_review)
-        if (d?.state && !['exit', 'result_success', 'result_error', 'result_pending_review'].includes(d.state)) {
-          setState(d.state);
-        }
-        if (d?.doc_type) setDocType(d.doc_type);
-      }
-    } catch {}
+    try { localStorage.removeItem('kyc_draft'); } catch {}
   }, []);
-  useEffect(() => {
-    try { 
-      // Clear draft on terminal states
-      if (['exit', 'result_success', 'result_error', 'result_pending_review'].includes(state)) {
-        localStorage.removeItem('kyc_draft');
-      } else {
-        localStorage.setItem('kyc_draft', JSON.stringify({ state, doc_type: docType })); 
-      }
-    } catch {}
-  }, [state, docType]);
 
   // Auto-scroll to top on state changes (mobile UX)
   useEffect(() => {
@@ -907,7 +887,20 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         {kycSessionId ? (
           <MobileHandoffQR
             kycSessionId={kycSessionId}
-            onComplete={() => {
+            onComplete={async () => {
+              try {
+                const { data } = await KycApi.getCurrentSession();
+                if (data?.documents) {
+                  session.hydrateUploadedDocs({
+                    id_front: data.documents.idFront,
+                    id_back:  data.documents.idBack,
+                    selfie:   data.documents.selfie,
+                    id_hold:  data.documents.idHold,
+                  });
+                }
+              } catch {
+                // Non-fatal — backend guard will provide a clear error at submit time
+              }
               setShowMobileHandoff(false);
               setState('identity_entry');
             }}
@@ -1484,7 +1477,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     return (
       <Shell
         title="Postal Address"
-        description="Step 9 of 11"
+        description="Where should we send your correspondence?"
         primary="Continue"
         onPrimary={() => setState('contact_entry')}
         primaryDisabled={!isValid}
@@ -1494,19 +1487,10 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         getCurrentStep={getCurrentStep}
         getProgressPercentage={getProgressPercentage}
       >
-        <Box sx={{ width: '100%', maxWidth: 600, mx: 'auto' }}>
-          <Typography variant="h5" sx={{ mb: 1, fontWeight: 600 }}>
-            Postal Address
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-            Where should we send your correspondence?
-          </Typography>
-          
-          <PostalAddressEntryStep 
-            data={postalAddressData} 
-            onChange={setPostalAddressData}
-          />
-        </Box>
+        <PostalAddressEntryStep 
+          data={postalAddressData} 
+          onChange={setPostalAddressData}
+        />
       </Shell>
     );
   }
@@ -1538,12 +1522,24 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
 
   // NEW: Employment Entry Step (Required)
   if (state === 'employment_entry') {
-    const isValid = !!employmentData.employmentStatus;
-    
+    const isEmployedStatus = employmentData.employmentStatus === 'EMPLOYED' || employmentData.employmentStatus === 'SELF_EMPLOYED';
+    const anySourceOfFunds = employmentData.srcfundsSalary || employmentData.srcfundsBusiness ||
+      employmentData.srcfundsInvestment || employmentData.srcfundsPension || employmentData.srcfundsOther;
+    const isValid = !!employmentData.employmentStatus &&
+      !!anySourceOfFunds &&
+      (!employmentData.srcfundsOther || !!employmentData.srcfundsOtherDescription?.trim()) &&
+      (!isEmployedStatus || (
+        !!employmentData.occupation &&
+        !!employmentData.designation &&
+        !!employmentData.employerName &&
+        !!employmentData.incomeFrequency &&
+        !!employmentData.totalMonthlyIncome
+      ));
+
     return (
       <Shell
         title="Employment Information"
-        description="Step 11 of 11"
+        description="Your employment details are required for compliance purposes."
         primary="Continue to Review"
         onPrimary={() => setState('review')}
         primaryDisabled={!isValid}

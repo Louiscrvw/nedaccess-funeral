@@ -98,26 +98,17 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
 
   const isEmployed = data.employmentStatus === 'EMPLOYED' || data.employmentStatus === 'SELF_EMPLOYED';
 
+  const anySourceOfFunds = data.srcfundsSalary || data.srcfundsBusiness || data.srcfundsInvestment || data.srcfundsPension || data.srcfundsOther;
+
   return (
     <Box sx={{ width: '100%', maxWidth: 600, mx: 'auto' }}>
-      <Typography variant="h5" sx={{ mb: 1, fontWeight: 600 }}>
-        Employment Information (Required)
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        Please provide your employment status for compliance purposes
-      </Typography>
-
-      <Alert severity="info" sx={{ mb: 3 }}>
-        At minimum, please select your employment status below.
-      </Alert>
-
       <Stack spacing={3}>
         <FormControl fullWidth size="small" required>
-          <InputLabel>Employment Status</InputLabel>
+          <InputLabel>Employment Status *</InputLabel>
           <Select
             value={data.employmentStatus || ''}
             onChange={(e) => handleChange('employmentStatus', e.target.value)}
-            label="Employment Status"
+            label="Employment Status *"
           >
             {employmentStatusOptions.map(opt => (
               <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
@@ -129,6 +120,7 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
           <>
             <TextField
               fullWidth
+              required
               label="Occupation"
               value={data.occupation || ''}
               onChange={(e) => handleChange('occupation', e.target.value)}
@@ -142,26 +134,26 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
               value={designationOptions.find(o => o.value === data.designation) || null}
               onChange={(_, selected) => handleChange('designation', selected?.value || '')}
               renderInput={(params) => (
-                <TextField {...params} label="Designation (select one that best matches your occupation)" size="small" />
+                <TextField {...params} required label="Designation" helperText="Select the one that best matches your occupation" size="small" />
               )}
             />
 
             <TextField
               fullWidth
+              required
               label="Employer Name"
               value={data.employerName || ''}
               onChange={(e) => handleChange('employerName', e.target.value)}
               size="small"
             />
 
-            <FormControl fullWidth size="small">
-              <InputLabel>Income Frequency</InputLabel>
+            <FormControl fullWidth size="small" required>
+              <InputLabel>Income Frequency *</InputLabel>
               <Select
                 value={data.incomeFrequency || ''}
                 onChange={(e) => handleChange('incomeFrequency', e.target.value)}
-                label="Income Frequency"
+                label="Income Frequency *"
               >
-                <MenuItem value="">Select frequency</MenuItem>
                 {incomeFrequencyOptions.map(opt => (
                   <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
                 ))}
@@ -170,6 +162,7 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
 
             <TextField
               fullWidth
+              required
               label="Total Monthly Income"
               type="number"
               value={data.totalMonthlyIncome || ''}
@@ -184,12 +177,17 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
 
         {/* Source of Funds */}
         <Box>
-          <Typography variant="subtitle2" sx={{ mb: 1 }}>
-            Source of Funds
+          <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+            Source of Funds *
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Select all that apply
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            Select all that apply (at least one required)
           </Typography>
+          {!anySourceOfFunds && data.employmentStatus && (
+            <Alert severity="warning" sx={{ mb: 1, py: 0.5 }}>
+              Please select at least one source of funds.
+            </Alert>
+          )}
 
           <Stack spacing={1}>
             <FormControlLabel
@@ -241,6 +239,7 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
             {data.srcfundsOther && (
               <TextField
                 fullWidth
+                required
                 label="Please describe other source"
                 value={data.srcfundsOtherDescription || ''}
                 onChange={(e) => handleChange('srcfundsOtherDescription', e.target.value)}

@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import {
   Box,
   TextField,
-  Typography,
   Stack,
   FormControl,
   InputLabel,
@@ -99,13 +98,6 @@ export default function PostalAddressEntryStep({ data, onChange }: PostalAddress
 
   return (
     <Box sx={{ width: '100%', maxWidth: 600, mx: 'auto' }}>
-      <Typography variant="h5" sx={{ mb: 1, fontWeight: 600 }}>
-        Your Postal Address
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        Provide your postal address for correspondence
-      </Typography>
-
       <Stack spacing={3}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
           <FormControl fullWidth size="small" required>

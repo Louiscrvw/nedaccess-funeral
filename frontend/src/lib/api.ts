@@ -893,6 +893,11 @@ export const KycApi = {
   
   // Create a user-scoped KYC session (no applicationId needed)
   createSession: () => api.post('/kyc/sessions', {}),
+  // Get the current active KYC session with attached document IDs
+  getCurrentSession: () => api.get<{
+    id: number;
+    documents: { selfie: number | null; idFront: number | null; idBack: number | null; idHold: number | null };
+  }>('/kyc/sessions/current'),
   // Set the document type for this session
   setType: (sessionId: number | string, documentType: 'ID_CARD'|'DRIVER_LICENCE'|'PASSPORT') =>
     api.post(`/kyc/sessions/${sessionId}/type`, { documentType }),
