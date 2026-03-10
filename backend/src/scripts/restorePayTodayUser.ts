@@ -4,9 +4,16 @@ import { audit } from '../services/audit';
 /**
  * One-time script to restore a PayToday user that was deleted before the restoration system
  * PayToday users don't need passwords - they authenticate via Keycloak
+ *
+ * Usage: ts-node restorePayTodayUser.ts <email>
  */
 async function restorePayTodayUser() {
-  const originalEmail = 'brendus.devilliers@gmail.com';
+  const originalEmail = process.argv[2];
+  if (!originalEmail) {
+    console.error('[RESTORE] ERROR: Email argument is required.');
+    console.error('Usage: ts-node restorePayTodayUser.ts <email>');
+    process.exit(1);
+  }
   
   try {
     if (!AppDataSource.isInitialized) {

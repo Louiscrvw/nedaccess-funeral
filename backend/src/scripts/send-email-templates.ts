@@ -4,7 +4,11 @@ import { config } from '../config/config';
 async function sendAllEmailTemplates() {
   console.log('📧 Sending all email templates...\n');
 
-  const testEmail = config.email.testEmailTo || 'barend.devilliers@crvw.com.na';
+  const testEmail = config.email.testEmailTo;
+  if (!testEmail) {
+    console.error('❌ TEST_EMAIL_TO is not configured. Set it in your .env file.');
+    process.exit(1);
+  }
   const frontendUrl = config.urls.frontend || config.urls.nextPublicApi || 'http://localhost:3000';
 
   if (!config.email.apiKey && !config.email.sendgrid.apiKey) {

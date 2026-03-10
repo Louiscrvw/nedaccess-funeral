@@ -60,6 +60,9 @@ Thumbs.db
 *.temp
 .cache/
 
+# Database dumps / backups
+*.sql
+
 # PM2
 .pm2/
 ecosystem.config.js.rendered

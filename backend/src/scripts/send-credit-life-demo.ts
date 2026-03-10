@@ -4,7 +4,12 @@ import { sendMail } from '../services/mailer';
 async function sendDemoEmail() {
   console.log('📧 Sending Credit Life Lead demo email...\n');
 
-  const recipientEmail = 'barend.devilliers@crvw.com.na';
+  const recipientEmail = process.argv[2];
+  if (!recipientEmail) {
+    console.error('❌ Recipient email argument is required.');
+    console.error('Usage: ts-node send-credit-life-demo.ts <email>');
+    process.exit(1);
+  }
 
   const demoData: CreditLifeLeadData = {
     firstName: 'John',
