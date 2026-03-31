@@ -74,9 +74,50 @@ export async function insertKycCertificateDocument(userId: number, fileContent: 
  * @param userId - User ID
  * @returns Array of document rows with id, doc_key, mime_type, size_bytes, created_at, capture_metadata
  */
+/**
+ * Get KYC documents for a user, filtered to only the most meaningful session:
+ *   1. PASSED session docs (authoritative — what enabled the user)
+ *   2. PENDING_REVIEW session docs (awaiting manual review)
+ *   3. Current active session docs (CREATED / PENDING / PROCESSING — in-flight attempt)
+ * Documents from failed/expired sessions are never returned so the admin/agent view
+ * does not fill up with junk from previous attempts.
+ */
 export async function getUserKycDocuments(userId: string | number) {
   return runQuery<any>(
-    'SELECT id, doc_key, mime_type, size_bytes, created_at, capture_metadata FROM kyc_documents WHERE user_id=@0 ORDER BY created_at DESC',
+    `SELECT kd.id, kd.doc_key, kd.mime_type, kd.size_bytes, kd.created_at, kd.capture_metadata
+     FROM kyc_documents kd
+     WHERE kd.user_id = @0
+       AND kd.id IN (
+         /* Docs attached to the single highest-priority session for this user */
+         SELECT all_refs.doc_id
+         FROM (
+           SELECT ks.id_front_doc_id AS doc_id, ks.id AS session_id
+             FROM kyc_sessions ks WHERE ks.user_id = @0 AND ks.id_front_doc_id IS NOT NULL
+           UNION ALL
+           SELECT ks.id_back_doc_id,  ks.id FROM kyc_sessions ks WHERE ks.user_id = @0 AND ks.id_back_doc_id  IS NOT NULL
+           UNION ALL
+           SELECT ks.selfie_doc_id,   ks.id FROM kyc_sessions ks WHERE ks.user_id = @0 AND ks.selfie_doc_id   IS NOT NULL
+           UNION ALL
+           SELECT ks.id_hold_doc_id,  ks.id FROM kyc_sessions ks WHERE ks.user_id = @0 AND ks.id_hold_doc_id  IS NOT NULL
+         ) all_refs
+         WHERE all_refs.session_id = (
+           /* Pick the best session: PASSED > PENDING_REVIEW > active (CREATED/PENDING/PROCESSING) */
+           SELECT TOP 1 s2.id
+           FROM kyc_sessions s2
+           WHERE s2.user_id = @0
+             AND s2.status IN ('PASSED', 'PENDING_REVIEW', 'CREATED', 'PENDING', 'PROCESSING')
+             AND (s2.id_front_doc_id IS NOT NULL OR s2.id_back_doc_id IS NOT NULL
+                  OR s2.selfie_doc_id IS NOT NULL OR s2.id_hold_doc_id IS NOT NULL)
+           ORDER BY
+             CASE s2.status
+               WHEN 'PASSED'         THEN 1
+               WHEN 'PENDING_REVIEW' THEN 2
+               ELSE                       3
+             END ASC,
+             s2.created_at DESC
+         )
+       )
+     ORDER BY kd.created_at DESC`,
     [userId]
   );
 }
@@ -222,6 +263,36 @@ export async function insertKycDocumentLegacy(params: {
 export async function deleteUserKycDocuments(userId: string | number, runner?: QueryRunner) {
   return runQuery<any>(
     `DELETE FROM kyc_documents WHERE user_id = @0`,
+    [userId],
+    runner
+  );
+}
+
+/**
+ * Delete all KYC documents for a user that are NOT referenced by a PASSED or
+ * PENDING_REVIEW session.  Documents from successful KYC sessions are preserved.
+ * Call nullifyNonPassedSessionDocRefs() first to clear FK constraints.
+ * @param userId - User ID
+ * @param runner - Optional query runner for transactions
+ * @returns Delete result
+ */
+export async function deleteFailedKycDocumentsForUser(userId: string | number, runner?: QueryRunner) {
+  return runQuery<any>(
+    `DELETE FROM kyc_documents
+     WHERE user_id = @0
+       AND id NOT IN (
+         SELECT id_front_doc_id FROM kyc_sessions
+           WHERE user_id = @0 AND status IN ('PASSED', 'PENDING_REVIEW') AND id_front_doc_id IS NOT NULL
+         UNION
+         SELECT id_back_doc_id FROM kyc_sessions
+           WHERE user_id = @0 AND status IN ('PASSED', 'PENDING_REVIEW') AND id_back_doc_id IS NOT NULL
+         UNION
+         SELECT selfie_doc_id FROM kyc_sessions
+           WHERE user_id = @0 AND status IN ('PASSED', 'PENDING_REVIEW') AND selfie_doc_id IS NOT NULL
+         UNION
+         SELECT id_hold_doc_id FROM kyc_sessions
+           WHERE user_id = @0 AND status IN ('PASSED', 'PENDING_REVIEW') AND id_hold_doc_id IS NOT NULL
+       )`,
     [userId],
     runner
   );

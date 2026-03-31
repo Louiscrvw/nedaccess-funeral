@@ -3,8 +3,7 @@ import { agentKyc as QAgentKyc } from '../queries';
 import { withTransaction } from '../queries/base';
 import { audit } from './audit';
 import { env } from '../config/env';
-import { renderKycPassed } from './emailTemplates';
-import { sendMail } from './mailer';
+import { sendKycPassed as sendKycPassedNotification } from './notificationsService';
 import { config } from '../config/config';
 import { generateCertificate } from './certificate';
 import { normalizeIdentityData } from './normalizeIdentity';
@@ -84,8 +83,10 @@ export interface AddressData {
 }
 
 export interface EmploymentData {
+  incomeSources?: string[];  // array of income source keys; drives employmentStatus + srcfunds derivation
   employmentStatus?: string; // 'EMPLOYED' | 'SELF_EMPLOYED' | 'UNEMPLOYED' | 'RETIRED' | 'STUDENT'
   occupation?: string;
+  designation?: string;
   employerName?: string;
   incomeFrequency?: string; // 'MONTHLY' | 'WEEKLY' | 'ANNUALLY'
   totalMonthlyIncome?: number;
@@ -193,37 +194,24 @@ export class AgentKycService {
 
       // Step 8: Send KYC completion email to client
       try {
-        // Get client email
+        const { shouldSendClientEmail } = await import('./featureFlags');
         const clientInfo = await QAgentKyc.getUserEmail(clientUserId);
-        
         if (clientInfo.length) {
           const clientEmail = clientInfo[0].email;
-          
-          // Get agent name for email
-          const agentInfo = await QAgentKyc.getUserEmail(agentId);
-          
-          const agentName = agentInfo.length ? agentInfo[0].email : 'Nedbank Agent';
-          
-          // Render and send email
-          const emailResult = await renderKycPassed({
-            email: clientEmail,
-            kycSessionId: sessionId,
-            frontendUrl: config.urls.frontend,
-            agentVerified: true,
-            agentName: agentName,
-            agentId: agentId,
-            emailType: 'AGENT KYC VERIFICATION',
-            brandName: 'NedAccess',
-            footerText: 'Powered by Nedbank Namibia'
-          });
-          
-          await sendMail({
-            to: clientEmail,
-            subject: emailResult.subject,
-            html: emailResult.html,
-            text: emailResult.text,
-            from: config.email.sendgrid.fromEmail || config.email.fromAddress
-          });
+          if (await shouldSendClientEmail(clientEmail)) {
+            const agentInfo = await QAgentKyc.getUserEmail(agentId);
+            const agentName = agentInfo.length ? agentInfo[0].email : 'Nedbank Agent';
+
+            await sendKycPassedNotification({
+              email: clientEmail,
+              kycSessionId: sessionId,
+              agentVerified: true,
+              agentName,
+              agentId,
+            });
+          } else {
+            console.log(`[AGENT_KYC] Client email suppressed (default address or toggle off) for session ${sessionId}`);
+          }
         }
       } catch (emailError) {
         console.error('Error sending KYC completion email:', emailError);
@@ -455,36 +443,47 @@ export class AgentKycService {
       });
     }
     
-    // Create contact_details from client's user record
+    // Create/update contact_details — prefer agent-provided contactData, fall back to users.cell_phone
     const [clientUser] = await AppDataSource.query(
       'SELECT email, cell_phone FROM users WHERE id=@0',
       [userId]
     );
 
-    if (clientUser && (clientUser.email || clientUser.cell_phone)) {
+    {
       const { upsertContactDetails } = await import('./contactService');
-      
-      // Parse mobile number
+
       let countryCode = '+264';
-      let mobileNumber = clientUser.cell_phone;
-      
-      if (clientUser.cell_phone && clientUser.cell_phone.startsWith('+')) {
-        const match = clientUser.cell_phone.match(/^(\+\d{1,3})(.+)$/);
-        if (match) {
-          countryCode = match[1];
-          mobileNumber = match[2].replace(/\s+/g, '');
+      let mobileNumber = '';
+
+      if (contactData?.mobileNumber) {
+        // Agent explicitly captured mobile number during KYC wizard — use it
+        countryCode = contactData.mobileCountryCode || '+264';
+        mobileNumber = contactData.mobileNumber;
+      } else if (clientUser?.cell_phone) {
+        // Fall back to the phone number stored on the user record
+        mobileNumber = clientUser.cell_phone;
+        if (mobileNumber.startsWith('+')) {
+          const match = mobileNumber.match(/^(\+\d{1,3})(.+)$/);
+          if (match && match[1] && match[2]) {
+            countryCode = match[1];
+            mobileNumber = match[2].replace(/\s+/g, '');
+          }
         }
       }
-      
-      await upsertContactDetails(userId, {
-        ...(countryCode && { mobileCountryCode: countryCode }),
-        ...(mobileNumber && { mobileNumber: mobileNumber }),
-        ...(clientUser.email && { email: clientUser.email }),
-        allowEmail: true,
-        allowSms: true,
-        allowPhone: true,
-        allowDirectMail: false
-      });
+
+      const emailToUse = contactData?.email || clientUser?.email;
+
+      if (mobileNumber || emailToUse) {
+        await upsertContactDetails(userId, {
+          ...(countryCode && { mobileCountryCode: countryCode }),
+          ...(mobileNumber && { mobileNumber }),
+          ...(emailToUse && { email: emailToUse }),
+          allowEmail: contactData?.allowEmail ?? true,
+          allowSms: contactData?.allowSms ?? true,
+          allowPhone: contactData?.allowPhone ?? true,
+          allowDirectMail: contactData?.allowDirectMail ?? false
+        });
+      }
     }
     
     // Create/Update employment details if provided
@@ -499,8 +498,10 @@ export class AgentKycService {
         srcfundsPension: employmentData.srcfundsPension ?? false,
         srcfundsOther: employmentData.srcfundsOther ?? false,
       };
+      if (employmentData.incomeSources !== undefined) empData.incomeSources = employmentData.incomeSources;
       if (employmentData.employmentStatus !== undefined) empData.employmentStatus = employmentData.employmentStatus;
       if (employmentData.occupation !== undefined) empData.occupation = employmentData.occupation;
+      if (employmentData.designation !== undefined) empData.designation = employmentData.designation;
       if (employmentData.employerName !== undefined) empData.employerName = employmentData.employerName;
       if (employmentData.incomeFrequency !== undefined) empData.incomeFrequency = employmentData.incomeFrequency;
       if (employmentData.totalMonthlyIncome !== undefined) empData.totalMonthlyIncome = employmentData.totalMonthlyIncome;

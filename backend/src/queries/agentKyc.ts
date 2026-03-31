@@ -234,22 +234,42 @@ export async function getClientVerificationDetails(clientUserId: number | string
 			u.kyc_passed_at as kycPassedAt,
 			u.kyc_valid_until as kycValidUntil,
 			u.onboarded_by_agent_id as onboardedByAgentId,
-			-- Agent name (if client has an agent)
+			-- Agent name (if client was onboarded by an agent)
 			agent.first_name + ' ' + agent.last_name as onboardedByAgentName,
-			-- Identity fields (only columns that exist in DB)
+			-- KYC session (document type lives here)
+			ks.document_type as documentType,
+			-- Identity fields (columns from identities table)
+			i.title,
 			i.first_name as firstName,
 			i.last_name as lastName,
+			i.middle_name as middleName,
 			i.date_of_birth as dateOfBirth,
 			i.sex,
 			i.nationality,
+			i.id_type as idType,
 			i.id_number as idNumber,
 			i.marital_status as maritalStatus,
+			i.married_in_community_of_property as marriedInCommunityOfProperty,
+			i.spouse_first_name as spouseFirstName,
+			i.spouse_last_name as spouseLastName,
+			i.spouse_id_number as spouseIdNumber,
+			i.spouse_date_of_birth as spouseDateOfBirth,
 			i.place_of_birth as placeOfBirth,
 			i.country_of_birth as countryOfBirth,
-			i.residence_status as residenceStatus
+			i.residence_status as residenceStatus,
+			i.qualification_level as qualificationLevel,
+			i.has_multiple_citizenships as hasMultipleCitizenships,
+			i.is_us_citizen as isUsCitizen,
+			i.has_foreign_tax_obligations as hasForeignTaxObligations,
+			i.compliance_details as complianceDetails,
+			i.passport_issue_date as passportIssueDate,
+			i.passport_expiry_date as passportExpiryDate,
+			i.passport_issue_place as passportIssuePlace,
+			i.passport_issue_country as passportIssueCountry
 		FROM users u
 		LEFT JOIN identities i ON u.id = i.user_id
 		LEFT JOIN users agent ON u.onboarded_by_agent_id = agent.id
+		LEFT JOIN kyc_sessions ks ON u.last_kyc_session_id = ks.id
 		WHERE u.id = @0`,
 		[clientUserId]
 	);
@@ -296,6 +316,10 @@ export async function getClientAddresses(clientUserId: number | string): Promise
 	return runQuery<any>(
 		`SELECT 
 			address_type as addressType,
+			unit_number as unitNumber,
+			building_name as buildingName,
+			street_number as streetNumber,
+			street_name as streetName,
 			address_line_1 as addressLine1,
 			address_line_2 as addressLine2,
 			suburb,
@@ -316,6 +340,16 @@ export async function linkClientToAgent(clientUserId: number | string, agentId: 
 	return runQuery<any>(
 		`UPDATE users SET onboarded_by_agent_id = @1, updated_at = GETUTCDATE() WHERE id = @0`,
 		[clientUserId, agentId]
+	);
+}
+
+/**
+ * Update client's cell phone number
+ */
+export async function updateClientCellPhone(clientUserId: number | string, cellPhone: string): Promise<any> {
+	return runQuery<any>(
+		`UPDATE users SET cell_phone = @1, updated_at = GETUTCDATE() WHERE id = @0`,
+		[clientUserId, cellPhone]
 	);
 }
 

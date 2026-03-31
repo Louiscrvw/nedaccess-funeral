@@ -1,5 +1,11 @@
 import { createObjectCsvStringifier } from 'csv-writer';
 import { logger } from '../utils/logger';
+import {
+  calculateIndividualPremium,
+  calculateFamilyPremium,
+  calculateExtendedMemberPremium,
+  calculateAgeFromDOB,
+} from './funeralPremiumService';
 
 /**
  * Funeral Cover CSV Export Transformer
@@ -344,12 +350,67 @@ function extractPolicies(answers: Record<string, any>): Array<{
   cover_amount: number;
   plan_type: string;
   policy_status: string;
+  member_index?: number | null;
 }> {
   const policies = answers.generated_policies || [];
   if (!Array.isArray(policies)) {
     return [];
   }
   return policies;
+}
+
+/**
+ * Monthly premium for this policy row only (not the application total).
+ * Extended: extended_members[policy.member_index] age + row cover_amount.
+ * Parents: allocate premium_summary.parents_premium across Parents rows by cover share.
+ */
+function computePolicyMonthlyPremium(
+  policy: { cover_amount: number; plan_type: string; member_index?: number | null },
+  answers: Record<string, any>,
+  allPolicies: Array<{ cover_amount: number; plan_type: string }>
+): number {
+  const planLower = (policy.plan_type || '').toLowerCase();
+  const cover = Number(policy.cover_amount) || 0;
+
+  try {
+    if (planLower === 'individual') {
+      return calculateIndividualPremium(cover);
+    }
+    if (planLower === 'family') {
+      return calculateFamilyPremium(cover);
+    }
+    if (planLower === 'extended') {
+      const members = answers.extended_members;
+      const idx = policy.member_index;
+      if (Array.isArray(members) && idx != null && members[idx]) {
+        const m = members[idx] as Record<string, unknown>;
+        const dob = m.date_of_birth as string | undefined;
+        if (dob) {
+          const age = calculateAgeFromDOB(dob);
+          return calculateExtendedMemberPremium(age, cover);
+        }
+      }
+      return 0;
+    }
+    if (planLower === 'parents') {
+      const parentsPolicies = allPolicies.filter((p) => (p.plan_type || '').toLowerCase() === 'parents');
+      const sumCover = parentsPolicies.reduce((s, p) => s + (Number(p.cover_amount) || 0), 0);
+      const premiumSummary = answers.premium_summary || {};
+      const parentsTotal = Number(premiumSummary.parents_premium) || 0;
+      if (sumCover > 0 && parentsTotal > 0) {
+        return (parentsTotal * cover) / sumCover;
+      }
+      return parentsTotal;
+    }
+  } catch (err) {
+    logger.warn('funeralCoverExport: premium calculation failed for policy row', {
+      planType: policy.plan_type,
+      cover,
+      memberIndex: policy.member_index,
+      err,
+    });
+  }
+  return 0;
 }
 
 /**
@@ -584,7 +645,6 @@ function transformForIndividualFamilyParent(
   const children = answers.children || [];
   const parentsDetails = answers.parents_details || {};
   const beneficiary = answers.beneficiary || {};
-  const premiumSummary = answers.premium_summary || {};
   
   // Get applicant's cell/mobile for tel_w and tel_h
   const applicantCell = toUpperCase(appData.applicant?.contact?.mobile_number || appData.applicant?.contact?.user_cell_phone || '');
@@ -608,9 +668,9 @@ function transformForIndividualFamilyParent(
   // Postal address line 2
   const postalLine2 = postalAddress?.address_line_2 || '';
   
-  // Map children to columns (reuse existing function from Extended format)
+  // Pre-compute children columns for family plan rows
   const childrenCols = mapChildrenToColumns(
-    Array.isArray(children) ? children.map(child => ({
+    Array.isArray(children) ? children.map((child: any) => ({
       surname: child.surname || '',
       first_name: child.first_name || '',
       id: child.id_number || '',
@@ -628,22 +688,53 @@ function transformForIndividualFamilyParent(
   const rows: StandardFuneralCoverRow[] = [];
   
   for (const policy of policies) {
+    const planTypeLower = (policy.plan_type || '').toLowerCase();
+    const isFamily = planTypeLower === 'family';
+    const isParents = planTypeLower === 'parents';
+
+    // Spouse fields only on family plan rows
+    const rowSpouseSurname = isFamily ? toUpperCase(familyMembers.spouse_surname || '') : '';
+    const rowSpouseFirstname = isFamily ? toUpperCase(familyMembers.spouse_first_name || '') : '';
+    const rowSpouseId = isFamily ? toUpperCase(familyMembers.spouse_id_passport || '') : '';
+    const rowSpouseDob = isFamily ? formatDate(familyMembers.spouse_date_of_birth) : '';
+
+    // Children fields only on family plan rows
+    const rowChildrenCols = isFamily ? childrenCols : mapChildrenToColumns([]);
+
+    // Parent fields only on parents plan rows
+    const rowFatherSurname = isParents ? toUpperCase(parentsDetails.father_surname || '') : '';
+    const rowFatherFirstname = isParents ? toUpperCase(parentsDetails.father_first_name || '') : '';
+    const rowFatherId = isParents ? toUpperCase(parentsDetails.father_id_number || '') : '';
+    const rowFatherDob = isParents ? formatDate(parentsDetails.father_date_of_birth) : '';
+    const rowMotherSurname = isParents ? toUpperCase(parentsDetails.mother_surname || '') : '';
+    const rowMotherFirstname = isParents ? toUpperCase(parentsDetails.mother_first_name || '') : '';
+    const rowMotherId = isParents ? toUpperCase(parentsDetails.mother_id_number || '') : '';
+    const rowMotherDob = isParents ? formatDate(parentsDetails.mother_date_of_birth) : '';
+    const rowFatherInlawSurname = isParents ? toUpperCase(parentsDetails.father_in_law_surname || '') : '';
+    const rowFatherInlawFirstname = isParents ? toUpperCase(parentsDetails.father_in_law_first_name || '') : '';
+    const rowFatherInlawId = isParents ? toUpperCase(parentsDetails.father_in_law_id_number || '') : '';
+    const rowFatherInlawDob = isParents ? formatDate(parentsDetails.father_in_law_date_of_birth) : '';
+    const rowMotherInlawSurname = isParents ? toUpperCase(parentsDetails.mother_in_law_surname || '') : '';
+    const rowMotherInlawFirstname = isParents ? toUpperCase(parentsDetails.mother_in_law_first_name || '') : '';
+    const rowMotherInlawId = isParents ? toUpperCase(parentsDetails.mother_in_law_id_number || '') : '';
+    const rowMotherInlawDob = isParents ? formatDate(parentsDetails.mother_in_law_date_of_birth) : '';
+
     const row: StandardFuneralCoverRow = {
       // Applicant data (20 fields) - using KYC data exclusively
       title: toUpperCase(appData.applicant?.identity?.title || ''),
-      language: 'ENGLISH', // Changed from 'EN' to 'ENGLISH'
+      language: 'ENGLISH',
       surname: toUpperCase(appData.applicant?.identity?.last_name || ''),
       gender: toUpperCase(appData.applicant?.identity?.sex || ''),
       firstname: toUpperCase(applicantFirstName),
       initials: toUpperCase(deriveInitials(applicantFirstName)),
       id_number: toUpperCase(appData.applicant?.identity?.id_number || ''),
       dob: formatDate(appData.applicant?.identity?.date_of_birth),
-      tel_w: applicantCell, // Use cell for work phone
+      tel_w: applicantCell,
       cell: applicantCell,
-      tel_h: applicantCell, // Use cell for home phone
+      tel_h: applicantCell,
       email: toUpperCase(appData.applicant?.contact?.email || appData.applicant?.contact?.user_email || ''),
-      postal_address1: toUpperCase(postalLine1), // PO Box (normalized)
-      postal_address2: toUpperCase(postalLine2), // Postal address line 2
+      postal_address1: toUpperCase(postalLine1),
+      postal_address2: toUpperCase(postalLine2),
       suburb: toUpperCase(postalAddress?.suburb || ''),
       town: toUpperCase(postalAddress?.city || ''),
       code: toUpperCase(postalAddress?.postal_code || ''),
@@ -651,51 +742,50 @@ function transformForIndividualFamilyParent(
       occupation: toUpperCase(appData.applicant?.employment?.occupation || ''),
       
       // Plan & Cover (4 fields)
-      // Distribute cover amounts based on plan type:
-      // Individual → A, Family → B, Parents → C
-      plan: toUpperCase(policy.plan_type || ''), // From generated policy
-      cover_amount_a: (policy.plan_type || '').toLowerCase() === 'individual' ? Number(policy.cover_amount) || 0 : 0,
-      cover_amount_b: (policy.plan_type || '').toLowerCase() === 'family' ? Number(policy.cover_amount) || 0 : 0,
-      cover_amount_c: (policy.plan_type || '').toLowerCase() === 'parents' ? Number(policy.cover_amount) || 0 : 0,
+      // Individual → cover_amount_a, Family → cover_amount_b, Parents → cover_amount_c
+      plan: toUpperCase(policy.plan_type || ''),
+      cover_amount_a: planTypeLower === 'individual' ? Number(policy.cover_amount) || 0 : 0,
+      cover_amount_b: isFamily ? Number(policy.cover_amount) || 0 : 0,
+      cover_amount_c: isParents ? Number(policy.cover_amount) || 0 : 0,
       
-      // Spouse (4 fields)
-      spouse_surname: toUpperCase(familyMembers.spouse_surname || ''),
-      spouse_firstname: toUpperCase(familyMembers.spouse_first_name || ''),
-      spouse_id: toUpperCase(familyMembers.spouse_id_passport || ''),
-      spouse_dob: formatDate(familyMembers.spouse_date_of_birth),
+      // Spouse (4 fields) — populated only for family plan rows
+      spouse_surname: rowSpouseSurname,
+      spouse_firstname: rowSpouseFirstname,
+      spouse_id: rowSpouseId,
+      spouse_dob: rowSpouseDob,
       
-      // Children 1-9 (36 fields)
-      ...childrenCols,
+      // Children 1-9 (36 fields) — populated only for family plan rows
+      ...rowChildrenCols,
       
-      // Parents (16 fields)
-      father_surname: toUpperCase(parentsDetails.father_surname || ''),
-      father_firstname: toUpperCase(parentsDetails.father_first_name || ''),
-      father_id: toUpperCase(parentsDetails.father_id_number || ''),
-      father_dob: formatDate(parentsDetails.father_date_of_birth),
-      mother_surname: toUpperCase(parentsDetails.mother_surname || ''),
-      mother_firstname: toUpperCase(parentsDetails.mother_first_name || ''),
-      mother_id: toUpperCase(parentsDetails.mother_id_number || ''),
-      mother_dob: formatDate(parentsDetails.mother_date_of_birth),
-      father_inlaw_surname: toUpperCase(parentsDetails.father_in_law_surname || ''),
-      father_inlaw_firstname: toUpperCase(parentsDetails.father_in_law_first_name || ''),
-      father_inlaw_id: toUpperCase(parentsDetails.father_in_law_id_number || ''),
-      father_inlaw_dob: formatDate(parentsDetails.father_in_law_date_of_birth),
-      mother_inlaw_surname: toUpperCase(parentsDetails.mother_in_law_surname || ''),
-      mother_inlaw_firstname: toUpperCase(parentsDetails.mother_in_law_first_name || ''),
-      mother_inlaw_id: toUpperCase(parentsDetails.mother_in_law_id_number || ''),
-      mother_inlaw_dob: formatDate(parentsDetails.mother_in_law_date_of_birth),
+      // Parents (16 fields) — populated only for parents plan rows
+      father_surname: rowFatherSurname,
+      father_firstname: rowFatherFirstname,
+      father_id: rowFatherId,
+      father_dob: rowFatherDob,
+      mother_surname: rowMotherSurname,
+      mother_firstname: rowMotherFirstname,
+      mother_id: rowMotherId,
+      mother_dob: rowMotherDob,
+      father_inlaw_surname: rowFatherInlawSurname,
+      father_inlaw_firstname: rowFatherInlawFirstname,
+      father_inlaw_id: rowFatherInlawId,
+      father_inlaw_dob: rowFatherInlawDob,
+      mother_inlaw_surname: rowMotherInlawSurname,
+      mother_inlaw_firstname: rowMotherInlawFirstname,
+      mother_inlaw_id: rowMotherInlawId,
+      mother_inlaw_dob: rowMotherInlawDob,
       
       // Beneficiary (5 fields)
       beneficiary_relation: toUpperCase(beneficiary.relationship || ''),
       beneficiary_surname: toUpperCase(beneficiary.surname || ''),
       beneficiary_firstname: toUpperCase(beneficiary.first_name || ''),
       beneficiary_id: toUpperCase(beneficiary.id_number || ''),
-      beneficiary_dob: extractDOBFromID(beneficiary.id_number || ''), // Calculate from ID
+      beneficiary_dob: extractDOBFromID(beneficiary.id_number || ''),
       
       // Banking (6 fields)
       bank: toUpperCase(payment.bank || ''),
-      branch: toUpperCase(getBranchName(payment.branch || '', branchLookup)), // Look up branch name from code
-      branch_code: toUpperCase(payment.branch_code || payment.branch || ''), // Branch code
+      branch: toUpperCase(getBranchName(payment.branch || '', branchLookup)),
+      branch_code: toUpperCase(payment.branch_code || payment.branch || ''),
       account_number: toUpperCase(payment.account_number || ''),
       type_of_account: toUpperCase(payment.account_type || ''),
       debit_date: toUpperCase(payment.deduction_date || ''),
@@ -705,8 +795,8 @@ function transformForIndividualFamilyParent(
       consultant_firstname: toUpperCase(consultantFirstname),
       staff_number: toUpperCase(consultant.staff_code || ''),
       
-      // Premium and payer (4 fields)
-      premium: Number(premiumSummary.total_monthly_premium) || 0,
+      // Premium and payer (4 fields) — per policy row, not total application premium
+      premium: computePolicyMonthlyPremium(policy, answers, policies),
       ppayer_surname: toUpperCase(ppayerSurname),
       ppayer_firstname: toUpperCase(ppayerFirstname),
       ppayer_id: toUpperCase(ppayerId),
@@ -722,17 +812,50 @@ function transformForIndividualFamilyParent(
 }
 
 /**
+ * Build an ordered slots array of up to 4 extended members for a policy row.
+ * The member at primaryIndex becomes slot 0 (member_1), remaining fill slots 1-3.
+ * Falls back to sequential order when primaryIndex is null/undefined (backward compat).
+ */
+function buildExtendedMemberSlots(members: any[], primaryIndex: number | null | undefined): any[] {
+  if (primaryIndex == null || !Array.isArray(members) || members.length === 0) {
+    return [0, 1, 2, 3].map(i => members[i] ?? {});
+  }
+  const primary = members[primaryIndex] ?? {};
+  const rest = members.filter((_: any, i: number) => i !== primaryIndex);
+  const slots = [primary, ...rest.slice(0, 3)];
+  while (slots.length < 4) slots.push({});
+  return slots;
+}
+
+/**
+ * Insured extended member only in slot 1; empty slots 2–4. Legacy: buildExtendedMemberSlots.
+ */
+function extendedMemberSlotsForPolicy(
+  extendedMembers: any[],
+  memberIndex: number | null | undefined
+): any[] {
+  if (
+    memberIndex != null &&
+    Array.isArray(extendedMembers) &&
+    extendedMembers[memberIndex]
+  ) {
+    const insured = extendedMembers[memberIndex];
+    return [insured, {}, {}, {}];
+  }
+  return buildExtendedMemberSlots(extendedMembers, memberIndex);
+}
+
+/**
  * Transform for Extended plans
  */
 function transformForExtended(
   appData: ApplicationData,
-  policies: Array<{ policy_number: string; cover_amount: number; plan_type: string; policy_status: string }>,
+  policies: Array<{ policy_number: string; cover_amount: number; plan_type: string; policy_status: string; member_index?: number | null }>,
   branchLookup?: Map<string, string>
 ): ExtendedFuneralCoverRow[] {
   const { answers, created_at } = appData;
   const payment = answers.payment || {};
   const consultant = answers.consultant || {};
-  const premiumSummary = answers.premium_summary || {};
   const extendedMembers = answers.extended_members || [];
   
   // Get applicant's cell/mobile for tel_w and tel_h
@@ -765,6 +888,9 @@ function transformForExtended(
   const rows: ExtendedFuneralCoverRow[] = [];
   
   for (const policy of policies) {
+    // Insured only in member_1 when member_index is set; legacy uses rotated slots
+    const memberSlots = extendedMemberSlotsForPolicy(extendedMembers, policy.member_index);
+
     const row: ExtendedFuneralCoverRow = {
       // Applicant data (19 fields) - using KYC data
       title: toUpperCase(appData.applicant?.identity?.title || ''),
@@ -790,30 +916,30 @@ function transformForExtended(
       // Single cover amount (1 field)
       cover_amount: Number(policy.cover_amount) || 0,
       
-      // Member 1-4 (20 fields) - map from extended_members array
-      member_1_relation: toUpperCase(extendedMembers[0]?.relationship || ''),
-      member_1_surname: toUpperCase(extendedMembers[0]?.surname || ''),
-      member_1_first: toUpperCase(extendedMembers[0]?.first_name || ''),
-      member_1_id: toUpperCase(extendedMembers[0]?.id_number || ''),
-      member_1_dob: formatDate(extendedMembers[0]?.date_of_birth),
+      // Member 1-4 (20 fields) - primary member for this policy first, then remaining members
+      member_1_relation: toUpperCase(memberSlots[0]?.relationship || ''),
+      member_1_surname: toUpperCase(memberSlots[0]?.surname || ''),
+      member_1_first: toUpperCase(memberSlots[0]?.first_name || ''),
+      member_1_id: toUpperCase(memberSlots[0]?.id_number || ''),
+      member_1_dob: formatDate(memberSlots[0]?.date_of_birth),
       
-      member_2_relation: toUpperCase(extendedMembers[1]?.relationship || ''),
-      member_2_surname: toUpperCase(extendedMembers[1]?.surname || ''),
-      member_2_first: toUpperCase(extendedMembers[1]?.first_name || ''),
-      member_2_id: toUpperCase(extendedMembers[1]?.id_number || ''),
-      member_2_dob: formatDate(extendedMembers[1]?.date_of_birth),
+      member_2_relation: toUpperCase(memberSlots[1]?.relationship || ''),
+      member_2_surname: toUpperCase(memberSlots[1]?.surname || ''),
+      member_2_first: toUpperCase(memberSlots[1]?.first_name || ''),
+      member_2_id: toUpperCase(memberSlots[1]?.id_number || ''),
+      member_2_dob: formatDate(memberSlots[1]?.date_of_birth),
       
-      member_3_relation: toUpperCase(extendedMembers[2]?.relationship || ''),
-      member_3_surname: toUpperCase(extendedMembers[2]?.surname || ''),
-      member_3_first: toUpperCase(extendedMembers[2]?.first_name || ''),
-      member_3_id: toUpperCase(extendedMembers[2]?.id_number || ''),
-      member_3_dob: formatDate(extendedMembers[2]?.date_of_birth),
+      member_3_relation: toUpperCase(memberSlots[2]?.relationship || ''),
+      member_3_surname: toUpperCase(memberSlots[2]?.surname || ''),
+      member_3_first: toUpperCase(memberSlots[2]?.first_name || ''),
+      member_3_id: toUpperCase(memberSlots[2]?.id_number || ''),
+      member_3_dob: formatDate(memberSlots[2]?.date_of_birth),
       
-      member_4_relation: toUpperCase(extendedMembers[3]?.relationship || ''),
-      member_4_surname: toUpperCase(extendedMembers[3]?.surname || ''),
-      member_4_first: toUpperCase(extendedMembers[3]?.first_name || ''),
-      member_4_id: toUpperCase(extendedMembers[3]?.id_number || ''),
-      member_4_dob: formatDate(extendedMembers[3]?.date_of_birth),
+      member_4_relation: toUpperCase(memberSlots[3]?.relationship || ''),
+      member_4_surname: toUpperCase(memberSlots[3]?.surname || ''),
+      member_4_first: toUpperCase(memberSlots[3]?.first_name || ''),
+      member_4_id: toUpperCase(memberSlots[3]?.id_number || ''),
+      member_4_dob: formatDate(memberSlots[3]?.date_of_birth),
       
       // Banking (6 fields)
       bank: toUpperCase(payment.bank || ''),
@@ -828,8 +954,8 @@ function transformForExtended(
       consultant_name: toUpperCase(consultantFirstname),
       staff_number: toUpperCase(consultant.staff_code || ''),
       
-      // Premium and payer (4 fields)
-      premium: Number(premiumSummary.total_monthly_premium) || 0,
+      // Premium and payer (4 fields) — per policy row, not total application premium
+      premium: computePolicyMonthlyPremium(policy, answers, policies),
       ppayer_surname: toUpperCase(ppayerSurname),
       ppayer_name: toUpperCase(ppayerFirstname),
       ppayer_id: toUpperCase(ppayerId),
@@ -854,19 +980,43 @@ function transformForExtended(
  * Returns rows and headers without stringifying to CSV
  * 
  * @param appData - Application data with answers and documents
+ * @param branchLookup - Optional branch code to name map
+ * @param requestedPlanType - 'standard' | 'extended' | undefined (auto-detect)
+ *   When provided, only policies matching that plan type are included.
+ *   'standard' → Individual/Family/Parents policies via standard format
+ *   'extended' → Extended policies only via extended format
+ *   undefined  → auto-detect from extended_plan flag (legacy behaviour)
  * @returns Object containing rows array and headers array
  */
 export async function transformFuneralCoverToRows(
   appData: ApplicationData,
-  branchLookup?: Map<string, string>
+  branchLookup?: Map<string, string>,
+  requestedPlanType?: 'standard' | 'extended' | string
 ): Promise<{
   rows: any[];
   headers: any[];
   planType: string;
 }> {
-  const planType = determinePlanType(appData.answers);
-  const policies = extractPolicies(appData.answers);
-  
+  const allPolicies = extractPolicies(appData.answers);
+
+  // Determine effective plan type and filter policies accordingly
+  let resolvedPlanType: 'extended' | 'standard';
+  let policies: typeof allPolicies;
+
+  if (requestedPlanType === 'standard') {
+    resolvedPlanType = 'standard';
+    policies = allPolicies.filter(p => p.plan_type !== 'Extended');
+  } else if (requestedPlanType === 'extended') {
+    resolvedPlanType = 'extended';
+    policies = allPolicies.filter(p => p.plan_type === 'Extended');
+  } else {
+    // Auto-detect: if extended_plan flag set, use extended format for all
+    resolvedPlanType = determinePlanType(appData.answers);
+    policies = allPolicies;
+  }
+
+  const planType = resolvedPlanType;
+
   if (policies.length === 0) {
     throw new Error(`No generated policies found in application. This may be an old application that needs to be edited to regenerate policies. Plan type: ${planType}`);
   }
@@ -1069,22 +1219,26 @@ export async function transformFuneralCoverToRows(
  * Transform funeral cover application to CSV
  * 
  * @param appData - Application data with answers and documents
+ * @param branchLookup - Optional branch code to name map
+ * @param requestedPlanType - 'standard' | 'extended' | undefined (auto-detect)
  * @returns CSV content and suggested filename
  */
 export async function transformFuneralCoverToCSV(
   appData: ApplicationData,
-  branchLookup?: Map<string, string>
+  branchLookup?: Map<string, string>,
+  requestedPlanType?: 'standard' | 'extended' | string
 ): Promise<{
   csvContent: string;
   filename: string;
 }> {
   logger.info('Transforming funeral cover application to CSV', {
     module: 'EXPORT',
-    applicationId: appData.application_id
+    applicationId: appData.application_id,
+    requestedPlanType
   });
   
   // Use the rows function to get transformed data
-  const { rows, headers, planType } = await transformFuneralCoverToRows(appData, branchLookup);
+  const { rows, headers, planType } = await transformFuneralCoverToRows(appData, branchLookup, requestedPlanType);
   
   logger.info(`Detected plan type: ${planType}, policies: ${rows.length}`, {
     module: 'EXPORT'

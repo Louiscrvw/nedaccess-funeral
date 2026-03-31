@@ -68,3 +68,51 @@ export async function isKycAutomatedEnabled(): Promise<boolean> {
   const { env } = await import('../config/env');
   return isFeatureEnabled('kyc_automated_enabled', env.KYC_AUTOMATED_ENABLED);
 }
+
+/**
+ * Check if client-facing workflow/KYC emails are enabled.
+ * When false, all automatic emails sent to clients on application and KYC state
+ * transitions are suppressed. Internal/ops emails are never affected.
+ * Defaults to true so emails are sent unless explicitly disabled.
+ */
+export async function isClientEmailsEnabled(): Promise<boolean> {
+  return isFeatureEnabled('enable_workflow_client_emails', true);
+}
+
+/**
+ * Returns true if the given email is a default alias address assigned to clients
+ * who have no real email. These addresses are internal-only and the client cannot
+ * access them, so sending emails there is pointless.
+ *
+ * Matches:
+ * - Any address on @nedbank.internal (temporary alias_pending placeholder)
+ * - Addresses matching the plus-alias pattern: localPart+{userId}@domain
+ *   where the base is read from system_settings key `kyc_default_email_base`
+ */
+export async function isDefaultClientEmail(email: string): Promise<boolean> {
+  if (email.toLowerCase().includes('@nedbank.internal')) return true;
+
+  try {
+    const setting = await QSystemSettings.getSystemSetting('kyc_default_email_base');
+    const base = (setting?.setting_value as string | null | undefined) || 'info@nedbank.com.na';
+    const atIndex = base.indexOf('@');
+    if (atIndex === -1) return false;
+    const localPart = base.substring(0, atIndex).toLowerCase();
+    const domain = base.substring(atIndex + 1).toLowerCase();
+    const normalized = email.toLowerCase();
+    return normalized.startsWith(`${localPart}+`) && normalized.endsWith(`@${domain}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Returns true if an email should be sent to the given client address.
+ * False when either the global client-email toggle is off, or the address
+ * is a default alias that the client cannot access.
+ */
+export async function shouldSendClientEmail(email: string): Promise<boolean> {
+  if (!(await isClientEmailsEnabled())) return false;
+  if (await isDefaultClientEmail(email)) return false;
+  return true;
+}

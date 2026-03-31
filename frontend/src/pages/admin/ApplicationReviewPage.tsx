@@ -1291,72 +1291,108 @@ export function ApplicationReviewPage() {
               )}
 
               {/* Employment Information */}
-              {data?.application?.user?.employment && (
-                <Card variant="outlined">
-                  <CardContent>
-                    <Typography variant="h6" sx={{ mb: 2 }}>Employment Details</Typography>
-                    <Table size="small">
-                      <TableBody>
-                        {data.application.user.employment.employment_status && (
+              {data?.application?.user?.employment && (() => {
+                const emp = data.application.user.employment;
+                // Parse income_sources into label array for display
+                const INCOME_SOURCE_LABELS: Record<string, string> = {
+                  COMMISSION_EARNER:  'Commission Earner',
+                  COURT_ORDER:        'Court Order',
+                  DIRECTOR_LISTED:    'Director Of A Listed Company',
+                  DIRECTOR_OWN:       'Director Of Own Small Business Or Unlisted Company',
+                  MAINTENANCE:        'Maintenance',
+                  MEMBER_CC:          'Member Of Close Corporation',
+                  OTHER:              'Other',
+                  PENSIONER:          'Pensioner',
+                  PERMANENT_EMPLOYEE: 'Permanent Employee',
+                  SELF_EMPLOYED:      'Self Employed',
+                };
+                const incomeSources: Array<{ value: string; label: string }> = emp.income_sources
+                  ? emp.income_sources.split(',').map((v: string) => v.trim()).filter(Boolean).map((v: string) => ({
+                      value: v,
+                      label: INCOME_SOURCE_LABELS[v] ?? v,
+                    }))
+                  : [];
+                // Legacy source-of-funds fallback labels
+                const legacySrcFunds = [
+                  emp.srcfunds_salary    && 'Salary / Employment',
+                  emp.srcfunds_business  && 'Business',
+                  emp.srcfunds_investment && 'Investment',
+                  emp.srcfunds_pension   && 'Pension',
+                  emp.srcfunds_other     && `Other${emp.srcfunds_other_description ? ` (${emp.srcfunds_other_description})` : ''}`,
+                ].filter(Boolean) as string[];
+                return (
+                  <Card variant="outlined">
+                    <CardContent>
+                      <Typography variant="h6" sx={{ mb: 2 }}>Employment Details</Typography>
+                      <Table size="small">
+                        <TableBody>
+                          {/* Sources of Income (new field takes priority; falls back to legacy srcfunds) */}
                           <TableRow>
-                            <TableCell sx={{ fontWeight: 600, width: '40%' }}>Employment Status</TableCell>
-                            <TableCell sx={{ textTransform: 'capitalize' }}>
-                              {data.application.user.employment.employment_status}
+                            <TableCell sx={{ fontWeight: 600, width: '40%', verticalAlign: 'top' }}>
+                              Sources of Income
                             </TableCell>
-                          </TableRow>
-                        )}
-                        {data.application.user.employment.occupation && (
-                          <TableRow>
-                            <TableCell sx={{ fontWeight: 600 }}>Occupation</TableCell>
-                            <TableCell>{data.application.user.employment.occupation}</TableCell>
-                          </TableRow>
-                        )}
-                        {data.application.user.employment.employer_name && (
-                          <TableRow>
-                            <TableCell sx={{ fontWeight: 600 }}>Employer Name</TableCell>
-                            <TableCell>{data.application.user.employment.employer_name}</TableCell>
-                          </TableRow>
-                        )}
-                        {data.application.user.employment.income_frequency && (
-                          <TableRow>
-                            <TableCell sx={{ fontWeight: 600 }}>Income Frequency</TableCell>
-                            <TableCell sx={{ textTransform: 'capitalize' }}>
-                              {data.application.user.employment.income_frequency}
-                            </TableCell>
-                          </TableRow>
-                        )}
-                        {data.application.user.employment.total_monthly_income && (
-                          <TableRow>
-                            <TableCell sx={{ fontWeight: 600 }}>Total Monthly Income</TableCell>
                             <TableCell>
-                              N$ {parseFloat(data.application.user.employment.total_monthly_income).toLocaleString()}
+                              {incomeSources.length > 0 ? (
+                                <Stack direction="row" flexWrap="wrap" gap={0.5}>
+                                  {incomeSources.map(s => (
+                                    <Chip key={s.value} label={s.label} size="small" variant="outlined" />
+                                  ))}
+                                </Stack>
+                              ) : legacySrcFunds.length > 0 ? (
+                                legacySrcFunds.join(', ')
+                              ) : (
+                                'N/A'
+                              )}
                             </TableCell>
                           </TableRow>
-                        )}
-                        <TableRow>
-                          <TableCell sx={{ fontWeight: 600 }}>Married in Community of Property</TableCell>
-                          <TableCell>
-                            {data.application.user.employment.married_in_community_of_property ? 'Yes' : 'No'}
-                          </TableCell>
-                        </TableRow>
-                        <TableRow>
-                          <TableCell sx={{ fontWeight: 600 }}>Source of Funds</TableCell>
-                          <TableCell>
-                            {[
-                              data.application.user.employment.srcfunds_salary && 'Salary',
-                              data.application.user.employment.srcfunds_business && 'Business',
-                              data.application.user.employment.srcfunds_investment && 'Investment',
-                              data.application.user.employment.srcfunds_pension && 'Pension',
-                              data.application.user.employment.srcfunds_other && 
-                                `Other${data.application.user.employment.srcfunds_other_description ? ` (${data.application.user.employment.srcfunds_other_description})` : ''}`
-                            ].filter(Boolean).join(', ') || 'N/A'}
-                          </TableCell>
-                        </TableRow>
-                      </TableBody>
-                    </Table>
-                  </CardContent>
-                </Card>
-              )}
+                          {emp.employment_status && (
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 600 }}>Employment Status</TableCell>
+                              <TableCell sx={{ textTransform: 'capitalize' }}>
+                                {emp.employment_status.replace('_', ' ').toLowerCase()}
+                              </TableCell>
+                            </TableRow>
+                          )}
+                          {emp.occupation && (
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 600 }}>Occupation</TableCell>
+                              <TableCell>{emp.occupation}</TableCell>
+                            </TableRow>
+                          )}
+                          {emp.employer_name && (
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 600 }}>Employer / Business Name</TableCell>
+                              <TableCell>{emp.employer_name}</TableCell>
+                            </TableRow>
+                          )}
+                          {emp.income_frequency && (
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 600 }}>Income Frequency</TableCell>
+                              <TableCell sx={{ textTransform: 'capitalize' }}>
+                                {emp.income_frequency}
+                              </TableCell>
+                            </TableRow>
+                          )}
+                          {emp.total_monthly_income && (
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 600 }}>Total Monthly Income</TableCell>
+                              <TableCell>
+                                N$ {parseFloat(emp.total_monthly_income).toLocaleString()}
+                              </TableCell>
+                            </TableRow>
+                          )}
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 600 }}>Married in Community of Property</TableCell>
+                            <TableCell>
+                              {emp.married_in_community_of_property ? 'Yes' : 'No'}
+                            </TableCell>
+                          </TableRow>
+                        </TableBody>
+                      </Table>
+                    </CardContent>
+                  </Card>
+                );
+              })()}
 
               {/* Face Match Results */}
               {kyc?.comparisons && kyc.comparisons.length > 0 && (

@@ -37,6 +37,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import { ApplicationsApi, LookupsApi } from '../lib/api';
 import { DependentDropdownField } from './DependentDropdownField';
 import { isFieldVisible } from '../lib/formConditions';
+import { extractDOBFromNamibianID } from '../lib/idNumberUtils';
 import logger from '../lib/logger';
 
 // ============================================================================
@@ -176,7 +177,7 @@ function DropdownField({ field, value, onChange, disabled }: {
         label={field.label}
         disabled={lookupLoading || disabled}
         sx={disabled ? { 
-          bgcolor: 'action.disabledBackground',
+          bgcolor: 'grey.200',
           '& .MuiInputBase-input': { cursor: 'not-allowed' }
         } : undefined}
       >
@@ -389,12 +390,15 @@ export function RepeaterEditor({
     const isEditing = editingCell?.rowIndex === rowIndex && editingCell?.fieldKey === field.key;
     const cellValue = value ?? '';
 
-    if (!isEditing) {
+    if (!isEditing || field.readonly === true) {
       return (
         <TableCell 
           key={field.key}
-          onClick={() => setEditingCell({ rowIndex, fieldKey: field.key })}
-          sx={{ cursor: 'pointer', '&:hover': { backgroundColor: 'action.hover' } }}
+          onClick={field.readonly === true ? undefined : () => setEditingCell({ rowIndex, fieldKey: field.key })}
+          sx={field.readonly === true
+            ? { color: 'text.secondary' }
+            : { cursor: 'pointer', '&:hover': { backgroundColor: 'action.hover' } }
+          }
         >
           {cellValue}
         </TableCell>
@@ -541,6 +545,15 @@ export function RepeaterEditor({
               updatedRows[rowIndex] = {};
             }
             updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: e.target.value };
+            // Auto-populate date_of_birth when id_number is edited inline
+            if (field.key === 'id_number' && e.target.value.length >= 6) {
+              const dobField = fields.find((f: any) => f.key === 'date_of_birth');
+              const currentDob = updatedRows[rowIndex]['date_of_birth'];
+              if (dobField && (!currentDob || dobField.readonly === true)) {
+                const extracted = extractDOBFromNamibianID(e.target.value);
+                if (extracted) updatedRows[rowIndex]['date_of_birth'] = extracted;
+              }
+            }
             setSavedRows(updatedRows);
             hasLocalEdits.current = true;
           }}
@@ -594,9 +607,21 @@ export function RepeaterEditor({
                             required={field.required}
                             disabled={field.readonly === true}
                             sx={field.readonly ? { 
-                              bgcolor: 'action.disabledBackground',
+                              bgcolor: 'grey.200',
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
+                            onChange={(e) => {
+                              controllerField.onChange(e);
+                              // Auto-populate date_of_birth when id_number is entered
+                              if (field.key === 'id_number' && e.target.value.length >= 6) {
+                                const dobField = fields.find((f: any) => f.key === 'date_of_birth');
+                                const currentDob = getValues(`${sectionKey}Editor.date_of_birth`);
+                                if (dobField && (!currentDob || dobField.readonly === true)) {
+                                  const extracted = extractDOBFromNamibianID(e.target.value);
+                                  if (extracted) setValue(`${sectionKey}Editor.date_of_birth`, extracted);
+                                }
+                              }
+                            }}
                           />
                         )}
                       />
@@ -617,7 +642,7 @@ export function RepeaterEditor({
                             required={field.required}
                             disabled={field.readonly === true}
                             sx={field.readonly ? { 
-                              bgcolor: 'action.disabledBackground',
+                              bgcolor: 'grey.200',
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
                             inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
@@ -640,12 +665,16 @@ export function RepeaterEditor({
                             type="date"
                             label={field.label}
                             required={field.required}
-                            disabled={field.readonly === true}
+                            helperText={(field as any).helperText}
                             sx={field.readonly ? { 
-                              bgcolor: 'action.disabledBackground',
-                              '& .MuiInputBase-input': { cursor: 'not-allowed' }
+                              bgcolor: 'grey.200',
+                              '& .MuiInputBase-input': { cursor: 'not-allowed', pointerEvents: 'none' }
                             } : undefined}
                             slotProps={{ inputLabel: { shrink: true } }}
+                            inputProps={{
+                              ...(field.maxAge !== undefined ? { max: new Date().toISOString().split('T')[0] } : {}),
+                              ...(field.readonly === true ? { readOnly: true } : {}),
+                            }}
                           />
                         )}
                       />
@@ -718,7 +747,7 @@ export function RepeaterEditor({
                             required={field.required}
                             disabled={field.readonly === true}
                             sx={field.readonly ? { 
-                              bgcolor: 'action.disabledBackground',
+                              bgcolor: 'grey.200',
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
                             inputProps={{ pattern: '[a-zA-Z0-9]*' }}
@@ -761,7 +790,20 @@ export function RepeaterEditor({
                       setSaveError(`Please fill in required fields: ${missingRequired.map(f => f.label).join(', ')}`);
                       return;
                     }
-                    
+
+                    // Age constraint check for date fields with maxAge
+                    const ageViolations = visibleFields.filter((f) => {
+                      if (f.type !== 'date' || !f.maxAge) return false;
+                      const val = coerced?.[f.key];
+                      if (!val) return false;
+                      const ageYears = (Date.now() - new Date(val as string).getTime()) / (365.25 * 24 * 60 * 60 * 1000);
+                      return ageYears > f.maxAge;
+                    });
+                    if (ageViolations.length > 0) {
+                      setSaveError(`${ageViolations.map(f => f.label).join(', ')}: age must not exceed ${ageViolations[0]!.maxAge} years`);
+                      return;
+                    }
+
                     setSaveError(null);
                     if (editIndex !== null) {
                       update(editIndex, coerced);

@@ -1,0 +1,819 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  type KycAddressApiRow,
+  type LegacyPostalFlat,
+  toResidentialFormState,
+  parsePostalLine1,
+  toPostalStructuredInitial,
+  toPostalLegacyState,
+} from '../lib/agentKycAddressEdit';
+import {
+  Box, Typography, Paper, Button, Chip, Grid, Divider, TextField,
+  Select, MenuItem, FormControl, InputLabel, CircularProgress, Alert,
+  Avatar, Checkbox, FormControlLabel, Stack, Card, CardContent,
+  CardHeader, IconButton, Tooltip, FormGroup,
+} from '@mui/material';
+import {
+  Edit as EditIcon, Save as SaveIcon, Cancel as CancelIcon,
+  ArrowBack as ArrowBackIcon, CheckCircle, HourglassEmpty,
+  ReportProblem as ReportProblemIcon,
+} from '@mui/icons-material';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { AgentApi, LookupsApi } from '../lib/api';
+import { formatDateDMY } from '../lib/date';
+import AddressEntryStep, { type AddressData as ResidentialAddressFormData } from '../components/kyc/AddressEntryStep';
+import PostalAddressEntryStep, { type PostalAddressData } from '../components/kyc/PostalAddressEntryStep';
+import EmploymentEntryStep, { INCOME_SOURCE_OPTIONS, type EmploymentData as EmploymentFormData } from '../components/kyc/EmploymentEntryStep';
+
+// ─── types ────────────────────────────────────────────────────────────────────
+interface ContactData {
+  mobileCountryCode?: string;
+  mobileNumber?: string;
+  email?: string;
+  allowEmail?: boolean;
+  allowSms?: boolean;
+  allowPhone?: boolean;
+  allowDirectMail?: boolean;
+}
+
+interface EmploymentApiRow {
+  employmentStatus?: string;
+  incomeSources?: string;
+  occupation?: string;
+  designation?: string;
+  employerName?: string;
+  incomeFrequency?: string;
+  totalMonthlyIncome?: string | number;
+  srcfundsOtherDescription?: string;
+}
+
+interface KycDetail {
+  client: {
+    id: number;
+    email: string;
+    cellPhone: string;
+    kycStatus: string;
+    kycPassedAt: string;
+    kycValidUntil: string;
+    onboardedByAgentId: number | null;
+    onboardedByAgentName: string | null;
+  };
+  identity: {
+    title?: string;
+    firstName?: string;
+    lastName?: string;
+    middleName?: string;
+    dateOfBirth?: string;
+    sex?: string;
+    nationality?: string;
+    idType?: string;
+    idNumber?: string;
+    documentType?: string;
+    maritalStatus?: string;
+    marriedInCommunityOfProperty?: boolean;
+    spouseFirstName?: string;
+    spouseLastName?: string;
+    spouseIdNumber?: string;
+    spouseDateOfBirth?: string;
+    placeOfBirth?: string;
+    countryOfBirth?: string;
+    residenceStatus?: string;
+    qualificationLevel?: string;
+    passportIssueDate?: string;
+    passportExpiryDate?: string;
+    passportIssuePlace?: string;
+    passportIssueCountry?: string;
+  };
+  compliance: {
+    hasMultipleCitizenships?: boolean;
+    isUsCitizen?: boolean;
+    hasForeignTaxObligations?: boolean;
+    complianceDetails?: string;
+  };
+  documents: Array<{ id: number; docKey: string; mimeType: string; sizeBytes: number; capturedAt: string }>;
+  addresses: {
+    residential: KycAddressApiRow | null;
+    postal: KycAddressApiRow | null;
+  };
+  employment: EmploymentApiRow | null;
+  contact: ContactData | null;
+  canVerify: boolean;
+  isExpired: boolean;
+  hasAnotherAgent: boolean;
+}
+
+// ─── helpers ────────────────────────────────────────────────────────────────────
+function apiEmploymentToForm(emp: EmploymentApiRow | null): EmploymentFormData {
+  const sources = emp?.incomeSources
+    ? emp.incomeSources.split(',').map((s: string) => s.trim()).filter(Boolean)
+    : [];
+  return {
+    incomeSources: sources,
+    occupation: emp?.occupation ?? '',
+    designation: emp?.designation ?? '',
+    employerName: emp?.employerName ?? '',
+    incomeFrequency: emp?.incomeFrequency ?? '',
+    totalMonthlyIncome: emp?.totalMonthlyIncome != null && emp.totalMonthlyIncome !== ''
+      ? Number(emp.totalMonthlyIncome)
+      : undefined,
+    srcfundsOtherDescription: emp?.srcfundsOtherDescription ?? '',
+  };
+}
+
+// ─── helper components ────────────────────────────────────────────────────────
+function SectionCard({
+  title,
+  icon,
+  children,
+  onEdit,
+  editing,
+  onSave,
+  onCancel,
+  saving,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+  onEdit?: () => void;
+  editing?: boolean;
+  onSave?: () => Promise<void>;
+  onCancel?: () => void;
+  saving?: boolean;
+}) {
+  return (
+    <Card variant="outlined" sx={{ mb: 2 }}>
+      <CardHeader
+        avatar={<Box sx={{ color: 'primary.main', display: 'flex' }}>{icon}</Box>}
+        title={<Typography variant="subtitle1" fontWeight={600}>{title}</Typography>}
+        action={
+          onEdit && !editing ? (
+            <Tooltip title="Edit">
+              <IconButton size="small" onClick={onEdit}>
+                <EditIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          ) : editing ? (
+            <Stack direction="row" spacing={1}>
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={saving ? <CircularProgress size={14} color="inherit" /> : <SaveIcon fontSize="small" />}
+                onClick={onSave}
+                disabled={saving}
+              >
+                Save
+              </Button>
+              <Button size="small" variant="outlined" startIcon={<CancelIcon fontSize="small" />} onClick={onCancel} disabled={saving}>
+                Cancel
+              </Button>
+            </Stack>
+          ) : null
+        }
+        sx={{ pb: 1 }}
+      />
+      <Divider />
+      <CardContent sx={{ pt: 2 }}>{children}</CardContent>
+    </Card>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value?: string | React.ReactNode }) {
+  return (
+    <Box sx={{ display: 'flex', mb: 1, gap: 2 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ minWidth: 180, flexShrink: 0 }}>
+        {label}
+      </Typography>
+      <Typography variant="body2" sx={{ fontWeight: 500 }}>
+        {value || <span style={{ color: '#aaa' }}>—</span>}
+      </Typography>
+    </Box>
+  );
+}
+
+function KycStatusChip({ status }: { status?: string }) {
+  const map: Record<string, { label: string; color: 'success' | 'error' | 'warning' | 'default'; icon: React.ReactElement }> = {
+    PASSED:  { label: 'Passed',  color: 'success', icon: <CheckCircle fontSize="small" /> },
+    FAILED:  { label: 'Failed',  color: 'error',   icon: <ReportProblemIcon fontSize="small" /> },
+    PENDING: { label: 'Pending', color: 'warning',  icon: <HourglassEmpty fontSize="small" /> },
+    NONE:    { label: 'No KYC',  color: 'default',  icon: <HourglassEmpty fontSize="small" /> },
+  };
+  const s = status ? map[status] ?? map.NONE : map.NONE;
+  return <Chip icon={s.icon} label={s.label} color={s.color} size="medium" />;
+}
+
+function sexLabel(sex?: string) {
+  if (!sex) return undefined;
+  return sex === 'M' ? 'Male' : sex === 'F' ? 'Female' : sex;
+}
+
+function AddressReadOnly({ a }: { a: KycAddressApiRow | null }) {
+  if (!a) {
+    return <Typography variant="body2" color="text.secondary">—</Typography>;
+  }
+  const hasAny = [
+    a.unitNumber, a.buildingName, a.streetNumber, a.streetName,
+    a.addressLine1, a.addressLine2, a.suburb, a.city, a.region, a.postalCode, a.country,
+  ].some(Boolean);
+  if (!hasAny) {
+    return <Typography variant="body2" color="text.secondary">—</Typography>;
+  }
+  return (
+    <>
+      {a.unitNumber ? <InfoRow label="Unit Number" value={a.unitNumber} /> : null}
+      {a.buildingName ? <InfoRow label="Building Name" value={a.buildingName} /> : null}
+      {a.streetNumber ? <InfoRow label="Street Number" value={a.streetNumber} /> : null}
+      {a.streetName ? <InfoRow label="Street Name" value={a.streetName} /> : null}
+      {a.addressLine1 ? <InfoRow label="Address Line 1" value={a.addressLine1} /> : null}
+      {a.addressLine2 ? <InfoRow label="Address Line 2" value={a.addressLine2} /> : null}
+      {a.suburb ? <InfoRow label="Suburb" value={a.suburb} /> : null}
+      {a.city ? <InfoRow label="City" value={a.city} /> : null}
+      {a.region ? <InfoRow label="Region" value={a.region} /> : null}
+      {a.postalCode ? <InfoRow label="Postal Code" value={a.postalCode} /> : null}
+      {a.country ? <InfoRow label="Country" value={a.country} /> : null}
+    </>
+  );
+}
+
+// ─── main page ────────────────────────────────────────────────────────────────
+export default function AgentClientKycDetailPage() {
+  const { clientId } = useParams<{ clientId: string }>();
+  const navigate = useNavigate();
+
+  const [data, setData] = useState<KycDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [editingSection, setEditingSection] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const [residentialEdit, setResidentialEdit] = useState<ResidentialAddressFormData>(toResidentialFormState(null));
+  const [postalStructuredEdit, setPostalStructuredEdit] = useState(false);
+  const [postalStructured, setPostalStructured] = useState<PostalAddressData | null>(null);
+  const [postalLegacy, setPostalLegacy] = useState<LegacyPostalFlat>(toPostalLegacyState(null));
+  const postalSnapshotRef = useRef<KycAddressApiRow | null>(null);
+
+  const [contactEdit, setContactEdit] = useState<ContactData>({});
+  const [employmentDraft, setEmploymentDraft] = useState<EmploymentFormData>(apiEmploymentToForm(null));
+  const [employmentStepKey, setEmploymentStepKey] = useState(0);
+
+  const { data: designationLookups = [] } = useQuery({
+    queryKey: ['lookups', 'designation', 'agent-kyc-detail'],
+    queryFn: async () => (await LookupsApi.list('designation')).data as Array<{ value: string; label: string }>,
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const { data: incomeFrequencyLookups = [] } = useQuery({
+    queryKey: ['lookups', 'income_frequency', 'agent-kyc-detail'],
+    queryFn: async () => (await LookupsApi.list('income_frequency')).data as Array<{ value: string; label: string }>,
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const load = useCallback(async () => {
+    if (!clientId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await AgentApi.getClientVerificationStatus(Number(clientId));
+      setData(res.data as KycDetail);
+    } catch (e: any) {
+      setError(e?.response?.data?.error || 'Failed to load KYC details');
+    } finally {
+      setLoading(false);
+    }
+  }, [clientId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  function startEdit(section: string) {
+    if (!data) return;
+    setSaveError(null);
+    setEditingSection(section);
+    if (section === 'residential') {
+      setResidentialEdit(toResidentialFormState(data.addresses.residential));
+    }
+    if (section === 'postal') {
+      const postal = data.addresses.postal;
+      postalSnapshotRef.current = postal ? { ...postal } : null;
+      const parsed = parsePostalLine1(postal?.addressLine1);
+      if (parsed && postal) {
+        setPostalStructuredEdit(true);
+        setPostalStructured(toPostalStructuredInitial(postal, parsed));
+      } else {
+        setPostalStructuredEdit(false);
+        setPostalStructured(null);
+        setPostalLegacy({
+          ...toPostalLegacyState(postal),
+          country: postal?.country || 'Namibia',
+        });
+      }
+    }
+    if (section === 'contact') {
+      setContactEdit({
+        mobileCountryCode: data.contact?.mobileCountryCode ?? '+264',
+        mobileNumber: data.contact?.mobileNumber ?? '',
+        email: data.contact?.email ?? '',
+        allowEmail: data.contact?.allowEmail ?? true,
+        allowSms: data.contact?.allowSms ?? true,
+        allowPhone: data.contact?.allowPhone ?? true,
+        allowDirectMail: data.contact?.allowDirectMail ?? false,
+      });
+    }
+    if (section === 'employment') {
+      setEmploymentDraft(apiEmploymentToForm(data.employment));
+      setEmploymentStepKey(k => k + 1);
+    }
+  }
+
+  function cancelEdit() {
+    setEditingSection(null);
+    setSaveError(null);
+  }
+
+  async function saveSection(section: string) {
+    if (!clientId || !data) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      if (section === 'residential') {
+        await AgentApi.updateClientDetails(Number(clientId), {
+          residentialAddress: {
+            unitNumber: residentialEdit.unitNumber || undefined,
+            buildingName: residentialEdit.buildingName || undefined,
+            streetNumber: residentialEdit.streetNumber || undefined,
+            streetName: residentialEdit.streetName || undefined,
+            addressLine1: residentialEdit.addressLine1,
+            addressLine2: residentialEdit.addressLine2 || undefined,
+            suburb: residentialEdit.suburb || undefined,
+            city: residentialEdit.city,
+            region: residentialEdit.region,
+            postalCode: residentialEdit.postalCode || undefined,
+            country: residentialEdit.country,
+          },
+        });
+      } else if (section === 'postal') {
+        const snap = postalSnapshotRef.current;
+        if (postalStructuredEdit && postalStructured) {
+          await AgentApi.updateClientDetails(Number(clientId), {
+            postalAddress: {
+              unitNumber: snap?.unitNumber || undefined,
+              buildingName: snap?.buildingName || undefined,
+              streetNumber: snap?.streetNumber || undefined,
+              streetName: snap?.streetName || undefined,
+              addressLine1: postalStructured.addressLine1,
+              addressLine2: postalStructured.addressLine2 || undefined,
+              suburb: snap?.suburb || undefined,
+              city: postalStructured.city,
+              region: postalStructured.region,
+              postalCode: postalStructured.postalCode || undefined,
+              country: postalStructured.country,
+            },
+          });
+        } else {
+          await AgentApi.updateClientDetails(Number(clientId), {
+            postalAddress: {
+              unitNumber: snap?.unitNumber || undefined,
+              buildingName: snap?.buildingName || undefined,
+              streetNumber: snap?.streetNumber || undefined,
+              streetName: snap?.streetName || undefined,
+              addressLine1: postalLegacy.addressLine1,
+              addressLine2: postalLegacy.addressLine2 || undefined,
+              suburb: postalLegacy.suburb || undefined,
+              city: postalLegacy.city,
+              region: postalLegacy.region,
+              postalCode: postalLegacy.postalCode || undefined,
+              country: postalLegacy.country,
+            },
+          });
+        }
+      } else if (section === 'contact') {
+        await AgentApi.updateClientDetails(Number(clientId), { contact: contactEdit });
+      } else if (section === 'employment') {
+        await AgentApi.updateClientDetails(Number(clientId), {
+          employment: {
+            incomeSources: employmentDraft.incomeSources,
+            occupation: employmentDraft.occupation || undefined,
+            designation: employmentDraft.designation || undefined,
+            employerName: employmentDraft.employerName || undefined,
+            incomeFrequency: employmentDraft.incomeFrequency || undefined,
+            totalMonthlyIncome: employmentDraft.totalMonthlyIncome != null && !Number.isNaN(Number(employmentDraft.totalMonthlyIncome))
+              ? Number(employmentDraft.totalMonthlyIncome)
+              : undefined,
+            srcfundsOtherDescription: employmentDraft.srcfundsOtherDescription || undefined,
+          },
+        });
+      }
+      setEditingSection(null);
+      await load();
+    } catch (e: any) {
+      setSaveError(e?.response?.data?.error || 'Failed to save changes');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', mt: 8 }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <Box sx={{ p: 3 }}>
+        <Button startIcon={<ArrowBackIcon />} onClick={() => navigate(-1)} sx={{ mb: 2 }}>
+          Back
+        </Button>
+        <Alert severity="error">{error || 'No data found'}</Alert>
+      </Box>
+    );
+  }
+
+  const { client, identity, compliance, documents, addresses, employment, contact } = data;
+  const fullName = [identity.title, identity.firstName, identity.middleName, identity.lastName]
+    .filter(Boolean).join(' ');
+  const initials = [identity.firstName, identity.lastName]
+    .filter(Boolean).map(n => n![0]).join('').toUpperCase();
+
+  const docImageUrl = (docKey: 'id_front' | 'id_back') =>
+    AgentApi.getClientDocumentUrl(client.id, docKey);
+
+  const incomeSourcesDisplay = employment?.incomeSources
+    ? employment.incomeSources.split(',')
+        .map(s => s.trim())
+        .filter(Boolean)
+        .map(v => INCOME_SOURCE_OPTIONS.find(o => o.value === v)?.label ?? v)
+        .join(', ')
+    : undefined;
+
+  const designationDisplay = employment?.designation
+    ? designationLookups.find(o => o.value === employment.designation)?.label ?? employment.designation
+    : undefined;
+
+  const incomeFrequencyDisplay = employment?.incomeFrequency
+    ? incomeFrequencyLookups.find(o => o.value === employment.incomeFrequency)?.label ?? employment.incomeFrequency
+    : undefined;
+
+  return (
+    <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 900, mx: 'auto', width: '100%' }}>
+      <Button
+        startIcon={<ArrowBackIcon />}
+        onClick={() => navigate(`/agent/clients/${clientId}`)}
+        sx={{ mb: 2 }}
+      >
+        Back to Client
+      </Button>
+
+      {saveError && (
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setSaveError(null)}>
+          {saveError}
+        </Alert>
+      )}
+
+      <Paper
+        variant="outlined"
+        sx={{
+          p: { xs: 2, sm: 3 },
+          mb: 3,
+          display: 'flex',
+          flexDirection: { xs: 'column', sm: 'row' },
+          alignItems: { xs: 'center', sm: 'flex-start' },
+          gap: { xs: 2, sm: 3 },
+        }}
+      >
+        <Avatar sx={{ width: { xs: 56, sm: 72 }, height: { xs: 56, sm: 72 }, bgcolor: 'primary.main', fontSize: { xs: 22, sm: 28 }, flexShrink: 0 }}>
+          {initials || '?'}
+        </Avatar>
+        <Box sx={{ flex: 1, width: '100%', textAlign: { xs: 'center', sm: 'left' } }}>
+          <Typography variant="h5" fontWeight={700}>{fullName || client.email}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{client.email}</Typography>
+          <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap" justifyContent={{ xs: 'center', sm: 'flex-start' }}>
+            <KycStatusChip status={client.kycStatus} />
+            {data.isExpired && <Chip label="Expired" color="error" size="small" variant="outlined" />}
+            {client.kycPassedAt && (
+              <Typography variant="caption" color="text.secondary">
+                Passed: {formatDateDMY(client.kycPassedAt)}
+              </Typography>
+            )}
+            {client.kycValidUntil && (
+              <Typography variant="caption" color="text.secondary">
+                Valid until: {formatDateDMY(client.kycValidUntil)}
+              </Typography>
+            )}
+          </Stack>
+          {client.onboardedByAgentName && (
+            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block', textAlign: { xs: 'center', sm: 'left' } }}>
+              Onboarded by: {client.onboardedByAgentName}
+            </Typography>
+          )}
+        </Box>
+      </Paper>
+
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 12, md: 6 }}>
+
+          <SectionCard title="Identity" icon={<span style={{ fontSize: 20 }}>🪪</span>}>
+            <InfoRow label="Document Type" value={identity.documentType || identity.idType} />
+            <InfoRow label="Title" value={identity.title} />
+            <InfoRow label="First Name" value={identity.firstName} />
+            <InfoRow label="Middle Name" value={identity.middleName} />
+            <InfoRow label="Last Name" value={identity.lastName} />
+            <InfoRow label="Date of Birth" value={formatDateDMY(identity.dateOfBirth)} />
+            <InfoRow label="Sex" value={sexLabel(identity.sex)} />
+            <InfoRow label="Nationality" value={identity.nationality} />
+            <InfoRow label="ID Number" value={identity.idNumber} />
+            <InfoRow label="Marital Status" value={identity.maritalStatus} />
+            {identity.marriedInCommunityOfProperty && (
+              <InfoRow label="Community of Property" value="Yes" />
+            )}
+            {(identity.spouseFirstName || identity.spouseLastName) && <>
+              <Divider sx={{ my: 1 }} />
+              <InfoRow label="Spouse Name" value={[identity.spouseFirstName, identity.spouseLastName].filter(Boolean).join(' ')} />
+              <InfoRow label="Spouse ID Number" value={identity.spouseIdNumber} />
+              <InfoRow label="Spouse Date of Birth" value={formatDateDMY(identity.spouseDateOfBirth)} />
+            </>}
+            <Divider sx={{ my: 1 }} />
+            <InfoRow label="Place of Birth" value={identity.placeOfBirth} />
+            <InfoRow label="Country of Birth" value={identity.countryOfBirth} />
+            <InfoRow label="Residence Status" value={identity.residenceStatus} />
+            <InfoRow label="Qualification Level" value={identity.qualificationLevel} />
+            {(identity.passportIssueDate || identity.passportExpiryDate) && <>
+              <Divider sx={{ my: 1 }} />
+              <InfoRow label="Passport Issue Date" value={formatDateDMY(identity.passportIssueDate)} />
+              <InfoRow label="Passport Expiry" value={formatDateDMY(identity.passportExpiryDate)} />
+              <InfoRow label="Passport Issue Place" value={identity.passportIssuePlace} />
+              <InfoRow label="Passport Issue Country" value={identity.passportIssueCountry} />
+            </>}
+          </SectionCard>
+
+          <SectionCard title="Compliance" icon={<span style={{ fontSize: 20 }}>🛡️</span>}>
+            <InfoRow label="Multiple Citizenships" value={compliance.hasMultipleCitizenships ? 'Yes' : 'No'} />
+            <InfoRow label="US Citizen" value={compliance.isUsCitizen ? 'Yes' : 'No'} />
+            <InfoRow label="Foreign Tax Obligations" value={compliance.hasForeignTaxObligations ? 'Yes' : 'No'} />
+            {compliance.complianceDetails && (
+              <InfoRow label="Details" value={compliance.complianceDetails} />
+            )}
+          </SectionCard>
+
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 6 }}>
+
+          <SectionCard title="ID Documents" icon={<span style={{ fontSize: 20 }}>📄</span>}>
+            {documents.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">No documents uploaded</Typography>
+            ) : (
+              <Stack spacing={2}>
+                {(['id_front', 'id_back'] as const).map(docKey => {
+                  const doc = documents.find(d => d.docKey === docKey);
+                  if (!doc) return null;
+                  return (
+                    <Box key={docKey}>
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                        {docKey === 'id_front' ? 'ID Front' : 'ID Back'} · {formatDateDMY(doc.capturedAt)}
+                      </Typography>
+                      <Box
+                        component="img"
+                        src={docImageUrl(docKey)}
+                        alt={docKey}
+                        sx={{
+                          width: '100%',
+                          maxHeight: 200,
+                          objectFit: 'contain',
+                          borderRadius: 1,
+                          border: '1px solid',
+                          borderColor: 'divider',
+                          bgcolor: 'grey.50',
+                        }}
+                        onError={(e: React.SyntheticEvent<HTMLImageElement>) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                      />
+                    </Box>
+                  );
+                })}
+              </Stack>
+            )}
+          </SectionCard>
+
+          <SectionCard
+            title="Contact Details"
+            icon={<span style={{ fontSize: 20 }}>📱</span>}
+            onEdit={() => startEdit('contact')}
+            editing={editingSection === 'contact'}
+            onSave={() => saveSection('contact')}
+            onCancel={cancelEdit}
+            saving={saving}
+          >
+            {editingSection === 'contact' ? (
+              <Stack spacing={2}>
+                <Stack direction="row" spacing={1}>
+                  <FormControl size="small" sx={{ minWidth: 110 }}>
+                    <InputLabel>Country Code</InputLabel>
+                    <Select
+                      value={contactEdit.mobileCountryCode ?? '+264'}
+                      label="Country Code"
+                      onChange={e => setContactEdit(p => ({ ...p, mobileCountryCode: e.target.value }))}
+                    >
+                      {['+264', '+27', '+1', '+44', '+49', '+61', '+353', '+31', '+32', '+33'].map(c => (
+                        <MenuItem key={c} value={c}>{c}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <TextField
+                    label="Mobile Number"
+                    size="small"
+                    fullWidth
+                    value={contactEdit.mobileNumber ?? ''}
+                    onChange={e => setContactEdit(p => ({ ...p, mobileNumber: e.target.value }))}
+                  />
+                </Stack>
+                <TextField
+                  label="Email"
+                  size="small"
+                  fullWidth
+                  value={contactEdit.email ?? ''}
+                  onChange={e => setContactEdit(p => ({ ...p, email: e.target.value }))}
+                />
+                <Typography variant="caption" color="text.secondary">Communication Preferences</Typography>
+                <FormGroup row>
+                  <FormControlLabel
+                    control={<Checkbox size="small" checked={!!contactEdit.allowEmail} onChange={e => setContactEdit(p => ({ ...p, allowEmail: e.target.checked }))} />}
+                    label="Email"
+                  />
+                  <FormControlLabel
+                    control={<Checkbox size="small" checked={!!contactEdit.allowSms} onChange={e => setContactEdit(p => ({ ...p, allowSms: e.target.checked }))} />}
+                    label="SMS"
+                  />
+                  <FormControlLabel
+                    control={<Checkbox size="small" checked={!!contactEdit.allowPhone} onChange={e => setContactEdit(p => ({ ...p, allowPhone: e.target.checked }))} />}
+                    label="Phone"
+                  />
+                  <FormControlLabel
+                    control={<Checkbox size="small" checked={!!contactEdit.allowDirectMail} onChange={e => setContactEdit(p => ({ ...p, allowDirectMail: e.target.checked }))} />}
+                    label="Direct Mail"
+                  />
+                </FormGroup>
+              </Stack>
+            ) : (
+              <>
+                <InfoRow
+                  label="Mobile Number"
+                  value={contact
+                    ? `${contact.mobileCountryCode ?? ''} ${contact.mobileNumber ?? ''}`.trim() || undefined
+                    : undefined}
+                />
+                <InfoRow label="Email" value={contact?.email} />
+                <InfoRow
+                  label="Communication Prefs"
+                  value={contact ? [
+                    contact.allowEmail && 'Email',
+                    contact.allowSms && 'SMS',
+                    contact.allowPhone && 'Phone',
+                    contact.allowDirectMail && 'Direct Mail',
+                  ].filter(Boolean).join(', ') || 'None' : undefined}
+                />
+              </>
+            )}
+          </SectionCard>
+
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 6 }}>
+          <SectionCard
+            title="Residential Address"
+            icon={<span style={{ fontSize: 20 }}>🏠</span>}
+            onEdit={() => startEdit('residential')}
+            editing={editingSection === 'residential'}
+            onSave={() => saveSection('residential')}
+            onCancel={cancelEdit}
+            saving={saving}
+          >
+            {editingSection === 'residential' ? (
+              <AddressEntryStep hideIntro data={residentialEdit} onChange={setResidentialEdit} />
+            ) : (
+              <AddressReadOnly a={addresses.residential} />
+            )}
+          </SectionCard>
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 6 }}>
+          <SectionCard
+            title="Postal Address"
+            icon={<span style={{ fontSize: 20 }}>📬</span>}
+            onEdit={() => startEdit('postal')}
+            editing={editingSection === 'postal'}
+            onSave={() => saveSection('postal')}
+            onCancel={cancelEdit}
+            saving={saving}
+          >
+            {editingSection === 'postal' ? (
+              postalStructuredEdit && postalStructured ? (
+                <PostalAddressEntryStep data={postalStructured} onChange={setPostalStructured} />
+              ) : (
+                <>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+                    This postal address is not in PO Box / Private Bag format (legacy). Use free-text lines; region and country are plain text.
+                  </Typography>
+                  <PostalLegacyAddressForm value={postalLegacy} onChange={setPostalLegacy} />
+                </>
+              )
+            ) : (
+              <AddressReadOnly a={addresses.postal} />
+            )}
+          </SectionCard>
+        </Grid>
+
+        <Grid size={{ xs: 12 }}>
+          <SectionCard
+            title="Employment"
+            icon={<span style={{ fontSize: 20 }}>💼</span>}
+            onEdit={() => startEdit('employment')}
+            editing={editingSection === 'employment'}
+            onSave={() => saveSection('employment')}
+            onCancel={cancelEdit}
+            saving={saving}
+          >
+            {editingSection === 'employment' ? (
+              <EmploymentEntryStep key={employmentStepKey} data={employmentDraft} onChange={setEmploymentDraft} />
+            ) : (
+              <Grid container spacing={1}>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <InfoRow label="Income Sources" value={incomeSourcesDisplay} />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <InfoRow label="Employment Status" value={employment?.employmentStatus} />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <InfoRow label="Occupation" value={employment?.occupation} />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <InfoRow label="Designation" value={designationDisplay} />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <InfoRow label="Employer" value={employment?.employerName} />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <InfoRow label="Income Frequency" value={incomeFrequencyDisplay} />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <InfoRow
+                    label="Monthly Income"
+                    value={employment?.totalMonthlyIncome != null
+                      ? `N$ ${Number(employment.totalMonthlyIncome).toLocaleString()}`
+                      : undefined}
+                  />
+                </Grid>
+                {employment?.srcfundsOtherDescription ? (
+                  <Grid size={{ xs: 12 }}>
+                    <InfoRow label="Other income description" value={employment.srcfundsOtherDescription} />
+                  </Grid>
+                ) : null}
+              </Grid>
+            )}
+          </SectionCard>
+        </Grid>
+      </Grid>
+    </Box>
+  );
+}
+
+function PostalLegacyAddressForm({
+  value,
+  onChange,
+}: {
+  value: LegacyPostalFlat;
+  onChange: (v: LegacyPostalFlat) => void;
+}) {
+  const f = (key: keyof LegacyPostalFlat) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    onChange({ ...value, [key]: e.target.value });
+
+  return (
+    <Grid container spacing={2}>
+      <Grid size={{ xs: 12 }}>
+        <TextField label="Address Line 1" size="small" fullWidth value={value.addressLine1} onChange={f('addressLine1')} />
+      </Grid>
+      <Grid size={{ xs: 12 }}>
+        <TextField label="Address Line 2" size="small" fullWidth value={value.addressLine2} onChange={f('addressLine2')} />
+      </Grid>
+      <Grid size={{ xs: 12, sm: 6 }}>
+        <TextField label="Suburb" size="small" fullWidth value={value.suburb} onChange={f('suburb')} />
+      </Grid>
+      <Grid size={{ xs: 12, sm: 6 }}>
+        <TextField label="City" size="small" fullWidth required value={value.city} onChange={f('city')} />
+      </Grid>
+      <Grid size={{ xs: 12, sm: 6 }}>
+        <TextField label="Region" size="small" fullWidth required value={value.region} onChange={f('region')} />
+      </Grid>
+      <Grid size={{ xs: 12, sm: 6 }}>
+        <TextField label="Postal Code" size="small" fullWidth value={value.postalCode} onChange={f('postalCode')} />
+      </Grid>
+      <Grid size={{ xs: 12 }}>
+        <TextField label="Country" size="small" fullWidth required value={value.country} onChange={f('country')} />
+      </Grid>
+    </Grid>
+  );
+}

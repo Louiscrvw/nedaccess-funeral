@@ -32,6 +32,8 @@ import NotificationsPage from '../pages/admin/NotificationsPage.tsx';
 import UsersPage from '../pages/admin/UsersPage.tsx';
 import AwsCredentialsPage from '../pages/admin/AwsCredentialsPage.tsx';
 import EmailCredentialsPage from '../pages/admin/EmailCredentialsPage.tsx';
+import NotificationsConfigPage from '../pages/admin/NotificationsConfigPage.tsx';
+import EmailTestingPage from '../pages/admin/EmailTestingPage.tsx';
 import AwsConfigPage from '../pages/admin/AwsConfigPage.tsx';
 import SystemSettingsPage from '../pages/admin/SystemSettingsPage.tsx';
 import ApiKeysPage from '../pages/admin/ApiKeysPage.tsx';
@@ -51,6 +53,7 @@ import { AgentClientDetailPage } from '../pages/AgentClientDetailPage.tsx';
 import { AgentRedirect } from '../components/AgentRedirect.tsx';
 import AgentApplicationDetailPage from '../pages/AgentApplicationDetailPage.tsx';
 import AgentKycWizardPage from '../pages/AgentKycWizardPage.tsx';
+import AgentClientKycDetailPage from '../pages/AgentClientKycDetailPage.tsx';
 import { AgentProfilePage } from '../pages/AgentProfilePage.tsx';
 import ProfileSettingsPage from '../pages/ProfileSettingsPage.tsx';
 import VerifyEmailChangePage from '../pages/VerifyEmailChangePage.tsx';
@@ -151,6 +154,7 @@ const router = createBrowserRouter([
   // Agent routes
   { path: '/agent', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentDashboardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/clients/:clientId', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentClientDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/clients/:clientId/kyc', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentClientKycDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/applications/new', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/kyc-wizard', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentKycWizardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/applications/:id/edit', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireAgent></RequireAuth> },
@@ -172,6 +176,8 @@ const router = createBrowserRouter([
   { path: '/admin/notifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><NotificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/aws-credentials', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsCredentialsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/email-credentials', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><EmailCredentialsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/notifications-config', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><NotificationsConfigPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/email-testing', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><EmailTestingPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/aws-config', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsConfigPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/system-settings', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SystemSettingsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/api-keys', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ApiKeysPage /></ProtectedLayout></RequireAdmin></RequireAuth> },

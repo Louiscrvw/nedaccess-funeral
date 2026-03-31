@@ -130,6 +130,15 @@ export default function UsersPage() {
     }
   });
 
+  const unlockUser = useMutation({
+    mutationFn: async (email: string) => {
+      return AdminApi.unlockUser(email);
+    },
+    onSuccess: () => {
+      query.refetch();
+    },
+  });
+
   const changeRoles = useMutation({
     mutationFn: async ({ userId, role, productIds }: { userId: number; role: string; productIds: number[] }) => {
       // Update role in JSON column
@@ -216,6 +225,7 @@ export default function UsersPage() {
                 <TableCell>Email</TableCell>
                 <TableCell>Roles</TableCell>
                 <TableCell>Created</TableCell>
+                <TableCell>Status</TableCell>
                 <TableCell>KYC Status</TableCell>
                 <TableCell>KYC Valid Until</TableCell>
                 <TableCell>Actions</TableCell>
@@ -244,6 +254,13 @@ export default function UsersPage() {
                     ))}
                   </TableCell>
                   <TableCell>{u.created_at ? formatDateDMY(u.created_at) : '-'}</TableCell>
+                  <TableCell>
+                    {u.account_locked_until && new Date(u.account_locked_until) > new Date() ? (
+                      <Chip size="small" label="Locked" color="error" />
+                    ) : (
+                      <Chip size="small" label="Active" color="success" />
+                    )}
+                  </TableCell>
                   <TableCell>
                     <Chip size="small" label={(u.kycStatus || u.kyc_status || '-')} color={String(u.kycStatus || u.kyc_status).startsWith('ACTIVE') ? 'success' : 'secondary' } />
                   </TableCell>
@@ -287,7 +304,17 @@ export default function UsersPage() {
                       >
                         Reset Password
                       </Button>
-
+                      {u.account_locked_until && new Date(u.account_locked_until) > new Date() && (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="error"
+                          disabled={unlockUser.isPending}
+                          onClick={() => unlockUser.mutate(u.email)}
+                        >
+                          Unlock
+                        </Button>
+                      )}
                     </Stack>
                   </TableCell>
                 </TableRow>

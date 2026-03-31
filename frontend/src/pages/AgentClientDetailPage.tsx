@@ -172,7 +172,7 @@ export function AgentClientDetailPage() {
   }
 
   return (
-    <Box sx={{ maxWidth: 1200, mx: 'auto', py: 4 }}>
+    <Box sx={{ maxWidth: 1200, mx: 'auto', py: 4, px: { xs: 2, md: 0 }, width: '100%' }}>
       {/* Header */}
       <Box sx={{ mb: 4 }}>
         <Button
@@ -183,14 +183,19 @@ export function AgentClientDetailPage() {
           Back to Dashboard
         </Button>
 
-        <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          justifyContent="space-between"
+          alignItems={{ xs: 'flex-start', sm: 'flex-start' }}
+          gap={2}
+        >
           <Box>
-            <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
+            <Typography variant="h4" sx={{ fontWeight: 700, mb: 1, fontSize: { xs: '1.5rem', sm: '2rem' } }}>
               {client.first_name || client.last_name
                 ? `${client.first_name || ''} ${client.last_name || ''}`.trim()
                 : client.email}
             </Typography>
-            <Stack direction="row" spacing={1} alignItems="center">
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
               {getKycStatusIcon(client.kyc_status)}
               <Chip
                 label={client.kyc_status}
@@ -213,6 +218,7 @@ export function AgentClientDetailPage() {
               variant="contained"
               startIcon={<Assignment />}
               onClick={() => navigate(`/agent/applications/new?clientId=${client.id}`)}
+              sx={{ width: { xs: '100%', sm: 'auto' }, flexShrink: 0 }}
             >
               Create Application
             </Button>
@@ -221,6 +227,7 @@ export function AgentClientDetailPage() {
               variant="outlined"
               startIcon={<Assignment />}
               disabled
+              sx={{ width: { xs: '100%', sm: 'auto' }, flexShrink: 0 }}
             >
               Complete KYC to Create Application
             </Button>
@@ -298,9 +305,19 @@ export function AgentClientDetailPage() {
                     </Box>
                   )}
                   
-                  {/* Continue KYC Button */}
-                  {client.kyc_status !== 'PASSED' && (
-                    <Box sx={{ mt: 2 }}>
+                  {/* KYC Action Buttons */}
+                  <Box sx={{ mt: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    {client.kyc_status === 'PASSED' ? (
+                      <Button
+                        variant="outlined"
+                        color="primary"
+                        startIcon={<VerifiedUser />}
+                        onClick={() => navigate(`/agent/clients/${client.id}/kyc`)}
+                        sx={{ width: '100%' }}
+                      >
+                        View KYC Details
+                      </Button>
+                    ) : (
                       <Button
                         variant="contained"
                         color="primary"
@@ -309,8 +326,8 @@ export function AgentClientDetailPage() {
                       >
                         {client.kyc_status === 'NONE' ? 'Start KYC Process' : 'Continue KYC Process'}
                       </Button>
-                    </Box>
-                  )}
+                    )}
+                  </Box>
                   
                   {/* KYC Status Messages */}
                   {client.kyc_status === 'NONE' && (
@@ -423,94 +440,147 @@ export function AgentClientDetailPage() {
             )}
           </Box>
         ) : (
-          <TableContainer>
-            <Table>
-              <TableHead>
-                <TableRow>
-                  <TableCell>ID</TableCell>
-                  <TableCell>Product</TableCell>
-                  <TableCell>Status</TableCell>
-                  <TableCell>Created</TableCell>
-                  <TableCell>Submitted</TableCell>
-                  <TableCell>Actions</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {applications.map((app) => (
-                  <TableRow key={app.id} hover>
-                    <TableCell>
-                      <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
-                        #{app.id}
+          <>
+            {/* Mobile card list — shown only on xs */}
+            <Stack sx={{ display: { xs: 'flex', sm: 'none' }, flexDirection: 'column', gap: 1 }}>
+              {applications.map((app) => (
+                <Card key={app.id} variant="outlined">
+                  <CardContent sx={{ pb: '12px !important', pt: 1.5, px: 2 }}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="flex-start" mb={0.5}>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                        {app.productName || app.product_name || '-'}
                       </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Box>
-                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                          {app.productName || app.product_name || '-'}
-                        </Typography>
-                        {app.product_key && (
-                          <Typography variant="caption" color="text.secondary">
-                            {app.product_key}
-                          </Typography>
-                        )}
-                      </Box>
-                    </TableCell>
-                      <TableCell>
-                        <Chip 
+                      <Chip
                         label={getStatusLabel(app.status)}
                         color={getStatusColor(app.status) as any}
                         size="small"
                         variant="outlined"
                       />
-                      </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">
-                        {formatDateDMY(app.createdAt || app.created_at)}
+                    </Stack>
+                    {app.product_key && (
+                      <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
+                        {app.product_key}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {(formatDateTimeDMY(app.createdAt || app.created_at) || '').split(' ')[1] || ''}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      {(app.submittedAt || app.submitted_at) ? (
-                        <>
-                          <Typography variant="body2">
-                            {formatDateDMY(app.submittedAt || app.submitted_at!)}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {(formatDateTimeDMY(app.submittedAt || app.submitted_at!) || '').split(' ')[1] || ''}
-                          </Typography>
-                        </>
-                      ) : (
-                        <Typography variant="body2" color="text.secondary">-</Typography>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Stack direction="row" spacing={1}>
-                        {['DRAFT', 'APPLICATION', 'RETURNED', 'PENDING_CORRECTION'].includes(app.status) && (
-                          <Button
-                            size="small"
-                            variant="contained"
-                            color="primary"
-                            onClick={() => navigate(`/agent/applications/${app.id}/edit`)}
-                          >
-                            Continue
-                          </Button>
-                        )}
+                    )}
+                    <Typography variant="caption" color="text.secondary" display="block" mb={1}>
+                      Created: {formatDateDMY(app.createdAt || app.created_at)}
+                    </Typography>
+                    <Stack direction="row" spacing={1}>
+                      {['DRAFT', 'APPLICATION', 'RETURNED', 'PENDING_CORRECTION'].includes(app.status) && (
                         <Button
                           size="small"
-                          variant="outlined"
-                          onClick={() => navigate(`/agent/applications/${app.id}`)}
+                          variant="contained"
+                          color="primary"
+                          onClick={() => navigate(`/agent/applications/${app.id}/edit`)}
+                          fullWidth
                         >
-                          View
+                          Continue
                         </Button>
-                      </Stack>
-                    </TableCell>
+                      )}
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => navigate(`/agent/applications/${app.id}`)}
+                        fullWidth
+                      >
+                        View
+                      </Button>
+                    </Stack>
+                  </CardContent>
+                </Card>
+              ))}
+            </Stack>
+
+            {/* Desktop table — hidden on xs */}
+            <TableContainer sx={{ display: { xs: 'none', sm: 'block' } }}>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>ID</TableCell>
+                    <TableCell>Product</TableCell>
+                    <TableCell>Status</TableCell>
+                    <TableCell>Created</TableCell>
+                    <TableCell>Submitted</TableCell>
+                    <TableCell>Actions</TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
+                </TableHead>
+                <TableBody>
+                  {applications.map((app) => (
+                    <TableRow key={app.id} hover>
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
+                          #{app.id}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Box>
+                          <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                            {app.productName || app.product_name || '-'}
+                          </Typography>
+                          {app.product_key && (
+                            <Typography variant="caption" color="text.secondary">
+                              {app.product_key}
+                            </Typography>
+                          )}
+                        </Box>
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          label={getStatusLabel(app.status)}
+                          color={getStatusColor(app.status) as any}
+                          size="small"
+                          variant="outlined"
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2">
+                          {formatDateDMY(app.createdAt || app.created_at)}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {(formatDateTimeDMY(app.createdAt || app.created_at) || '').split(' ')[1] || ''}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        {(app.submittedAt || app.submitted_at) ? (
+                          <>
+                            <Typography variant="body2">
+                              {formatDateDMY(app.submittedAt || app.submitted_at!)}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {(formatDateTimeDMY(app.submittedAt || app.submitted_at!) || '').split(' ')[1] || ''}
+                            </Typography>
+                          </>
+                        ) : (
+                          <Typography variant="body2" color="text.secondary">-</Typography>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Stack direction="row" spacing={1}>
+                          {['DRAFT', 'APPLICATION', 'RETURNED', 'PENDING_CORRECTION'].includes(app.status) && (
+                            <Button
+                              size="small"
+                              variant="contained"
+                              color="primary"
+                              onClick={() => navigate(`/agent/applications/${app.id}/edit`)}
+                            >
+                              Continue
+                            </Button>
+                          )}
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            onClick={() => navigate(`/agent/applications/${app.id}`)}
+                          >
+                            View
+                          </Button>
+                        </Stack>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </>
         )}
       </Paper>
     </Box>

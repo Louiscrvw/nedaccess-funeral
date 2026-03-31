@@ -9,7 +9,8 @@ import {
 	users as QUsers, 
 	identities as QIdentities, 
 	employmentDetails as QEmploymentDetails,
-	addresses as QAddresses
+	addresses as QAddresses,
+	systemSettings as QSystemSettings
 } from '../queries';
 
 // Extend Request interface to include user property
@@ -25,30 +26,34 @@ const router = Router() as ExpressRouter;
 
 // POST /agents/clients - Create or upsert client (agent-only)
 const createClientSchema = z.object({
-  email: z.string().email(), // Required - used as primary identifier
+  email: z.string().email().optional(), // Optional when useAliasEmail is true
+  useAliasEmail: z.boolean().optional(), // Auto-generate alias email for clients without an email
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
   mobile: z.string().regex(/^\+[1-9]\d{1,14}$/, 'Invalid E.164 format').optional(), // Stored only, not used for matching
   idNumber: z.string().min(1), // Required - used as secondary identifier check
   metadata: z.record(z.string(), z.any()).optional()
-});
+}).refine(
+  (data) => data.email || data.useAliasEmail,
+  { message: 'Either email or useAliasEmail must be provided', path: ['email'] }
+);
 
 router.post('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async (req: AuthenticatedRequest, res) => {
   const parse = createClientSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
-  const { email, firstName, lastName, mobile, idNumber, metadata } = parse.data;
+  const { email, useAliasEmail, firstName, lastName, mobile, idNumber, metadata } = parse.data;
   
   try {
     const agentId = req.user?.id;
-    const emailLower = email.toLowerCase();
+    const emailLower = email ? email.toLowerCase() : '';
 
     if (!agentId) {
       return res.status(401).json({ error: 'unauthorized' });
     }
 
-    // Check by email first (primary identifier)
-    const emailMatch = await QUsers.checkEmailExists(emailLower);
+    // Check by email first (primary identifier) — skip if useAliasEmail (no email to match yet)
+    const emailMatch = emailLower ? await QUsers.checkEmailExists(emailLower) : [];
     if (emailMatch.length) {
       const userId = emailMatch[0].id;
       await QUsers.linkUserToAgent(userId, agentId);
@@ -97,23 +102,33 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops')
     const roles = JSON.stringify(['user']);
     const passwordHash = '-'; // No password for agent-created users
 
-    // Username is always derived from email (email is now required)
-    let username = emailLower.split('@')[0];
+    // When using alias email, derive username from first+last name; otherwise use email prefix
+    let username: string;
+    if (useAliasEmail) {
+      username = `${firstName.toLowerCase()}_${lastName.toLowerCase()}`.replace(/[^a-z0-9_]/g, '');
+    } else {
+      username = emailLower.split('@')[0] || '';
+    }
     
-    // Try to insert user, handle duplicate username by adding suffix
-    let userId;
-    let attempts = 0;
-    let finalUsername: string = username || '';
-    const maxAttempts = 10;
-    
-    if (!finalUsername) {
+    if (!username) {
       return res.status(400).json({ error: 'invalid_request', message: 'Cannot generate username' });
     }
+
+    // Use a temporary placeholder email when alias email is requested — we'll update it after insert
+    const insertEmail = useAliasEmail
+      ? `alias_pending_${Date.now()}@nedbank.internal`
+      : emailLower;
+    
+    // Try to insert user, handle duplicate username by adding suffix
+    let userId: number | undefined;
+    let attempts = 0;
+    let finalUsername: string = username;
+    const maxAttempts = 10;
     
     while (attempts < maxAttempts) {
       try {
         const result = await QUsers.insertUserForAgent({
-          email: emailLower,
+          email: insertEmail,
           username: finalUsername,
           passwordHash,
           rolesJson: roles,
@@ -147,6 +162,18 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops')
       });
     }
 
+    // If alias email was requested: fetch the base setting, construct alias, and update user email atomically
+    let finalEmail = emailLower;
+    if (useAliasEmail) {
+      const setting = await QSystemSettings.getSystemSetting('kyc_default_email_base');
+      const baseEmail: string = setting?.setting_value || 'info@nedbank.com.na';
+      const atIdx = baseEmail.lastIndexOf('@');
+      const localPart = baseEmail.substring(0, atIdx);
+      const domain = baseEmail.substring(atIdx + 1);
+      finalEmail = `${localPart}+${userId}@${domain}`.toLowerCase();
+      await QUsers.updateUserEmail(userId, finalEmail);
+    }
+
     // Note: agent_clients table is deprecated - clients are tracked via users.onboarded_by_agent_id
     
     await audit({ 
@@ -159,7 +186,8 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops')
       meta: { 
         target_user_id: String(userId),
         created: true,
-        email: emailLower,
+        email: finalEmail,
+        useAliasEmail: !!useAliasEmail,
         firstName,
         lastName,
         mobile,
@@ -170,7 +198,7 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops')
     return res.status(201).json({ 
       userId: String(userId), 
       created: true,
-      email: emailLower,
+      email: finalEmail,
       firstName,
       lastName
     });

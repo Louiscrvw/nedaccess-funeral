@@ -1231,6 +1231,7 @@ export interface Address {
 
 export interface Employment {
   id: string;
+  income_sources?: string | null; // comma-separated keys e.g. "PERMANENT_EMPLOYEE,COMMISSION_EARNER"
   employment_status: string;
   occupation?: string;
   designation?: string;
@@ -1314,7 +1315,8 @@ export interface AddressUpdate {
 }
 
 export interface EmploymentUpdate {
-  employmentStatus?: string;
+  incomeSources?: string[];       // new: array of income source keys
+  employmentStatus?: string;      // legacy / backward compat
   occupation?: string;
   designation?: string;
   employerName?: string;
@@ -1514,8 +1516,10 @@ export const AgentApi = {
   // Client Management
   searchClient: (params: { email?: string; phone?: string; id_number?: string; id_type?: 'NATIONAL_ID' | 'PASSPORT' | 'DRIVER_LICENSE' }) =>
     api.get('/agents/clients/search', { params }),
-  createClient: (body: { email: string; firstName: string; lastName: string; idNumber: string; metadata?: any }) =>
+  createClient: (body: { email?: string; useAliasEmail?: boolean; firstName: string; lastName: string; idNumber: string; metadata?: any }) =>
     api.post('/agents/clients', body),
+  generateAliasEmail: (clientUserId: number) =>
+    api.post<{ email: string }>('/agents/kyc/generate-alias-email', { clientUserId }),
   listClients: (params?: { search?: string; kycStatus?: string }) => api.get('/agents/clients', {
     params,
     headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
@@ -1598,8 +1602,10 @@ export const AgentApi = {
       isPrimary?: boolean;
     };
     employment?: {
+      incomeSources?: string[];
       employmentStatus?: string;
       occupation?: string;
+      designation?: string;
       employerName?: string;
       incomeFrequency?: string;
       totalMonthlyIncome?: number;
@@ -1622,8 +1628,55 @@ export const AgentApi = {
   verifyExistingClient: (body: { clientUserId: number; confirmed: boolean; notes?: string }) =>
     api.post('/agents/kyc/verify-existing', body),
   getClientDocumentUrl: (clientUserId: number, docKey: 'id_front' | 'id_back') =>
-    `/agents/kyc/documents/${clientUserId}/${docKey}/view`,
-  
+    `${apiBaseUrl}/agents/kyc/documents/${clientUserId}/${docKey}/view`,
+  updateClientDetails: (clientUserId: number, body: {
+    cellPhone?: string;
+    residentialAddress?: {
+      unitNumber?: string;
+      buildingName?: string;
+      streetNumber?: string;
+      streetName?: string;
+      addressLine1: string;
+      addressLine2?: string;
+      suburb?: string;
+      city: string;
+      region: string;
+      postalCode?: string;
+      country: string;
+    };
+    postalAddress?: {
+      unitNumber?: string;
+      buildingName?: string;
+      streetNumber?: string;
+      streetName?: string;
+      addressLine1: string;
+      addressLine2?: string;
+      suburb?: string;
+      city: string;
+      region: string;
+      postalCode?: string;
+      country: string;
+    };
+    contact?: {
+      mobileCountryCode?: string;
+      mobileNumber?: string;
+      email?: string;
+      allowEmail?: boolean;
+      allowSms?: boolean;
+      allowPhone?: boolean;
+      allowDirectMail?: boolean;
+    };
+    employment?: {
+      incomeSources?: string[];
+      occupation?: string;
+      designation?: string;
+      employerName?: string;
+      incomeFrequency?: string;
+      totalMonthlyIncome?: number;
+      srcfundsOtherDescription?: string;
+    };
+  }) => api.post(`/agents/kyc/update-details/${clientUserId}`, body),
+
   // Agent Application Management
   listApplications: (params?: { 
     productKey?: string; 
@@ -1798,8 +1851,9 @@ export const AdminApi = {
   updateUserRoles: (userId: number | string, roles: string[]) => 
     api.put(`/admin/users/${userId}/roles`, { roles }),
   deleteUser: (userId: number | string) => api.delete(`/admin/users/${userId}`),
-  resetUserPassword: (userId: number | string, body?: { sendEmail?: boolean; temporaryPassword?: string }) => 
+  resetUserPassword: (userId: number | string, body?: { sendEmail?: boolean; temporaryPassword?: string }) =>
     api.post(`/admin/users/${userId}/reset-password`, body || {}),
+  unlockUser: (email: string) => api.post(`/admin/users/${encodeURIComponent(email)}/unlock`, {}),
 
   // Risk
   createRiskEvent: (body: any) => api.post('/admin/risk/events', body),
@@ -1940,6 +1994,24 @@ export const AdminApi = {
     api.delete<{ success: boolean; userId: number; productId: number }>(`/admin/users/${userId}/product-access/${productId}`),
   getProductUsers: (productId: number | string) =>
     api.get<{ productId: number; productName: string; users: any[]; totalCount: number }>(`/admin/products/${productId}/users`),
+
+  // Email testing
+  listEmailScenarios: () =>
+    api.get<{ scenarios: { scenario: string; category: string; label: string; description: string }[] }>('/admin/email-tests/scenarios'),
+  sendEmailTest: (payload: { scenario: string; email: string }) =>
+    api.post<{ ok: boolean; scenario: string; email: string; sentAt: string }>('/admin/email-tests/send', payload),
+
+  // Notifications API provider config
+  listNotificationsConfig: () =>
+    api.get<{ items: { name: string; baseUrl: string; isActive: boolean; testedAt: string | null; createdAt: string; updatedAt: string }[] }>('/admin/notifications/config'),
+  upsertNotificationsConfig: (payload: { name: string; baseUrl: string; apiKey: string; active?: boolean }) =>
+    api.post<{ ok: boolean }>('/admin/notifications/config', payload),
+  activateNotificationsConfig: (name: string) =>
+    api.post<{ ok: boolean; active: string }>('/admin/notifications/config/activate', { name }),
+  deleteNotificationsConfig: (name: string) =>
+    api.delete<void>(`/admin/notifications/config/${encodeURIComponent(name)}`),
+  testNotificationsConnection: () =>
+    api.post<{ ok: boolean; testedAt: string; error?: string; templates?: string[] }>('/admin/notifications/config/test-connection', {}),
 };
 
 // ============================================

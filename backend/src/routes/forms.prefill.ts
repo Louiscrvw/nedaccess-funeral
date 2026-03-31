@@ -19,16 +19,6 @@ router.get('/forms/:productKey/prefill', requireAuth, async (req, res) => {
   const loggedInUserId = req.user!.id;
   const userRoles = req.user?.roles || [];
   
-  // Diagnostic logging for debugging role check issues
-  console.log('[PREFILL] Request received:', { 
-    productKey,
-    clientId,
-    userId: loggedInUserId, 
-    userRoles,
-    hasAgentRole: userRoles.includes('agent'),
-    hasAdminRole: userRoles.includes('admin'),
-    hasOpsRole: userRoles.includes('ops')
-  });
   
   // Determine which user's data to fetch
   let targetUserId = loggedInUserId;
@@ -37,44 +27,30 @@ router.get('/forms/:productKey/prefill', requireAuth, async (req, res) => {
   if (clientId) {
     const isAgent = userRoles.includes('agent') || userRoles.includes('admin') || userRoles.includes('ops');
     
-    console.log('[PREFILL] Agent check:', { 
-      clientId, 
-      loggedInUserId, 
-      isAgent,
-      rolesFromToken: userRoles
-    });
-    
     if (!isAgent) {
-      console.log('[PREFILL] DENIED - User is not an agent:', { 
-        userId: loggedInUserId, 
-        roles: userRoles 
-      });
       return res.status(403).json({ 
         error: 'forbidden', 
         message: 'Only agents can fetch client prefill data' 
       });
     }
     
-    // Verify the client exists and the agent has access
-    // Client relationship is tracked through users.onboarded_by_agent_id
+    // Verify the caller has access to the client.
+    // Admin/ops can access any client; agents can access any existing non-deleted client
+    // (not restricted to clients they personally onboarded — prefill only exposes KYC profile data).
+    const isAdminOrOps = userRoles.includes('admin') || userRoles.includes('ops');
     const { users: QUsers } = await import('../queries');
-    const clientCheck = await QUsers.verifyClientBelongsToAgent(clientId, loggedInUserId);
-    
-    console.log('[PREFILL] Client access check:', {
-      clientId,
-      agentId: loggedInUserId,
-      clientFound: clientCheck.length > 0,
-      clientOnboardedByAgent: clientCheck.length > 0 ? clientCheck[0].onboarded_by_agent_id : null
-    });
-    
-    if (clientCheck.length === 0) {
-      console.log('[PREFILL] DENIED - Client not found or not onboarded by this agent:', {
-        clientId,
-        agentId: loggedInUserId
-      });
-      return res.status(404).json({ 
-        error: 'client_not_found', 
-        message: 'Client not found or you do not have access to this client' 
+
+    // For both admin/ops and agents: verify the client exists.
+    // Any authenticated agent can get prefill for an existing client — prefill only
+    // exposes KYC profile tables (identities, employment_details, etc.), not application data.
+    // Admin/ops are also no longer restricted to clients they personally onboarded.
+    const clientRows = await QUsers.getUserById(Number(clientId)) as any[];
+    if (!clientRows || clientRows.length === 0) {
+      return res.status(404).json({
+        error: 'client_not_found',
+        message: isAdminOrOps
+          ? 'Client not found'
+          : 'Client not found or you do not have access to this client',
       });
     }
     
@@ -310,6 +286,14 @@ async function fetchUserSourceData(userId: string, userRoles: string[]): Promise
   if (employmentRows.length > 0) {
     const emp = employmentRows[0];
     if (emp) {
+      // Derive source_of_funds label string (mirrors logic in prefillFromKyc.ts)
+      const sources: string[] = [];
+      if (emp.srcfunds_salary)     sources.push('Salary');
+      if (emp.srcfunds_business)   sources.push('Business');
+      if (emp.srcfunds_investment) sources.push('Investment');
+      if (emp.srcfunds_pension)    sources.push('Pension');
+      if (emp.srcfunds_other)      sources.push(emp.srcfunds_other_description || 'Other');
+
       sourceData.employment = {
         employment_status: emp.employment_status,
         occupation: emp.occupation,
@@ -322,7 +306,8 @@ async function fetchUserSourceData(userId: string, userRoles: string[]): Promise
         srcfunds_investment: emp.srcfunds_investment,
         srcfunds_pension: emp.srcfunds_pension,
         srcfunds_other: emp.srcfunds_other,
-        srcfunds_other_description: emp.srcfunds_other_description
+        srcfunds_other_description: emp.srcfunds_other_description,
+        ...(sources.length > 0 ? { source_of_funds: sources.join(', ') } : {}),
       };
     }
   }

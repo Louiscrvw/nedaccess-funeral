@@ -69,7 +69,7 @@ import { validateAnswerKeys, validateFormSubmission, formatValidationErrors, scr
 import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
 import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
 import { extractSchemaDefaults, mergeDefaultsWithAnswers } from '../lib/formSchemaUtils';
-import type { FormJson } from '../types/form';
+import type { FormJson, DocumentDefinition } from '../types/form';
 import { useAuthStore } from '../app/auth';
 import { extractDOBFromNamibianID, validateDOBMatchesID } from '../lib/idNumberUtils';
 import { formatDateDMY } from '../lib/date';
@@ -313,7 +313,7 @@ function DropdownField({ field, value, onChange, disabled }: {
         label={field.label}
         disabled={lookupLoading || disabled}
         sx={disabled ? { 
-          bgcolor: 'action.disabledBackground',
+          bgcolor: 'grey.200',
           '& .MuiInputBase-input': { cursor: 'not-allowed' }
         } : undefined}
       >
@@ -519,12 +519,15 @@ function RepeaterEditor({
     const isEditing = editingCell?.rowIndex === rowIndex && editingCell?.fieldKey === field.key;
     const cellValue = value ?? '';
 
-    if (!isEditing) {
+    if (!isEditing || field.readonly === true) {
       return (
         <TableCell 
           key={field.key}
-          onClick={() => setEditingCell({ rowIndex, fieldKey: field.key })}
-          sx={{ cursor: 'pointer', '&:hover': { backgroundColor: 'action.hover' } }}
+          onClick={field.readonly === true ? undefined : () => setEditingCell({ rowIndex, fieldKey: field.key })}
+          sx={field.readonly === true
+            ? { color: 'text.secondary' }
+            : { cursor: 'pointer', '&:hover': { backgroundColor: 'action.hover' } }
+          }
         >
           {cellValue}
         </TableCell>
@@ -553,6 +556,15 @@ function RepeaterEditor({
                 updatedRows[rowIndex] = {};
               }
               updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: e.target.value };
+              // Auto-populate date_of_birth when id_number is edited inline
+              if (field.key === 'id_number' && e.target.value.length >= 6) {
+                const dobField = fields.find((f: any) => f.key === 'date_of_birth');
+                const currentDob = updatedRows[rowIndex]['date_of_birth'];
+                if (dobField && (!currentDob || dobField.readonly === true)) {
+                  const extracted = extractDOBFromNamibianID(e.target.value);
+                  if (extracted) updatedRows[rowIndex]['date_of_birth'] = extracted;
+                }
+              }
               setSavedRows(updatedRows);
               hasLocalEdits.current = true;
             }}
@@ -726,9 +738,21 @@ function RepeaterEditor({
                             required={field.required}
                             disabled={field.readonly === true}
                             sx={field.readonly ? { 
-                              bgcolor: 'action.disabledBackground',
+                              bgcolor: 'grey.200',
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
+                            onChange={(e) => {
+                              controllerField.onChange(e);
+                              // Auto-populate date_of_birth when id_number is entered
+                              if (field.key === 'id_number' && e.target.value.length >= 6) {
+                                const dobField = fields.find((f: any) => f.key === 'date_of_birth');
+                                const currentDob = getValues(`${sectionKey}Editor.date_of_birth`);
+                                if (dobField && (!currentDob || dobField.readonly === true)) {
+                                  const extracted = extractDOBFromNamibianID(e.target.value);
+                                  if (extracted) setValue(`${sectionKey}Editor.date_of_birth`, extracted);
+                                }
+                              }
+                            }}
                           />
                         )}
                       />
@@ -749,7 +773,7 @@ function RepeaterEditor({
                             required={field.required}
                             disabled={field.readonly === true}
                             sx={field.readonly ? { 
-                              bgcolor: 'action.disabledBackground',
+                              bgcolor: 'grey.200',
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
                             inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
@@ -774,12 +798,16 @@ function RepeaterEditor({
                             type="date"
                             label={field.label}
                             required={field.required}
-                            disabled={field.readonly === true}
+                            helperText={(field as any).helperText}
                             sx={field.readonly ? { 
-                              bgcolor: 'action.disabledBackground',
-                              '& .MuiInputBase-input': { cursor: 'not-allowed' }
+                              bgcolor: 'grey.200',
+                              '& .MuiInputBase-input': { cursor: 'not-allowed', pointerEvents: 'none' }
                             } : undefined}
                             slotProps={{ inputLabel: { shrink: true } }}
+                            inputProps={{
+                              ...(field.maxAge !== undefined ? { max: new Date().toISOString().split('T')[0] } : {}),
+                              ...(field.readonly === true ? { readOnly: true } : {}),
+                            }}
                           />
                         )}
                       />
@@ -852,7 +880,7 @@ function RepeaterEditor({
                             required={field.required}
                             disabled={field.readonly === true}
                             sx={field.readonly ? { 
-                              bgcolor: 'action.disabledBackground',
+                              bgcolor: 'grey.200',
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
                             inputProps={{ pattern: '[a-zA-Z0-9]*' }}
@@ -895,7 +923,20 @@ function RepeaterEditor({
                       setSaveError(`Please fill in required fields: ${missingRequired.map(f => f.label).join(', ')}`);
                       return;
                     }
-                    
+
+                    // Age constraint check for date fields with maxAge
+                    const ageViolations = visibleFields.filter((f) => {
+                      if (f.type !== 'date' || !f.maxAge) return false;
+                      const val = coerced?.[f.key];
+                      if (!val) return false;
+                      const ageYears = (Date.now() - new Date(val as string).getTime()) / (365.25 * 24 * 60 * 60 * 1000);
+                      return ageYears > f.maxAge;
+                    });
+                    if (ageViolations.length > 0) {
+                      setSaveError(`${ageViolations.map(f => f.label).join(', ')}: age must not exceed ${ageViolations[0]!.maxAge} years`);
+                      return;
+                    }
+
                     setSaveError(null);
                     if (editIndex !== null) {
                       update(editIndex, coerced);
@@ -1449,12 +1490,9 @@ export function UnifiedApplicationFormPage() {
   
   // Pre-populate wizard state from existing application when in edit mode
   useEffect(() => {
-    // For agent mode: wait for clients to load before setting client
-    // For user mode: clients query is disabled, so proceed immediately
-    const canProceed = isAgentMode ? (clients.length > 0) : true;
-    
-    // Only load once per application
-    if (existingApp && editMode && canProceed && !appDataLoadedRef.current) {
+    // Only load once per application — run as soon as existingApp is available,
+    // regardless of whether the clients list has loaded yet.
+    if (existingApp && editMode && !appDataLoadedRef.current) {
       const app = existingApp;
       
       logger.info('AGENT_WIZARD', 'Loading existing application for editing', { 
@@ -1471,12 +1509,12 @@ export function UnifiedApplicationFormPage() {
       const clientId = app.clientId || app.userId;
       if (clientId && !selectedClient) {
         if (isAgentMode) {
-          // Agent mode: Find client from loaded clients array
+          // Agent mode: use full client from list if available, otherwise set a minimal
+          // placeholder so that submit (which needs the ID) is never blocked by a race
+          // between existingApp and the clients list query.
           const client = clients.find((c: Client) => String(c.id) === String(clientId));
-          if (client) {
-            setSelectedClient(client);
-            logger.info('AGENT_WIZARD', 'Client loaded from application', { clientId: client.id });
-          }
+          setSelectedClient(client ?? { id: clientId, email: '', firstName: '', lastName: '', cellPhone: '' });
+          logger.info('AGENT_WIZARD', client ? 'Client loaded from application' : 'Client set as placeholder (list not yet loaded)', { clientId });
         } else {
           // User mode: Use current user as client (already set by initialization effect)
           // Or create a minimal client object from app data
@@ -1564,6 +1602,30 @@ export function UnifiedApplicationFormPage() {
         }
       }
       
+      // Re-apply KYC prefill for fields that were never saved to the DB.
+      // This handles the case where an agent reopens a draft before reaching/saving
+      // sections like employment — those fields would otherwise remain empty.
+      if (isAgentMode && clientId && app.productKey) {
+        FormsApi.getPrefill(app.productKey, clientId).then((prefillResponse) => {
+          const prefilled = prefillResponse.data.prefilled || {};
+          const savedAnswers = app.answers || {};
+          const toApply: Record<string, any> = {};
+          for (const [key, value] of Object.entries(prefilled)) {
+            if (savedAnswers[key] === undefined || savedAnswers[key] === null || savedAnswers[key] === '') {
+              toApply[key] = value;
+            }
+          }
+          if (Object.keys(toApply).length > 0) {
+            logger.info('AGENT_WIZARD', 'Re-applied KYC prefill for empty fields on edit load', {
+              fieldsApplied: Object.keys(toApply)
+            });
+            setFormData(prev => ({ ...prev, ...toApply }));
+          }
+        }).catch((err: any) => {
+          logger.warn('AGENT_WIZARD', 'KYC prefill on edit load failed (non-blocking)', { error: err?.message });
+        });
+      }
+
       // Load sections data into sectionDataMap from initial response
       if (app.sections && Object.keys(app.sections).length > 0) {
         const sectionsToLoad: Record<string, any[]> = {};
@@ -1630,6 +1692,21 @@ export function UnifiedApplicationFormPage() {
       }
     }
   }, [searchParams, clients, selectedClient, editMode]);
+
+  // Upgrade placeholder client to full client once the clients list has loaded.
+  // This handles the race where existingApp arrives before the clients list,
+  // causing a minimal placeholder to be set instead of the full client object.
+  useEffect(() => {
+    if (!isAgentMode || !selectedClient || clients.length === 0) return;
+    // If the current selectedClient is a placeholder (no name/email), swap it for the real one.
+    if (!selectedClient.email && !selectedClient.firstName) {
+      const fullClient = clients.find((c: Client) => String(c.id) === String(selectedClient.id));
+      if (fullClient) {
+        setSelectedClient(fullClient);
+        logger.info('AGENT_WIZARD', 'Upgraded placeholder client to full client object', { clientId: fullClient.id });
+      }
+    }
+  }, [clients, isAgentMode, selectedClient]);
 
   // User mode: Auto-set selectedClient to current user (they're creating their own application)
   useEffect(() => {
@@ -1910,7 +1987,7 @@ export function UnifiedApplicationFormPage() {
     }
     
     // Collect all selected plans (multiple plans can be selected at once)
-    const selectedPlans: Array<{ amount: number; planType: 'individual' | 'family' | 'parents' | 'extended' }> = [];
+    const selectedPlans: Array<{ amount: number; planType: 'individual' | 'family' | 'parents' }> = [];
     
     if (individualPlan && individualCover) {
       selectedPlans.push({ amount: Number(individualCover), planType: 'individual' });
@@ -1923,46 +2000,51 @@ export function UnifiedApplicationFormPage() {
     }
     
     if (parentsPlan && parentsCover) {
-      selectedPlans.push({ amount: Number(parentsCover), planType: 'parents' as any }); // Parents plan distinct from family
+      selectedPlans.push({ amount: Number(parentsCover), planType: 'parents' }); // Parents plan distinct from family
       logger.info('AGENT_WIZARD', 'Parents plan selected', { amount: parentsCover });
     }
-    
-    // Calculate total extended cover from individual members
-    let totalExtendedCover = 0;
+
+    // Build extended policies per-member so each member maps to its own policy/policies
+    // and carries a member_index linking it back to the extended_members repeater row.
+    const extendedMemberPolicies: Array<{ amount: number; planType: string; memberIndex: number }> = [];
     if (extendedPlan) {
       const extendedMembers = sectionDataMap['extended_members'];
       if (Array.isArray(extendedMembers)) {
-        totalExtendedCover = extendedMembers.reduce((sum, member) => {
-          const coverAmount = Number(member?.cover_amount || 0);
-          return sum + coverAmount;
-        }, 0);
+        extendedMembers.forEach((member: any, memberIdx: number) => {
+          const memberCover = Number(member?.cover_amount || 0);
+          if (memberCover > 0) {
+            const memberPolicies = calculatePolicySplit(memberCover, 'extended');
+            memberPolicies.forEach(p => extendedMemberPolicies.push({ ...p, memberIndex: memberIdx }));
+          }
+        });
+        logger.info('AGENT_WIZARD', 'Extended plan selected', {
+          memberCount: extendedMembers.length,
+          totalPolicies: extendedMemberPolicies.length,
+          members: extendedMembers.map((m: any, i: number) => ({ index: i, name: m?.first_name, cover: m?.cover_amount }))
+        });
       }
     }
-    
-    if (extendedPlan && totalExtendedCover > 0) {
-      selectedPlans.push({ amount: totalExtendedCover, planType: 'extended' });
-      logger.info('AGENT_WIZARD', 'Extended plan selected', { 
-        amount: totalExtendedCover,
-        memberCount: Array.isArray(sectionDataMap['extended_members']) ? sectionDataMap['extended_members'].length : 0,
-        members: Array.isArray(sectionDataMap['extended_members']) 
-          ? sectionDataMap['extended_members'].map((m: any) => ({ name: m?.first_name, cover: m?.cover_amount }))
-          : []
-      });
-    }
-    
-    if (selectedPlans.length > 0) {
-      // Calculate split for each selected plan and combine
-      let allPolicies: Array<{ amount: number; planType: string }> = [];
+
+    const hasAnyPlan = selectedPlans.length > 0 || extendedMemberPolicies.length > 0;
+
+    if (hasAnyPlan) {
+      // Calculate split for each standard plan and combine
+      let allPolicies: Array<{ amount: number; planType: string; memberIndex?: number }> = [];
       let breakdownParts: string[] = [];
       
       for (const plan of selectedPlans) {
         const policies = calculatePolicySplit(plan.amount, plan.planType);
         const planLabel = plan.planType === 'individual' ? 'Individual' : 
-                         plan.planType === 'family' ? 'Family' :
-                         plan.planType === 'parents' ? 'Parents' : 'Extended';
+                         plan.planType === 'family' ? 'Family' : 'Parents';
         
         breakdownParts.push(`${planLabel}: ${policies.length} ${policies.length === 1 ? 'policy' : 'policies'}`);
         allPolicies.push(...policies);
+      }
+
+      // Add extended member policies
+      if (extendedMemberPolicies.length > 0) {
+        breakdownParts.push(`Extended: ${extendedMemberPolicies.length} ${extendedMemberPolicies.length === 1 ? 'policy' : 'policies'}`);
+        allPolicies.push(...extendedMemberPolicies);
       }
       
       const totalPolicies = allPolicies.length;
@@ -1980,8 +2062,9 @@ export function UnifiedApplicationFormPage() {
       setSectionDataMap(prev => {
         const existingPolicies = prev['generated_policies'];
         
-        // Calculate expected total cover from current selections
-        const expectedTotalCover = selectedPlans.reduce((sum, plan) => sum + plan.amount, 0);
+        // Calculate expected total cover from current selections (standard + extended members)
+        const extendedTotalCover = extendedMemberPolicies.reduce((sum, p) => sum + p.amount, 0);
+        const expectedTotalCover = selectedPlans.reduce((sum, plan) => sum + plan.amount, 0) + extendedTotalCover;
         const expectedPolicyCount = allPolicies.length;
         
         // Calculate actual total cover from existing policies
@@ -2025,11 +2108,13 @@ export function UnifiedApplicationFormPage() {
           policy_number: policyNumbers[idx],
           cover_amount: p.amount,
           plan_type: p.planType.charAt(0).toUpperCase() + p.planType.slice(1), // Capitalize
-          policy_status: 'draft'
+          policy_status: 'draft',
+          member_index: p.memberIndex ?? null,
         }));
         
         logger.info('AGENT_WIZARD', 'Generated policies for all selected plans', {
           selectedPlans: selectedPlans.map(sp => `${sp.planType}: N$${sp.amount}`),
+          extendedMemberCount: extendedMemberPolicies.length,
           totalPolicies,
           policyCount: generatedPolicies.length,
           isEditMode: editMode,
@@ -2468,8 +2553,9 @@ export function UnifiedApplicationFormPage() {
           // This avoids the "forbidden_fields" error from trying to save fields
           // that aren't visible in DRAFT state
           if (Object.keys(prefilledData).length > 0) {
-            // Update local form data with prefilled values
-            setFormData(prefilledData);
+            // Update local form data with prefilled values — merge so agent_number
+            // set by the concurrent agent-profile prefill effect is not wiped out
+            setFormData(prev => ({ ...prev, ...prefilledData }));
             setPrefilledFields(appliedFields);
             
             logger.info('AGENT_PREFILL', 'Prefilled data loaded into form (local state)', { 
@@ -2647,8 +2733,11 @@ export function UnifiedApplicationFormPage() {
       
       // Use correct API based on mode
       if (isAgentMode) {
-        if (!selectedClient?.id) throw new Error('No client selected');
-        await AgentApi.submitApplication(String(selectedClient.id), String(applicationId), {});
+        // Prefer selectedClient, fall back to clientId on existingApp in case the clients
+        // list query hasn't resolved yet (race condition on slow networks).
+        const clientId = selectedClient?.id ?? existingApp?.clientId ?? existingApp?.userId;
+        if (!clientId) throw new Error('No client selected');
+        await AgentApi.submitApplication(String(clientId), String(applicationId), {});
       } else {
         await ApplicationsApi.submit(applicationId);
       }
@@ -2883,6 +2972,24 @@ export function UnifiedApplicationFormPage() {
         user?.roles || [], // Use actual user roles
         uploadedDocuments
       );
+
+      // Beneficiary must be 18+ — check from ID number
+      const beneficiaryIdNumber = combinedFormData['beneficiary.id_number'];
+      if (beneficiaryIdNumber && String(beneficiaryIdNumber).length === 11) {
+        const beneficiaryDOB = extractDOBFromNamibianID(String(beneficiaryIdNumber));
+        if (beneficiaryDOB) {
+          const ageYears = (Date.now() - new Date(beneficiaryDOB).getTime()) / (365.25 * 24 * 60 * 60 * 1000);
+          if (ageYears < 18) {
+            validationErrors.push({
+              path: 'beneficiary.id_number',
+              label: 'Beneficiary ID Number',
+              message: 'Beneficiary must be 18 years or older',
+              sectionTitle: 'Beneficiary Details',
+              sectionKey: 'beneficiary',
+            });
+          }
+        }
+      }
       
       if (validationErrors.length > 0) {
         logger.warn('AGENT_WIZARD', 'Form validation failed', { 
@@ -2956,6 +3063,12 @@ export function UnifiedApplicationFormPage() {
           console.log(`[SIGNATURE_DATE] Auto-populating ${dateFieldKey} with ${currentDate}`);
           updated[dateFieldKey] = currentDate;
         }
+
+        // Auto-confirm declaration when applicant signature is captured
+        const hasConfirmField = section?.fields?.some((f: any) => f.key === 'confirm');
+        if (hasConfirmField) {
+          updated[`${sectionKey}.confirm`] = true;
+        }
       }
       
       // Auto-populate date_of_birth when id_number changes
@@ -2998,6 +3111,66 @@ export function UnifiedApplicationFormPage() {
           } else if (!dobFieldExists) {
             console.log(`[DOB_AUTO_FILL] Skipping DOB auto-fill for ${dobFieldKey} - field not in form schema`);
           }
+        }
+      }
+
+      // Handle parents_details fields: father_id_number, mother_id_number, etc. (suffix _id_number)
+      if (fieldKey.endsWith('_id_number') && value) {
+        const dobFieldKey = fieldKey.replace('_id_number', '_date_of_birth');
+        const extractedDOB = extractDOBFromNamibianID(value);
+        if (extractedDOB && (!updated[dobFieldKey] || !manuallyEditedFields.has(dobFieldKey))) {
+          updated[dobFieldKey] = extractedDOB;
+          logger.info('FORM_AUTO_FILL', 'Auto-populated DOB from ID (parents/extended)', {
+            idField: fieldKey,
+            dobField: dobFieldKey,
+            extractedDOB
+          });
+        }
+
+        // Auto-calculate parent age band when a parent ID number is fully entered
+        const parentAgeBandMap: Record<string, string> = {
+          'parents_details.father_id_number': 'parents_details.father_age_band',
+          'parents_details.mother_id_number': 'parents_details.mother_age_band',
+          'parents_details.father_in_law_id_number': 'parents_details.father_in_law_age_band',
+          'parents_details.mother_in_law_id_number': 'parents_details.mother_in_law_age_band',
+        };
+        const ageBandFieldKey = parentAgeBandMap[fieldKey];
+        if (ageBandFieldKey && extractedDOB && value.length === 11) {
+          const ageYears = (Date.now() - new Date(extractedDOB).getTime()) / (365.25 * 24 * 60 * 60 * 1000);
+          const ageBand = ageYears < 64 ? 'under_64' : ageYears <= 74 ? '64_to_74' : null;
+          if (ageBand) {
+            updated[ageBandFieldKey] = ageBand;
+            logger.info('FORM_AUTO_FILL', 'Auto-selected parent age band from ID', {
+              idField: fieldKey, ageBandField: ageBandFieldKey, ageYears: Math.floor(ageYears), ageBand
+            });
+          } else {
+            updated[ageBandFieldKey] = '';
+          }
+        }
+      }
+
+      // Validate beneficiary must be 18+ from ID number
+      if (fieldKey === 'beneficiary.id_number' && value && value.length === 11) {
+        const beneficiaryDOB = extractDOBFromNamibianID(value);
+        if (beneficiaryDOB) {
+          const ageYears = (Date.now() - new Date(beneficiaryDOB).getTime()) / (365.25 * 24 * 60 * 60 * 1000);
+          if (ageYears < 18) {
+            showWarning('Beneficiary Too Young', 'The beneficiary must be 18 years or older based on their ID number.');
+          }
+        }
+      }
+
+      // Handle spouse_id_passport -> spouse_date_of_birth
+      if (fieldKey === 'family_members.spouse_id_passport' && value) {
+        const dobFieldKey = 'family_members.spouse_date_of_birth';
+        const extractedDOB = extractDOBFromNamibianID(value);
+        if (extractedDOB && (!updated[dobFieldKey] || !manuallyEditedFields.has(dobFieldKey))) {
+          updated[dobFieldKey] = extractedDOB;
+          logger.info('FORM_AUTO_FILL', 'Auto-populated DOB from spouse ID passport', {
+            idField: fieldKey,
+            dobField: dobFieldKey,
+            extractedDOB
+          });
         }
       }
       
@@ -3089,21 +3262,13 @@ export function UnifiedApplicationFormPage() {
 
   // Helper: Parse form data into sections with proper labels
   const parseFormDataForReview = useCallback(() => {
-    if (!formSchema?.sections || !formData) return [];
+    const empty = { groupedData: [] as Array<{ sectionKey: string; sectionTitle: string; fields: Array<{ fieldKey: string; label: string; value: any; type: string }> }>, repeaterData: [] as Array<{ sectionKey: string; sectionTitle: string; rows: Array<Record<string, any>>; fields: Array<{ key: string; label: string; type: string }> }> };
+    if (!formSchema?.sections || !formData) return empty;
 
     const sections = formSchema.sections;
-    const groupedData: Array<{
-      sectionKey: string;
-      sectionTitle: string;
-      fields: Array<{
-        fieldKey: string;
-        label: string;
-        value: any;
-        type: string;
-      }>;
-    }> = [];
+    const groupedData: typeof empty.groupedData = [];
 
-    // Group formData by section
+    // Group formData by section (flat fields only)
     const sectionMap = new Map<string, Array<{ fieldKey: string; label: string; value: any; type: string }>>();
 
     for (const [key, value] of Object.entries(formData)) {
@@ -3112,7 +3277,7 @@ export function UnifiedApplicationFormPage() {
 
       // Parse section.field notation
       const parts = key.split('.');
-      if (parts.length < 2) continue; // Skip malformed keys
+      if (parts.length < 2) continue; // Skip malformed keys and top-level repeater arrays
 
       const sectionKey = parts[0];
       const fieldKey = parts.slice(1).join('.'); // Support nested keys
@@ -3121,7 +3286,7 @@ export function UnifiedApplicationFormPage() {
       const section = sections.find((s: any) => s.key === sectionKey);
       if (!section) continue;
 
-      // Skip repeater sections (they're already shown elsewhere)
+      // Skip repeater sections here — handled separately below
       if (section.type === 'repeater') continue;
 
       const field = section.fields?.find((f: any) => f.key === fieldKey);
@@ -3152,7 +3317,21 @@ export function UnifiedApplicationFormPage() {
       }
     }
 
-    return groupedData;
+    // Collect repeater section rows
+    const repeaterData: typeof empty.repeaterData = [];
+    for (const section of sections) {
+      if (section.type !== 'repeater') continue;
+      const rowsRaw = (formData as any)[section.key];
+      if (!Array.isArray(rowsRaw) || rowsRaw.length === 0) continue;
+      repeaterData.push({
+        sectionKey: section.key,
+        sectionTitle: section.title || section.key,
+        rows: rowsRaw,
+        fields: (section.fields ?? []).map((f: any) => ({ key: f.key, label: f.label || f.key, type: f.type || 'text' })),
+      });
+    }
+
+    return { groupedData, repeaterData };
   }, [formSchema, formData]);
 
   // Helper: Render a field value based on its type
@@ -3596,20 +3775,25 @@ export function UnifiedApplicationFormPage() {
                             
                             // Skip hidden fields
                             if (isVisible === false) return null;
+
+                            // Resolve agent-specific label when the current user is an agent/admin
+                            const resolvedField = (isAgentMode && field.agentLabel)
+                              ? { ...field, label: field.agentLabel }
+                              : field;
                             
                             return (
                               <Box key={field.key}>
                                 {/* Special handling for dependent dropdowns (Phase 3 will consolidate) */}
                                 {field.type === 'dropdown' && (field as any).dependsOn ? (
                                   <DependentDropdownFieldWrapper
-                                    field={field}
+                                    field={resolvedField}
                                     fieldPath={fieldPath}
                                     formData={formData}
                                     onFieldChange={handleFieldChange}
                                   />
                                 ) : (
                                   <PlainStateFieldRenderer
-                                    field={field}
+                                    field={resolvedField}
                                     fieldPath={fieldPath}
                                     formData={formData}
                                     onFieldChange={handleFieldChange}
@@ -3693,23 +3877,30 @@ export function UnifiedApplicationFormPage() {
                       <Typography variant="h6" sx={{ mb: 2 }}>
                         Required Documents
                       </Typography>
-                      <Alert severity="info" sx={{ mb: 2 }}>
-                        <Typography variant="body2" sx={{ mb: 1 }}>
-                          <strong>Document Processing:</strong> {ocrEnabled 
-                            ? 'Uploaded documents will be processed using AWS Textract OCR (Optical Character Recognition) to extract information automatically. This helps us process your application faster and more accurately.'
-                            : 'Documents will be reviewed manually by our team.'}
-                        </Typography>
-                        {ocrEnabled && (
-                          <Typography variant="body2">
-                            <strong>Data Processing:</strong> Documents are processed securely in AWS cloud infrastructure. 
-                            Data may be processed in US or EU regions depending on your location. 
-                            For more information, see our{' '}
-                            <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>
-                              Privacy Policy
-                            </a>.
-                          </Typography>
-                        )}
-                      </Alert>
+                      {(() => {
+                        const schemaUsesTextract = (formSchema?.documents ?? []).some(
+                          (doc: DocumentDefinition) => doc.ocr?.enabled === true
+                        );
+                        return (
+                          <Alert severity="info" sx={{ mb: 2 }}>
+                            <Typography variant="body2" sx={{ mb: 1 }}>
+                              <strong>Document Processing:</strong> {schemaUsesTextract
+                                ? 'Uploaded documents will be processed using AWS Textract OCR (Optical Character Recognition) to extract information automatically. This helps us process your application faster and more accurately.'
+                                : 'Documents will be reviewed manually by our team.'}
+                            </Typography>
+                            {schemaUsesTextract && (
+                              <Typography variant="body2">
+                                <strong>Data Processing:</strong> Documents are processed securely in AWS cloud infrastructure.
+                                Data may be processed in US or EU regions depending on your location.
+                                For more information, see our{' '}
+                                <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>
+                                  Privacy Policy
+                                </a>.
+                              </Typography>
+                            )}
+                          </Alert>
+                        );
+                      })()}
                       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                         Please upload the following documents for this application.
                       </Typography>
@@ -3741,7 +3932,7 @@ export function UnifiedApplicationFormPage() {
         );
 
       case 3: {
-        const reviewData = parseFormDataForReview();
+        const { groupedData: reviewData, repeaterData } = parseFormDataForReview();
         
         return (
           <Box sx={{ maxWidth: 900, mx: 'auto' }}>
@@ -3799,6 +3990,45 @@ export function UnifiedApplicationFormPage() {
                         <Box>
                           {renderFieldValue(field.value, field.type)}
                         </Box>
+                      </Box>
+                    ))}
+                  </Stack>
+                </CardContent>
+              </Card>
+            ))}
+
+            {/* Repeater Section Rows */}
+            {repeaterData.map((rs) => (
+              <Card key={rs.sectionKey} sx={{ mb: 2 }}>
+                <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
+                  <Typography variant="h6" sx={{ mb: 2, color: 'primary.main' }}>
+                    {rs.sectionTitle}
+                  </Typography>
+                  <Stack spacing={2}>
+                    {rs.rows.map((row, i) => (
+                      <Box
+                        key={i}
+                        sx={{
+                          pl: 2,
+                          borderLeft: '3px solid',
+                          borderColor: 'divider',
+                        }}
+                      >
+                        <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                          {rs.sectionTitle} {i + 1}
+                        </Typography>
+                        <Stack spacing={1} divider={<Divider />}>
+                          {rs.fields
+                            .filter((f) => row[f.key] !== undefined && row[f.key] !== null && row[f.key] !== '')
+                            .map((f) => (
+                              <Box key={f.key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                                <Typography variant="caption" color="text.secondary">
+                                  {f.label}
+                                </Typography>
+                                <Box>{renderFieldValue(row[f.key], f.type)}</Box>
+                              </Box>
+                            ))}
+                        </Stack>
                       </Box>
                     ))}
                   </Stack>

@@ -59,7 +59,7 @@ export interface IncomeVerificationResult {
   rawTransactions: BankStatementTransaction[];
 }
 
-export type BankType = 'fnb' | 'standard_bank' | 'nedbank' | 'bank_windhoek' | 'generic';
+export type BankType = 'fnb' | 'standard_bank' | 'nedbank' | 'bank_windhoek' | 'nedbank_otc' | 'generic';
 
 export interface BankParser {
   bankType: BankType;

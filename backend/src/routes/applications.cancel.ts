@@ -7,9 +7,18 @@ import { applications as QApplications } from '../queries';
 
 const router = Router();
 
-// POST /applications/:id/cancel - Cancel application (DRAFT/SUBMITTED only)
+/** User/agent self-cancel: same pre-submit / in-flight states as editable answers, plus SUBMITTED. Not OFFERED (use offer decline). */
+const CANCELLABLE_APPLICATION_STATUSES = [
+  'DRAFT',
+  'SUBMITTED',
+  'RETURNED',
+  'APPLICATION',
+  'PENDING_CORRECTION',
+] as const;
+
+// POST /applications/:id/cancel
 // Available to both users (self-cancel) and agents (cancel client applications they created)
-router.post('/:id/cancel', requireAuth, verifyApplicationStatus(['DRAFT', 'SUBMITTED']), async (req, res) => {
+router.post('/:id/cancel', requireAuth, verifyApplicationStatus([...CANCELLABLE_APPLICATION_STATUSES]), async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   
   if (!params.success) {
@@ -34,12 +43,12 @@ router.post('/:id/cancel', requireAuth, verifyApplicationStatus(['DRAFT', 'SUBMI
     // Note: Ownership is already verified by verifyApplicationOwnership middleware
     // (which correctly handles both direct user ownership and agent ownership)
     
-    // Only allow cancelling DRAFT or SUBMITTED applications
-    if (!['DRAFT', 'SUBMITTED'].includes(app.status)) {
-      return res.status(409).json({ 
+    if (!(CANCELLABLE_APPLICATION_STATUSES as readonly string[]).includes(app.status)) {
+      return res.status(409).json({
         error: 'cannot_cancel',
-        message: 'You can only cancel applications in DRAFT or SUBMITTED status',
-        currentStatus: app.status
+        message:
+          'You can only cancel applications that are still in draft, submitted, returned for correction, or in early processing',
+        currentStatus: app.status,
       });
     }
     

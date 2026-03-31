@@ -234,6 +234,26 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
         }
       }
 
+      // Trigger document OCR for documents with triggerState = 'SUBMITTED' (e.g. bank_statement)
+      setImmediate(async () => {
+        try {
+          const { triggerDocumentOcr } = await import('../services/documentOcrTrigger');
+          await triggerDocumentOcr(applicationId, 'SUBMITTED');
+        } catch (ocrErr) {
+          console.warn('[SUBMIT] OCR trigger failed:', ocrErr);
+        }
+      });
+
+      // Run form-defined calculated fields (e.g. household expenses from Gross PIM)
+      setImmediate(async () => {
+        try {
+          const { computeCalculatedFields } = await import('../services/calculatedFields');
+          await computeCalculatedFields(applicationId, form, data.scalars);
+        } catch (err) {
+          console.warn('[SUBMIT] Calculated fields failed:', err);
+        }
+      });
+
       // Fire auto-transition after submit (e.g., VAF: SUBMITTED -> PENDING_CREDIT_APPROVAL)
       if (productKey) {
         const _productKeyForAutoTransition = productKey;

@@ -299,21 +299,11 @@
           "maxLength": 50
         },
         {
-          "key": "id_number",
-          "label": "ID Number or Birth Certificate Number",
-          "type": "text",
-          "required": true,
-          "helperText": "11-digit Namibian ID number or 13-digit birth certificate number",
-          "validation": {
-            "pattern": "^[0-9]{11}$|^[0-9]{13}$",
-            "message": "ID number or birth certificate number must be exactly 11 or 13 digits"
-          }
-        },
-        {
           "key": "date_of_birth",
           "label": "Date of Birth",
           "type": "date",
           "required": true,
+          "maxAge": 21,
           "helperText": "Child must be under 21 years old"
         },
         {
@@ -420,6 +410,8 @@
           "label": "Father's Age Band",
           "type": "dropdown",
           "optionsCategory": "parent_age_bands",
+          "readonly": true,
+          "helperText": "Auto-calculated from ID number",
           "visibleWhen": {
             "all": [
               { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
@@ -508,6 +500,8 @@
           "label": "Mother's Age Band",
           "type": "dropdown",
           "optionsCategory": "parent_age_bands",
+          "readonly": true,
+          "helperText": "Auto-calculated from ID number",
           "visibleWhen": {
             "all": [
               { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
@@ -596,6 +590,8 @@
           "label": "Father-in-Law's Age Band",
           "type": "dropdown",
           "optionsCategory": "parent_age_bands",
+          "readonly": true,
+          "helperText": "Auto-calculated from ID number",
           "visibleWhen": {
             "all": [
               { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
@@ -684,6 +680,8 @@
           "label": "Mother-in-Law's Age Band",
           "type": "dropdown",
           "optionsCategory": "parent_age_bands",
+          "readonly": true,
+          "helperText": "Auto-calculated from ID number",
           "visibleWhen": {
             "all": [
               { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
@@ -740,7 +738,9 @@
           "key": "date_of_birth",
           "label": "Date of Birth",
           "type": "date",
-          "required": true
+          "required": true,
+          "readonly": true,
+          "helperText": "Auto-calculated from ID number"
         },
         {
           "key": "relationship",
@@ -867,6 +867,7 @@
       "key": "premium_summary",
       "title": "Premium Summary",
       "description": "Monthly premium breakdown based on your selections",
+      "previewOnly": true,
       "fields": [
         {
           "key": "individual_premium",
@@ -959,6 +960,7 @@
       "key": "policy_split_preview",
       "title": "Policy Generation Preview",
       "description": "Based on your cover amount selection, the following policies will be generated",
+      "previewOnly": true,
       "fields": [
         {
           "key": "total_policies_count",
@@ -982,12 +984,14 @@
       "description": "Each policy entry below represents a separate policy submission",
       "type": "repeater",
       "itemLabel": "Policy",
+      "previewOnly": true,
       "fields": [
         {
           "key": "policy_number",
           "label": "Policy Number",
           "type": "text",
           "required": true,
+          "readonly": true,
           "helperText": "Unique policy number for this submission"
         },
         {
@@ -1012,7 +1016,15 @@
           "label": "Status",
           "type": "dropdown",
           "optionsCategory": "policy_status",
-          "required": true
+          "required": true,
+          "readonly": true
+        },
+        {
+          "key": "member_index",
+          "label": "Member Index",
+          "type": "numeric",
+          "hidden": true,
+          "readonly": true
         }
       ]
     },
@@ -1030,15 +1042,10 @@
         },
         {
           "key": "confirm",
-          "label": "I confirm that I have read and understood all declarations",
+          "label": "Declaration Confirmed",
           "type": "boolean",
-          "required": true
-        },
-        {
-          "key": "date",
-          "label": "Date",
-          "type": "date",
-          "required": true
+          "hidden": true,
+          "readonly": true
         },
         {
           "key": "signature",
@@ -1046,6 +1053,7 @@
           "type": "signature",
           "required": true,
           "userside": true,
+          "helperText": "By signing, I confirm that I have read and understood all declarations",
           "signatureWidth": 500,
           "signatureHeight": 150
         },
@@ -1118,7 +1126,7 @@
           }
         },
         {
-          "key": "consultant_signature",
+          "key": "signature",
           "label": "Consultant Signature",
           "type": "signature",
           "required": true,
@@ -1127,10 +1135,11 @@
           "signatureHeight": 150
         },
         {
-          "key": "date",
+          "key": "signature_date",
           "label": "Date",
           "type": "date",
-          "required": true
+          "required": true,
+          "readonly": true
         }
       ]
     }
@@ -1215,6 +1224,8 @@
       { "value": "mother", "label": "Mother" },
       { "value": "father", "label": "Father" },
       { "value": "spouse", "label": "Spouse" },
+      { "value": "son", "label": "Son" },
+      { "value": "daughter", "label": "Daughter" },
       { "value": "brother", "label": "Brother" },
       { "value": "sister", "label": "Sister" },
       { "value": "aunt", "label": "Aunt" },
@@ -1244,8 +1255,10 @@
     "extended_family_relationships": [
       { "value": "brother", "label": "Brother" },
       { "value": "sister", "label": "Sister" },
-      { "value": "aunt", "label": "Aunt" },
+      { "value": "daughter", "label": "Daughter" },
+      { "value": "son", "label": "Son" },
       { "value": "uncle", "label": "Uncle" },
+      { "value": "aunt", "label": "Aunt" },
       { "value": "niece", "label": "Niece" },
       { "value": "nephew", "label": "Nephew" },
       { "value": "cousin", "label": "Cousin" },

@@ -161,6 +161,58 @@ function groupRepeatingSections(answers: RawAnswer[], repeatingSections: Set<str
   return result;
 }
 
+interface SchemaField {
+  key: string;
+  type: string;
+  defaultValue?: any;
+}
+
+interface SchemaSection {
+  key: string;
+  repeater?: boolean;
+  fields?: SchemaField[];
+}
+
+interface FormSchema {
+  sections?: SchemaSection[];
+}
+
+/**
+ * Backfills missing fields from the form schema into the answers array.
+ * Fields that already have an answer are left untouched.
+ * Repeater sections are skipped (they produce arrays, not flat fields).
+ */
+export function backfillAnswersFromSchema(
+  answers: RawAnswer[],
+  schema: FormSchema
+): RawAnswer[] {
+  const existingKeys = new Set(answers.map(a => a.field_key));
+  const extra: RawAnswer[] = [];
+
+  for (const section of schema.sections ?? []) {
+    if (section.repeater) continue;
+    for (const field of section.fields ?? []) {
+      const fullKey = `${section.key}.${field.key}`;
+      if (existingKeys.has(fullKey)) continue;
+
+      let defaultVal: any;
+      if (field.defaultValue !== undefined) {
+        defaultVal = field.defaultValue;
+      } else if (field.type === 'numeric') {
+        defaultVal = 0;
+      } else if (field.type === 'boolean') {
+        defaultVal = false;
+      } else {
+        defaultVal = '';
+      }
+
+      extra.push({ field_key: fullKey, field_value: JSON.stringify(defaultVal) });
+    }
+  }
+
+  return [...answers, ...extra];
+}
+
 /**
  * Transform raw database answers into a simplified format
  */

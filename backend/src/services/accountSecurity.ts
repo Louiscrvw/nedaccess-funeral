@@ -67,7 +67,8 @@ export async function trackFailedLogin(email: string, ip: string): Promise<Locko
     // Check if we should lock the account (5 attempts = lockout)
     if (newAttempts >= 5) {
       // Lock account with exponential backoff based on how many times they've been locked
-      const lockoutDuration = 15 * 60 * 1000; // 15 minutes for first lockout
+      const lockoutMinutes = 15;
+      const lockoutDuration = lockoutMinutes * 60 * 1000;
       const lockoutUntil = new Date(now.getTime() + lockoutDuration);
 
       await QSecurity.lockUserAccount(
@@ -82,6 +83,7 @@ export async function trackFailedLogin(email: string, ip: string): Promise<Locko
       // Send lockout notification email (async, don't wait)
       sendAccountLockoutEmail({
         email: emailLower,
+        lockoutMinutes,
         lockoutExpiresAt: lockoutUntil,
         ipAddress: ip,
       }).catch(err => console.error('[LOCKOUT_EMAIL_ERROR]', err));

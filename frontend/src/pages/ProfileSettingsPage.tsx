@@ -24,7 +24,9 @@ import {
   Autocomplete,
   FormLabel,
   RadioGroup,
-  Radio
+  Radio,
+  Grid,
+  Paper
 } from '@mui/material';
 import { 
   Visibility, 
@@ -221,6 +223,7 @@ export default function ProfileSettingsPage() {
 
   // Employment form
   const [employmentForm, setEmploymentForm] = useState({
+    incomeSources: [] as string[],
     employmentStatus: '',
     occupation: '',
     designation: '',
@@ -300,12 +303,13 @@ export default function ProfileSettingsPage() {
     staleTime: 10 * 60 * 1000 // 10 minutes
   });
 
-  const { data: employmentStatusOptions = [] } = useQuery({
+  const { data: _employmentStatusOptions = [] } = useQuery({
     queryKey: ['lookups', 'employment_status'],
     queryFn: async () => {
       const res = await LookupsApi.list('employment_status');
       return res.data as Array<{ value: string; label: string }>;
     },
+    enabled: false, // no longer needed - income_sources replaces this dropdown
     staleTime: 10 * 60 * 1000
   });
 
@@ -424,7 +428,22 @@ export default function ProfileSettingsPage() {
 
       // Populate employment form
       if (data.employment) {
+        // Parse income_sources or derive from legacy fields
+        let incomeSources: string[] = [];
+        if (data.employment.income_sources) {
+          incomeSources = data.employment.income_sources.split(',').map((s: string) => s.trim()).filter(Boolean);
+        } else {
+          // Legacy fallback
+          if (data.employment.employment_status === 'EMPLOYED')      incomeSources.push('PERMANENT_EMPLOYEE');
+          if (data.employment.employment_status === 'SELF_EMPLOYED') incomeSources.push('SELF_EMPLOYED');
+          if (data.employment.employment_status === 'RETIRED')       incomeSources.push('PENSIONER');
+          if (data.employment.srcfunds_business && !incomeSources.includes('SELF_EMPLOYED')) incomeSources.push('SELF_EMPLOYED');
+          if (data.employment.srcfunds_pension  && !incomeSources.includes('PENSIONER'))     incomeSources.push('PENSIONER');
+          if (data.employment.srcfunds_other)                                                incomeSources.push('OTHER');
+          incomeSources = [...new Set(incomeSources)];
+        }
         setEmploymentForm({
+          incomeSources,
           employmentStatus: data.employment.employment_status || '',
           occupation: data.employment.occupation || '',
           designation: data.employment.designation || '',
@@ -592,14 +611,24 @@ export default function ProfileSettingsPage() {
   };
 
   const handleEmploymentSave = async () => {
+    if (employmentForm.incomeSources.length === 0) {
+      setError('Please select at least one source of income.');
+      return;
+    }
     setSaving(true);
     setError(null);
     setSuccess(null);
 
     try {
       await ProfileApi.updateEmployment({
-        ...employmentForm,
-        totalMonthlyIncome: employmentForm.totalMonthlyIncome ? parseFloat(employmentForm.totalMonthlyIncome) : undefined
+        incomeSources: employmentForm.incomeSources,
+        occupation: employmentForm.occupation || undefined,
+        designation: employmentForm.designation || undefined,
+        employerName: employmentForm.employerName || undefined,
+        incomeFrequency: employmentForm.incomeFrequency || undefined,
+        totalMonthlyIncome: employmentForm.totalMonthlyIncome ? parseFloat(employmentForm.totalMonthlyIncome) : undefined,
+        marriedInCommunityOfProperty: employmentForm.marriedInCommunityOfProperty,
+        srcfundsOtherDescription: employmentForm.srcfundsOtherDescription || undefined,
       });
       setSuccess('Employment details updated successfully');
       await loadProfile();
@@ -1464,150 +1493,169 @@ export default function ProfileSettingsPage() {
 
           {/* Employment Tab */}
           <TabPanel value={activeTab} index={4}>
-            <Stack spacing={3}>
-              <Typography variant="h6" sx={{ fontWeight: 600 }}>Employment Details</Typography>
+            {(() => {
+              const INCOME_SOURCE_OPTIONS = [
+                { value: 'PERMANENT_EMPLOYEE', label: 'Permanent Employee' },
+                { value: 'SELF_EMPLOYED',      label: 'Self Employed' },
+                { value: 'COMMISSION_EARNER',  label: 'Commission Earner' },
+                { value: 'DIRECTOR_OWN',       label: 'Director Of Own Small Business Or Unlisted Company' },
+                { value: 'DIRECTOR_LISTED',    label: 'Director Of A Listed Company' },
+                { value: 'MEMBER_CC',          label: 'Member Of Close Corporation' },
+                { value: 'PENSIONER',          label: 'Pensioner' },
+                { value: 'MAINTENANCE',        label: 'Maintenance' },
+                { value: 'COURT_ORDER',        label: 'Court Order' },
+                { value: 'OTHER',              label: 'Other' },
+              ];
+              const EMPLOYER_KEYS  = ['PERMANENT_EMPLOYEE', 'COMMISSION_EARNER', 'DIRECTOR_LISTED'];
+              const BUSINESS_KEYS  = ['SELF_EMPLOYED', 'DIRECTOR_OWN', 'MEMBER_CC'];
+              const sel = employmentForm.incomeSources;
+              const needsEmployer  = sel.some(s => EMPLOYER_KEYS.includes(s));
+              const needsBusiness  = sel.some(s => BUSINESS_KEYS.includes(s));
+              const showDetailFields = needsEmployer || needsBusiness;
+              const showOtherDesc  = sel.includes('OTHER');
 
-              <FormControl fullWidth>
-                <InputLabel>Employment Status</InputLabel>
-                <Select
-                  value={employmentForm.employmentStatus}
-                  onChange={(e) => setEmploymentForm({ ...employmentForm, employmentStatus: e.target.value })}
-                  label="Employment Status"
-                >
-                  {employmentStatusOptions.map(opt => (
-                    <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
+              const toggleSource = (val: string) => {
+                const next = sel.includes(val) ? sel.filter(s => s !== val) : [...sel, val];
+                setEmploymentForm(prev => ({ ...prev, incomeSources: next }));
+              };
 
-              {(employmentForm.employmentStatus === 'EMPLOYED' || employmentForm.employmentStatus === 'SELF_EMPLOYED') && (
-                <>
-                  <TextField
-                    label="Occupation"
-                    value={employmentForm.occupation}
-                    onChange={(e) => setEmploymentForm({ ...employmentForm, occupation: e.target.value })}
-                    onBlur={handleOccupationBlur}
-                    fullWidth
-                  />
+              return (
+                <Stack spacing={3}>
+                  <Typography variant="h6" sx={{ fontWeight: 600 }}>Employment Details</Typography>
 
-                  <Autocomplete
-                    options={designationOptions}
-                    getOptionLabel={(o) => o.label}
-                    value={designationOptions.find(o => o.value === employmentForm.designation) || null}
-                    onChange={(_, selected) => setEmploymentForm({ ...employmentForm, designation: selected?.value || '' })}
-                    renderInput={(params) => (
-                      <TextField {...params} label="Designation (select one that best matches your occupation)" fullWidth />
-                    )}
-                  />
-                  
-                  <TextField
-                    label="Employer Name"
-                    value={employmentForm.employerName}
-                    onChange={(e) => setEmploymentForm({ ...employmentForm, employerName: e.target.value })}
-                    fullWidth
-                  />
+                  {/* ── Sources of Income ── */}
+                  <Box>
+                    <Typography variant="subtitle2" sx={{ mb: 0.5, fontWeight: 600 }}>
+                      Sources of Income *
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                      Select all that apply
+                    </Typography>
 
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                    <FormControl fullWidth>
-                      <InputLabel>Income Frequency</InputLabel>
-                      <Select
-                        value={employmentForm.incomeFrequency}
-                        onChange={(e) => setEmploymentForm({ ...employmentForm, incomeFrequency: e.target.value })}
-                        label="Income Frequency"
-                      >
-                        {incomeFrequencyOptions.map(opt => (
-                          <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+                    <Paper variant="outlined" sx={{ p: 1.5 }}>
+                      <Grid container spacing={0.5}>
+                        {INCOME_SOURCE_OPTIONS.map(opt => (
+                          <Grid key={opt.value} size={{ xs: 12, sm: 6 }}>
+                            <FormControlLabel
+                              control={
+                                <Checkbox
+                                  size="small"
+                                  checked={sel.includes(opt.value)}
+                                  onChange={() => toggleSource(opt.value)}
+                                />
+                              }
+                              label={<Typography variant="body2">{opt.label}</Typography>}
+                              sx={{ mr: 0, width: '100%' }}
+                            />
+                          </Grid>
                         ))}
-                      </Select>
-                    </FormControl>
+                      </Grid>
+                    </Paper>
 
-                    <TextField
-                      label="Total Monthly Income"
-                      type="number"
-                      value={employmentForm.totalMonthlyIncome}
-                      onChange={(e) => setEmploymentForm({ ...employmentForm, totalMonthlyIncome: e.target.value })}
-                      fullWidth
-                      InputProps={{ startAdornment: <InputAdornment position="start">N$</InputAdornment> }}
-                    />
-                  </Stack>
+                    {sel.length === 0 && (
+                      <Alert severity="warning" sx={{ mt: 1, py: 0.5 }}>
+                        Please select at least one source of income.
+                      </Alert>
+                    )}
 
-                  <Divider sx={{ my: 2 }} />
-                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Source of Funds</Typography>
-
-                  <Stack spacing={1}>
-                    <FormControlLabel
-                      control={
-                        <Checkbox
-                          checked={employmentForm.srcfundsSalary}
-                          onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsSalary: e.target.checked })}
-                        />
-                      }
-                      label="Salary"
-                    />
-
-                    <FormControlLabel
-                      control={
-                        <Checkbox
-                          checked={employmentForm.srcfundsBusiness}
-                          onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsBusiness: e.target.checked })}
-                        />
-                      }
-                      label="Business Income"
-                    />
-
-                    <FormControlLabel
-                      control={
-                        <Checkbox
-                          checked={employmentForm.srcfundsInvestment}
-                          onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsInvestment: e.target.checked })}
-                        />
-                      }
-                      label="Investment Income"
-                    />
-
-                    <FormControlLabel
-                      control={
-                        <Checkbox
-                          checked={employmentForm.srcfundsPension}
-                          onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsPension: e.target.checked })}
-                        />
-                      }
-                      label="Pension"
-                    />
-
-                    <FormControlLabel
-                      control={
-                        <Checkbox
-                          checked={employmentForm.srcfundsOther}
-                          onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsOther: e.target.checked })}
-                        />
-                      }
-                      label="Other"
-                    />
-
-                    {employmentForm.srcfundsOther && (
+                    {showOtherDesc && (
                       <TextField
                         label="Please specify other source"
                         value={employmentForm.srcfundsOtherDescription}
-                        onChange={(e) => setEmploymentForm({ ...employmentForm, srcfundsOtherDescription: e.target.value })}
+                        onChange={(e) => setEmploymentForm(prev => ({ ...prev, srcfundsOtherDescription: e.target.value }))}
                         fullWidth
                         multiline
                         rows={2}
+                        sx={{ mt: 1.5 }}
                       />
                     )}
-                  </Stack>
-                </>
-              )}
+                  </Box>
 
-              <Button
-                variant="contained"
-                onClick={handleEmploymentSave}
-                disabled={saving}
-                sx={{ alignSelf: 'flex-start' }}
-              >
-                {saving ? <CircularProgress size={24} /> : 'Save Employment Details'}
-              </Button>
-            </Stack>
+                  {/* ── Conditional employment details ── */}
+                  {showDetailFields && (
+                    <>
+                      <Divider />
+                      <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'text.secondary' }}>
+                        Employment Details
+                      </Typography>
+
+                      {needsEmployer && (
+                        <>
+                          <TextField
+                            label="Occupation"
+                            value={employmentForm.occupation}
+                            onChange={(e) => setEmploymentForm(prev => ({ ...prev, occupation: e.target.value }))}
+                            onBlur={handleOccupationBlur}
+                            fullWidth
+                          />
+
+                          <Autocomplete
+                            options={designationOptions}
+                            getOptionLabel={(o) => o.label}
+                            value={designationOptions.find(o => o.value === employmentForm.designation) || null}
+                            onChange={(_, selected) => setEmploymentForm(prev => ({ ...prev, designation: selected?.value || '' }))}
+                            renderInput={(params) => (
+                              <TextField {...params} label="Designation (select one that best matches your occupation)" fullWidth />
+                            )}
+                          />
+                        </>
+                      )}
+
+                      <TextField
+                        label={needsEmployer ? 'Employer Name' : 'Business / Employer Name'}
+                        value={employmentForm.employerName}
+                        onChange={(e) => setEmploymentForm(prev => ({ ...prev, employerName: e.target.value }))}
+                        fullWidth
+                      />
+
+                      {needsEmployer && (
+                        <FormControl fullWidth>
+                          <InputLabel>Income Frequency</InputLabel>
+                          <Select
+                            value={employmentForm.incomeFrequency}
+                            onChange={(e) => setEmploymentForm(prev => ({ ...prev, incomeFrequency: e.target.value }))}
+                            label="Income Frequency"
+                          >
+                            {incomeFrequencyOptions.map(opt => (
+                              <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+                            ))}
+                          </Select>
+                        </FormControl>
+                      )}
+                    </>
+                  )}
+
+                  {/* ── Total monthly income – always shown ── */}
+                  <TextField
+                    label="Total Monthly Income"
+                    type="number"
+                    value={employmentForm.totalMonthlyIncome}
+                    onChange={(e) => setEmploymentForm(prev => ({ ...prev, totalMonthlyIncome: e.target.value }))}
+                    fullWidth
+                    InputProps={{ startAdornment: <InputAdornment position="start">N$</InputAdornment> }}
+                  />
+
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={employmentForm.marriedInCommunityOfProperty}
+                        onChange={(e) => setEmploymentForm(prev => ({ ...prev, marriedInCommunityOfProperty: e.target.checked }))}
+                      />
+                    }
+                    label="Married in Community of Property"
+                  />
+
+                  <Button
+                    variant="contained"
+                    onClick={handleEmploymentSave}
+                    disabled={saving}
+                    sx={{ alignSelf: 'flex-start' }}
+                  >
+                    {saving ? <CircularProgress size={24} /> : 'Save Employment Details'}
+                  </Button>
+                </Stack>
+              );
+            })()}
           </TabPanel>
 
           {/* Privacy & Data Tab */}

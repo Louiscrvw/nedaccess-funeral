@@ -30,7 +30,7 @@ async function loadActiveCredential(): Promise<{ apiKey: string; fromEmail: stri
 
   // Query database for active credential
   const rows = await AppDataSource.query(
-    'SELECT TOP 1 api_key, from_email, from_name FROM email_credentials WHERE is_active=1 AND provider=@0',
+    'SELECT TOP 1 api_key, from_email, from_name FROM notification_providers WHERE is_active=1 AND provider=@0',
     ['sendgrid']
   );
 

@@ -160,21 +160,8 @@ export async function softDeleteUser(params: {
     // Send confirmation email
     if (emailAddress && !emailAddress.includes('@deleted.local')) {
       try {
-        const { renderAccountDeleted } = await import('./emailTemplates');
-        const { sendMail } = await import('./mailer');
-        const { config } = await import('../config/config');
-        const { env } = await import('../config/env');
-        
-        const emailContent = await renderAccountDeleted();
-        
-        await sendMail({
-          to: emailAddress,
-          subject: emailContent.subject,
-          html: emailContent.html,
-          text: emailContent.text,
-          from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
-        });
-        
+        const { sendAccountDeleted } = await import('./notificationsService');
+        await sendAccountDeleted({ email: emailAddress });
         logger.info(`[DataDeletion] Sent confirmation email to ${emailAddress}`, { userId });
       } catch (emailError) {
         logger.warn(`[DataDeletion] Failed to send confirmation email`, { error: emailError, userId });

@@ -20,7 +20,7 @@ import { logSecurityEvent, SecurityEventType } from '../services/securityLogger'
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { validatePasswordStrength } from '../services/passwordValidation';
-import { sendMail } from '../services/mailer';
+import { sendPasswordChanged, sendEmailChangeInitiated, sendEmailChangeConfirmed } from '../services/notificationsService';
 import { config } from '../config/config';
 
 const router = Router();
@@ -377,7 +377,10 @@ router.put('/profile/complete/address', requireAuth, async (req, res) => {
  * Complete employment details after KYC
  */
 const completeEmploymentSchema = z.object({
-  employment_status: z.enum(['EMPLOYED', 'SELF_EMPLOYED', 'UNEMPLOYED', 'RETIRED', 'STUDENT']),
+  // New field: array of income source keys (replaces employment_status + srcfunds_*)
+  income_sources: z.array(z.string().max(50)).min(1, 'Please select at least one source of income').optional(),
+  // Legacy fields kept for backward compatibility
+  employment_status: z.enum(['EMPLOYED', 'SELF_EMPLOYED', 'UNEMPLOYED', 'RETIRED', 'STUDENT']).optional(),
   occupation: z.string().max(200).optional(),
   designation: z.string().max(200).optional(),
   employer_name: z.string().max(200).optional(),
@@ -404,35 +407,45 @@ router.put('/profile/complete/employment', requireAuth, async (req, res) => {
   }
 
   try {
-    // Validate: at least one source of funds must be selected
+    // Validate: must have either income_sources OR at least one srcfunds_* flag
+    const hasIncomeSources = parsed.data.income_sources && parsed.data.income_sources.length > 0;
     const hasSrcFunds = parsed.data.srcfunds_salary || 
                         parsed.data.srcfunds_business || 
                         parsed.data.srcfunds_investment || 
                         parsed.data.srcfunds_pension || 
                         parsed.data.srcfunds_other;
     
-    if (!hasSrcFunds) {
+    if (!hasIncomeSources && !hasSrcFunds) {
       return res.status(400).json({ 
         error: 'invalid_body',
-        message: 'Please select at least one source of funds' 
+        message: 'Please select at least one source of income' 
       });
     }
 
-    await upsertEmployment(userId, {
-      employmentStatus: parsed.data.employment_status,
-      ...(parsed.data.occupation && { occupation: parsed.data.occupation }),
-      ...(parsed.data.designation && { designation: parsed.data.designation }),
-      ...(parsed.data.employer_name && { employerName: parsed.data.employer_name }),
-      ...(parsed.data.income_frequency && { incomeFrequency: parsed.data.income_frequency }),
+    const employmentPayload: Parameters<typeof upsertEmployment>[1] = {
       totalMonthlyIncome: parsed.data.total_monthly_income,
       marriedInCommunityOfProperty: parsed.data.married_in_community_of_property,
-      srcfundsSalary: parsed.data.srcfunds_salary,
-      srcfundsBusiness: parsed.data.srcfunds_business,
-      srcfundsInvestment: parsed.data.srcfunds_investment,
-      srcfundsPension: parsed.data.srcfunds_pension,
-      srcfundsOther: parsed.data.srcfunds_other,
-      ...(parsed.data.srcfunds_other_description && { srcfundsOtherDescription: parsed.data.srcfunds_other_description }),
-    });
+    };
+
+    if (hasIncomeSources) {
+      employmentPayload.incomeSources = parsed.data.income_sources!;
+    } else {
+      // Legacy path
+      if (parsed.data.employment_status) employmentPayload.employmentStatus = parsed.data.employment_status;
+      employmentPayload.srcfundsSalary    = parsed.data.srcfunds_salary;
+      employmentPayload.srcfundsBusiness  = parsed.data.srcfunds_business;
+      employmentPayload.srcfundsInvestment = parsed.data.srcfunds_investment;
+      employmentPayload.srcfundsPension   = parsed.data.srcfunds_pension;
+      employmentPayload.srcfundsOther     = parsed.data.srcfunds_other;
+    }
+
+    if (parsed.data.occupation)                   employmentPayload.occupation = parsed.data.occupation;
+    if (parsed.data.designation)                  employmentPayload.designation = parsed.data.designation;
+    if (parsed.data.employer_name)                employmentPayload.employerName = parsed.data.employer_name;
+    if (parsed.data.income_frequency)             employmentPayload.incomeFrequency = parsed.data.income_frequency;
+    if (parsed.data.srcfunds_other_description)   employmentPayload.srcfundsOtherDescription = parsed.data.srcfunds_other_description;
+
+    await upsertEmployment(userId, employmentPayload);
 
     await audit({
       actorId: userId,
@@ -755,6 +768,9 @@ router.put('/profile/address', requireAuth, async (req, res) => {
  * Update employment details
  */
 const employmentSchema = z.object({
+  // New field: array of income source keys
+  incomeSources: z.array(z.string().max(50)).optional(),
+  // Legacy fields kept for backward compatibility
   employmentStatus: z.string().max(50).optional(),
   occupation: z.string().max(200).optional(),
   designation: z.string().max(200).optional(),
@@ -778,28 +794,23 @@ router.put('/profile/employment', requireAuth, async (req, res) => {
 
   try {
     const userId = String(req.user!.id);
-    const now = new Date();
 
-    // Check if employment details exist
-    const existing = await QEmploymentDetails.getEmploymentDetailsByUserId(Number(userId));
-
-    // Filter out undefined values for exactOptionalPropertyTypes
-    const employmentData: any = {};
-    if (parsed.data.employmentStatus !== undefined) employmentData.employmentStatus = parsed.data.employmentStatus;
-    if (parsed.data.occupation !== undefined) employmentData.occupation = parsed.data.occupation;
-    if (parsed.data.designation !== undefined) employmentData.designation = parsed.data.designation;
-    if (parsed.data.employerName !== undefined) employmentData.employerName = parsed.data.employerName;
-    if (parsed.data.incomeFrequency !== undefined) employmentData.incomeFrequency = parsed.data.incomeFrequency;
-    if (parsed.data.totalMonthlyIncome !== undefined) employmentData.totalMonthlyIncome = parsed.data.totalMonthlyIncome;
+    const employmentData: Parameters<typeof upsertEmployment>[1] = {};
+    if (parsed.data.incomeSources !== undefined)            employmentData.incomeSources = parsed.data.incomeSources;
+    if (parsed.data.employmentStatus !== undefined)         employmentData.employmentStatus = parsed.data.employmentStatus;
+    if (parsed.data.occupation !== undefined)               employmentData.occupation = parsed.data.occupation;
+    if (parsed.data.designation !== undefined)              employmentData.designation = parsed.data.designation;
+    if (parsed.data.employerName !== undefined)             employmentData.employerName = parsed.data.employerName;
+    if (parsed.data.incomeFrequency !== undefined)          employmentData.incomeFrequency = parsed.data.incomeFrequency;
+    if (parsed.data.totalMonthlyIncome !== undefined)       employmentData.totalMonthlyIncome = parsed.data.totalMonthlyIncome;
     if (parsed.data.marriedInCommunityOfProperty !== undefined) employmentData.marriedInCommunityOfProperty = parsed.data.marriedInCommunityOfProperty;
-    if (parsed.data.srcfundsSalary !== undefined) employmentData.srcfundsSalary = parsed.data.srcfundsSalary;
-    if (parsed.data.srcfundsBusiness !== undefined) employmentData.srcfundsBusiness = parsed.data.srcfundsBusiness;
-    if (parsed.data.srcfundsInvestment !== undefined) employmentData.srcfundsInvestment = parsed.data.srcfundsInvestment;
-    if (parsed.data.srcfundsPension !== undefined) employmentData.srcfundsPension = parsed.data.srcfundsPension;
-    if (parsed.data.srcfundsOther !== undefined) employmentData.srcfundsOther = parsed.data.srcfundsOther;
+    if (parsed.data.srcfundsSalary !== undefined)           employmentData.srcfundsSalary = parsed.data.srcfundsSalary;
+    if (parsed.data.srcfundsBusiness !== undefined)         employmentData.srcfundsBusiness = parsed.data.srcfundsBusiness;
+    if (parsed.data.srcfundsInvestment !== undefined)       employmentData.srcfundsInvestment = parsed.data.srcfundsInvestment;
+    if (parsed.data.srcfundsPension !== undefined)          employmentData.srcfundsPension = parsed.data.srcfundsPension;
+    if (parsed.data.srcfundsOther !== undefined)            employmentData.srcfundsOther = parsed.data.srcfundsOther;
     if (parsed.data.srcfundsOtherDescription !== undefined) employmentData.srcfundsOtherDescription = parsed.data.srcfundsOtherDescription;
 
-    // Use service to handle upsert (service handles SQL internally)
     await upsertEmployment(userId, employmentData);
 
     await audit({
@@ -917,22 +928,7 @@ router.post('/profile/change-password', requireAuth, async (req, res) => {
 
     // Send confirmation email
     try {
-      await sendMail({
-        to: user.email,
-        subject: 'Password Changed Successfully',
-        text: `Your password has been changed successfully. If you did not make this change, please contact support immediately.`,
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2 style="color: #333;">Password Changed</h2>
-            <p>Your password has been changed successfully.</p>
-            <p>If you did not make this change, please contact support immediately.</p>
-            <p style="margin-top: 30px; color: #666; font-size: 12px;">
-              This is an automated message from NedAccess. Please do not reply to this email.
-            </p>
-          </div>
-        `,
-        from: config.email.sendgrid.fromEmail || config.email.fromAddress,
-      });
+      await sendPasswordChanged({ email: user.email });
     } catch (emailErr) {
       console.error('[profile/change-password] Failed to send confirmation email:', emailErr);
       // Continue even if email fails
@@ -1006,28 +1002,7 @@ router.post('/profile/change-email', requireAuth, async (req, res) => {
     const verificationUrl = `${frontendUrl}/verify-email-change?token=${token}`;
 
     try {
-      await sendMail({
-        to: newEmailLower,
-        subject: 'Verify Your New Email Address',
-        text: `Please verify your new email address by clicking the following link: ${verificationUrl}\n\nThis link will expire in 24 hours.`,
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2 style="color: #333;">Verify Your New Email Address</h2>
-            <p>You requested to change your email address. Please click the button below to verify your new email address.</p>
-            <div style="text-align: center; margin: 30px 0;">
-              <a href="${verificationUrl}" style="background-color: #007bff; color: white; padding: 12px 30px; text-decoration: none; border-radius: 4px; display: inline-block;">
-                Verify Email Address
-              </a>
-            </div>
-            <p>Or copy and paste this link into your browser:</p>
-            <p style="word-break: break-all; color: #666;">${verificationUrl}</p>
-            <p style="color: #999; font-size: 12px; margin-top: 30px;">
-              This link will expire in 24 hours. If you did not request this change, please ignore this email.
-            </p>
-          </div>
-        `,
-        from: config.email.sendgrid.fromEmail || config.email.fromAddress,
-      });
+      await sendEmailChangeInitiated({ email: newEmailLower, newEmail: newEmailLower });
     } catch (emailErr) {
       console.error('[profile/change-email] Failed to send verification email:', emailErr);
       // Rollback pending email change
@@ -1101,19 +1076,7 @@ router.post('/profile/verify-email-change', async (req, res) => {
 
     // Send confirmation to old email
     try {
-      await sendMail({
-        to: oldEmail,
-        subject: 'Email Address Changed',
-        text: `Your email address has been changed to ${newEmail}. If you did not make this change, please contact support immediately.`,
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2 style="color: #333;">Email Address Changed</h2>
-            <p>Your email address has been successfully changed to <strong>${newEmail}</strong>.</p>
-            <p>If you did not make this change, please contact support immediately.</p>
-          </div>
-        `,
-        from: config.email.sendgrid.fromEmail || config.email.fromAddress,
-      });
+      await sendEmailChangeConfirmed({ email: oldEmail });
     } catch (emailErr) {
       console.error('[profile/verify-email-change] Failed to send confirmation to old email:', emailErr);
     }

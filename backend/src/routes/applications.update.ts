@@ -207,7 +207,9 @@ router.put('/:id',
             
             const field = fieldMap.get(key);
             if (!field && !isSystemField) {
-              errors[key] = 'unknown_or_non_scalar_field';
+              // Silently skip unknown field keys — the form schema may have evolved
+              // (e.g. field renamed) and draft data from before the change should not
+              // block saving. Unknown keys are simply dropped rather than causing a 400.
               continue;
             }
 

@@ -49,6 +49,19 @@ interface ApplicationDetail {
   productKey: string;
 }
 
+/** Align with POST /applications/:id/cancel — OFFERED uses accept/decline offer only */
+const AGENT_CANCELLABLE_STATUSES = new Set([
+  'DRAFT',
+  'SUBMITTED',
+  'RETURNED',
+  'APPLICATION',
+  'PENDING_CORRECTION',
+]);
+
+function canCancelApplication(status: string): boolean {
+  return AGENT_CANCELLABLE_STATUSES.has((status || '').toUpperCase());
+}
+
 export default function AgentApplicationDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -76,11 +89,8 @@ export default function AgentApplicationDetailPage() {
     queryFn: async () => {
       try {
         const { data } = await ApplicationsApi.getAnswers(id!);
-        const answersMap: Record<string, any> = {};
-        (data.answers || []).forEach((ans: any) => {
-          answersMap[ans.field_key] = ans.field_value;
-        });
-        return answersMap;
+        // data.answers is a Record<string,unknown> map (already parsed values), not an array
+        return (data.answers || {}) as Record<string, any>;
       } catch (err) {
         logger.application('Failed to fetch application answers', { applicationId: id, error: err });
         return {};
@@ -198,8 +208,15 @@ export default function AgentApplicationDetailPage() {
           {(() => {
             try {
               const flagsAnswer = answers?.['verification.flags'];
-              const verificationFlags = flagsAnswer ? JSON.parse(flagsAnswer) : [];
-              if (verificationFlags && verificationFlags.length > 0) {
+              // collectCurrentAnswers already JSON.parses stored values, so flagsAnswer
+              // may be a string[] array or (for older records) a JSON string — handle both
+              let verificationFlags: string[] = [];
+              if (Array.isArray(flagsAnswer)) {
+                verificationFlags = flagsAnswer;
+              } else if (typeof flagsAnswer === 'string' && flagsAnswer) {
+                verificationFlags = JSON.parse(flagsAnswer);
+              }
+              if (verificationFlags.length > 0) {
                 return (
                   <Box component="ul" sx={{ mt: 1, mb: 2, pl: 2, color: 'warning.dark' }}>
                     {verificationFlags.map((flag: string, idx: number) => (
@@ -211,7 +228,7 @@ export default function AgentApplicationDetailPage() {
                 );
               }
             } catch (err) {
-              console.error('Error parsing verification flags:', err);
+              logger.application('Error reading verification flags', { applicationId: id, error: err });
             }
             return null;
           })()}
@@ -424,7 +441,7 @@ export default function AgentApplicationDetailPage() {
                 >
                   Continue Editing
                 </Button>
-                {app.status === 'DRAFT' && (
+                {canCancelApplication(app.status) && (
                   <Button
                     variant="outlined"
                     size="large"
@@ -437,17 +454,31 @@ export default function AgentApplicationDetailPage() {
                 )}
               </>
             ) : (
-              <Alert 
-                severity={app.status === 'CANCELLED' ? 'error' : 'info'} 
-                sx={{ width: '100%' }}
-              >
-                {app.status === 'CANCELLED' 
-                  ? 'This application has been cancelled and can no longer be edited.'
-                  : app.status === 'RETURNED'
-                  ? 'This application has been returned for corrections.'
-                  : 'This application has been submitted and can no longer be edited.'
-                }
-              </Alert>
+              <Stack spacing={2} sx={{ width: '100%' }}>
+                <Alert
+                  severity={app.status === 'CANCELLED' ? 'error' : 'info'}
+                  sx={{ width: '100%' }}
+                >
+                  {app.status === 'CANCELLED'
+                    ? 'This application has been cancelled and can no longer be edited.'
+                    : app.status === 'RETURNED'
+                      ? 'This application has been returned for corrections.'
+                      : app.status === 'OFFERED'
+                        ? 'A loan offer is available. Use Accept or Decline above.'
+                        : 'This application has been submitted and can no longer be edited.'}
+                </Alert>
+                {canCancelApplication(app.status) && (
+                  <Button
+                    variant="outlined"
+                    size="large"
+                    fullWidth
+                    color="error"
+                    onClick={() => setCancelDialog({ open: true, reason: '' })}
+                  >
+                    Cancel Application
+                  </Button>
+                )}
+              </Stack>
             )}
           </Stack>
               </CardContent>

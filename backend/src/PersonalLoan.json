@@ -301,7 +301,8 @@
         { "key": "branch", "label": "Branch", "type": "dropdown", "optionsCategory": "bank_branch", "dependsOn": "bank.bank_name", "required": true, "userside": true, "helperText": "Select your bank first to see available branches" },
         { "key": "account_number", "label": "Account Number", "type": "alphanumeric", "required": true, "userside": true },
         { "key": "account_description", "label": "Account Description", "type": "text", "required": false, "userside": true },
-        { "key": "bank_balance", "label": "Current Bank Balance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } }
+        { "key": "bank_balance", "label": "Current Bank Balance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" } },
+        { "key": "debit_order_day", "label": "Debit Order Day", "type": "dropdown", "optionsCategory": "debit_order_day", "required": true, "userside": true, "helperText": "Day of the month the debit order will run (1–31 or Last day)" }
       ]
     },
 
@@ -540,6 +541,14 @@
           "type": "boolean",
           "required": true,
           "userside": true
+        },
+        {
+          "key": "credit_bureau_consent",
+          "label": "I consent to credit bureau and credit scoring enquiries being conducted on my credit profile in connection with this application. I understand that this enquiry may be recorded on my credit profile.",
+          "agentLabel": "I confirm that the client has given verbal consent for credit bureau and credit scoring enquiries to be conducted on their credit profile in connection with this application.",
+          "type": "boolean",
+          "required": true,
+          "userside": true
         }
       ]
     },
@@ -559,6 +568,18 @@
           "label": "Approved Loan Amount (N$)",
           "type": "numeric",
           "format": "currency",
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "decision_type",
+          "label": "Decision",
+          "type": "dropdown",
+          "options": [
+            { "value": "APPROVED", "label": "Approved" },
+            { "value": "DECLINED", "label": "Declined" },
+            { "value": "REFERRED", "label": "Referred" }
+          ],
           "required": false,
           "userside": false
         },
@@ -720,6 +741,22 @@
         "enabled": true,
         "mode": "DETECT_TEXT",
         "triggerState": "UNDER_REVIEW"
+      }
+    }
+  ],
+  "calculatedFields": [
+    {
+      "key": "income.calculated_household_expenses",
+      "description": "Household expenses derived from Gross PIM (gross salary + permanent allowances)",
+      "inputs": ["income.gross_monthly_salary", "income.permanent_allowances"],
+      "calculation": {
+        "type": "income_scaling",
+        "tiers": [
+          { "upTo": 10000, "rate": 0.26 },
+          { "upTo": 25000, "rate": 0.23 },
+          { "upTo": 50000, "rate": 0.20 },
+          { "upTo": null,  "rate": 0.18 }
+        ]
       }
     }
   ]

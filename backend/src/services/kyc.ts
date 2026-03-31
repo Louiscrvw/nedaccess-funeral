@@ -469,7 +469,11 @@ export async function processIdentity(input: IdentityParseInput) {
           const idOut = await analyzeIdSmart({ kind: 'local', path: frontPath });
           const surname = idOut.fields['SURNAME'];
           const given = idOut.fields['GIVEN_NAMES'] || idOut.fields['GIVEN NAME'] || idOut.fields['GIVENNAME'] || idOut.fields['FIRST_NAMES'];
-          const idno = idOut.fields['IDENTITY_NUMBER'] || idOut.fields['IDENTITY NO'] || idOut.fields['ID_NUMBER'] || idOut.fields['DOCUMENT_NUMBER'];
+          const rawIdno = idOut.fields['IDENTITY_NUMBER'] || idOut.fields['IDENTITY NO'] || idOut.fields['ID_NUMBER'] || idOut.fields['DOCUMENT_NUMBER'];
+          // AnalyzeID is US-only — on non-US documents it often returns only the birth-date
+          // segment (6 digits) instead of the full ID. Require ≥8 normalized digits before
+          // trusting the result, so the Namibian-specific regex in parseFront can win.
+          const idno = rawIdno && rawIdno.replace(/\s+/g, '').length >= 8 ? rawIdno : undefined;
           const dob = idOut.fields['DATE_OF_BIRTH'] || idOut.fields['BIRTH_DATE'];
           if (surname || given || idno || dob) {
             parsedFront = { surname: surname || undefined, firstNames: given || undefined, idNumber: (idno || undefined)?.replace?.(/\s+/g, ''), dob: dob || undefined };
@@ -484,7 +488,16 @@ export async function processIdentity(input: IdentityParseInput) {
           parsedFront = { ...parsedFront, surname: pd.surname, firstNames: pd.firstNames, idNumber: pd.idNumber ?? pd.licenceNumber, dob: pd.dob, country: pd.country };
         } else {
           const pf = parseFront(ocr.text);
-          parsedFront = { ...parsedFront, surname: parsedFront.surname || pf.surname, firstNames: parsedFront.firstNames || pf.firstNames, idNumber: parsedFront.idNumber || pf.idNumber, dob: parsedFront.dob || pf.dob, country: pf.country };
+          // For idNumber: prefer the longer normalized value. AnalyzeID can return a partial
+          // result (e.g. just the birth-date segment) while the Namibian regex gets the full
+          // 11-digit number. Longer normalized length = more complete extraction.
+          const bestIdNumber = (() => {
+            const fromAnalyzeId = (parsedFront.idNumber || '').replace(/\s+/g, '');
+            const fromRegex     = (pf.idNumber      || '').replace(/\s+/g, '');
+            if (fromRegex.length > fromAnalyzeId.length) return pf.idNumber;
+            return parsedFront.idNumber || pf.idNumber;
+          })();
+          parsedFront = { ...parsedFront, surname: parsedFront.surname || pf.surname, firstNames: parsedFront.firstNames || pf.firstNames, idNumber: bestIdNumber, dob: parsedFront.dob || pf.dob, country: pf.country };
         }
         if (env.KYC_DEBUG) {
           // eslint-disable-next-line no-console
@@ -769,18 +782,23 @@ export async function runKyc(kycSessionId: number, manualIdentityData?: ManualId
         
         await QKycSessions.updateKycSessionToFailedWithNotes(kycSessionId, failureReason);
         
-        // Send email to user about the mismatch
+        // Send email to user about the mismatch (respects enable_workflow_client_emails flag)
         try {
           const { sendKycValidationFailedEmail } = await import('./email');
+          const { shouldSendClientEmail } = await import('./featureFlags');
           const userEmailRows = await QUsers.getUserEmail(sess.user_id);
-          
+
           if (userEmailRows.length > 0) {
-            await sendKycValidationFailedEmail({
-              email: userEmailRows[0].email,
-              kycSessionId,
-              mismatches: dataValidation.mismatches
-            });
-            console.log(`[KYC] Validation failed email sent to user ${sess.user_id} for session ${kycSessionId}`);
+            if (await shouldSendClientEmail(userEmailRows[0].email)) {
+              await sendKycValidationFailedEmail({
+                email: userEmailRows[0].email,
+                kycSessionId,
+                mismatches: dataValidation.mismatches
+              });
+              console.log(`[KYC] Validation failed email sent to user ${sess.user_id} for session ${kycSessionId}`);
+            } else {
+              console.log(`[KYC] Validation failed email suppressed (default address or toggle off) for session ${kycSessionId}`);
+            }
           }
         } catch (emailErr: any) {
           console.error('[KYC] Failed to send validation failed email:', emailErr);

@@ -12,7 +12,7 @@ import crypto from 'crypto';
 import { encryptPath, decryptPath } from '../services/paths';
 import fs from 'node:fs';
 import { env } from '../config/env';
-import { documents as QDocuments, kycSessions as QKycSessions, kycDocuments as QKycDocuments, users as QUsers, identities as QIdentities, userConsents as QUserConsents } from '../queries';
+import { documents as QDocuments, kycSessions as QKycSessions, kycDocuments as QKycDocuments, users as QUsers, identities as QIdentities, userConsents as QUserConsents, systemSettings as QSystemSettings } from '../queries';
 import { validateFileType } from '../utils/fileValidation';
 import { scanFileContent } from '../utils/contentScanner';
 import { isKycAutomatedEnabled } from '../services/featureFlags';
@@ -489,36 +489,57 @@ router.post('/kyc/sessions', requireAuth, idempotency(), async (req: Request, re
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const sessionUserId: string = String(req.user!.id);
 
-    // Check for existing incomplete KYC sessions and cancel them (force fresh start)
+    // Enforce daily attempt limit — read from system_settings so it can be adjusted
+    // via the admin panel without a redeployment. Fall back to env var then to 4.
+    const limitSetting = await QSystemSettings.getSystemSetting('kyc_daily_attempt_limit');
+    const maxAttemptsPerDay: number = limitSetting
+      ? Math.max(1, parseInt(String(limitSetting.setting_value), 10) || 4)
+      : (env.KYC_MAX_ATTEMPTS_PER_DAY ?? 4);
+
+    const attemptRows = await QKycSessions.countSubmittedKycSessionsLast24Hours(sessionUserId);
+    const attemptCount: number = Number(attemptRows?.[0]?.cnt ?? 0);
+    if (attemptCount >= maxAttemptsPerDay) {
+      return res.status(429).json({
+        error: 'kyc_daily_limit_exceeded',
+        message: `You have reached the daily verification limit (${maxAttemptsPerDay} attempts). Please try again in 24 hours.`,
+        attemptsUsed: attemptCount,
+        limit: maxAttemptsPerDay,
+      });
+    }
+
+    // Expire any still-in-progress sessions and delete documents from failed attempts.
+    // We always run this cleanup so that repeated failures don't leave stale docs behind.
+    // Documents from PASSED/PENDING_REVIEW sessions are preserved (they are the "winning" docs).
+
+    // 1. Expire any incomplete sessions (CREATED / PENDING / PROCESSING)
     const existingSessionsResult: unknown = await QKycSessions.getIncompleteKycSessions(sessionUserId);
     const existingSessions: any[] = Array.isArray(existingSessionsResult) ? existingSessionsResult : [];
+    for (const oldSession of existingSessions) {
+      if (oldSession?.id) {
+        await QKycSessions.expireKycSession(oldSession.id);
+        logger.debug(`Expired incomplete KYC session ${oldSession.id}`);
+      }
+    }
+
+    // 2. NULL FK refs from FAILED/EXPIRED sessions so their docs can be deleted safely
+    await QKycSessions.nullifyNonPassedSessionDocRefs(sessionUserId);
+
+    // 3. Delete all docs that are not referenced by a PASSED/PENDING_REVIEW session
+    await QKycDocuments.deleteFailedKycDocumentsForUser(sessionUserId);
+    logger.debug('Cleaned up failed KYC documents for user', { userId: sessionUserId });
 
     if (existingSessions.length > 0) {
-      logger.info(`Cleaning up ${existingSessions.length} incomplete KYC session(s)`, { userId: sessionUserId });
-      
-      // First, NULL out document references to avoid FK constraint violations
-      for (const oldSession of existingSessions) {
-        if (oldSession && oldSession.id) {
-          await QKycSessions.expireKycSession(oldSession.id);
-          logger.debug(`Cleaned references and expired session ${oldSession.id}`);
-        }
-      }
-      
-      // Now safe to delete documents (no FK constraints)
-      await QKycDocuments.deleteUserKycDocuments(sessionUserId);
-      logger.debug('Deleted old KYC document(s) for clean restart');
-      
-      await audit({ 
-        actorId: req.user!.id, 
-        action: 'kyc.cleanup_old_sessions', 
-        resourceType: 'user', 
-        resourceId: String(sessionUserId), 
-        applicationId: null, 
-        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null, 
-        meta: { 
+      await audit({
+        actorId: req.user!.id,
+        action: 'kyc.cleanup_old_sessions',
+        resourceType: 'user',
+        resourceId: String(sessionUserId),
+        applicationId: null,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        meta: {
           cancelledSessions: existingSessions.length,
-          sessionIds: existingSessions.map((s: any) => s?.id).filter((id: any) => id !== undefined)
-        } 
+          sessionIds: existingSessions.map((s: any) => s?.id).filter((id: any) => id !== undefined),
+        },
       });
     }
 
@@ -987,13 +1008,18 @@ router.post('/kyc/sessions/:id/run', requireAuth, requireKycSessionOwner(), runL
         
         // Send completion email
         try {
-          const { sendKycCompletionEmail } = await import('../services/email');
-          await sendKycCompletionEmail({
-            email: userInfoRow.email,
-            kycSessionId: params.data.id,
-            status: finalStatus,
-            passed: finalStatus === 'PASSED'
-          });
+          const { shouldSendClientEmail } = await import('../services/featureFlags');
+          if (await shouldSendClientEmail(userInfoRow.email)) {
+            const { sendKycCompletionEmail } = await import('../services/email');
+            await sendKycCompletionEmail({
+              email: userInfoRow.email,
+              kycSessionId: params.data.id,
+              status: finalStatus,
+              passed: finalStatus === 'PASSED'
+            });
+          } else {
+            logger.info('KYC API: client email suppressed (default address or toggle off)', { kycSessionId: params.data.id });
+          }
         } catch (emailError) {
           logger.error('KYC API: failed to send email', { err: emailError });
         }

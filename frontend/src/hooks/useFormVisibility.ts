@@ -76,6 +76,11 @@ export function useFormVisibility({
         continue;
       }
 
+      // Skip sections that are only shown at the review/preview step
+      if ((section as any).previewOnly) {
+        continue;
+      }
+
       const sectionVisible = isSectionVisible(section, formData);
       
       if (!sectionVisible) {

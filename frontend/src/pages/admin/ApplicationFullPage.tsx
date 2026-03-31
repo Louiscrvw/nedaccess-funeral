@@ -11,7 +11,8 @@ export function ApplicationFullPage() {
   const { applicationId } = useParams();
   const { data, isLoading, error } = useQuery({ queryKey: ['adminFull', applicationId], queryFn: () => AdminApi.getApplicationFull(applicationId!).then(r => r.data), enabled: !!applicationId });
   const app = data || {};
-  const [exporting, setExporting] = useState(false);
+  const [exportingStandard, setExportingStandard] = useState(false);
+  const [exportingExtended, setExportingExtended] = useState(false);
   
   async function setStatus(next: string) {
     if (!applicationId) return;
@@ -21,26 +22,33 @@ export function ApplicationFullPage() {
     } catch {}
   }
 
-  async function handleExportFuneralCoverCSV() {
+  async function handleExportFuneralCoverCSV(planType: 'standard' | 'extended') {
     if (!applicationId) return;
-    setExporting(true);
+    const setSaving = planType === 'standard' ? setExportingStandard : setExportingExtended;
+    setSaving(true);
     try {
-      const response = await fetch(`/api/admin/applications/${applicationId}/export/funeral-cover-csv`, {
-        method: 'GET',
-        credentials: 'include',
-      });
+      const response = await fetch(
+        `/api/admin/applications/${applicationId}/export/funeral-cover-csv?planType=${planType}`,
+        { method: 'GET', credentials: 'include' }
+      );
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
         throw new Error(errorData.message || 'Export failed');
       }
 
-      // Download the CSV file
+      // Use filename from Content-Disposition if available, otherwise fall back
+      const disposition = response.headers.get('content-disposition');
+      const filenameMatch = disposition?.match(/filename="(.+?)"/);
+      const filename = filenameMatch
+        ? filenameMatch[1]
+        : `funeral_cover_${applicationId}_${planType === 'standard' ? 'Standard' : 'Extended'}.csv`;
+
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `funeral_cover_${applicationId}.csv`;
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -49,7 +57,7 @@ export function ApplicationFullPage() {
       console.error('Failed to export CSV:', error);
       alert('Failed to export CSV: ' + (error.message || 'Unknown error'));
     } finally {
-      setExporting(false);
+      setSaving(false);
     }
   }
 
@@ -73,16 +81,28 @@ export function ApplicationFullPage() {
                 </Box>
                 <Stack direction="row" spacing={1} flexWrap="wrap">
                   {isFuneralCover && (
-                    <Button 
-                      size="small" 
-                      variant="outlined" 
-                      color="primary"
-                      startIcon={exporting ? <CircularProgress size={16} /> : <DownloadIcon />}
-                      onClick={handleExportFuneralCoverCSV}
-                      disabled={exporting}
-                    >
-                      {exporting ? 'Exporting...' : 'Export Funeral Cover CSV'}
-                    </Button>
+                    <>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="primary"
+                        startIcon={exportingStandard ? <CircularProgress size={16} /> : <DownloadIcon />}
+                        onClick={() => handleExportFuneralCoverCSV('standard')}
+                        disabled={exportingStandard || exportingExtended}
+                      >
+                        {exportingStandard ? 'Exporting...' : 'Export Standard CSV'}
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="secondary"
+                        startIcon={exportingExtended ? <CircularProgress size={16} /> : <DownloadIcon />}
+                        onClick={() => handleExportFuneralCoverCSV('extended')}
+                        disabled={exportingStandard || exportingExtended}
+                      >
+                        {exportingExtended ? 'Exporting...' : 'Export Extended CSV'}
+                      </Button>
+                    </>
                   )}
                   <Button size="small" variant="outlined" onClick={() => setStatus('REVIEW')}>Move to Review</Button>
                   <Button size="small" variant="outlined" color="success" onClick={() => setStatus('APPROVED')}>Approve</Button>

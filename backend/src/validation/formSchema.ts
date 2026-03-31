@@ -244,6 +244,19 @@ export const documentRequirementSchema = z.object({
   ocr: documentOcrConfigSchema, // OCR configuration
 });
 
+const calculatedFieldSchema = z.object({
+  key: z.string().min(1),
+  description: z.string().optional(),
+  inputs: z.array(z.string()),
+  calculation: z.object({
+    type: z.string(),
+    tiers: z.array(z.object({
+      upTo: z.number().nullable(),
+      rate: z.number(),
+    })).optional(),
+  }),
+});
+
 export const formJsonSchema = z.object({
   version: z.number().int().positive(),
   productKey: z.string().min(1),
@@ -261,6 +274,7 @@ export const formJsonSchema = z.object({
   sections: z.array(z.union([repeaterSectionSchema, termsAndConditionsSectionSchema, sectionSchema])).min(1),
   documents: z.array(documentRequirementSchema).optional(),
   termsAndConditions: termsAndConditionsSectionSchema.optional(),
+  calculatedFields: z.array(calculatedFieldSchema).optional(),
 });
 
 export type FormJson = z.infer<typeof formJsonSchema>;

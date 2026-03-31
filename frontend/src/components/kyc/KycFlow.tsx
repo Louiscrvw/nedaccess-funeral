@@ -9,7 +9,9 @@ import {
   Card,
   CardContent,
   Alert,
+  AlertTitle,
   Chip,
+  Divider,
   LinearProgress,
   Fade,
   Backdrop,
@@ -124,6 +126,7 @@ interface ContactData {
 }
 
 interface EmploymentData {
+  incomeSources?: string[];
   employmentStatus?: string;
   occupation?: string;
   designation?: string;
@@ -311,6 +314,108 @@ function Shell({
           </Stack>
         </CardContent>
       </Card>
+    </Box>
+  );
+}
+
+// ─── KYC failure note renderer ───────────────────────────────────────────────
+
+interface KycDocumentResult {
+  confidence: number;
+  errors: string[];
+  warnings: string[];
+  hints: string[];
+  documentType?: string;
+}
+interface ParsedKycFailure {
+  type: 'document_validation_failed';
+  documents: Record<string, KycDocumentResult>;
+}
+
+function parseKycFailureNotes(notes: string): ParsedKycFailure | null {
+  try {
+    const parsed = JSON.parse(notes);
+    if (parsed?.type === 'document_validation_failed' && parsed.documents) {
+      return parsed as ParsedKycFailure;
+    }
+  } catch { /* not JSON — fall through */ }
+  return null;
+}
+
+const DOC_ROLE_LABELS: Record<string, string> = {
+  selfie: 'Selfie Photo',
+  front_id: 'ID Document — Front',
+  back_id: 'ID Document — Back',
+  hold: 'Selfie Holding ID',
+};
+
+function friendlyDocRole(role: string): string {
+  return DOC_ROLE_LABELS[role] ?? role.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+function friendlyError(msg: string): string {
+  if (msg.includes('Document type mismatch')) {
+    const detected = msg.match(/detected\s+(\S+)/i)?.[1]?.replace(/_/g, ' ').toLowerCase() ?? '';
+    const expected = msg.match(/expected\s+(\S+)/i)?.[1]?.replace(/_/g, ' ').toLowerCase() ?? '';
+    if (expected && detected) return `Wrong photo: a ${detected} was detected but a ${expected} is required.`;
+    return 'Wrong document type uploaded.';
+  }
+  if (msg.includes('Found forbidden pattern')) {
+    return 'This photo appears to contain an ID card — please upload a clear selfie of your face only.';
+  }
+  if (msg.includes('No face detected')) return 'No face was detected in this photo. Ensure your face is clearly visible.';
+  if (msg.includes('Multiple faces')) return 'Multiple faces detected. Please ensure only you are in the photo.';
+  if (msg.includes('Face too small')) return 'Your face is too small in the photo. Move closer to the camera.';
+  if (msg.includes('Low quality') || msg.includes('blurry')) return 'Photo quality is too low. Ensure good lighting and hold the camera steady.';
+  return msg;
+}
+
+function KycDocumentFailureCard({ role, result }: { role: string; result: KycDocumentResult }) {
+  const hasFailed = result.errors.length > 0;
+  // De-duplicate errors that all map to the same friendly message
+  const uniqueErrors = [...new Set(result.errors.map(friendlyError))];
+
+  return (
+    <Box sx={{ border: '1px solid', borderColor: hasFailed ? 'error.light' : 'divider', borderRadius: 2, p: 2 }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
+        <Typography variant="body2" sx={{ fontWeight: 700 }}>
+          {friendlyDocRole(role)}
+        </Typography>
+        <Chip
+          label={`${result.confidence}% match`}
+          size="small"
+          color={result.confidence >= 70 ? 'success' : result.confidence >= 40 ? 'warning' : 'error'}
+          variant="outlined"
+        />
+      </Stack>
+
+      {uniqueErrors.length > 0 && (
+        <Stack spacing={0.5} sx={{ mb: result.hints.length > 0 ? 1 : 0 }}>
+          {uniqueErrors.map((err, i) => (
+            <Stack key={i} direction="row" spacing={1} alignItems="flex-start">
+              <Typography variant="body2" color="error.main" sx={{ mt: '2px', flexShrink: 0 }}>✗</Typography>
+              <Typography variant="body2">{err}</Typography>
+            </Stack>
+          ))}
+        </Stack>
+      )}
+
+      {result.hints.length > 0 && (
+        <>
+          {uniqueErrors.length > 0 && <Divider sx={{ my: 1 }} />}
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+            Detection info
+          </Typography>
+          <Stack spacing={0.5} sx={{ mt: 0.5 }}>
+            {result.hints.map((hint, i) => (
+              <Stack key={i} direction="row" spacing={1} alignItems="flex-start">
+                <Typography variant="body2" color="info.main" sx={{ mt: '2px', flexShrink: 0 }}>ℹ</Typography>
+                <Typography variant="body2" color="text.secondary">{hint}</Typography>
+              </Stack>
+            ))}
+          </Stack>
+        </>
+      )}
     </Box>
   );
 }
@@ -652,21 +757,15 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
       }).then(async () => {
         logger.info('KYC_FLOW', 'Postal address saved successfully');
         // Save employment details (if provided)
-        if (employmentData.employmentStatus) {
+        if (employmentData.incomeSources && employmentData.incomeSources.length > 0) {
           await ProfileApi.updateEmployment({
-            employmentStatus: employmentData.employmentStatus,
-            ...(employmentData.occupation && { occupation: employmentData.occupation }),
-            ...(employmentData.designation && { designation: employmentData.designation }),
-            ...(employmentData.employerName && { employerName: employmentData.employerName }),
+            incomeSources: employmentData.incomeSources,
+            ...(employmentData.occupation      && { occupation: employmentData.occupation }),
+            ...(employmentData.designation     && { designation: employmentData.designation }),
+            ...(employmentData.employerName    && { employerName: employmentData.employerName }),
             ...(employmentData.incomeFrequency && { incomeFrequency: employmentData.incomeFrequency }),
             ...(employmentData.totalMonthlyIncome && { totalMonthlyIncome: employmentData.totalMonthlyIncome }),
-            marriedInCommunityOfProperty: employmentData.marriedInCommunityOfProperty || false,
-            srcfundsSalary: employmentData.srcfundsSalary || false,
-            srcfundsBusiness: employmentData.srcfundsBusiness || false,
-            srcfundsInvestment: employmentData.srcfundsInvestment || false,
-            srcfundsPension: employmentData.srcfundsPension || false,
-            srcfundsOther: employmentData.srcfundsOther || false,
-            ...(employmentData.srcfundsOtherDescription && { srcfundsOtherDescription: employmentData.srcfundsOtherDescription })
+            ...(employmentData.srcfundsOtherDescription && { srcfundsOtherDescription: employmentData.srcfundsOtherDescription }),
           });
           logger.info('KYC_FLOW', 'Employment details saved successfully');
         }
@@ -1520,20 +1619,20 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     );
   }
 
-  // NEW: Employment Entry Step (Required)
+  // Employment Entry Step
   if (state === 'employment_entry') {
-    const isEmployedStatus = employmentData.employmentStatus === 'EMPLOYED' || employmentData.employmentStatus === 'SELF_EMPLOYED';
-    const anySourceOfFunds = employmentData.srcfundsSalary || employmentData.srcfundsBusiness ||
-      employmentData.srcfundsInvestment || employmentData.srcfundsPension || employmentData.srcfundsOther;
-    const isValid = !!employmentData.employmentStatus &&
-      !!anySourceOfFunds &&
-      (!employmentData.srcfundsOther || !!employmentData.srcfundsOtherDescription?.trim()) &&
-      (!isEmployedStatus || (
+    const EMPLOYER_REQUIRED_KEYS = ['PERMANENT_EMPLOYEE', 'COMMISSION_EARNER', 'DIRECTOR_LISTED'];
+    const incomeSources = employmentData.incomeSources || [];
+    const needsEmployerFields = incomeSources.some(s => EMPLOYER_REQUIRED_KEYS.includes(s));
+    const isValid =
+      incomeSources.length > 0 &&
+      !!employmentData.totalMonthlyIncome &&
+      (!incomeSources.includes('OTHER') || !!employmentData.srcfundsOtherDescription?.trim()) &&
+      (!needsEmployerFields || (
         !!employmentData.occupation &&
         !!employmentData.designation &&
         !!employmentData.employerName &&
-        !!employmentData.incomeFrequency &&
-        !!employmentData.totalMonthlyIncome
+        !!employmentData.incomeFrequency
       ));
 
     return (
@@ -2153,13 +2252,23 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   }
 
   if (state === 'result_error') {
-    // Get detailed failure reason from KYC result
-    const failureReason = kycResult?.notes || session.error;
-    
+    const rawNotes = kycResult?.notes || session.error;
+    const parsedFailure = rawNotes ? parseKycFailureNotes(rawNotes) : null;
+
+    // Structured document details — prefer parsed JSON from async worker,
+    // fall back to real-time errorDetails from the sync validation path
+    const liveDetails: Record<string, KycDocumentResult> | null =
+      session.errorDetails
+        ? (session.errorDetails.details ?? session.errorDetails)
+        : null;
+
+    const documentResults: Record<string, KycDocumentResult> | null =
+      parsedFailure?.documents ?? liveDetails ?? null;
+
     return (
-      <Shell 
+      <Shell
         title="Verification Failed"
-        description={failureReason || "We encountered an issue verifying your identity. Please try again with clearer photos."}
+        description="We couldn't verify your identity with the provided documents. Please review the issues below and try again."
         primary="Retry Verification"
         onPrimary={() => { setState('review'); }}
         secondary="Start Fresh Session"
@@ -2167,140 +2276,73 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         back={back}
         getCurrentStep={getCurrentStep}
         getProgressPercentage={getProgressPercentage}
-        onSecondary={async () => { 
+        onSecondary={async () => {
           try {
             await session.resetSession();
             setCapturedPhotos({});
             setDocType(null);
             setState('consent');
             showSuccess('New Session Created', 'Starting fresh with a new verification session');
-          } catch (error) {
-            showError('Session Error', 'Failed to create new session. Please try again.');
+          } catch (error: any) {
+            if (error?.response?.status === 429 && error?.response?.data?.error === 'kyc_daily_limit_exceeded') {
+              showError(
+                'Daily Limit Reached',
+                'You have used all 4 verification attempts for today. Please try again in 24 hours.'
+              );
+            } else {
+              showError('Session Error', 'Failed to create new session. Please try again.');
+            }
           }
         }}
       >
-        <Alert severity="info" sx={{ mb: 2 }}>
-          <Typography variant="body2">
-            <strong>Retry Verification:</strong> Use the same session to resubmit your current photos.
-          </Typography>
-          <Typography variant="body2" sx={{ mt: 1 }}>
-            <strong>Start Fresh Session:</strong> Create a new session with a fresh 30-minute timer and clear all photos. 
-            Use this if your session has expired or you want to start completely over.
-          </Typography>
-        </Alert>
-        
-        <Card variant="outlined" sx={{ p: 4, textAlign: 'center', mb: 3, bgcolor: 'error.main' + '08' }}>
-          <Stack alignItems="center" spacing={3}>
-            <Box sx={{
-              width: 80,
-              height: 80,
-              borderRadius: '50%',
-              bgcolor: 'error.main',
-              color: 'white',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              mb: 2
-            }}>
-              <Error sx={{ fontSize: 40 }} />
-            </Box>
-            
-            <Box>
-              <Typography variant="h5" sx={{ fontWeight: 700, mb: 1, color: 'error.main' }}>
-                Verification Failed
-              </Typography>
-              <Typography variant="body1" color="text.secondary">
-                We couldn't verify your identity with the provided documents. 
-                Please review the details below.
-              </Typography>
-            </Box>
-          </Stack>
-        </Card>
-
-        <Stack spacing={2}>
-          {failureReason && (
-            <Alert severity="error" sx={{ borderRadius: 2 }}>
-              <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
-                Failure Reason:
-              </Typography>
-              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
-                {failureReason}
-              </Typography>
-            </Alert>
-          )}
-          
-          {session.lastErrorCode && (
-            <Alert severity="warning" sx={{ borderRadius: 2 }}>
-              <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
-                Error Code:
-              </Typography>
-              <Typography variant="body2">
-                {session.lastErrorCode.replaceAll('_', ' ')}
-              </Typography>
-            </Alert>
-          )}
-          
-          {session.errorDetails && (
-            <Alert severity="warning" sx={{ borderRadius: 2 }}>
-              <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
-                Document Validation Issues:
-              </Typography>
-              <Stack spacing={1}>
-                {Object.entries(session.errorDetails.details || session.errorDetails).map(([docType, validation]: any) => (
-                  <Box key={docType} sx={{ p: 2, bgcolor: 'background.paper', borderRadius: 1, border: '1px solid', borderColor: 'divider' }}>
-                    <Typography variant="body2" sx={{ fontWeight: 600, mb: 1, textTransform: 'capitalize' }}>
-                      {docType.replace('_', ' ')}:
-                    </Typography>
-                    {validation?.errors && validation.errors.length > 0 && (
-                      <Stack spacing={0.5}>
-                        <Typography variant="body2" sx={{ fontWeight: 500, color: 'error.main' }}>
-                          Errors:
-                        </Typography>
-                        {validation.errors.map((error: string, index: number) => (
-                          <Typography key={index} variant="body2" sx={{ ml: 1 }}>
-                            • {error.replace('_', ' ')}
-                          </Typography>
-                        ))}
-                      </Stack>
-                    )}
-                    {validation?.warnings && validation.warnings.length > 0 && (
-                      <Stack spacing={0.5} sx={{ mt: 1 }}>
-                        <Typography variant="body2" sx={{ fontWeight: 500, color: 'warning.main' }}>
-                          Warnings:
-                        </Typography>
-                        {validation.warnings.map((warning: string, index: number) => (
-                          <Typography key={index} variant="body2" sx={{ ml: 1 }}>
-                            • {warning.replace('_', ' ')}
-                          </Typography>
-                        ))}
-                      </Stack>
-                    )}
-                    {validation?.hints && validation.hints.length > 0 && (
-                      <Stack spacing={0.5} sx={{ mt: 1 }}>
-                        <Typography variant="body2" sx={{ fontWeight: 500, color: 'info.main' }}>
-                          Hints:
-                        </Typography>
-                        {validation.hints.map((hint: string, index: number) => (
-                          <Typography key={index} variant="body2" sx={{ ml: 1 }}>
-                            • {hint.replace('_', ' ')}
-                          </Typography>
-                        ))}
-                      </Stack>
-                    )}
-                  </Box>
-                ))}
-              </Stack>
-            </Alert>
-          )}
-
-          <Alert severity="info" sx={{ borderRadius: 2 }}>
-            <Typography variant="body2">
-              <strong>Tips for better photos:</strong><br />
-              • Ensure good lighting • Keep documents flat • Avoid glare and shadows • 
-              Make sure all text is readable • Look directly at the camera for selfies
+        {/* Document-by-document breakdown */}
+        {documentResults && Object.keys(documentResults).length > 0 ? (
+          <Alert severity="error" sx={{ borderRadius: 2, mb: 2, '& .MuiAlert-message': { width: '100%' } }}>
+            <AlertTitle sx={{ fontWeight: 700 }}>What went wrong</AlertTitle>
+            <Stack spacing={1.5} sx={{ mt: 1 }}>
+              {Object.entries(documentResults).map(([role, result]) => (
+                <KycDocumentFailureCard key={role} role={role} result={result} />
+              ))}
+            </Stack>
+          </Alert>
+        ) : rawNotes ? (
+          /* Fallback: plain-text notes for old sessions stored before JSON format */
+          <Alert severity="error" sx={{ borderRadius: 2, mb: 2 }}>
+            <AlertTitle sx={{ fontWeight: 700 }}>Failure Details</AlertTitle>
+            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', mt: 0.5 }}>
+              {rawNotes}
             </Typography>
           </Alert>
-        </Stack>
+        ) : null}
+
+        {/* Action guide */}
+        <Alert severity="info" sx={{ borderRadius: 2, mb: 2 }}>
+          <AlertTitle sx={{ fontWeight: 700 }}>What to do next</AlertTitle>
+          <Stack spacing={0.5} sx={{ mt: 0.5 }}>
+            <Typography variant="body2">
+              <strong>Retry Verification</strong> — re-upload your photos using the same session.
+            </Typography>
+            <Typography variant="body2">
+              <strong>Start Fresh Session</strong> — clear everything and start over with a new 30-minute timer.
+            </Typography>
+          </Stack>
+        </Alert>
+
+        {/* Tips */}
+        <Alert severity="info" sx={{ borderRadius: 2 }}>
+          <AlertTitle sx={{ fontWeight: 700 }}>Tips for better photos</AlertTitle>
+          <Stack component="ul" spacing={0.25} sx={{ m: 0, pl: 2 }}>
+            {[
+              'Use good, even lighting — avoid shadows and glare',
+              'Hold documents flat and ensure all corners are visible',
+              'For selfies: look straight at the camera with a neutral expression',
+              'Do not upload photos of your ID card for the selfie step',
+              'Make sure all text on the document is sharp and readable',
+            ].map((tip, i) => (
+              <Typography key={i} component="li" variant="body2">{tip}</Typography>
+            ))}
+          </Stack>
+        </Alert>
       </Shell>
     );
   }

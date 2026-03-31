@@ -121,9 +121,17 @@ router.post('/kyc/reviews/:sessionId', requireAuth, requireRole('admin'), idempo
           kycSessionId: sessionId
         };
         if (env.FRONTEND_ORIGIN) emailParams.frontendUrl = env.FRONTEND_ORIGIN;
-        sendKycPassed(emailParams).catch(err => {
-          logger.error('Failed to send KYC passed email', { err });
-        });
+        import('../services/featureFlags').then(({ shouldSendClientEmail }) =>
+          shouldSendClientEmail(userRows[0].email).then(send => {
+            if (send) {
+              sendKycPassed(emailParams).catch(err => {
+                logger.error('Failed to send KYC passed email', { err });
+              });
+            } else {
+              logger.info('KYC passed email suppressed (default address or toggle off)', { kycSessionId: sessionId });
+            }
+          })
+        ).catch(err => logger.error('Failed to check client email flag', { err }));
       }
     }
     
@@ -626,6 +634,10 @@ router.post('/users/:userId/reset-password', requireAuth, requireRole('admin'), 
     // Set password reset required flag
     await QUsers.setPasswordResetRequired(user.id, true);
 
+    // Unlock account in case it was locked due to failed login attempts
+    const { unlockAccount } = await import('../services/accountSecurity');
+    await unlockAccount(user.email, String(req.user!.id));
+
     // Audit log
     await audit({ 
       actorId: String(req.user!.id), 
@@ -1121,8 +1133,8 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
       actorId: req.user!.id,
       actorRoles: req.user!.roles || [],
       action: body.data.action,
-      to: aliasTo,           // fallback: match by target state when action name differs
-      payload: body.data.notes ? { notes: body.data.notes } : undefined,
+      ...(aliasTo !== undefined && { to: aliasTo }),
+      ...(body.data.notes !== undefined && { payload: { notes: body.data.notes } }),
       isAgentApplication
     });
 
@@ -1297,29 +1309,13 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 		// 4. Send approval email with loan details
 		if (userEmail) {
 			try {
-				const { sendMail } = await import('../services/mailer');
-				const { renderApplicationApproved } = await import('../services/emailTemplates');
-				
-				const emailData: any = {
+				const { sendApplicationApproved } = await import('../services/notificationsService');
+				await sendApplicationApproved({
 					email: userEmail,
 					applicationId,
 					productName,
-					frontendUrl: config.urls.frontend || 'https://nedaccess.today-ww.net',
-				};
-				if (approved_amount) emailData.approvedAmount = `N$ ${approved_amount.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-				if (interest_rate) emailData.interestRate = interest_rate.toString();
-				if (loan_term_months) emailData.loanTerm = loan_term_months.toString();
-				if (monthly_payment) emailData.monthlyPayment = `N$ ${monthly_payment.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-				
-				const emailContent = await renderApplicationApproved(emailData);
-				
-				await sendMail({
-					to: userEmail,
-					subject: emailContent.subject,
-					html: emailContent.html,
-					text: emailContent.text,
+					...(approved_amount ? { adminNotes: `Approved amount: N$ ${approved_amount.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` } : {}),
 				});
-				
 				logger.info('Approval email sent', { userEmail, applicationId, userId: req.user?.id });
 			} catch (emailErr) {
 				logger.error('Failed to send approval email', { err: emailErr, userId: req.user?.id });
@@ -1478,33 +1474,13 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async 
 		if (userEmail) {
 			// Send offer notification email
 			try {
-				const { renderOfferMade } = await import('../services/emailTemplates');
-				const { sendMail } = await import('../services/mailer');
-				const { config } = await import('../config/config');
-				
-				const emailContent = await renderOfferMade({
+				const { sendOfferMade } = await import('../services/notificationsService');
+				await sendOfferMade({
 					email: userEmail,
 					applicationId,
 					productName,
 					approvedAmount: `N$ ${approved_amount.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-					interestRate: interest_rate.toString(),
-					loanTerm: loan_term_months.toString(),
-					monthlyPayment: `N$ ${monthly_payment.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-					expiresAt: new Date(expires_at).toLocaleDateString('en-NA', { 
-						day: 'numeric', 
-						month: 'long', 
-						year: 'numeric' 
-					}),
-					frontendUrl: config.urls.frontend || 'https://nedaccess.today-ww.net',
 				});
-				
-				await sendMail({
-					to: userEmail,
-					subject: emailContent.subject,
-					html: emailContent.html,
-					text: emailContent.text,
-				});
-				
 				logger.info('Offer email sent', { userEmail, applicationId, userId: req.user?.id });
 			} catch (emailErr) {
 				logger.error('Failed to send offer email', { err: emailErr, userId: req.user?.id });
@@ -2351,9 +2327,12 @@ router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRol
     const { dropdownValues: QDropdownValues } = await import('../queries');
     const branchLookup = await QDropdownValues.getDropdownValueMapByCategory('bank_branch');
     
+    // Optional planType query param: 'standard' | 'extended' (omit for auto-detect)
+    const exportPlanType = req.query.planType as string | undefined;
+
     // Transform to CSV
     const { transformFuneralCoverToCSV } = await import('../services/funeralCoverExportTransformer');
-    const { csvContent, filename } = await transformFuneralCoverToCSV(appData, branchLookup);
+    const { csvContent, filename } = await transformFuneralCoverToCSV(appData, branchLookup, exportPlanType);
     
     // Set headers for CSV download
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -2756,22 +2735,23 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
             }
           };
           
-          // Filter by plan type
-          const planSelection = nestedAnswers.plan_selection || {};
-          const isExtendedPlan = planSelection.extended_plan === true;
-          
-          if (planType === 'extended' && !isExtendedPlan) {
-            // Exporting extended only, skip non-extended
-            logger.debug(`CSV_EXPORT: Skipping app ${app.id}: Not an extended plan`, { userId: req.user?.id });
+          // Filter by policy content, not the app-level extended_plan flag.
+          // This ensures mixed applications (standard + extended policies) appear in both exports.
+          const appPolicies: any[] = nestedAnswers.generated_policies ?? [];
+          const hasStandardPolicies = appPolicies.some((p: any) => p.plan_type !== 'Extended');
+          const hasExtendedPolicies = appPolicies.some((p: any) => p.plan_type === 'Extended');
+
+          if (planType === 'extended' && !hasExtendedPolicies) {
+            logger.debug(`CSV_EXPORT: Skipping app ${app.id}: No extended policies`, { userId: req.user?.id });
             continue;
-          } else if (planType !== 'extended' && isExtendedPlan) {
-            // Exporting standard only (or no filter), skip extended
-            logger.debug(`CSV_EXPORT: Skipping app ${app.id}: Extended plan (will be exported separately)`, { userId: req.user?.id });
+          } else if (planType !== 'extended' && !hasStandardPolicies) {
+            logger.debug(`CSV_EXPORT: Skipping app ${app.id}: No standard policies`, { userId: req.user?.id });
             continue;
           }
           
-          // Transform this application to rows
-          const { rows, headers: h } = await transformFuneralCoverToRows(appData, branchLookup);
+          // Transform this application to rows — pass planType so only matching policies are included
+          const exportPlanType = planType === 'extended' ? 'extended' : 'standard';
+          const { rows, headers: h } = await transformFuneralCoverToRows(appData, branchLookup, exportPlanType);
           if (headers.length === 0) headers = h;
           allRows.push(...rows); // Each app may have multiple policies (rows)
           totalPolicies += rows.length;

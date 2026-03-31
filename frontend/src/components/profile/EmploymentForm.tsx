@@ -1,4 +1,4 @@
-import { useState, useEffect, type FC, type ReactNode, type ChangeEvent, type FormEvent, type MouseEvent, type KeyboardEvent, type ChangeEventHandler } from 'react';
+import { useState, useEffect, type FC, type FormEvent, type ChangeEvent } from 'react';
 import {
   Box,
   TextField,
@@ -12,8 +12,9 @@ import {
   Typography,
   FormControlLabel,
   Checkbox,
-  FormGroup,
   Autocomplete,
+  Grid,
+  Paper,
 } from '@mui/material';
 import type { EmploymentDetail, EmploymentFormData } from '../../types/profile';
 import { LookupsApi } from '../../lib/api';
@@ -21,6 +22,44 @@ import { LookupsApi } from '../../lib/api';
 interface LookupOption {
   value: string;
   label: string;
+}
+
+// Shared income source config
+const INCOME_SOURCE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'PERMANENT_EMPLOYEE', label: 'Permanent Employee' },
+  { value: 'SELF_EMPLOYED',      label: 'Self Employed' },
+  { value: 'COMMISSION_EARNER',  label: 'Commission Earner' },
+  { value: 'DIRECTOR_OWN',       label: 'Director Of Own Small Business Or Unlisted Company' },
+  { value: 'DIRECTOR_LISTED',    label: 'Director Of A Listed Company' },
+  { value: 'MEMBER_CC',          label: 'Member Of Close Corporation' },
+  { value: 'PENSIONER',          label: 'Pensioner' },
+  { value: 'MAINTENANCE',        label: 'Maintenance' },
+  { value: 'COURT_ORDER',        label: 'Court Order' },
+  { value: 'OTHER',              label: 'Other' },
+];
+
+const EMPLOYER_REQUIRED_KEYS = ['PERMANENT_EMPLOYEE', 'COMMISSION_EARNER', 'DIRECTOR_LISTED'];
+const BUSINESS_KEYS          = ['SELF_EMPLOYED', 'DIRECTOR_OWN', 'MEMBER_CC'];
+
+/**
+ * Derive initial income source keys from legacy employment_status / srcfunds_* fields
+ * when income_sources hasn't been set yet.
+ */
+function deriveInitialSources(employment: EmploymentDetail | null): string[] {
+  if (!employment) return [];
+  // If the record already has income_sources, parse it
+  if (employment.income_sources) {
+    return employment.income_sources.split(',').map(s => s.trim()).filter(Boolean);
+  }
+  // Legacy fallback
+  const sources: string[] = [];
+  if (employment.employment_status === 'EMPLOYED')      sources.push('PERMANENT_EMPLOYEE');
+  if (employment.employment_status === 'SELF_EMPLOYED') sources.push('SELF_EMPLOYED');
+  if (employment.employment_status === 'RETIRED')       sources.push('PENSIONER');
+  if (employment.srcfunds_business && !sources.includes('SELF_EMPLOYED')) sources.push('SELF_EMPLOYED');
+  if (employment.srcfunds_pension  && !sources.includes('PENSIONER'))     sources.push('PENSIONER');
+  if (employment.srcfunds_other)                                          sources.push('OTHER');
+  return [...new Set(sources)];
 }
 
 const matchDesignation = (text: string, options: LookupOption[]): string => {
@@ -61,45 +100,49 @@ interface EmploymentFormProps {
 
 export const EmploymentForm: FC<EmploymentFormProps> = ({ employment, onSubmit, onCancel }) => {
   const [designationOptions, setDesignationOptions] = useState<LookupOption[]>([]);
-  const [employmentStatusOptions, setEmploymentStatusOptions] = useState<LookupOption[]>([]);
   const [incomeFrequencyOptions, setIncomeFrequencyOptions] = useState<LookupOption[]>([]);
 
   useEffect(() => {
     LookupsApi.list('designation').then(res => setDesignationOptions(res.data)).catch(() => {});
-    LookupsApi.list('employment_status').then(res => setEmploymentStatusOptions(res.data)).catch(() => {});
     LookupsApi.list('income_frequency').then(res => setIncomeFrequencyOptions(res.data)).catch(() => {});
   }, []);
 
+  const [selectedSources, setSelectedSources] = useState<string[]>(
+    () => deriveInitialSources(employment)
+  );
+
   const [formData, setFormData] = useState<EmploymentFormData>({
-    employment_status: employment?.employment_status || 'EMPLOYED',
+    income_sources: employment?.income_sources || null,
+    employment_status: employment?.employment_status || null,
     occupation: employment?.occupation || '',
     designation: employment?.designation || '',
     employer_name: employment?.employer_name || '',
     income_frequency: employment?.income_frequency || 'MONTHLY',
     total_monthly_income: employment?.total_monthly_income || null,
     married_in_community_of_property: employment?.married_in_community_of_property ?? false,
-    srcfunds_salary: employment?.srcfunds_salary ?? true,
+    srcfunds_salary: employment?.srcfunds_salary ?? false,
     srcfunds_business: employment?.srcfunds_business ?? false,
     srcfunds_investment: employment?.srcfunds_investment ?? false,
     srcfunds_pension: employment?.srcfunds_pension ?? false,
     srcfunds_other: employment?.srcfunds_other ?? false,
     srcfunds_other_description: employment?.srcfunds_other_description || '',
   });
-  
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleOccupationBlur = () => {
-    if (formData.occupation && !formData.designation && designationOptions.length > 0) {
-      const matched = matchDesignation(formData.occupation, designationOptions);
-      if (matched) setFormData(prev => ({ ...prev, designation: matched }));
-    }
+  const toggleSource = (value: string) => {
+    const next = selectedSources.includes(value)
+      ? selectedSources.filter(s => s !== value)
+      : [...selectedSources, value];
+    setSelectedSources(next);
+    setFormData(prev => ({ ...prev, income_sources: next.join(',') }));
   };
-  
+
   const handleChange = (e: ChangeEvent<HTMLInputElement | { name?: string; value: unknown }>) => {
     const { name, value, type } = e.target as HTMLInputElement;
     const checked = (e.target as HTMLInputElement).checked;
-    
+
     if (type === 'checkbox') {
       setFormData(prev => ({ ...prev, [name as string]: checked }));
     } else if (name === 'total_monthly_income') {
@@ -108,107 +151,156 @@ export const EmploymentForm: FC<EmploymentFormProps> = ({ employment, onSubmit, 
       setFormData(prev => ({ ...prev, [name as string]: value || null }));
     }
   };
-  
+
+  const handleOccupationBlur = () => {
+    if (formData.occupation && !formData.designation && designationOptions.length > 0) {
+      const matched = matchDesignation(formData.occupation, designationOptions);
+      if (matched) setFormData(prev => ({ ...prev, designation: matched }));
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (selectedSources.length === 0) {
+      setError('Please select at least one source of income.');
+      return;
+    }
     setLoading(true);
     setError(null);
-    
     try {
-      await onSubmit(formData);
+      await onSubmit({ ...formData, income_sources: selectedSources.join(',') });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update employment details');
     } finally {
       setLoading(false);
     }
   };
-  
-  const showEmploymentDetails = formData.employment_status === 'EMPLOYED' || 
-                                 formData.employment_status === 'SELF_EMPLOYED';
-  
+
+  const needsEmployer   = selectedSources.some(s => EMPLOYER_REQUIRED_KEYS.includes(s));
+  const needsBusiness   = selectedSources.some(s => BUSINESS_KEYS.includes(s));
+  const showOtherDesc   = selectedSources.includes('OTHER');
+  const showDetailFields = needsEmployer || needsBusiness;
+
   return (
     <Box component="form" onSubmit={handleSubmit} sx={{ width: '100%' }}>
       <Typography variant="h6" sx={{ mb: 3, fontWeight: 600 }}>
         Employment & Income Details
       </Typography>
-      
+
       {error && (
         <Alert severity="error" sx={{ mb: 3 }}>
           {error}
         </Alert>
       )}
-      
-      {/* Employment Status */}
-      <Typography variant="subtitle2" sx={{ mb: 2, color: 'text.secondary', fontWeight: 600 }}>
-        Employment Status
+
+      {/* ── Sources of Income ── */}
+      <Typography variant="subtitle2" sx={{ mb: 1, color: 'text.secondary', fontWeight: 600 }}>
+        Sources of Income *
       </Typography>
-      
-      <Stack spacing={2} sx={{ mb: 3 }}>
-        <FormControl fullWidth size="small" required>
-          <InputLabel>Employment Status</InputLabel>
-          <Select
-            name="employment_status"
-            value={formData.employment_status || ''}
-            onChange={handleChange as any}
-            label="Employment Status"
-          >
-            {employmentStatusOptions.map(opt => (
-              <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-        
-        {showEmploymentDetails && (
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField
-              fullWidth
-              size="small"
-              label="Occupation"
-              name="occupation"
-              value={formData.occupation || ''}
-              onChange={handleChange}
-              onBlur={handleOccupationBlur}
-              placeholder="Software Engineer"
-              inputProps={{ maxLength: 200 }}
-              sx={{ flex: 1 }}
-            />
-          </Stack>
-        )}
+      <Typography variant="body2" sx={{ mb: 1.5, color: 'text.secondary' }}>
+        Select all that apply
+      </Typography>
 
-        {showEmploymentDetails && (
-          <Autocomplete
-            options={designationOptions}
-            getOptionLabel={(o) => o.label}
-            value={designationOptions.find(o => o.value === formData.designation) || null}
-            onChange={(_, selected) => setFormData(prev => ({ ...prev, designation: selected?.value || '' }))}
-            renderInput={(params) => (
-              <TextField {...params} size="small" label="Designation (select one that best matches your occupation)" />
+      <Paper variant="outlined" sx={{ p: 1.5, mb: selectedSources.length === 0 ? 1 : 3 }}>
+        <Grid container spacing={0.5}>
+          {INCOME_SOURCE_OPTIONS.map(opt => (
+            <Grid key={opt.value} size={{ xs: 12, sm: 6 }}>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    size="small"
+                    checked={selectedSources.includes(opt.value)}
+                    onChange={() => toggleSource(opt.value)}
+                  />
+                }
+                label={<Typography variant="body2">{opt.label}</Typography>}
+                sx={{ mr: 0, width: '100%' }}
+              />
+            </Grid>
+          ))}
+        </Grid>
+      </Paper>
+
+      {selectedSources.length === 0 && (
+        <Alert severity="warning" sx={{ mb: 3, py: 0.5 }}>
+          Please select at least one source of income.
+        </Alert>
+      )}
+
+      {showOtherDesc && (
+        <TextField
+          fullWidth
+          size="small"
+          label="Please specify other source"
+          name="srcfunds_other_description"
+          value={formData.srcfunds_other_description || ''}
+          onChange={handleChange}
+          multiline
+          rows={2}
+          inputProps={{ maxLength: 500 }}
+          sx={{ mb: 3 }}
+        />
+      )}
+
+      {/* ── Conditional employer / occupation fields ── */}
+      {showDetailFields && (
+        <>
+          <Typography variant="subtitle2" sx={{ mb: 2, color: 'text.secondary', fontWeight: 600 }}>
+            Employment Details
+          </Typography>
+
+          <Stack spacing={2} sx={{ mb: 3 }}>
+            {needsEmployer && (
+              <>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Occupation"
+                    name="occupation"
+                    value={formData.occupation || ''}
+                    onChange={handleChange}
+                    onBlur={handleOccupationBlur}
+                    placeholder="Software Engineer"
+                    inputProps={{ maxLength: 200 }}
+                  />
+                </Stack>
+
+                <Autocomplete
+                  options={designationOptions}
+                  getOptionLabel={(o) => o.label}
+                  value={designationOptions.find(o => o.value === formData.designation) || null}
+                  onChange={(_, selected) => setFormData(prev => ({ ...prev, designation: selected?.value || '' }))}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      size="small"
+                      label="Designation (select one that best matches your occupation)"
+                    />
+                  )}
+                />
+              </>
             )}
-          />
-        )}
 
-        {showEmploymentDetails && (
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
               fullWidth
               size="small"
-              label="Employer Name"
+              label={needsEmployer ? 'Employer Name' : 'Business / Employer Name'}
               name="employer_name"
               value={formData.employer_name || ''}
               onChange={handleChange}
               placeholder="Acme Corporation"
               inputProps={{ maxLength: 200 }}
-              sx={{ flex: 1 }}
             />
           </Stack>
-        )}
-      </Stack>
-      
-      {/* Income Information */}
+        </>
+      )}
+
+      {/* ── Income Information ── */}
       <Typography variant="subtitle2" sx={{ mb: 2, color: 'text.secondary', fontWeight: 600 }}>
         Income Information
       </Typography>
-      
+
       <Stack spacing={2} sx={{ mb: 3 }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
           <TextField
@@ -220,25 +312,26 @@ export const EmploymentForm: FC<EmploymentFormProps> = ({ employment, onSubmit, 
             value={formData.total_monthly_income || ''}
             onChange={handleChange}
             placeholder="15000"
-            inputProps={{ step: "0.01", min: "0" }}
-            sx={{ flex: 1 }}
+            inputProps={{ step: '0.01', min: '0' }}
           />
-          
-          <FormControl fullWidth size="small" sx={{ flex: 1 }}>
-            <InputLabel>Income Frequency</InputLabel>
-            <Select
-              name="income_frequency"
-              value={formData.income_frequency || ''}
-              onChange={handleChange as any}
-              label="Income Frequency"
-            >
-              {incomeFrequencyOptions.map(opt => (
-                <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+
+          {showDetailFields && (
+            <FormControl fullWidth size="small">
+              <InputLabel>Income Frequency</InputLabel>
+              <Select
+                name="income_frequency"
+                value={formData.income_frequency || ''}
+                onChange={handleChange as any}
+                label="Income Frequency"
+              >
+                {incomeFrequencyOptions.map(opt => (
+                  <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          )}
         </Stack>
-        
+
         <FormControlLabel
           control={
             <Checkbox
@@ -250,89 +343,8 @@ export const EmploymentForm: FC<EmploymentFormProps> = ({ employment, onSubmit, 
           label="Married in Community of Property"
         />
       </Stack>
-      
-      {/* Source of Funds */}
-      <Typography variant="subtitle2" sx={{ mb: 2, color: 'text.secondary', fontWeight: 600 }}>
-        Source of Funds
-      </Typography>
-      
-      <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
-        Select all that apply
-      </Typography>
-      
-      <FormGroup sx={{ mb: 3 }}>
-        <FormControlLabel
-          control={
-            <Checkbox
-              name="srcfunds_salary"
-              checked={formData.srcfunds_salary}
-              onChange={handleChange}
-            />
-          }
-          label="Salary/Wages"
-        />
-        
-        <FormControlLabel
-          control={
-            <Checkbox
-              name="srcfunds_business"
-              checked={formData.srcfunds_business}
-              onChange={handleChange}
-            />
-          }
-          label="Business Income"
-        />
-        
-        <FormControlLabel
-          control={
-            <Checkbox
-              name="srcfunds_investment"
-              checked={formData.srcfunds_investment}
-              onChange={handleChange}
-            />
-          }
-          label="Investments"
-        />
-        
-        <FormControlLabel
-          control={
-            <Checkbox
-              name="srcfunds_pension"
-              checked={formData.srcfunds_pension}
-              onChange={handleChange}
-            />
-          }
-          label="Pension/Retirement"
-        />
-        
-        <FormControlLabel
-          control={
-            <Checkbox
-              name="srcfunds_other"
-              checked={formData.srcfunds_other}
-              onChange={handleChange}
-            />
-          }
-          label="Other"
-        />
-      </FormGroup>
-      
-      {formData.srcfunds_other && (
-        <TextField
-          fullWidth
-          size="small"
-          label="Please specify other source"
-          name="srcfunds_other_description"
-          value={formData.srcfunds_other_description || ''}
-          onChange={handleChange}
-          multiline
-          rows={3}
-          inputProps={{ maxLength: 500 }}
-          sx={{ mb: 3 }}
-        />
-      )}
-      
-      {/* Form Actions */}
+
+      {/* ── Form Actions ── */}
       <Stack direction="row" spacing={2} sx={{ mt: 4, justifyContent: 'flex-end' }}>
         {onCancel && (
           <Button onClick={onCancel} variant="outlined" disabled={loading}>
@@ -346,5 +358,3 @@ export const EmploymentForm: FC<EmploymentFormProps> = ({ employment, onSubmit, 
     </Box>
   );
 };
-
-

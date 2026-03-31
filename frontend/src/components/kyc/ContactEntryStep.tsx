@@ -12,7 +12,7 @@ import {
   InputLabel
 } from '@mui/material';
 
-interface ContactData {
+export interface ContactData {
   mobileCountryCode: string;
   mobileNumber: string;
   email: string;

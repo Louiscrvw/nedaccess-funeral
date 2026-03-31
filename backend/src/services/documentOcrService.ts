@@ -497,8 +497,13 @@ export async function createPendingOcrRecord(
   const fkColumn = isAgent ? 'agent_application_document_id' : 'application_document_id';
   const existing = await QDocs.checkOcrRecordExists(fkColumn, applicationDocumentId);
 
-  if (existing && existing.length > 0) {
-    return existing[0].id;
+  if (existing && existing.length > 0 && existing[0]) {
+    const existingStatus = existing[0].status;
+    // If OCR is still in-flight, reuse the existing record to avoid duplicates
+    if (existingStatus === 'PENDING' || existingStatus === 'PROCESSING') {
+      return existing[0].id;
+    }
+    // COMPLETED or FAILED — fall through to insert a fresh record for resubmission
   }
 
   // Create new record with correct FK column

@@ -16,7 +16,7 @@ import { api } from '../../lib/api';
 import { useQuery } from '@tanstack/react-query';
 import { LookupsApi } from '../../lib/api';
 
-interface AddressData {
+export interface AddressData {
   unitNumber?: string;
   buildingName?: string;
   streetNumber?: string;
@@ -33,6 +33,8 @@ interface AddressData {
 interface AddressEntryStepProps {
   data: AddressData;
   onChange: (data: AddressData) => void;
+  /** When true, omit the step title and intro (e.g. agent KYC detail embedded in a card that already has a heading). */
+  hideIntro?: boolean;
 }
 
 interface CountryOption {
@@ -40,7 +42,7 @@ interface CountryOption {
   label: string;
 }
 
-export default function AddressEntryStep({ data, onChange }: AddressEntryStepProps) {
+export default function AddressEntryStep({ data, onChange, hideIntro = false }: AddressEntryStepProps) {
   const [error, setError] = useState<string | null>(null);
   
   // Local state for immediate feedback without triggering parent re-renders
@@ -90,12 +92,16 @@ export default function AddressEntryStep({ data, onChange }: AddressEntryStepPro
 
   return (
     <Box sx={{ width: '100%', maxWidth: 600, mx: 'auto' }}>
-      <Typography variant="h5" sx={{ mb: 1, fontWeight: 600 }}>
-        Your Address
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        Please provide your current residential address
-      </Typography>
+      {!hideIntro && (
+        <>
+          <Typography variant="h5" sx={{ mb: 1, fontWeight: 600 }}>
+            Your Address
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+            Please provide your current residential address
+          </Typography>
+        </>
+      )}
 
       {error && (
         <Alert severity="error" sx={{ mb: 3 }}>

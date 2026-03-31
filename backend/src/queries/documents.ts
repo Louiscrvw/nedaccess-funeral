@@ -367,8 +367,8 @@ export async function resetOcrToPending(ocrId: number) {
  * @returns OCR record if exists
  */
 export async function checkOcrRecordExists(fkColumn: string, documentId: number) {
-  return runQuery<any>(
-    `SELECT id FROM document_ocr WHERE ${fkColumn}=@0`,
+  return runQuery<Array<{ id: number; status: string }>>(
+    `SELECT id, status FROM document_ocr WHERE ${fkColumn}=@0`,
     [documentId]
   );
 }

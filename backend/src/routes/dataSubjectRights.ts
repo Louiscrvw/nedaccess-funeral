@@ -5,9 +5,8 @@ import { generateUserDataExport, getExportMetadata, storeExportMetadata } from '
 import { readFile } from 'fs/promises';
 import { logger } from '../utils/logger';
 import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
-import { sendMail } from '../services/mailer';
+import { sendDataExportReady, sendAccountDeleted } from '../services/notificationsService';
 import { env } from '../config/env';
-import { config } from '../config/config';
 import { audit } from '../services/audit';
 import { userConsents as QUserConsents, users as QUsers } from '../queries';
 import { softDeleteUser, verifyPasswordForDeletion, canDeleteUser } from '../services/dataDeletionService';
@@ -47,25 +46,17 @@ router.post('/data-subject-rights/export', requireAuth, async (req, res) => {
       if (userEmail) {
         const baseUrl = env.FRONTEND_ORIGIN || 'http://localhost:3000';
         const downloadUrl = `${baseUrl}/data-export/${exportId}`;
-        
-        const { renderDataExportReady } = await import('../services/emailTemplates');
-        const emailContent = await renderDataExportReady({
+
+        await sendDataExportReady({
+          email: userEmail,
           exportId,
           fileSize: `${(fileSize / 1024).toFixed(2)} KB`,
-          expiresAt: expiresAt.toLocaleString('en-US', { 
-            dateStyle: 'medium', 
+          expiresAt: expiresAt.toLocaleString('en-US', {
+            dateStyle: 'medium',
             timeStyle: 'short',
-            timeZone: 'Africa/Windhoek' 
+            timeZone: 'Africa/Windhoek',
           }),
           downloadUrl,
-        });
-
-        await sendMail({
-          to: userEmail,
-          subject: emailContent.subject,
-          html: emailContent.html,
-          text: emailContent.text,
-          from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
         });
       }
     } catch (emailError) {
@@ -375,30 +366,7 @@ router.post('/data-subject-rights/delete', requireAuth, async (req, res) => {
     // Send confirmation email
     if (userEmail) {
       try {
-        await sendMail({
-          to: userEmail,
-          subject: 'Your Account Has Been Deleted',
-          html: `
-            <h2>Account Deletion Confirmation</h2>
-            <p>Your NedAccess account has been successfully deleted.</p>
-            <p><strong>What was deleted:</strong></p>
-            <ul>
-              <li>Personal information (anonymized)</li>
-              <li>Contact details</li>
-              <li>Biometric data and KYC documents</li>
-              <li>Account access</li>
-            </ul>
-            <p><strong>What was retained (anonymized):</strong></p>
-            <ul>
-              <li>Application records (for compliance)</li>
-              <li>Audit trail (anonymized)</li>
-              <li>Workflow history (anonymized)</li>
-            </ul>
-            <p>If you have any questions, please contact support@nedbank.com.na</p>
-          `,
-          text: 'Your NedAccess account has been successfully deleted.',
-          from: config.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS,
-        });
+        await sendAccountDeleted({ email: userEmail });
       } catch (emailError) {
         logger.warn(`[DataSubjectRights] Failed to send deletion email for user ${userId}`, { error: emailError });
         // Don't fail the request if email fails

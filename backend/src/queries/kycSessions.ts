@@ -175,6 +175,23 @@ export async function countKycSessionAttemptsLast24Hours(userId: string | number
 }
 
 /**
+ * Count KYC sessions that were actually submitted for processing in the last 24 hours.
+ * Only counts sessions that reached the worker (PROCESSING, FAILED, PASSED, PENDING_REVIEW)
+ * so that abandoned / expired sessions don't penalise the user.
+ * @param userId - User ID
+ * @returns Count result with cnt column
+ */
+export async function countSubmittedKycSessionsLast24Hours(userId: string | number) {
+  return runQuery<any>(
+    `SELECT COUNT(1) AS cnt FROM kyc_sessions
+     WHERE user_id = @0
+       AND status IN ('PROCESSING', 'FAILED', 'PASSED', 'PENDING_REVIEW')
+       AND created_at >= DATEADD(DAY, -1, GETUTCDATE())`,
+    [userId]
+  );
+}
+
+/**
  * Update KYC session status and processed_at timestamp
  * @param sessionId - Session ID
  * @param status - New status
@@ -395,6 +412,30 @@ export async function getKycSessionBasicInfo(sessionId: number | string) {
   return runQuery<any>(
     'SELECT TOP 1 user_id, document_type FROM kyc_sessions WHERE id=@0',
     [sessionId]
+  );
+}
+
+/**
+ * NULL out doc FK references from every non-PASSED / non-PENDING_REVIEW session for a user.
+ * Must be called before deleting kyc_documents to avoid FK constraint violations.
+ * Sessions that have already PASSED are left untouched so their document references survive.
+ */
+export async function nullifyNonPassedSessionDocRefs(userId: string | number, runner?: QueryRunner) {
+  return runQuery<any>(
+    `UPDATE kyc_sessions
+     SET id_front_doc_id = NULL,
+         id_back_doc_id  = NULL,
+         selfie_doc_id   = NULL,
+         id_hold_doc_id  = NULL,
+         updated_at      = GETUTCDATE()
+     WHERE user_id = @0
+       AND status NOT IN ('PASSED', 'PENDING_REVIEW')
+       AND (id_front_doc_id IS NOT NULL
+            OR id_back_doc_id  IS NOT NULL
+            OR selfie_doc_id   IS NOT NULL
+            OR id_hold_doc_id  IS NOT NULL)`,
+    [userId],
+    runner
   );
 }
 

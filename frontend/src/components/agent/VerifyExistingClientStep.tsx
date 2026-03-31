@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Box,
   Card,
@@ -17,7 +17,10 @@ import {
   CircularProgress,
   Chip,
   Stack,
-  Divider
+  Divider,
+  IconButton,
+  Tooltip,
+  Grid,
 } from '@mui/material';
 import {
   CheckCircle as CheckCircleIcon,
@@ -25,11 +28,24 @@ import {
   Person as PersonIcon,
   Description as DescriptionIcon,
   Home as HomeIcon,
-  ZoomIn as ZoomInIcon
+  ZoomIn as ZoomInIcon,
+  Edit as EditIcon,
+  Save as SaveIcon,
+  Cancel as CancelIcon
 } from '@mui/icons-material';
 import { AgentApi } from '../../lib/api';
 import { formatDateLong } from '../../lib/date';
 import { logger } from '../../lib/logger';
+import AddressEntryStep, { type AddressData as ResidentialAddressFormData } from '../kyc/AddressEntryStep';
+import PostalAddressEntryStep, { type PostalAddressData } from '../kyc/PostalAddressEntryStep';
+import {
+  type KycAddressApiRow,
+  type LegacyPostalFlat,
+  toResidentialFormState,
+  parsePostalLine1,
+  toPostalStructuredInitial,
+  toPostalLegacyState,
+} from '../../lib/agentKycAddressEdit';
 
 interface VerifyExistingClientStepProps {
   clientUserId: number;
@@ -75,6 +91,17 @@ export function VerifyExistingClientStep({
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  // Edit mode state
+  const [editMode, setEditMode] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [editPhone, setEditPhone] = useState('');
+  const [editResidential, setEditResidential] = useState<ResidentialAddressFormData>(toResidentialFormState(null));
+  const [postalStructured, setPostalStructured] = useState(false);
+  const [editPostalStructured, setEditPostalStructured] = useState<PostalAddressData | null>(null);
+  const [editPostalLegacy, setEditPostalLegacy] = useState<LegacyPostalFlat>(toPostalLegacyState(null));
+  const postalSnapRef = useRef<KycAddressApiRow | null>(null);
+
   useEffect(() => {
     fetchVerificationDetails();
   }, [clientUserId]);
@@ -91,6 +118,105 @@ export function VerifyExistingClientStep({
       setError(err.response?.data?.message || 'Failed to load client details');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const enterEditMode = () => {
+    const { client, addresses } = verificationDetails || {};
+    setEditPhone(client?.cellPhone || '');
+    setEditResidential(toResidentialFormState(addresses?.residential ?? null));
+    const postal = addresses?.postal ?? null;
+    postalSnapRef.current = postal ? { ...postal } : null;
+    const parsed = parsePostalLine1(postal?.addressLine1);
+    if (parsed && postal) {
+      setPostalStructured(true);
+      setEditPostalStructured(toPostalStructuredInitial(postal, parsed));
+    } else {
+      setPostalStructured(false);
+      setEditPostalStructured(null);
+      setEditPostalLegacy({
+        ...toPostalLegacyState(postal),
+        country: postal?.country || 'Namibia',
+      });
+    }
+    setSaveError(null);
+    setEditMode(true);
+  };
+
+  const handleSaveDetails = async () => {
+    try {
+      setSaving(true);
+      setSaveError(null);
+
+      const body: any = {};
+      if (editPhone) body.cellPhone = editPhone;
+      if (
+        editResidential.addressLine1
+        && editResidential.city
+        && editResidential.region
+        && editResidential.country
+      ) {
+        body.residentialAddress = {
+          unitNumber: editResidential.unitNumber || undefined,
+          buildingName: editResidential.buildingName || undefined,
+          streetNumber: editResidential.streetNumber || undefined,
+          streetName: editResidential.streetName || undefined,
+          addressLine1: editResidential.addressLine1,
+          addressLine2: editResidential.addressLine2 || undefined,
+          suburb: editResidential.suburb || undefined,
+          city: editResidential.city,
+          region: editResidential.region,
+          postalCode: editResidential.postalCode || undefined,
+          country: editResidential.country,
+        };
+      }
+      const snap = postalSnapRef.current;
+      if (postalStructured && editPostalStructured?.addressLine1 && editPostalStructured.city && editPostalStructured.region && editPostalStructured.country) {
+        body.postalAddress = {
+          unitNumber: snap?.unitNumber || undefined,
+          buildingName: snap?.buildingName || undefined,
+          streetNumber: snap?.streetNumber || undefined,
+          streetName: snap?.streetName || undefined,
+          addressLine1: editPostalStructured.addressLine1,
+          addressLine2: editPostalStructured.addressLine2 || undefined,
+          suburb: snap?.suburb || undefined,
+          city: editPostalStructured.city,
+          region: editPostalStructured.region,
+          postalCode: editPostalStructured.postalCode || undefined,
+          country: editPostalStructured.country,
+        };
+      } else if (
+        !postalStructured
+        && editPostalLegacy.addressLine1
+        && editPostalLegacy.city
+        && editPostalLegacy.region
+        && editPostalLegacy.country
+      ) {
+        body.postalAddress = {
+          unitNumber: snap?.unitNumber || undefined,
+          buildingName: snap?.buildingName || undefined,
+          streetNumber: snap?.streetNumber || undefined,
+          streetName: snap?.streetName || undefined,
+          addressLine1: editPostalLegacy.addressLine1,
+          addressLine2: editPostalLegacy.addressLine2 || undefined,
+          suburb: editPostalLegacy.suburb || undefined,
+          city: editPostalLegacy.city,
+          region: editPostalLegacy.region,
+          postalCode: editPostalLegacy.postalCode || undefined,
+          country: editPostalLegacy.country,
+        };
+      }
+
+      await AgentApi.updateClientDetails(clientUserId, body);
+      logger.info('VERIFY_EXISTING_CLIENT', 'Client details updated', { clientUserId });
+      setEditMode(false);
+      // Refresh details
+      await fetchVerificationDetails();
+    } catch (err: any) {
+      logger.error('VERIFY_EXISTING_CLIENT', 'Failed to save details', { error: err });
+      setSaveError(err.response?.data?.message || 'Failed to save changes');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -229,6 +355,45 @@ export function VerifyExistingClientStep({
             {/* Identity Details Tab */}
             <TabPanel value={currentTab} index={0}>
               <Stack spacing={2}>
+                {/* Edit toggle header */}
+                <Box display="flex" justifyContent="flex-end" alignItems="center">
+                  {editMode ? (
+                    <Stack direction="row" spacing={1}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="inherit"
+                        startIcon={<CancelIcon />}
+                        onClick={() => { setEditMode(false); setSaveError(null); }}
+                        disabled={saving}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        color="primary"
+                        startIcon={saving ? <CircularProgress size={14} /> : <SaveIcon />}
+                        onClick={handleSaveDetails}
+                        disabled={saving}
+                      >
+                        Save Changes
+                      </Button>
+                    </Stack>
+                  ) : (
+                    <Tooltip title="Edit contact details">
+                      <IconButton size="small" onClick={enterEditMode}>
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                </Box>
+
+                {saveError && (
+                  <Alert severity="error">{saveError}</Alert>
+                )}
+
+                {/* Identity fields — always read-only */}
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                   <TextField
                     label="First Name"
@@ -291,11 +456,14 @@ export function VerifyExistingClientStep({
                   fullWidth
                   InputProps={{ readOnly: true }}
                 />
+                {/* Phone — editable in edit mode */}
                 <TextField
                   label="Phone"
-                  value={client?.cellPhone || 'N/A'}
+                  value={editMode ? editPhone : (client?.cellPhone || 'N/A')}
                   fullWidth
-                  InputProps={{ readOnly: true }}
+                  InputProps={{ readOnly: !editMode }}
+                  onChange={editMode ? (e) => setEditPhone(e.target.value) : undefined}
+                  helperText={editMode ? 'You can update the client\'s phone number' : undefined}
                 />
               </Stack>
             </TabPanel>
@@ -336,53 +504,161 @@ export function VerifyExistingClientStep({
 
             {/* Addresses Tab */}
             <TabPanel value={currentTab} index={2}>
-              <Stack direction={{ xs: 'column', md: 'row' }} spacing={3}>
-                {addresses?.residential && (
-                  <Box sx={{ flex: 1 }}>
-                    <Typography variant="h6" gutterBottom>
-                      Residential Address
-                    </Typography>
-                    <Stack spacing={0.5}>
-                      <Typography variant="body2">
-                        {addresses.residential.streetAddress || 'N/A'}
+              {editMode ? (
+                <Stack spacing={3}>
+                  <Alert severity="info" icon={<EditIcon />}>
+                    Editing address details. Changes will be saved when you click "Save Changes" on the Identity tab.
+                  </Alert>
+
+                  <Divider />
+                  <Typography variant="subtitle1" fontWeight={600}>Residential Address</Typography>
+                  <AddressEntryStep hideIntro data={editResidential} onChange={setEditResidential} />
+
+                  <Divider />
+                  <Typography variant="subtitle1" fontWeight={600}>Postal Address</Typography>
+                  {postalStructured && editPostalStructured ? (
+                    <PostalAddressEntryStep data={editPostalStructured} onChange={setEditPostalStructured} />
+                  ) : (
+                    <Stack spacing={2}>
+                      <Typography variant="caption" color="text.secondary">
+                        Legacy postal (not PO Box / Private Bag): free-text lines below.
                       </Typography>
-                      <Typography variant="body2">
-                        {addresses.residential.city}, {addresses.residential.region}
-                      </Typography>
-                      <Typography variant="body2">
-                        {addresses.residential.postalCode || 'N/A'}
-                      </Typography>
-                      <Typography variant="body2">
-                        {addresses.residential.country || 'N/A'}
-                      </Typography>
+                      <Grid container spacing={2}>
+                        <Grid size={{ xs: 12 }}>
+                          <TextField
+                            label="Address Line 1"
+                            value={editPostalLegacy.addressLine1}
+                            fullWidth
+                            size="small"
+                            onChange={(e) => setEditPostalLegacy(p => ({ ...p, addressLine1: e.target.value }))}
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 12 }}>
+                          <TextField
+                            label="Address Line 2"
+                            value={editPostalLegacy.addressLine2}
+                            fullWidth
+                            size="small"
+                            onChange={(e) => setEditPostalLegacy(p => ({ ...p, addressLine2: e.target.value }))}
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 12, sm: 6 }}>
+                          <TextField
+                            label="Suburb"
+                            value={editPostalLegacy.suburb}
+                            fullWidth
+                            size="small"
+                            onChange={(e) => setEditPostalLegacy(p => ({ ...p, suburb: e.target.value }))}
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 12, sm: 6 }}>
+                          <TextField
+                            label="City"
+                            value={editPostalLegacy.city}
+                            fullWidth
+                            size="small"
+                            required
+                            onChange={(e) => setEditPostalLegacy(p => ({ ...p, city: e.target.value }))}
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 12, sm: 6 }}>
+                          <TextField
+                            label="Region"
+                            value={editPostalLegacy.region}
+                            fullWidth
+                            size="small"
+                            required
+                            onChange={(e) => setEditPostalLegacy(p => ({ ...p, region: e.target.value }))}
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 12, sm: 6 }}>
+                          <TextField
+                            label="Postal Code"
+                            value={editPostalLegacy.postalCode}
+                            fullWidth
+                            size="small"
+                            onChange={(e) => setEditPostalLegacy(p => ({ ...p, postalCode: e.target.value }))}
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 12 }}>
+                          <TextField
+                            label="Country"
+                            value={editPostalLegacy.country}
+                            fullWidth
+                            size="small"
+                            required
+                            onChange={(e) => setEditPostalLegacy(p => ({ ...p, country: e.target.value }))}
+                          />
+                        </Grid>
+                      </Grid>
                     </Stack>
-                  </Box>
-                )}
-                {addresses?.postal && (
-                  <Box sx={{ flex: 1 }}>
-                    <Typography variant="h6" gutterBottom>
-                      Postal Address
-                    </Typography>
-                    <Stack spacing={0.5}>
-                      <Typography variant="body2">
-                        {addresses.postal.streetAddress || 'N/A'}
+                  )}
+                </Stack>
+              ) : (
+                <Stack direction={{ xs: 'column', md: 'row' }} spacing={3}>
+                  {addresses?.residential && (
+                    <Box sx={{ flex: 1 }}>
+                      <Typography variant="h6" gutterBottom>
+                        Residential Address
                       </Typography>
-                      <Typography variant="body2">
-                        {addresses.postal.city}, {addresses.postal.region}
+                      <Stack spacing={0.5}>
+                        {addresses.residential.unitNumber && (
+                          <Typography variant="body2">Unit: {addresses.residential.unitNumber}</Typography>
+                        )}
+                        {addresses.residential.buildingName && (
+                          <Typography variant="body2">Building: {addresses.residential.buildingName}</Typography>
+                        )}
+                        {(addresses.residential.streetNumber || addresses.residential.streetName) && (
+                          <Typography variant="body2">
+                            {[addresses.residential.streetNumber, addresses.residential.streetName].filter(Boolean).join(' ')}
+                          </Typography>
+                        )}
+                        <Typography variant="body2">{addresses.residential.addressLine1 || 'N/A'}</Typography>
+                        {addresses.residential.addressLine2 && (
+                          <Typography variant="body2">{addresses.residential.addressLine2}</Typography>
+                        )}
+                        <Typography variant="body2">
+                          {[addresses.residential.suburb, addresses.residential.city, addresses.residential.region].filter(Boolean).join(', ') || 'N/A'}
+                        </Typography>
+                        <Typography variant="body2">{addresses.residential.postalCode || 'N/A'}</Typography>
+                        <Typography variant="body2">{addresses.residential.country || 'N/A'}</Typography>
+                      </Stack>
+                    </Box>
+                  )}
+                  {addresses?.postal && (
+                    <Box sx={{ flex: 1 }}>
+                      <Typography variant="h6" gutterBottom>
+                        Postal Address
                       </Typography>
-                      <Typography variant="body2">
-                        {addresses.postal.postalCode || 'N/A'}
-                      </Typography>
-                      <Typography variant="body2">
-                        {addresses.postal.country || 'N/A'}
-                      </Typography>
-                    </Stack>
-                  </Box>
-                )}
-                {!addresses?.residential && !addresses?.postal && (
-                  <Alert severity="info">No addresses found</Alert>
-                )}
-              </Stack>
+                      <Stack spacing={0.5}>
+                        {addresses.postal.unitNumber && (
+                          <Typography variant="body2">Unit: {addresses.postal.unitNumber}</Typography>
+                        )}
+                        {addresses.postal.buildingName && (
+                          <Typography variant="body2">Building: {addresses.postal.buildingName}</Typography>
+                        )}
+                        {(addresses.postal.streetNumber || addresses.postal.streetName) && (
+                          <Typography variant="body2">
+                            {[addresses.postal.streetNumber, addresses.postal.streetName].filter(Boolean).join(' ')}
+                          </Typography>
+                        )}
+                        <Typography variant="body2">{addresses.postal.addressLine1 || 'N/A'}</Typography>
+                        {addresses.postal.addressLine2 && (
+                          <Typography variant="body2">{addresses.postal.addressLine2}</Typography>
+                        )}
+                        <Typography variant="body2">
+                          {[addresses.postal.suburb, addresses.postal.city, addresses.postal.region].filter(Boolean).join(', ') || 'N/A'}
+                        </Typography>
+                        <Typography variant="body2">{addresses.postal.postalCode || 'N/A'}</Typography>
+                        <Typography variant="body2">{addresses.postal.country || 'N/A'}</Typography>
+                      </Stack>
+                    </Box>
+                  )}
+                  {!addresses?.residential && !addresses?.postal && (
+                    <Alert severity="info">No addresses found</Alert>
+                  )}
+                </Stack>
+              )}
             </TabPanel>
           </Card>
 

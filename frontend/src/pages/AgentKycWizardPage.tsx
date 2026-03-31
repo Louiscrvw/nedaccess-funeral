@@ -17,6 +17,7 @@ import {
   RadioGroup,
   FormControlLabel,
   FormLabel,
+  Switch,
   Chip,
   CircularProgress,
   Paper,
@@ -45,6 +46,8 @@ import { useNotificationHelpers } from '../contexts/NotificationContext';
 import StepperHeader from '../components/kyc/StepperHeader';
 import AddressEntryStep from '../components/kyc/AddressEntryStep';
 import PostalAddressEntryStep from '../components/kyc/PostalAddressEntryStep';
+import EmploymentEntryStep, { INCOME_SOURCE_OPTIONS } from '../components/kyc/EmploymentEntryStep';
+import type { ContactData } from '../components/kyc/ContactEntryStep';
 import { PhoneInput } from '../components/form/PhoneInput';
 import { FormErrorSummary } from '../components/form/FormErrorSummary';
 import { useFormErrors } from '../hooks/useFormErrors';
@@ -148,6 +151,7 @@ interface LookupOption {
 }
 
 interface EmploymentData {
+  incomeSources?: string[];
   employmentStatus?: string;
   occupation?: string;
   designation?: string;
@@ -163,35 +167,6 @@ interface EmploymentData {
   srcfundsOtherDescription?: string;
 }
 
-const matchDesignation = (text: string, options: LookupOption[]): string => {
-  if (!text || options.length === 0) return '';
-  const input = text.toUpperCase().trim();
-  const inputWords = input.split(/[\s\-\/,()]+/).filter(w => w.length > 1);
-
-  const scored = options.map(o => {
-    const label = o.label.toUpperCase();
-    const labelWords = label.split(/[\s\-\/,()]+/).filter(w => w.length > 1);
-    let score = 0;
-
-    if (label === input) return { value: o.value, score: 1000 };
-    if (label.startsWith(input)) score += 200;
-    if (label.includes(input)) score += 120;
-
-    for (const iw of inputWords) {
-      for (const lw of labelWords) {
-        if (lw === iw) score += 80;
-        else if (lw.startsWith(iw) && iw.length >= 4) score += iw.length * 4;
-        else if (iw.startsWith(lw) && lw.length >= 4) score += lw.length * 2;
-      }
-    }
-
-    if (score > 0) score -= (label.length - input.length) * 0.1;
-    return { value: o.value, score };
-  });
-
-  const best = scored.reduce((a, b) => (b.score > a.score ? b : a), { value: '', score: 0 });
-  return best.score > 0 ? best.value : '';
-};
 
 export default function AgentKycWizardPage() {
   const navigate = useNavigate();
@@ -232,6 +207,8 @@ export default function AgentKycWizardPage() {
     idNumber: '' // Optional ID number for early conflict detection
   });
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
+  const [useAliasEmail, setUseAliasEmail] = useState(false);
+  const [aliasEmailLoading, setAliasEmailLoading] = useState(false);
   
   // Form error handling
   const formErrors = useFormErrors();
@@ -242,8 +219,6 @@ export default function AgentKycWizardPage() {
   const [residenceOptions, setResidenceOptions] = useState<Array<{ value: string; label: string }>>([]);
   const [maritalStatusOptions, setMaritalStatusOptions] = useState<Array<{ value: string; label: string }>>([]);
   const [qualificationOptions, setQualificationOptions] = useState<Array<{ value: string; label: string }>>([]);
-  const [employmentStatusOptions, setEmploymentStatusOptions] = useState<Array<{ value: string; label: string }>>([]);
-  const [incomeFrequencyOptions, setIncomeFrequencyOptions] = useState<Array<{ value: string; label: string }>>([]);
   
   // Step 1: Document Upload
   const [documentType, setDocumentType] = useState<'ID_CARD' | 'DRIVER_LICENCE' | 'PASSPORT'>('ID_CARD');
@@ -322,9 +297,19 @@ export default function AgentKycWizardPage() {
     srcfundsOther: false,
     srcfundsOtherDescription: ''
   });
-  const [designationOptions, setDesignationOptions] = useState<LookupOption[]>([]);
-  
-  // Step 4: Result
+
+  // Step 6: Contact Details
+  const [contactData, setContactData] = useState<ContactData>({
+    mobileCountryCode: '+264',
+    mobileNumber: '',
+    email: '',
+    allowEmail: true,
+    allowSms: true,
+    allowPhone: true,
+    allowDirectMail: false
+  });
+
+  // Result
   const [kycResult, setKycResult] = useState<any>(null);
 
   // Fetch dropdown options on mount
@@ -346,20 +331,12 @@ export default function AgentKycWizardPage() {
           setResidenceOptions(residenceResponse.data);
         }
 
-        const designationResponse = await LookupsApi.list('designation');
-        if (Array.isArray(designationResponse.data)) setDesignationOptions(designationResponse.data);
-
         const maritalResponse = await LookupsApi.list('marital_status');
         if (Array.isArray(maritalResponse.data)) setMaritalStatusOptions(maritalResponse.data);
 
         const qualificationResponse = await LookupsApi.list('qualification_level');
         if (Array.isArray(qualificationResponse.data)) setQualificationOptions(qualificationResponse.data);
 
-        const employmentStatusResponse = await LookupsApi.list('employment_status');
-        if (Array.isArray(employmentStatusResponse.data)) setEmploymentStatusOptions(employmentStatusResponse.data);
-
-        const incomeFrequencyResponse = await LookupsApi.list('income_frequency');
-        if (Array.isArray(incomeFrequencyResponse.data)) setIncomeFrequencyOptions(incomeFrequencyResponse.data);
       } catch (error) {
         setCountryOptions([]);
         setTitleOptions([]);
@@ -367,13 +344,6 @@ export default function AgentKycWizardPage() {
     };
     fetchDropdownOptions();
   }, []);
-
-  const handleOccupationBlur = () => {
-    if (employmentData.occupation && !employmentData.designation && designationOptions.length > 0) {
-      const matched = matchDesignation(employmentData.occupation, designationOptions);
-      if (matched) setEmploymentData(prev => ({ ...prev, designation: matched }));
-    }
-  };
 
   // Load existing KYC documents when client is selected
   useEffect(() => {
@@ -454,6 +424,33 @@ export default function AgentKycWizardPage() {
     
     loadExistingDocuments();
   }, [selectedClient, isVerificationMode, showVerificationStep]);
+
+  // Pre-populate contactData when a client is selected
+  useEffect(() => {
+    if (!selectedClient) return;
+    const cellPhone = selectedClient.cellPhone || '';
+    let countryCode = '+264';
+    let mobileNum = '';
+    if (cellPhone) {
+      if (cellPhone.startsWith('+')) {
+        const match = cellPhone.match(/^(\+\d{1,3})(.+)$/);
+        if (match) {
+          countryCode = match[1]!;
+          mobileNum = match[2]!.replace(/\s+/g, '');
+        } else {
+          mobileNum = cellPhone.replace(/\s+/g, '');
+        }
+      } else {
+        mobileNum = cellPhone.replace(/\s+/g, '');
+      }
+    }
+    setContactData(prev => ({
+      ...prev,
+      mobileCountryCode: countryCode,
+      mobileNumber: mobileNum,
+      email: selectedClient.email || ''
+    }));
+  }, [selectedClient]);
 
   // Handle clientId URL parameter
   useEffect(() => {
@@ -711,13 +708,15 @@ export default function AgentKycWizardPage() {
       validationErrors.lastName = lastNameValidation.error || 'Invalid last name';
     }
     
-    // Email is required
-    if (!clientData.email.trim()) {
-      validationErrors.email = 'Email address is required';
-    } else {
-      const emailValidation = validateEmail(clientData.email);
-      if (!emailValidation.valid) {
-        validationErrors.email = emailValidation.error || 'Invalid email';
+    // Email is required unless using alias email
+    if (!useAliasEmail) {
+      if (!clientData.email.trim()) {
+        validationErrors.email = 'Email address is required';
+      } else {
+        const emailValidation = validateEmail(clientData.email);
+        if (!emailValidation.valid) {
+          validationErrors.email = emailValidation.error || 'Invalid email';
+        }
       }
     }
 
@@ -738,7 +737,7 @@ export default function AgentKycWizardPage() {
       
     try {
       const response = await AgentApi.createClient({
-        email: clientData.email,
+        ...(useAliasEmail ? { useAliasEmail: true } : { email: clientData.email }),
         firstName: clientData.firstName,
         lastName: clientData.lastName,
         idNumber: clientData.idNumber
@@ -945,12 +944,7 @@ export default function AgentKycWizardPage() {
     setError(null);
     
     try {
-      // Build employment object only if any employment field is filled
-      const hasEmploymentData = 
-        employmentData.employmentStatus || 
-        employmentData.occupation || 
-        employmentData.employerName || 
-        employmentData.totalMonthlyIncome;
+      const hasEmploymentData = employmentData.incomeSources && employmentData.incomeSources.length > 0;
       
       const response = await AgentApi.runKyc({
         clientUserId: selectedClient.userId,
@@ -1013,25 +1007,29 @@ export default function AgentKycWizardPage() {
           ...(residentialAddress.postalCode && { postalCode: residentialAddress.postalCode }),
           isPrimary: true
         },
-        // Include employment data if provided
+        // Include employment data if income sources selected
         ...(hasEmploymentData && {
           employment: {
-            ...(employmentData.employmentStatus && { employmentStatus: employmentData.employmentStatus }),
+            incomeSources: employmentData.incomeSources,
             ...(employmentData.occupation && { occupation: employmentData.occupation }),
             ...(employmentData.designation && { designation: employmentData.designation }),
             ...(employmentData.employerName && { employerName: employmentData.employerName }),
             ...(employmentData.incomeFrequency && { incomeFrequency: employmentData.incomeFrequency }),
             ...(employmentData.totalMonthlyIncome !== undefined && { totalMonthlyIncome: employmentData.totalMonthlyIncome }),
-            // Use value from identityData where spouse details are captured
             marriedInCommunityOfProperty: identityData.marriedInCommunityOfProperty || false,
-            srcfundsSalary: employmentData.srcfundsSalary || false,
-            srcfundsBusiness: employmentData.srcfundsBusiness || false,
-            srcfundsInvestment: employmentData.srcfundsInvestment || false,
-            srcfundsPension: employmentData.srcfundsPension || false,
-            srcfundsOther: employmentData.srcfundsOther || false,
-            ...(employmentData.srcfundsOtherDescription && { srcfundsOtherDescription: employmentData.srcfundsOtherDescription })
+            ...(employmentData.srcfundsOtherDescription && { srcfundsOtherDescription: employmentData.srcfundsOtherDescription }),
           }
-        })
+        }),
+        // Contact details
+        contact: {
+          mobileCountryCode: contactData.mobileCountryCode,
+          mobileNumber: contactData.mobileNumber,
+          email: contactData.email || selectedClient.email,
+          allowEmail: contactData.allowEmail,
+          allowSms: contactData.allowSms,
+          allowPhone: contactData.allowPhone,
+          allowDirectMail: contactData.allowDirectMail
+        }
       });
       
       const data = response.data;
@@ -1168,6 +1166,8 @@ export default function AgentKycWizardPage() {
         missingFields.push('Compliance Details');
       }
       
+      if (!contactData.mobileNumber?.trim()) missingFields.push('Mobile Number');
+
       if (missingFields.length > 0) {
         setError(`Please fill in the following required fields: ${missingFields.join(', ')}`);
         return;
@@ -1207,9 +1207,15 @@ export default function AgentKycWizardPage() {
       }
       setActiveStep(5); // Move to employment step
     } else if (activeStep === 5) {
-      // NEW: Validate employment
-      if (!employmentData.employmentStatus) {
-        setError('Please select your employment status');
+      const hasSources = employmentData.incomeSources && employmentData.incomeSources.length > 0;
+      if (!hasSources) {
+        setError('Please select at least one source of income');
+        return;
+      }
+      const EMPLOYER_REQUIRED_KEYS = ['PERMANENT_EMPLOYEE', 'COMMISSION_EARNER', 'DIRECTOR_LISTED'];
+      const needsDesignation = employmentData.incomeSources!.some(s => EMPLOYER_REQUIRED_KEYS.includes(s));
+      if (needsDesignation && !employmentData.designation) {
+        setError('Please select a Designation that matches your occupation');
         return;
       }
       setActiveStep(6); // Move to review
@@ -1267,7 +1273,12 @@ export default function AgentKycWizardPage() {
       case 4:
         return renderPostalAddressForm();
       case 5:
-        return renderEmploymentForm();
+        return (
+          <EmploymentEntryStep
+            data={employmentData}
+            onChange={setEmploymentData}
+          />
+        );
       case 6:
         return renderReviewAndSubmit();
       default:
@@ -1422,19 +1433,51 @@ export default function AgentKycWizardPage() {
                       name="lastName"
                   />
                   </Stack>
+                  <Stack direction="row" alignItems="center" justifyContent="space-between">
+                    <Typography variant="body2" color="text.secondary">
+                      Client has no email address
+                    </Typography>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={useAliasEmail}
+                          disabled={aliasEmailLoading}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setUseAliasEmail(checked);
+                            if (!checked) {
+                              setClientData(prev => ({ ...prev, email: '' }));
+                              formErrors.clearFieldError('email');
+                            }
+                          }}
+                          size="small"
+                        />
+                      }
+                      label="Use auto-generated email"
+                      labelPlacement="start"
+                      sx={{ ml: 0 }}
+                    />
+                  </Stack>
                   <TextField
                     fullWidth
-                    required
+                    required={!useAliasEmail}
                     label="Email"
                     type="email"
-                    value={clientData.email}
+                    value={useAliasEmail ? '' : clientData.email}
                     onChange={(e) => {
-                      setClientData({ ...clientData, email: e.target.value });
-                      formErrors.clearFieldError('email');
+                      if (!useAliasEmail) {
+                        setClientData({ ...clientData, email: e.target.value });
+                        formErrors.clearFieldError('email');
+                      }
                     }}
-                    placeholder="john@example.com"
+                    placeholder={useAliasEmail ? 'Auto-assigned on save (e.g. info+123@nedbank.com.na)' : 'john@example.com'}
+                    disabled={useAliasEmail}
                     error={!!formErrors.getFieldError('email')}
-                    helperText={formErrors.getFieldError('email')}
+                    helperText={
+                      useAliasEmail
+                        ? 'An alias email will be automatically assigned when the client is created'
+                        : formErrors.getFieldError('email')
+                    }
                     name="email"
                   />
 
@@ -2124,6 +2167,61 @@ export default function AgentKycWizardPage() {
           )}
           
           <Divider />
+
+          <Typography variant="subtitle1" fontWeight={600}>Contact Details</Typography>
+          <Typography variant="body2" color="text.secondary">
+            Mobile number and communication preferences
+          </Typography>
+
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <FormControl sx={{ minWidth: 160 }}>
+              <InputLabel>Country Code</InputLabel>
+              <Select
+                value={contactData.mobileCountryCode}
+                onChange={(e) => setContactData(prev => ({ ...prev, mobileCountryCode: e.target.value }))}
+                label="Country Code"
+              >
+                <MenuItem value="+264">🇳🇦 +264 Namibia</MenuItem>
+                <MenuItem value="+27">🇿🇦 +27 South Africa</MenuItem>
+                <MenuItem value="+267">🇧🇼 +267 Botswana</MenuItem>
+                <MenuItem value="+260">🇿🇲 +260 Zambia</MenuItem>
+                <MenuItem value="+263">🇿🇼 +263 Zimbabwe</MenuItem>
+                <MenuItem value="+1">🇺🇸 +1 USA</MenuItem>
+                <MenuItem value="+44">🇬🇧 +44 UK</MenuItem>
+              </Select>
+            </FormControl>
+            <TextField
+              fullWidth
+              required
+              label="Mobile Number"
+              value={contactData.mobileNumber}
+              onChange={(e) => setContactData(prev => ({ ...prev, mobileNumber: e.target.value.replace(/[^\d]/g, '') }))}
+              placeholder="812345678"
+              inputProps={{ inputMode: 'numeric' as const, pattern: '[0-9]*' }}
+            />
+          </Stack>
+
+          <Typography variant="subtitle2" sx={{ mt: 1 }}>Communication Preferences</Typography>
+          <Stack direction="row" spacing={2} flexWrap="wrap">
+            <FormControlLabel
+              control={<Checkbox checked={contactData.allowEmail ?? true} onChange={(e) => setContactData(prev => ({ ...prev, allowEmail: e.target.checked }))} />}
+              label="Email"
+            />
+            <FormControlLabel
+              control={<Checkbox checked={contactData.allowSms ?? true} onChange={(e) => setContactData(prev => ({ ...prev, allowSms: e.target.checked }))} />}
+              label="SMS"
+            />
+            <FormControlLabel
+              control={<Checkbox checked={contactData.allowPhone ?? true} onChange={(e) => setContactData(prev => ({ ...prev, allowPhone: e.target.checked }))} />}
+              label="Phone Call"
+            />
+            <FormControlLabel
+              control={<Checkbox checked={contactData.allowDirectMail ?? false} onChange={(e) => setContactData(prev => ({ ...prev, allowDirectMail: e.target.checked }))} />}
+              label="Direct Mail"
+            />
+          </Stack>
+
+          <Divider />
         </Stack>
             </CardContent>
           </Card>
@@ -2158,196 +2256,6 @@ export default function AgentKycWizardPage() {
             data={postalAddress} 
             onChange={setPostalAddress}
           />
-        </CardContent>
-      </Card>
-    );
-  };
-
-  // Step 5: Employment Form (Optional)
-  const renderEmploymentForm = () => {
-    const handleEmploymentChange = (field: keyof EmploymentData, value: any) => {
-      setEmploymentData(prev => ({ ...prev, [field]: value }));
-    };
-    
-    const hasAnyEmploymentData = 
-      employmentData.employmentStatus || 
-      employmentData.occupation || 
-      employmentData.employerName || 
-      employmentData.totalMonthlyIncome;
-      
-    return (
-      <Card 
-        variant="outlined"
-        sx={{ 
-          border: '1px solid',
-          borderColor: 'divider',
-          borderRadius: 3
-        }}
-      >
-        <CardContent sx={{ p: 4 }}>
-          <Stack spacing={3}>
-            <Box>
-              <Typography variant="h6">Employment Details (Required)</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                Please provide employment information for compliance purposes.
-              </Typography>
-            </Box>
-            
-            <Alert severity="info" icon={<InfoIcon />}>
-              <Typography variant="body2" fontWeight={600}>Employment information required</Typography>
-              <Typography variant="body2">
-                At minimum, please select your employment status below.
-              </Typography>
-            </Alert>
-
-            <Divider />
-            
-            <Typography variant="subtitle1" fontWeight={600}>Employment Status</Typography>
-            
-            <FormControl fullWidth required>
-              <InputLabel>Employment Status</InputLabel>
-              <Select
-                value={employmentData.employmentStatus || ''}
-                onChange={(e) => handleEmploymentChange('employmentStatus', e.target.value)}
-                label="Employment Status"
-              >
-                {employmentStatusOptions.map(opt => (
-                  <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            
-            {(employmentData.employmentStatus === 'EMPLOYED' || employmentData.employmentStatus === 'SELF_EMPLOYED') && (
-              <>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                  <TextField
-                    fullWidth
-                    label="Occupation"
-                    value={employmentData.occupation}
-                    onChange={(e) => handleEmploymentChange('occupation', e.target.value)}
-                    onBlur={handleOccupationBlur}
-                  />
-                  <TextField
-                    fullWidth
-                    label="Employer Name"
-                    value={employmentData.employerName}
-                    onChange={(e) => handleEmploymentChange('employerName', e.target.value)}
-                  />
-                </Stack>
-
-                <Autocomplete
-                  options={designationOptions}
-                  getOptionLabel={(o) => o.label}
-                  value={designationOptions.find(o => o.value === employmentData.designation) || null}
-                  onChange={(_, selected) => handleEmploymentChange('designation', selected?.value || '')}
-                  renderInput={(params) => (
-                    <TextField {...params} label="Designation (select one that best matches the occupation)" size="small" />
-                  )}
-                />
-                
-                <Divider />
-                
-                <Typography variant="subtitle1" fontWeight={600}>Income Information</Typography>
-                
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                  <FormControl fullWidth>
-                    <InputLabel>Income Frequency</InputLabel>
-                    <Select
-                      value={employmentData.incomeFrequency || 'MONTHLY'}
-                      onChange={(e) => handleEmploymentChange('incomeFrequency', e.target.value)}
-                      label="Income Frequency"
-                    >
-                      {incomeFrequencyOptions.map(opt => (
-                        <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                  
-                  <TextField
-                    fullWidth
-                    label="Total Monthly Income (NAD)"
-                    type="number"
-                    value={employmentData.totalMonthlyIncome || ''}
-                    onChange={(e) => handleEmploymentChange('totalMonthlyIncome', parseFloat(e.target.value) || undefined)}
-                    InputProps={{ inputProps: { min: 0, step: 100 } }}
-                  />
-                </Stack>
-                
-                <Divider />
-                
-                <Typography variant="subtitle1" fontWeight={600}>Source of Funds</Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                  Select all that apply
-                </Typography>
-                
-                <Stack spacing={1}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={employmentData.srcfundsSalary || false}
-                        onChange={(e) => handleEmploymentChange('srcfundsSalary', e.target.checked)}
-                      />
-                    }
-                    label="Salary"
-                  />
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={employmentData.srcfundsBusiness || false}
-                        onChange={(e) => handleEmploymentChange('srcfundsBusiness', e.target.checked)}
-                      />
-                    }
-                    label="Business Income"
-                  />
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={employmentData.srcfundsInvestment || false}
-                        onChange={(e) => handleEmploymentChange('srcfundsInvestment', e.target.checked)}
-                      />
-                    }
-                    label="Investment Returns"
-                  />
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={employmentData.srcfundsPension || false}
-                        onChange={(e) => handleEmploymentChange('srcfundsPension', e.target.checked)}
-                      />
-                    }
-                    label="Pension"
-                  />
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={employmentData.srcfundsOther || false}
-                        onChange={(e) => handleEmploymentChange('srcfundsOther', e.target.checked)}
-                      />
-                    }
-                    label="Other"
-                  />
-                </Stack>
-                
-                {employmentData.srcfundsOther && (
-                  <TextField
-                    fullWidth
-                    label="Other Source Description"
-                    value={employmentData.srcfundsOtherDescription}
-                    onChange={(e) => handleEmploymentChange('srcfundsOtherDescription', e.target.value)}
-                    multiline
-                    rows={2}
-                  />
-                )}
-                
-              </>
-            )}
-            
-            {hasAnyEmploymentData && (
-              <Alert severity="success">
-                Employment information will be saved
-              </Alert>
-            )}
-          </Stack>
         </CardContent>
       </Card>
     );
@@ -2555,6 +2463,58 @@ export default function AgentKycWizardPage() {
             <Typography variant="body2" color="text.secondary">
               Document Type: <strong>{documentType.replace('_', ' ')}</strong>
             </Typography>
+
+            {employmentData.incomeSources && employmentData.incomeSources.length > 0 && (
+              <>
+                <Divider />
+                <Typography variant="subtitle1" fontWeight={600}>Employment</Typography>
+                <Paper sx={{ p: 2, bgcolor: 'background.default' }}>
+                  <Stack spacing={1}>
+                    <Typography variant="body2">
+                      <strong>Sources of Income:</strong>{' '}
+                      {employmentData.incomeSources.map(key => {
+                        const opt = INCOME_SOURCE_OPTIONS.find(o => o.value === key);
+                        return opt ? opt.label : key;
+                      }).join(', ')}
+                    </Typography>
+                    {employmentData.occupation && (
+                      <Typography variant="body2"><strong>Occupation:</strong> {employmentData.occupation}</Typography>
+                    )}
+                    {employmentData.designation && (
+                      <Typography variant="body2"><strong>Designation:</strong> {employmentData.designation}</Typography>
+                    )}
+                    {employmentData.employerName && (
+                      <Typography variant="body2"><strong>Employer:</strong> {employmentData.employerName}</Typography>
+                    )}
+                    {employmentData.totalMonthlyIncome !== undefined && employmentData.totalMonthlyIncome > 0 && (
+                      <Typography variant="body2"><strong>Monthly Income:</strong> N${employmentData.totalMonthlyIncome.toLocaleString()}</Typography>
+                    )}
+                  </Stack>
+                </Paper>
+              </>
+            )}
+
+            <Divider />
+            <Typography variant="subtitle1" fontWeight={600}>Contact Details</Typography>
+            <Paper sx={{ p: 2, bgcolor: 'background.default' }}>
+              <Stack spacing={1}>
+                <Typography variant="body2">
+                  <strong>Mobile:</strong> {contactData.mobileCountryCode} {contactData.mobileNumber}
+                </Typography>
+                {contactData.email && (
+                  <Typography variant="body2"><strong>Email:</strong> {contactData.email}</Typography>
+                )}
+                <Typography variant="body2">
+                  <strong>Communication preferences:</strong>{' '}
+                  {[
+                    contactData.allowEmail && 'Email',
+                    contactData.allowSms && 'SMS',
+                    contactData.allowPhone && 'Phone',
+                    contactData.allowDirectMail && 'Direct Mail'
+                  ].filter(Boolean).join(', ') || 'None selected'}
+                </Typography>
+              </Stack>
+            </Paper>
             
             <Button
               variant="contained"
@@ -2677,8 +2637,8 @@ export default function AgentKycWizardPage() {
       {renderStepContent()}
       </Box>
 
-              {/* Navigation Footer */}
-      {activeStep < 6 && (
+              {/* Navigation Footer — hidden when VerifyExistingClientStep is shown (it has its own actions) */}
+      {activeStep < 6 && !(activeStep === 1 && showVerificationStep) && (
                 <Box 
                   sx={{ 
                     p: 4, 

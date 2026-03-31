@@ -790,7 +790,6 @@ export async function sendIncomeVerificationFlaggedEmail(params: {
   
   // Get application details
   const { AppDataSource } = await import('../config/typeorm.ops');
-  const { sendMail } = await import('./mailer');
   const { applications: QApps } = await import('../queries');
   
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
@@ -801,20 +800,15 @@ export async function sendIncomeVerificationFlaggedEmail(params: {
     return;
   }
   
-  const { config: appConfig } = await import('../config/config');
-  const { env } = await import('../config/env');
-  
-  // Get recipient (user or agent)
+  const { sendIncomeVerificationFlagged } = await import('./notificationsService');
+
+  // Get recipient email and name (user or agent)
   let recipientEmail: string;
   let recipientName: string;
-  
+
   if (isAgentApplication) {
-    // Send to agent
     const agentQuery = await AppDataSource.query(
-      `SELECT u.email, u.first_name, u.last_name 
-       FROM applications a 
-       JOIN users u ON u.id = a.created_by_agent_id 
-       WHERE a.id = @0`,
+      `SELECT u.email, u.first_name, u.last_name FROM applications a JOIN users u ON u.id = a.created_by_agent_id WHERE a.id = @0`,
       [applicationId]
     );
     if (agentQuery.length === 0) {
@@ -822,16 +816,10 @@ export async function sendIncomeVerificationFlaggedEmail(params: {
       return;
     }
     recipientEmail = agentQuery[0].email;
-    const firstName = agentQuery[0].first_name || '';
-    const lastName = agentQuery[0].last_name || '';
-    recipientName = firstName && lastName ? `${firstName} ${lastName}` : (firstName || lastName || 'Agent');
+    recipientName = [agentQuery[0].first_name, agentQuery[0].last_name].filter(Boolean).join(' ') || recipientEmail;
   } else {
-    // Send to user
     const userQuery = await AppDataSource.query(
-      `SELECT u.email, u.first_name, u.last_name 
-       FROM applications a 
-       JOIN users u ON u.id = a.user_id 
-       WHERE a.id = @0`,
+      `SELECT u.email, u.first_name, u.last_name FROM applications a JOIN users u ON u.id = a.user_id WHERE a.id = @0`,
       [applicationId]
     );
     if (userQuery.length === 0) {
@@ -839,40 +827,22 @@ export async function sendIncomeVerificationFlaggedEmail(params: {
       return;
     }
     recipientEmail = userQuery[0].email;
-    const firstName = userQuery[0].first_name || '';
-    const lastName = userQuery[0].last_name || '';
-    recipientName = firstName && lastName ? `${firstName} ${lastName}` : (firstName || lastName || 'Customer');
+    recipientName = [userQuery[0].first_name, userQuery[0].last_name].filter(Boolean).join(' ') || recipientEmail;
   }
-  
-  // Format flags as bullet list
-  const flagsList = flags.map(f => `• ${f}`).join('\n');
-  
-  // Load template
-  const template = loadTemplate('income-verification-flagged-content');
-  
-  // Render email (no loginUrl needed anymore - using text instructions)
-  const html = template({
+
+  const flagsList = flags.map(f => `- ${f}`).join('\n');
+
+  await sendIncomeVerificationFlagged({
+    email: recipientEmail,
     recipientName,
     applicationId,
-    isAgentApplication,
     flagsList,
-    declaredIncome: params.declaredIncome.toFixed(2),
-    extractedAverage: params.extractedAverage.toFixed(2),
-    variancePercent: params.variancePercent.toFixed(1),
-    emailType: 'ACTION REQUIRED',
-    brandName: 'NedAccess',
-    footerText: 'Powered by Nedbank Namibia'
+    declaredIncome: params.declaredIncome,
+    extractedAverage: params.extractedAverage,
+    variancePercent: params.variancePercent,
+    isAgentApplication,
   });
-  
-  // Send email
-  await sendMail({
-    to: recipientEmail,
-    subject: 'Action Required: Income Verification Issues',
-    html,
-    text: `Your Personal Loan application (ID: ${applicationId}) has been flagged during income verification. Please log in to review and correct the issues.`,
-    from: appConfig.email.sendgrid.fromEmail || env.EMAIL_FROM_ADDRESS
-  });
-  
+
   console.log(`[EMAIL] Income verification flagged email sent to ${recipientEmail} for application ${applicationId}`);
 }
 export async function renderDataExportReady(data: DataExportReadyData): Promise<{ subject: string; html: string; text: string }> {

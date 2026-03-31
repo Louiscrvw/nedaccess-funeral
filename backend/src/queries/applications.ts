@@ -1402,6 +1402,12 @@ export async function saveOfferToApplication(
 		{ key: 'offer.loan_term_months', value: JSON.stringify(offerData.loan_term_months) },
 		{ key: 'offer.monthly_payment', value: JSON.stringify(offerData.monthly_payment) },
 		{ key: 'offer.expires_at', value: JSON.stringify(offerData.expires_at) },
+		// Mirror into the form's read-only display section so it shows real values instead of backfill zeros
+		{ key: 'offer_details.approved_amount', value: JSON.stringify(offerData.approved_amount) },
+		{ key: 'offer_details.interest_rate', value: JSON.stringify(offerData.interest_rate) },
+		{ key: 'offer_details.loan_term_months', value: JSON.stringify(offerData.loan_term_months) },
+		{ key: 'offer_details.monthly_payment', value: JSON.stringify(offerData.monthly_payment) },
+		{ key: 'offer_details.expires_at', value: JSON.stringify(offerData.expires_at) },
 	];
 	
 	for (const field of fields) {

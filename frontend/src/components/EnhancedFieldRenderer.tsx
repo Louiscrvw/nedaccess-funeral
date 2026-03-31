@@ -313,7 +313,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               error={!!error}
               helperText={error}
               sx={isReadonly ? { 
-                bgcolor: 'action.disabledBackground',
+                bgcolor: 'grey.200',
                 '& .MuiInputBase-input': { cursor: 'not-allowed' }
               } : undefined}
               inputProps={{
@@ -348,7 +348,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               error={!!error}
               helperText={error}
               sx={isReadonly ? { 
-                bgcolor: 'action.disabledBackground',
+                bgcolor: 'grey.200',
                 '& .MuiInputBase-input': { cursor: 'not-allowed' }
               } : undefined}
               inputProps={{ 
@@ -385,7 +385,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               error={!!error}
               helperText={error || fieldWithHelper.helperText}
               sx={isReadonly ? { 
-                bgcolor: 'action.disabledBackground',
+                bgcolor: 'grey.200',
                 '& .MuiInputBase-input': { cursor: 'not-allowed' }
               } : undefined}
               slotProps={{ inputLabel: { shrink: true } }}
@@ -483,7 +483,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               error={!!error}
               helperText={error}
               sx={isReadonly ? { 
-                bgcolor: 'action.disabledBackground',
+                bgcolor: 'grey.200',
                 '& .MuiInputBase-input': { cursor: 'not-allowed' }
               } : undefined}
               inputProps={{ 
@@ -562,7 +562,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   error={!!fieldState.error}
                   helperText={fieldState.error?.message}
                   sx={isReadonly ? { 
-                    bgcolor: 'action.disabledBackground',
+                    bgcolor: 'grey.200',
                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
                   } : undefined}
                   inputProps={{
@@ -611,7 +611,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   error={!!fieldState.error}
                   helperText={fieldState.error?.message}
                   sx={isReadonly ? { 
-                    bgcolor: 'action.disabledBackground',
+                    bgcolor: 'grey.200',
                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
                   } : undefined}
                   inputProps={{ 
@@ -655,7 +655,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   error={!!fieldState.error}
                   helperText={fieldState.error?.message || fieldWithHelper.helperText}
                   sx={isReadonly ? { 
-                    bgcolor: 'action.disabledBackground',
+                    bgcolor: 'grey.200',
                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
                   } : undefined}
                   slotProps={{ inputLabel: { shrink: true } }}
@@ -793,7 +793,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   error={!!fieldState.error}
                   helperText={fieldState.error?.message}
                   sx={isReadonly ? { 
-                    bgcolor: 'action.disabledBackground',
+                    bgcolor: 'grey.200',
                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
                   } : undefined}
                   inputProps={{ 

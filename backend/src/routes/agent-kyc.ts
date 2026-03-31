@@ -8,7 +8,7 @@ import { validateCountry } from '../services/dropdownValidation';
 import { validateFileType } from '../utils/fileValidation';
 import { sanitizeFilename } from '../utils/filenameSanitizer';
 import { scanFileContent } from '../utils/contentScanner';
-import { users as QUsers, agentKyc as QAgentKyc, identities as QIdentities, kycDocuments as QKycDocuments, kycSessions as QKycSessions } from '../queries';
+import { users as QUsers, agentKyc as QAgentKyc, identities as QIdentities, kycDocuments as QKycDocuments, kycSessions as QKycSessions, employmentDetails as QEmploymentDetails, contactDetails as QContactDetails, systemSettings as QSystemSettings } from '../queries';
 
 const router = Router();
 
@@ -20,6 +20,36 @@ function maskEmail(email: string): string {
   if (local.length <= 2) return email;
   return `${local[0]}***@${domain}`;
 }
+
+// POST /agents/kyc/generate-alias-email - Generate an alias email for an existing client
+// Used when a client does not have an email address; returns base+{clientUserId}@domain
+router.post('/agents/kyc/generate-alias-email', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+  const schema = z.object({ clientUserId: z.coerce.number().int().positive() });
+  const parse = schema.safeParse(req.body);
+  if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
+
+  const { clientUserId } = parse.data;
+
+  try {
+    const setting = await QSystemSettings.getSystemSetting('kyc_default_email_base');
+    const baseEmail: string = setting?.setting_value || 'info@nedbank.com.na';
+    const atIdx = baseEmail.lastIndexOf('@');
+    const localPart = baseEmail.substring(0, atIdx);
+    const domain = baseEmail.substring(atIdx + 1);
+    const aliasEmail = `${localPart}+${clientUserId}@${domain}`.toLowerCase();
+
+    // Make sure the alias is not already taken by a different user
+    const conflict = await QUsers.checkEmailExistsExcludingUser(aliasEmail, clientUserId);
+    if (conflict.length) {
+      return res.status(409).json({ error: 'alias_email_conflict', message: 'Alias email is already in use by another user' });
+    }
+
+    return res.status(200).json({ email: aliasEmail });
+  } catch (error: any) {
+    logger.error('Error generating alias email', { error, clientUserId });
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
 
 // POST /agents/kyc/run - Run KYC for a client
 // Agent KYC only requires ID_FRONT and ID_BACK (agent verifies in person)
@@ -125,7 +155,8 @@ const runKycSchema = z.object({
   }).optional(),
   // Employment details (REQUIRED)
   employment: z.object({
-    employmentStatus: z.enum(['EMPLOYED', 'SELF_EMPLOYED', 'UNEMPLOYED', 'RETIRED', 'STUDENT']),
+    incomeSources: z.array(z.string()).optional(),
+    employmentStatus: z.enum(['EMPLOYED', 'SELF_EMPLOYED', 'UNEMPLOYED', 'RETIRED', 'STUDENT']).optional(),
     occupation: z.string().optional(),
     designation: z.string().max(200).optional(),
     employerName: z.string().optional(),
@@ -242,6 +273,10 @@ router.post('/agents/kyc/run', requireAuth, requireRole('agent', 'admin', 'ops')
         hasEmployment: !!employment
       }
     });
+
+    if (result.status === 'ERROR') {
+      return res.status(500).json(result);
+    }
     
     return res.json(result);
   } catch (error) {
@@ -679,6 +714,13 @@ router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireRole('
     // Get addresses
     const addresses = await QAgentKyc.getClientAddresses(Number(clientUserId));
     
+    // Get employment details
+    const employment = await QEmploymentDetails.getEmploymentDetailsByUserId(Number(clientUserId));
+    
+    // Get contact details
+    const contactRows = await QContactDetails.getContactDetailsByUserId(Number(clientUserId));
+    const contact = contactRows[0] || null;
+    
     // Parse addresses into residential and postal
     const residential = addresses.find((a: any) => a.addressType === 'RESIDENTIAL');
     const postal = addresses.find((a: any) => a.addressType === 'POSTAL');
@@ -698,23 +740,36 @@ router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireRole('
         onboardedByAgentName: client.onboardedByAgentName
       },
       identity: {
+        title: client.title,
         firstName: client.firstName,
         lastName: client.lastName,
+        middleName: client.middleName,
         dateOfBirth: client.dateOfBirth,
         sex: client.sex,
         nationality: client.nationality,
+        idType: client.idType,
         idNumber: client.idNumber,
+        documentType: client.documentType,
         maritalStatus: client.maritalStatus,
+        marriedInCommunityOfProperty: client.marriedInCommunityOfProperty,
+        spouseFirstName: client.spouseFirstName,
+        spouseLastName: client.spouseLastName,
+        spouseIdNumber: client.spouseIdNumber,
+        spouseDateOfBirth: client.spouseDateOfBirth,
         placeOfBirth: client.placeOfBirth,
         countryOfBirth: client.countryOfBirth,
         residenceStatus: client.residenceStatus,
-        usCitizen: client.usCitizen,
-        taxObligations: client.taxObligations,
-        documentType: client.documentType,
+        qualificationLevel: client.qualificationLevel,
         passportIssueDate: client.passportIssueDate,
         passportExpiryDate: client.passportExpiryDate,
         passportIssuePlace: client.passportIssuePlace,
         passportIssueCountry: client.passportIssueCountry
+      },
+      compliance: {
+        hasMultipleCitizenships: client.hasMultipleCitizenships,
+        isUsCitizen: client.isUsCitizen,
+        hasForeignTaxObligations: client.hasForeignTaxObligations,
+        complianceDetails: client.complianceDetails
       },
       documents: documents.map((doc: any) => ({
         id: doc.id,
@@ -725,6 +780,10 @@ router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireRole('
       })),
       addresses: {
         residential: residential ? {
+          unitNumber: residential.unitNumber,
+          buildingName: residential.buildingName,
+          streetNumber: residential.streetNumber,
+          streetName: residential.streetName,
           addressLine1: residential.addressLine1,
           addressLine2: residential.addressLine2,
           suburb: residential.suburb,
@@ -734,6 +793,10 @@ router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireRole('
           country: residential.country
         } : null,
         postal: postal ? {
+          unitNumber: postal.unitNumber,
+          buildingName: postal.buildingName,
+          streetNumber: postal.streetNumber,
+          streetName: postal.streetName,
           addressLine1: postal.addressLine1,
           addressLine2: postal.addressLine2,
           suburb: postal.suburb,
@@ -743,6 +806,25 @@ router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireRole('
           country: postal.country
         } : null
       },
+      employment: employment ? {
+        employmentStatus: employment.employment_status,
+        incomeSources: employment.income_sources,
+        occupation: employment.occupation,
+        designation: employment.designation,
+        employerName: employment.employer_name,
+        incomeFrequency: employment.income_frequency,
+        totalMonthlyIncome: employment.total_monthly_income,
+        srcfundsOtherDescription: employment.srcfunds_other_description
+      } : null,
+      contact: contact ? {
+        mobileCountryCode: contact.mobile_country_code,
+        mobileNumber: contact.mobile_number,
+        email: contact.email,
+        allowEmail: contact.allow_email,
+        allowSms: contact.allow_sms,
+        allowPhone: contact.allow_phone,
+        allowDirectMail: contact.allow_direct_mail
+      } : null,
       canVerify,
       isExpired,
       hasAnotherAgent,
@@ -919,6 +1001,185 @@ router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requireRole('ag
     return res.send(fileContent);
   } catch (error) {
     logger.error('Error fetching temp upload for viewing', { err: error, userId: req.user?.id, path: req.path });
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// POST /agents/kyc/update-details/:clientUserId - Update client contact & address details
+router.post('/agents/kyc/update-details/:clientUserId', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+  const { clientUserId } = req.params;
+
+  const updateDetailsSchema = z.object({
+    cellPhone: z.string().min(1).max(30).optional(),
+    residentialAddress: z.object({
+      unitNumber: z.string().max(50).optional(),
+      buildingName: z.string().max(100).optional(),
+      streetNumber: z.string().max(50).optional(),
+      streetName: z.string().max(200).optional(),
+      addressLine1: z.string().min(1).max(500),
+      addressLine2: z.string().max(500).optional(),
+      suburb: z.string().max(200).optional(),
+      city: z.string().min(1).max(200),
+      region: z.string().min(1).max(200),
+      postalCode: z.string().max(20).optional(),
+      country: z.string().min(1).max(100),
+    }).optional(),
+    postalAddress: z.object({
+      unitNumber: z.string().max(50).optional(),
+      buildingName: z.string().max(100).optional(),
+      streetNumber: z.string().max(50).optional(),
+      streetName: z.string().max(200).optional(),
+      addressLine1: z.string().min(1).max(500),
+      addressLine2: z.string().max(500).optional(),
+      suburb: z.string().max(200).optional(),
+      city: z.string().min(1).max(200),
+      region: z.string().min(1).max(200),
+      postalCode: z.string().max(20).optional(),
+      country: z.string().min(1).max(100),
+    }).optional(),
+    contact: z.object({
+      mobileCountryCode: z.string().max(10).optional(),
+      mobileNumber: z.string().max(20).optional(),
+      email: z.string().email().optional(),
+      allowEmail: z.boolean().optional(),
+      allowSms: z.boolean().optional(),
+      allowPhone: z.boolean().optional(),
+      allowDirectMail: z.boolean().optional(),
+    }).optional(),
+    employment: z.object({
+      incomeSources: z.array(z.string()).optional(),
+      occupation: z.string().max(200).optional(),
+      designation: z.string().max(200).optional(),
+      employerName: z.string().max(200).optional(),
+      incomeFrequency: z.string().max(50).optional(),
+      totalMonthlyIncome: z.number().optional(),
+      srcfundsOtherDescription: z.string().max(500).optional(),
+    }).optional(),
+  });
+
+  const parsed = updateDetailsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'validation_failed', details: parsed.error.flatten() });
+  }
+
+  try {
+    const agentId = req.user?.id;
+    if (!agentId) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+
+    // Verify client exists
+    const clientRows = await QUsers.getUserById(Number(clientUserId));
+    if (!clientRows.length) {
+      return res.status(404).json({ error: 'client_not_found' });
+    }
+
+    const client = clientRows[0];
+
+    // Verify agent has access to this client
+    const clientHasAgent = client.onboarded_by_agent_id !== null;
+    const clientBelongsToThisAgent = client.onboarded_by_agent_id === agentId;
+    if (clientHasAgent && !clientBelongsToThisAgent) {
+      return res.status(403).json({ error: 'client_belongs_to_another_agent' });
+    }
+
+    const { cellPhone, residentialAddress, postalAddress, contact, employment } = parsed.data;
+
+    // Update cell phone
+    if (cellPhone !== undefined) {
+      await QAgentKyc.updateClientCellPhone(Number(clientUserId), cellPhone);
+    }
+
+    // Update addresses via addressService
+    if (residentialAddress) {
+      const { upsertAddress } = await import('../services/addressService');
+      await upsertAddress(String(clientUserId), {
+        addressType: 'RESIDENTIAL',
+        ...(residentialAddress.unitNumber !== undefined && { unitNumber: residentialAddress.unitNumber }),
+        ...(residentialAddress.buildingName !== undefined && { buildingName: residentialAddress.buildingName }),
+        ...(residentialAddress.streetNumber !== undefined && { streetNumber: residentialAddress.streetNumber }),
+        ...(residentialAddress.streetName !== undefined && { streetName: residentialAddress.streetName }),
+        addressLine1: residentialAddress.addressLine1,
+        ...(residentialAddress.addressLine2 !== undefined && { addressLine2: residentialAddress.addressLine2 }),
+        ...(residentialAddress.suburb !== undefined && { suburb: residentialAddress.suburb }),
+        city: residentialAddress.city,
+        region: residentialAddress.region,
+        ...(residentialAddress.postalCode !== undefined && { postalCode: residentialAddress.postalCode }),
+        country: residentialAddress.country,
+        isPrimary: true,
+      });
+    }
+
+    if (postalAddress) {
+      const { upsertAddress } = await import('../services/addressService');
+      await upsertAddress(String(clientUserId), {
+        addressType: 'POSTAL',
+        ...(postalAddress.unitNumber !== undefined && { unitNumber: postalAddress.unitNumber }),
+        ...(postalAddress.buildingName !== undefined && { buildingName: postalAddress.buildingName }),
+        ...(postalAddress.streetNumber !== undefined && { streetNumber: postalAddress.streetNumber }),
+        ...(postalAddress.streetName !== undefined && { streetName: postalAddress.streetName }),
+        addressLine1: postalAddress.addressLine1,
+        ...(postalAddress.addressLine2 !== undefined && { addressLine2: postalAddress.addressLine2 }),
+        ...(postalAddress.suburb !== undefined && { suburb: postalAddress.suburb }),
+        city: postalAddress.city,
+        region: postalAddress.region,
+        ...(postalAddress.postalCode !== undefined && { postalCode: postalAddress.postalCode }),
+        country: postalAddress.country,
+        isPrimary: false,
+      });
+    }
+
+    // Update contact details
+    if (contact) {
+      const { upsertContactDetails } = await import('../services/contactService');
+      await upsertContactDetails(String(clientUserId), {
+        ...(contact.mobileCountryCode !== undefined && { mobileCountryCode: contact.mobileCountryCode }),
+        ...(contact.mobileNumber !== undefined && { mobileNumber: contact.mobileNumber }),
+        ...(contact.email !== undefined && { email: contact.email }),
+        ...(contact.allowEmail !== undefined && { allowEmail: contact.allowEmail }),
+        ...(contact.allowSms !== undefined && { allowSms: contact.allowSms }),
+        ...(contact.allowPhone !== undefined && { allowPhone: contact.allowPhone }),
+        ...(contact.allowDirectMail !== undefined && { allowDirectMail: contact.allowDirectMail }),
+      });
+    }
+
+    // Update employment details
+    if (employment) {
+      const { upsertEmployment } = await import('../services/employmentService');
+      await upsertEmployment(String(clientUserId), {
+        ...(employment.incomeSources !== undefined && { incomeSources: employment.incomeSources }),
+        ...(employment.occupation !== undefined && { occupation: employment.occupation }),
+        ...(employment.designation !== undefined && { designation: employment.designation }),
+        ...(employment.employerName !== undefined && { employerName: employment.employerName }),
+        ...(employment.incomeFrequency !== undefined && { incomeFrequency: employment.incomeFrequency }),
+        ...(employment.totalMonthlyIncome !== undefined && { totalMonthlyIncome: employment.totalMonthlyIncome }),
+        ...(employment.srcfundsOtherDescription !== undefined && {
+          srcfundsOtherDescription: employment.srcfundsOtherDescription,
+        }),
+      });
+    }
+
+    await audit({
+      actorId: String(agentId),
+      action: 'agent.client.update_details',
+      resourceType: 'user',
+      resourceId: String(clientUserId),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: {
+        cellPhoneUpdated: !!cellPhone,
+        residentialUpdated: !!residentialAddress,
+        postalUpdated: !!postalAddress,
+        contactUpdated: !!contact,
+        employmentUpdated: !!employment,
+      },
+    });
+
+    logger.info('Agent updated client details', { agentId, clientUserId });
+
+    return res.json({ success: true, message: 'Client details updated successfully' });
+  } catch (error) {
+    logger.error('Error updating client details', { err: error, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'internal_error' });
   }
 });

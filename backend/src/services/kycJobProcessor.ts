@@ -3,6 +3,41 @@ import { AppDataSource } from '../config/typeorm.ops';
 import { runKyc, type ManualIdentityData } from './kyc';
 import { sendKycCompletionEmail } from './email';
 import { KycSystemException, KycBusinessException, isSystemError } from './kycErrors';
+import { shouldSendClientEmail } from './featureFlags';
+
+/**
+ * Serialises a KYC error into structured JSON so the frontend can render rich,
+ * per-document failure details. Falls back to the plain error message for
+ * non-document-validation errors or if JSON would exceed the DB column limit.
+ */
+function buildFailureNotes(error: any): string {
+  if (error.code === 'document_validation_failed' && error.details) {
+    const documents: Record<string, {
+      confidence: number;
+      errors: string[];
+      warnings: string[];
+      hints: string[];
+      documentType?: string;
+    }> = {};
+
+    for (const [role, result] of Object.entries(error.details as Record<string, any>)) {
+      documents[role] = {
+        confidence: result.confidence ?? 0,
+        errors: (result.errors as string[] | undefined) ?? [],
+        warnings: (result.warnings as string[] | undefined) ?? [],
+        hints: (result.hints as string[] | undefined) ?? [],
+        ...(result.documentType ? { documentType: result.documentType } : {}),
+      };
+    }
+
+    const json = JSON.stringify({ type: 'document_validation_failed', documents });
+    if (json.length <= 1900) return json;
+    // If the full details are too long, fall back to a short plain-text summary
+    const roleList = Object.keys(documents).join(', ');
+    return `Document validation failed for: ${roleList}. Check each document and re-upload.`;
+  }
+  return error.message || 'Verification failed';
+}
 
 export interface KycJobData {
   kycSessionId: number;
@@ -50,13 +85,17 @@ export async function processKycJob(job: Job<KycJobData>) {
     
     // Send completion email
     try {
-      await sendKycCompletionEmail({
-        email,
-        kycSessionId,
-        status: finalStatus,
-        passed: finalStatus === 'PASSED'
-      });
-      console.log(`[KYC Job] Email sent to ${email} for session ${kycSessionId}`);
+      if (await shouldSendClientEmail(email)) {
+        await sendKycCompletionEmail({
+          email,
+          kycSessionId,
+          status: finalStatus,
+          passed: finalStatus === 'PASSED'
+        });
+        console.log(`[KYC Job] Email sent to ${email} for session ${kycSessionId}`);
+      } else {
+        console.log(`[KYC Job] Client email suppressed (default address or toggle off) for session ${kycSessionId}`);
+      }
     } catch (emailError) {
       // Don't fail the job if email fails
       console.error(`[KYC Job] Failed to send email for session ${kycSessionId}:`, emailError);
@@ -71,20 +110,25 @@ export async function processKycJob(job: Job<KycJobData>) {
     if (error instanceof KycBusinessException) {
       console.log(`[KYC Job] Business exception for session ${kycSessionId}, failing immediately`);
       
+      const failureNotes = buildFailureNotes(error);
       await AppDataSource.query(
         'UPDATE kyc_sessions SET status=@0, notes=@1 WHERE id=@2',
-        ['FAILED', error.message, kycSessionId]
+        ['FAILED', failureNotes, kycSessionId]
       );
       
       try {
-        await sendKycCompletionEmail({
-          email,
-          kycSessionId,
-          status: 'FAILED',
-          passed: false,
-          reason: error.message
-        });
-        console.log(`[KYC Job] Failure email sent to ${email} for session ${kycSessionId}`);
+        if (await shouldSendClientEmail(email)) {
+          await sendKycCompletionEmail({
+            email,
+            kycSessionId,
+            status: 'FAILED',
+            passed: false,
+            reason: error.message
+          });
+          console.log(`[KYC Job] Failure email sent to ${email} for session ${kycSessionId}`);
+        } else {
+          console.log(`[KYC Job] Client email suppressed (default address or toggle off) for session ${kycSessionId}`);
+        }
       } catch (emailError) {
         console.error(`[KYC Job] Failed to send failure email for session ${kycSessionId}:`, emailError);
       }
@@ -111,17 +155,21 @@ export async function processKycJob(job: Job<KycJobData>) {
       
       await AppDataSource.query(
         'UPDATE kyc_sessions SET status=@0, notes=@1 WHERE id=@2',
-        ['FAILED', error.message || 'Verification failed', kycSessionId]
+        ['FAILED', buildFailureNotes(error), kycSessionId]
       );
       
       try {
-        await sendKycCompletionEmail({
-          email,
-          kycSessionId,
-          status: 'FAILED',
-          passed: false,
-          reason: error.message || 'Verification failed'
-        });
+        if (await shouldSendClientEmail(email)) {
+          await sendKycCompletionEmail({
+            email,
+            kycSessionId,
+            status: 'FAILED',
+            passed: false,
+            reason: error.message || 'Verification failed'
+          });
+        } else {
+          console.log(`[KYC Job] Client email suppressed (default address or toggle off) for session ${kycSessionId}`);
+        }
       } catch (emailError) {
         console.error(`[KYC Job] Failed to send failure email for session ${kycSessionId}:`, emailError);
       }
@@ -158,18 +206,22 @@ export async function onJobFailed(job: Job, err: Error) {
       `UPDATE kyc_sessions 
        SET status=@0, notes=@1 
        WHERE id=@2 AND status != 'FAILED'`,
-      ['FAILED', `Processing failed after ${job.attemptsMade} attempts: ${err.message}`, job.data.kycSessionId]
+      ['FAILED', buildFailureNotes({ message: `Processing failed after ${job.attemptsMade} attempts: ${err.message}`, code: (err as any).code, details: (err as any).details }), job.data.kycSessionId]
     );
     
     // Send failure email if not already sent
     try {
-      await sendKycCompletionEmail({
-        email: job.data.email,
-        kycSessionId: job.data.kycSessionId,
-        status: 'FAILED',
-        passed: false,
-        reason: `Verification failed after multiple attempts. Please try again or contact support.`
-      });
+      if (await shouldSendClientEmail(job.data.email)) {
+        await sendKycCompletionEmail({
+          email: job.data.email,
+          kycSessionId: job.data.kycSessionId,
+          status: 'FAILED',
+          passed: false,
+          reason: `Verification failed after multiple attempts. Please try again or contact support.`
+        });
+      } else {
+        console.log(`[KYC Job] Client email suppressed (default address or toggle off) for session ${job.data.kycSessionId}`);
+      }
     } catch (emailError) {
       console.error(`[KYC Job] Failed to send final failure email:`, emailError);
     }

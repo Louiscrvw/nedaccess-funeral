@@ -84,7 +84,8 @@ export interface Address {
 
 export interface EmploymentDetail {
   id: string;
-  employment_status?: string | null; // 'EMPLOYED' | 'SELF_EMPLOYED' | 'UNEMPLOYED' | 'RETIRED' | 'STUDENT'
+  income_sources?: string | null; // comma-separated keys e.g. "PERMANENT_EMPLOYEE,COMMISSION_EARNER"
+  employment_status?: string | null; // auto-derived; 'EMPLOYED' | 'SELF_EMPLOYED' | 'UNEMPLOYED' | 'RETIRED' | 'STUDENT'
   occupation?: string | null;
   designation?: string | null;
   employer_name?: string | null;

@@ -11,6 +11,7 @@ export interface EmploymentDetailsRow {
   id: number;
   user_id: number;
   employment_status: string | null;
+  income_sources: string | null;
   occupation: string | null;
   designation: string | null;
   employer_name: string | null;

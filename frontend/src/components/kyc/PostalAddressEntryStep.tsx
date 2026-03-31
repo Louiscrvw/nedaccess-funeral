@@ -13,7 +13,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { LookupsApi } from '../../lib/api';
 
-interface PostalAddressData {
+export interface PostalAddressData {
   postalType?: 'PO_BOX' | 'PRIVATE_BAG';
   postalIdentifier?: string;
   addressLine1: string;

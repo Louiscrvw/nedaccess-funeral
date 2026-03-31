@@ -1,4 +1,5 @@
 import { Router, type Router as ExpressRouter, type Request, type Response } from 'express';
+import { parseIncomeSources } from '../services/employmentService';
 import { z } from 'zod';
 import { requireIntegrationScopeOrRole } from '../middleware/auth';
 import { requireApiKey } from '../middleware/apiKey';
@@ -6,7 +7,7 @@ import { rateLimit } from '../middleware/rateLimit';
 import { validateAnswersAgainstSchema, validateEditAnswersRequest } from '../middleware/formSchemaValidator';
 import { logApiKeyRequest } from '../services/apiKeyLogger';
 import { fetchAllApplicationsForExport, applicationsToCSV } from '../services/csvExport';
-import { transformAnswers } from '../services/answerTransformer';
+import { transformAnswers, backfillAnswersFromSchema } from '../services/answerTransformer';
 import { getDocument, streamDocument, generateSignedUrl, getDocumentFilename } from '../services/documentDownloadService';
 import { logDocumentAccess, logDocumentAccessFailure } from '../services/documentAuditLog';
 import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
@@ -103,6 +104,20 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
     
     const detailsData = await getApplicationDetailsForIntegration(id);
 
+    // Backfill missing form fields with defaults so the response always
+    // contains every field defined in the schema, even unpopulated ones.
+    let answersToTransform = detailsData.answers;
+    try {
+      const { getActiveFormByProductId } = await import('../queries/forms');
+      const formRows = await getActiveFormByProductId(result[0]!.product_id);
+      if (formRows.length > 0 && formRows[0]?.json_schema) {
+        const schema = JSON.parse(formRows[0].json_schema);
+        answersToTransform = backfillAnswersFromSchema(detailsData.answers, schema);
+      }
+    } catch {
+      // If schema loading fails, fall back to raw answers (non-fatal)
+    }
+
     // Parse section_data JSON strings into objects
     const parsedSections = detailsData.sections.map((section: any) => {
       try {
@@ -118,7 +133,7 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
 
     const details = {
       application: result[0],
-      answers: transformAnswers(detailsData.answers),
+      answers: transformAnswers(answersToTransform),
       sections: parsedSections,
       documents: detailsData.documents,
       kyc: {
@@ -134,7 +149,14 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
         })),
       },
       addresses: detailsData.addresses || [],
-      employment: detailsData.employment[0] || null,
+      employment: (() => {
+        const raw = detailsData.employment[0] || null;
+        if (!raw) return null;
+        return {
+          ...raw,
+          income_sources: parseIncomeSources(raw.income_sources),
+        };
+      })(),
       contact: detailsData.contact[0] || null,
       snapshot: null,
     };
@@ -485,30 +507,13 @@ router.post(
 			// Send approval email
 			if (userEmail) {
 				try {
-					const { sendMail } = await import('../services/mailer');
-					const { renderApplicationApproved } = await import('../services/emailTemplates');
-					const { config } = await import('../config/config');
-					
-					const emailData: any = {
+					const { sendApplicationApproved } = await import('../services/notificationsService');
+					await sendApplicationApproved({
 						email: userEmail,
 						applicationId,
 						productName,
-						frontendUrl: config.urls.frontend || 'https://nedaccess.today-ww.net',
-					};
-					if (approved_amount) emailData.approvedAmount = `N$ ${approved_amount.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-					if (interest_rate) emailData.interestRate = interest_rate.toString();
-					if (loan_term_months) emailData.loanTerm = loan_term_months.toString();
-					if (monthly_payment) emailData.monthlyPayment = `N$ ${monthly_payment.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-					
-					const emailContent = await renderApplicationApproved(emailData);
-					
-					await sendMail({
-						to: userEmail,
-						subject: emailContent.subject,
-						html: emailContent.html,
-						text: emailContent.text,
+						...(approved_amount ? { adminNotes: `Approved amount: N$ ${approved_amount.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` } : {}),
 					});
-					
 					console.log(`[INTEGRATION] Approval email sent to ${userEmail} for application ${applicationId}`);
 				} catch (emailErr) {
 					console.error('[INTEGRATION] Failed to send approval email:', emailErr);

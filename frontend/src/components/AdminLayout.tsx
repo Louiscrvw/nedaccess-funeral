@@ -36,6 +36,8 @@ export function AdminLayout({ children }: PropsWithChildren) {
     ...(showAWSConfig ? [{ label: 'SFTP Config', path: '/admin/sftp-configurations' }] : []),
     ...(showAWSConfig ? [{ label: 'AWS Credentials', path: '/admin/aws-credentials' }] : []),
     ...(showAWSConfig ? [{ label: 'Email Credentials', path: '/admin/email-credentials' }] : []),
+    ...(showAWSConfig ? [{ label: 'Notifications Config', path: '/admin/notifications-config' }] : []),
+    ...(showAWSConfig ? [{ label: 'Email Testing', path: '/admin/email-testing' }] : []),
     ...(showAWSConfig ? [{ label: 'AWS Configuration', path: '/admin/aws-config' }] : []),
     ...(showAWSConfig ? [{ label: 'System Settings', path: '/admin/system-settings' }] : []),
     ...(showAPIKeys ? [{ label: 'API Keys', path: '/admin/api-keys' }] : []),
@@ -48,7 +50,7 @@ export function AdminLayout({ children }: PropsWithChildren) {
         {adminNav.map((item) => (
           <ListItemButton
             key={item.path}
-            selected={location.pathname.startsWith(item.path)}
+            selected={location.pathname === item.path}
             onClick={() => {
               navigate(item.path);
               if (isMobile) setSidebarOpen(false);

@@ -224,7 +224,8 @@ export async function listUsersForReport(params: {
 	const sql = `
 		SELECT u.id, u.email, u.cell_phone, u.roles, u.created_at,
 			${kycStatusExpr} AS kyc_status,
-			u.kyc_valid_until
+			u.kyc_valid_until,
+			u.account_locked_until
 		${baseFrom}
 		${whereSql}
 		ORDER BY u.created_at DESC

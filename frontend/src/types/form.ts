@@ -129,7 +129,8 @@ export interface FormatOptions {
  */
 export interface FieldBase {
   key: string;                                    // Unique field identifier within section
-  label: string;                                  // Display label
+  label: string;                                  // Display label (shown to regular users)
+  agentLabel?: string;                            // Alternative label shown to agents/admins instead of label
   type: 'text' | 'alphanumeric' | 'numeric' | 'boolean' | 'dropdown' | 'date' | 'signature';
   required?: boolean;                             // Explicitly required
   visibleWhen?: VisibilityCondition;              // Condition for field visibility
@@ -143,6 +144,7 @@ export interface FieldBase {
   format?: FieldFormat;                           // Display/input format specification
   formatOptions?: FormatOptions;                  // Configuration for the specified format
   apiConfig?: FieldApiConfig;                     // API orchestration configuration
+  maxAge?: number;                                // For date fields: max allowed age in years (blocks repeater save if exceeded)
 }
 
 /**
@@ -157,6 +159,7 @@ export interface BaseSection {
   visibleWhen?: VisibilityCondition;    // Condition for section visibility
   fields: FieldBase[];                  // Fields in this section
   apiConfig?: SectionApiConfig;         // API orchestration configuration
+  previewOnly?: boolean;                // If true, section is hidden during form editing and only shown at the review step
 }
 
 /**
@@ -190,5 +193,11 @@ export interface DocumentDefinition {
   required: boolean;      // Whether document is required
   accept?: string[];      // Accepted file types
   maxSizeMB?: number;     // Maximum file size in MB
+  ocr?: {
+    enabled?: boolean;
+    mode?: string;
+    triggerState?: string;
+    queries?: Array<{ alias: string; text: string }>;
+  };
 }
 

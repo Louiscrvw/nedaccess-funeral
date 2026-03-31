@@ -315,7 +315,7 @@ async function saveVerificationResult(
   result: IncomeVerificationResult,
   incomeType: string
 ): Promise<number> {
-  // Check for existing verification to prevent duplicates
+  // Check for existing verification — UPDATE it on resubmission rather than leaving stale data
   if (documentOcrId) {
     const existing = await AppDataSource.query(
       `SELECT id FROM income_verifications 
@@ -325,7 +325,41 @@ async function saveVerificationResult(
     );
     
     if (existing && existing.length > 0) {
-      console.log(`[INCOME_VERIFY] Verification already exists for app ${applicationId}, doc ${documentOcrId} (id=${existing[0].id})`);
+      console.log(`[INCOME_VERIFY] Updating existing verification for app ${applicationId}, doc ${documentOcrId} (id=${existing[0].id})`);
+      await AppDataSource.query(
+        `UPDATE income_verifications SET
+           income_type        = @0,
+           declared_income    = @1,
+           extracted_average  = @2,
+           variance_percent   = @3,
+           monthly_credits    = @4,
+           detected_bank      = @5,
+           name_match_status  = @6,
+           declared_name      = @7,
+           extracted_name     = @8,
+           status             = @9,
+           flags              = @10,
+           raw_table_data     = @11,
+           all_transactions   = @12,
+           updated_at         = GETUTCDATE()
+         WHERE id = @13`,
+        [
+          incomeType,
+          result.declaredIncome,
+          result.extractedAverage,
+          result.variancePercent,
+          JSON.stringify(result.monthlyCredits),
+          result.detectedBank,
+          result.nameMatch.match ? 'MATCH' : 'MISMATCH',
+          result.nameMatch.declared,
+          result.nameMatch.extracted,
+          result.status,
+          JSON.stringify(result.flags),
+          result.rawTableBlocks ? JSON.stringify(result.rawTableBlocks) : null,
+          JSON.stringify(result.rawTransactions),
+          existing[0].id,
+        ]
+      );
       return existing[0].id;
     }
   }
@@ -565,6 +599,27 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
         incomeType: appData.incomeType,
       },
     });
+
+    // Run form-defined calculated fields so they are always populated after OCR,
+    // catching any applications that were submitted before the submission-time trigger was live.
+    setImmediate(async () => {
+      try {
+        const { fetchFormByProductId } = await import('./forms');
+        const { collectCurrentAnswers } = await import('./validation');
+        const { computeCalculatedFields } = await import('./calculatedFields');
+        const { applications: QAppsCalc } = await import('../queries');
+        const productIdCalc = await QAppsCalc.getApplicationProductIdOnly(applicationId);
+        if (productIdCalc) {
+          const formCalc = await fetchFormByProductId(Number(productIdCalc));
+          if (formCalc) {
+            const dataCalc = await collectCurrentAnswers(applicationId);
+            await computeCalculatedFields(applicationId, formCalc, dataCalc.scalars);
+          }
+        }
+      } catch (calcErr: any) {
+        console.warn(`[INCOME_VERIFY] Calculated fields post-verification failed for app ${applicationId}:`, calcErr?.message);
+      }
+    });
     
     return result;
     
@@ -786,10 +841,32 @@ export async function verifyIncomeFromOcrResults(
     // Store verification status in application answers for workflow auto-transition
     const { upsertApplicationAnswer } = await import('../queries/applicationAnswers');
     await upsertApplicationAnswer(applicationId, 'verification.status', status);
-    
+
+    // Always sync flags answer so that a resubmission that passes clears old flags
+    await upsertApplicationAnswer(applicationId, 'verification.flags', JSON.stringify(flags));
+
+    // Run form-defined calculated fields so they are always populated after OCR,
+    // catching any applications that were submitted before the submission-time trigger was live.
+    setImmediate(async () => {
+      try {
+        const { fetchFormByProductId } = await import('./forms');
+        const { collectCurrentAnswers } = await import('./validation');
+        const { computeCalculatedFields } = await import('./calculatedFields');
+        const { applications: QAppsCalc } = await import('../queries');
+        const productIdCalc = await QAppsCalc.getApplicationProductIdOnly(applicationId);
+        if (productIdCalc) {
+          const formCalc = await fetchFormByProductId(Number(productIdCalc));
+          if (formCalc) {
+            const dataCalc = await collectCurrentAnswers(applicationId);
+            await computeCalculatedFields(applicationId, formCalc, dataCalc.scalars);
+          }
+        }
+      } catch (calcErr: any) {
+        console.warn(`[INCOME_VERIFY] Calculated fields post-verification failed for app ${applicationId}:`, calcErr?.message);
+      }
+    });
+
     if (status === 'FLAGGED') {
-      // Store flags for email notification and frontend display
-      await upsertApplicationAnswer(applicationId, 'verification.flags', JSON.stringify(flags));
 
       // Determine product key — some products are flag-only and must not be pushed back
       const { transitionWorkflow } = await import('./workflow');

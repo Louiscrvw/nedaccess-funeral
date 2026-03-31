@@ -130,6 +130,7 @@ pm2 delete ocr-worker-staging >/dev/null 2>&1 || true
 pm2 delete textract-polling-worker-staging >/dev/null 2>&1 || true
 pm2 delete textract-worker-staging >/dev/null 2>&1 || true
 pm2 start ecosystem.config.js
+pm2 restart kyc-worker-staging >/dev/null 2>&1 || true
 pm2 save
 echo "[REMOTE] Waiting 5 seconds for server to start..."
 sleep 5

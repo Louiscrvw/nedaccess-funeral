@@ -317,8 +317,8 @@ export async function transitionWorkflow(params: {
               clientName,
               requestedAmount,
               productName,
-              cdeDecision,
-              cdeRecommendedAmount: cdeAmount,
+              ...(cdeDecision ? { cdeDecision } : {}),
+              ...(cdeAmount !== undefined ? { cdeRecommendedAmount: cdeAmount } : {}),
             });
           }
         } catch (emailErr) {
@@ -348,20 +348,24 @@ export async function transitionWorkflow(params: {
               const clientName = identity.length 
                 ? `${identity[0].first_name} ${identity[0].last_name}`
                 : 'Valued Client';
-              
-              const { sendClientApprovalNotification } = await import('./clientApprovalNotification');
-              await sendClientApprovalNotification({
-                applicationId: params.applicationId!,
-                clientEmail: user[0].email,
-                clientName,
-                approvedAmount: offer.approved_amount ?? 0,
-                requestedAmount: parseFloat(answers['loan_details.loan_amount'] || '0'),
-                interestRate: offer.interest_rate ?? 0,
-                loanTermMonths: offer.loan_term_months ?? 0,
-                monthlyPayment: offer.monthly_payment ?? 0,
-              });
-              
-              console.log(`[WORKFLOW] Sent client approval email for app ${params.applicationId}`);
+
+              const { shouldSendClientEmail } = await import('./featureFlags');
+              if (await shouldSendClientEmail(user[0].email)) {
+                const { sendClientApprovalNotification } = await import('./clientApprovalNotification');
+                await sendClientApprovalNotification({
+                  applicationId: params.applicationId!,
+                  clientEmail: user[0].email,
+                  clientName,
+                  approvedAmount: offer.approved_amount ?? 0,
+                  requestedAmount: parseFloat(answers['loan_details.loan_amount'] || '0'),
+                  interestRate: offer.interest_rate ?? 0,
+                  loanTermMonths: offer.loan_term_months ?? 0,
+                  monthlyPayment: offer.monthly_payment ?? 0,
+                });
+                console.log(`[WORKFLOW] Sent client approval email for app ${params.applicationId}`);
+              } else {
+                console.log(`[WORKFLOW] Client approval email suppressed (default address or toggle off) for app ${params.applicationId}`);
+              }
             }
           }
         } catch (emailErr) {
@@ -492,6 +496,12 @@ async function sendWorkflowTransitionEmail(params: {
   
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+    const { isClientEmailsEnabled, isDefaultClientEmail } = await import('./featureFlags');
+    if (!(await isClientEmailsEnabled())) {
+      console.log(`[WORKFLOW_EMAIL] Client emails suppressed by system setting (application ${applicationId}, state ${toState})`);
+      return;
+    }
     
     // Get application and user details
     const appRows = await AppDataSource.query(
@@ -509,6 +519,11 @@ async function sendWorkflowTransitionEmail(params: {
     }
     
     const { email, product_name: productName } = appRows[0];
+
+    if (await isDefaultClientEmail(email)) {
+      console.log(`[WORKFLOW_EMAIL] Suppressing email to default address for application ${applicationId}`);
+      return;
+    }
     
     // Import email functions dynamically to avoid circular dependencies
     const emailModule = await import('./email');

@@ -75,7 +75,9 @@ function NotificationItem({ notification, onClose }: NotificationItemProps) {
       }
     >
       <AlertTitle sx={{ fontWeight: 600 }}>{title}</AlertTitle>
-      {message}
+      <Box component="span" sx={{ whiteSpace: 'pre-line', display: 'block' }}>
+        {message}
+      </Box>
       
       {actions && actions.length > 0 && (
         <Stack direction="row" spacing={1} sx={{ mt: 1 }}>

@@ -711,7 +711,14 @@ export async function listAgentClients(
 	let sql = `SELECT
 			u.id,
 			u.email,
-			u.cell_phone,
+			COALESCE(
+				u.cell_phone,
+				CASE
+					WHEN cd.mobile_country_code IS NOT NULL AND cd.mobile_number IS NOT NULL
+					THEN cd.mobile_country_code + cd.mobile_number
+					ELSE NULL
+				END
+			) as cell_phone,
 			u.onboarded_by_agent_id,
 			u.kyc_status,
 			CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
@@ -723,6 +730,7 @@ export async function listAgentClients(
 			i.last_name
 		FROM users u
 		LEFT JOIN identities i ON i.user_id = u.id
+		LEFT JOIN contact_details cd ON cd.user_id = u.id
 		WHERE u.onboarded_by_agent_id = @0
 			AND u.deleted_at IS NULL`;
 	
@@ -756,7 +764,14 @@ export async function searchUsersForAgent(searchQuery: string, agentId: number |
 			u.id,
 			CONCAT(ISNULL(u.first_name, ''), ' ', ISNULL(u.last_name, '')) as client_name,
 			u.email as client_email,
-			u.cell_phone as client_phone,
+			COALESCE(
+				u.cell_phone,
+				CASE
+					WHEN cd.mobile_country_code IS NOT NULL AND cd.mobile_number IS NOT NULL
+					THEN cd.mobile_country_code + cd.mobile_number
+					ELSE NULL
+				END
+			) as client_phone,
 			u.kyc_status,
 			u.onboarded_by_agent_id,
 			i.id_number as client_id_number,
@@ -769,13 +784,15 @@ export async function searchUsersForAgent(searchQuery: string, agentId: number |
 			END as link_status
 		FROM users u
 		LEFT JOIN identities i ON u.id = i.user_id
+		LEFT JOIN contact_details cd ON cd.user_id = u.id
 		WHERE 
 			u.deleted_at IS NULL
 			AND (u.email LIKE @0
 			OR u.cell_phone LIKE @0
 			OR u.first_name LIKE @0
 			OR u.last_name LIKE @0
-			OR i.id_number LIKE @0)
+			OR i.id_number LIKE @0
+			OR (cd.mobile_country_code + cd.mobile_number) LIKE @0)
 		ORDER BY 
 			CASE WHEN u.onboarded_by_agent_id = @1 THEN 0 ELSE 1 END,
 			u.created_at DESC`,
