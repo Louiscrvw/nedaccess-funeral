@@ -275,7 +275,7 @@ router.post('/agents/kyc/run', requireAuth, requireRole('agent', 'admin', 'ops')
     });
 
     if (result.status === 'ERROR') {
-      return res.status(500).json(result);
+      return res.status(400).json(result);
     }
     
     return res.json(result);

@@ -1,7 +1,8 @@
 import { AssumeRoleCommand } from '@aws-sdk/client-sts';
 import { env } from '../config/env';
-import { getSTS } from '../config/aws'; // Fixed: use async getter
+import { getSTS } from '../config/aws';
 import { retryWithBackoff, getAwsErrorMessage } from '../utils/awsErrorHandler';
+import { getLivenessExternalId } from './awsConfig';
 
 export async function issueLivenessCreationCreds() {
   if (!env.LIVENESS_STS_ROLE_ARN) {
@@ -24,7 +25,8 @@ export async function issueLivenessCreationCreds() {
       ],
     } as const;
 
-    const sts = await getSTS(); // Fixed: use async getter
+    const sts = await getSTS();
+    const externalId = await getLivenessExternalId();
     const out = await retryWithBackoff(
       async () => {
         return await sts.send(
@@ -32,7 +34,7 @@ export async function issueLivenessCreationCreds() {
             RoleArn: env.LIVENESS_STS_ROLE_ARN,
             RoleSessionName: `liveness-backend-create-${Date.now()}`,
             DurationSeconds: duration,
-            // Rely on base role permissions; no session policy overlay
+            ...(externalId && { ExternalId: externalId }),
           })
         );
       },
@@ -102,7 +104,8 @@ export async function issueLivenessTempCreds(sessionId: string) {
       ],
     };
     
-    const sts = await getSTS(); // Fixed: use async getter
+    const sts = await getSTS();
+    const externalId = await getLivenessExternalId();
     const out = await retryWithBackoff(
       async () => {
         return await sts.send(
@@ -110,8 +113,7 @@ export async function issueLivenessTempCreds(sessionId: string) {
             RoleArn: env.LIVENESS_STS_ROLE_ARN,
             RoleSessionName: `liveness-${sessionId}`,
             DurationSeconds: duration,
-            // Rely on base role permissions; no session policy overlay
-            // ExternalId: 'verifytoday-liveness-session',
+            ...(externalId && { ExternalId: externalId }),
           })
         );
       },

@@ -943,6 +943,10 @@ export const KycApi = {
   // Generate PDF certificate (after PASSED)
   certificate: (sessionId: number | string) => api.post(`/kyc/sessions/${sessionId}/certificate`),
 
+  // Download generated certificate PDF as blob
+  downloadCertificate: (userId: number | string) =>
+    api.get(`/certificates/download/${userId}`, { responseType: 'blob' }),
+
   // Pre-compute face comparisons in the background after liveness passes.
   // Fire-and-forget: always returns 202; errors are swallowed by the backend.
   precomputeFaceMatch: (sessionId: number | string) =>
@@ -1829,6 +1833,10 @@ export const AdminApi = {
   }) => 
     api.patch(`/admin/products/${productId}/visibility`, data),
 
+  // Product Notification Settings
+  getProductNotificationSettings: () =>
+    api.get('/admin/products/notification-settings'),
+
   // Notifications
   sendNotification: (body: any) => api.post('/admin/notifications', body),
   sendNotificationsBulk: (body: any) => api.post('/admin/notifications/bulk', body),
@@ -2000,6 +2008,8 @@ export const AdminApi = {
     api.get<{ scenarios: { scenario: string; category: string; label: string; description: string }[] }>('/admin/email-tests/scenarios'),
   sendEmailTest: (payload: { scenario: string; email: string }) =>
     api.post<{ ok: boolean; scenario: string; email: string; sentAt: string }>('/admin/email-tests/send', payload),
+  sendCustomEmailTest: (payload: { to: string; subject: string; html: string; text?: string; cc?: string[]; bcc?: string[] }) =>
+    api.post<{ ok: boolean; success: boolean; messageId?: string; sentAt: string }>('/admin/email-tests/send-custom', payload),
 
   // Notifications API provider config
   listNotificationsConfig: () =>

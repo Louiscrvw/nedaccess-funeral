@@ -578,7 +578,7 @@ export function DashboardPage() {
               {kycStatusLoading 
                 ? 'Loading verification status...'
                 : isVerified 
-                  ? `Your identity has been successfully verified${kycStatusData?.lastPassedAt ? ` on ${formatDateDMY(kycStatusData.lastPassedAt)}` : ''}. You can now apply for Nedbank Namibia banking products.`
+                  ? `Your identity has been successfully verified${kycStatusData?.passedAt ? ` on ${formatDateDMY(kycStatusData.passedAt)}` : ''}. You can now apply for Nedbank Namibia banking products.`
                   : (kycStatusData?.kycStatus === 'PASSED' && !kycStatusData?.hasIdentity)
                     ? 'Your verification status shows as passed, but identity data is missing. Please retry verification.'
                     : hasFailed

@@ -33,15 +33,7 @@ export const config = {
     refreshExpiresIn: env.JWT_REFRESH_EXPIRES_IN,
   },
 
-  keycloak: {
-    baseUrl: env.KEYCLOAK_BASE_URL || '',
-    realm: env.KEYCLOAK_REALM || '',
-    frontendClientId: env.KEYCLOAK_FRONTEND_CLIENT_ID || '',
-    frontendClientSecret: env.KEYCLOAK_FRONTEND_CLIENT_SECRET || '',
-    forgotPasswordUrl: env.PAYTODAY_FORGOT_PASSWORD_URL || '',
-    businessApiUrl: env.PAYTODAY_BUSINESS_API_URL || '',
-    vi: env.PAYTODAY_VI || '',
-  },
+  // Keycloak/PayToday config now read from system_settings via getKeycloakConfig()
 
   // Email (generic API + optional SMTP/SendGrid compatibility fields)
   email: {

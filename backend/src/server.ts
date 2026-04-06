@@ -41,6 +41,17 @@ function validateSecurityConfig(): void {
     console.warn('   Consider using a longer secret (64+ characters) for enhanced security');
   }
 
+  if (env.JWT_SECRET_PREVIOUS) {
+    if (env.JWT_SECRET_PREVIOUS.length < 32) {
+      console.error('❌ SECURITY ERROR: JWT_SECRET_PREVIOUS must be at least 32 characters long');
+      process.exit(1);
+    }
+    if (env.JWT_SECRET_PREVIOUS === env.JWT_SECRET) {
+      console.warn('⚠️  WARNING: JWT_SECRET_PREVIOUS is identical to JWT_SECRET — rotation has no effect');
+    }
+    console.log('🔑 JWT key rotation active: JWT_SECRET_PREVIOUS is set, old tokens will still verify');
+  }
+
   console.log('✅ Security configuration validated');
 }
 

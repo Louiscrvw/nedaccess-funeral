@@ -18,6 +18,7 @@ import {
   CircularProgress as MuiCircularProgress
 } from '@mui/material';
 import type { Theme } from '@mui/material/styles';
+import { useIsMobile } from '../../hooks/useResponsive';
 import { useKycSession } from '../../hooks/useKycSession';
 import { useKycPolling } from '../../hooks/useKycPolling';
 import { useKycStatus } from '../../hooks/useKycStatus';
@@ -435,6 +436,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   const user = useAuthStore(s => s.user);
   const setKycPassed = () => {};
   const session = useKycSession(setKycPassed);
+
+  const isMobile = useIsMobile();
 
   // Camera availability check — null while checking, true/false once known
   const [cameraAvailable, setCameraAvailable] = useState<boolean | null>(null);
@@ -946,6 +949,16 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             </Stack>
           </Stack>
         </Card>
+        {cameraAvailable === true && !isMobile && (
+          <Alert severity="warning" icon={<PhoneAndroid />} sx={{ borderRadius: 2, mb: 2 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 0.5 }}>
+              For best results, use your phone camera
+            </Typography>
+            <Typography variant="body2">
+              Phone cameras produce higher quality images that are more likely to pass verification on the first attempt. You will be given the option to switch to your phone in the next steps.
+            </Typography>
+          </Alert>
+        )}
         {!kycAutomatedEnabled && (
           <Alert severity="info" sx={{ borderRadius: 2, mb: 2 }}>
             <Typography variant="body2">
@@ -990,12 +1003,26 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
               try {
                 const { data } = await KycApi.getCurrentSession();
                 if (data?.documents) {
-                  session.hydrateUploadedDocs({
+                  const docIds = {
                     id_front: data.documents.idFront,
                     id_back:  data.documents.idBack,
                     selfie:   data.documents.selfie,
                     id_hold:  data.documents.idHold,
-                  });
+                  };
+                  session.hydrateUploadedDocs(docIds);
+
+                  const images: Record<string, string> = {};
+                  for (const [key, docId] of Object.entries(docIds)) {
+                    if (docId) {
+                      try {
+                        const { data: blob } = await KycApi.viewDocument(docId);
+                        images[key] = URL.createObjectURL(blob);
+                      } catch { /* non-fatal */ }
+                    }
+                  }
+                  if (Object.keys(images).length > 0) {
+                    session.hydrateUploadedImages(images);
+                  }
                 }
               } catch {
                 // Non-fatal — backend guard will provide a clear error at submit time
@@ -1090,32 +1117,28 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           </Button>
         )}
 
-        {/* Use phone instead */}
-        {cameraAvailable !== null && (
+        {/* Use phone instead — hidden when already on a phone */}
+        {cameraAvailable !== null && !isMobile && (
           <Box sx={{ mt: 2 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1 }}>
               <Box sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, whiteSpace: 'nowrap' }}>
-                no camera on this device?
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                Recommended: use your phone camera
               </Typography>
               <Box sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
             </Box>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center', mb: 1.5 }}>
+              Phone cameras capture sharper images, improving verification accuracy.
+            </Typography>
             <Button
-              variant="outlined"
+              variant="contained"
               fullWidth
               size="large"
               startIcon={<PhoneAndroid />}
               onClick={() => setShowMobileHandoff(true)}
               sx={{
                 py: 1.5,
-                borderStyle: 'dashed',
-                borderColor: 'primary.main',
-                color: 'primary.main',
                 fontWeight: 600,
-                '&:hover': {
-                  borderStyle: 'solid',
-                  bgcolor: 'primary.main' + '08',
-                }
               }}
             >
               Use my phone instead
@@ -1270,6 +1293,14 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             Learn more about AWS Privacy Policy
           </Link>
         </Box>
+
+        {cameraAvailable === true && !isMobile && (
+          <Alert severity="info" icon={<PhoneAndroid />} sx={{ mb: 2, borderRadius: 2 }}>
+            <Typography variant="body2">
+              <strong>Tip:</strong> For the best chance of passing verification, use your phone camera to capture your documents and selfie. You'll see the option on the next step.
+            </Typography>
+          </Alert>
+        )}
 
         <FormControlLabel
           control={
@@ -2141,16 +2172,19 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             fullWidth
             onClick={async () => {
               try {
-                // Issue certificate and try to open if a path is returned
                 const sid = (session as any).sessionId;
-                if (!sid) return;
-                const { data } = await (await import('../../lib/api')).KycApi.certificate(sid);
-                const filePath = (data && (data as any).filePath) ? (data as any).filePath : null;
-                if (filePath && typeof window !== 'undefined') {
-                  const base = (await import('../../lib/api')).api.defaults.baseURL || '';
-                  const url = filePath.startsWith('http') ? filePath : `${base}${filePath.startsWith('/') ? '' : '/'}${filePath}`;
-                  window.open(url, '_blank');
-                }
+                if (!sid || !user?.id) return;
+                const { KycApi } = await import('../../lib/api');
+                await KycApi.certificate(sid);
+                const { data: blob } = await KycApi.downloadCertificate(user.id);
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `kyc_certificate_${user.id}.pdf`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
               } catch {}
             }}
             sx={{ 

@@ -5,10 +5,10 @@ import { useAuthStore } from '../app/auth';
 
 interface KycStatusResponse {
   verified: boolean;
-  lastPassedAt?: string;
+  passedAt?: string;
+  validUntil?: string;
   maxAgeDays: number;
   kycStatus?: 'NONE' | 'PENDING' | 'PASSED' | 'FAILED';
-  kycValidUntil?: string;
   hasIdentity?: boolean;
 }
 
@@ -51,9 +51,9 @@ export function useKycStatus() {
     // Check if verified
     if (!kycStatusData.verified) return false;
     
-    // If no expiry date provided, check lastPassedAt with maxAgeDays
-    if (!kycStatusData.kycValidUntil && kycStatusData.lastPassedAt) {
-      const passedDate = new Date(kycStatusData.lastPassedAt);
+    // If no expiry date provided, check passedAt with maxAgeDays
+    if (!kycStatusData.validUntil && kycStatusData.passedAt) {
+      const passedDate = new Date(kycStatusData.passedAt);
       const maxAgeDays = kycStatusData.maxAgeDays || 90;
       const expiryDate = new Date(passedDate);
       expiryDate.setDate(expiryDate.getDate() + maxAgeDays);
@@ -61,9 +61,9 @@ export function useKycStatus() {
       return expiryDate > now;
     }
     
-    // Check if expired using kycValidUntil
-    if (kycStatusData.kycValidUntil) {
-      const expiryDate = new Date(kycStatusData.kycValidUntil);
+    // Check if expired using validUntil
+    if (kycStatusData.validUntil) {
+      const expiryDate = new Date(kycStatusData.validUntil);
       const now = new Date();
       return expiryDate > now;
     }
@@ -77,12 +77,10 @@ export function useKycStatus() {
     
     let expiryDate: Date | null = null;
     
-    // Use kycValidUntil if available
-    if (kycStatusData.kycValidUntil) {
-      expiryDate = new Date(kycStatusData.kycValidUntil);
-    } else if (kycStatusData.lastPassedAt) {
-      // Calculate expiry from lastPassedAt + maxAgeDays
-      const passedDate = new Date(kycStatusData.lastPassedAt);
+    if (kycStatusData.validUntil) {
+      expiryDate = new Date(kycStatusData.validUntil);
+    } else if (kycStatusData.passedAt) {
+      const passedDate = new Date(kycStatusData.passedAt);
       const maxAgeDays = kycStatusData.maxAgeDays || 90;
       expiryDate = new Date(passedDate);
       expiryDate.setDate(expiryDate.getDate() + maxAgeDays);

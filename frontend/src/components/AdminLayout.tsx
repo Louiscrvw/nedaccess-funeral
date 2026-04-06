@@ -30,7 +30,7 @@ export function AdminLayout({ children }: PropsWithChildren) {
     ...(showUsers ? [{ label: 'Users', path: '/admin/users' }] : []),
     ...(showUsers ? [{ label: 'Deleted Users', path: '/admin/deleted-users' }] : []),
     ...(showUsers ? [{ label: 'Agent Profile Fields', path: '/admin/agent-profile-fields' }] : []),
-    ...(showUsers ? [{ label: 'Product Visibility', path: '/admin/product-visibility' }] : []),
+    ...(showUsers ? [{ label: 'Product Configuration', path: '/admin/product-configuration' }] : []),
     { label: 'Notifications', path: '/admin/notifications' },
     ...(showSftpExports ? [{ label: 'SFTP Exports', path: '/admin/sftp-exports' }] : []),
     ...(showAWSConfig ? [{ label: 'SFTP Config', path: '/admin/sftp-configurations' }] : []),

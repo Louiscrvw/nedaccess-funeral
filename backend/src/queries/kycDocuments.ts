@@ -87,35 +87,54 @@ export async function getUserKycDocuments(userId: string | number) {
     `SELECT kd.id, kd.doc_key, kd.mime_type, kd.size_bytes, kd.created_at, kd.capture_metadata
      FROM kyc_documents kd
      WHERE kd.user_id = @0
-       AND kd.id IN (
+       AND (
          /* Docs attached to the single highest-priority session for this user */
-         SELECT all_refs.doc_id
-         FROM (
-           SELECT ks.id_front_doc_id AS doc_id, ks.id AS session_id
-             FROM kyc_sessions ks WHERE ks.user_id = @0 AND ks.id_front_doc_id IS NOT NULL
-           UNION ALL
-           SELECT ks.id_back_doc_id,  ks.id FROM kyc_sessions ks WHERE ks.user_id = @0 AND ks.id_back_doc_id  IS NOT NULL
-           UNION ALL
-           SELECT ks.selfie_doc_id,   ks.id FROM kyc_sessions ks WHERE ks.user_id = @0 AND ks.selfie_doc_id   IS NOT NULL
-           UNION ALL
-           SELECT ks.id_hold_doc_id,  ks.id FROM kyc_sessions ks WHERE ks.user_id = @0 AND ks.id_hold_doc_id  IS NOT NULL
-         ) all_refs
-         WHERE all_refs.session_id = (
-           /* Pick the best session: PASSED > PENDING_REVIEW > active (CREATED/PENDING/PROCESSING) */
-           SELECT TOP 1 s2.id
-           FROM kyc_sessions s2
-           WHERE s2.user_id = @0
-             AND s2.status IN ('PASSED', 'PENDING_REVIEW', 'CREATED', 'PENDING', 'PROCESSING')
-             AND (s2.id_front_doc_id IS NOT NULL OR s2.id_back_doc_id IS NOT NULL
-                  OR s2.selfie_doc_id IS NOT NULL OR s2.id_hold_doc_id IS NOT NULL)
-           ORDER BY
-             CASE s2.status
-               WHEN 'PASSED'         THEN 1
-               WHEN 'PENDING_REVIEW' THEN 2
-               ELSE                       3
-             END ASC,
-             s2.created_at DESC
+         kd.id IN (
+           SELECT all_refs.doc_id
+           FROM (
+             SELECT ks.id_front_doc_id AS doc_id, ks.id AS session_id
+               FROM kyc_sessions ks WHERE ks.user_id = @0 AND ks.id_front_doc_id IS NOT NULL
+             UNION ALL
+             SELECT ks.id_back_doc_id,  ks.id FROM kyc_sessions ks WHERE ks.user_id = @0 AND ks.id_back_doc_id  IS NOT NULL
+             UNION ALL
+             SELECT ks.selfie_doc_id,   ks.id FROM kyc_sessions ks WHERE ks.user_id = @0 AND ks.selfie_doc_id   IS NOT NULL
+             UNION ALL
+             SELECT ks.id_hold_doc_id,  ks.id FROM kyc_sessions ks WHERE ks.user_id = @0 AND ks.id_hold_doc_id  IS NOT NULL
+           ) all_refs
+           WHERE all_refs.session_id = (
+             /* Pick the best session: PASSED > PENDING_REVIEW > active (CREATED/PENDING/PROCESSING) */
+             SELECT TOP 1 s2.id
+             FROM kyc_sessions s2
+             WHERE s2.user_id = @0
+               AND s2.status IN ('PASSED', 'PENDING_REVIEW', 'CREATED', 'PENDING', 'PROCESSING')
+               AND (s2.id_front_doc_id IS NOT NULL OR s2.id_back_doc_id IS NOT NULL
+                    OR s2.selfie_doc_id IS NOT NULL OR s2.id_hold_doc_id IS NOT NULL)
+             ORDER BY
+               CASE s2.status
+                 WHEN 'PASSED'         THEN 1
+                 WHEN 'PENDING_REVIEW' THEN 2
+                 ELSE                       3
+               END ASC,
+               s2.created_at DESC
+           )
          )
+         /* KYC certificates are standalone (no session FK) — always include for this user */
+         OR kd.doc_key = 'kyc_certificate'
+         /* Liveness reference is linked via kyc_documents.kyc_session_id, not session FK columns */
+         OR (kd.doc_key = 'kyc_liveness_reference'
+             AND kd.kyc_session_id = (
+               SELECT TOP 1 s2.id
+               FROM kyc_sessions s2
+               WHERE s2.user_id = @0
+                 AND s2.status IN ('PASSED', 'PENDING_REVIEW', 'CREATED', 'PENDING', 'PROCESSING')
+               ORDER BY
+                 CASE s2.status
+                   WHEN 'PASSED'         THEN 1
+                   WHEN 'PENDING_REVIEW' THEN 2
+                   ELSE                       3
+                 END ASC,
+                 s2.created_at DESC
+             ))
        )
      ORDER BY kd.created_at DESC`,
     [userId]

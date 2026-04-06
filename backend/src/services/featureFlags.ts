@@ -70,6 +70,15 @@ export async function isKycAutomatedEnabled(): Promise<boolean> {
 }
 
 /**
+ * Check if liveness verification is enabled.
+ * Reads from system_settings.enable_liveness_verification.
+ * Defaults to true so liveness is required unless explicitly disabled.
+ */
+export async function isLivenessEnabled(): Promise<boolean> {
+  return isFeatureEnabled('enable_liveness_verification', true);
+}
+
+/**
  * Check if client-facing workflow/KYC emails are enabled.
  * When false, all automatic emails sent to clients on application and KYC state
  * transitions are suppressed. Internal/ops emails are never affected.

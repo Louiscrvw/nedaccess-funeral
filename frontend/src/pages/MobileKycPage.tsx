@@ -174,6 +174,13 @@ export default function MobileKycPage() {
     return () => { blobUrls.current.forEach(URL.revokeObjectURL); };
   }, []);
 
+  // Auto-submit PIN when all 4 digits are entered
+  useEffect(() => {
+    if (pin.every(d => d !== '') && pin.length === 4 && !pinLoading) {
+      handlePinSubmit();
+    }
+  }, [pin]);
+
   if (!tokenFromUrl) {
     return (
       <Container maxWidth="sm" sx={{ py: 6 }}>
@@ -374,13 +381,13 @@ export default function MobileKycPage() {
         <AppBar position="static" elevation={0} color="primary">
           <Toolbar><Typography variant="h6" fontWeight={700}>NedAccess KYC</Typography></Toolbar>
         </AppBar>
-        <Container maxWidth="sm" sx={{ py: 5 }}>
+        <Container maxWidth="sm" sx={{ py: 3 }}>
           <Fade in>
-            <Stack spacing={4}>
+            <Stack spacing={3}>
               {/* Icon header */}
-              <Stack alignItems="center" spacing={1.5}>
-                <Box sx={{ width: 80, height: 80, borderRadius: '50%', bgcolor: 'primary.main', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Lock sx={{ fontSize: 40, color: 'primary.contrastText' }} />
+              <Stack alignItems="center" spacing={1}>
+                <Box sx={{ width: 64, height: 64, borderRadius: '50%', bgcolor: 'primary.main', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Lock sx={{ fontSize: 32, color: 'primary.contrastText' }} />
                 </Box>
                 <Typography variant="h5" fontWeight={800} textAlign="center">Enter your PIN</Typography>
                 <Typography variant="body2" color="text.secondary" textAlign="center" sx={{ maxWidth: 280 }}>

@@ -64,9 +64,8 @@ const corsOptions = {
   origin: function (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) {
     const timestamp = new Date().toISOString();
     
-    // Allow requests with no origin (like mobile apps or curl requests)
+    // Allow requests with no origin (like mobile apps, curl, or bot probes)
     if (!origin) {
-      console.log(`🌐 [${timestamp}] CORS: No origin header - allowing request`);
       return callback(null, true);
     }
     

@@ -1,4 +1,4 @@
-import jwt, { SignOptions, Secret } from 'jsonwebtoken';
+import jwt, { SignOptions, Secret, VerifyOptions } from 'jsonwebtoken';
 import { env } from '../config/env';
 
 export type SessionClaims = { 
@@ -6,6 +6,22 @@ export type SessionClaims = {
   roles?: string[];
   sessionCreatedAt?: number; // Unix timestamp when session was first created
 };
+
+/**
+ * Verify a JWT using the current secret, falling back to JWT_SECRET_PREVIOUS
+ * if set. This enables zero-downtime key rotation: old tokens signed with
+ * the previous key continue to verify during the grace period.
+ */
+export function verifyWithFallback(token: string, options?: VerifyOptions): any {
+  try {
+    return jwt.verify(token, env.JWT_SECRET as Secret, options);
+  } catch (err) {
+    if (env.JWT_SECRET_PREVIOUS) {
+      return jwt.verify(token, env.JWT_SECRET_PREVIOUS as Secret, options);
+    }
+    throw err;
+  }
+}
 
 /**
  * Parse JWT expiration string (e.g., '1h', '5d', '30m') to milliseconds
@@ -45,7 +61,7 @@ export function signAccessToken(claims: SessionClaims): string {
 
 export function verifyAccessToken(token: string): SessionClaims | null {
   try {
-    return jwt.verify(token, env.JWT_SECRET) as SessionClaims;
+    return verifyWithFallback(token) as SessionClaims;
   } catch {
     return null;
   }
@@ -65,7 +81,7 @@ export function signRefreshToken(claims: SessionClaims): string {
 
 export function verifyRefreshToken(token: string): SessionClaims | null {
   try {
-    return jwt.verify(token, env.JWT_SECRET) as SessionClaims;
+    return verifyWithFallback(token) as SessionClaims;
   } catch {
     return null;
   }

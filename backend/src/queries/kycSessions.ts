@@ -1,5 +1,5 @@
 import { QueryRunner } from 'typeorm';
-import { runQuery, SqlParams } from './base';
+import { runQuery, SqlParams, withTransaction } from './base';
 
 /**
  * Get existing incomplete KYC sessions for a user
@@ -707,17 +707,39 @@ export async function countOldKycSessions(olderThanDate: Date) {
 }
 
 /**
- * Delete old KYC sessions
- * @param olderThanDate - Date threshold
- * @returns Delete result
+ * Delete old KYC sessions after clearing child references that block deletion.
+ * Uses a transaction to NULL out identities.kyc_session_id and delete
+ * certificate_registry rows before removing the sessions themselves.
+ * Other child tables (kyc_documents, kyc_reviews, etc.) use ON DELETE CASCADE.
  */
-export async function deleteOldKycSessions(olderThanDate: Date) {
-  return runQuery<any>(
-    `DELETE FROM kyc_sessions
-     WHERE status IN ('PASSED', 'FAILED', 'REJECTED')
-       AND updated_at < @0`,
-    [olderThanDate]
-  );
+export async function deleteOldKycSessions(olderThanDate: Date): Promise<number> {
+  return withTransaction(async (queryRunner) => {
+    const sessionFilter = `
+      SELECT id FROM kyc_sessions
+      WHERE status IN ('PASSED', 'FAILED', 'REJECTED')
+        AND updated_at < @0`;
+
+    await queryRunner.query(
+      `UPDATE identities SET kyc_session_id = NULL
+       WHERE kyc_session_id IN (${sessionFilter})`,
+      [olderThanDate]
+    );
+
+    await queryRunner.query(
+      `DELETE FROM certificate_registry
+       WHERE kyc_session_id IN (${sessionFilter})`,
+      [olderThanDate]
+    );
+
+    const result = await queryRunner.query(
+      `DELETE FROM kyc_sessions
+       WHERE status IN ('PASSED', 'FAILED', 'REJECTED')
+         AND updated_at < @0`,
+      [olderThanDate]
+    );
+
+    return result?.rowsAffected?.[0] ?? 0;
+  });
 }
 
 /**

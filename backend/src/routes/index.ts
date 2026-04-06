@@ -97,7 +97,7 @@ router.use('/admin', adminForms);
 router.use('/admin', adminAgentProfiles);
 router.use('/', uploads);
 router.use('/', auth);
-router.use('/', certificates);
+router.use('/certificates', certificates);
 router.use('/', publicVerify);
 router.use('/downloads', downloads);
 router.use('/admin', adminNotifications);

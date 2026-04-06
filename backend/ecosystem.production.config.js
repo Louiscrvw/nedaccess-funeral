@@ -28,6 +28,15 @@ module.exports = {
       env: {
         NODE_ENV: 'production'
       }
+    },
+    {
+      name: 'kyc-worker-production',
+      cwd: '/var/www/backend-production/current',
+      script: 'node dist/workers/kycWorker.js',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production'
+      }
     }
   ]
 };

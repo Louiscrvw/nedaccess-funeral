@@ -9,6 +9,7 @@ import { env } from '../config/env';
 import { audit } from '../services/audit';
 import { faceLivenessService } from '../services/faceLiveness';
 import { getAwsConfig } from '../services/awsConfig';
+import { isLivenessEnabled } from '../services/featureFlags';
 import { compareFaceBytes } from '../services/rekognition';
 
 const router = Router();
@@ -41,10 +42,10 @@ router.post('/kyc/liveness/start', requireAuth, async (req, res) => {
       }
     }
 
-    const bypassLiveness = await getAwsConfig('BYPASS_LIVELINESS', env.BYPASS_LIVELINESS);
+    const livenessFlag = await isLivenessEnabled();
     const confidenceThreshold = await getAwsConfig('LIVENESS_CONFIDENCE_THRESHOLD', env.LIVENESS_CONFIDENCE_THRESHOLD);
 
-    if (bypassLiveness) {
+    if (!livenessFlag) {
       const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
       const result = await QKycSessions.insertKycSessionForLiveness({
         userId,
@@ -155,10 +156,10 @@ router.get('/kyc/liveness/:kycSessionId/result', requireAuth, async (req, res) =
     if (!rows.length) return res.status(404).json({ error: 'session_not_found' });
     const kycRow = rows[0];
 
-    const bypassLiveness = await getAwsConfig('BYPASS_LIVELINESS', env.BYPASS_LIVELINESS);
+    const livenessFlag = await isLivenessEnabled();
     const confidenceThreshold = await getAwsConfig('LIVENESS_CONFIDENCE_THRESHOLD', env.LIVENESS_CONFIDENCE_THRESHOLD);
 
-    if (bypassLiveness) {
+    if (!livenessFlag) {
       await audit({
         actorId: req.user!.id,
         action: 'kyc.liveness.result.bypass',

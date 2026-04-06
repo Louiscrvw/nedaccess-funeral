@@ -2854,6 +2854,43 @@ router.get('/products/visibility', requireAuth, requireRole('admin', 'ops'), asy
   }
 });
 
+// GET /admin/products/notification-settings - List all products with notification settings
+router.get('/products/notification-settings', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const products = await QProducts.listProducts({});
+    const { productSettings: QProductSettings } = await import('../queries');
+    const settingsRows = await QProductSettings.getMultipleSettingsForAllProducts([
+      'backoffice_submission_enabled',
+      'backoffice_submission_emails',
+      'credit_team_emails',
+    ]);
+
+    const settingsMap: Record<number, Record<string, string>> = {};
+    for (const row of settingsRows) {
+      const pid = Number(row.product_id);
+      if (!settingsMap[pid]) settingsMap[pid] = {};
+      settingsMap[pid][row.setting_key] = row.setting_value;
+    }
+
+    const result = products.map((p: any) => {
+      const s = settingsMap[Number(p.id)] || {};
+      return {
+        id: p.id,
+        name: p.name,
+        product_key: p.key_slug || p.product_key,
+        backoffice_submission_enabled: s['backoffice_submission_enabled'] === 'true',
+        backoffice_submission_emails: s['backoffice_submission_emails'] ? JSON.parse(s['backoffice_submission_emails']) : [],
+        credit_team_emails: s['credit_team_emails'] ? JSON.parse(s['credit_team_emails']) : [],
+      };
+    });
+
+    res.json({ products: result });
+  } catch (err) {
+    logger.error('Failed to fetch product notification settings', { err, userId: req.user?.id, path: req.path });
+    res.status(500).json({ error: 'fetch_failed' });
+  }
+});
+
 // PATCH /admin/products/:id/visibility - Update product visibility
 router.patch('/products/:id/visibility', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   try {

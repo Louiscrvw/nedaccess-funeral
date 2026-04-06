@@ -69,14 +69,24 @@ export async function getAwsConfig(key: string, defaultValue?: any): Promise<any
     }
 
     const rows = await AppDataSource.query(
-      'SELECT TOP 1 config_value, value_type FROM aws_config WHERE config_key=@0',
+      'SELECT TOP 1 config_value, value_type, is_sensitive FROM aws_config WHERE config_key=@0',
       [key]
     );
 
     if (rows.length > 0) {
-      const parsedValue = parseConfigValue(rows[0].config_value, rows[0].value_type);
+      let rawValue = rows[0].config_value;
+
+      if (rows[0].is_sensitive && rawValue) {
+        try {
+          const { openSecret } = await import('./secrets');
+          rawValue = openSecret(rawValue);
+        } catch {
+          console.warn(`[AWS Config] Failed to decrypt sensitive value for "${key}", using raw value`);
+        }
+      }
+
+      const parsedValue = parseConfigValue(rawValue, rows[0].value_type);
       
-      // Cache the value
       configCache[key] = {
         value: parsedValue,
         timestamp: now
@@ -210,6 +220,15 @@ export async function refreshAwsConfigCache(): Promise<void> {
   });
 
   console.log('[AWS Config] Cache cleared');
+}
+
+/**
+ * Get the liveness ExternalId for AssumeRole confused deputy protection.
+ * Returns undefined when not configured, which omits ExternalId from the STS call.
+ */
+export async function getLivenessExternalId(): Promise<string | undefined> {
+  const val = await getAwsConfig('LIVENESS_EXTERNAL_ID');
+  return val && typeof val === 'string' && val.length > 0 ? val : undefined;
 }
 
 /**

@@ -463,6 +463,49 @@ export async function sendNewApplicationAdmin(opts: {
   });
 }
 
+// ─── Custom / raw email ───────────────────────────────────────────────────────
+
+export async function sendCustomEmail(opts: {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  cc?: string[];
+  bcc?: string[];
+}): Promise<{ success: boolean; messageId?: string }> {
+  const { baseUrl, apiKey } = await loadConfig();
+  const url = `${baseUrl}/email`;
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-API-Key': apiKey,
+    },
+    body: JSON.stringify({
+      to: opts.to,
+      subject: opts.subject,
+      html: opts.html,
+      text: opts.text,
+      cc: opts.cc || [],
+      bcc: opts.bcc || [],
+      attachments: [],
+    }),
+  });
+
+  if (!response.ok) {
+    let detail = '';
+    try {
+      detail = JSON.stringify(await response.json());
+    } catch {
+      detail = await response.text().catch(() => '');
+    }
+    throw new Error(`Custom email API error ${response.status}: ${detail}`);
+  }
+
+  return await response.json() as { success: boolean; messageId?: string };
+}
+
 // ─── Connection test (admin use) ─────────────────────────────────────────────
 
 export async function testNotificationsConnection(): Promise<{

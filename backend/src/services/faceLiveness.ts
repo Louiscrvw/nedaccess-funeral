@@ -15,7 +15,7 @@ import { AssumeRoleCommand } from '@aws-sdk/client-sts';
 import { env } from '../config/env';
 import { retryWithBackoff, getAwsErrorMessage } from '../utils/awsErrorHandler';
 import { compareFaceBytes } from './rekognition';
-import { getAwsConfig } from './awsConfig';
+import { getAwsConfig, getLivenessExternalId } from './awsConfig';
 
 export interface LivenessCredentials {
   accessKeyId: string;
@@ -395,6 +395,7 @@ export class FaceLivenessService {
       const duration = env.LIVENESS_SESSION_DURATION_SECONDS;
 
       console.log(`[Face Liveness] Assuming role ${roleArn} for session creation`);
+      const externalId = await getLivenessExternalId();
 
       const result = await retryWithBackoff(
         async () => {
@@ -402,6 +403,7 @@ export class FaceLivenessService {
             RoleArn: roleArn,
             RoleSessionName: `liveness-backend-create-${Date.now()}`,
             DurationSeconds: duration,
+            ...(externalId && { ExternalId: externalId }),
           }));
         },
         { maxAttempts: 3 }
@@ -452,6 +454,7 @@ export class FaceLivenessService {
           },
         ],
       });
+      const externalId = await getLivenessExternalId();
 
       const result = await retryWithBackoff(
         async () => {
@@ -460,6 +463,7 @@ export class FaceLivenessService {
             RoleSessionName: `liveness-${sessionId}`,
             DurationSeconds: duration,
             Policy: scopedPolicy,
+            ...(externalId && { ExternalId: externalId }),
           }));
         },
         { maxAttempts: 3 }

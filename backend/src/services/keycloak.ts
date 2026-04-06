@@ -1,18 +1,19 @@
-import { env } from '../config/env';
 import fetch from 'node-fetch';
+import { getKeycloakConfig } from './integrationConfig';
 
 type TokenResponse = { access_token: string; expires_in: number; refresh_token?: string };
 type UserInfo = { sub: string; email?: string; email_verified?: boolean };
 
 export async function keycloakToken(username: string, password: string): Promise<TokenResponse> {
-  if (!env.KEYCLOAK_BASE_URL || !env.KEYCLOAK_REALM || !env.KEYCLOAK_FRONTEND_CLIENT_ID) {
+  const kc = await getKeycloakConfig();
+  if (!kc.baseUrl || !kc.realm || !kc.clientId) {
     throw new Error('Keycloak not configured');
   }
-  const url = `${env.KEYCLOAK_BASE_URL}/realms/${env.KEYCLOAK_REALM}/protocol/openid-connect/token`;
+  const url = `${kc.baseUrl}/realms/${kc.realm}/protocol/openid-connect/token`;
   const body = new URLSearchParams();
   body.set('grant_type', 'password');
-  body.set('client_id', env.KEYCLOAK_FRONTEND_CLIENT_ID);
-  if (env.KEYCLOAK_FRONTEND_CLIENT_SECRET) body.set('client_secret', env.KEYCLOAK_FRONTEND_CLIENT_SECRET);
+  body.set('client_id', kc.clientId);
+  if (kc.clientSecret) body.set('client_secret', kc.clientSecret);
   body.set('scope', 'openid');
   body.set('username', username);
   body.set('password', password);
@@ -31,7 +32,8 @@ export async function keycloakToken(username: string, password: string): Promise
 }
 
 export async function keycloakUserInfo(accessToken: string): Promise<UserInfo> {
-  const url = `${env.KEYCLOAK_BASE_URL}/realms/${env.KEYCLOAK_REALM}/protocol/openid-connect/userinfo`;
+  const kc = await getKeycloakConfig();
+  const url = `${kc.baseUrl}/realms/${kc.realm}/protocol/openid-connect/userinfo`;
   const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (!res.ok) {
     let detail = '';

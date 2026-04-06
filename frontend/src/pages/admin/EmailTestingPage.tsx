@@ -16,12 +16,14 @@ import {
   AccordionSummary,
   AccordionDetails,
   Tooltip,
+  Divider,
 } from '@mui/material';
 import {
   ExpandMore as ExpandMoreIcon,
   Send as SendIcon,
   CheckCircle as CheckCircleIcon,
   Error as ErrorIcon,
+  Email as EmailIcon,
 } from '@mui/icons-material';
 
 interface Scenario {
@@ -54,6 +56,44 @@ export default function EmailTestingPage() {
   const [results, setResults] = useState<Record<string, ScenarioTestResult>>({});
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const [pageError, setPageError] = useState<string | null>(null);
+
+  // Custom email state
+  const [customTo, setCustomTo] = useState('');
+  const [customSubject, setCustomSubject] = useState('');
+  const [customHtml, setCustomHtml] = useState('');
+  const [customText, setCustomText] = useState('');
+  const [customCc, setCustomCc] = useState('');
+  const [customBcc, setCustomBcc] = useState('');
+  const [customSending, setCustomSending] = useState(false);
+  const [customResult, setCustomResult] = useState<{ ok: boolean; message?: string } | null>(null);
+
+  const handleSendCustom = async () => {
+    const to = customTo.trim();
+    if (!to || !customSubject.trim() || !customHtml.trim()) {
+      setCustomResult({ ok: false, message: 'To, Subject, and HTML Body are required.' });
+      return;
+    }
+    setCustomSending(true);
+    setCustomResult(null);
+    try {
+      const cc = customCc.trim() ? customCc.split(',').map(e => e.trim()).filter(Boolean) : undefined;
+      const bcc = customBcc.trim() ? customBcc.split(',').map(e => e.trim()).filter(Boolean) : undefined;
+      const { data } = await AdminApi.sendCustomEmailTest({
+        to,
+        subject: customSubject.trim(),
+        html: customHtml,
+        text: customText || undefined,
+        cc,
+        bcc,
+      });
+      setCustomResult({ ok: true, message: `Sent at ${data.sentAt}${data.messageId ? ` (ID: ${data.messageId})` : ''}` });
+    } catch (err: any) {
+      const detail = err?.response?.data?.message || err?.response?.data?.error || String(err?.message || err);
+      setCustomResult({ ok: false, message: detail });
+    } finally {
+      setCustomSending(false);
+    }
+  };
 
   const scenariosQuery = useQuery({
     queryKey: ['emailTestScenarios'],
@@ -145,6 +185,105 @@ export default function EmailTestingPage() {
             )}
           </Stack>
         </Paper>
+
+        {/* Custom Email Section */}
+        <Paper sx={{ p: 2.5, mb: 3 }}>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
+            <EmailIcon color="primary" />
+            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Custom Email</Typography>
+          </Stack>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Send a custom email with raw HTML content via the notifications service endpoint.
+          </Typography>
+
+          <Stack spacing={2}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                label="To"
+                value={customTo}
+                onChange={e => setCustomTo(e.target.value)}
+                type="email"
+                placeholder="recipient@example.com"
+                size="small"
+                required
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                label="Subject"
+                value={customSubject}
+                onChange={e => setCustomSubject(e.target.value)}
+                placeholder="Email subject"
+                size="small"
+                required
+                sx={{ flex: 2 }}
+              />
+            </Stack>
+
+            <TextField
+              label="HTML Body"
+              value={customHtml}
+              onChange={e => setCustomHtml(e.target.value)}
+              multiline
+              minRows={6}
+              maxRows={20}
+              placeholder="<h1>Hello</h1><p>Your HTML email content here...</p>"
+              size="small"
+              required
+              InputProps={{ sx: { fontFamily: 'monospace', fontSize: 13 } }}
+            />
+
+            <TextField
+              label="Text Body (optional fallback)"
+              value={customText}
+              onChange={e => setCustomText(e.target.value)}
+              multiline
+              minRows={2}
+              maxRows={6}
+              placeholder="Plain text fallback for email clients that don't support HTML"
+              size="small"
+              InputProps={{ sx: { fontFamily: 'monospace', fontSize: 13 } }}
+            />
+
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                label="CC (comma-separated)"
+                value={customCc}
+                onChange={e => setCustomCc(e.target.value)}
+                placeholder="cc1@example.com, cc2@example.com"
+                size="small"
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                label="BCC (comma-separated)"
+                value={customBcc}
+                onChange={e => setCustomBcc(e.target.value)}
+                placeholder="bcc@example.com"
+                size="small"
+                sx={{ flex: 1 }}
+              />
+            </Stack>
+
+            <Stack direction="row" spacing={2} alignItems="center">
+              <Button
+                variant="contained"
+                startIcon={customSending ? <CircularProgress size={16} color="inherit" /> : <SendIcon />}
+                onClick={handleSendCustom}
+                disabled={customSending || !customTo.trim() || !customSubject.trim() || !customHtml.trim()}
+                sx={{ background: (t) => t.palette.gradients.primary }}
+              >
+                Send Custom Email
+              </Button>
+              {customResult && (
+                <Alert severity={customResult.ok ? 'success' : 'error'} sx={{ flex: 1, py: 0 }} onClose={() => setCustomResult(null)}>
+                  {customResult.message}
+                </Alert>
+              )}
+            </Stack>
+          </Stack>
+        </Paper>
+
+        <Divider sx={{ mb: 2 }} />
+        <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1.5 }}>Template-Based Scenarios</Typography>
 
         {scenariosQuery.isLoading ? (
           <Box sx={{ textAlign: 'center', py: 4 }}><CircularProgress /></Box>

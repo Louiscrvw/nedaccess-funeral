@@ -2756,24 +2756,42 @@ export function UnifiedApplicationFormPage() {
     },
     onError: (error: any) => {
       logger.error('AGENT_WIZARD', 'Failed to submit application', { error });
-      
-      // Handle validation errors specifically
-      if (error?.response?.status === 422) {
-        const failures = error.response.data.failures || [];
+
+      const responseData = error?.response?.data;
+      const status = error?.response?.status;
+
+      // Profile incomplete — redirect user to complete their profile
+      if (responseData?.error === 'profile_incomplete') {
+        const steps: string[] = responseData.requiredSteps || [];
+        const stepLabels: Record<string, string> = {
+          contact_details: 'Contact Details (mobile number)',
+          identity_extended: 'Identity Details',
+          residential_address: 'Residential Address',
+          employment_details: 'Employment Details',
+        };
+        const stepsText = steps.map((s: string) => stepLabels[s] || s).join(', ');
+        logger.warn('AGENT_WIZARD', 'Profile incomplete before submission', { requiredSteps: steps });
+        showError(
+          'Profile Incomplete',
+          `Please complete your profile before submitting. Missing: ${stepsText || 'required information'}.`
+        );
+        navigate('/complete-profile');
+        return;
+      }
+
+      // Form / business-rules validation failures
+      if (status === 422) {
+        const failures = responseData?.failures || [];
         logger.warn('AGENT_WIZARD', 'Application validation failures', { applicationId, failures });
-        
-        // Show detailed error message
         const errorMessage = failures.length > 0
           ? `Please fill in all required fields:\n${failures.map((f: any) => `- ${f.path}: ${f.message}`).join('\n')}`
           : 'Please fill in all required fields';
-        
         showError('Validation Failed', errorMessage);
-        
-        // Log failures to console for debugging
         console.error('[AGENT_WIZARD] Validation failures:', failures);
-      } else {
-        showError('Submission Failed', error?.response?.data?.message || error.message);
+        return;
       }
+
+      showError('Submission Failed', responseData?.message || error.message);
     },
   });
 

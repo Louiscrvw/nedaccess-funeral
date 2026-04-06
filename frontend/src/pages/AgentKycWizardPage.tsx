@@ -755,11 +755,15 @@ export default function AgentKycWizardPage() {
       
       setSelectedClient(client);
       
-      // Pre-fill identity data
+      // Pre-fill identity data (including DOB derived from the ID number)
+      const prefillIdNumber = clientData.idNumber || '';
+      const prefillDob = prefillIdNumber ? dobFromNamibianId(prefillIdNumber) : null;
       setIdentityData(prev => ({
         ...prev,
         firstName: client.firstName,
-        lastName: client.lastName
+        lastName: client.lastName,
+        idNumber: prefillIdNumber,
+        ...(prefillDob && { dateOfBirth: prefillDob }),
       }));
       
       showSuccess('Client Created', `${client.firstName} ${client.lastName} has been ${data.created ? 'created' : 'linked'} successfully`);
@@ -920,6 +924,22 @@ export default function AgentKycWizardPage() {
     const dob = new Date(dateOfBirth);
     const age = Math.floor((Date.now() - dob.getTime()) / (365.25 * 24 * 60 * 60 * 1000));
     return age >= 18;
+  };
+
+  // Derive YYYY-MM-DD date of birth from a Namibian ID (YYMMDD...) or return null
+  const dobFromNamibianId = (id: string): string | null => {
+    if (id.length < 6) return null;
+    const yy = id.slice(0, 2);
+    const mm = id.slice(2, 4);
+    const dd = id.slice(4, 6);
+    const currentYearLast2 = new Date().getFullYear() % 100;
+    const fullYear = parseInt(yy, 10) > currentYearLast2 ? `19${yy}` : `20${yy}`;
+    const month = parseInt(mm, 10);
+    const day = parseInt(dd, 10);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${fullYear}-${mm}-${dd}`;
+    }
+    return null;
   };
 
   // Step 2: Handle identity form change
@@ -1089,7 +1109,7 @@ export default function AgentKycWizardPage() {
         return;
       }
       
-      const errorMsg = err?.response?.data?.message || err?.response?.data?.error || 'KYC submission failed';
+      const errorMsg = err?.response?.data?.errors?.message || err?.response?.data?.message || err?.response?.data?.error || 'KYC submission failed';
       setError(errorMsg);
       showError('Verification Failed', errorMsg);
     } finally {
@@ -1821,22 +1841,9 @@ export default function AgentKycWizardPage() {
                 
                 // Auto-extract DOB from ID number (YYMMDD format)
                 // Only auto-fill if DOB field is empty or not locked
-                if (limitedValue.length >= 6 && !hasExistingIdentity) {
-                  const yy = limitedValue.slice(0, 2);
-                  const mm = limitedValue.slice(2, 4);
-                  const dd = limitedValue.slice(4, 6);
-                  
-                  // Determine century: if YY > current year's last 2 digits, assume 1900s
-                  const currentYearLast2 = new Date().getFullYear() % 100;
-                  const fullYear = parseInt(yy, 10) > currentYearLast2 ? `19${yy}` : `20${yy}`;
-                  
-                  // Validate month and day
-                  const month = parseInt(mm, 10);
-                  const day = parseInt(dd, 10);
-                  if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-                    const extractedDob = `${fullYear}-${mm}-${dd}`;
-                    handleIdentityChange('dateOfBirth', extractedDob);
-                  }
+                if (!hasExistingIdentity) {
+                  const extractedDob = dobFromNamibianId(limitedValue);
+                  if (extractedDob) handleIdentityChange('dateOfBirth', extractedDob);
                 }
               }}
               disabled={hasExistingIdentity && !!identityData.idNumber}

@@ -374,6 +374,33 @@ export async function transitionWorkflow(params: {
       });
     }
 
+    // Send backoffice submission notification (independent of client email settings)
+    if (t.to === 'SUBMITTED' && params.applicationId) {
+      setImmediate(async () => {
+        try {
+          const { applications: QApplications, users: QUsers, products: QProducts } = await import('../queries');
+          const appDetails = await QApplications.getApplicationForWorkflow(params.applicationId!);
+
+          if (appDetails && appDetails.length > 0) {
+            const user = await QUsers.getUserById(appDetails[0].user_id);
+            const productRows = await QProducts.getProductById(appDetails[0].product_id);
+
+            const userEmail = user.length ? user[0].email : 'unknown';
+            const productName = productRows.length ? productRows[0].name : 'Unknown Product';
+
+            const { sendBackofficeSubmissionNotification } = await import('./backofficeSubmissionNotification');
+            await sendBackofficeSubmissionNotification(appDetails[0].product_id, {
+              applicationId: params.applicationId!,
+              userEmail,
+              productName,
+            });
+          }
+        } catch (emailErr) {
+          console.error('[WORKFLOW] Failed to send backoffice submission notification:', emailErr);
+        }
+      });
+    }
+
     // Trigger document OCR processing if configured (after commit, non-blocking)
     if (params.applicationId) {
       const { triggerDocumentOcr } = await import('./documentOcrTrigger');

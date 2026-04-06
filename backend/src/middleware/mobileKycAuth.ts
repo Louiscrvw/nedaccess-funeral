@@ -1,6 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
-import { env } from '../config/env';
+import { verifyWithFallback } from '../services/jwt';
 import { logger } from '../utils/logger';
 
 const MOBILE_JWT_AUDIENCE = 'mobile_kyc';
@@ -18,7 +17,7 @@ export const requireMobileKycAuth = async (req: Request, res: Response, next: Ne
   }
 
   try {
-    const claims = jwt.verify(token, env.JWT_SECRET, { audience: MOBILE_JWT_AUDIENCE }) as any;
+    const claims = verifyWithFallback(token, { audience: MOBILE_JWT_AUDIENCE }) as any;
 
     req.user = {
       id: String(claims.sub),

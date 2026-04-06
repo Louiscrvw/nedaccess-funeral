@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
-import { verifyAccessToken } from '../services/jwt';
+import { verifyAccessToken, verifyWithFallback } from '../services/jwt';
 import { logger } from '../utils/logger';
 import { isTokenRevoked } from '../services/tokenRevocation';
 import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
@@ -14,7 +14,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
   const mobileKycCookie = req.cookies?.mobile_kyc_access as string | undefined;
   if (mobileKycCookie) {
     try {
-      const claims = jwt.verify(mobileKycCookie, env.JWT_SECRET, { audience: MOBILE_JWT_AUDIENCE }) as any;
+      const claims = verifyWithFallback(mobileKycCookie, { audience: MOBILE_JWT_AUDIENCE }) as any;
       req.user = { id: String(claims.sub), roles: ['user'] };
       (req as any).mobileKycSessionId = claims.kycSessionId;
       return next();

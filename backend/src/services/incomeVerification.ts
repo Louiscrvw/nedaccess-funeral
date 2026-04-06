@@ -7,6 +7,7 @@
 
 import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
+import { getIntegrationConfig } from './integrationConfig';
 import { audit } from './audit';
 import {
   parseBankStatementForVerification,
@@ -417,7 +418,8 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
   console.log(`[INCOME_VERIFY] Starting verification for application ${applicationId}`);
   
   // Check if verification is enabled
-  if (!env.INCOME_VERIFICATION_ENABLED) {
+  const incomeEnabled = await getIntegrationConfig('income_verification_enabled', env.INCOME_VERIFICATION_ENABLED);
+  if (!incomeEnabled) {
     console.log(`[INCOME_VERIFY] Verification disabled, skipping`);
     return {
       status: 'PASSED',
@@ -526,7 +528,7 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       flags.push(accountComparison.message);
     }
     
-    const tolerancePercent = env.INCOME_VERIFICATION_TOLERANCE_PERCENT;
+    const tolerancePercent = await getIntegrationConfig('income_verification_tolerance_percent', env.INCOME_VERIFICATION_TOLERANCE_PERCENT) as number;
     if (variance > tolerancePercent) {
       const calcNote = appData.incomeType === 'commission' ? ' (commission: stripped highest/lowest, 80% applied)' : '';
       flags.push(`Income variance ${variance.toFixed(1)}% exceeds tolerance ${tolerancePercent}%${calcNote}`);
@@ -653,7 +655,8 @@ export async function verifyIncomeFromOcrResults(
   console.log(`[INCOME_VERIFY] Starting verification with direct OCR results for application ${applicationId}`);
   
   // Check if verification is enabled
-  if (!env.INCOME_VERIFICATION_ENABLED) {
+  const incomeEnabled2 = await getIntegrationConfig('income_verification_enabled', env.INCOME_VERIFICATION_ENABLED);
+  if (!incomeEnabled2) {
     console.log(`[INCOME_VERIFY] Verification disabled, skipping`);
     return {
       status: 'PASSED',
@@ -760,7 +763,7 @@ export async function verifyIncomeFromOcrResults(
       flags.push(accountComparison.message);
     }
     
-    const tolerancePercent = env.INCOME_VERIFICATION_TOLERANCE_PERCENT;
+    const tolerancePercent = await getIntegrationConfig('income_verification_tolerance_percent', env.INCOME_VERIFICATION_TOLERANCE_PERCENT) as number;
     if (variance > tolerancePercent) {
       const calcNote = appData.incomeType === 'commission' ? ' (commission: stripped highest/lowest, 80% applied)' : '';
       flags.push(`Income variance ${variance.toFixed(1)}% exceeds tolerance ${tolerancePercent}%${calcNote}`);

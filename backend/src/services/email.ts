@@ -196,3 +196,5 @@ export async function sendKycValidationFailedEmail(data: { email: string; kycSes
 export async function sendAccountRestoration(data: { email: string; setupUrl: string; [key: string]: any }): Promise<void> {
   await notifications.sendAccountRestoration({ email: data.email, setupUrl: data.setupUrl });
 }
+
+export { sendCustomEmail } from './notificationsService';

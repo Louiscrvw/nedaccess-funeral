@@ -38,7 +38,7 @@ import AwsConfigPage from '../pages/admin/AwsConfigPage.tsx';
 import SystemSettingsPage from '../pages/admin/SystemSettingsPage.tsx';
 import ApiKeysPage from '../pages/admin/ApiKeysPage.tsx';
 import ApiKeyDetailsPage from '../pages/admin/ApiKeyDetailsPage.tsx';
-import ProductSettingsPage from '../pages/admin/ProductSettingsPage.tsx';
+import { ProductConfigurationPage } from '../pages/admin/ProductConfigurationPage.tsx';
 import { OcrReviewsPage } from '../pages/admin/OcrReviewsPage.tsx';
 import { OcrReviewDetailPage } from '../pages/admin/OcrReviewDetailPage.tsx';
 import SftpExportsPage from '../pages/admin/SftpExportsPage.tsx';
@@ -47,7 +47,6 @@ import SftpConfigurationsPage from '../pages/admin/SftpConfigurationsPage.tsx';
 import AgentProfileFieldsPage from '../pages/admin/AgentProfileFieldsPage.tsx';
 import IncomeVerificationsPage from '../pages/admin/IncomeVerificationsPage.tsx';
 import KycReviewsPage from '../pages/admin/KycReviewsPage.tsx';
-import { ProductVisibilityPage } from '../pages/admin/ProductVisibilityPage.tsx';
 import { AgentDashboardPage } from '../pages/AgentDashboardPage.tsx';
 import { AgentClientDetailPage } from '../pages/AgentClientDetailPage.tsx';
 import { AgentRedirect } from '../components/AgentRedirect.tsx';
@@ -168,8 +167,7 @@ const router = createBrowserRouter([
   { path: '/admin/applications/:applicationId/review', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ApplicationReviewPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/applications/:applicationId', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ApplicationReviewPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/reports', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ReportsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
-  { path: '/admin/product-visibility', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ProductVisibilityPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
-  { path: '/admin/product-settings', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ProductSettingsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/product-configuration', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ProductConfigurationPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/users', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><UsersPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/deleted-users', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><DeletedUsersPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/agent-profile-fields', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AgentProfileFieldsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },

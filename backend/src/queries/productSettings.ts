@@ -38,3 +38,19 @@ export async function getAllProductSettings(productId: number): Promise<any[]> {
     [productId]
   );
 }
+
+export async function getSettingForAllProducts(settingKey: string): Promise<any[]> {
+  return runQuery<any>(
+    'SELECT ps.product_id, ps.setting_key, ps.setting_value FROM product_settings ps WHERE ps.setting_key = @0',
+    [settingKey]
+  );
+}
+
+export async function getMultipleSettingsForAllProducts(settingKeys: string[]): Promise<any[]> {
+  if (settingKeys.length === 0) return [];
+  const placeholders = settingKeys.map((_, i) => `@${i}`).join(',');
+  return runQuery<any>(
+    `SELECT ps.product_id, ps.setting_key, ps.setting_value FROM product_settings ps WHERE ps.setting_key IN (${placeholders})`,
+    settingKeys
+  );
+}

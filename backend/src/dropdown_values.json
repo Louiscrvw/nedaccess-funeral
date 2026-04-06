@@ -10550,5 +10550,22 @@
     "label": "Other",
     "is_active": 1,
     "sort_order": 4
-  }
+  },
+
+  { "id": null, "category": "casa_account_class", "value": "S003", "label": "Diamond Youth", "is_active": 1, "sort_order": 1 },
+  { "id": null, "category": "casa_account_class", "value": "S002", "label": "Silver Savings", "is_active": 1, "sort_order": 2 },
+  { "id": null, "category": "casa_account_class", "value": "C002", "label": "Gold Bundle", "is_active": 1, "sort_order": 3 },
+  { "id": null, "category": "casa_account_class", "value": "C003", "label": "D10000 Plus", "is_active": 1, "sort_order": 4 },
+  { "id": null, "category": "casa_account_class", "value": "C005", "label": "Platinum Bundle", "is_active": 1, "sort_order": 5 },
+  { "id": null, "category": "casa_account_class", "value": "S001", "label": "BBA", "is_active": 1, "sort_order": 6 },
+  { "id": null, "category": "casa_account_class", "value": "C018", "label": "Student Account", "is_active": 1, "sort_order": 7 },
+  { "id": null, "category": "casa_account_class", "value": "C022", "label": "Private Wealth", "is_active": 1, "sort_order": 8 },
+  { "id": null, "category": "casa_account_class", "value": "C023", "label": "Private Wealth Bundle", "is_active": 1, "sort_order": 9 },
+  { "id": null, "category": "casa_account_class", "value": "C020", "label": "Seniors Account", "is_active": 1, "sort_order": 10 },
+
+  { "id": null, "category": "indemnity_reason", "value": "EMAIL", "label": "Email", "is_active": 1, "sort_order": 1 },
+  { "id": null, "category": "indemnity_reason", "value": "SMS", "label": "SMS", "is_active": 1, "sort_order": 2 },
+  { "id": null, "category": "indemnity_reason", "value": "TELEPHONE", "label": "Telephone", "is_active": 1, "sort_order": 3 },
+  { "id": null, "category": "indemnity_reason", "value": "POSTAL", "label": "Postal", "is_active": 1, "sort_order": 4 },
+  { "id": null, "category": "indemnity_reason", "value": "ALL", "label": "All Methods", "is_active": 1, "sort_order": 5 }
 ]

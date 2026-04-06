@@ -57,6 +57,8 @@ export async function processDocument(
   const fkColumn = isAgent ? 'agent_application_document_id' : 'application_document_id';
   const docsTable = isAgent ? 'agent_application_documents' : 'application_documents';
 
+  let s3Ref: S3Reference | null = null;
+
   try {
 
     // Update status to PROCESSING
@@ -103,7 +105,6 @@ export async function processDocument(
     // Process based on mode
     let result: any = null;
     let queryResults: Record<string, { text: string; confidence?: number }> | null = null;
-    let s3Ref: S3Reference | null = null;
 
     // For async processing, ensure document is in S3
     if (useAsync && (ocrConfig.mode === 'DETECT_TEXT' || ocrConfig.mode === 'ANALYZE_DOCUMENT')) {
@@ -193,6 +194,7 @@ export async function processDocument(
           const uploadResult = await uploadToS3ForProcessing(applicationDocumentId, buffer, doc.mime_type);
           s3Bucket = uploadResult.bucket;
           s3Key = uploadResult.key;
+          s3Ref = { bucket: s3Bucket, key: s3Key };
         }
 
         // Start async Textract job
@@ -252,6 +254,11 @@ export async function processDocument(
       resourceId: String(applicationDocumentId),
       meta: { mode: ocrConfig.mode, durationMs: dt }
     });
+
+    if (s3Ref) {
+      cleanupProcessedDocument(s3Ref)
+        .catch(err => console.warn(`[OCR] S3 cleanup failed for document ${applicationDocumentId}:`, err.message));
+    }
 
     // Check confidence and create review if needed (non-blocking)
     if (ocrConfig.mode === 'QUERIES' && queryResults) {
@@ -378,6 +385,11 @@ export async function processDocument(
       meta: { mode: ocrConfig.mode, error: error.message }
     });
 
+    if (s3Ref) {
+      cleanupProcessedDocument(s3Ref)
+        .catch(err => console.warn(`[OCR] S3 cleanup failed for document ${applicationDocumentId}:`, err.message));
+    }
+
     throw error;
   }
 }
@@ -447,32 +459,15 @@ export async function retryFailedOcr(ocrId: number): Promise<void> {
 
 /**
  * Helper: Upload document to S3 for async Textract processing
+ * Uses uploadForTextractProcessing from s3Lifecycle (reads bucket from DB config)
  */
 async function uploadToS3ForProcessing(
   documentId: number,
   bytes: Buffer,
   mimeType: string
 ): Promise<{ bucket: string; key: string }> {
-  // Use existing S3 upload functionality
-  const { s3 } = await import('../config/aws');
-  const { env } = await import('../config/env');
-  const { PutObjectCommand } = await import('@aws-sdk/client-s3');
-
-  if (!s3) {
-    throw new Error('S3 client not initialized');
-  }
-
-  const bucket = env.AWS_TEXTRACT_S3_BUCKET || 'nedaccess-bucket-v2';
-  const key = `ocr-processing/${Date.now()}-${documentId}`;
-
-  await s3.send(new PutObjectCommand({
-    Bucket: bucket,
-    Key: key,
-    Body: bytes,
-    ContentType: mimeType
-  }));
-
-  return { bucket, key };
+  const ref = await uploadForTextractProcessing(bytes, documentId, mimeType);
+  return { bucket: ref.bucket, key: ref.key };
 }
 
 /**

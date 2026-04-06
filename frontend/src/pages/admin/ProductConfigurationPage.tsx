@@ -24,16 +24,54 @@ import {
   DialogActions,
   Stack,
   TextField,
+  Tab,
+  Tabs,
+  List,
+  ListItem,
+  ListItemText,
+  IconButton,
 } from '@mui/material';
-import { AdminApi } from '../../lib/api';
+import DeleteIcon from '@mui/icons-material/Delete';
+import AddIcon from '@mui/icons-material/Add';
+import { AdminApi, api } from '../../lib/api';
 import { useNotificationHelpers } from '../../contexts/NotificationContext';
 import AdminLayout from '../../components/AdminLayout';
 
-export function ProductVisibilityPage() {
+// ─── Main Page ──────────────────────────────────────────────────────────────────
+
+export function ProductConfigurationPage() {
+  const [activeTab, setActiveTab] = useState(0);
+
+  return (
+    <AdminLayout>
+      <Box sx={{ p: { xs: 1, sm: 3 } }}>
+        <Typography variant="h4" sx={{ mb: 1 }}>
+          Product Configuration
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          Manage product visibility, access controls, and email notification settings.
+        </Typography>
+
+        <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
+          <Tabs value={activeTab} onChange={(_, v) => setActiveTab(v)}>
+            <Tab label="Visibility & Access" />
+            <Tab label="Email Notifications" />
+          </Tabs>
+        </Box>
+
+        {activeTab === 0 && <VisibilityTab />}
+        {activeTab === 1 && <EmailNotificationsTab />}
+      </Box>
+    </AdminLayout>
+  );
+}
+
+// ─── Tab 1: Visibility & Access ─────────────────────────────────────────────────
+
+function VisibilityTab() {
   const queryClient = useQueryClient();
   const { showSuccess, showError } = useNotificationHelpers();
-  
-  // Product access dialog state
+
   const [accessDialogOpen, setAccessDialogOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
 
@@ -61,7 +99,7 @@ export function ProductVisibilityPage() {
     onSuccess: () => {
       showSuccess('Success', 'Product visibility updated successfully');
       queryClient.invalidateQueries({ queryKey: ['admin', 'products', 'visibility'] });
-      queryClient.invalidateQueries({ queryKey: ['products'] }); // Refresh products list
+      queryClient.invalidateQueries({ queryKey: ['products'] });
     },
     onError: (error: any) => {
       showError('Error', error?.response?.data?.message || 'Failed to update product visibility');
@@ -69,10 +107,7 @@ export function ProductVisibilityPage() {
   });
 
   const handleAudienceChange = (product: any, audience: string) => {
-    updateMutation.mutate({
-      id: Number(product.id),
-      target_audience: audience,
-    });
+    updateMutation.mutate({ id: Number(product.id), target_audience: audience });
   };
 
   const handleListingToggle = (product: any, listed: boolean) => {
@@ -95,34 +130,18 @@ export function ProductVisibilityPage() {
 
   if (productsQuery.isLoading) {
     return (
-      <AdminLayout>
-        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 400 }}>
-          <CircularProgress />
-        </Box>
-      </AdminLayout>
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 400 }}>
+        <CircularProgress />
+      </Box>
     );
   }
 
   if (productsQuery.isError) {
-    return (
-      <AdminLayout>
-        <Box sx={{ p: 3 }}>
-          <Alert severity="error">Failed to load products. Please try again.</Alert>
-        </Box>
-      </AdminLayout>
-    );
+    return <Alert severity="error">Failed to load products. Please try again.</Alert>;
   }
 
   return (
-    <AdminLayout>
-      <Box sx={{ p: 3 }}>
-      <Typography variant="h4" sx={{ mb: 1 }}>
-        Product Visibility Management
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        Control which products are visible to users, agents, or both. Changes take effect immediately.
-      </Typography>
-
+    <>
       <Alert severity="info" sx={{ mb: 3 }}>
         <strong>Target Audience:</strong> User Only (visible to all users) | Agent Only (visible to agents/admins/ops only) | Both (visible to everyone)
       </Alert>
@@ -154,12 +173,7 @@ export function ProductVisibilityPage() {
                   )}
                 </TableCell>
                 <TableCell>
-                  <code style={{ 
-                    fontSize: '0.75rem', 
-                    padding: '2px 6px', 
-                    backgroundColor: '#f5f5f5', 
-                    borderRadius: 4 
-                  }}>
+                  <code style={{ fontSize: '0.75rem', padding: '2px 6px', backgroundColor: '#f5f5f5', borderRadius: 4 }}>
                     {product.product_key}
                   </code>
                 </TableCell>
@@ -232,10 +246,317 @@ export function ProductVisibilityPage() {
           setSelectedProduct(null);
         }}
       />
-    </Box>
-    </AdminLayout>
+    </>
   );
 }
+
+// ─── Tab 2: Email Notifications ─────────────────────────────────────────────────
+
+function EmailNotificationsTab() {
+  const queryClient = useQueryClient();
+  const { showSuccess, showError } = useNotificationHelpers();
+
+  const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+  const [emailDialogProduct, setEmailDialogProduct] = useState<any>(null);
+  const [emailDialogSettingKey, setEmailDialogSettingKey] = useState<string>('');
+  const [emailDialogTitle, setEmailDialogTitle] = useState('');
+
+  const notifQuery = useQuery({
+    queryKey: ['admin', 'products', 'notification-settings'],
+    queryFn: async () => {
+      const response = await AdminApi.getProductNotificationSettings();
+      return response.data;
+    },
+  });
+
+  const toggleMutation = useMutation({
+    mutationFn: async (params: { productId: number; enabled: boolean }) => {
+      await api.put(`/admin/products/${params.productId}/settings/backoffice_submission_enabled`, {
+        value: params.enabled ? 'true' : 'false',
+      });
+    },
+    onSuccess: () => {
+      showSuccess('Success', 'Notification setting updated');
+      queryClient.invalidateQueries({ queryKey: ['admin', 'products', 'notification-settings'] });
+    },
+    onError: (error: any) => {
+      showError('Error', error?.response?.data?.message || 'Failed to update setting');
+    },
+  });
+
+  const openEmailDialog = (product: any, settingKey: string, title: string) => {
+    setEmailDialogProduct(product);
+    setEmailDialogSettingKey(settingKey);
+    setEmailDialogTitle(title);
+    setEmailDialogOpen(true);
+  };
+
+  const products = notifQuery.data?.products || [];
+
+  if (notifQuery.isLoading) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 400 }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (notifQuery.isError) {
+    return <Alert severity="error">Failed to load notification settings. Please try again.</Alert>;
+  }
+
+  return (
+    <>
+      <Alert severity="info" sx={{ mb: 3 }}>
+        Configure which email notifications are sent when applications are submitted or enter credit review. Each product can have its own recipient list.
+      </Alert>
+
+      <TableContainer component={Paper}>
+        <Table>
+          <TableHead>
+            <TableRow>
+              <TableCell>Product</TableCell>
+              <TableCell align="center">Submission Notification</TableCell>
+              <TableCell>Submission Emails</TableCell>
+              <TableCell>Credit Team Emails</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {products.map((product: any) => (
+              <TableRow key={product.id} hover>
+                <TableCell>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                    {product.name}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {product.product_key}
+                  </Typography>
+                </TableCell>
+                <TableCell align="center">
+                  <Switch
+                    checked={Boolean(product.backoffice_submission_enabled)}
+                    onChange={(e) =>
+                      toggleMutation.mutate({
+                        productId: Number(product.id),
+                        enabled: e.target.checked,
+                      })
+                    }
+                    disabled={toggleMutation.isPending}
+                    color="primary"
+                  />
+                </TableCell>
+                <TableCell>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <Chip
+                      label={`${product.backoffice_submission_emails?.length || 0} recipient(s)`}
+                      size="small"
+                      color={product.backoffice_submission_emails?.length ? 'primary' : 'default'}
+                      variant="outlined"
+                    />
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={() =>
+                        openEmailDialog(product, 'backoffice_submission_emails', 'Submission Notification Emails')
+                      }
+                    >
+                      Configure
+                    </Button>
+                  </Stack>
+                </TableCell>
+                <TableCell>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <Chip
+                      label={`${product.credit_team_emails?.length || 0} recipient(s)`}
+                      size="small"
+                      color={product.credit_team_emails?.length ? 'primary' : 'default'}
+                      variant="outlined"
+                    />
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={() =>
+                        openEmailDialog(product, 'credit_team_emails', 'Credit Team Emails')
+                      }
+                    >
+                      Configure
+                    </Button>
+                  </Stack>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+
+      {products.length === 0 && (
+        <Box sx={{ textAlign: 'center', py: 4 }}>
+          <Typography color="text.secondary">No products found</Typography>
+        </Box>
+      )}
+
+      <EmailListDialog
+        open={emailDialogOpen}
+        title={emailDialogTitle}
+        product={emailDialogProduct}
+        settingKey={emailDialogSettingKey}
+        initialEmails={
+          emailDialogProduct
+            ? emailDialogSettingKey === 'backoffice_submission_emails'
+              ? emailDialogProduct.backoffice_submission_emails || []
+              : emailDialogProduct.credit_team_emails || []
+            : []
+        }
+        onClose={() => {
+          setEmailDialogOpen(false);
+          setEmailDialogProduct(null);
+        }}
+        onSaved={() => {
+          queryClient.invalidateQueries({ queryKey: ['admin', 'products', 'notification-settings'] });
+        }}
+      />
+    </>
+  );
+}
+
+// ─── Reusable Email List Dialog ─────────────────────────────────────────────────
+
+interface EmailListDialogProps {
+  open: boolean;
+  title: string;
+  product: any;
+  settingKey: string;
+  initialEmails: string[];
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+function EmailListDialog({ open, title, product, settingKey, initialEmails, onClose, onSaved }: EmailListDialogProps) {
+  const { showSuccess, showError } = useNotificationHelpers();
+  const [emails, setEmails] = useState<string[]>([]);
+  const [newEmail, setNewEmail] = useState('');
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setEmails([...initialEmails]);
+      setNewEmail('');
+      setValidationError(null);
+    }
+  }, [open, initialEmails]);
+
+  const saveMutation = useMutation({
+    mutationFn: async (emailList: string[]) => {
+      await api.put(`/admin/products/${product.id}/settings/${settingKey}`, {
+        value: JSON.stringify(emailList),
+      });
+    },
+    onSuccess: () => {
+      showSuccess('Success', 'Email list saved successfully');
+      onSaved();
+      onClose();
+    },
+    onError: (error: any) => {
+      showError('Error', error?.response?.data?.message || 'Failed to save email list');
+    },
+  });
+
+  const handleAddEmail = () => {
+    const trimmed = newEmail.trim().toLowerCase();
+    if (!trimmed) {
+      setValidationError('Email address cannot be empty');
+      return;
+    }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(trimmed)) {
+      setValidationError('Invalid email format');
+      return;
+    }
+    if (emails.includes(trimmed)) {
+      setValidationError('Email already in list');
+      return;
+    }
+    setEmails([...emails, trimmed]);
+    setNewEmail('');
+    setValidationError(null);
+  };
+
+  const handleRemoveEmail = (email: string) => {
+    setEmails(emails.filter((e) => e !== email));
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+      <DialogTitle>
+        {title}
+        {product && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            Product: <strong>{product.name}</strong>
+          </Typography>
+        )}
+      </DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <Box>
+            <Stack direction="row" spacing={1}>
+              <TextField
+                fullWidth
+                size="small"
+                placeholder="email@nedbank.com.na"
+                value={newEmail}
+                onChange={(e) => {
+                  setNewEmail(e.target.value);
+                  setValidationError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddEmail();
+                  }
+                }}
+              />
+              <Button variant="contained" startIcon={<AddIcon />} onClick={handleAddEmail} sx={{ minWidth: 90 }}>
+                Add
+              </Button>
+            </Stack>
+            {validationError && (
+              <Alert severity="warning" sx={{ mt: 1 }}>
+                {validationError}
+              </Alert>
+            )}
+          </Box>
+
+          {emails.length > 0 ? (
+            <List sx={{ bgcolor: 'background.paper', borderRadius: 1, border: 1, borderColor: 'divider' }}>
+              {emails.map((email) => (
+                <ListItem
+                  key={email}
+                  secondaryAction={
+                    <IconButton edge="end" aria-label="delete" onClick={() => handleRemoveEmail(email)} color="error">
+                      <DeleteIcon />
+                    </IconButton>
+                  }
+                >
+                  <ListItemText primary={email} />
+                </ListItem>
+              ))}
+            </List>
+          ) : (
+            <Alert severity="info">No email addresses configured yet.</Alert>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="contained" onClick={() => saveMutation.mutate(emails)} disabled={saveMutation.isPending}>
+          {saveMutation.isPending ? 'Saving...' : 'Save'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ─── OPS User Access Dialog (from original ProductVisibilityPage) ───────────────
 
 interface OpsUserAccessDialogProps {
   open: boolean;
@@ -250,7 +571,6 @@ function OpsUserAccessDialog({ open, product, onClose }: OpsUserAccessDialogProp
   const [searchedUser, setSearchedUser] = useState<any>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
 
-  // Query users with access to this product
   const productUsersQuery = useQuery({
     queryKey: ['admin', 'products', product?.id, 'users'],
     queryFn: async () => {
@@ -261,7 +581,6 @@ function OpsUserAccessDialog({ open, product, onClose }: OpsUserAccessDialogProp
     enabled: open && !!product?.id,
   });
 
-  // Search for a user
   const searchUser = async () => {
     if (!searchEmail.trim()) {
       setSearchError('Please enter an email address');
@@ -269,16 +588,16 @@ function OpsUserAccessDialog({ open, product, onClose }: OpsUserAccessDialogProp
     }
 
     try {
-      const response = await AdminApi.listUsersReport({ 
-        q: searchEmail.trim(), 
-        limit: 10, 
-        offset: 0 
+      const response = await AdminApi.listUsersReport({
+        q: searchEmail.trim(),
+        limit: 10,
+        offset: 0,
       });
-      
+
       if (response.data.items && response.data.items.length > 0) {
         const user = response.data.items[0];
         const userRoles = typeof user.roles === 'string' ? JSON.parse(user.roles) : user.roles || [];
-        
+
         if (userRoles.includes('ops')) {
           setSearchedUser(user);
           setSearchError(null);
@@ -290,13 +609,12 @@ function OpsUserAccessDialog({ open, product, onClose }: OpsUserAccessDialogProp
         setSearchError('No user found with that email');
         setSearchedUser(null);
       }
-    } catch (error: any) {
+    } catch {
       setSearchError('Failed to search for user');
       setSearchedUser(null);
     }
   };
 
-  // Reset search when dialog closes
   useEffect(() => {
     if (!open) {
       setSearchEmail('');
@@ -354,7 +672,6 @@ function OpsUserAccessDialog({ open, product, onClose }: OpsUserAccessDialogProp
             Search for an OPS user by email to grant or revoke access. Admin users always have full access.
           </Alert>
 
-          {/* Search Box */}
           <Box>
             <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
               Search OPS User
@@ -366,17 +683,11 @@ function OpsUserAccessDialog({ open, product, onClose }: OpsUserAccessDialogProp
                 placeholder="Enter email address..."
                 value={searchEmail}
                 onChange={(e) => setSearchEmail(e.target.value)}
-                onKeyPress={(e) => {
-                  if (e.key === 'Enter') {
-                    searchUser();
-                  }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') searchUser();
                 }}
               />
-              <Button
-                variant="contained"
-                onClick={searchUser}
-                disabled={!searchEmail.trim()}
-              >
+              <Button variant="contained" onClick={searchUser} disabled={!searchEmail.trim()}>
                 Search
               </Button>
             </Stack>
@@ -387,7 +698,6 @@ function OpsUserAccessDialog({ open, product, onClose }: OpsUserAccessDialogProp
             )}
           </Box>
 
-          {/* Searched User Result */}
           {searchedUser && (
             <Box>
               <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
@@ -443,7 +753,6 @@ function OpsUserAccessDialog({ open, product, onClose }: OpsUserAccessDialogProp
             </Box>
           )}
 
-          {/* Users with Access */}
           {productUsersQuery.isLoading ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
               <CircularProgress size={24} />
@@ -477,7 +786,7 @@ function OpsUserAccessDialog({ open, product, onClose }: OpsUserAccessDialogProp
                         {user.email}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        User ID: {user.id} • Granted: {new Date(user.granted_at).toLocaleDateString()}
+                        User ID: {user.id} &bull; Granted: {new Date(user.granted_at).toLocaleDateString()}
                       </Typography>
                     </Box>
                     <Button

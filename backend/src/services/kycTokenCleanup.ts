@@ -63,12 +63,7 @@ export async function cleanupOldKycAndTokens(maxKycAgeDays: number = 90): Promis
       const oldCount = parseInt(countResult?.count || '0');
       
       if (oldCount > 0) {
-        // Delete old KYC sessions and related data
-        // Note: This is a cascading delete - foreign keys will handle related records
-        const deleteResult = await QKycSessions.deleteOldKycSessions(oldDate);
-        
-        // SQL Server returns rowCount directly as a number
-        result.kycSessions.old = typeof deleteResult === 'number' ? deleteResult : (deleteResult?.rowsAffected || deleteResult?.affected || 0);
+        result.kycSessions.old = await QKycSessions.deleteOldKycSessions(oldDate);
         console.log(`[CLEANUP] Deleted ${result.kycSessions.old} old KYC sessions (older than ${maxKycAgeDays} days)`);
       }
     } catch (error) {

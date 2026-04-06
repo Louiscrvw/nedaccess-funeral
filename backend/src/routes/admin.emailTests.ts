@@ -226,4 +226,29 @@ router.post('/email-tests/send', requireAuth, requireRole('admin'), testLimiter,
   }
 });
 
+// POST /admin/email-tests/send-custom — raw email via custom endpoint
+router.post('/email-tests/send-custom', requireAuth, requireRole('admin'), testLimiter, async (req, res) => {
+  const body = z.object({
+    to: z.string().email(),
+    subject: z.string().min(1),
+    html: z.string().min(1),
+    text: z.string().optional().default(''),
+    cc: z.array(z.string().email()).optional().default([]),
+    bcc: z.array(z.string().email()).optional().default([]),
+  }).safeParse(req.body);
+
+  if (!body.success) {
+    return res.status(400).json({ error: 'invalid_request', details: body.error.issues });
+  }
+
+  try {
+    const { sendCustomEmail } = await import('../services/notificationsService');
+    const result = await sendCustomEmail(body.data);
+    res.json({ ok: true, ...result, sentAt: new Date().toISOString() });
+  } catch (err: any) {
+    console.error('[EMAIL_TESTS] Custom email send error:', err);
+    res.status(500).json({ error: 'custom_email_error', message: err.message });
+  }
+});
+
 export default router;

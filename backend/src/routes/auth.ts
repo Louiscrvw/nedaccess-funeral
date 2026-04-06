@@ -4,12 +4,13 @@ import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
-import { config } from '../config/config';
+
 import { audit } from '../services/audit';
 import { logger } from '../utils/logger';
 import { idempotency } from '../middleware/idempotency';
 import { keycloakToken, keycloakUserInfo } from '../services/keycloak';
-import { signAccessToken, signRefreshToken, verifyRefreshToken, parseJwtExpirationToMs } from '../services/jwt';
+import { getKeycloakConfig } from '../services/integrationConfig';
+import { signAccessToken, signRefreshToken, verifyRefreshToken, verifyWithFallback, parseJwtExpirationToMs } from '../services/jwt';
 import { requireAuth } from '../middleware/auth';
 import { sendEmailVerification, generateVerificationToken, generateVerificationUrl, sendPasswordReset, generatePasswordResetUrl, sendAccountExistsEmail } from '../services/email';
 import { validatePassword } from '../services/passwordValidation';
@@ -84,9 +85,10 @@ const limiter = rateLimit({
 });
 
 // GET /auth/public-config - Public configuration for frontend (no auth required)
-router.get('/auth/public-config', (_req, res) => {
+router.get('/auth/public-config', async (_req, res) => {
+  const kc = await getKeycloakConfig();
   res.json({
-    paytodayForgotPasswordUrl: config.keycloak.forgotPasswordUrl || null,
+    paytodayForgotPasswordUrl: kc.forgotPasswordUrl || null,
   });
 });
 
@@ -177,7 +179,7 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
 
       if (token) {
         try {
-          const decoded = jwt.verify(token, env.JWT_SECRET as Secret) as any;
+          const decoded = verifyWithFallback(token) as any;
           const userRoles = decoded.roles || [];
           isAuthenticatedAdmin = userRoles.includes('admin');
           if (isAuthenticatedAdmin) {
@@ -670,13 +672,14 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
         const sub = info.sub;
         const emailLower = (info.email || email).toLowerCase();
         const verifiedAt = info.email_verified ? new Date() : null;
+        const kcCfg = await getKeycloakConfig();
         const rows = await QUsers.findByPaytodayIdOrEmail(sub, emailLower);
         if (!rows.length) {
           const ins = await QUsers.insertUserFromPaytoday({
             email: emailLower,
             rolesJson: JSON.stringify(['user']),
             paytodayUserId: sub,
-            paytodayRealm: env.KEYCLOAK_REALM || null,
+            paytodayRealm: kcCfg.realm || null,
             emailVerifiedAt: verifiedAt,
             cellPhone: null,
           });
@@ -1356,7 +1359,7 @@ router.post('/auth/password/reset/confirm', idempotency(), limiter, async (req, 
   if (!parsed.success) return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
   const { token, newPassword } = parsed.data;
   try {
-    const payload = jwt.verify(token, env.JWT_SECRET) as any;
+    const payload = verifyWithFallback(token) as any;
     if (!payload || payload.purpose !== 'password_reset' || !payload.sub) {
       return res.status(400).json({ error: 'invalid_token' });
     }

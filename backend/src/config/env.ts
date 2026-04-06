@@ -91,6 +91,7 @@ const EnvSchema = z.object({
     (val) => val.length >= 32,
     { message: 'JWT_SECRET must be at least 32 characters long for security' }
   ),
+  JWT_SECRET_PREVIOUS: z.string().min(32).optional(),
   JWT_ACCESS_EXPIRES_IN: z.string().default('1h'),
   JWT_REFRESH_EXPIRES_IN: z.string().default('5d'), // Match absolute session limit
   // Email

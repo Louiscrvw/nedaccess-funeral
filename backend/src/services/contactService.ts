@@ -22,10 +22,15 @@ export async function upsertContactDetails(
 ): Promise<void> {
   // Validate phone number if provided
   if (contactData.mobileCountryCode && contactData.mobileNumber) {
-    const validation = validatePhoneNumber(
-      contactData.mobileCountryCode,
-      contactData.mobileNumber
-    );
+    const countryCode = contactData.mobileCountryCode;
+    // Namibian local format uses a leading 0 (e.g. "0812345678") but the validator
+    // expects the 9-digit local part without it (e.g. "812345678").
+    let localNumber = contactData.mobileNumber;
+    if (countryCode === '+264' && localNumber.startsWith('0')) {
+      localNumber = localNumber.slice(1);
+      contactData = { ...contactData, mobileNumber: localNumber };
+    }
+    const validation = validatePhoneNumber(countryCode, localNumber);
     if (!validation.valid) {
       throw new Error(validation.error);
     }

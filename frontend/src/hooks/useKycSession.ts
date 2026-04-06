@@ -717,6 +717,21 @@ export function useKycSession(setKycPassed: () => void) {
     } as any));
   };
 
+  const hydrateUploadedImages = (images: {
+    id_front?: string;
+    id_back?: string;
+    selfie?: string;
+    id_hold?: string;
+  }) => {
+    setUploadedImages(prev => ({
+      ...prev,
+      ...(images.id_front && { id_front: images.id_front }),
+      ...(images.id_back  && { id_back:  images.id_back  }),
+      ...(images.selfie   && { selfie:   images.selfie   }),
+      ...(images.id_hold  && { id_hold:  images.id_hold  }),
+    }));
+  };
+
   return {
     // state
     sessionId,
@@ -768,6 +783,7 @@ export function useKycSession(setKycPassed: () => void) {
     commitAllStaged,
     startVerification,
     hydrateUploadedDocs,
+    hydrateUploadedImages,
     resetUploads,
     resetSession,
   } as const;

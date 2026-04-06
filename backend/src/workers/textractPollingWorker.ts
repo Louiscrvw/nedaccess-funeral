@@ -11,6 +11,7 @@ import { GetDocumentAnalysisCommand, GetDocumentTextDetectionCommand } from '@aw
 import { getTextract } from '../config/aws';
 import { extractQueryAnswers } from '../services/textractQueries';
 import { isOcrEnabled } from '../services/featureFlags';
+import { cleanupProcessedDocument, buildS3Reference } from '../services/s3Lifecycle';
 
 // Polling interval in milliseconds (30 seconds)
 const POLL_INTERVAL_MS = 30000;
@@ -27,6 +28,8 @@ interface ProcessingJob {
   created_at: Date;
   doc_key: string | null;
   application_id: string | null;
+  s3_bucket: string | null;
+  s3_key: string | null;
 }
 
 /**
@@ -44,7 +47,7 @@ async function initializeDatabase(): Promise<void> {
  */
 async function getProcessingJobs(): Promise<ProcessingJob[]> {
   const result = await AppDataSource.query(`
-    SELECT id, application_document_id, job_id, textract_mode, queries, created_at, doc_key, application_id
+    SELECT id, application_document_id, job_id, textract_mode, queries, created_at, doc_key, application_id, s3_bucket, s3_key
     FROM document_ocr
     WHERE status = 'PROCESSING'
       AND job_id IS NOT NULL
@@ -235,6 +238,13 @@ async function updateJobFailed(job: ProcessingJob, errorMessage: string): Promis
   console.log(`[Textract Polling] ❌ Job ${job.job_id} failed for document ${job.application_document_id}: ${errorMessage}`);
 }
 
+function cleanupS3(job: ProcessingJob): void {
+  if (job.s3_bucket && job.s3_key) {
+    cleanupProcessedDocument(buildS3Reference(job.s3_bucket, job.s3_key))
+      .catch(err => console.warn(`[Textract Polling] S3 cleanup failed for job ${job.job_id}:`, err.message));
+  }
+}
+
 /**
  * Process a single job
  */
@@ -251,6 +261,7 @@ async function processJob(job: ProcessingJob): Promise<void> {
     
     if (result.status === 'FAILED') {
       await updateJobFailed(job, result.statusMessage || 'Textract job failed');
+      cleanupS3(job);
       return;
     }
     
@@ -270,6 +281,7 @@ async function processJob(job: ProcessingJob): Promise<void> {
     }
     
     await updateJobCompleted(job, blocks, queryResults);
+    cleanupS3(job);
     
     // Note: Income verification is triggered by the synchronous OCR path in documentOcrService.ts
     // The polling worker only handles jobs that didn't complete within the sync timeout.
@@ -282,6 +294,7 @@ async function processJob(job: ProcessingJob): Promise<void> {
     // Check if this is a job that no longer exists (expired after 7 days)
     if (error.name === 'InvalidJobIdException' || error.message?.includes('Invalid job')) {
       await updateJobFailed(job, 'Job expired or invalid');
+      cleanupS3(job);
     }
     // For other errors, leave as PROCESSING to retry next poll
   }
