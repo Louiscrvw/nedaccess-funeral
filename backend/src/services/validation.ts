@@ -91,22 +91,25 @@ export function evaluateRequirements(form: FormJson, data: CollectedData, userRo
     // Handle repeater sections separately
     const isRepeater = (section as any).type === 'repeater';
     if (isRepeater) {
-      // Validate repeater section separately
       const arr = data.sections[section.key];
+      const sectionRequired = (section as any).required !== false;
+      const minItems = (section as any).minItems ?? (sectionRequired ? 1 : 0);
       
       console.log(`[VALIDATION_REPEATER] ${section.key}`, {
         isArray: Array.isArray(arr),
         length: Array.isArray(arr) ? arr.length : 0,
-        data: arr
+        required: sectionRequired,
+        minItems
       });
       
-      // Check if array exists and has items (only once per section)
-      if (!Array.isArray(arr) || arr.length === 0) {
-        console.log(`[VALIDATION_FAILURE] Required repeater empty: ${section.key}`);
-        failures.push({ 
-          path: section.key, 
-          message: 'At least one item required' 
-        });
+      if (!Array.isArray(arr) || arr.length < minItems) {
+        if (minItems > 0) {
+          console.log(`[VALIDATION_FAILURE] Repeater below minItems: ${section.key} (need ${minItems}, have ${Array.isArray(arr) ? arr.length : 0})`);
+          failures.push({ 
+            path: section.key, 
+            message: `At least ${minItems} item(s) required` 
+          });
+        }
         continue; // Skip to next section
       }
       

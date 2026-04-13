@@ -1,11 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
-import { AdminApi, AuthApi } from '../../lib/api';
-import { Box, Typography, Paper, Stack, TextField, Button, MenuItem, Table, TableHead, TableRow, TableCell, TableBody, Pagination, Dialog, DialogTitle, DialogContent, DialogActions, Alert, TableContainer, Chip, FormControlLabel, Checkbox, RadioGroup, Radio, FormControl, FormLabel, Select, OutlinedInput, type SelectChangeEvent } from '@mui/material';
+import { AdminApi, AuthApi, type BulkUploadResponse } from '../../lib/api';
+import { Box, Typography, Paper, Stack, TextField, Button, MenuItem, Table, TableHead, TableRow, TableCell, TableBody, Pagination, Dialog, DialogTitle, DialogContent, DialogActions, Alert, TableContainer, Chip, FormControlLabel, Checkbox, RadioGroup, Radio, FormControl, FormLabel, Select, OutlinedInput, type SelectChangeEvent, LinearProgress, Tooltip } from '@mui/material';
 import { formatDateDMY } from '../../lib/date';
 import { useAuthStore } from '../../app/auth';
+import Papa from 'papaparse';
+import CloudUploadIcon from '@mui/icons-material/CloudUpload';
+import DownloadIcon from '@mui/icons-material/Download';
 
 export default function UsersPage() {
   const navigate = useNavigate();
@@ -36,6 +39,17 @@ export default function UsersPage() {
   // Product visibility for OPS users
   const [selectedProductIds, setSelectedProductIds] = useState<number[]>([]);
   const [newUserProductIds, setNewUserProductIds] = useState<number[]>([]);
+
+  // Bulk upload state
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkStep, setBulkStep] = useState<'upload' | 'preview' | 'results'>('upload');
+  const [bulkRows, setBulkRows] = useState<Record<string, string>[]>([]);
+  const [bulkHeaders, setBulkHeaders] = useState<string[]>([]);
+  const [bulkValidation, setBulkValidation] = useState<Array<{ row: number; errors: string[] }>>([]);
+  const [bulkResult, setBulkResult] = useState<BulkUploadResponse | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const CORE_COLUMNS = ['email', 'role', 'cellPhone'];
   
   // Fetch products for visibility selection
   const productsQuery = useQuery({
@@ -187,6 +201,144 @@ export default function UsersPage() {
     }
   });
 
+  // Bulk upload: parse CSV and validate
+  const handleFileSelect = (file: File) => {
+    Papa.parse<Record<string, string>>(file, {
+      header: true,
+      skipEmptyLines: true,
+      transformHeader: (h) => h.trim(),
+      complete: (results) => {
+        const headers = results.meta.fields || [];
+        const rows = results.data.filter(row =>
+          Object.values(row).some(v => v && v.trim() !== '')
+        );
+
+        if (rows.length === 0) {
+          setError('CSV file is empty or contains no valid data rows.');
+          return;
+        }
+        if (rows.length > 100) {
+          setError('CSV file exceeds 100 rows. Please split into smaller batches.');
+          return;
+        }
+        if (!headers.includes('email') || !headers.includes('role')) {
+          setError('CSV must contain "email" and "role" columns.');
+          return;
+        }
+
+        const validRoles = ['admin', 'agent', 'user', 'ops'];
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        const seenEmails = new Set<string>();
+        const validation: Array<{ row: number; errors: string[] }> = [];
+
+        rows.forEach((row, idx) => {
+          const rowErrors: string[] = [];
+          const email = (row.email || '').trim().toLowerCase();
+          const role = (row.role || '').trim().toLowerCase();
+
+          if (!email) {
+            rowErrors.push('Email is required');
+          } else if (!emailRegex.test(email)) {
+            rowErrors.push('Invalid email format');
+          } else if (seenEmails.has(email)) {
+            rowErrors.push('Duplicate email in CSV');
+          } else {
+            seenEmails.add(email);
+          }
+
+          if (!role) {
+            rowErrors.push('Role is required');
+          } else if (!validRoles.includes(role)) {
+            rowErrors.push(`Invalid role "${role}". Must be: ${validRoles.join(', ')}`);
+          }
+
+          if (rowErrors.length > 0) {
+            validation.push({ row: idx + 1, errors: rowErrors });
+          }
+        });
+
+        setBulkHeaders(headers);
+        setBulkRows(rows);
+        setBulkValidation(validation);
+        setBulkStep('preview');
+        setError(null);
+      },
+      error: (err) => {
+        setError(`Failed to parse CSV: ${err.message}`);
+      },
+    });
+  };
+
+  const bulkUpload = useMutation({
+    mutationFn: async () => {
+      const agentProfileKeys = bulkHeaders.filter(h => !CORE_COLUMNS.includes(h));
+      const invalidRowNumbers = new Set(bulkValidation.map(v => v.row));
+
+      const users = bulkRows.filter((_, idx) => !invalidRowNumbers.has(idx + 1)).map(row => {
+        const email = (row.email || '').trim().toLowerCase();
+        const role = (row.role || '').trim().toLowerCase();
+        const cellPhone = (row.cellPhone || '').trim() || undefined;
+
+        const agentProfile: Record<string, string> = {};
+        if (role === 'agent') {
+          for (const key of agentProfileKeys) {
+            const val = (row[key] || '').trim();
+            if (val) agentProfile[key] = val;
+          }
+        }
+
+        return {
+          email,
+          role,
+          cellPhone,
+          ...(Object.keys(agentProfile).length > 0 ? { agentProfile } : {}),
+        };
+      });
+
+      const response = await AdminApi.bulkUploadUsers(users);
+      return response.data;
+    },
+    onSuccess: (data) => {
+      setBulkResult(data);
+      setBulkStep('results');
+      query.refetch();
+    },
+    onError: (err: any) => {
+      setError(err?.response?.data?.message || err.message || 'Bulk upload failed');
+    },
+  });
+
+  const resetBulkDialog = () => {
+    setBulkOpen(false);
+    setBulkStep('upload');
+    setBulkRows([]);
+    setBulkHeaders([]);
+    setBulkValidation([]);
+    setBulkResult(null);
+    setError(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const downloadErrorReport = () => {
+    if (!bulkResult) return;
+    const rows = [
+      ['email', 'status', 'detail'],
+      ...bulkResult.created.map(r => [r.email, 'created', `userId: ${r.userId}`]),
+      ...bulkResult.skipped.map(r => [r.email, 'skipped', r.reason]),
+      ...bulkResult.errors.map(r => [r.email, 'error', r.error]),
+    ];
+    const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'bulk-upload-results.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   const items = (query.data?.items || []) as any[];
   const total = Number(query.data?.total || 0);
   const pageCount = Math.max(1, Math.ceil(total / limit));
@@ -194,7 +346,13 @@ export default function UsersPage() {
   return (
     <AdminLayout>
       <Box>
-        <Typography variant="h5" sx={{ fontWeight: 600, mb: 2 }}>Users</Typography>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+          <Typography variant="h5" sx={{ fontWeight: 600 }}>Users</Typography>
+          <Stack direction="row" spacing={1}>
+            <Button variant="contained" onClick={() => setCreateOpen(true)}>Create User</Button>
+            <Button variant="contained" color="secondary" startIcon={<CloudUploadIcon />} onClick={() => setBulkOpen(true)}>Bulk Upload</Button>
+          </Stack>
+        </Stack>
         <Paper sx={{ p: 2, mb: 2 }}>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'center' }}>
             <TextField label="Search by email" value={q} onChange={(e) => setQ(e.target.value)} fullWidth placeholder="Enter email address..." />
@@ -212,8 +370,6 @@ export default function UsersPage() {
               <MenuItem value="ops">ops</MenuItem>
               <MenuItem value="admin">admin</MenuItem>
             </TextField>
-
-            <Button variant="contained" onClick={() => setCreateOpen(true)}>Create User</Button>
           </Stack>
         </Paper>
         <Paper>
@@ -548,6 +704,194 @@ export default function UsersPage() {
             >
               Update Role
             </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Bulk Upload Dialog */}
+        <Dialog open={bulkOpen} onClose={resetBulkDialog} fullWidth maxWidth="lg">
+          <DialogTitle>Bulk Upload Users</DialogTitle>
+          <DialogContent>
+            {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+
+            {bulkStep === 'upload' && (
+              <Stack spacing={2} sx={{ mt: 1 }}>
+                <Alert severity="info">
+                  Upload a CSV file to create multiple users at once. Each user will receive a welcome email with an auto-generated temporary password.
+                </Alert>
+                <Stack direction="row" spacing={2} alignItems="center">
+                  <Button
+                    variant="outlined"
+                    startIcon={<DownloadIcon />}
+                    onClick={() => AdminApi.downloadBulkUploadTemplate()}
+                  >
+                    Download Template
+                  </Button>
+                  <Typography variant="caption" color="text.secondary">
+                    The template includes columns for agent profile fields from the database.
+                  </Typography>
+                </Stack>
+                <Box
+                  sx={{
+                    border: '2px dashed',
+                    borderColor: 'divider',
+                    borderRadius: 2,
+                    p: 4,
+                    textAlign: 'center',
+                    cursor: 'pointer',
+                    '&:hover': { borderColor: 'primary.main', bgcolor: 'action.hover' },
+                  }}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <CloudUploadIcon sx={{ fontSize: 48, color: 'text.secondary', mb: 1 }} />
+                  <Typography variant="body1">Click to select a CSV file</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Required columns: email, role. Optional: cellPhone, agent profile fields. Max 100 rows.
+                  </Typography>
+                </Box>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleFileSelect(file);
+                  }}
+                />
+              </Stack>
+            )}
+
+            {bulkStep === 'preview' && (
+              <Stack spacing={2} sx={{ mt: 1 }}>
+                <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between">
+                  <Typography variant="body2">
+                    <strong>{bulkRows.length}</strong> rows parsed
+                    {bulkValidation.length > 0 && (
+                      <Chip label={`${bulkValidation.length} errors`} color="error" size="small" sx={{ ml: 1 }} />
+                    )}
+                  </Typography>
+                  <Button variant="text" size="small" onClick={() => { setBulkStep('upload'); setBulkRows([]); setBulkHeaders([]); setBulkValidation([]); setError(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}>
+                    Choose different file
+                  </Button>
+                </Stack>
+
+                {bulkValidation.length > 0 && (
+                  <Alert severity="error">
+                    {bulkValidation.length} row(s) have validation errors and will be skipped. Fix them in your CSV or proceed to upload only the valid rows.
+                  </Alert>
+                )}
+
+                <TableContainer sx={{ maxHeight: 400, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow sx={{ '& th': { bgcolor: 'action.hover', fontWeight: 700 } }}>
+                        <TableCell sx={{ minWidth: 40 }}>#</TableCell>
+                        <TableCell sx={{ minWidth: 40 }}>Status</TableCell>
+                        {bulkHeaders.map(h => (
+                          <TableCell key={h} sx={{ minWidth: 100 }}>{h}</TableCell>
+                        ))}
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {bulkRows.map((row, idx) => {
+                        const rowValidation = bulkValidation.find(v => v.row === idx + 1);
+                        return (
+                          <TableRow key={idx} sx={rowValidation ? { bgcolor: 'error.50' } : undefined}>
+                            <TableCell>{idx + 1}</TableCell>
+                            <TableCell>
+                              {rowValidation ? (
+                                <Tooltip title={rowValidation.errors.join('; ')}>
+                                  <Chip label="Error" color="error" size="small" />
+                                </Tooltip>
+                              ) : (
+                                <Chip label="Valid" color="success" size="small" />
+                              )}
+                            </TableCell>
+                            {bulkHeaders.map(h => (
+                              <TableCell key={h}>
+                                <Typography variant="body2" noWrap sx={{ maxWidth: 200 }}>
+                                  {row[h] || ''}
+                                </Typography>
+                              </TableCell>
+                            ))}
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Stack>
+            )}
+
+            {bulkStep === 'results' && bulkResult && (
+              <Stack spacing={2} sx={{ mt: 1 }}>
+                <Alert severity={bulkResult.summary.errors > 0 ? 'warning' : 'success'}>
+                  Upload complete: {bulkResult.summary.created} created, {bulkResult.summary.skipped} skipped, {bulkResult.summary.errors} errors
+                </Alert>
+
+                <TableContainer sx={{ maxHeight: 400, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow sx={{ '& th': { bgcolor: 'action.hover', fontWeight: 700 } }}>
+                        <TableCell>Email</TableCell>
+                        <TableCell>Status</TableCell>
+                        <TableCell>Detail</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {bulkResult.created.map(r => (
+                        <TableRow key={r.email}>
+                          <TableCell>{r.email}</TableCell>
+                          <TableCell><Chip label="Created" color="success" size="small" /></TableCell>
+                          <TableCell>User ID: {r.userId}</TableCell>
+                        </TableRow>
+                      ))}
+                      {bulkResult.skipped.map(r => (
+                        <TableRow key={r.email}>
+                          <TableCell>{r.email}</TableCell>
+                          <TableCell><Chip label="Skipped" color="warning" size="small" /></TableCell>
+                          <TableCell>{r.reason}</TableCell>
+                        </TableRow>
+                      ))}
+                      {bulkResult.errors.map(r => (
+                        <TableRow key={r.email}>
+                          <TableCell>{r.email}</TableCell>
+                          <TableCell><Chip label="Error" color="error" size="small" /></TableCell>
+                          <TableCell>{r.error}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+
+                <Button variant="outlined" startIcon={<DownloadIcon />} onClick={downloadErrorReport}>
+                  Download Results CSV
+                </Button>
+              </Stack>
+            )}
+
+            {bulkUpload.isPending && (
+              <Box sx={{ mt: 2 }}>
+                <LinearProgress />
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
+                  Creating users and sending welcome emails... This may take a moment.
+                </Typography>
+              </Box>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={resetBulkDialog}>
+              {bulkStep === 'results' ? 'Close' : 'Cancel'}
+            </Button>
+            {bulkStep === 'preview' && (
+              <Button
+                variant="contained"
+                onClick={() => bulkUpload.mutate()}
+                disabled={bulkUpload.isPending || bulkRows.length === 0 || bulkValidation.length === bulkRows.length}
+              >
+                {bulkUpload.isPending ? 'Uploading...' : `Upload ${bulkRows.length - bulkValidation.length} Users`}
+              </Button>
+            )}
           </DialogActions>
         </Dialog>
       </Box>

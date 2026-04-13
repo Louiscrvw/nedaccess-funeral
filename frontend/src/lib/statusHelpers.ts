@@ -28,9 +28,9 @@ export function getStatusColor(status: string | null | undefined): "default" | "
     case 'OFFERED': return 'warning';
     case 'ACCEPTED': return 'primary';
     
-    // Rejection/Decline states
-    case 'REJECTED': return 'error';
-    case 'DECLINED': return 'error';
+    // Credit decline / Offer rejection states
+    case 'CREDIT_DECLINED': return 'error';
+    case 'OFFER_REJECTED': return 'error';
     case 'REFERRED': return 'warning';
     case 'CANCELLED': return 'error';
     case 'RETURNED': return 'warning';
@@ -75,9 +75,9 @@ export function getStatusLabel(status: string | null | undefined): string {
     'OFFERED': 'Offer Made',
     'ACCEPTED': 'Accepted',
     
-    // Rejection/Decline states
-    'REJECTED': 'Rejected',
-    'DECLINED': 'Declined',
+    // Credit decline / Offer rejection states
+    'CREDIT_DECLINED': 'Credit Declined',
+    'OFFER_REJECTED': 'Offer Rejected',
     'REFERRED': 'Referred',
     'CANCELLED': 'Cancelled',
     'RETURNED': 'Returned',

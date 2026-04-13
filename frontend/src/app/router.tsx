@@ -47,6 +47,7 @@ import SftpConfigurationsPage from '../pages/admin/SftpConfigurationsPage.tsx';
 import AgentProfileFieldsPage from '../pages/admin/AgentProfileFieldsPage.tsx';
 import IncomeVerificationsPage from '../pages/admin/IncomeVerificationsPage.tsx';
 import KycReviewsPage from '../pages/admin/KycReviewsPage.tsx';
+import ApiIntegrationsPage from '../pages/admin/ApiIntegrationsPage.tsx';
 import { AgentDashboardPage } from '../pages/AgentDashboardPage.tsx';
 import { AgentClientDetailPage } from '../pages/AgentClientDetailPage.tsx';
 import { AgentRedirect } from '../components/AgentRedirect.tsx';
@@ -187,6 +188,7 @@ const router = createBrowserRouter([
   { path: '/admin/sftp-configurations', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpConfigurationsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/income-verifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><IncomeVerificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/kyc-reviews', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><KycReviewsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/api-integrations', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ApiIntegrationsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
 ]);
 
 export function AppRouter() {

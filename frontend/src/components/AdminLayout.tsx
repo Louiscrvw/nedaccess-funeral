@@ -41,6 +41,7 @@ export function AdminLayout({ children }: PropsWithChildren) {
     ...(showAWSConfig ? [{ label: 'AWS Configuration', path: '/admin/aws-config' }] : []),
     ...(showAWSConfig ? [{ label: 'System Settings', path: '/admin/system-settings' }] : []),
     ...(showAPIKeys ? [{ label: 'API Keys', path: '/admin/api-keys' }] : []),
+    ...(showAWSConfig ? [{ label: 'API Integrations', path: '/admin/api-integrations' }] : []),
   ];
   
   const sidebarContent = (

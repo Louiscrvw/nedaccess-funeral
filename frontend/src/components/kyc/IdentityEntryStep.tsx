@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Box,
   Typography,
@@ -14,9 +14,11 @@ import {
   Stack,
   Alert,
   CircularProgress,
-  Divider
+  Divider,
+  InputAdornment,
 } from '@mui/material';
-import { api, LookupsApi } from '../../lib/api';
+import { api, LookupsApi, FuneralApi } from '../../lib/api';
+import type { ClientLookupResult } from '../../lib/api';
 
 interface IdentityData {
   title?: string;
@@ -68,6 +70,12 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
   const [maritalStatusOptions, setMaritalStatusOptions] = useState<CountryOption[]>([]);
   const [qualificationOptions, setQualificationOptions] = useState<CountryOption[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  // ICON client lookup state
+  const [iconLoading, setIconLoading] = useState(false);
+  const [iconResult, setIconResult] = useState<'found' | 'new' | 'error' | null>(null);
+  const iconLookupRef = useRef<string | null>(null);
+  const iconTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isPassport = docType === 'passport';
 
@@ -121,6 +129,55 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
     });
   };
 
+  // Debounced ICON lookup when idNumber reaches 11 digits
+  const performIconLookup = useCallback(async (idNumber: string) => {
+    if (iconLookupRef.current === idNumber) return;
+    iconLookupRef.current = idNumber;
+    setIconLoading(true);
+    setIconResult(null);
+
+    try {
+      const { data: result } = await FuneralApi.clientLookup(idNumber);
+
+      if (result.isExistingClient && result.identity) {
+        const updates: Partial<IdentityData> = {};
+        const id = result.identity;
+        if (id.firstName) updates.firstName = id.firstName;
+        if (id.middleName) updates.middleName = id.middleName;
+        if (id.lastName) updates.lastName = id.lastName;
+        if (id.dateOfBirth) updates.dateOfBirth = id.dateOfBirth;
+        if (id.gender) updates.sex = id.gender as IdentityData['sex'];
+        if (id.nationality) updates.nationality = id.nationality;
+        if (id.title) updates.title = id.title;
+        if (id.maritalStatus) updates.maritalStatus = id.maritalStatus.toUpperCase();
+        if (id.countryOfBirth) updates.countryOfBirth = id.countryOfBirth;
+        if (id.multipleNationality !== undefined) updates.hasMultipleCitizenships = id.multipleNationality;
+
+        onChange({ ...data, ...updates });
+        setIconResult('found');
+      } else if (result.error) {
+        setIconResult('error');
+      } else {
+        setIconResult('new');
+      }
+    } catch {
+      setIconResult('error');
+    } finally {
+      setIconLoading(false);
+    }
+  }, [data, onChange]);
+
+  useEffect(() => {
+    const digits = (data.idNumber || '').replace(/\D/g, '');
+    if (digits.length === 11 && digits !== iconLookupRef.current) {
+      if (iconTimerRef.current) clearTimeout(iconTimerRef.current);
+      iconTimerRef.current = setTimeout(() => performIconLookup(digits), 600);
+    }
+    return () => {
+      if (iconTimerRef.current) clearTimeout(iconTimerRef.current);
+    };
+  }, [data.idNumber, performIconLookup]);
+
   // Calculate age from date of birth
   const calculateAge = (dob: string): number | null => {
     if (!dob) return null;
@@ -155,6 +212,22 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
       {isUnder18 && (
         <Alert severity="warning" sx={{ mb: 3 }}>
           You must be at least 18 years old to complete KYC verification.
+        </Alert>
+      )}
+
+      {iconResult === 'found' && (
+        <Alert severity="success" sx={{ mb: 3 }}>
+          Existing client found — identity details have been prefilled. Please review and confirm.
+        </Alert>
+      )}
+      {iconResult === 'new' && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          New client — please fill in your identity details below.
+        </Alert>
+      )}
+      {iconResult === 'error' && (
+        <Alert severity="warning" sx={{ mb: 3 }}>
+          Could not verify client at this time. Please fill in your details manually.
         </Alert>
       )}
 
@@ -260,6 +333,15 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
           value={data.idNumber}
           onChange={(e) => handleChange('idNumber', e.target.value)}
           size="small"
+          slotProps={{
+            input: {
+              endAdornment: iconLoading ? (
+                <InputAdornment position="end">
+                  <CircularProgress size={20} />
+                </InputAdornment>
+              ) : undefined,
+            },
+          }}
         />
 
         {/* Extended fields */}

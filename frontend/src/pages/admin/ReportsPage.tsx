@@ -98,7 +98,7 @@ export function ReportsPage() {
                           <TableCell align="right">DRAFT</TableCell>
                           <TableCell align="right">SUBMITTED</TableCell>
                           <TableCell align="right">APPROVED</TableCell>
-                          <TableCell align="right">REJECTED</TableCell>
+                          <TableCell align="right">CREDIT DECLINED</TableCell>
                           <TableCell align="right">COMPLETED</TableCell>
                         </TableRow>
                       </TableHead>
@@ -111,7 +111,7 @@ export function ReportsPage() {
                             <TableCell align="right">{row.DRAFT ?? 0}</TableCell>
                             <TableCell align="right">{row.SUBMITTED ?? 0}</TableCell>
                             <TableCell align="right">{row.APPROVED ?? 0}</TableCell>
-                            <TableCell align="right">{row.REJECTED ?? 0}</TableCell>
+                            <TableCell align="right">{row.CREDIT_DECLINED ?? 0}</TableCell>
                             <TableCell align="right">{row.COMPLETED ?? 0}</TableCell>
                           </TableRow>
                         ))}

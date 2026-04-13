@@ -42,7 +42,7 @@
   {
     "id": null,
     "category": "loan_purpose",
-    "value": "DeathFuneralCosts",
+    "value": "Death/Funeral costs",
     "label": "Death/Funeral costs",
     "is_active": 1,
     "sort_order": 1
@@ -50,7 +50,7 @@
   {
     "id": null,
     "category": "loan_purpose",
-    "value": "DebtConsolidation",
+    "value": "Debt Consolidation",
     "label": "Debt Consolidation",
     "is_active": 1,
     "sort_order": 2
@@ -66,7 +66,7 @@
   {
     "id": null,
     "category": "loan_purpose",
-    "value": "FundingSmallBusiness",
+    "value": "Funding of small business (new or existing)",
     "label": "Funding of small business (new or existing)",
     "is_active": 1,
     "sort_order": 4
@@ -82,7 +82,7 @@
   {
     "id": null,
     "category": "loan_purpose",
-    "value": "Housing",
+    "value": "Housing (Improvements / Deposit, etc)",
     "label": "Housing (Improvements / Deposit, etc)",
     "is_active": 1,
     "sort_order": 6
@@ -90,7 +90,7 @@
   {
     "id": null,
     "category": "loan_purpose",
-    "value": "IncomeLoss",
+    "value": "Income Loss",
     "label": "Income Loss",
     "is_active": 1,
     "sort_order": 7
@@ -98,7 +98,7 @@
   {
     "id": null,
     "category": "loan_purpose",
-    "value": "LossTheftFire",
+    "value": "Loss (theft/fire)",
     "label": "Loss (theft/fire)",
     "is_active": 1,
     "sort_order": 8
@@ -106,7 +106,7 @@
   {
     "id": null,
     "category": "loan_purpose",
-    "value": "MedicalIllness",
+    "value": "Medical or illness",
     "label": "Medical or illness",
     "is_active": 1,
     "sort_order": 9
@@ -8346,8 +8346,8 @@
   {
     "id": null,
     "category": "loan_decision_status",
-    "value": "REJECTED",
-    "label": "Rejected",
+    "value": "CREDIT_DECLINED",
+    "label": "Credit Declined",
     "is_active": 1,
     "sort_order": 4
   },

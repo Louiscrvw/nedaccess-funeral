@@ -266,7 +266,7 @@ api.interceptors.response.use(
       console.log('============================================');
       console.error('Possible reasons:');
       console.error('1. Application is already SUBMITTED');
-      console.error('2. Application is APPROVED/REJECTED');
+      console.error('2. Application is APPROVED/CREDIT_DECLINED');
       console.error('3. Application is in a locked state');
       console.log('============================================');
       
@@ -467,7 +467,7 @@ export interface ActiveApplicationExistsError {
   details: {
     applicationId: number;
     productId: number;
-    status: 'SUBMITTED' | 'APPROVED' | 'REJECTED' | string;
+    status: 'SUBMITTED' | 'APPROVED' | 'CREDIT_DECLINED' | string;
     createdAt: string;
   };
   message: string;
@@ -1792,7 +1792,7 @@ export const AdminApi = {
   createOffer: (applicationId: number | string, body: { approved_amount: number; interest_rate: number; loan_term_months: number; expires_at: string }) =>
     api.post(`/admin/applications/${applicationId}/offer`, body),
   rejectApplication: (applicationId: number | string, body: { reason: string; notes?: string; action?: string }) =>
-    api.post(`/admin/applications/${applicationId}/transition`, { action: body.action || 'reject', notes: `${body.reason}${body.notes ? ` - ${body.notes}` : ''}` }),
+    api.post(`/admin/applications/${applicationId}/transition`, { action: body.action || 'decline', notes: `${body.reason}${body.notes ? ` - ${body.notes}` : ''}` }),
   cancelApplication: (applicationId: number | string, body: { reason: string; notes?: string }) => api.post<{ success: boolean; applicationId: number; status: string; message: string }>(`/admin/applications/${applicationId}/cancel`, body),
   exportApplicationsCSV: (productKey?: string, agentId?: string, fromDate?: string, toDate?: string, planType?: string) => {
     const params = new URLSearchParams();
@@ -2022,6 +2022,23 @@ export const AdminApi = {
     api.delete<void>(`/admin/notifications/config/${encodeURIComponent(name)}`),
   testNotificationsConnection: () =>
     api.post<{ ok: boolean; testedAt: string; error?: string; templates?: string[] }>('/admin/notifications/config/test-connection', {}),
+
+  // Bulk user upload
+  bulkUploadUsers: (users: Array<{ email: string; role: string; cellPhone?: string; agentProfile?: Record<string, string> }>) =>
+    api.post<BulkUploadResponse>('/admin/users/bulk-upload', { users }),
+
+  downloadBulkUploadTemplate: async () => {
+    const response = await api.get('/admin/users/bulk-upload/template', { responseType: 'blob' });
+    const blob = new Blob([response.data as BlobPart], { type: 'text/csv' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'bulk-upload-template.csv';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(url);
+  },
 };
 
 // ============================================
@@ -2110,6 +2127,18 @@ export interface AdminAgentProfileResponse {
   };
   definitions: AgentProfileFieldDefinition[];
   values: Record<string, string | null>;
+}
+
+export interface BulkUploadResponse {
+  created: Array<{ email: string; userId: number }>;
+  skipped: Array<{ email: string; reason: string }>;
+  errors: Array<{ email: string; error: string }>;
+  summary: {
+    total: number;
+    created: number;
+    skipped: number;
+    errors: number;
+  };
 }
 
 export interface AdminAgentsWithProfilesResponse {
@@ -2400,5 +2429,126 @@ export const FeatureFlagsApi = {
    * @returns Object with feature flag keys and boolean values
    */
   getFlags: () => api.get<{ flags: Record<string, boolean> }>('/feature-flags'),
+};
+
+/**
+ * API Configuration Management (admin)
+ */
+export const ApiConfigApi = {
+  getServices: () => api.get<{ services: string[] }>('/admin/api-configurations/services'),
+  getConfig: (serviceKey: string, environment: string) =>
+    api.get(`/admin/api-configurations/${serviceKey}/${environment}`),
+  updateConfig: (serviceKey: string, environment: string, configKey: string, value: string, isSecret: boolean, changeReason?: string) =>
+    api.put(`/admin/api-configurations/${serviceKey}/${environment}/${configKey}`, { value, isSecret, changeReason }),
+  getAudit: (serviceKey: string, environment: string) =>
+    api.get(`/admin/api-configurations/${serviceKey}/${environment}/audit`),
+};
+
+/**
+ * Funeral Insurance API Testing (admin)
+ */
+export const FuneralApiTestApi = {
+  runTest: (endpoint: string, params: Record<string, unknown>, environment: string = 'QA') =>
+    api.post('/admin/funeral-api-test', { endpoint, params, environment }),
+};
+
+/**
+ * Funeral Insurance API — client-facing endpoints
+ */
+export interface ClientLookupResult {
+  isExistingClient: boolean;
+  error?: string;
+  identity?: {
+    cisNumber?: string;
+    title?: string;
+    firstName?: string;
+    middleName?: string;
+    lastName?: string;
+    idNumber?: string;
+    idType?: string;
+    dateOfBirth?: string;
+    gender?: string;
+    nationality?: string;
+    countryOfBirth?: string;
+    countryOfResidence?: string;
+    maritalStatus?: string;
+    multipleNationality?: boolean;
+  };
+  contact?: {
+    mobileCountryCode?: string;
+    mobileNumber?: string;
+    email?: string;
+  };
+  addresses?: {
+    residential?: {
+      addressLine1?: string;
+      addressLine2?: string;
+      addressLine3?: string;
+      city?: string;
+      region?: string;
+      postalCode?: string;
+      country?: string;
+    };
+    postal?: {
+      addressLine1?: string;
+      addressLine2?: string;
+      addressLine3?: string;
+      city?: string;
+      region?: string;
+      postalCode?: string;
+      country?: string;
+    };
+  };
+  employment?: {
+    occupation?: string;
+    employerName?: string;
+    sourceOfFunds?: string;
+    industry?: string;
+    monthlyIncome?: string;
+  };
+}
+
+export const FuneralApi = {
+  clientLookup: (idNumber: string) =>
+    api.post<ClientLookupResult>('/funeral/client-lookup', { idNumber }),
+
+  policySectionCount: (productCategoryId: string, clientId: string) =>
+    api.post(`/funeral/products/${productCategoryId}/policysectioncounts`, { id: clientId }),
+
+  coverAmountRanges: (productId: string, payload: any) =>
+    api.post(`/funeral/products/${productId}/coveramountranges`, payload),
+
+  coverAmountDetails: (productId: string, idNumbers: string[]) =>
+    api.post(`/funeral/products/${productId}/coveramountdetails`, idNumbers),
+
+  maximumDependents: (productId: string, isMMCovered: boolean) =>
+    api.get(`/funeral/products/${productId}/maximumdependents`, { params: { isMMCovered } }),
+
+  dependentList: (payload: any) =>
+    api.post(`/funeral/products/dependentlists`, payload),
+
+  getBanks: () =>
+    api.get(`/funeral/banks`),
+
+  generateQuote: (productCode: string, payload: any) =>
+    api.post(`/funeral/quote/${productCode}`, payload),
+
+  generateQuoteForApplication: (applicationId: number, productCode: string) =>
+    api.post('/funeral/generate-quote-for-application', { applicationId, productCode }),
+
+  issuePolicy: (productCode: string, payload: any) =>
+    api.post(`/funeral/issue/${productCode}`, payload),
+
+  issuePolicyForApplication: (applicationId: number, productCode: string) =>
+    api.post('/funeral/issue-policy-for-application', { applicationId, productCode }),
+
+  trackConsent: (productId: string, type: string, payload: any) =>
+    api.put(`/funeral/products/${productId}/consents/${type}`, payload),
+
+  rejectionReasons: (featureType?: string) =>
+    api.get(`/funeral/rejectionreasons`, { params: featureType ? { featureType } : undefined }),
+
+  educationContent: (productId: string, type: string) =>
+    api.get(`/funeral/products/${productId}/education/${type}`),
 };
 

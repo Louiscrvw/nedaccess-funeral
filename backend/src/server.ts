@@ -12,6 +12,7 @@ import { getSftpRetryWorker } from './workers/sftpRetryWorker';
 import { getSftpExportQueue } from './config/queue';
 import { processSftpExportJob } from './services/sftpExportProcessor';
 import { registerAllOrchestrators } from './orchestrators';
+import { funeralInsuranceService } from './services/funeralInsuranceService';
 
 const port = config.server.port;
 // In production, default to 0.0.0.0 to allow external connections
@@ -69,6 +70,11 @@ async function bootstrap(): Promise<void> {
 
   // Register all orchestrators for API-driven forms
   registerAllOrchestrators();
+
+  // Load Funeral Insurance API config from DB (non-blocking — service works once config is seeded)
+  funeralInsuranceService.loadConfig().catch((err) => {
+    console.warn('⚠️  FuneralInsuranceService config load failed (will retry on first request):', err.message);
+  });
 
   // Schedule cleanup of unverified users (runs every hour)
   // Deletes users who haven't verified their email within 24 hours

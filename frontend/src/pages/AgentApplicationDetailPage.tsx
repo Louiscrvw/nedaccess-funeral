@@ -151,16 +151,16 @@ export default function AgentApplicationDetailPage() {
       setOfferDialog({ open: false, decision: null });
       // Optimistically update status so offer card disappears immediately
       queryClient.setQueryData(['agentApplication', id], (old: any) =>
-        old ? { ...old, status: decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED' } : old
+        old ? { ...old, status: decision === 'ACCEPT' ? 'ACCEPTED' : 'OFFER_REJECTED' } : old
       );
       // Then background-refresh everything for consistency
       queryClient.invalidateQueries({ queryKey: ['agentApplicationOffer', id] });
       queryClient.invalidateQueries({ queryKey: ['agentApplication', id] });
       queryClient.invalidateQueries({ queryKey: ['agentApplications'] });
-      showSuccess(`Offer ${decision === 'ACCEPT' ? 'accepted' : 'declined'} successfully`, 'offer');
+      showSuccess(`Offer ${decision === 'ACCEPT' ? 'accepted' : 'rejected'} successfully`, 'offer');
     } catch (err: any) {
-      showError(err?.response?.data?.message || `Failed to ${decision === 'ACCEPT' ? 'accept' : 'decline'} offer`, 'offer');
-      logger.application(`Failed to ${decision === 'ACCEPT' ? 'accept' : 'decline'} offer`, { id, error: String(err) });
+      showError(err?.response?.data?.message || `Failed to ${decision === 'ACCEPT' ? 'accept' : 'reject'} offer`, 'offer');
+      logger.application(`Failed to ${decision === 'ACCEPT' ? 'accept' : 'reject'} offer`, { id, error: String(err) });
     } finally {
       setIsRespondingToOffer(false);
     }
@@ -338,7 +338,7 @@ export default function AgentApplicationDetailPage() {
                     }
                   }}
                 >
-                  Decline Offer
+                  Reject Offer
                 </Button>
               </Stack>
             </Stack>
@@ -346,17 +346,32 @@ export default function AgentApplicationDetailPage() {
         </Card>
       )}
 
+      {/* Credit Declined Alert — shown when admin declined the application */}
+      {appQuery.data?.status === 'CREDIT_DECLINED' && (
+        <Alert severity="error" sx={{ mb: 3 }}>
+          <AlertTitle sx={{ fontWeight: 700 }}>Application Declined</AlertTitle>
+          <Typography>
+            This application was declined by the credit team.
+          </Typography>
+          {answers['admin_decision.rejection_reason'] && (
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              <strong>Reason:</strong> {String(answers['admin_decision.rejection_reason'])}
+            </Typography>
+          )}
+        </Alert>
+      )}
+
       {/* Decision Confirmation Card — shown once workflow has moved past OFFERED */}
-      {(appQuery.data?.status === 'ACCEPTED' || appQuery.data?.status === 'DECLINED') && (
+      {(appQuery.data?.status === 'ACCEPTED' || appQuery.data?.status === 'OFFER_REJECTED') && (
         <Alert
           severity={appQuery.data.status === 'ACCEPTED' ? 'success' : 'info'}
           sx={{ mb: 3 }}
         >
           <AlertTitle sx={{ fontWeight: 700 }}>
-            Offer {appQuery.data.status === 'ACCEPTED' ? 'Accepted' : 'Declined'}
+            Offer {appQuery.data.status === 'ACCEPTED' ? 'Accepted' : 'Rejected'}
           </AlertTitle>
           <Typography>
-            The offer was {appQuery.data.status === 'ACCEPTED' ? 'accepted' : 'declined'} on behalf of your client.
+            The offer was {appQuery.data.status === 'ACCEPTED' ? 'accepted' : 'rejected'} on behalf of your client.
           </Typography>
         </Alert>
       )}
@@ -464,7 +479,7 @@ export default function AgentApplicationDetailPage() {
                     : app.status === 'RETURNED'
                       ? 'This application has been returned for corrections.'
                       : app.status === 'OFFERED'
-                        ? 'A loan offer is available. Use Accept or Decline above.'
+                        ? 'A loan offer is available. Use Accept or Reject above.'
                         : 'This application has been submitted and can no longer be edited.'}
                 </Alert>
                 {canCancelApplication(app.status) && (
@@ -497,7 +512,7 @@ export default function AgentApplicationDetailPage() {
           ) : (
             <ThumbDownIcon color="error" />
           )}
-          {offerDialog.decision === 'ACCEPT' ? 'Accept Loan Offer' : 'Decline Loan Offer'}
+          {offerDialog.decision === 'ACCEPT' ? 'Accept Loan Offer' : 'Reject Loan Offer'}
         </DialogTitle>
         <DialogContent>
           {offerDialog.decision === 'ACCEPT' ? (
@@ -535,10 +550,10 @@ export default function AgentApplicationDetailPage() {
           ) : (
             <>
               <Typography variant="body1" gutterBottom>
-                You are about to <strong>decline</strong> this loan offer on behalf of your client.
+                You are about to <strong>reject</strong> this loan offer on behalf of your client.
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                The application will be marked as declined. This action cannot be undone.
+                The application will be marked as rejected. This action cannot be undone.
               </Typography>
             </>
           )}
@@ -558,8 +573,8 @@ export default function AgentApplicationDetailPage() {
             startIcon={isRespondingToOffer ? <CircularProgress size={18} /> : offerDialog.decision === 'ACCEPT' ? <CheckCircleIcon /> : <ThumbDownIcon />}
           >
             {isRespondingToOffer
-              ? (offerDialog.decision === 'ACCEPT' ? 'Accepting...' : 'Declining...')
-              : (offerDialog.decision === 'ACCEPT' ? 'Yes, Accept Offer' : 'Yes, Decline Offer')}
+              ? (offerDialog.decision === 'ACCEPT' ? 'Accepting...' : 'Rejecting...')
+              : (offerDialog.decision === 'ACCEPT' ? 'Yes, Accept Offer' : 'Yes, Reject Offer')}
           </Button>
         </DialogActions>
       </Dialog>

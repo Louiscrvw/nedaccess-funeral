@@ -9,6 +9,9 @@ import { z } from 'zod';
 import crypto from 'node:crypto';
 import { updateReviewDecision } from '../services/reviewsAndRisk';
 import { sendKycPassed } from '../services/email';
+import bcrypt from 'bcryptjs';
+import { renderPasswordReset } from '../services/emailTemplates';
+import { sendCustomEmail } from '../services/notificationsService';
 import { unlockAccount } from '../services/accountSecurity';
 import { cleanupUnverifiedUsers, getUnverifiedUserStats } from '../services/unverifiedUserCleanup';
 import { fetchAllApplicationsForExport, applicationsToCSV, getExtensionFromMimeType } from '../services/csvExport';
@@ -30,9 +33,10 @@ import {
 	kycDocuments as QKycDocuments,
 	addresses as QAddresses,
 	employmentDetails as QEmploymentDetails,
-	userProductAccess as QUserProductAccess
+	userProductAccess as QUserProductAccess,
+	agentProfiles as QAgentProfiles
 } from '../queries';
-import { withTransaction } from '../queries/base';
+import { runQuery, withTransaction } from '../queries/base';
 
 const router = Router();
 
@@ -1078,7 +1082,7 @@ router.get('/applications/:id/workflow-actions', requireAuth, requireRole('admin
         productKey,
         currentState,
         availableTransitions: [],
-        isTerminal: ['COMPLETED', 'REJECTED', 'CANCELLED', 'DISBURSEMENT', 'DECLINED'].includes(currentState),
+        isTerminal: ['COMPLETED', 'CREDIT_DECLINED', 'CANCELLED', 'DISBURSEMENT', 'OFFER_REJECTED'].includes(currentState),
         noWorkflow: true
       });
     }
@@ -1120,7 +1124,8 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
     // still work even when the workflow defines custom action names like 'credit_approve'.
     const ACTION_ALIASES: Record<string, string> = {
       approve:  'APPROVED',
-      reject:   'REJECTED',
+      decline:  'CREDIT_DECLINED',
+      reject:   'CREDIT_DECLINED',
       complete: 'COMPLETED',
       cancel:   'CANCELLED',
       refer:    'REFERRED',
@@ -1138,7 +1143,7 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
       isAgentApplication
     });
 
-    // When the transition lands on APPROVED, copy admin_decision.* → offer.* so the
+    // When the transition lands on APPROVED, copy admin_decision.* → offer_details.* so the
     // has_offer auto-transition to OFFERED fires correctly.
     if (transition.to === 'APPROVED') {
       try {
@@ -1169,6 +1174,25 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
       } catch (offerErr) {
         logger.warn('Could not auto-save offer on APPROVED transition', { err: offerErr });
         // Non-fatal — transition already succeeded
+      }
+    }
+
+    // Persist decline reason when credit is declined
+    if (transition.to === 'CREDIT_DECLINED' && body.data.notes) {
+      try {
+        await runQuery('UPDATE applications SET rejection_reason = @0 WHERE id = @1',
+          [body.data.notes, params.data.id]);
+        await runQuery(
+          `MERGE application_answers AS target
+           USING (SELECT @0 AS application_id, @1 AS field_key, @2 AS field_value) AS source
+           ON target.application_id = source.application_id AND target.field_key = source.field_key
+           WHEN MATCHED THEN UPDATE SET field_value = source.field_value, updated_at = GETDATE()
+           WHEN NOT MATCHED THEN INSERT (application_id, field_key, field_value, created_at, updated_at)
+             VALUES (source.application_id, source.field_key, source.field_value, GETDATE(), GETDATE());`,
+          [params.data.id, 'admin_decision.rejection_reason', JSON.stringify(body.data.notes)]
+        );
+      } catch (declineErr) {
+        logger.warn('Could not persist decline reason', { err: declineErr });
       }
     }
     
@@ -1274,7 +1298,7 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 		const productRows = await QProducts.getProductByKey(productKey);
 		const productName = productRows.length > 0 ? productRows[0].name : 'Personal Loan';
 		
-		// 1. Save loan terms to application_answers as offer.* fields
+		// 1. Save loan terms to application_answers as offer_details.* fields
 		const offerData = {
 			approved_amount: approved_amount || 0,
 			interest_rate,
@@ -1738,6 +1762,232 @@ router.post('/users/:userId/restore', requireAuth, requireRole('admin'), async (
   }
 });
 
+// ============================================================================
+// BULK USER UPLOAD
+// ============================================================================
+
+function generateRandomPassword(length: number): string {
+  const charset = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*';
+  let password = '';
+  for (let i = 0; i < length; i++) {
+    password += charset.charAt(Math.floor(Math.random() * charset.length));
+  }
+  return password;
+}
+
+function generateUsername(email: string, existingUsernames: Set<string>): string {
+  const baseUsername = email.split('@')[0] || email.substring(0, 20);
+  let username = baseUsername;
+  let counter = 1;
+  while (existingUsernames.has(username)) {
+    username = `${baseUsername}${counter}`;
+    counter++;
+  }
+  existingUsernames.add(username);
+  return username;
+}
+
+// GET /admin/users/bulk-upload/template — downloadable CSV template with dynamic agent profile columns
+router.get('/users/bulk-upload/template', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const definitions = await QAgentProfiles.getFieldDefinitions(true);
+    const profileKeys = definitions.map(d => d.field_key);
+
+    const headers = ['email', 'role', 'cellPhone', ...profileKeys];
+    const agentSample: Record<string, string> = {
+      email: 'agent@nedbank.com.na',
+      role: 'agent',
+      cellPhone: '+264811234567',
+    };
+    for (const def of definitions) {
+      if (def.field_type === 'dropdown' && def.options_category === 'yes_no') {
+        agentSample[def.field_key] = 'yes';
+      } else if (def.field_key === 'cc_number') {
+        agentSample[def.field_key] = 'CC710673';
+      } else if (def.field_key === 'branch') {
+        agentSample[def.field_key] = '504';
+      } else if (def.field_key === 'consultant_email') {
+        agentSample[def.field_key] = 'agent@nedbank.com.na';
+      } else if (def.field_key === 'consultant_phone') {
+        agentSample[def.field_key] = '0811234567';
+      } else if (def.field_key === 'consultant_name') {
+        agentSample[def.field_key] = 'John Smith';
+      } else if (def.field_key === 'namfisa_license') {
+        agentSample[def.field_key] = 'LA12345';
+      } else {
+        agentSample[def.field_key] = '';
+      }
+    }
+
+    const nonAgentSample: Record<string, string> = {
+      email: 'user@example.com',
+      role: 'user',
+      cellPhone: '',
+    };
+    for (const key of profileKeys) {
+      nonAgentSample[key] = '';
+    }
+
+    const escapeCSV = (val: string) => {
+      if (val.includes(',') || val.includes('"') || val.includes('\n')) {
+        return `"${val.replace(/"/g, '""')}"`;
+      }
+      return val;
+    };
+
+    const rows = [
+      headers.map(escapeCSV).join(','),
+      headers.map(h => escapeCSV(agentSample[h] || '')).join(','),
+      headers.map(h => escapeCSV(nonAgentSample[h] || '')).join(','),
+    ];
+
+    const csv = rows.join('\r\n') + '\r\n';
+
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', 'attachment; filename="bulk-upload-template.csv"');
+    res.send(csv);
+  } catch (err) {
+    logger.error('Failed to generate bulk upload template', { err, userId: (req as any).user?.id });
+    res.status(500).json({ error: 'template_generation_failed' });
+  }
+});
+
+const bulkUploadUserSchema = z.object({
+  email: z.string().email(),
+  role: z.enum(['admin', 'agent', 'user', 'ops']),
+  cellPhone: z.string().optional().nullable(),
+  agentProfile: z.record(z.string(), z.string()).optional().nullable(),
+});
+
+const bulkUploadSchema = z.object({
+  users: z.array(bulkUploadUserSchema).min(1).max(100),
+});
+
+// POST /admin/users/bulk-upload — create users in batch
+router.post('/users/bulk-upload', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const parsed = bulkUploadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'invalid_body',
+        details: parsed.error.issues,
+      });
+    }
+
+    const { users } = parsed.data;
+    const adminId = (req as any).user?.id ? Number((req as any).user.id) : null;
+
+    const definitions = await QAgentProfiles.getFieldDefinitions(true);
+    const validFieldKeys = new Set(definitions.map(d => d.field_key));
+
+    const allUsernames = await QUsers.listAllUsernames();
+    const existingUsernames = new Set<string>();
+    for (const u of allUsernames) {
+      if (u.username) existingUsernames.add(u.username);
+    }
+
+    const created: Array<{ email: string; userId: number }> = [];
+    const skipped: Array<{ email: string; reason: string }> = [];
+    const errors: Array<{ email: string; error: string }> = [];
+
+    const baseUrl = env.FRONTEND_ORIGIN || 'http://localhost:3000';
+    const now = new Date();
+
+    for (const row of users) {
+      const email = row.email.trim().toLowerCase();
+
+      try {
+        const existing = await QUsers.findUserIdByEmail(email);
+        if (existing.length > 0) {
+          skipped.push({ email, reason: 'Email already exists' });
+          continue;
+        }
+
+        const tempPassword = generateRandomPassword(12);
+        const passwordHash = await bcrypt.hash(tempPassword, 12);
+        const username = generateUsername(email, existingUsernames);
+        const rolesJson = JSON.stringify([row.role]);
+
+        const userResult = await QUsers.insertUserRegistration({
+          email,
+          username,
+          passwordHash,
+          rolesJson,
+          cellPhone: row.cellPhone || null,
+          verificationToken: null,
+          verificationExpiresAt: null,
+          emailVerifiedAt: now,
+          requiresPasswordChange: true,
+          createdByAdminId: adminId,
+        });
+
+        const userId = Number(userResult[0]?.id);
+        if (!userId) {
+          throw new Error('Failed to get user ID after creation');
+        }
+
+        if (row.role === 'agent' && row.agentProfile) {
+          const profileValues: Record<string, string | null> = {};
+          for (const [key, value] of Object.entries(row.agentProfile)) {
+            if (validFieldKeys.has(key) && value.trim() !== '') {
+              profileValues[key] = value.trim();
+            }
+          }
+          if (Object.keys(profileValues).length > 0) {
+            await QAgentProfiles.bulkUpsertAgentProfileValues(userId, profileValues);
+          }
+        }
+
+        created.push({ email, userId });
+
+        try {
+          const rendered = await renderPasswordReset({
+            email,
+            resetUrl: `${baseUrl}/login`,
+            temporaryPassword: tempPassword,
+          });
+          await sendCustomEmail({
+            to: email,
+            subject: rendered.subject,
+            html: rendered.html,
+            text: rendered.text,
+          });
+        } catch (emailErr: any) {
+          logger.warn('Bulk upload: welcome email failed', { email, error: emailErr.message });
+        }
+
+        await audit({
+          actorId: String(adminId ?? 0),
+          action: 'user.bulk_create',
+          resourceType: 'user',
+          resourceId: String(userId),
+          ip: (req as any).clientIp || req.ip,
+          meta: { email, role: row.role },
+        });
+
+      } catch (rowErr: any) {
+        logger.error('Bulk upload: row failed', { email, error: rowErr.message });
+        errors.push({ email, error: rowErr.message });
+      }
+    }
+
+    res.status(200).json({
+      created,
+      skipped,
+      errors,
+      summary: {
+        total: users.length,
+        created: created.length,
+        skipped: skipped.length,
+        errors: errors.length,
+      },
+    });
+  } catch (err: any) {
+    logger.error('Bulk upload failed', { err, userId: (req as any).user?.id });
+    res.status(500).json({ error: 'bulk_upload_failed', message: err.message });
+  }
+});
+
 export default router;
 
 
@@ -1745,7 +1995,7 @@ export default router;
 // POST /admin/applications/:id/status { status }
 router.post('/applications/:id/status', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
-  const body = z.object({ status: z.enum(['UNDER_REVIEW','APPROVED','REJECTED','OFFERED','CANCELLED']) }).safeParse(req.body);
+  const body = z.object({ status: z.enum(['UNDER_REVIEW','APPROVED','CREDIT_DECLINED','OFFERED','CANCELLED']) }).safeParse(req.body);
   if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request' });
   try {
     const { getApplicationProductInfo } = await import('../queries/applications');
@@ -1821,7 +2071,7 @@ router.post('/applications/:id/retry-ocr', requireAuth, requireRole('admin', 'op
     }
     
     // 2. Check if application is in valid state (SUBMITTED or later)
-    const validStates = ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'OFFERED', 'ACCEPTED', 'PROCESSING', 'FULFILLMENT', 'REFERRED'];
+    const validStates = ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'CREDIT_DECLINED', 'OFFERED', 'ACCEPTED', 'PROCESSING', 'FULFILLMENT', 'REFERRED'];
     if (!validStates.includes(result[0].status)) {
       return res.status(400).json({ 
         error: 'invalid_state',

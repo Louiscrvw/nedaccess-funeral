@@ -99,8 +99,8 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 	if (currentStatus === 'ACCEPTED') {
 		return res.status(400).json({ error: 'already_decided', message: 'Offer was already accepted' });
 	}
-	if (currentStatus === 'DECLINED') {
-		return res.status(400).json({ error: 'already_decided', message: 'Offer was already declined' });
+	if (currentStatus === 'OFFER_REJECTED') {
+		return res.status(400).json({ error: 'already_decided', message: 'Offer was already rejected' });
 	}
 	if (currentStatus !== 'OFFERED') {
 		return res.status(400).json({ error: 'offer_not_available', message: 'Application is not in OFFERED state' });
@@ -139,7 +139,7 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 		payload: { decidedBy: 'user', decidedAt: new Date().toISOString() },
 	});
 
-	const newStatus = decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
+	const newStatus = decision === 'ACCEPT' ? 'ACCEPTED' : 'OFFER_REJECTED';
 
 	// Audit log
 	await audit({

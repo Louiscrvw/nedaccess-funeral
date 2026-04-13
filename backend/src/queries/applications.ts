@@ -268,7 +268,7 @@ export async function getAgentCreatedApplications(
 	}
 	
 	// Hide completed applications older than 30 days
-	sql += ` AND NOT (wi.current_state IN ('COMPLETED', 'DECLINED', 'REJECTED', 'CANCELLED') AND a.created_at < DATEADD(day, -30, GETDATE()))`;
+	sql += ` AND NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED') AND a.created_at < DATEADD(day, -30, GETDATE()))`;
 	
 	sql += ` ORDER BY a.created_at DESC`;
 	
@@ -578,7 +578,7 @@ export async function getActiveApplicationForProduct(userId: string, productId: 
 		 FROM applications a
 		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		 WHERE a.user_id=@0 AND a.product_id=@1 
-		   AND wi.current_state NOT IN ('COMPLETED', 'REJECTED', 'CANCELLED', 'DISBURSEMENT', 'DECLINED', 'ONBOARDED')
+		   AND wi.current_state NOT IN ('COMPLETED', 'CREDIT_DECLINED', 'CANCELLED', 'DISBURSEMENT', 'OFFER_REJECTED', 'ONBOARDED')
 		 ORDER BY a.created_at DESC`,
 		[userId, productId]
 	);
@@ -854,18 +854,18 @@ export async function listUserApplications(
 	if (status) {
 		// Include both APPROVED and OFFERED when filtering for "OFFERED"
 		if (status === 'OFFERED') {
-			where = 'a.user_id=@0 AND wi.current_state IN (@1, @2) AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'DECLINED\', \'REJECTED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
+			where = 'a.user_id=@0 AND wi.current_state IN (@1, @2) AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'OFFER_REJECTED\', \'CREDIT_DECLINED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
 			params = [userId, 'APPROVED', 'OFFERED', offset, limit];
 			offsetParamIndex = 3;
 			sizeParamIndex = 4;
 		} else {
-			where = 'a.user_id=@0 AND wi.current_state=@1 AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'DECLINED\', \'REJECTED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
+			where = 'a.user_id=@0 AND wi.current_state=@1 AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'OFFER_REJECTED\', \'CREDIT_DECLINED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
 			params = [userId, status, offset, limit];
 			offsetParamIndex = 2;
 			sizeParamIndex = 3;
 		}
 	} else {
-		where = 'a.user_id=@0 AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'DECLINED\', \'REJECTED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
+		where = 'a.user_id=@0 AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'OFFER_REJECTED\', \'CREDIT_DECLINED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
 		params = [userId, offset, limit];
 		offsetParamIndex = 1;
 		sizeParamIndex = 2;
@@ -1036,7 +1036,7 @@ export async function getSubmittedApplicationsWithPagination(
 	const params: any[] = [];
 	
 	// Default to all post-submission statuses if not specified
-	const statusList = statuses || ['SUBMITTED', 'UNDER_REVIEW', 'OFFERED', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'COMPLETED', 'ONBOARDED'];
+	const statusList = statuses || ['SUBMITTED', 'UNDER_REVIEW', 'OFFERED', 'APPROVED', 'CREDIT_DECLINED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'COMPLETED', 'ONBOARDED'];
 	
 	// Build status IN clause
 	const statusPlaceholders = statusList.map((_, i) => `@${params.length + i}`).join(',');
@@ -1086,7 +1086,7 @@ export async function countSubmittedApplications(searchQuery: string | null, sta
 	const params: any[] = [];
 
 	// Default to all post-submission statuses if not specified
-	const statusList = statuses || ['SUBMITTED', 'UNDER_REVIEW', 'OFFERED', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'COMPLETED', 'ONBOARDED'];
+	const statusList = statuses || ['SUBMITTED', 'UNDER_REVIEW', 'OFFERED', 'APPROVED', 'CREDIT_DECLINED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION', 'COMPLETED', 'ONBOARDED'];
 
 	// Build status IN clause
 	const statusPlaceholders = statusList.map((_, i) => `@${params.length + i}`).join(',');
@@ -1216,7 +1216,7 @@ export async function getApplicationsWithStatusFilter(
 	}
 	
 	// Hide completed applications older than 30 days
-	whereSql += ` AND NOT (wi.current_state IN ('COMPLETED', 'DECLINED', 'REJECTED', 'CANCELLED') AND a.updated_at < DATEADD(day, -30, GETDATE()))`;
+	whereSql += ` AND NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED') AND a.updated_at < DATEADD(day, -30, GETDATE()))`;
 	
 	const offsetIdx = params.length;
 	params.push(offset);
@@ -1397,12 +1397,6 @@ export async function saveOfferToApplication(
 	runner?: QueryRunner
 ) {
 	const fields = [
-		{ key: 'offer.approved_amount', value: JSON.stringify(offerData.approved_amount) },
-		{ key: 'offer.interest_rate', value: JSON.stringify(offerData.interest_rate) },
-		{ key: 'offer.loan_term_months', value: JSON.stringify(offerData.loan_term_months) },
-		{ key: 'offer.monthly_payment', value: JSON.stringify(offerData.monthly_payment) },
-		{ key: 'offer.expires_at', value: JSON.stringify(offerData.expires_at) },
-		// Mirror into the form's read-only display section so it shows real values instead of backfill zeros
 		{ key: 'offer_details.approved_amount', value: JSON.stringify(offerData.approved_amount) },
 		{ key: 'offer_details.interest_rate', value: JSON.stringify(offerData.interest_rate) },
 		{ key: 'offer_details.loan_term_months', value: JSON.stringify(offerData.loan_term_months) },
@@ -1446,7 +1440,7 @@ export async function getOfferFromApplication(
 		`SELECT field_key, field_value
 		 FROM application_answers
 		 WHERE application_id = @0
-		   AND field_key IN ('offer.approved_amount','offer.interest_rate','offer.loan_term_months','offer.monthly_payment','offer.expires_at')`,
+		   AND field_key IN ('offer_details.approved_amount','offer_details.interest_rate','offer_details.loan_term_months','offer_details.monthly_payment','offer_details.expires_at')`,
 		[applicationId],
 		runner
 	);
@@ -1464,7 +1458,7 @@ export async function getOfferFromApplication(
 	};
 	
 	for (const row of rows) {
-		const key = row.field_key.replace('offer.', '');
+		const key = row.field_key.replace('offer_details.', '');
 		try {
 			offer[key] = row.field_value ? JSON.parse(row.field_value) : null;
 		} catch {
@@ -1486,11 +1480,11 @@ export async function hasCompleteOffer(
 	runner?: QueryRunner
 ): Promise<boolean> {
 	const requiredKeys = [
-		'offer.approved_amount',
-		'offer.interest_rate',
-		'offer.loan_term_months',
-		'offer.monthly_payment',
-		'offer.expires_at'
+		'offer_details.approved_amount',
+		'offer_details.interest_rate',
+		'offer_details.loan_term_months',
+		'offer_details.monthly_payment',
+		'offer_details.expires_at'
 	];
 	
 	const sql = `
@@ -1545,7 +1539,7 @@ export async function getApplicationExportData(applicationId: number) {
 export async function getAgentApplicationsForExport(filters: { productKey?: string; agentId?: number | string; fromDate?: string; toDate?: string }) {
 	const params: any[] = [];
 	const whereClauses: string[] = [
-		"wi.current_state IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')",
+		"wi.current_state IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'CREDIT_DECLINED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')",
 		"a.application_type = 'AGENT'"
 	];
 	
@@ -1603,7 +1597,7 @@ export async function getAgentApplicationsForExport(filters: { productKey?: stri
 export async function getUserApplicationsForExport(filters: { productKey?: string; fromDate?: string; toDate?: string }) {
 	const params: any[] = [];
 	const whereClauses: string[] = [
-		"wi.current_state IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')",
+		"wi.current_state IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'CREDIT_DECLINED', 'PENDING_DOCUMENTS', 'PENDING_INFORMATION')",
 		"(a.application_type IS NULL OR a.application_type != 'AGENT')" // ✅ Exclude agent applications to prevent duplication
 	];
 	
@@ -1958,7 +1952,7 @@ export async function getSubmittedApplicationsWithFilters(
 	}
 	
 	// Hide completed applications older than 30 days
-	whereClauses.push(`NOT (wi.current_state IN ('COMPLETED', 'DECLINED', 'REJECTED', 'CANCELLED') AND COALESCE(a.submitted_at, a.created_at) < DATEADD(day, -30, GETDATE()))`);
+	whereClauses.push(`NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED') AND COALESCE(a.submitted_at, a.created_at) < DATEADD(day, -30, GETDATE()))`);
 	
 	params.push(offset, size);
 	

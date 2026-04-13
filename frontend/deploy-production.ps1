@@ -67,12 +67,77 @@ scp -i $SshKeyPath -P $SshPort -o StrictHostKeyChecking=no `
 # --- Deploy on Server ---
 Write-Host "Deploying on PRODUCTION server..." -ForegroundColor Green
 
-# Upload and execute deployment script
-$serverName = "nedaccess.today.com.na"
-$docRootBase = "/var/www/nedaccess.today.com.na"
-$docRoot = "$docRootBase/frontend/dist"
-scp -i $SshKeyPath -P $SshPort -o StrictHostKeyChecking=no "deploy-remote-production.sh" "$SshUser@$ServerIP`:/tmp/deploy.sh"
-ssh -i $SshKeyPath -p $SshPort -o StrictHostKeyChecking=no "$SshUser@$ServerIP" "chmod +x /tmp/deploy.sh && sed -i 's/\r$//' /tmp/deploy.sh && SERVER_NAME='${serverName}' DOC_ROOT_BASE='${docRootBase}' DOC_ROOT='${docRoot}' /tmp/deploy.sh"
+$sshExe  = "ssh"
+$sshArgs = @("-i", $SshKeyPath, "-p", $SshPort, "-o", "StrictHostKeyChecking=no", "-o", "ServerAliveInterval=15", "$SshUser@$ServerIP")
+
+# Ensure upload directory exists
+& $sshExe @sshArgs "mkdir -p /var/www/frontend-production/uploads"
+
+$remoteScript = @'
+#!/bin/bash
+set -euo pipefail
+echo "[REMOTE] Starting FRONTEND PRODUCTION deploy on $(hostname) at $(date -Is)"
+
+REL=/var/www/frontend-production/releases/$(date +%Y%m%d%H%M%S)
+echo "[REMOTE] Release dir: $REL"
+mkdir -p "$REL"
+
+echo "[REMOTE] Extracting build.tgz"
+tar xzf /var/www/frontend-production/uploads/build.tgz -C "$REL"
+
+echo "[REMOTE] Updating current symlink"
+rm -f /var/www/frontend-production/current
+ln -s "$REL" /var/www/frontend-production/current
+cd /var/www/frontend-production/current
+
+export PATH="$HOME/.local/bin:$HOME/.yarn/bin:/usr/local/bin:/usr/bin:$PATH"
+echo "[REMOTE] Node: $(node -v 2>/dev/null || echo notfound)"
+
+# Install deps
+rm -f .pnp.cjs .pnp.loader.mjs || true
+if command -v corepack >/dev/null 2>&1; then
+  corepack enable >/dev/null 2>&1 || true
+  corepack yarn install --immutable || corepack yarn install
+else
+  yarn install --frozen-lockfile || yarn install
+fi
+
+# Copy dist to nginx static directory for production domain
+echo "[REMOTE] Syncing dist to nginx static root"
+mkdir -p /var/www/nedaccess.today.com.na/frontend/dist
+rsync -a --delete dist/ /var/www/nedaccess.today.com.na/frontend/dist/
+echo "[REMOTE] Static files updated"
+
+# Restart frontend PM2 process
+echo "[REMOTE] Restarting frontend-production PM2 process"
+pm2 delete frontend-production >/dev/null 2>&1 || true
+pm2 start ecosystem.config.cjs
+pm2 save
+
+echo "[REMOTE] Waiting 3 seconds for process to start..."
+sleep 3
+
+echo "[REMOTE] PM2 status:"
+pm2 status || true
+
+echo "[REMOTE] Cleaning up old releases (keeping last 15)"
+cd /var/www/frontend-production/releases
+release_count=$(ls -1 | wc -l)
+if [ "$release_count" -gt 15 ]; then
+  ls -t | tail -n +16 | xargs -I {} rm -rf {}
+  echo "[REMOTE] Removed $((release_count - 15)) old releases"
+fi
+
+echo "[REMOTE] Frontend PRODUCTION deploy finished successfully at $(date -Is)"
+'@
+
+$tempScript = [System.IO.Path]::GetTempFileName() + ".sh"
+$remoteScriptLF = $remoteScript -replace "`r`n", "`n"
+[System.IO.File]::WriteAllText($tempScript, $remoteScriptLF, [System.Text.UTF8Encoding]::new($false))
+
+scp -i $SshKeyPath -P $SshPort -o StrictHostKeyChecking=no $tempScript "$SshUser@$ServerIP`:/tmp/deploy-frontend-production.sh"
+& $sshExe @sshArgs "chmod +x /tmp/deploy-frontend-production.sh && /tmp/deploy-frontend-production.sh"
+Remove-Item $tempScript -Force
 
 Write-Host "PRODUCTION deployment completed successfully!" -ForegroundColor Green
 

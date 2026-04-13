@@ -86,6 +86,10 @@ export class Identity {
   @Column({ name: 'id_number', type: 'nvarchar', length: 64, nullable: true })
   idNumber!: string | null;
 
+  @Index('IX_identities_cis_number', { where: 'cis_number IS NOT NULL' })
+  @Column({ name: 'cis_number', type: 'nvarchar', length: 50, nullable: true })
+  cisNumber!: string | null;
+
   // Passport specific fields
   @Column({ name: 'passport_issue_date', type: 'date', nullable: true })
   passportIssueDate!: string | null;

@@ -14,9 +14,9 @@ async function main() {
 		  AND EXISTS (
 			  SELECT 1 FROM application_answers aa
 			  WHERE aa.application_id = a.id
-				AND aa.field_key IN ('offer.approved_amount', 'offer.interest_rate', 
-									 'offer.loan_term_months', 'offer.monthly_payment', 
-									 'offer.expires_at')
+				AND aa.field_key IN ('offer_details.approved_amount', 'offer_details.interest_rate', 
+									 'offer_details.loan_term_months', 'offer_details.monthly_payment', 
+									 'offer_details.expires_at')
 			  GROUP BY aa.application_id
 			  HAVING COUNT(DISTINCT aa.field_key) = 5
 		  )

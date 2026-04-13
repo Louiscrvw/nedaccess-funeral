@@ -731,7 +731,7 @@ export async function renderOfferDeclined(data: OfferDeclinedData): Promise<{ su
     applicationId: data.applicationId,
     productName: data.productName,
     frontendUrl: data.frontendUrl || 'https://nedaccess.today-ww.net',
-    emailType: data.emailType || 'OFFER DECLINED',
+    emailType: data.emailType || 'OFFER REJECTED',
     brandName: data.brandName || 'NedAccess',
     footerText: data.footerText || 'Powered by Nedbank Namibia'
   });

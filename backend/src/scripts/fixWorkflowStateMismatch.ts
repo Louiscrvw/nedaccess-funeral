@@ -28,7 +28,7 @@ async function detectWorkflowMismatches(): Promise<WorkflowMismatch[]> {
     JOIN workflow_instances wi ON wi.application_id = a.id
     JOIN products p ON p.id = a.product_id
     WHERE a.status != wi.current_state
-      AND a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'OFFERED', 'ACCEPTED', 'REJECTED', 'COMPLETED', 'ONBOARDED', 'DECLINED')
+      AND a.status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'OFFERED', 'ACCEPTED', 'CREDIT_DECLINED', 'COMPLETED', 'ONBOARDED', 'OFFER_REJECTED')
     ORDER BY a.submitted_at DESC
   `;
   

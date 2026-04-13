@@ -391,17 +391,17 @@ export default function SubmittedApplicationDetailPage() {
           )}
 
           {/* Offer Decision Made — shown once workflow has moved past OFFERED */}
-          {(effectiveStatus === 'ACCEPTED' || effectiveStatus === 'DECLINED') && (
+          {(effectiveStatus === 'ACCEPTED' || effectiveStatus === 'OFFER_REJECTED') && (
             <Card>
               <CardContent>
                 <Stack direction="row" alignItems="center" spacing={1.5}>
                   <CheckCircleIcon color={effectiveStatus === 'ACCEPTED' ? 'success' : 'error'} sx={{ fontSize: 32 }} />
                   <Box>
                     <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                      Offer {effectiveStatus === 'ACCEPTED' ? 'Accepted' : 'Declined'}
+                      Offer {effectiveStatus === 'ACCEPTED' ? 'Accepted' : 'Rejected'}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      The loan offer has been {effectiveStatus === 'ACCEPTED' ? 'accepted' : 'declined'}.
+                      The loan offer has been {effectiveStatus === 'ACCEPTED' ? 'accepted' : 'rejected'}.
                     </Typography>
                   </Box>
                 </Stack>

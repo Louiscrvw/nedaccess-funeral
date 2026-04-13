@@ -60,7 +60,7 @@ export async function getOverviewKpis(filters: DashboardFilters): Promise<{
 			COUNT(*) AS total,
 			SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION') THEN 1 ELSE 0 END) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
-			SUM(CASE WHEN wi.current_state IN ('REJECTED', 'DECLINED') THEN 1 ELSE 0 END) AS rejected,
+			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected,
 			SUM(CASE WHEN wi.current_state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
@@ -129,7 +129,7 @@ export async function getSubmissionTrend(filters: DashboardFilters): Promise<Arr
 			CONVERT(VARCHAR(10), a.created_at, 120) AS day,
 			SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION') THEN 1 ELSE 0 END) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
-			SUM(CASE WHEN wi.current_state IN ('REJECTED', 'DECLINED') THEN 1 ELSE 0 END) AS rejected,
+			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected,
 			SUM(CASE WHEN wi.current_state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
@@ -353,7 +353,7 @@ export async function getLoanPortfolioStats(filters: DashboardFilters): Promise<
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id
-		JOIN application_answers aa ON aa.application_id = a.id AND aa.field_key = 'offer.approved_amount'
+		JOIN application_answers aa ON aa.application_id = a.id AND aa.field_key = 'offer_details.approved_amount'
 		${where}
 	`;
 
@@ -717,7 +717,7 @@ export async function getAgentPerformanceStats(filters: DashboardFilters): Promi
 					 ORDER BY we_sub.id ASC),
 					(SELECT TOP 1 we_dec.created_at FROM workflow_events we_dec
 					 JOIN workflow_instances wi_dec ON wi_dec.id = we_dec.workflow_instance_id
-					 WHERE wi_dec.application_id = a.id AND we_dec.to_state IN ('APPROVED', 'REJECTED', 'DECLINED')
+					 WHERE wi_dec.application_id = a.id AND we_dec.to_state IN ('APPROVED', 'CREDIT_DECLINED', 'OFFER_REJECTED')
 					 ORDER BY we_dec.id ASC)
 				) AS minutes_to_decision
 			FROM applications a
@@ -729,7 +729,7 @@ export async function getAgentPerformanceStats(filters: DashboardFilters): Promi
 			COUNT(*) AS total,
 			SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION') THEN 1 ELSE 0 END) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
-			SUM(CASE WHEN wi.current_state IN ('REJECTED', 'DECLINED') THEN 1 ELSE 0 END) AS rejected,
+			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected,
 			AVG(CAST(at2.minutes_to_decision AS FLOAT) / 60.0) AS avg_hours_to_decision
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
@@ -801,7 +801,7 @@ export async function getAgentSelfStats(agentId: number | string, filters: Dashb
 			COUNT(*) AS total,
 			SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION') THEN 1 ELSE 0 END) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
-			SUM(CASE WHEN wi.current_state IN ('REJECTED', 'DECLINED') THEN 1 ELSE 0 END) AS rejected
+			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id
@@ -822,7 +822,7 @@ export async function getAgentSelfStats(agentId: number | string, filters: Dashb
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id
-		JOIN application_answers aa ON aa.application_id = a.id AND aa.field_key = 'offer.approved_amount'
+		JOIN application_answers aa ON aa.application_id = a.id AND aa.field_key = 'offer_details.approved_amount'
 		${where}
 	`;
 

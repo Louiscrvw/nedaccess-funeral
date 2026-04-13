@@ -37,7 +37,8 @@ import {
   Upload as UploadIcon,
   Info as InfoIcon
 } from '@mui/icons-material';
-import { AgentApi, api, LookupsApi } from '../lib/api';
+import { AgentApi, api, LookupsApi, FuneralApi } from '../lib/api';
+import type { ClientLookupResult } from '../lib/api';
 import logger from '../lib/logger';
 import { formatDateDMY } from '../lib/date';
 import { CameraCapture } from '../components/CameraCapture';
@@ -209,6 +210,7 @@ export default function AgentKycWizardPage() {
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [useAliasEmail, setUseAliasEmail] = useState(false);
   const [aliasEmailLoading, setAliasEmailLoading] = useState(false);
+  const [iconLookupStatus, setIconLookupStatus] = useState<'idle' | 'loading' | 'found' | 'new' | 'error'>('idle');
   
   // Form error handling
   const formErrors = useFormErrors();
@@ -526,8 +528,25 @@ export default function AgentKycWizardPage() {
       
       if (response.data.exists) {
         showInfo('Client Found', 'This client already exists. Click to select them.');
+      } else {
+        // Client not in NedAccess — try ICON lookup to prefill create form
+        if (searchBy === 'id_number' && searchValue.replace(/\D/g, '').length >= 11) {
+          const iconResult = await performIconLookupForAgent(searchValue);
+          if (iconResult?.isExistingClient && iconResult.identity) {
+            setSearchMode('create');
+            setClientData(prev => ({
+              ...prev,
+              firstName: iconResult.identity?.firstName || prev.firstName,
+              lastName: iconResult.identity?.lastName || prev.lastName,
+              idNumber: searchValue,
+            }));
+            showInfo('Client Found in Nedbank', 'Client not in NedAccess but found in Nedbank. Details prefilled — create the client to proceed.');
+          } else {
+            showInfo('No Client Found', 'No client found. You can create a new one.');
+          }
         } else {
-        showInfo('No Client Found', 'No client found with this information. You can create a new one.');
+          showInfo('No Client Found', 'No client found with this information. You can create a new one.');
+        }
       }
       
       logger.info('AGENT_KYC_WIZARD', 'Client search completed', { 
@@ -688,6 +707,76 @@ export default function AgentKycWizardPage() {
     setActiveStep(1);
   };
 
+  /**
+   * Fire ICON GetClientDetails lookup and prefill identity/contact/address/employment
+   * from the Nedbank response. Non-blocking: errors are swallowed.
+   */
+  const performIconLookupForAgent = async (idNumber: string): Promise<ClientLookupResult | null> => {
+    if (!idNumber || idNumber.replace(/\D/g, '').length < 11) return null;
+    setIconLookupStatus('loading');
+    try {
+      const { data: result } = await FuneralApi.clientLookup(idNumber);
+      if (result.isExistingClient && result.identity) {
+        const id = result.identity;
+        setIdentityData(prev => ({
+          ...prev,
+          ...(id.firstName ? { firstName: id.firstName } : {}),
+          ...(id.middleName ? { middleName: id.middleName } : {}),
+          ...(id.lastName ? { lastName: id.lastName } : {}),
+          ...(id.dateOfBirth ? { dateOfBirth: id.dateOfBirth } : {}),
+          ...(id.gender ? { sex: id.gender as 'M' | 'F' | 'Other' } : {}),
+          ...(id.nationality ? { nationality: id.nationality } : {}),
+          ...(id.title ? { title: id.title } : {}),
+          ...(id.maritalStatus ? { maritalStatus: id.maritalStatus.toUpperCase() } : {}),
+          ...(id.countryOfBirth ? { countryOfBirth: id.countryOfBirth } : {}),
+          ...(id.multipleNationality !== undefined ? { hasMultipleCitizenships: id.multipleNationality } : {}),
+        }));
+
+        if (result.contact) {
+          setContactData(prev => ({
+            ...prev,
+            ...(result.contact?.mobileNumber ? { mobileNumber: result.contact.mobileNumber } : {}),
+            ...(result.contact?.mobileCountryCode ? { mobileCountryCode: result.contact.mobileCountryCode } : {}),
+            ...(result.contact?.email ? { email: result.contact.email } : {}),
+          }));
+        }
+
+        if (result.addresses?.residential) {
+          const r = result.addresses.residential;
+          setResidentialAddress(prev => ({
+            ...prev,
+            ...(r.addressLine1 ? { addressLine1: r.addressLine1 } : {}),
+            ...(r.addressLine2 ? { addressLine2: r.addressLine2 } : {}),
+            ...(r.city ? { city: r.city } : {}),
+            ...(r.region ? { region: r.region } : {}),
+            ...(r.postalCode ? { postalCode: r.postalCode } : {}),
+            ...(r.country ? { country: r.country } : {}),
+          }));
+        }
+
+        if (result.employment) {
+          setEmploymentData(prev => ({
+            ...prev,
+            ...(result.employment?.occupation ? { occupation: result.employment.occupation } : {}),
+            ...(result.employment?.employerName ? { employerName: result.employment.employerName } : {}),
+            ...(result.employment?.sourceOfFunds ? { srcfundsSalary: result.employment.sourceOfFunds.toLowerCase().includes('salary') } : {}),
+          }));
+        }
+
+        setIconLookupStatus('found');
+        logger.info('AGENT_KYC_WIZARD', 'ICON client found — identity prefilled', { idNumber: idNumber.slice(0, 6) + '***' });
+        return result;
+      } else {
+        setIconLookupStatus('new');
+        return result;
+      }
+    } catch (err) {
+      logger.warn('AGENT_KYC_WIZARD', 'ICON lookup failed (non-blocking)', { error: (err as Error).message });
+      setIconLookupStatus('error');
+      return null;
+    }
+  };
+
   // Step 0: Create new client
   const handleCreateClient = async () => {
     // Clear previous errors
@@ -765,8 +854,18 @@ export default function AgentKycWizardPage() {
         idNumber: prefillIdNumber,
         ...(prefillDob && { dateOfBirth: prefillDob }),
       }));
-      
-      showSuccess('Client Created', `${client.firstName} ${client.lastName} has been ${data.created ? 'created' : 'linked'} successfully`);
+
+      // Attempt ICON lookup to enrich identity from Nedbank
+      if (prefillIdNumber) {
+        const iconResult = await performIconLookupForAgent(prefillIdNumber);
+        if (iconResult?.isExistingClient) {
+          showSuccess('Client Created', `${client.firstName} ${client.lastName} created — identity enriched from Nedbank`);
+        } else {
+          showSuccess('Client Created', `${client.firstName} ${client.lastName} has been ${data.created ? 'created' : 'linked'} successfully`);
+        }
+      } else {
+        showSuccess('Client Created', `${client.firstName} ${client.lastName} has been ${data.created ? 'created' : 'linked'} successfully`);
+      }
       
       // Check if client is already verified
       if (data.kycStatus === 'PASSED') {
@@ -1517,6 +1616,17 @@ export default function AgentKycWizardPage() {
                     inputProps={{ maxLength: 50 }}
                   />
                   
+                  {iconLookupStatus === 'found' && (
+                    <Alert severity="success" sx={{ mt: 1 }}>
+                      Existing Nedbank client found — identity details will be prefilled after creation.
+                    </Alert>
+                  )}
+                  {iconLookupStatus === 'loading' && (
+                    <Alert severity="info" icon={<CircularProgress size={18} />} sx={{ mt: 1 }}>
+                      Looking up client in Nedbank...
+                    </Alert>
+                  )}
+
                   <Button
                     variant="contained"
                     onClick={handleCreateClient}

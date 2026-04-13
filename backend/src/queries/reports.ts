@@ -65,7 +65,7 @@ export async function getApplicationsByDay(params: {
 			SUM(CASE WHEN wi.current_state = 'APPLICATION' THEN 1 ELSE 0 END) AS DRAFT,
 			SUM(CASE WHEN wi.current_state = 'SUBMITTED' THEN 1 ELSE 0 END) AS SUBMITTED,
 			SUM(CASE WHEN wi.current_state = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED,
-			SUM(CASE WHEN wi.current_state = 'REJECTED' THEN 1 ELSE 0 END) AS REJECTED,
+			SUM(CASE WHEN wi.current_state = 'CREDIT_DECLINED' THEN 1 ELSE 0 END) AS CREDIT_DECLINED,
 			SUM(CASE WHEN wi.current_state = 'COMPLETED' THEN 1 ELSE 0 END) AS COMPLETED
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id

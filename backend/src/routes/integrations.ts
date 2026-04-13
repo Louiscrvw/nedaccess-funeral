@@ -324,10 +324,10 @@ router.put(
 			'SUBMITTED',
 			'UNDER_REVIEW',
 			'APPROVED',
-			'REJECTED',
+			'CREDIT_DECLINED',
 			'OFFERED',
 			'ACCEPTED',
-			'DECLINED',
+			'OFFER_REJECTED',
 			'REFERRED',
 			'PENDING_DOCUMENTS',
 			'PENDING_INFORMATION',
@@ -475,7 +475,7 @@ router.post(
 			const productRows = await QProducts.getProductByKey(productKey);
 			const productName = productRows.length > 0 ? productRows[0].name : 'Personal Loan';
 			
-			// Save loan terms to application_answers as offer.* fields
+			// Save loan terms to application_answers as offer_details.* fields
 			const offerData = {
 				approved_amount: approved_amount || 0,
 				interest_rate,
@@ -856,10 +856,10 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
         'SUBMITTED',
         'UNDER_REVIEW',
         'APPROVED',
-        'REJECTED',
+        'CREDIT_DECLINED',
         'OFFERED',
         'ACCEPTED',
-        'DECLINED',
+        'OFFER_REJECTED',
         'REFERRED',
         'PENDING_DOCUMENTS',
         'PENDING_CREDIT_APPROVAL',

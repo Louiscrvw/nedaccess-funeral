@@ -62,6 +62,9 @@ import workflowApplications from './workflow.applications';
 import orchestration from './orchestration';
 import dataSubjectRights from './dataSubjectRights';
 import featureFlags from './featureFlags';
+import funeral from './funeral';
+import adminApiConfigurations from './admin.apiConfigurations';
+import adminFuneralApiTest from './admin.funeralApiTest';
 
 const router = Router();
 
@@ -129,6 +132,9 @@ router.use('/', workflowApplications);
 router.use('/orchestrate', orchestration);
 router.use('/', dataSubjectRights);
 router.use('/', featureFlags);
+router.use('/funeral', funeral);
+router.use('/admin', adminApiConfigurations);
+router.use('/admin', adminFuneralApiTest);
 router.use('/admin', adminSecurityEvents);
 router.use('/admin/workflow', adminWorkflow);
 

@@ -36,7 +36,7 @@ const limiter = rateLimit({
 // Request body schema - all fields optional
 const updateBodySchema = z.object({
   answers: z.record(z.string(), z.unknown()).optional(),
-  status: z.enum(['DRAFT', 'SUBMITTED', 'RETURNED', 'APPLICATION', 'APPROVED', 'REJECTED', 'CANCELLED']).optional(),
+  status: z.enum(['DRAFT', 'SUBMITTED', 'RETURNED', 'APPLICATION', 'APPROVED', 'CREDIT_DECLINED', 'CANCELLED']).optional(),
   notes: z.string().optional(),
 });
 
@@ -190,11 +190,11 @@ router.put('/:id',
             'verification.reviewed_at',
             'invoice_verification.status',
             'invoice_verification.flags',
-            'offer.approved_amount',
-            'offer.interest_rate',
-            'offer.loan_term_months',
-            'offer.monthly_payment',
-            'offer.expires_at',
+            'offer_details.approved_amount',
+            'offer_details.interest_rate',
+            'offer_details.loan_term_months',
+            'offer_details.monthly_payment',
+            'offer_details.expires_at',
           ]);
 
           const fieldMap = flattenScalarFieldMap(form);

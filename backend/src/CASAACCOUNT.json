@@ -67,6 +67,15 @@
     },
 
     {
+      "key": "income_profile",
+      "title": "Income Details",
+      "description": "Your monthly income as captured during KYC. Please verify and update if needed.",
+      "fields": [
+        { "key": "total_income", "label": "Total Monthly Income", "type": "numeric", "min": 1, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "prefillFromKyc": "employment.total_monthly_income" }
+      ]
+    },
+
+    {
       "key": "indemnity",
       "title": "Indemnity & Electronic Interactions",
       "description": "Consent to electronic interactions and select your preferred electronic channel (if applicable).",

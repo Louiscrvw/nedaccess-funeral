@@ -55,7 +55,7 @@ import {
   AccountBalanceWallet as AccountBalanceWalletIcon,
   Assessment as AssessmentIcon
 } from '@mui/icons-material';
-import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, ApplicationsApi, AgentProfileApi } from '../lib/api';
+import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, ApplicationsApi, AgentProfileApi, FuneralApi } from '../lib/api';
 import logger from '../lib/logger';
 import SignatureField from '../components/SignatureField';
 import { DependentDropdownField } from '../components/DependentDropdownField';
@@ -1447,6 +1447,13 @@ export function UnifiedApplicationFormPage() {
   // Track manually edited DOB fields to prevent overwriting user changes
   const [manuallyEditedFields, setManuallyEditedFields] = useState<Set<string>>(new Set());
 
+  // Funeral Cover API integration state
+  const [funeralPolicySections, setFuneralPolicySections] = useState<any[] | null>(null);
+  const [funeralMaxDependents, setFuneralMaxDependents] = useState<number | null>(null);
+  const [funeralBanks, setFuneralBanks] = useState<Array<{ bankCode: string; bankName: string }> | null>(null);
+  const [funeralQuoteRef, setFuneralQuoteRef] = useState<string | null>(null);
+  const [funeralRejectionReasons, setFuneralRejectionReasons] = useState<Array<{ code: string; description: string }> | null>(null);
+
   // Format a readable label for client options
   const formatClientLabel = useCallback((c: any) => {
     const first = c?.firstName ?? c?.first_name ?? '';
@@ -2277,6 +2284,33 @@ export function UnifiedApplicationFormPage() {
       extendedPremium: premiumBreakdown.extendedPremium,
       totalMonthlyPremium: premiumBreakdown.totalMonthlyPremium,
     });
+
+    // Also call the Nedbank GenerateQuote API for an official premium (non-blocking)
+    if (applicationId && premiumBreakdown.totalMonthlyPremium > 0) {
+      const activePlanId = planSelection.individual_plan || planSelection.family_plan;
+      if (activePlanId) {
+        FuneralApi.generateQuoteForApplication(applicationId, String(activePlanId))
+          .then(({ data: quoteData }) => {
+            if (quoteData?.quoteReferenceNumber) {
+              setFuneralQuoteRef(quoteData.quoteReferenceNumber);
+              if (quoteData.premiumAmount) {
+                setFormData(prev => ({
+                  ...prev,
+                  'premium_summary.total_monthly_premium': quoteData.premiumAmount,
+                  'premium_summary.quote_reference': quoteData.quoteReferenceNumber,
+                }));
+              }
+              logger.info('FUNERAL_API', 'Quote generated', {
+                quoteRef: quoteData.quoteReferenceNumber,
+                premium: quoteData.premiumAmount,
+              });
+            }
+          })
+          .catch(() => {
+            logger.warn('FUNERAL_API', 'GenerateQuote failed — using local premium calculation');
+          });
+      }
+    }
   }, [
     planSelection,
     formData?.['plan_selection.parents_plan'],
@@ -2295,7 +2329,138 @@ export function UnifiedApplicationFormPage() {
     sectionDataMap['extended_members'],
     formSchema?.productKey,
     formSchema,
+    applicationId,
   ]);
+
+  // ── Funeral Cover API: PolicySectionCount on mount ──
+  useEffect(() => {
+    const productKey = formSchema?.productKey || selectedProduct?.key;
+    if (productKey !== 'funeral_cover') return;
+
+    const idNumber = formData?.['personal_details.id_number'] || formData?.['id_number'];
+    if (!idNumber) return;
+
+    let cancelled = false;
+    FuneralApi.policySectionCount('FUN', idNumber)
+      .then(({ data }) => {
+        if (!cancelled && data?.policySectionCounts) {
+          setFuneralPolicySections(data.policySectionCounts);
+          logger.info('FUNERAL_API', 'PolicySectionCount loaded', { counts: data.policySectionCounts.length });
+        }
+      })
+      .catch(() => { /* non-blocking */ });
+
+    return () => { cancelled = true; };
+  }, [formSchema?.productKey, selectedProduct?.key, formData?.['personal_details.id_number'], formData?.['id_number']]);
+
+  // ── Funeral Cover API: MaximumDependents on plan selection ──
+  useEffect(() => {
+    const productKey = formSchema?.productKey || selectedProduct?.key;
+    if (productKey !== 'funeral_cover') return;
+
+    const coverPlan = formData?.['setup_plan.cover_plan'];
+    const isMMCovered = coverPlan !== 'dependants_only';
+
+    const activePlanIds: string[] = [];
+    if (planSelection.individual_plan) activePlanIds.push(String(planSelection.individual_plan));
+    if (planSelection.family_plan) activePlanIds.push(String(planSelection.family_plan));
+    if (activePlanIds.length === 0) return;
+
+    let cancelled = false;
+    FuneralApi.maximumDependents(activePlanIds[0]!, isMMCovered)
+      .then(({ data }) => {
+        if (!cancelled && data?.maximumDependents != null) {
+          setFuneralMaxDependents(data.maximumDependents);
+          logger.info('FUNERAL_API', 'MaximumDependents loaded', { max: data.maximumDependents });
+        }
+      })
+      .catch(() => { /* non-blocking */ });
+
+    return () => { cancelled = true; };
+  }, [formSchema?.productKey, selectedProduct?.key, planSelection.individual_plan, planSelection.family_plan, formData?.['setup_plan.cover_plan']]);
+
+  // ── Funeral Cover API: GetBanks ──
+  useEffect(() => {
+    const productKey = formSchema?.productKey || selectedProduct?.key;
+    if (productKey !== 'funeral_cover') return;
+    if (funeralBanks) return;
+
+    FuneralApi.getBanks()
+      .then(({ data }) => {
+        if (data?.banks) {
+          setFuneralBanks(data.banks);
+        }
+      })
+      .catch(() => { /* non-blocking */ });
+  }, [formSchema?.productKey, selectedProduct?.key, funeralBanks]);
+
+  // ── Funeral Cover API: Cache RejectionReasons ──
+  useEffect(() => {
+    const pk = formSchema?.productKey || selectedProduct?.key;
+    if (pk !== 'funeral_cover') return;
+    if (funeralRejectionReasons) return;
+
+    FuneralApi.rejectionReasons()
+      .then(({ data }) => {
+        if (data?.rejectionReasons) {
+          setFuneralRejectionReasons(data.rejectionReasons);
+        }
+      })
+      .catch(() => { /* non-blocking */ });
+  }, [formSchema?.productKey, selectedProduct?.key, funeralRejectionReasons]);
+
+  // ── Funeral Cover API: CoverAmountRanges on plan type change ──
+  const [funeralCoverRanges, setFuneralCoverRanges] = useState<any[] | null>(null);
+  useEffect(() => {
+    const pk = formSchema?.productKey || selectedProduct?.key;
+    if (pk !== 'funeral_cover') return;
+
+    const activePlanId = planSelection.individual_plan || planSelection.family_plan;
+    if (!activePlanId) return;
+
+    const coverAmount = Number(planSelection.individual_cover || planSelection.family_cover || 0);
+    if (!coverAmount) return;
+
+    let cancelled = false;
+    FuneralApi.coverAmountRanges(String(activePlanId), {
+      CategoryType: ['Spouse', 'Child', 'Parent'],
+      mainMemberCoverAmount: coverAmount,
+      dependentAge: 30,
+      dependentsCount: 1,
+    })
+      .then(({ data }) => {
+        if (!cancelled && data?.coverAmountRanges) {
+          setFuneralCoverRanges(data.coverAmountRanges);
+          logger.info('FUNERAL_API', 'CoverAmountRanges loaded', { count: data.coverAmountRanges.length });
+        }
+      })
+      .catch(() => { /* non-blocking */ });
+
+    return () => { cancelled = true; };
+  }, [formSchema?.productKey, selectedProduct?.key, planSelection.individual_plan, planSelection.family_plan, planSelection.individual_cover, planSelection.family_cover]);
+
+  // ── Funeral Cover API: CoverAmountDetails after ID confirmed ──
+  const [funeralCoverDetails, setFuneralCoverDetails] = useState<any[] | null>(null);
+  useEffect(() => {
+    const pk = formSchema?.productKey || selectedProduct?.key;
+    if (pk !== 'funeral_cover') return;
+
+    const idNumber = formData?.['personal_details.id_number'] || formData?.['id_number'];
+    const activePlanId = planSelection.individual_plan || planSelection.family_plan;
+    if (!idNumber || !activePlanId) return;
+
+    let cancelled = false;
+    FuneralApi.coverAmountDetails(String(activePlanId), [idNumber])
+      .then(({ data }) => {
+        if (!cancelled && data?.coverAmountDetails) {
+          setFuneralCoverDetails(data.coverAmountDetails);
+          logger.info('FUNERAL_API', 'CoverAmountDetails loaded', { count: data.coverAmountDetails.length });
+        }
+      })
+      .catch(() => { /* non-blocking */ });
+
+    return () => { cancelled = true; };
+  }, [formSchema?.productKey, selectedProduct?.key, formData?.['personal_details.id_number'], formData?.['id_number'], planSelection.individual_plan, planSelection.family_plan]);
 
   // Handler to update sectionDataMap when RepeaterEditor data changes
   const handleSectionDataChange = useCallback((sectionKey: string, data: any[]) => {
@@ -2304,6 +2469,62 @@ export function UnifiedApplicationFormPage() {
       [sectionKey]: data
     }));
   }, []);
+
+  // ── Funeral Cover API: DependentList validation when dependants change ──
+  const [funeralDependentErrors, setFuneralDependentErrors] = useState<string[]>([]);
+  useEffect(() => {
+    const pk = formSchema?.productKey || selectedProduct?.key;
+    if (pk !== 'funeral_cover') return;
+
+    const deps = sectionDataMap['dependants'];
+    if (!deps || deps.length === 0) {
+      setFuneralDependentErrors([]);
+      return;
+    }
+
+    const activePlanId = planSelection.individual_plan || planSelection.family_plan;
+    if (!activePlanId) return;
+
+    const idNumber = formData?.['personal_details.id_number'] || formData?.['id_number'] || '';
+    const coverAmount = Number(
+      planSelection.individual_cover || planSelection.family_cover || 0
+    );
+
+    let cancelled = false;
+    FuneralApi.dependentList({
+      productId: String(activePlanId),
+      mainMemberIdNumber: idNumber,
+      mainMemberCoverAmount: coverAmount,
+      dependents: deps.map((d: any) => ({
+        firstName: d.first_name || d.firstName,
+        lastName: d.last_name || d.lastName,
+        dateOfBirth: d.date_of_birth || d.dateOfBirth,
+        gender: d.sex || d.gender,
+        relationship: d.relationship_to_you || d.relationship,
+        idNumber: d.id_number || d.idNumber,
+      })),
+    })
+      .then(({ data }) => {
+        if (!cancelled && data?.errors) {
+          setFuneralDependentErrors(data.errors);
+        } else if (!cancelled) {
+          setFuneralDependentErrors([]);
+        }
+      })
+      .catch(() => { /* non-blocking */ });
+
+    return () => { cancelled = true; };
+  }, [
+    formSchema?.productKey,
+    selectedProduct?.key,
+    sectionDataMap['dependants'],
+    planSelection.individual_plan,
+    planSelection.family_plan,
+    planSelection.individual_cover,
+    planSelection.family_cover,
+    formData?.['personal_details.id_number'],
+    formData?.['id_number'],
+  ]);
 
   // Get product key and ID from form schema or selected product
   const productKey = selectedProduct?.key || formSchema?.product_key;
@@ -3047,6 +3268,44 @@ export function UnifiedApplicationFormPage() {
       }
     }
     
+    // Funeral Cover: Issue policy via Nedbank API before final submission
+    const pk = formSchema?.productKey || selectedProduct?.key;
+    if (pk === 'funeral_cover' && applicationId) {
+      const activePlanId = planSelection.individual_plan || planSelection.family_plan;
+      if (activePlanId) {
+        try {
+          const { data: policyData } = await FuneralApi.issuePolicyForApplication(
+            applicationId,
+            String(activePlanId),
+          );
+
+          if (policyData?.policyNumber) {
+            logger.info('FUNERAL_API', 'Policy issued', {
+              policyNumber: policyData.policyNumber,
+              status: policyData.status,
+            });
+
+            if (policyData.status === 'REJECTED') {
+              const reasonCode = policyData.rejectionReasonCode;
+              const cachedReason = funeralRejectionReasons?.find(
+                (r: any) => r.code === reasonCode,
+              );
+              const reasonText =
+                cachedReason?.description ||
+                policyData.rejectionReasonDescription ||
+                'The policy could not be issued. Please review the application details.';
+              showError('Policy Rejected', reasonText);
+              return;
+            }
+          }
+        } catch (err: any) {
+          logger.warn('FUNERAL_API', 'IssuePolicy failed — proceeding with internal submission', {
+            error: err?.message,
+          });
+        }
+      }
+    }
+
     try {
       await submitMutation.mutateAsync();
     } catch (error) {
@@ -3086,6 +3345,19 @@ export function UnifiedApplicationFormPage() {
         const hasConfirmField = section?.fields?.some((f: any) => f.key === 'confirm');
         if (hasConfirmField) {
           updated[`${sectionKey}.confirm`] = true;
+        }
+
+        // Funeral Cover: Track consent with Nedbank when declaration is signed
+        const pk = formSchema?.productKey;
+        if (pk === 'funeral_cover') {
+          const idNum = prev?.['personal_details.id_number'] || prev?.['id_number'] || '';
+          if (idNum) {
+            FuneralApi.trackConsent('FUN', 'quote', {
+              idNumber: idNum,
+              consentGiven: true,
+              consentDate: new Date().toISOString().split('T')[0],
+            }).catch(() => { /* non-blocking */ });
+          }
         }
       }
       
@@ -3759,9 +4031,20 @@ export function UnifiedApplicationFormPage() {
                               if (coverPlan === 'myself_and_dependants') return 29;
                               return (currentSection as any).maxItems || undefined;
                             }
+                            // Use Funeral API max dependents if available
+                            if (currentSection.key === 'dependants' && funeralMaxDependents != null) {
+                              return funeralMaxDependents;
+                            }
                             return (currentSection as any).maxItems;
                           })()}
                         />
+                        {currentSection.key === 'dependants' && funeralDependentErrors.length > 0 && (
+                          <Alert severity="warning" sx={{ mt: 1 }}>
+                            {funeralDependentErrors.map((err, i) => (
+                              <Typography key={i} variant="body2">{err}</Typography>
+                            ))}
+                          </Alert>
+                        )}
                       </Box>
                     );
                   }
@@ -4363,10 +4646,10 @@ export function UnifiedApplicationFormPage() {
                     borderRadius: 1, 
                     bgcolor: duplicateDraftConfirm.status === 'SUBMITTED' ? 'info.light' : 
                              duplicateDraftConfirm.status === 'APPROVED' ? 'success.light' : 
-                             duplicateDraftConfirm.status === 'REJECTED' ? 'error.light' : 'warning.light',
+                             duplicateDraftConfirm.status === 'CREDIT_DECLINED' ? 'error.light' : 'warning.light',
                     color: duplicateDraftConfirm.status === 'SUBMITTED' ? 'info.dark' : 
                            duplicateDraftConfirm.status === 'APPROVED' ? 'success.dark' : 
-                           duplicateDraftConfirm.status === 'REJECTED' ? 'error.dark' : 'warning.dark',
+                           duplicateDraftConfirm.status === 'CREDIT_DECLINED' ? 'error.dark' : 'warning.dark',
                     fontWeight: 600,
                     fontSize: '0.875rem'
                   }}>

@@ -58,7 +58,7 @@
         "editableBy": ["admin", "ops"],
         "transitions": [
           { "to": "APPROVED", "action": "credit_approve" },
-          { "to": "REJECTED", "action": "credit_reject" },
+          { "to": "CREDIT_DECLINED", "action": "credit_decline" },
           { "to": "REFERRED", "action": "credit_refer" },
           { "to": "PENDING_CORRECTION", "action": "flag_for_correction" }
         ]
@@ -78,7 +78,7 @@
         "editableBy": ["user", "agent"],
         "transitions": [
           { "to": "ACCEPTED", "action": "accept_offer" },
-          { "to": "DECLINED", "action": "decline_offer" }
+          { "to": "OFFER_REJECTED", "action": "reject_offer" }
         ]
       },
       {
@@ -99,9 +99,9 @@
         ]
       },
       { "key": "COMPLETED", "label": "Completed", "terminal": true },
-      { "key": "DECLINED", "label": "Offer Declined", "terminal": true },
+      { "key": "OFFER_REJECTED", "label": "Offer Rejected", "terminal": true },
       { 
-        "key": "REJECTED", 
+        "key": "CREDIT_DECLINED", 
         "label": "Credit Declined", 
         "terminal": true
       },
@@ -311,6 +311,7 @@
       "title": "Assets",
       "description": "Tell us about assets you own. Select the type first, then fill in the relevant details.",
       "type": "repeater",
+      "required": false,
       "itemLabel": "Asset",
       "fields": [
         { 
@@ -559,7 +560,7 @@
       "restrictedToRoles": ["admin", "ops"],
       "visibleWhen": {
         "any": [
-          { "fieldKey": "app.status", "operator": "in", "value": ["UNDER_REVIEW", "APPROVED", "REJECTED", "REFERRED", "ACCEPTED", "PROCESSING", "FULFILLMENT"] }
+          { "fieldKey": "app.status", "operator": "in", "value": ["UNDER_REVIEW", "APPROVED", "CREDIT_DECLINED", "REFERRED", "ACCEPTED", "PROCESSING", "FULFILLMENT"] }
         ]
       },
       "fields": [
@@ -577,7 +578,7 @@
           "type": "dropdown",
           "options": [
             { "value": "APPROVED", "label": "Approved" },
-            { "value": "DECLINED", "label": "Declined" },
+            { "value": "CREDIT_DECLINED", "label": "Credit Declined" },
             { "value": "REFERRED", "label": "Referred" }
           ],
           "required": false,
@@ -610,7 +611,7 @@
         },
         {
           "key": "rejection_reason",
-          "label": "Rejection Reason",
+          "label": "Credit Decline Reason",
           "type": "text",
           "required": false,
           "userside": false
@@ -631,7 +632,7 @@
       "restrictedToRoles": ["admin", "ops", "agent"],
       "visibleWhen": {
         "any": [
-          { "fieldKey": "app.status", "operator": "in", "value": ["OFFERED", "ACCEPTED", "DECLINED", "PROCESSING", "FULFILLMENT", "COMPLETED"] }
+          { "fieldKey": "app.status", "operator": "in", "value": ["OFFERED", "ACCEPTED", "OFFER_REJECTED", "PROCESSING", "FULFILLMENT", "COMPLETED"] }
         ]
       },
       "fields": [

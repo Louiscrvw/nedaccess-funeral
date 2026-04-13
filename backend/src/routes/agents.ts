@@ -394,8 +394,8 @@ router.post('/applications/:id/offer/respond', requireAuth, requireRole('agent')
     if (currentStatus === 'ACCEPTED') {
       return res.status(400).json({ error: 'already_decided', message: 'Offer was already accepted' });
     }
-    if (currentStatus === 'DECLINED') {
-      return res.status(400).json({ error: 'already_decided', message: 'Offer was already declined' });
+    if (currentStatus === 'OFFER_REJECTED') {
+      return res.status(400).json({ error: 'already_decided', message: 'Offer was already rejected' });
     }
     if (currentStatus !== 'OFFERED') {
       return res.status(400).json({ error: 'offer_not_available', message: 'Application is not in OFFERED state' });
@@ -435,7 +435,7 @@ router.post('/applications/:id/offer/respond', requireAuth, requireRole('agent')
     
     logger.info('[AGENT] Offer response recorded', { applicationId, decision, agentId });
     
-    return res.json({ success: true, decision, status: decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED' });
+    return res.json({ success: true, decision, status: decision === 'ACCEPT' ? 'ACCEPTED' : 'OFFER_REJECTED' });
   } catch (error) {
     logger.error('[AGENT] Offer response failed:', { error: error instanceof Error ? error.message : String(error) });
     return res.status(500).json({ error: 'server_error', message: 'Failed to process offer response' });

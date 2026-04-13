@@ -164,6 +164,8 @@ const EnvSchema = z.object({
   NEDBANK_API_KEY: z.string().optional(),
   NEDBANK_API_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
   NEDBANK_API_ENABLED: z.coerce.boolean().default(false),
+  // Config encryption (api_configurations secrets)
+  CONFIG_ENCRYPTION_KEY: z.string().length(64).optional(),
   // Cookie Configuration
   COOKIE_DOMAIN: z.string().optional(), // Domain for cookies in production (e.g., '.example.com')
   // Income Verification

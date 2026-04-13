@@ -9,6 +9,13 @@ export async function findUserIdByUsername(username: string) {
 	return runQuery<any>('SELECT TOP 1 id FROM users WHERE username=@0', [username]);
 }
 
+export async function listAllUsernames(): Promise<Array<{ username: string }>> {
+	return runQuery<Array<{ username: string }>>(
+		'SELECT username FROM users WHERE username IS NOT NULL AND deleted_at IS NULL',
+		[]
+	);
+}
+
 /**
  * List all users (for admin operations and scripts)
  * @returns Array of all users with id, email, and roles

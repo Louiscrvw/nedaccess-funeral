@@ -1635,16 +1635,6 @@ export default function ProfileSettingsPage() {
                     InputProps={{ startAdornment: <InputAdornment position="start">N$</InputAdornment> }}
                   />
 
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={employmentForm.marriedInCommunityOfProperty}
-                        onChange={(e) => setEmploymentForm(prev => ({ ...prev, marriedInCommunityOfProperty: e.target.checked }))}
-                      />
-                    }
-                    label="Married in Community of Property"
-                  />
-
                   <Button
                     variant="contained"
                     onClick={handleEmploymentSave}

@@ -1,7 +1,7 @@
 import { Typography, Box, Stack, Skeleton, Card, CardContent, CardActions, Button, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
 // import ProtectedLayout from '../components/ProtectedLayout'; // Now provided by router
 import { useAuthStore } from '../app/auth';
-import { ApplicationsApi, ProductsApi, ProfileApi, FormsApi } from '../lib/api';
+import { ApplicationsApi, ProductsApi, ProfileApi, FormsApi, FuneralApi } from '../lib/api';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import ProductCard from '../components/ProductCard';
@@ -9,7 +9,7 @@ import { useKycStatus } from '../hooks/useKycStatus';
 import logger from '../lib/logger';
 import { useLoading } from '../contexts/LoadingContext';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 
 const mockProducts = [
   { key: 'loan_basic', name: 'Basic Loan', description: 'Quick loan application', requiresKyc: true },
@@ -26,6 +26,21 @@ export function ProductsPage() {
   // Duplicate modal state
   const [dupOpen, setDupOpen] = useState(false);
   const [dupInfo, setDupInfo] = useState<{ applicationId: number; productName: string; status: string } | null>(null);
+
+  // Funeral education content (fetched on expand, cached with 24h staleTime via local state)
+  const [educationContent, setEducationContent] = useState<Record<string, string>>({});
+  const fetchEducationContent = useCallback((productKey: string) => {
+    if (educationContent[productKey]) return;
+    FuneralApi.educationContent('FUN', 'quote')
+      .then(({ data }) => {
+        const text = typeof data === 'string' ? data :
+          (data?.content || data?.educationContent || JSON.stringify(data));
+        setEducationContent(prev => ({ ...prev, [productKey]: text }));
+      })
+      .catch(() => {
+        setEducationContent(prev => ({ ...prev, [productKey]: 'Education content not available.' }));
+      });
+  }, [educationContent]);
 
   // Use the custom KYC status hook
   const { isVerified, kycStatusLoading } = useKycStatus();
@@ -192,6 +207,8 @@ export function ProductsPage() {
               description={p.description}
               productKey={p.key}
               isVerified={isVerified}
+              educationContent={educationContent[p.key] || null}
+              onExpandEducation={() => fetchEducationContent(p.key)}
               onApply={async () => {
                 logger.application('Product application started', { productKey: p.key, productName: p.name });
                 
@@ -253,10 +270,10 @@ export function ProductsPage() {
                     borderRadius: 1, 
                     bgcolor: dupInfo?.status === 'SUBMITTED' ? 'info.light' : 
                              dupInfo?.status === 'APPROVED' ? 'success.light' : 
-                             dupInfo?.status === 'REJECTED' ? 'error.light' : 'warning.light',
+                             dupInfo?.status === 'CREDIT_DECLINED' ? 'error.light' : 'warning.light',
                     color: dupInfo?.status === 'SUBMITTED' ? 'info.dark' : 
                            dupInfo?.status === 'APPROVED' ? 'success.dark' : 
-                           dupInfo?.status === 'REJECTED' ? 'error.dark' : 'warning.dark',
+                           dupInfo?.status === 'CREDIT_DECLINED' ? 'error.dark' : 'warning.dark',
                     fontWeight: 600,
                     fontSize: '0.875rem'
                   }}>

@@ -1,8 +1,10 @@
-import { Card, CardContent, CardActions, Typography, Button, Box, Chip } from '@mui/material';
+import { Card, CardContent, CardActions, Typography, Button, Box, Chip, Collapse, IconButton } from '@mui/material';
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
 import CreditCardIcon from '@mui/icons-material/CreditCard';
 import BusinessIcon from '@mui/icons-material/Business';
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { useState } from 'react';
 
 type Props = {
   name: string;
@@ -10,6 +12,8 @@ type Props = {
   productKey?: string;
   isVerified?: boolean;
   onApply?: () => void;
+  educationContent?: string | null;
+  onExpandEducation?: () => void;
 };
 
 const getProductIcon = (productKey?: string) => {
@@ -27,11 +31,17 @@ const getProductGradient = (_productKey?: string, isVerified?: boolean) => {
   return (t: any) => (isVerified ? t.palette.gradients.info : t.palette.gradients.neutral);
 };
 
-export function ProductCard({ name, description, productKey, isVerified = false, onApply }: Props) {
+export function ProductCard({ name, description, productKey, isVerified = false, onApply, educationContent, onExpandEducation }: Props) {
   const gradient = getProductGradient(productKey, isVerified);
   const icon = getProductIcon(productKey);
+  const [expanded, setExpanded] = useState(false);
   
-  console.log('[ProductCard]', name, 'isVerified:', isVerified);
+  const handleExpand = () => {
+    if (!expanded && onExpandEducation) {
+      onExpandEducation();
+    }
+    setExpanded(!expanded);
+  };
   
   return (
     <Card sx={{ 
@@ -126,7 +136,30 @@ export function ProductCard({ name, description, productKey, isVerified = false,
         >
           {isVerified ? 'Apply Now' : 'Complete Verification First'}
         </Button>
+        {(productKey === 'funeral_cover') && (
+          <IconButton
+            onClick={handleExpand}
+            size="small"
+            sx={{
+              color: isVerified ? 'common.white' : 'text.primary',
+              transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)',
+              transition: 'transform 0.3s',
+            }}
+          >
+            <ExpandMoreIcon />
+          </IconButton>
+        )}
       </CardActions>
+
+      {productKey === 'funeral_cover' && (
+        <Collapse in={expanded} timeout="auto" unmountOnExit>
+          <Box sx={{ px: 2, pb: 2 }}>
+            <Typography variant="body2" sx={{ opacity: 0.85, whiteSpace: 'pre-line' }}>
+              {educationContent || 'Loading product information...'}
+            </Typography>
+          </Box>
+        </Collapse>
+      )}
     </Card>
   );
 }

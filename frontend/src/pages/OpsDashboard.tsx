@@ -44,8 +44,8 @@ const STATE_COLOURS: Record<string, string> = {
   ACCEPTED: '#3f51b5',
   FULFILLMENT: '#7b1fa2',
   COMPLETED: '#2e7d32',
-  REJECTED: '#c62828',
-  DECLINED: '#ad1457',
+  CREDIT_DECLINED: '#c62828',
+  OFFER_REJECTED: '#ad1457',
   REFERRED: '#6d4c41',
   CANCELLED: '#546e7a',
 };

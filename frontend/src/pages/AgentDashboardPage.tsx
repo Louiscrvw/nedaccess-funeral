@@ -127,7 +127,7 @@ function AgentMyStats() {
   const STATUS_COLOURS: Record<string, string> = {
     APPLICATION: '#9e9e9e', SUBMITTED: '#1976d2', UNDER_REVIEW: '#f57c00',
     APPROVED: '#2e7d32', OFFERED: '#00bcd4', ACCEPTED: '#3f51b5',
-    COMPLETED: '#2e7d32', REJECTED: '#c62828', DECLINED: '#ad1457',
+    COMPLETED: '#2e7d32', CREDIT_DECLINED: '#c62828', OFFER_REJECTED: '#ad1457',
     CANCELLED: '#546e7a',
   };
 

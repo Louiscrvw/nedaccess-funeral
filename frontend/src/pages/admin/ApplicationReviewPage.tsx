@@ -131,7 +131,7 @@ export function ApplicationReviewPage() {
   const { showError, showWarning, showInfo, showSuccess } = useNotificationHelpers();
   const [currentTab, setCurrentTab] = useState(0);
   const [approveDialogOpen, setApproveDialogOpen] = useState(false);
-  const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+  const [declineDialogOpen, setDeclineDialogOpen] = useState(false);
   const defaultExpiryDate = () => {
     const d = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     return d.toISOString().slice(0, 10); // YYYY-MM-DD
@@ -146,8 +146,8 @@ export function ApplicationReviewPage() {
     offer_expires_at: defaultExpiryDate(),
   });
   const [approveNotes, setApproveNotes] = useState('');
-  const [rejectReason, setRejectReason] = useState('');
-  const [rejectNotes, setRejectNotes] = useState('');
+  const [declineReason, setDeclineReason] = useState('');
+  const [declineNotes, setDeclineNotes] = useState('');
   const [transitionDialogOpen, setTransitionDialogOpen] = useState(false);
   const [selectedTransition, setSelectedTransition] = useState<{ action?: string; to: string; label?: string } | null>(null);
   const [transitionNotes, setTransitionNotes] = useState('');
@@ -269,10 +269,10 @@ export function ApplicationReviewPage() {
       setSelectedTransition(null);
       setTransitionNotes('');
       setApproveDialogOpen(false);
-      setRejectDialogOpen(false);
+      setDeclineDialogOpen(false);
       setApproveNotes('');
-      setRejectReason('');
-      setRejectNotes('');
+      setDeclineReason('');
+      setDeclineNotes('');
     },
     onError: (error: any) => {
       logger.error('ADMIN', 'Failed to transition application', { applicationId, error });
@@ -338,22 +338,22 @@ export function ApplicationReviewPage() {
     },
   });
 
-  // Reject mutation
-  const rejectMutation = useMutation({
+  // Decline mutation
+  const declineMutation = useMutation({
     mutationFn: async ({ reason, notes }: { reason: string; notes: string }) => {
       await AdminApi.rejectApplication(applicationId!, { reason, notes });
     },
     onSuccess: () => {
-      logger.info('ADMIN', 'Application rejected', { applicationId });
+      logger.info('ADMIN', 'Application declined', { applicationId });
       queryClient.invalidateQueries({ queryKey: ['adminApplicationDetails', applicationId] });
       queryClient.invalidateQueries({ queryKey: ['adminApplications'] });
-      setRejectDialogOpen(false);
-      setRejectReason('');
-      setRejectNotes('');
+      setDeclineDialogOpen(false);
+      setDeclineReason('');
+      setDeclineNotes('');
     },
     onError: (error: any) => {
-      logger.error('ADMIN', 'Failed to reject application', { applicationId, error });
-      showError('Rejection Failed', error?.response?.data?.message || error.message);
+      logger.error('ADMIN', 'Failed to decline application', { applicationId, error });
+      showError('Decline Failed', error?.response?.data?.message || error.message);
     },
   });
 
@@ -437,19 +437,17 @@ export function ApplicationReviewPage() {
     });
   };
 
-  const handleReject = () => {
-    if (!rejectReason.trim()) {
-      showWarning('Missing Reason', 'Please provide a reason for rejection');
+  const handleDecline = () => {
+    if (!declineReason.trim()) {
+      showWarning('Missing Reason', 'Please provide a reason for declining');
       return;
     }
-    // Look up the actual reject action from the workflow — it varies by state
-    // (e.g. 'reject' in UNDER_REVIEW, 'credit_reject' in PENDING_CREDIT_APPROVAL)
     const transitions = workflowActions?.availableTransitions || [];
-    const rejectTransition = transitions.find((t: any) => t.action === 'reject' || t.to === 'REJECTED');
-    const rejectAction = rejectTransition?.action || 'reject';
+    const declineTransition = transitions.find((t: any) => t.action === 'decline' || t.action === 'credit_decline' || t.to === 'CREDIT_DECLINED');
+    const declineAction = declineTransition?.action || 'decline';
     transitionMutation.mutate({ 
-      action: rejectAction,
-      notes: `${rejectReason}${rejectNotes ? ` - ${rejectNotes}` : ''}` 
+      action: declineAction,
+      notes: `${declineReason}${declineNotes ? ` - ${declineNotes}` : ''}` 
     });
   };
 
@@ -505,14 +503,14 @@ export function ApplicationReviewPage() {
   const hasWorkflow = workflowActions && !workflowActions.noWorkflow;
   const isTerminal = workflowActions?.isTerminal || false;
   
-  // Check if approve/reject are available (for backwards compatibility with existing UI)
+  // Check if approve/decline are available (for backwards compatibility with existing UI)
   const canApprove = availableTransitions.some(t => t.action === 'approve' || t.to === 'APPROVED');
-  const canReject = availableTransitions.some(t => t.action === 'reject' || t.to === 'REJECTED');
+  const canDecline = availableTransitions.some(t => t.action === 'decline' || t.action === 'credit_decline' || t.to === 'CREDIT_DECLINED');
   const canComplete = availableTransitions.some(t => t.action === 'complete' || t.to === 'COMPLETED' || t.to === 'ONBOARDED');
   
-  // Fallback: if no workflow, show approve/reject for SUBMITTED/UNDER_REVIEW
-  const canApproveReject = hasWorkflow 
-    ? (canApprove || canReject)
+  // Fallback: if no workflow, show approve/decline for SUBMITTED/UNDER_REVIEW
+  const canApproveDecline = hasWorkflow 
+    ? (canApprove || canDecline)
     : (status === 'SUBMITTED' || status === 'UNDER_REVIEW');
 
   // Parse answers into key-value pairs (application_answers table — individual fields)
@@ -616,15 +614,15 @@ export function ApplicationReviewPage() {
                     Approve Application
                   </Button>
                 )}
-                {canReject && (
+                {canDecline && (
                   <Button
                     variant="contained"
                     color="error"
                     startIcon={<CancelIcon />}
-                    onClick={() => setRejectDialogOpen(true)}
+                    onClick={() => setDeclineDialogOpen(true)}
                     disabled={transitionMutation.isPending}
                   >
-                    Reject Application
+                    Decline Application
                   </Button>
                 )}
                 {/* Create Offer button for APPROVED apps that don't have offer data yet */}
@@ -649,8 +647,8 @@ export function ApplicationReviewPage() {
                     Create Offer
                   </Button>
                 )}
-                {/* Reconsider button for REJECTED or REFERRED applications */}
-                {(status === 'REJECTED' || status === 'REFERRED') && (
+                {/* Reconsider button for CREDIT_DECLINED or REFERRED applications */}
+                {(status === 'CREDIT_DECLINED' || status === 'REFERRED') && (
                   <Button
                     variant="outlined"
                     color="primary"
@@ -668,7 +666,7 @@ export function ApplicationReviewPage() {
                     Reconsider Decision
                   </Button>
                 )}
-                {canComplete && !canApprove && !canReject && (
+                {canComplete && !canApprove && !canDecline && (
                   <Button
                     variant="contained"
                     color="primary"
@@ -687,11 +685,11 @@ export function ApplicationReviewPage() {
                     Complete Application
                   </Button>
                 )}
-                {/* Show other transitions that aren't approve/reject/complete */}
+                {/* Show other transitions that aren't approve/decline/complete */}
                 {availableTransitions
                   .filter(t => 
-                    !['approve', 'reject', 'complete'].includes(t.action || '') &&
-                    !['APPROVED', 'REJECTED', 'COMPLETED', 'ONBOARDED'].includes(t.to)
+                    !['approve', 'decline', 'credit_decline', 'complete'].includes(t.action || '') &&
+                    !['APPROVED', 'CREDIT_DECLINED', 'COMPLETED', 'ONBOARDED'].includes(t.to)
                   )
                   .map((transition, idx) => (
                     <Button
@@ -1816,7 +1814,7 @@ export function ApplicationReviewPage() {
                     )}
                     {application?.rejection_reason && (
                       <TableRow>
-                        <TableCell sx={{ fontWeight: 600 }}>Rejection Reason</TableCell>
+                        <TableCell sx={{ fontWeight: 600 }}>Decline Reason</TableCell>
                         <TableCell>{application.rejection_reason}</TableCell>
                       </TableRow>
                     )}
@@ -1985,20 +1983,20 @@ export function ApplicationReviewPage() {
           </DialogActions>
         </Dialog>
 
-        {/* Reject Dialog */}
-        <Dialog open={rejectDialogOpen} onClose={() => setRejectDialogOpen(false)} maxWidth="sm" fullWidth>
-          <DialogTitle>Reject Application</DialogTitle>
+        {/* Decline Dialog */}
+        <Dialog open={declineDialogOpen} onClose={() => setDeclineDialogOpen(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Decline Application</DialogTitle>
           <DialogContent>
             <Typography variant="body2" sx={{ mb: 2 }}>
-              Please provide a reason for rejecting this application. This will be visible to the client and agent.
+              Please provide a reason for declining this application. This will be visible to the client and agent.
             </Typography>
             <Stack spacing={2}>
               <TextField
                 fullWidth
                 required
-                label="Rejection Reason"
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
+                label="Decline Reason"
+                value={declineReason}
+                onChange={(e) => setDeclineReason(e.target.value)}
                 placeholder="Insufficient proof of income"
               />
               <TextField
@@ -2006,23 +2004,23 @@ export function ApplicationReviewPage() {
                 multiline
                 rows={4}
                 label="Additional Notes (Optional)"
-                value={rejectNotes}
-                onChange={(e) => setRejectNotes(e.target.value)}
+                value={declineNotes}
+                onChange={(e) => setDeclineNotes(e.target.value)}
                 placeholder="Client needs to provide 3 months bank statements..."
               />
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setRejectDialogOpen(false)} disabled={transitionMutation.isPending}>
+            <Button onClick={() => setDeclineDialogOpen(false)} disabled={transitionMutation.isPending}>
               Cancel
             </Button>
             <Button
               variant="contained"
               color="error"
-              onClick={handleReject}
+              onClick={handleDecline}
               disabled={transitionMutation.isPending}
             >
-              {transitionMutation.isPending ? 'Rejecting...' : 'Reject Application'}
+              {transitionMutation.isPending ? 'Declining...' : 'Decline Application'}
             </Button>
           </DialogActions>
         </Dialog>

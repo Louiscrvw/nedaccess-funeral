@@ -1,0 +1,440 @@
+// ────────────────────────────────────────────────────────────
+// Nedbank MyCover Funeral Insurance — Shared Types & Constants
+// ────────────────────────────────────────────────────────────
+
+// ── Header interface ──
+
+export interface NedbankRequestHeaders {
+  'accept-language': string;
+  'x-ned-transaction-id': string;
+  'x-ned-tenant-code': string;
+  'x-ibm-client-id': string;
+  'x-ibm-client-secret': string;
+  'Content-Type': 'application/json';
+}
+
+// ── Standard result type (error envelope) ──
+
+export interface NedbankResultType {
+  resultCode: string;
+  resultDescription: string;
+  resultSeverity?: string;
+  resultSet?: {
+    code: string;
+    description: string;
+    severity: string;
+  }[];
+}
+
+// ── Product & Category constants ──
+
+export const FUNERAL_PRODUCT_CODES = {
+  BYO: '1390',
+  INDIVIDUAL_R30K: '4232',
+  FAMILY_COVER_R30K: '4229',
+  INDIVIDUAL_R10K: '4227',
+} as const;
+
+export type FuneralProductCode = typeof FUNERAL_PRODUCT_CODES[keyof typeof FUNERAL_PRODUCT_CODES];
+
+export const PRODUCT_CATEGORY_ID = {
+  FUNERAL: 'FUN',
+} as const;
+
+export const CATEGORY_TYPES = [
+  'Spouse', 'Child', 'Parent', 'Grandparent',
+  'Relatives', 'Sibling', 'Cousin', 'DomesticWorker', 'FamilyPackage',
+] as const;
+
+export type CategoryType = typeof CATEGORY_TYPES[number];
+
+export const FEATURE_TYPE = {
+  APPLICATION: '1',
+} as const;
+
+// ── 5.1  Maximum Dependents ──
+
+export interface MaximumDependentsRequest {
+  productId: string;
+  isMMCovered: boolean;
+}
+
+export interface MaximumDependentsResponse {
+  maximumDependents: number;
+}
+
+// ── 5.2  Cover Amount Ranges ──
+
+export interface CoverAmountRangesRequest {
+  CategoryType: CategoryType[];
+  mainMemberCoverAmount: number;
+  dependentAge: number;
+  dependentsCount: number;
+}
+
+export interface CoverAmountRangeItem {
+  categoryType: CategoryType;
+  maximumCoverAmount: number;
+  minimumCoverAmount: number;
+}
+
+export interface CoverAmountRangesResponse {
+  coverAmountRanges: CoverAmountRangeItem[];
+}
+
+// ── 5.3  Cover Amount Details ──
+
+export type CoverAmountDetailsRequest = string[];
+
+export interface CoverAmountDetailItem {
+  idNumber: string;
+  minimumCoverAmount: number;
+  maximumCoverAmount: number;
+  defaultCoverAmount?: number;
+  coverAmountIncrement?: number;
+}
+
+export interface CoverAmountDetailsResponse {
+  coverAmountDetails: CoverAmountDetailItem[];
+}
+
+// ── 5.4  Policy Section Count ──
+
+export interface PolicySectionCountRequest {
+  id: string;
+}
+
+export interface PolicySectionCountItem {
+  productCode: string;
+  productDescription: string;
+  policyCount: number;
+  maximumPoliciesAllowed: number;
+  maximumPoliciesReached: boolean;
+}
+
+export interface PolicySectionCountResponse {
+  policySectionCounts: PolicySectionCountItem[];
+}
+
+// ── 5.5  Dependent List ──
+
+export interface DependentListRequest {
+  dependentAge: number;
+  genderCode: '1' | '2' | '3' | '4';
+  relationCategory: string;
+  productId: string;
+  isMMCovered: 'true' | 'false';
+  featureType?: string;
+}
+
+export interface DependentListItem {
+  relationshipType: string;
+  minimumEntryAge: number;
+  maximumEntryAge: number;
+  maximumDependentCount: number;
+  dependentLives: {
+    lifeType: string;
+    minimumAge: number;
+    maximumAge: number;
+  }[];
+}
+
+export interface DependentListResponse {
+  dependentList: DependentListItem[];
+}
+
+// ── 5.6  Generate Quote ──
+
+export interface QuoteMainMember {
+  idNumber: string;
+  dateOfBirth: string;
+  age: number;
+  gender: string;
+  coverAmount: number;
+  title?: string;
+  firstName?: string;
+  lastName?: string;
+}
+
+export interface QuoteDependent {
+  idNumber?: string;
+  dateOfBirth: string;
+  age: number;
+  gender: string;
+  relationshipType: string;
+  coverAmount: number;
+  firstName?: string;
+  lastName?: string;
+}
+
+export interface QuotePolicyOwner {
+  idNumber: string;
+  title?: string;
+  firstName: string;
+  lastName: string;
+  dateOfBirth: string;
+  gender: string;
+  contactNumber?: string;
+  emailAddress?: string;
+}
+
+export interface GenerateQuoteRequest {
+  mainMember: QuoteMainMember;
+  policyOwner?: QuotePolicyOwner;
+  dependents?: QuoteDependent[];
+  bankDetails?: {
+    bankName: string;
+    accountNumber: string;
+    accountType: string;
+    branchCode: string;
+  };
+  debitOrder?: {
+    debitDay: number;
+    commencementDate: string;
+  };
+}
+
+export interface GenerateQuoteResponse {
+  quoteReferenceNumber: string;
+  premiumAmount: number;
+  totalCoverAmount: number;
+  mainMemberPremium?: number;
+  dependentPremiums?: {
+    relationshipType: string;
+    coverAmount: number;
+    premiumAmount: number;
+  }[];
+  resultCode?: string;
+  resultDescription?: string;
+}
+
+// ── 5.7  Issue Policy ──
+
+export interface IssuePolicyRequest extends GenerateQuoteRequest {
+  quoteReferenceNumber: string;
+  consentTracked: boolean;
+  channelId?: string;
+}
+
+export interface IssuePolicyResponse {
+  policyNumber: string;
+  quoteReferenceNumber: string;
+  status: string;
+  rejectionReasonCode?: string;
+  rejectionReasonDescription?: string;
+  resultCode: string;
+  resultDescription: string;
+}
+
+// ── 5.8  Rejection Reasons ──
+
+export interface RejectionReason {
+  rejectionCode: string;
+  rejectionDescription: string;
+  rejectionType?: string;
+}
+
+export interface RejectionReasonsResponse {
+  rejectionReasons: RejectionReason[];
+}
+
+// ── 5.9  Get Banks ──
+
+export interface BankItem {
+  bankCode: string;
+  bankName: string;
+  branchCode?: string;
+}
+
+export interface GetBanksResponse {
+  banks: BankItem[];
+}
+
+// ── 5.10  Education Content ──
+
+export interface EducationContentItem {
+  educationType: string;
+  title: string;
+  content: string;
+  sortOrder?: number;
+}
+
+export interface EducationContentResponse {
+  educationContent: EducationContentItem[];
+}
+
+// ── 5.11  Track Consent ──
+
+export interface TrackConsentRequest {
+  idNumber: string;
+  consentGiven: boolean;
+  consentDate: string;
+  channelId?: string;
+}
+
+export interface TrackConsentResponse {
+  resultCode: string;
+  resultDescription: string;
+}
+
+// ── 5.12  Client Details (ICON) ──
+
+export interface ClientDetailsRequest {
+  idnumber: string;
+}
+
+/** Raw data object returned by Nedbank ICON GetClientDetails when resultCode === 'R00'. */
+export interface IconClientData {
+  cisNumber: string;
+  passportNumber: string;
+  firstName: string;
+  middleName: string;
+  surname: string;
+  idType: string;
+  citizenId: string;
+  dateOfBirth: string;
+  clientType: string;
+  clientSubType: string;
+  occupation: string;
+  sourceOfWealth: string;
+  sourceOfFunds: string;
+  industry: string;
+  employmentType: string;
+  nedbankClientSegmentCode: string;
+  streetAddressLine1: string;
+  streetAddressLine2: string;
+  streetAddressLine3: string;
+  streetCityCode: string;
+  streetStateCode: string;
+  streetPostalCode: string;
+  streetCountryCode: string;
+  postalAddressLine1: string;
+  postalAddressLine2: string;
+  postalAddressLine3: string;
+  postalCityCode: string;
+  postalStateCode: string;
+  postalPostCode: string;
+  postalCountryCode: string;
+  telephone1: string;
+  telephone2: string;
+  telephone3: string;
+  email: string;
+  countryOfBirth: string;
+  countryOfResidence: string;
+  mdmficaStatus: string;
+  ficaEffectiveDate: string;
+  oddStatus: string;
+  kycrtlLastReviewDate: string;
+  mdmfatcaStatus: string;
+  mdmfatcaeffdt: string;
+  eddStatus: string;
+  eddCompDate: string;
+  countryOfCitizenship: string;
+  nationality: string;
+  dcarNumber: string;
+  maritalStatus: string;
+  staffNumber: string;
+  altContNumber: string;
+  monthlyIncome: string;
+  employmentDate: string;
+  highestQualification: string;
+  nameOfEmployer: string;
+  multipleNationality: string;
+  deceasedDate: string;
+  title: string;
+  gender: string;
+  passportCountryOfIssue: string;
+}
+
+/**
+ * Actual response shape from Nedbank GetClientDetails.
+ * R00 = client found (data present), R01 = not found (data absent).
+ */
+export interface ClientDetailsResponse {
+  resultSet: {
+    resultCode: string;
+    resultDescription: string;
+  };
+  data?: IconClientData;
+}
+
+// ── Client Lookup (NedAccess-normalized) ──
+
+export interface ClientLookupIdentity {
+  cisNumber?: string;
+  title?: string;
+  firstName?: string;
+  middleName?: string;
+  lastName?: string;
+  idNumber?: string;
+  idType?: string;
+  dateOfBirth?: string;
+  gender?: string;
+  nationality?: string;
+  countryOfBirth?: string;
+  countryOfResidence?: string;
+  maritalStatus?: string;
+  multipleNationality?: boolean;
+}
+
+export interface ClientLookupContact {
+  mobileCountryCode?: string;
+  mobileNumber?: string;
+  email?: string;
+}
+
+export interface ClientLookupAddress {
+  addressLine1?: string;
+  addressLine2?: string;
+  addressLine3?: string;
+  city?: string;
+  region?: string;
+  postalCode?: string;
+  country?: string;
+}
+
+export interface ClientLookupEmployment {
+  occupation?: string;
+  employerName?: string;
+  sourceOfFunds?: string;
+  industry?: string;
+  monthlyIncome?: string;
+}
+
+export interface ClientLookupResult {
+  isExistingClient: boolean;
+  error?: string;
+  identity?: ClientLookupIdentity;
+  contact?: ClientLookupContact;
+  addresses?: {
+    residential?: ClientLookupAddress;
+    postal?: ClientLookupAddress;
+  };
+  employment?: ClientLookupEmployment;
+}
+
+// ── NedAccess API Error shape ──
+
+export interface NedAccessApiError {
+  statusCode: number;
+  resultCode: string;
+  resultDescription: string;
+  transactionId?: string;
+  upstream?: unknown;
+}
+
+// ── API Test types ──
+
+export type FuneralEndpointName =
+  | 'getMaximumDependents'
+  | 'getCoverAmountRanges'
+  | 'getCoverAmountDetails'
+  | 'getPolicySectionCount'
+  | 'getDependentList'
+  | 'generateQuote'
+  | 'issuePolicy'
+  | 'getRejectionReasons'
+  | 'getBanks'
+  | 'getEducationContent'
+  | 'trackConsent'
+  | 'getClientDetails';

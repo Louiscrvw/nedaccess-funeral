@@ -598,14 +598,14 @@ async function sendWorkflowTransitionEmail(params: {
         console.log(`[WORKFLOW_EMAIL] Sent APPROVED notification to ${email} for app ${applicationId} with offer details`);
         break;
         
-      case 'REJECTED':
+      case 'CREDIT_DECLINED':
         await emailModule.sendApplicationRejected({
           email,
           applicationId,
           productName: productName || productKey,
           rejectionReason: notes || 'Your application did not meet our requirements',
         });
-        console.log(`[WORKFLOW_EMAIL] Sent REJECTED notification to ${email} for app ${applicationId}`);
+        console.log(`[WORKFLOW_EMAIL] Sent CREDIT_DECLINED notification to ${email} for app ${applicationId}`);
         break;
         
       case 'COMPLETED':
@@ -680,13 +680,13 @@ async function sendWorkflowTransitionEmail(params: {
         console.log(`[WORKFLOW_EMAIL] Sent ACCEPTED notification to ${email} for app ${applicationId}`);
         break;
         
-      case 'DECLINED':
+      case 'OFFER_REJECTED':
         await emailModule.sendOfferDeclined({
           email,
           applicationId,
           productName: productName || productKey,
         });
-        console.log(`[WORKFLOW_EMAIL] Sent DECLINED notification to ${email} for app ${applicationId}`);
+        console.log(`[WORKFLOW_EMAIL] Sent OFFER_REJECTED notification to ${email} for app ${applicationId}`);
         break;
         
       case 'PROCESSING':

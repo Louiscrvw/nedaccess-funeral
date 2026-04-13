@@ -75,7 +75,7 @@ const openapi: any = {
         properties: {
           id: { type: 'integer' },
           productId: { type: 'integer' },
-          status: { type: 'string', enum: ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] },
+          status: { type: 'string', enum: ['DRAFT', 'SUBMITTED', 'APPROVED', 'CREDIT_DECLINED', 'CANCELLED'] },
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' },
         },

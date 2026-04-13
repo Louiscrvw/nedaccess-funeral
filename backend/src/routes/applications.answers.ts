@@ -145,11 +145,11 @@ router.patch('/:id/answers', requireAuth, verifyApplicationStatus(['DRAFT', 'RET
       'verification.reviewed_at',
       'invoice_verification.status',
       'invoice_verification.flags',
-      'offer.approved_amount',
-      'offer.interest_rate',
-      'offer.loan_term_months',
-      'offer.monthly_payment',
-      'offer.expires_at',
+      'offer_details.approved_amount',
+      'offer_details.interest_rate',
+      'offer_details.loan_term_months',
+      'offer_details.monthly_payment',
+      'offer_details.expires_at',
     ]);
 
     const updates: Array<{ key: string; value: unknown }> = [];
@@ -321,7 +321,7 @@ router.post('/', requireAuth, blockAgents, idempotency(), createLimiter, async (
     if (!pid) return res.status(400).json({ error: 'product_required' });
 
     // Guard: prevent multiple active applications for the same product per user
-    // An active application is any that's not in a terminal state (COMPLETED, REJECTED, CANCELLED, etc.)
+    // An active application is any that's not in a terminal state (COMPLETED, CREDIT_DECLINED, CANCELLED, etc.)
     const existing = await QApplications.getActiveApplicationForProduct(req.user!.id, pid);
     if (existing.length) {
       const appStatus = existing[0].status;

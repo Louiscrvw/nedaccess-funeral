@@ -106,7 +106,7 @@ export function ApplicationFullPage() {
                   )}
                   <Button size="small" variant="outlined" onClick={() => setStatus('REVIEW')}>Move to Review</Button>
                   <Button size="small" variant="outlined" color="success" onClick={() => setStatus('APPROVED')}>Approve</Button>
-                  <Button size="small" variant="outlined" color="error" onClick={() => setStatus('REJECTED')}>Reject</Button>
+                  <Button size="small" variant="outlined" color="error" onClick={() => setStatus('CREDIT_DECLINED')}>Decline</Button>
                 </Stack>
               </Stack>
               <Divider />

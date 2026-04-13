@@ -6,7 +6,7 @@ import { Entity, PrimaryGeneratedColumn, Column, Index, CreateDateColumn, Update
  * Each product defines its own workflow states in workflow JSON files (e.g., PersonalLoan.json)
  * States are product-specific and dynamic (not a fixed enum)
  */
-export type ApplicationStatus = 'DRAFT' | 'SUBMITTED' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type ApplicationStatus = 'DRAFT' | 'SUBMITTED' | 'UNDER_REVIEW' | 'APPROVED' | 'CREDIT_DECLINED' | 'CANCELLED';
 
 @Entity({ name: 'applications' })
 export class Application {
