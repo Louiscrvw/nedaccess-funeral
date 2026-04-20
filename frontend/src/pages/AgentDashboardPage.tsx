@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { 
@@ -15,6 +15,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TablePagination,
   Paper,
   Chip,
   IconButton,
@@ -28,6 +29,7 @@ import {
   MenuItem,
   Grid,
   Skeleton,
+  LinearProgress,
   ToggleButton,
   ToggleButtonGroup
 } from '@mui/material';
@@ -35,7 +37,10 @@ import {
   PersonAdd, 
   Assignment, 
   Visibility,
-  BarChart as BarChartIcon
+  BarChart as BarChartIcon,
+  People as PeopleIcon,
+  Description as DescriptionIcon,
+  HourglassEmpty as PendingIcon
 } from '@mui/icons-material';
 import { BarChart, LineChart, PieChart } from '@mui/x-charts';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
@@ -266,26 +271,49 @@ function AgentMyStats() {
 export function AgentDashboardPage() {
   const { user } = useAuthStore();
   const navigate = useNavigate();
-  const [clients, setClients] = useState<Client[]>([]);
-  const [applications, setApplications] = useState<AgentApplication[]>([]);
-  const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState(0);
 
-  // Filter state
-  const [clientFilters, setClientFilters] = useState({
-    search: '',
-    kycStatus: '',
-  });
+  // ── Client state ──
+  const [clientFilters, setClientFilters] = useState({ search: '', kycStatus: '' });
+  const [debouncedClientSearch, setDebouncedClientSearch] = useState('');
+  const [clientPage, setClientPage] = useState(0);
+  const [clientRowsPerPage, setClientRowsPerPage] = useState(25);
+  const clientSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [appFilters, setAppFilters] = useState({
-    productKey: '',
-    status: '',
-    fromDate: '',
-    toDate: '',
-    clientName: '',
-  });
+  // ── Application state ──
+  const [appFilters, setAppFilters] = useState({ productKey: '', status: '', fromDate: '', toDate: '', clientName: '' });
+  const [debouncedAppSearch, setDebouncedAppSearch] = useState('');
+  const [appPage, setAppPage] = useState(0);
+  const [appRowsPerPage, setAppRowsPerPage] = useState(25);
+  const appSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Load products for filtering
+  // ── Debounce: client search ──
+  useEffect(() => {
+    if (clientSearchTimer.current) clearTimeout(clientSearchTimer.current);
+    clientSearchTimer.current = setTimeout(() => {
+      setDebouncedClientSearch(clientFilters.search);
+      setClientPage(0);
+    }, 400);
+    return () => { if (clientSearchTimer.current) clearTimeout(clientSearchTimer.current); };
+  }, [clientFilters.search]);
+
+  // Reset client page when filter (non-search) changes
+  useEffect(() => { setClientPage(0); }, [clientFilters.kycStatus]);
+
+  // ── Debounce: app client name search ──
+  useEffect(() => {
+    if (appSearchTimer.current) clearTimeout(appSearchTimer.current);
+    appSearchTimer.current = setTimeout(() => {
+      setDebouncedAppSearch(appFilters.clientName);
+      setAppPage(0);
+    }, 400);
+    return () => { if (appSearchTimer.current) clearTimeout(appSearchTimer.current); };
+  }, [appFilters.clientName]);
+
+  // Reset app page when any filter (non-search) changes
+  useEffect(() => { setAppPage(0); }, [appFilters.productKey, appFilters.status, appFilters.fromDate, appFilters.toDate]);
+
+  // ── Products for filter dropdown ──
   const { data: products = [] } = useQuery({
     queryKey: ['products'],
     queryFn: async () => {
@@ -294,7 +322,7 @@ export function AgentDashboardPage() {
     },
   });
 
-  // Check if user is an agent
+  // ── Auth gate ──
   if (!user || !isAgent(user)) {
     return (
       <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -303,34 +331,41 @@ export function AgentDashboardPage() {
     );
   }
 
-  useEffect(() => {
-    loadClients();
-  }, [clientFilters]);
-
-  useEffect(() => {
-    loadApplications();
-  }, [appFilters]);
-
-  const loadClients = async () => {
-    setError(null);
-    
-    try {
-      const response = await AgentApi.listClients(clientFilters);
-      setClients(response.data.clients || []);
-      logger.agent('Clients loaded', { count: response.data.clients?.length || 0 });
-    } catch (err: any) {
-      logger.error('AGENT', 'Failed to load clients', { error: err });
-      setError('Failed to load clients');
-    }
+  // ── Clients query ──
+  const clientQueryParams = {
+    search: debouncedClientSearch || undefined,
+    kycStatus: clientFilters.kycStatus || undefined,
+    page: clientPage + 1,
+    size: clientRowsPerPage,
   };
+  const clientsQuery = useQuery({
+    queryKey: ['agentClients', clientQueryParams],
+    queryFn: async () => {
+      const response = await AgentApi.listClients(clientQueryParams);
+      return response.data as { clients: Client[]; total: number; page: number; size: number };
+    },
+    placeholderData: (prev) => prev,
+  });
+  const clients = clientsQuery.data?.clients ?? [];
+  const clientTotal = clientsQuery.data?.total ?? 0;
 
-  const loadApplications = async () => {
-    try {
-      const response = await AgentApi.listApplications(appFilters);
-      const apps = Array.isArray(response.data) ? response.data : (response.data?.applications || []);
-      
-      // Map snake_case to camelCase for compatibility with table
-      const mappedApps = apps.map((app: any) => ({
+  // ── Applications query ──
+  const appQueryParams = {
+    clientName: debouncedAppSearch || undefined,
+    productKey: appFilters.productKey || undefined,
+    status: appFilters.status || undefined,
+    fromDate: appFilters.fromDate || undefined,
+    toDate: appFilters.toDate || undefined,
+    page: appPage + 1,
+    size: appRowsPerPage,
+  };
+  const appsQuery = useQuery({
+    queryKey: ['agentApplications', appQueryParams],
+    queryFn: async () => {
+      const response = await AgentApi.listApplications(appQueryParams);
+      const data = response.data;
+      const apps = Array.isArray(data) ? data : (data?.applications || []);
+      const mapped: AgentApplication[] = apps.map((app: any) => ({
         ...app,
         productName: app.product_name || app.productName,
         productId: app.product_id || app.productId,
@@ -343,15 +378,14 @@ export function AgentDashboardPage() {
         updatedAt: app.updated_at || app.updatedAt,
         submittedAt: app.submitted_at || app.submittedAt,
       }));
-      
-      setApplications(mappedApps);
-      logger.agent('Applications loaded', { count: mappedApps.length });
-    } catch (err: any) {
-      logger.error('AGENT', 'Failed to load applications', { error: err });
-      setApplications([]); // Ensure it's always an array on error
-    }
-  };
+      return { applications: mapped, total: data?.total ?? mapped.length };
+    },
+    placeholderData: (prev) => prev,
+  });
+  const applications = appsQuery.data?.applications ?? [];
+  const appTotal = appsQuery.data?.total ?? 0;
 
+  // ── Helpers ──
   const getKycStatusColor = (status: string) => {
     switch (status) {
       case 'PASSED': return 'success';
@@ -361,57 +395,59 @@ export function AgentDashboardPage() {
       case 'ATTACHED':
       case 'IN_PROGRESS':
         return 'warning';
-      case 'NONE':
-      default: 
-        return 'secondary';
+      default: return 'secondary';
     }
   };
 
   const isKycValid = (client: Client) => {
-    if (client.kycStatus !== 'PASSED') return false;
-    if (!client.kycValidUntil) return false;
+    if (client.kycStatus !== 'PASSED' || !client.kycValidUntil) return false;
     return new Date(client.kycValidUntil) > new Date();
   };
 
-
-  const stats = {
-    totalClients: clients?.length || 0,
-    kycCompleted: clients?.filter(c => c.kycStatus === 'PASSED').length || 0,
-    applications: applications?.length || 0,
-    pendingKyc: clients?.filter(c => c.kycStatus === 'PENDING' || c.kycStatus === 'NONE').length || 0,
-  };
+  // ── Stat card component ──
+  const StatCard = ({ icon, value, label, color }: { icon: React.ReactNode; value: number | string; label: string; color: string }) => (
+    <Card sx={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
+      <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, py: 2.5 }}>
+        <Box sx={{
+          width: 48, height: 48, borderRadius: 2, display: 'flex', alignItems: 'center', justifyContent: 'center',
+          bgcolor: `${color}.50`, color: `${color}.main`,
+        }}>
+          {icon}
+        </Box>
+        <Box>
+          <Typography variant="h4" sx={{ fontWeight: 700, lineHeight: 1.2 }}>{value}</Typography>
+          <Typography variant="body2" color="text.secondary">{label}</Typography>
+        </Box>
+      </CardContent>
+    </Card>
+  );
 
   return (
     <Box sx={{ p: { xs: 2, sm: 3 } }}>
       {/* Header */}
-      <Box sx={{ mb: 4 }}>
-        <Stack 
-          direction={{ xs: 'column', sm: 'row' }} 
-          justifyContent="space-between" 
-          alignItems={{ xs: 'stretch', sm: 'flex-start' }} 
+      <Box sx={{ mb: 3 }}>
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          justifyContent="space-between"
+          alignItems={{ xs: 'stretch', sm: 'center' }}
           spacing={{ xs: 2, sm: 0 }}
-          sx={{ mb: 2 }}
+          sx={{ mb: 3 }}
         >
           <Box>
-        <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
-          Agent Portal
-        </Typography>
-            <Typography variant="body1" sx={{ color: 'text.secondary' }}>
-              Welcome back, {user.email}
-            </Typography>
+            <Typography variant="h4" sx={{ fontWeight: 700, mb: 0.5 }}>Agent Portal</Typography>
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>Welcome back, {user.email}</Typography>
           </Box>
           <Button
             variant="contained"
             size="large"
             startIcon={<PersonAdd />}
             onClick={() => navigate('/agent/kyc-wizard')}
-            sx={{ 
+            sx={{
               minWidth: { xs: 'auto', sm: 200 },
               width: { xs: '100%', sm: 'auto' },
-              maxWidth: '100%',
-              whiteSpace: { xs: 'normal', sm: 'nowrap' },
+              whiteSpace: 'nowrap',
               background: (t) => t.palette.gradients.primary,
-              '&:hover': { background: (t) => t.palette.gradients.primary }
+              '&:hover': { background: (t) => t.palette.gradients.primary },
             }}
           >
             Onboard New Client
@@ -420,52 +456,28 @@ export function AgentDashboardPage() {
 
         {/* Quick Stats */}
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          <Card sx={{ flex: 1 }}>
-            <CardContent>
-              <Typography variant="h4" sx={{ fontWeight: 700, mb: 0.5 }}>
-                {stats.totalClients}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Total Clients
-              </Typography>
-            </CardContent>
-          </Card>
-          <Card sx={{ flex: 1 }}>
-            <CardContent>
-              <Typography variant="h4" sx={{ fontWeight: 700, mb: 0.5, color: 'primary.main' }}>
-                {stats.applications}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Applications
-              </Typography>
-            </CardContent>
-          </Card>
+          <StatCard icon={<PeopleIcon />} value={clientTotal} label="Total Clients" color="primary" />
+          <StatCard icon={<DescriptionIcon />} value={appTotal} label="Applications" color="info" />
+          <StatCard icon={<PendingIcon />} value={applications.filter(a => !['COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED', 'DISBURSEMENT'].includes(a.status)).length} label="In Progress" color="warning" />
         </Stack>
       </Box>
-
-      {/* Error Display */}
-      {error && (
-        <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError(null)}>
-          {error}
-        </Alert>
-      )}
 
       {/* Tabs */}
       <Card>
         <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
           <Tabs value={activeTab} onChange={(_, v) => setActiveTab(v)}>
-            <Tab label={`Clients (${clients.length})`} />
-            <Tab label={`Applications (${applications.length})`} />
+            <Tab label={`Clients (${clientTotal})`} />
+            <Tab label={`Applications (${appTotal})`} />
             <Tab label="My Stats" icon={<BarChartIcon fontSize="small" />} iconPosition="start" />
           </Tabs>
         </Box>
 
-        <CardContent sx={{ p: 3 }}>
-          {/* Clients Tab */}
+        <CardContent sx={{ p: { xs: 1.5, sm: 3 } }}>
+          {/* ────────── Clients Tab ────────── */}
           {activeTab === 0 && (
             <Box>
-              {/* Client Filters */}
-              <Card sx={{ mb: 2, p: 2 }}>
+              {/* Filters */}
+              <Box sx={{ mb: 2, pb: 2, borderBottom: 1, borderColor: 'divider' }}>
                 <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
                   <TextField
                     label="Search Clients"
@@ -490,137 +502,115 @@ export function AgentDashboardPage() {
                       <MenuItem value="NONE">None</MenuItem>
                     </Select>
                   </FormControl>
-                  <Button
-                    variant="outlined"
-                    onClick={() => setClientFilters({ search: '', kycStatus: '' })}
-                  >
-                    Clear
-                  </Button>
+                  <Button variant="outlined" onClick={() => setClientFilters({ search: '', kycStatus: '' })}>Clear</Button>
                 </Stack>
-              </Card>
+              </Box>
 
-              {clients.length === 0 ? (
-                <Box sx={{ textAlign: 'center', py: 6 }}>
-                  <PersonAdd sx={{ fontSize: 64, color: 'text.secondary', mb: 2 }} />
-                  <Typography variant="h6" color="text.secondary" sx={{ mb: 1 }}>
-                    No clients yet
-                  </Typography>
+              {/* Loading bar */}
+              {clientsQuery.isFetching && <LinearProgress sx={{ mb: 1, borderRadius: 1 }} />}
+
+              {!clientsQuery.isFetching && clients.length === 0 ? (
+                <Box sx={{ textAlign: 'center', py: 8, bgcolor: 'action.hover', borderRadius: 2 }}>
+                  <PersonAdd sx={{ fontSize: 56, color: 'text.disabled', mb: 2 }} />
+                  <Typography variant="h6" color="text.secondary" sx={{ mb: 1 }}>No clients found</Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mb: 3, maxWidth: 400, mx: 'auto' }}>
-                    Start onboarding your first client by clicking the "Onboard New Client" button above. 
-                    The wizard will guide you through KYC verification and application creation.
+                    Start onboarding your first client by clicking "Onboard New Client" above.
                   </Typography>
-                  <Button
-                    variant="contained"
-                    startIcon={<PersonAdd />}
-                    onClick={() => navigate('/agent/kyc-wizard')}
-                  >
+                  <Button variant="contained" startIcon={<PersonAdd />} onClick={() => navigate('/agent/kyc-wizard')}>
                     Onboard First Client
                   </Button>
                 </Box>
-              ) : (
-                <TableContainer 
-                  component={Paper} 
-                  variant="outlined"
-                  sx={{ overflowX: 'auto', maxWidth: '100%' }}
-                >
-                  <Table sx={{ minWidth: { xs: 300, sm: 600, md: 750 } }}>
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>Client</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Contact</TableCell>
-                        <TableCell>KYC Status</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Created</TableCell>
-                        <TableCell align="center">Actions</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {clients.map((client) => (
-                        <TableRow 
-                          key={client.id} 
-                          hover
-                          sx={{ '& td': { py: { xs: 1.5, sm: 2 } } }}
-                        >
-                          <TableCell>
-                            <Box>
-                              <Typography variant="subtitle2" sx={{ fontWeight: 600, fontSize: { xs: 14, sm: 16 } }}>
-                                {client.firstName || client.lastName 
-                                  ? `${client.firstName || ''} ${client.lastName || ''}`.trim()
-                                  : client.email}
-                              </Typography>
-                              <Typography variant="body2" color="text.secondary" sx={{ fontSize: { xs: 12, sm: 14 } }}>
-                                {client.email}
-                              </Typography>
-                            </Box>
-                          </TableCell>
-                          <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                            <Typography variant="body2">
-                              {client.cellPhone || '-'}
-                            </Typography>
-                          </TableCell>
-                          <TableCell>
-                            <Stack direction="row" alignItems="center" spacing={1}>
-                              <Chip 
-                                label={client.kycStatus} 
-                                color={getKycStatusColor(client.kycStatus) as any}
-                                size="small"
-                              />
-                              {isKycValid(client) && (
-                                <Chip 
-                                  label="Valid" 
-                                  color="success" 
-                                  size="small"
-                                  variant="outlined"
-                                />
-                              )}
-                            </Stack>
-                          </TableCell>
-                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                            <Typography variant="body2">
-                              {formatDateDMY(client.createdAt)}
-                            </Typography>
-                          </TableCell>
-                          <TableCell align="center">
-                            <Stack direction="row" spacing={1} justifyContent="center">
-                              <Tooltip title="View Client Details">
-                                <IconButton 
-                                  size="small"
-                                  onClick={() => navigate(`/agent/clients/${client.id}`)}
-                                >
-                                  <Visibility />
-                                </IconButton>
-                              </Tooltip>
-                              <Tooltip title={
-                                client.kycStatus === 'PASSED' 
-                                  ? 'Create Application' 
-                                  : 'Complete KYC First'
-                              }>
-                                <span>
-                                  <IconButton 
-                                    size="small"
-                                    color="primary"
-                                    disabled={client.kycStatus !== 'PASSED'}
-                                    onClick={() => navigate(`/agent/applications/new?clientId=${client.id}`)}
-                                  >
-                                    <Assignment />
-                                  </IconButton>
-                                </span>
-                              </Tooltip>
-                            </Stack>
-                          </TableCell>
+              ) : clients.length > 0 && (
+                <>
+                  <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto' }}>
+                    <Table stickyHeader sx={{ minWidth: { xs: 300, sm: 600, md: 750 } }}>
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>Client</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Contact</TableCell>
+                          <TableCell>KYC Status</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Created</TableCell>
+                          <TableCell align="center">Actions</TableCell>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
+                      </TableHead>
+                      <TableBody>
+                        {clients.map((client) => (
+                          <TableRow
+                            key={client.id}
+                            hover
+                            onClick={() => navigate(`/agent/clients/${client.id}`)}
+                            sx={{ cursor: 'pointer', '& td': { py: 1.5 } }}
+                          >
+                            <TableCell>
+                              <Box>
+                                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                                  {client.firstName || client.lastName
+                                    ? `${client.firstName || ''} ${client.lastName || ''}`.trim()
+                                    : client.email}
+                                </Typography>
+                                <Typography variant="body2" color="text.secondary" sx={{ fontSize: 13 }}>
+                                  {client.email}
+                                </Typography>
+                              </Box>
+                            </TableCell>
+                            <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                              <Typography variant="body2">{client.cellPhone || '-'}</Typography>
+                            </TableCell>
+                            <TableCell>
+                              <Stack direction="row" alignItems="center" spacing={0.5}>
+                                <Chip label={client.kycStatus} color={getKycStatusColor(client.kycStatus) as any} size="small" />
+                                {isKycValid(client) && <Chip label="Valid" color="success" size="small" variant="outlined" />}
+                              </Stack>
+                            </TableCell>
+                            <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                              <Typography variant="body2">{formatDateDMY(client.createdAt)}</Typography>
+                            </TableCell>
+                            <TableCell align="center" onClick={(e) => e.stopPropagation()}>
+                              <Stack direction="row" spacing={0.5} justifyContent="center">
+                                <Tooltip title="View Client Details">
+                                  <IconButton size="small" onClick={() => navigate(`/agent/clients/${client.id}`)}>
+                                    <Visibility fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                                <Tooltip title={client.kycStatus === 'PASSED' ? 'Create Application' : 'Complete KYC First'}>
+                                  <span>
+                                    <IconButton
+                                      size="small"
+                                      color="primary"
+                                      disabled={client.kycStatus !== 'PASSED'}
+                                      onClick={() => navigate(`/agent/applications/new?clientId=${client.id}`)}
+                                    >
+                                      <Assignment fontSize="small" />
+                                    </IconButton>
+                                  </span>
+                                </Tooltip>
+                              </Stack>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                  <TablePagination
+                    component="div"
+                    count={clientTotal}
+                    page={clientPage}
+                    onPageChange={(_, p) => setClientPage(p)}
+                    rowsPerPage={clientRowsPerPage}
+                    onRowsPerPageChange={(e) => { setClientRowsPerPage(parseInt(e.target.value, 10)); setClientPage(0); }}
+                    rowsPerPageOptions={[10, 25, 50]}
+                    sx={{ borderTop: 1, borderColor: 'divider' }}
+                  />
+                </>
               )}
             </Box>
           )}
 
-          {/* Applications Tab */}
+          {/* ────────── Applications Tab ────────── */}
           {activeTab === 1 && (
             <Box>
-              {/* Application Filters */}
-              <Card sx={{ mb: 2, p: 2 }}>
+              {/* Filters */}
+              <Box sx={{ mb: 2, pb: 2, borderBottom: 1, borderColor: 'divider' }}>
                 <Stack spacing={2}>
                   <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
                     <TextField
@@ -640,10 +630,8 @@ export function AgentDashboardPage() {
                         label="Product"
                       >
                         <MenuItem value="">All Products</MenuItem>
-                        {products.map((product) => (
-                          <MenuItem key={product.key} value={product.key}>
-                            {product.name}
-                          </MenuItem>
+                        {products.map((product: any) => (
+                          <MenuItem key={product.key} value={product.key}>{product.name}</MenuItem>
                         ))}
                       </Select>
                     </FormControl>
@@ -698,110 +686,100 @@ export function AgentDashboardPage() {
                     </Button>
                   </Stack>
                 </Stack>
-              </Card>
+              </Box>
 
-              {applications.length === 0 ? (
-                <Box sx={{ textAlign: 'center', py: 6 }}>
-                  <Assignment sx={{ fontSize: 64, color: 'text.secondary', mb: 2 }} />
-                  <Typography variant="h6" color="text.secondary" sx={{ mb: 1 }}>
-                    No applications yet
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 3, maxWidth: 400, mx: 'auto' }}>
+              {/* Loading bar */}
+              {appsQuery.isFetching && <LinearProgress sx={{ mb: 1, borderRadius: 1 }} />}
+
+              {!appsQuery.isFetching && applications.length === 0 ? (
+                <Box sx={{ textAlign: 'center', py: 8, bgcolor: 'action.hover', borderRadius: 2 }}>
+                  <Assignment sx={{ fontSize: 56, color: 'text.disabled', mb: 2 }} />
+                  <Typography variant="h6" color="text.secondary" sx={{ mb: 1 }}>No applications found</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 400, mx: 'auto' }}>
                     Applications will appear here after you complete the client onboarding process.
                   </Typography>
                 </Box>
-              ) : (
-                <TableContainer 
-                  component={Paper} 
-                  variant="outlined"
-                  sx={{ overflowX: 'auto', maxWidth: '100%' }}
-                >
-                  <Table sx={{ minWidth: { xs: 400, sm: 650, md: 800 } }}>
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>Application ID</TableCell>
-                        <TableCell>Product</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Client</TableCell>
-                        <TableCell>Status</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Created</TableCell>
-                        <TableCell align="center">Actions</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {(Array.isArray(applications) ? applications : []).map((app) => (
-                        <TableRow 
-                          key={app.id} 
-                          hover
-                          sx={{ '& td': { py: { xs: 1.5, sm: 2 } } }}
-                        >
-                          <TableCell>
-                            <Typography variant="subtitle2" sx={{ fontWeight: 600, fontSize: { xs: 14, sm: 16 } }}>
-                              #{app.id}
-                            </Typography>
-                          </TableCell>
-                          <TableCell>
-                            <Typography variant="body2" sx={{ fontSize: { xs: 13, sm: 14 } }}>
-                              {app.productName || `Product ${app.productId}`}
-                            </Typography>
-                          </TableCell>
-                          <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                            <Box>
-                              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                                {app.clientFirstName || app.clientLastName
-                                  ? `${app.clientFirstName || ''} ${app.clientLastName || ''}`.trim()
-                                  : app.clientEmail || '-'}
-                              </Typography>
-                              {(app.clientFirstName || app.clientLastName) && app.clientEmail && (
-                                <Typography variant="body2" color="text.secondary">
-                                  {app.clientEmail}
-                                </Typography>
-                              )}
-                            </Box>
-                          </TableCell>
-                          <TableCell>
-                            <Chip 
-                              label={getStatusLabel(app.status)} 
-                              color={getStatusColor(app.status) as any}
-                              size="small"
-                              variant="outlined"
-                            />
-                          </TableCell>
-                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                            <Typography variant="body2">
-                              {formatDateDMY(app.createdAt)}
-                            </Typography>
-                          </TableCell>
-                          <TableCell align="center">
-                            <Tooltip title="View Application">
-                              <IconButton 
-                                size="small"
-                                onClick={() => navigate(`/agent/applications/${app.id}`)}
-                              >
-                                <Visibility />
-                              </IconButton>
-                            </Tooltip>
-                          </TableCell>
+              ) : applications.length > 0 && (
+                <>
+                  <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto' }}>
+                    <Table stickyHeader sx={{ minWidth: { xs: 400, sm: 650, md: 800 } }}>
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>ID</TableCell>
+                          <TableCell>Product</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Client</TableCell>
+                          <TableCell>Status</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Created</TableCell>
+                          <TableCell align="center">Actions</TableCell>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
+                      </TableHead>
+                      <TableBody>
+                        {applications.map((app) => (
+                          <TableRow
+                            key={app.id}
+                            hover
+                            onClick={() => navigate(`/agent/applications/${app.id}`)}
+                            sx={{ cursor: 'pointer', '& td': { py: 1.5 } }}
+                          >
+                            <TableCell>
+                              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>#{app.id}</Typography>
+                            </TableCell>
+                            <TableCell>
+                              <Typography variant="body2">{app.productName || `Product ${app.productId}`}</Typography>
+                            </TableCell>
+                            <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                              <Box>
+                                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                                  {app.clientFirstName || app.clientLastName
+                                    ? `${app.clientFirstName || ''} ${app.clientLastName || ''}`.trim()
+                                    : app.clientEmail || '-'}
+                                </Typography>
+                                {(app.clientFirstName || app.clientLastName) && app.clientEmail && (
+                                  <Typography variant="body2" color="text.secondary" sx={{ fontSize: 13 }}>{app.clientEmail}</Typography>
+                                )}
+                              </Box>
+                            </TableCell>
+                            <TableCell>
+                              <Chip label={getStatusLabel(app.status)} color={getStatusColor(app.status) as any} size="small" variant="outlined" />
+                            </TableCell>
+                            <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                              <Typography variant="body2">{formatDateDMY(app.createdAt)}</Typography>
+                            </TableCell>
+                            <TableCell align="center" onClick={(e) => e.stopPropagation()}>
+                              <Tooltip title="View Application">
+                                <IconButton size="small" onClick={() => navigate(`/agent/applications/${app.id}`)}>
+                                  <Visibility fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                  <TablePagination
+                    component="div"
+                    count={appTotal}
+                    page={appPage}
+                    onPageChange={(_, p) => setAppPage(p)}
+                    rowsPerPage={appRowsPerPage}
+                    onRowsPerPageChange={(e) => { setAppRowsPerPage(parseInt(e.target.value, 10)); setAppPage(0); }}
+                    rowsPerPageOptions={[10, 25, 50]}
+                    sx={{ borderTop: 1, borderColor: 'divider' }}
+                  />
+                </>
               )}
             </Box>
           )}
 
           {/* My Stats Tab */}
-          {activeTab === 2 && (
-            <AgentMyStats />
-          )}
+          {activeTab === 2 && <AgentMyStats />}
         </CardContent>
       </Card>
 
       {/* Help Text */}
       <Alert severity="info" sx={{ mt: 3 }}>
-        <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 0.5 }}>
-          Quick Start Guide
-        </Typography>
+        <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 0.5 }}>Quick Start Guide</Typography>
         <Typography variant="body2">
           <strong>1.</strong> Click "Onboard New Client" to start the complete client onboarding process<br/>
           <strong>2.</strong> The wizard guides you through: Client creation → KYC verification → KYC form → Application creation → Submit<br/>

@@ -102,7 +102,7 @@ if [ ! -d "node_modules" ]; then
 fi
 echo "[REMOTE] Running database migrations"
 if [ -f "dist/config/typeorm.ops.js" ]; then
-  NODE_ENV=production yarn typeorm -- migration:run -d dist/config/typeorm.ops.js || {
+  NODE_ENV=production corepack yarn typeorm -- migration:run -d dist/config/typeorm.ops.js || {
     echo "[REMOTE] Migration failed or no pending migrations (non-fatal)"
   }
 else

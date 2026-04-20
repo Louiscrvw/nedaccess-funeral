@@ -14,7 +14,7 @@ import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useEffect, useState } from 'react';
 import { getFormDefinition, getFieldLabel, getSectionTitle, getFieldDefinition, formatFieldValue, formatFieldKey } from '../lib/formFieldMapper';
 import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
-import { formatValueForDisplay, findFieldInForm } from '../lib/displayFormatters';
+import { formatValueForDisplay, findFieldInForm, resolveSectionMeta } from '../lib/displayFormatters';
 
 function renderValue(val: any) {
   if (val === null || val === undefined) return '-';
@@ -478,82 +478,106 @@ export default function SubmittedApplicationDetailPage() {
             <Card variant="outlined" sx={{ mt: 2 }}>
               <CardContent>
                 <Typography variant="h6" sx={{ mb: 2 }}>Additional Information</Typography>
-                {Object.entries(sections).map(([sectionKey, value]: [string, any]) => {
-                  let sectionData: any[] = [];
-                  try {
-                    // Handle both array and object formats
-                    if (Array.isArray(value)) {
-                      sectionData = value;
-                    } else if (typeof value === 'string') {
-                      const parsed = JSON.parse(value);
-                      sectionData = Array.isArray(parsed) ? parsed : [parsed];
+                {(() => {
+                  // Group sections by parent (multi_group) for visual nesting
+                  const entries = Object.entries(sections);
+                  const grouped: Array<{ parentTitle?: string; items: Array<{ sectionKey: string; value: any; meta: ReturnType<typeof resolveSectionMeta> }> }> = [];
+                  const parentMap = new Map<string, Array<{ sectionKey: string; value: any; meta: ReturnType<typeof resolveSectionMeta> }>>();
+
+                  for (const [sectionKey, value] of entries) {
+                    const meta = resolveSectionMeta(formDef, sectionKey);
+                    const item = { sectionKey, value, meta };
+                    if (meta?.parentTitle) {
+                      if (!parentMap.has(meta.parentTitle)) {
+                        parentMap.set(meta.parentTitle, []);
+                        grouped.push({ parentTitle: meta.parentTitle, items: parentMap.get(meta.parentTitle)! });
+                      }
+                      parentMap.get(meta.parentTitle)!.push(item);
                     } else {
-                      sectionData = [value];
+                      grouped.push({ items: [item] });
                     }
-                  } catch {
-                    sectionData = [];
                   }
 
-                  return (
-                    <Box key={sectionKey} sx={{ mb: 3, '&:last-child': { mb: 0 } }}>
-                      <Typography 
-                        variant="subtitle1" 
-                        sx={{ 
-                          fontWeight: 700, 
-                          mb: 1.5,
-                          pb: 0.5,
-                          borderBottom: '2px solid',
-                          borderColor: 'primary.main',
-                          color: 'primary.main',
-                          textTransform: 'capitalize'
-                        }}
-                      >
-                        {formatSectionName(sectionKey)}
-                      </Typography>
-                      
-                      {sectionData.length === 0 ? (
-                        <Typography variant="body2" color="text.secondary">No data</Typography>
-                      ) : (
-                        <Stack spacing={2}>
-                          {sectionData.map((item: any, itemIndex: number) => (
-                            <Card key={itemIndex} variant="outlined" sx={{ backgroundColor: 'grey.50' }}>
-                              <CardContent>
-                                <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>
-                                  {sectionKey === 'debt_obligations' 
-                                    ? `Debt Obligation ${itemIndex + 1}` 
-                                    : sectionKey === 'assets'
-                                    ? `Asset ${itemIndex + 1}`
-                                    : `Item ${itemIndex + 1}`}
-                                </Typography>
-                                <Table size="small">
-                                  <TableBody>
-                                    {Object.entries(item).map(([key, value]) => (
-                                      <TableRow key={key}>
-                                        <TableCell sx={{ 
-                                          fontWeight: 600, 
-                                          textTransform: 'capitalize', 
-                                          width: '40%',
-                                          pl: 2
-                                        }}>
-                                          {key?.replace(/_/g, ' ') || 'N/A'}
-                                        </TableCell>
-                                        <TableCell>
-                                          {typeof value === 'number' && (key.includes('amount') || key.includes('value') || key.includes('installment') || key.includes('outstanding') || key.includes('payment'))
-                                            ? `N$ ${value.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                                            : String(value || 'N/A')}
-                                        </TableCell>
-                                      </TableRow>
-                                    ))}
-                                  </TableBody>
-                                </Table>
-                              </CardContent>
-                            </Card>
-                          ))}
-                        </Stack>
+                  return grouped.map((group, gIdx) => (
+                    <Box key={gIdx} sx={{ mb: 3, '&:last-child': { mb: 0 } }}>
+                      {group.parentTitle && (
+                        <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5, pb: 0.5, borderBottom: '2px solid', borderColor: 'primary.main', color: 'primary.main' }}>
+                          {group.parentTitle}
+                        </Typography>
                       )}
+                      {group.items.map(({ sectionKey, value, meta }) => {
+                        const sectionTitle = meta?.title || formatSectionName(sectionKey);
+                        const itemLabel = meta?.itemLabel;
+                        const fieldDefs = meta?.fields || [];
+
+                        let sectionData: any[] = [];
+                        try {
+                          if (Array.isArray(value)) {
+                            sectionData = value;
+                          } else if (typeof value === 'string') {
+                            const parsed = JSON.parse(value);
+                            sectionData = Array.isArray(parsed) ? parsed : [parsed];
+                          } else {
+                            sectionData = [value];
+                          }
+                        } catch {
+                          sectionData = [];
+                        }
+
+                        return (
+                          <Box key={sectionKey} sx={{ mb: 2, ml: group.parentTitle ? 2 : 0 }}>
+                            <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1, textTransform: 'capitalize' }}>
+                              {sectionTitle}
+                            </Typography>
+
+                            {sectionData.length === 0 ? (
+                              <Typography variant="body2" color="text.secondary">No data</Typography>
+                            ) : (
+                              <Stack spacing={1.5}>
+                                {sectionData.map((item: any, itemIndex: number) => (
+                                  <Card key={itemIndex} variant="outlined" sx={{ backgroundColor: 'grey.50' }}>
+                                    <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
+                                      <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1, color: 'primary.main' }}>
+                                        {itemLabel
+                                          ? `${itemLabel} ${itemIndex + 1}`
+                                          : sectionKey === 'debt_obligations'
+                                          ? `Debt Obligation ${itemIndex + 1}`
+                                          : sectionKey === 'assets'
+                                          ? `Asset ${itemIndex + 1}`
+                                          : `Item ${itemIndex + 1}`}
+                                      </Typography>
+                                      <Table size="small">
+                                        <TableBody>
+                                          {Object.entries(item).map(([key, val]) => {
+                                            const fieldDef = fieldDefs.find((f: any) => f.key === key);
+                                            const label = fieldDef?.label || key?.replace(/_/g, ' ') || 'N/A';
+                                            const formatted = fieldDef
+                                              ? formatValueForDisplay(val, fieldDef)
+                                              : typeof val === 'number' && (key.includes('amount') || key.includes('value') || key.includes('installment') || key.includes('outstanding') || key.includes('payment') || key.includes('balance'))
+                                                ? `N$ ${val.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                                : String(val ?? 'N/A');
+                                            return (
+                                              <TableRow key={key}>
+                                                <TableCell sx={{ fontWeight: 600, width: '40%', pl: 2 }}>
+                                                  {label}
+                                                </TableCell>
+                                                <TableCell>{formatted}</TableCell>
+                                              </TableRow>
+                                            );
+                                          })}
+                                        </TableBody>
+                                      </Table>
+                                    </CardContent>
+                                  </Card>
+                                ))}
+                              </Stack>
+                            )}
+                          </Box>
+                        );
+                      })}
                     </Box>
-                  );
-                })}
+                  ));
+                })()}
               </CardContent>
             </Card>
           )}

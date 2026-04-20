@@ -23,7 +23,7 @@
         {
           "key": "cover_plan",
           "label": "Please select who you would like to cover",
-          "type": "dropdown",
+          "type": "radio",
           "required": true,
           "optionsCategory": "cover_plan_options"
         },

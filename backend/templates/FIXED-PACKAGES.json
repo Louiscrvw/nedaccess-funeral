@@ -1,0 +1,950 @@
+{
+    "_note": "MyCover Funeral — fixed-premium product forms. Three products: family_package, individual_30k, individual_10k. Build Your Own (BYO) is excluded per brief. All three share common step patterns; differences are noted per product.",
+  
+    "products": [
+  
+      {
+        "productKey": "funeral_family_package",
+        "icon": "FamilyRestroom",
+        "title": "MyCover Funeral — Family Package",
+        "description": "Funeral cover for you and up to 6 family members with free benefits and services when you need it most.",
+        "shortDescription": "Family funeral cover up to R30 000 for R90 a month",
+        "targetAudience": "user",
+        "coverAmount": 30000,
+        "fixedPremium": 90,
+        "currency": "ZAR",
+        "maxDependants": 6,
+        "keyBenefits": [
+          "Funeral cover for you and up to 6 family members",
+          "Your policy will not lapse if you can pay only part of your premiums",
+          "Add up to 6 dependants",
+          "1 x month free cover if you pay 11 full premiums in a row",
+          "Free benefits and services when you need it most"
+        ],
+        "underwriter": {
+          "name": "Nedgroup Life Assurance Company Ltd",
+          "registrationNumber": "1993/001021/06",
+          "fspNumber": "FSP40915",
+          "ncrNumber": "NCRCP61"
+        },
+  
+        "workflow": {
+          "totalSteps": 6,
+          "steps": [
+            { "step": 1, "key": "privacy_consent",   "label": "Before We Continue" },
+            { "step": 2, "key": "plan_setup",         "label": "Set Up Your Family Funeral Plan" },
+            { "step": 3, "key": "review_quote",       "label": "Review Your Quote" },
+            { "step": 4, "key": "debit_order",        "label": "Debit Order Details" },
+            { "step": 5, "key": "beneficiary",        "label": "Nominate Your Beneficiary" },
+            { "step": 6, "key": "email_confirmation", "label": "Almost Done" }
+          ],
+          "terminal": "success_confirmation"
+        },
+  
+        "sections": [
+  
+          {
+            "key": "previous_policy_check",
+            "step": null,
+            "_note": "Modal shown BEFORE step 1 on entry if applicable. Not a numbered step.",
+            "type": "modal",
+            "title": "Please Note",
+            "content": "To benefit from a reduced waiting period on your new funeral policy, please confirm if you or any dependant has cancelled a previous funeral policy in the last 31 days, and that you can provide us with proof of cancellation.",
+            "fields": [
+              {
+                "key": "cancelled_previous_policy",
+                "label": "Have you or any dependant cancelled a previous funeral policy in the last 31 days?",
+                "type": "boolean_choice",
+                "options": ["Yes", "No"],
+                "required": true,
+                "userside": true
+              }
+            ]
+          },
+  
+          {
+            "key": "privacy_consent",
+            "step": 1,
+            "title": "Before We Continue",
+            "fields": [
+              {
+                "key": "information_sharing_consent",
+                "label": "I am willing to share my personal information with Nedbank Insurance and understand that the information collected from me or from third parties are processed, transferred and stored in a secure manner.",
+                "type": "boolean",
+                "required": true,
+                "userside": true,
+                "defaultValue": false
+              }
+            ]
+          },
+  
+          {
+            "key": "plan_setup",
+            "step": 2,
+            "title": "Set Up Your Family Funeral Plan",
+            "description": "Add your partner and children to your family funeral plan.",
+            "fields": [
+              {
+                "key": "cover_amount",
+                "label": "Cover Amount",
+                "type": "info",
+                "content": "R30 000.00",
+                "readonly": true,
+                "userside": true,
+                "_note": "Fixed cover amount — not selectable by user."
+              }
+            ],
+  
+            "subsections": [
+  
+              {
+                "key": "partner",
+                "title": "Your Partner",
+                "addLabel": "Add Your Partner",
+                "maxEntries": 1,
+                "repeatable": false,
+                "fields": [
+                  {
+                    "key": "has_id_number",
+                    "label": "Do you have your partner's ID number?",
+                    "type": "boolean_choice",
+                    "options": ["Yes, I do", "No, I don't"],
+                    "required": true,
+                    "userside": true
+                  },
+                  {
+                    "key": "id_number",
+                    "label": "SA ID Number",
+                    "type": "text",
+                    "required": false,
+                    "userside": true,
+                    "visibleWhen": { "fieldKey": "partner.has_id_number", "operator": "eq", "value": "Yes, I do" },
+                    "_note": "Validated against Home Affairs. If Home Affairs unavailable, name/surname entered manually."
+                  },
+                  {
+                    "key": "name",
+                    "label": "Name",
+                    "type": "text",
+                    "required": true,
+                    "userside": true
+                  },
+                  {
+                    "key": "surname",
+                    "label": "Surname",
+                    "type": "text",
+                    "required": true,
+                    "userside": true
+                  },
+                  {
+                    "key": "relationship",
+                    "label": "Relationship",
+                    "type": "dropdown",
+                    "options": ["Wife", "Husband", "Common law partner"],
+                    "required": true,
+                    "userside": true
+                  }
+                ]
+              },
+  
+              {
+                "key": "children",
+                "title": "Your Children",
+                "addLabel": "Add Your Child",
+                "maxEntries": 5,
+                "repeatable": true,
+                "ageConstraint": "0 months to 18 years",
+                "fields": [
+                  {
+                    "key": "date_of_birth",
+                    "label": "Date of Birth",
+                    "type": "date",
+                    "required": true,
+                    "userside": true,
+                    "help": "Children must be between 0 months and 18 years old"
+                  },
+                  {
+                    "key": "name",
+                    "label": "Name",
+                    "type": "text",
+                    "required": true,
+                    "userside": true
+                  },
+                  {
+                    "key": "surname",
+                    "label": "Surname",
+                    "type": "text",
+                    "required": true,
+                    "userside": true
+                  },
+                  {
+                    "key": "gender",
+                    "label": "Gender",
+                    "type": "dropdown",
+                    "options": ["Male", "Female"],
+                    "required": true,
+                    "userside": true
+                  },
+                  {
+                    "key": "relationship",
+                    "label": "Relationship to You",
+                    "type": "dropdown",
+                    "options": ["Son", "Daughter"],
+                    "required": true,
+                    "userside": true
+                  }
+                ]
+              }
+            ]
+          },
+  
+          {
+            "key": "review_quote",
+            "step": 3,
+            "title": "Review Your Quote",
+            "description": "Review your policy details before accepting.",
+            "fields": [
+              {
+                "key": "product_name",
+                "label": "Product Name",
+                "type": "info",
+                "content": "MyCover Funeral",
+                "readonly": true,
+                "userside": true
+              },
+              {
+                "key": "funeral_plan_type",
+                "label": "Funeral Plan",
+                "type": "info",
+                "content": "Family cover",
+                "readonly": true,
+                "userside": true
+              },
+              {
+                "key": "cover_amount_display",
+                "label": "Cover Amount",
+                "type": "info",
+                "content": "R30 000.00",
+                "readonly": true,
+                "userside": true
+              },
+              {
+                "key": "total_premium_display",
+                "label": "Total Premium",
+                "type": "info",
+                "content": "R90 per month",
+                "readonly": true,
+                "userside": true
+              },
+              {
+                "key": "policy_name",
+                "label": "Policy Name",
+                "type": "text",
+                "required": false,
+                "userside": true,
+                "defaultValue": "MyCover Funeral",
+                "_note": "Editable by user if they want a custom name."
+              },
+              {
+                "key": "terms_accepted",
+                "label": "I accept the T&Cs",
+                "type": "boolean",
+                "required": true,
+                "userside": true,
+                "defaultValue": false
+              }
+            ],
+            "actions": [
+              { "key": "accept", "label": "Accept", "primary": true },
+              { "key": "save",   "label": "Save",   "primary": false }
+            ]
+          },
+  
+          {
+            "key": "debit_order",
+            "step": 4,
+            "title": "Debit Order Details",
+            "description": "Please select the bank account you'd like us to debit for your funeral cover.",
+            "fields": [
+              {
+                "key": "bank_type",
+                "label": "Bank Account Type",
+                "type": "tab_select",
+                "options": ["Nedbank account", "Other bank"],
+                "required": true,
+                "userside": true,
+                "defaultValue": "Nedbank account"
+              },
+              {
+                "key": "nedbank_account",
+                "label": "From Which Account?",
+                "type": "account_selector",
+                "required": true,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "Nedbank account" },
+                "_note": "Displays linked Nedbank accounts with available balance. User selects one."
+              },
+              {
+                "key": "other_bank_name",
+                "label": "Bank Name",
+                "type": "dropdown",
+                "optionsCategory": "bank_name",
+                "required": true,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "Other bank" }
+              },
+              {
+                "key": "other_bank_account_number",
+                "label": "Account Number",
+                "type": "alphanumeric",
+                "required": true,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "Other bank" }
+              },
+              {
+                "key": "other_bank_account_name",
+                "label": "Account Holder Name",
+                "type": "text",
+                "required": true,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "Other bank" }
+              },
+              {
+                "key": "payment_date",
+                "label": "Payment Date",
+                "type": "date_picker",
+                "required": true,
+                "userside": true,
+                "help": "Select the date on which money is normally paid into your account to avoid missed premiums.",
+                "constraints": {
+                  "notToday": true,
+                  "maxDaysAhead": 60
+                }
+              }
+            ]
+          },
+  
+          {
+            "key": "beneficiary",
+            "step": 5,
+            "title": "Nominate Your Beneficiary",
+            "description": "In the event of your death, we'll pay out your funeral cover to your nominated beneficiary. Beneficiaries can only be 18 years and older.",
+            "skippable": true,
+            "skipLabel": "Skip for now",
+            "fields": [
+              {
+                "key": "beneficiary_type",
+                "label": "Beneficiary",
+                "type": "tab_select",
+                "options": ["Partner", "Other"],
+                "required": false,
+                "userside": true,
+                "_note": "Family package offers Partner shortcut — pre-fills from partner entered in step 2."
+              },
+              {
+                "key": "id_number",
+                "label": "South African ID Number",
+                "type": "text",
+                "required": false,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "beneficiary.beneficiary_type", "operator": "eq", "value": "Other" },
+                "ageValidation": "must be 18 years or older"
+              },
+              {
+                "key": "name",
+                "label": "Name",
+                "type": "text",
+                "required": false,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "beneficiary.beneficiary_type", "operator": "eq", "value": "Other" }
+              },
+              {
+                "key": "surname",
+                "label": "Surname",
+                "type": "text",
+                "required": false,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "beneficiary.beneficiary_type", "operator": "eq", "value": "Other" }
+              }
+            ]
+          },
+  
+          {
+            "key": "email_confirmation",
+            "step": 6,
+            "title": "You're Almost Done",
+            "description": "Please enter your email address below.",
+            "fields": [
+              {
+                "key": "email_address",
+                "label": "Email Address",
+                "type": "email",
+                "required": true,
+                "userside": true,
+                "maxLength": 50,
+                "placeholder": "Enter email address"
+              }
+            ]
+          },
+  
+          {
+            "key": "success_confirmation",
+            "step": null,
+            "type": "terminal_screen",
+            "title": "You've Successfully Applied for a Funeral Plan",
+            "content": {
+              "heading": "What's next?",
+              "body": "We will email the outcome of your application to {email_address} within 2 business days.",
+              "contactEmail": "clientservices@nedbankinsurance.co.za",
+              "contactPhone": "0800 333 111"
+            }
+          }
+  
+        ]
+      },
+  
+      {
+        "productKey": "funeral_individual_30k",
+        "icon": "Person",
+        "title": "MyCover Funeral — R30 000 Individual Package",
+        "description": "Funeral cover for yourself with free benefits and services for peace of mind.",
+        "shortDescription": "Individual funeral cover R30 000 for R50 a month",
+        "targetAudience": "user",
+        "coverAmount": 30000,
+        "fixedPremium": 50,
+        "currency": "ZAR",
+        "maxDependants": 0,
+        "keyBenefits": [
+          "Funeral cover for yourself with free benefits and services for peace of mind",
+          "No medical tests required",
+          "1 x month free cover if you pay 11 full premiums in a row"
+        ],
+        "underwriter": {
+          "name": "Nedgroup Life Assurance Company Ltd",
+          "registrationNumber": "1993/001021/06",
+          "fspNumber": "FSP40915",
+          "ncrNumber": "NCRCP61"
+        },
+  
+        "workflow": {
+          "totalSteps": 5,
+          "steps": [
+            { "step": 1, "key": "privacy_consent",   "label": "Before We Continue" },
+            { "step": 2, "key": "review_quote",       "label": "Review Your Quote" },
+            { "step": 3, "key": "debit_order",        "label": "Debit Order Details" },
+            { "step": 4, "key": "beneficiary",        "label": "Nominate Your Beneficiary" },
+            { "step": 5, "key": "email_confirmation", "label": "Almost Done" }
+          ],
+          "terminal": "success_confirmation",
+          "_note": "No plan setup step — individual cover is fixed, no dependants to add."
+        },
+  
+        "sections": [
+  
+          {
+            "key": "previous_policy_check",
+            "step": null,
+            "_note": "Modal shown on entry before step 1.",
+            "type": "modal",
+            "title": "Please Note",
+            "content": "To benefit from a reduced waiting period on your new funeral policy, please confirm if you or any dependant has cancelled a previous funeral policy in the last 31 days, and that you can provide us with proof of cancellation.",
+            "fields": [
+              {
+                "key": "cancelled_previous_policy",
+                "label": "Have you or any dependant cancelled a previous funeral policy in the last 31 days?",
+                "type": "boolean_choice",
+                "options": ["Yes", "No"],
+                "required": true,
+                "userside": true
+              }
+            ]
+          },
+  
+          {
+            "key": "privacy_consent",
+            "step": 1,
+            "title": "Before We Continue",
+            "fields": [
+              {
+                "key": "information_sharing_consent",
+                "label": "I am willing to share my personal information with Nedbank Insurance and understand that the information collected from me or from third parties are processed, transferred and stored in a secure manner.",
+                "type": "boolean",
+                "required": true,
+                "userside": true,
+                "defaultValue": false
+              }
+            ]
+          },
+  
+          {
+            "key": "review_quote",
+            "step": 2,
+            "title": "Review Your Quote",
+            "description": "Review your policy details before accepting.",
+            "_note": "No cover setup step for individual fixed products — quote is pre-built.",
+            "fields": [
+              {
+                "key": "product_name",
+                "label": "Product Name",
+                "type": "info",
+                "content": "MyCover Funeral",
+                "readonly": true,
+                "userside": true
+              },
+              {
+                "key": "funeral_plan_type",
+                "label": "Funeral Plan",
+                "type": "info",
+                "content": "Individual R30 000",
+                "readonly": true,
+                "userside": true
+              },
+              {
+                "key": "cover_amount_display",
+                "label": "Cover Amount",
+                "type": "info",
+                "content": "R30 000.00",
+                "readonly": true,
+                "userside": true
+              },
+              {
+                "key": "total_premium_display",
+                "label": "Total Premium",
+                "type": "info",
+                "content": "R50 per month",
+                "readonly": true,
+                "userside": true
+              },
+              {
+                "key": "policy_name",
+                "label": "Policy Name",
+                "type": "text",
+                "required": false,
+                "userside": true,
+                "defaultValue": "MyCover Funeral"
+              },
+              {
+                "key": "terms_accepted",
+                "label": "I accept the T&Cs",
+                "type": "boolean",
+                "required": true,
+                "userside": true,
+                "defaultValue": false
+              }
+            ],
+            "actions": [
+              { "key": "accept", "label": "Accept", "primary": true },
+              { "key": "save",   "label": "Save",   "primary": false }
+            ]
+          },
+  
+          {
+            "key": "debit_order",
+            "step": 3,
+            "title": "Debit Order Details",
+            "description": "Please select the bank account you'd like us to debit for your funeral cover.",
+            "fields": [
+              {
+                "key": "bank_type",
+                "label": "Bank Account Type",
+                "type": "tab_select",
+                "options": ["Nedbank account", "Other bank"],
+                "required": true,
+                "userside": true,
+                "defaultValue": "Nedbank account"
+              },
+              {
+                "key": "nedbank_account",
+                "label": "From Which Account?",
+                "type": "account_selector",
+                "required": true,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "Nedbank account" },
+                "_note": "Shows all linked Nedbank accounts with available balance. Flags accounts with insufficient balance."
+              },
+              {
+                "key": "other_bank_name",
+                "label": "Bank Name",
+                "type": "dropdown",
+                "optionsCategory": "bank_name",
+                "required": true,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "Other bank" }
+              },
+              {
+                "key": "other_bank_account_number",
+                "label": "Account Number",
+                "type": "alphanumeric",
+                "required": true,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "Other bank" }
+              },
+              {
+                "key": "other_bank_account_name",
+                "label": "Account Holder Name",
+                "type": "text",
+                "required": true,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "Other bank" }
+              },
+              {
+                "key": "payment_date",
+                "label": "Payment Date",
+                "type": "date_picker",
+                "required": true,
+                "userside": true,
+                "help": "Select the date on which money is normally paid into your account to avoid missed premiums.",
+                "constraints": {
+                  "notToday": true,
+                  "maxDaysAhead": 60
+                }
+              }
+            ]
+          },
+  
+          {
+            "key": "beneficiary",
+            "step": 4,
+            "title": "Nominate Your Beneficiary",
+            "description": "In the event of your death, we'll pay out your funeral cover to your nominated beneficiary. Beneficiaries can only be 18 years and older.",
+            "skippable": true,
+            "skipLabel": "Skip for now",
+            "fields": [
+              {
+                "key": "id_number",
+                "label": "South African ID Number",
+                "type": "text",
+                "required": false,
+                "userside": true,
+                "ageValidation": "must be 18 years or older",
+                "_note": "Validated against Home Affairs. If Home Affairs unavailable, a fallback notice is shown and user enters name/surname manually."
+              },
+              {
+                "key": "name",
+                "label": "Name",
+                "type": "text",
+                "required": false,
+                "userside": true
+              },
+              {
+                "key": "surname",
+                "label": "Surname",
+                "type": "text",
+                "required": false,
+                "userside": true
+              }
+            ],
+            "fallback": {
+              "trigger": "home_affairs_unavailable",
+              "message": "Home Affairs is not responding now. Please enter your beneficiary details.",
+              "showFields": ["name", "surname"]
+            }
+          },
+  
+          {
+            "key": "email_confirmation",
+            "step": 5,
+            "title": "You're Almost Done",
+            "description": "Please confirm or update your email address below.",
+            "fields": [
+              {
+                "key": "email_address",
+                "label": "Email Address",
+                "type": "email",
+                "required": true,
+                "userside": true,
+                "maxLength": 50,
+                "placeholder": "Enter email address"
+              }
+            ]
+          },
+  
+          {
+            "key": "success_confirmation",
+            "step": null,
+            "type": "terminal_screen",
+            "title": "You've Successfully Applied for a Funeral Plan",
+            "content": {
+              "heading": "What's next?",
+              "body": "We will email the outcome of your application to {email_address} within 2 business days.",
+              "contactEmail": "clientservices@nedbankinsurance.co.za",
+              "contactPhone": "0800 333 111"
+            }
+          }
+  
+        ]
+      },
+  
+      {
+        "productKey": "funeral_individual_10k",
+        "icon": "Person",
+        "title": "MyCover Funeral — R10 000 Individual Package",
+        "description": "Funeral cover for yourself with free benefits and services for peace of mind.",
+        "shortDescription": "Individual funeral cover R10 000 for R30 a month",
+        "targetAudience": "user",
+        "coverAmount": 10000,
+        "fixedPremium": 30,
+        "currency": "ZAR",
+        "maxDependants": 0,
+        "keyBenefits": [
+          "Funeral cover for yourself with free benefits and services for peace of mind",
+          "Your benefits don't lapse if you can pay only part of your premiums",
+          "You have a 30 day grace period to pay your premium",
+          "1 x month free cover if you pay 11 full premiums in a row"
+        ],
+        "underwriter": {
+          "name": "Nedgroup Life Assurance Company Ltd",
+          "registrationNumber": "1993/001021/06",
+          "fspNumber": "FSP40915",
+          "ncrNumber": "NCRCP61"
+        },
+  
+        "workflow": {
+          "totalSteps": 5,
+          "steps": [
+            { "step": 1, "key": "privacy_consent",   "label": "Before We Continue" },
+            { "step": 2, "key": "review_quote",       "label": "Review Your Quote" },
+            { "step": 3, "key": "debit_order",        "label": "Debit Order Details" },
+            { "step": 4, "key": "beneficiary",        "label": "Nominate Your Beneficiary" },
+            { "step": 5, "key": "email_confirmation", "label": "Almost Done" }
+          ],
+          "terminal": "success_confirmation",
+          "_note": "Identical step structure to individual_30k. Only coverAmount and fixedPremium differ at the product level."
+        },
+  
+        "sections": [
+  
+          {
+            "key": "previous_policy_check",
+            "step": null,
+            "type": "modal",
+            "title": "Please Note",
+            "content": "To benefit from a reduced waiting period on your new funeral policy, please confirm if you or any dependant has cancelled a previous funeral policy in the last 31 days, and that you can provide us with proof of cancellation.",
+            "fields": [
+              {
+                "key": "cancelled_previous_policy",
+                "label": "Have you or any dependant cancelled a previous funeral policy in the last 31 days?",
+                "type": "boolean_choice",
+                "options": ["Yes", "No"],
+                "required": true,
+                "userside": true
+              }
+            ]
+          },
+  
+          {
+            "key": "privacy_consent",
+            "step": 1,
+            "title": "Before We Continue",
+            "fields": [
+              {
+                "key": "information_sharing_consent",
+                "label": "I am willing to share my personal information with Nedbank Insurance and understand that the information collected from me or from third parties are processed, transferred and stored in a secure manner.",
+                "type": "boolean",
+                "required": true,
+                "userside": true,
+                "defaultValue": false
+              }
+            ]
+          },
+  
+          {
+            "key": "review_quote",
+            "step": 2,
+            "title": "Review Your Quote",
+            "description": "Review your policy details before accepting.",
+            "fields": [
+              {
+                "key": "product_name",
+                "label": "Product Name",
+                "type": "info",
+                "content": "MyCover Funeral",
+                "readonly": true,
+                "userside": true
+              },
+              {
+                "key": "funeral_plan_type",
+                "label": "Funeral Plan",
+                "type": "info",
+                "content": "Individual R10 000",
+                "readonly": true,
+                "userside": true
+              },
+              {
+                "key": "cover_amount_display",
+                "label": "Cover Amount",
+                "type": "info",
+                "content": "R10 000.00",
+                "readonly": true,
+                "userside": true
+              },
+              {
+                "key": "total_premium_display",
+                "label": "Total Premium",
+                "type": "info",
+                "content": "R30 per month",
+                "readonly": true,
+                "userside": true,
+                "_note": "Advertised as R30/month. Actual calculated premium shown on screen as R10.25pm — likely a Figma placeholder. Use product-level fixedPremium field as source of truth."
+              },
+              {
+                "key": "policy_name",
+                "label": "Policy Name",
+                "type": "text",
+                "required": false,
+                "userside": true,
+                "defaultValue": "MyCover Funeral"
+              },
+              {
+                "key": "terms_accepted",
+                "label": "I accept the T&Cs",
+                "type": "boolean",
+                "required": true,
+                "userside": true,
+                "defaultValue": false
+              }
+            ],
+            "actions": [
+              { "key": "accept", "label": "Accept", "primary": true },
+              { "key": "save",   "label": "Save",   "primary": false }
+            ]
+          },
+  
+          {
+            "key": "debit_order",
+            "step": 3,
+            "title": "Debit Order Details",
+            "description": "Please select the bank account you'd like us to debit for your funeral cover.",
+            "_note": "10K adds an explicit insufficient balance warning on the account selector — flag accounts where available balance < premium.",
+            "fields": [
+              {
+                "key": "bank_type",
+                "label": "Bank Account Type",
+                "type": "tab_select",
+                "options": ["Nedbank account", "Other bank"],
+                "required": true,
+                "userside": true,
+                "defaultValue": "Nedbank account"
+              },
+              {
+                "key": "nedbank_account",
+                "label": "From Which Account?",
+                "type": "account_selector",
+                "required": true,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "Nedbank account" },
+                "insufficientBalanceWarning": true
+              },
+              {
+                "key": "other_bank_name",
+                "label": "Bank Name",
+                "type": "dropdown",
+                "optionsCategory": "bank_name",
+                "required": true,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "Other bank" }
+              },
+              {
+                "key": "other_bank_account_number",
+                "label": "Account Number",
+                "type": "alphanumeric",
+                "required": true,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "Other bank" }
+              },
+              {
+                "key": "other_bank_account_name",
+                "label": "Account Holder Name",
+                "type": "text",
+                "required": true,
+                "userside": true,
+                "visibleWhen": { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "Other bank" }
+              },
+              {
+                "key": "payment_date",
+                "label": "Payment Date",
+                "type": "date_picker",
+                "required": true,
+                "userside": true,
+                "help": "Select the date on which money is normally paid into your account to avoid missed premiums.",
+                "constraints": {
+                  "notToday": true,
+                  "maxDaysAhead": 60
+                }
+              }
+            ]
+          },
+  
+          {
+            "key": "beneficiary",
+            "step": 4,
+            "title": "Nominate Your Beneficiary",
+            "description": "In the event of your death, we'll pay out your funeral cover to your nominated beneficiary. Beneficiaries can only be 18 years and older.",
+            "skippable": true,
+            "skipLabel": "Skip for now",
+            "fields": [
+              {
+                "key": "id_number",
+                "label": "South African ID Number",
+                "type": "text",
+                "required": false,
+                "userside": true,
+                "ageValidation": "must be 18 years or older"
+              },
+              {
+                "key": "name",
+                "label": "Name",
+                "type": "text",
+                "required": false,
+                "userside": true
+              },
+              {
+                "key": "surname",
+                "label": "Surname",
+                "type": "text",
+                "required": false,
+                "userside": true
+              }
+            ],
+            "fallback": {
+              "trigger": "home_affairs_unavailable",
+              "message": "Home Affairs is not responding now. Please enter your beneficiary details.",
+              "showFields": ["name", "surname"]
+            }
+          },
+  
+          {
+            "key": "email_confirmation",
+            "step": 5,
+            "title": "You're Almost Done",
+            "description": "Please enter your email address below.",
+            "fields": [
+              {
+                "key": "email_address",
+                "label": "Email Address",
+                "type": "email",
+                "required": true,
+                "userside": true,
+                "maxLength": 50,
+                "placeholder": "Enter email address"
+              }
+            ]
+          },
+  
+          {
+            "key": "success_confirmation",
+            "step": null,
+            "type": "terminal_screen",
+            "title": "You've Successfully Applied for a Funeral Plan",
+            "content": {
+              "heading": "What's next?",
+              "body": "We will email the outcome of your application to {email_address} within 2 business days.",
+              "contactEmail": "clientservices@nedbankinsurance.co.za",
+              "contactPhone": "0800 333 111"
+            }
+          }
+  
+        ]
+      }
+  
+    ]
+  }

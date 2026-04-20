@@ -78,15 +78,20 @@ router.get('/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async 
   try {
     const agentId = req.user?.id;
     const { search, kycStatus } = req.query;
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
+    const size = Math.min(100, Math.max(1, parseInt(req.query.size as string) || 25));
+    const offset = (page - 1) * size;
     
-    // Build filters object only with defined values
     const filters: { search?: string; kycStatus?: string } = {};
     if (search) filters.search = search as string;
     if (kycStatus) filters.kycStatus = kycStatus as string;
+    const filterObj = Object.keys(filters).length > 0 ? filters : undefined;
     
-    const clients = await QUsers.listAgentClients(agentId!, Object.keys(filters).length > 0 ? filters : undefined);
+    const [clients, total] = await Promise.all([
+      QUsers.listAgentClients(agentId!, filterObj, offset, size),
+      QUsers.countAgentClients(agentId!, filterObj)
+    ]);
     
-    // Map to camelCase for consistency (matching old format)
     const formattedClients = clients.map((c: any) => ({
       id: c.id,
       email: c.email,
@@ -108,7 +113,7 @@ router.get('/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async 
         'Pragma': 'no-cache',
         'Expires': '0'
       })
-      .json({ clients: formattedClients });
+      .json({ clients: formattedClients, page, size, total });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'clients_fetch_failed' });
@@ -119,17 +124,23 @@ router.get('/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async 
 router.get('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
   try {
     const { productKey, status, fromDate, toDate, clientName } = req.query;
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
+    const size = Math.min(100, Math.max(1, parseInt(req.query.size as string) || 25));
+    const offset = (page - 1) * size;
     
-    // Build filters object only with defined values
     const filters: { productKey?: string; status?: string; fromDate?: string; toDate?: string; clientName?: string } = {};
     if (productKey) filters.productKey = productKey as string;
     if (status) filters.status = status as string;
     if (fromDate) filters.fromDate = fromDate as string;
     if (toDate) filters.toDate = toDate as string;
     if (clientName) filters.clientName = clientName as string;
+    const filterObj = Object.keys(filters).length > 0 ? filters : undefined;
     
-    const applications = await QApplications.getAgentCreatedApplications(req.user!.id, Object.keys(filters).length > 0 ? filters : undefined);
-    return res.json({ applications });
+    const [applications, total] = await Promise.all([
+      QApplications.getAgentCreatedApplications(req.user!.id, filterObj, offset, size),
+      QApplications.countAgentCreatedApplications(req.user!.id, filterObj)
+    ]);
+    return res.json({ applications, page, size, total });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'applications_fetch_failed' });

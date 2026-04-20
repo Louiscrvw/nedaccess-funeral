@@ -16,7 +16,7 @@ async function main(file: string, productKeyArg?: string, versionArg?: number): 
   for (const section of form.sections || []) {
     if (!('fields' in section)) continue; // Skip sections without fields (e.g., T&Cs)
     for (const field of section.fields) {
-      if (field.type === 'dropdown') {
+      if (field.type === 'dropdown' || field.type === 'radio') {
         if ('options' in field && Array.isArray(field.options) && field.options.length > 0) {
           embeddedOptionsWarnings.push(
             `${section.key}.${field.key} has embedded options (deprecated). Should use "optionsCategory" instead.`
@@ -24,7 +24,7 @@ async function main(file: string, productKeyArg?: string, versionArg?: number): 
         }
         if (!('optionsCategory' in field) || !field.optionsCategory) {
           embeddedOptionsWarnings.push(
-            `${section.key}.${field.key} is missing "optionsCategory" property (required for dropdowns).`
+            `${section.key}.${field.key} is missing "optionsCategory" property (required for dropdown/radio).`
           );
         }
       }

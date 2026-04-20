@@ -53,24 +53,32 @@ export function formatValueForDisplay(value: any, field?: FieldBase): string {
 export function findFieldInForm(formSchema: FormJson | null, fieldKey: string): FieldBase | undefined {
   if (!formSchema || !formSchema.sections) return undefined;
 
-  // Split the key to handle section.field notation
   const parts = fieldKey.split('.');
   const sectionKey = parts.length > 1 ? parts[0] : null;
   const actualFieldKey = parts.length > 1 ? parts[1] : parts[0];
 
   for (const section of formSchema.sections) {
-    // If sectionKey is specified, skip non-matching sections
+    // Search within multi_group groups
+    if (section.type === 'multi_group' && (section as any).groups) {
+      for (const group of (section as any).groups) {
+        if (sectionKey && group.key !== sectionKey) continue;
+        if (Array.isArray(group.fields)) {
+          const field = group.fields.find((f: any) => f.key === actualFieldKey);
+          if (field) return field;
+        }
+      }
+      continue;
+    }
+
     if (sectionKey && section.key !== sectionKey) continue;
 
-    // Search in section fields
     if (Array.isArray(section.fields)) {
       const field = section.fields.find(f => f.key === actualFieldKey);
       if (field) return field;
 
-      // Search in nested fields (group fields)
-      for (const field of section.fields) {
-        if (Array.isArray(field.fields)) {
-          const nestedField = field.fields.find(nf => nf.key === actualFieldKey);
+      for (const f of section.fields) {
+        if (Array.isArray(f.fields)) {
+          const nestedField = f.fields.find(nf => nf.key === actualFieldKey);
           if (nestedField) return nestedField;
         }
       }
@@ -78,6 +86,44 @@ export function findFieldInForm(formSchema: FormJson | null, fieldKey: string): 
   }
 
   return undefined;
+}
+
+/**
+ * Resolve section metadata by key, searching both top-level sections and multi_group groups
+ */
+export function resolveSectionMeta(
+  formSchema: FormJson | null,
+  sectionKey: string
+): { title: string; itemLabel?: string; fields: FieldBase[]; parentTitle?: string } | null {
+  if (!formSchema || !formSchema.sections) return null;
+
+  // Check top-level sections first
+  const topLevel = formSchema.sections.find(s => s.key === sectionKey);
+  if (topLevel) {
+    return {
+      title: topLevel.title,
+      itemLabel: topLevel.itemLabel,
+      fields: topLevel.fields || [],
+    };
+  }
+
+  // Search within multi_group sections' groups
+  for (const section of formSchema.sections) {
+    if (section.type === 'multi_group' && (section as any).groups) {
+      for (const group of (section as any).groups) {
+        if (group.key === sectionKey) {
+          return {
+            title: group.title,
+            itemLabel: group.itemLabel,
+            fields: group.fields || [],
+            parentTitle: section.title,
+          };
+        }
+      }
+    }
+  }
+
+  return null;
 }
 
 /**

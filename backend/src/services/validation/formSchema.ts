@@ -42,6 +42,7 @@ export const fieldSchema: z.ZodType<any> = z.object({
     z.literal('numeric'),
     z.literal('boolean'),
     z.literal('dropdown'),
+    z.literal('radio'),
     z.literal('alphanumeric'),
     z.literal('date'),
     z.literal('signature'),
@@ -81,20 +82,56 @@ export const fieldSchema: z.ZodType<any> = z.object({
   fields: z.array(z.lazy(() => fieldSchema)).optional(),
 });
 
-// Section schema (supports repeater)
+// Group within a multi_group section (e.g. balance-sheet asset/liability categories)
+const multiGroupGroupSchema = z.object({
+  key: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string().optional(),
+  groupType: z.enum(['repeater', 'standard']),
+  itemLabel: z.string().optional(),
+  maxItems: z.number().int().positive().optional(),
+  fields: z.array(fieldSchema).min(1),
+});
+
+// Source descriptor for financial-summary sections
+const financialSummarySourceSchema = z.object({
+  section: z.string().min(1),
+  fields: z.union([z.literal('*'), z.array(z.string())]).optional(),
+  valueField: z.string().optional(),
+  numericOnly: z.boolean().optional(),
+});
+
+const financialSummarySourceGroupSchema = z.object({
+  label: z.string().min(1),
+  style: z.enum(['positive', 'negative', 'neutral']).optional(),
+  sources: z.array(financialSummarySourceSchema).min(1),
+});
+
+// Section schema (supports repeater, multi_group, and financial_summary section types)
 export const sectionSchema = z.object({
   key: z.string().min(1),
   title: z.string().min(1),
   description: z.string().optional(),
-  type: z.literal('repeater').optional(),
+  type: z.enum(['repeater', 'multi_group', 'financial_summary']).optional(),
+  summaryType: z.enum(['income_statement', 'balance_sheet']).optional(),
   itemLabel: z.string().optional(),
   maxItems: z.number().int().positive().optional(), // Max number of repeater items
   visibleWhen: conditionSchema.optional(), // Conditional section visibility
   restrictedToRoles: z.array(z.string()).optional(), // Role-based access control
-  fields: z.array(fieldSchema).optional()
-}).refine(s => s.type === 'repeater' ? !s.fields || Array.isArray(s.fields) : true, {
-  message: 'Repeater sections can include fields; regular sections must include fields array'
-});
+  fields: z.array(fieldSchema).optional(),
+  groups: z.array(multiGroupGroupSchema).optional(), // For multi_group sections
+  sourceGroups: z.array(financialSummarySourceGroupSchema).optional(), // For financial_summary sections
+}).refine(
+  (s) => {
+    if (s.type === 'multi_group') return Array.isArray(s.groups) && s.groups.length > 0;
+    if (s.type === 'financial_summary') return Array.isArray(s.sourceGroups) && s.sourceGroups.length > 0;
+    return true;
+  },
+  {
+    message:
+      'multi_group sections require non-empty groups[]; financial_summary sections require non-empty sourceGroups[]',
+  }
+);
 
 // Documents schema
 export const documentSchema = z.object({
@@ -211,16 +248,16 @@ export function validateFormJson(json: unknown) {
       }
     }
   }
-  // Strengthen: options resolution (dropdowns must define either options or optionsCategory)
+  // Strengthen: options resolution (dropdown/radio must define either options or optionsCategory)
   if (res.data.sections) {
     for (const section of res.data.sections) {
       if (section.fields) {
         for (const f of section.fields) {
-          if (f.type === 'dropdown') {
+          if (f.type === 'dropdown' || f.type === 'radio') {
             const hasInline = Array.isArray(f.options) && f.options.length > 0;
             const hasCategory = typeof f.optionsCategory === 'string' && f.optionsCategory.length > 0;
             if (!hasInline && !hasCategory) {
-              return { valid: false, issues: { sections: { section: section.key, field: f.key, _errors: ['dropdown requires options or optionsCategory'] } } } as any;
+              return { valid: false, issues: { sections: { section: section.key, field: f.key, _errors: ['dropdown_or_radio requires options or optionsCategory'] } } } as any;
             }
           }
         }

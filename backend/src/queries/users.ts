@@ -708,14 +708,41 @@ export async function resetFailedLoginAttempts(email: string) {
 	);
 }
 
+function buildAgentClientsWhere(
+	agentId: number | string,
+	filters?: { search?: string; kycStatus?: string }
+): { where: string; params: any[]; paramIndex: number } {
+	let where = `u.onboarded_by_agent_id = @0 AND u.deleted_at IS NULL`;
+	const params: any[] = [agentId];
+	let paramIndex = 1;
+
+	if (filters?.search) {
+		where += ` AND (i.first_name LIKE @${paramIndex} OR i.last_name LIKE @${paramIndex} OR u.email LIKE @${paramIndex})`;
+		params.push(`%${filters.search}%`);
+		paramIndex++;
+	}
+
+	if (filters?.kycStatus) {
+		where += ` AND u.kyc_status = @${paramIndex}`;
+		params.push(filters.kycStatus);
+		paramIndex++;
+	}
+
+	return { where, params, paramIndex };
+}
+
 /**
- * List agent's clients (simple version - for agents.ts)
+ * List agent's clients with pagination
  */
 export async function listAgentClients(
 	agentId: number | string,
-	filters?: { search?: string; kycStatus?: string }
+	filters?: { search?: string; kycStatus?: string },
+	offset: number = 0,
+	size: number = 25
 ): Promise<any[]> {
-	let sql = `SELECT
+	const { where, params, paramIndex } = buildAgentClientsWhere(agentId, filters);
+
+	const sql = `SELECT
 			u.id,
 			u.email,
 			COALESCE(
@@ -738,27 +765,31 @@ export async function listAgentClients(
 		FROM users u
 		LEFT JOIN identities i ON i.user_id = u.id
 		LEFT JOIN contact_details cd ON cd.user_id = u.id
-		WHERE u.onboarded_by_agent_id = @0
-			AND u.deleted_at IS NULL`;
-	
-	const params: any[] = [agentId];
-	let paramIndex = 1;
-	
-	if (filters?.search) {
-		sql += ` AND (i.first_name LIKE @${paramIndex} OR i.last_name LIKE @${paramIndex} OR u.email LIKE @${paramIndex})`;
-		params.push(`%${filters.search}%`);
-		paramIndex++;
-	}
-	
-	if (filters?.kycStatus) {
-		sql += ` AND u.kyc_status = @${paramIndex}`;
-		params.push(filters.kycStatus);
-		paramIndex++;
-	}
-	
-	sql += ` ORDER BY u.created_at DESC`;
-	
+		WHERE ${where}
+		ORDER BY u.created_at DESC
+		OFFSET @${paramIndex} ROWS FETCH NEXT @${paramIndex + 1} ROWS ONLY`;
+
+	params.push(offset, size);
 	return runQuery<any>(sql, params);
+}
+
+/**
+ * Count agent's clients (for pagination total)
+ */
+export async function countAgentClients(
+	agentId: number | string,
+	filters?: { search?: string; kycStatus?: string }
+): Promise<number> {
+	const { where, params } = buildAgentClientsWhere(agentId, filters);
+
+	const sql = `SELECT COUNT(*) as total
+		FROM users u
+		LEFT JOIN identities i ON i.user_id = u.id
+		LEFT JOIN contact_details cd ON cd.user_id = u.id
+		WHERE ${where}`;
+
+	const rows = await runQuery<any>(sql, params);
+	return rows[0]?.total ?? 0;
 }
 
 /**

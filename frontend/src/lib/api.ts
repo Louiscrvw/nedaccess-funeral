@@ -1524,7 +1524,7 @@ export const AgentApi = {
     api.post('/agents/clients', body),
   generateAliasEmail: (clientUserId: number) =>
     api.post<{ email: string }>('/agents/kyc/generate-alias-email', { clientUserId }),
-  listClients: (params?: { search?: string; kycStatus?: string }) => api.get('/agents/clients', {
+  listClients: (params?: { search?: string; kycStatus?: string; page?: number; size?: number }) => api.get('/agents/clients', {
     params,
     headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
   }),
@@ -1688,6 +1688,8 @@ export const AgentApi = {
     fromDate?: string; 
     toDate?: string;
     clientName?: string;
+    page?: number;
+    size?: number;
   }) => api.get('/agents/applications', { params }),
   getClientApplications: (clientId: string) => api.get(`/agents/clients/${clientId}/applications`),
   createApplication: (clientId: string, body: { productKey?: string; productId?: number }) =>

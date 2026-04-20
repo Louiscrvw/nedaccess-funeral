@@ -34,9 +34,9 @@ export async function insertKycDocument(params: {
 
 export async function createKycSession(userId: string, documentType: string) {
 	return runQuery<any>(
-		`INSERT INTO kyc_sessions (user_id, kind, status, document_type)
+		`INSERT INTO kyc_sessions (user_id, kind, status, document_type, session_id)
 		 OUTPUT INSERTED.id
-		 VALUES (@0, 'KYC', 'CREATED', @1)`,
+		 VALUES (@0, 'KYC', 'CREATED', @1, NEWID())`,
 		[userId, documentType]
 	);
 }

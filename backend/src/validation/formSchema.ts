@@ -145,6 +145,15 @@ export const dropdownFieldSchema = baseField.extend({
   helperText: z.string().optional(), // Helper text displayed below the dropdown
 });
 
+export const radioFieldSchema = baseField.extend({
+  type: z.literal('radio'),
+  options: z.array(dropdownOptionSchema).min(1).optional(),
+  optionsCategory: z.string().min(1).optional(),
+  dependsOn: z.string().optional(),
+  autoFillTarget: z.string().optional(),
+  helperText: z.string().optional(),
+});
+
 export const alphanumericFieldSchema = baseField.extend({
   type: z.literal('alphanumeric'),
   minLength: z.number().int().nonnegative().optional(),
@@ -184,6 +193,7 @@ export const fieldSchema = z.discriminatedUnion('type', [
   booleanFieldSchema,
   dateFieldSchema,
   dropdownFieldSchema,
+  radioFieldSchema,
   alphanumericFieldSchema,
   signatureFieldSchema,
   infoFieldSchema,
@@ -195,6 +205,7 @@ export const sectionSchema = z.object({
   key: z.string().min(1),
   title: z.string().min(1),
   description: z.string().optional(),
+  restrictedToRoles: z.array(z.string()).optional(),
   visibleWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),
   fields: z.array(fieldSchema).min(1),
   apiConfig: sectionApiConfigSchema,
@@ -207,6 +218,7 @@ export const repeaterSectionSchema = z.object({
   type: z.literal('repeater'),
   itemLabel: z.string().optional(),
   maxItems: z.number().int().positive().optional(),
+  restrictedToRoles: z.array(z.string()).optional(),
   visibleWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),
   fields: z.array(fieldSchema).min(1),
 });
@@ -216,7 +228,58 @@ export const termsAndConditionsSectionSchema = z.object({
   title: z.string().min(1),
   content: z.string().min(1),
   agreementText: z.string().min(1),
+  restrictedToRoles: z.array(z.string()).optional(),
   visibleWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),
+});
+
+// Group within a multi_group section (e.g. balance-sheet asset/liability categories)
+const multiGroupGroupSchema = z.object({
+  key: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string().optional(),
+  groupType: z.enum(['repeater', 'standard']),
+  itemLabel: z.string().optional(),
+  maxItems: z.number().int().positive().optional(),
+  fields: z.array(fieldSchema).min(1),
+});
+
+// Container section that holds multiple grouped sub-sections (e.g. Personal Balance Sheet)
+export const multiGroupSectionSchema = z.object({
+  key: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string().optional(),
+  type: z.literal('multi_group'),
+  restrictedToRoles: z.array(z.string()).optional(),
+  visibleWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),
+  fields: z.array(fieldSchema).optional().default([]),
+  groups: z.array(multiGroupGroupSchema).min(1),
+});
+
+// Source descriptor for financial-summary sections
+const financialSummarySourceSchema = z.object({
+  section: z.string().min(1),
+  fields: z.union([z.literal('*'), z.array(z.string())]).optional(),
+  valueField: z.string().optional(),
+  numericOnly: z.boolean().optional(),
+});
+
+const financialSummarySourceGroupSchema = z.object({
+  label: z.string().min(1),
+  style: z.enum(['positive', 'negative', 'neutral']).optional(),
+  sources: z.array(financialSummarySourceSchema).min(1),
+});
+
+// Auto-calculated summary section (e.g. Income Statement, Balance Sheet)
+export const financialSummarySectionSchema = z.object({
+  key: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string().optional(),
+  type: z.literal('financial_summary'),
+  summaryType: z.enum(['income_statement', 'balance_sheet']),
+  restrictedToRoles: z.array(z.string()).optional(),
+  visibleWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),
+  fields: z.array(fieldSchema).optional().default([]),
+  sourceGroups: z.array(financialSummarySourceGroupSchema).min(1),
 });
 
 // OCR configuration for document analysis
@@ -271,7 +334,13 @@ export const formJsonSchema = z.object({
   }).optional(),
   workflow: z.any().optional(), // Workflow schema can be added later if needed
   // Prefer matching repeater and special sections first so their types are preserved
-  sections: z.array(z.union([repeaterSectionSchema, termsAndConditionsSectionSchema, sectionSchema])).min(1),
+  sections: z.array(z.union([
+    repeaterSectionSchema,
+    termsAndConditionsSectionSchema,
+    multiGroupSectionSchema,
+    financialSummarySectionSchema,
+    sectionSchema,
+  ])).min(1),
   documents: z.array(documentRequirementSchema).optional(),
   termsAndConditions: termsAndConditionsSectionSchema.optional(),
   calculatedFields: z.array(calculatedFieldSchema).optional(),

@@ -69,7 +69,8 @@ function zodForField(field: any): z.ZodTypeAny {
       return z.boolean();
     case 'date':
       return z.string(); // ISO date validations can be added
-    case 'dropdown': {
+    case 'dropdown':
+    case 'radio': {
       // Accept both string and boolean for yes/no dropdowns (normalize to string)
       // This handles cases where boolean values are sent for yes/no fields
       let validator: z.ZodTypeAny = z.union([z.string(), z.boolean()]).transform((val) => {

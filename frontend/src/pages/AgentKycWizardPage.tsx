@@ -2633,28 +2633,46 @@ export default function AgentKycWizardPage() {
               </Stack>
             </Paper>
             
-            <Button
-              variant="contained"
-              size="large"
-              onClick={handleSubmitKyc}
-              disabled={loading}
-              startIcon={loading ? <CircularProgress size={20} /> : <CheckCircle />}
-              fullWidth
-              sx={{
-                background: (t) => t.palette.gradients.primary,
-                '&:hover': {
+            <Stack direction="row" spacing={2}>
+              <Button
+                variant="outlined"
+                size="large"
+                onClick={() => setActiveStep(5)}
+                disabled={loading}
+                startIcon={<ArrowBack />}
+                sx={{
+                  borderRadius: 2,
+                  textTransform: 'none',
+                  fontWeight: 600,
+                  py: 1.5,
+                  minWidth: 140
+                }}
+              >
+                Back to Edit
+              </Button>
+              <Button
+                variant="contained"
+                size="large"
+                onClick={handleSubmitKyc}
+                disabled={loading}
+                startIcon={loading ? <CircularProgress size={20} /> : <CheckCircle />}
+                fullWidth
+                sx={{
                   background: (t) => t.palette.gradients.primary,
-                  transform: 'translateY(-1px)',
-                  boxShadow: 4
-                },
-                borderRadius: 2,
-                textTransform: 'none',
-                fontWeight: 600,
-                py: 1.5
-              }}
-            >
-              {loading ? 'Verifying...' : '✓ Verify Client KYC'}
-            </Button>
+                  '&:hover': {
+                    background: (t) => t.palette.gradients.primary,
+                    transform: 'translateY(-1px)',
+                    boxShadow: 4
+                  },
+                  borderRadius: 2,
+                  textTransform: 'none',
+                  fontWeight: 600,
+                  py: 1.5
+                }}
+              >
+                {loading ? 'Verifying...' : '✓ Verify Client KYC'}
+              </Button>
+            </Stack>
           </Stack>
         </CardContent>
       </Card>

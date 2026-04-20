@@ -198,17 +198,66 @@ export async function getApplicationByIdWithProduct(applicationId: number): Prom
  * @param agentId - Agent's user ID
  * @returns Array of applications created by the agent with product name and client info
  */
+interface AgentAppFilters {
+	productKey?: string;
+	status?: string;
+	fromDate?: string;
+	toDate?: string;
+	clientName?: string;
+}
+
+function buildAgentAppsWhere(
+	agentId: number | string,
+	filters?: AgentAppFilters
+): { where: string; params: any[]; paramIndex: number } {
+	let where = `a.created_by_agent_id = @0`;
+	const params: any[] = [agentId];
+	let paramIndex = 1;
+
+	if (filters?.productKey) {
+		where += ` AND p.key_slug = @${paramIndex}`;
+		params.push(filters.productKey);
+		paramIndex++;
+	}
+
+	if (filters?.status) {
+		where += ` AND wi.current_state = @${paramIndex}`;
+		params.push(filters.status);
+		paramIndex++;
+	}
+
+	if (filters?.fromDate) {
+		where += ` AND a.created_at >= @${paramIndex}`;
+		params.push(filters.fromDate);
+		paramIndex++;
+	}
+
+	if (filters?.toDate) {
+		where += ` AND a.created_at <= @${paramIndex}`;
+		params.push(filters.toDate);
+		paramIndex++;
+	}
+
+	if (filters?.clientName) {
+		where += ` AND (u.first_name LIKE @${paramIndex} OR u.last_name LIKE @${paramIndex} OR u.email LIKE @${paramIndex})`;
+		params.push(`%${filters.clientName}%`);
+		paramIndex++;
+	}
+
+	where += ` AND NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED') AND a.created_at < DATEADD(day, -30, GETDATE()))`;
+
+	return { where, params, paramIndex };
+}
+
 export async function getAgentCreatedApplications(
 	agentId: number | string,
-	filters?: {
-		productKey?: string;
-		status?: string;
-		fromDate?: string;
-		toDate?: string;
-		clientName?: string;
-	}
+	filters?: AgentAppFilters,
+	offset: number = 0,
+	size: number = 25
 ) {
-	let sql = `SELECT 
+	const { where, params, paramIndex } = buildAgentAppsWhere(agentId, filters);
+
+	const sql = `SELECT 
 			a.id,
 			a.user_id,
 			a.product_id,
@@ -232,47 +281,29 @@ export async function getAgentCreatedApplications(
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		LEFT JOIN products p ON p.id = a.product_id
 		LEFT JOIN users u ON u.id = a.user_id
-		WHERE a.created_by_agent_id = @0`;
-	
-	const params: any[] = [agentId];
-	let paramIndex = 1;
-	
-	if (filters?.productKey) {
-		sql += ` AND p.key_slug = @${paramIndex}`;
-		params.push(filters.productKey);
-		paramIndex++;
-	}
-	
-	if (filters?.status) {
-		sql += ` AND wi.current_state = @${paramIndex}`;
-		params.push(filters.status);
-		paramIndex++;
-	}
-	
-	if (filters?.fromDate) {
-		sql += ` AND a.created_at >= @${paramIndex}`;
-		params.push(filters.fromDate);
-		paramIndex++;
-	}
-	
-	if (filters?.toDate) {
-		sql += ` AND a.created_at <= @${paramIndex}`;
-		params.push(filters.toDate);
-		paramIndex++;
-	}
-	
-	if (filters?.clientName) {
-		sql += ` AND (u.first_name LIKE @${paramIndex} OR u.last_name LIKE @${paramIndex} OR u.email LIKE @${paramIndex})`;
-		params.push(`%${filters.clientName}%`);
-		paramIndex++;
-	}
-	
-	// Hide completed applications older than 30 days
-	sql += ` AND NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED') AND a.created_at < DATEADD(day, -30, GETDATE()))`;
-	
-	sql += ` ORDER BY a.created_at DESC`;
-	
+		WHERE ${where}
+		ORDER BY a.created_at DESC
+		OFFSET @${paramIndex} ROWS FETCH NEXT @${paramIndex + 1} ROWS ONLY`;
+
+	params.push(offset, size);
 	return runQuery<any>(sql, params);
+}
+
+export async function countAgentCreatedApplications(
+	agentId: number | string,
+	filters?: AgentAppFilters
+): Promise<number> {
+	const { where, params } = buildAgentAppsWhere(agentId, filters);
+
+	const sql = `SELECT COUNT(*) as total
+		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		LEFT JOIN products p ON p.id = a.product_id
+		LEFT JOIN users u ON u.id = a.user_id
+		WHERE ${where}`;
+
+	const rows = await runQuery<any>(sql, params);
+	return rows[0]?.total ?? 0;
 }
 
 export async function getApplicationById(applicationId: number | string) {

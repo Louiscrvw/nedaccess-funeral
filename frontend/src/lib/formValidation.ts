@@ -36,11 +36,14 @@ export function validateAnswerKeys(
     'offer_details.expires_at',
   ]);
   
-  // Extract valid section keys from schema
+  // Extract valid section keys from schema (including multi_group group keys)
   const validSectionKeys = new Set<string>();
   if (schema?.sections) {
     schema.sections.forEach((section: any) => {
       validSectionKeys.add(section.key);
+      if (section.type === 'multi_group' && Array.isArray(section.groups)) {
+        section.groups.forEach((g: any) => validSectionKeys.add(g.key));
+      }
     });
   }
   
@@ -239,6 +242,11 @@ export function validateFormSubmission(
     if (section.type === 'repeater') {
       const repeaterErrors = validateRepeaterSection(section, formData, userRoles);
       errors.push(...repeaterErrors);
+      continue;
+    }
+
+    // Financial summary and multi_group sections are read-only/optional -- skip validation
+    if (section.type === 'financial_summary' || section.type === 'multi_group') {
       continue;
     }
 

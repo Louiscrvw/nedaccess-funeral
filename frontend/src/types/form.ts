@@ -131,11 +131,12 @@ export interface FieldBase {
   key: string;                                    // Unique field identifier within section
   label: string;                                  // Display label (shown to regular users)
   agentLabel?: string;                            // Alternative label shown to agents/admins instead of label
-  type: 'text' | 'alphanumeric' | 'numeric' | 'boolean' | 'dropdown' | 'date' | 'signature';
+  type: 'text' | 'alphanumeric' | 'numeric' | 'boolean' | 'dropdown' | 'date' | 'signature' | 'radio';
   required?: boolean;                             // Explicitly required
   visibleWhen?: VisibilityCondition;              // Condition for field visibility
   requiredWhen?: VisibilityCondition;             // Condition for field being required
-  optionsCategory?: string;                       // For dropdown fields - lookup category
+  optionsCategory?: string;                       // For dropdown/radio fields - lookup category
+  options?: Array<{ value: string; label: string }>;  // Static options for dropdown/radio fields
   prefillFromKyc?: string;                        // KYC field to prefill from
   signatureWidth?: number;                        // For signature fields
   signatureHeight?: number;                       // For signature fields
@@ -148,14 +149,46 @@ export interface FieldBase {
 }
 
 /**
+ * Source definition for financial_summary sections
+ */
+export interface FinancialSource {
+  section: string;
+  fields?: string[] | '*';
+  numericOnly?: boolean;
+  valueField?: string;
+}
+
+export interface FinancialSourceGroup {
+  label: string;
+  style: 'positive' | 'negative';
+  sources: FinancialSource[];
+}
+
+/**
+ * Group definition for multi_group sections (each group is an accordion panel)
+ */
+export interface GroupDefinition {
+  key: string;
+  title: string;
+  description?: string;
+  groupType: 'repeater' | 'standard';
+  fields: FieldBase[];
+  itemLabel?: string;
+  maxItems?: number;
+}
+
+/**
  * Section definition with conditional visibility
  */
 export interface BaseSection {
   key: string;                          // Unique section identifier
   title: string;                        // Display title
   description?: string;                 // Optional description
-  type?: 'standard' | 'repeater' | 'group';  // Section type
+  type?: 'standard' | 'repeater' | 'group' | 'financial_summary' | 'multi_group';
   itemLabel?: string;                   // Label for repeater items (e.g., "Asset", "Debt Item")
+  summaryType?: 'income_statement' | 'balance_sheet';  // For financial_summary sections
+  sourceGroups?: FinancialSourceGroup[];               // Data sources for financial_summary
+  groups?: GroupDefinition[];           // For multi_group sections: accordion sub-groups
   visibleWhen?: VisibilityCondition;    // Condition for section visibility
   fields: FieldBase[];                  // Fields in this section
   apiConfig?: SectionApiConfig;         // API orchestration configuration

@@ -128,8 +128,8 @@ export function useFormVisibility({
         }
       }
       
-      // Only add section if it has at least one visible field
-      if (hasVisibleField) {
+      // financial_summary and multi_group sections have no top-level fields but should still appear as wizard steps
+      if (hasVisibleField || section.type === 'financial_summary' || section.type === 'multi_group') {
         visibleSections.push(section);
       }
     }

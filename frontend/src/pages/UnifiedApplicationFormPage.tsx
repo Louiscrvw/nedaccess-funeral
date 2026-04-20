@@ -18,6 +18,7 @@ import {
   TextField,
   Autocomplete,
   FormControl,
+  FormLabel,
   InputLabel,
   Select,
   MenuItem,
@@ -28,6 +29,8 @@ import {
   DialogActions,
   Switch,
   FormControlLabel,
+  RadioGroup,
+  Radio,
   Tabs,
   Tab,
   LinearProgress,
@@ -60,10 +63,12 @@ import logger from '../lib/logger';
 import SignatureField from '../components/SignatureField';
 import { DependentDropdownField } from '../components/DependentDropdownField';
 import PlainStateFieldRenderer from '../adapters/FieldRenderingAdapter';
+import MultiGroupSection from '../components/MultiGroupSection';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useIsMobile } from '../hooks/useResponsive';
 import { useFormVisibility } from '../hooks/useFormVisibility';
 import { useNetSalaryCalculation } from '../hooks/useNetSalaryCalculation';
+import { useVafFinanceCalculations } from '../hooks/useVafFinanceCalculations';
 import { useFeatureFlag } from '../hooks/useFeatureFlags';
 import { validateAnswerKeys, validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
 import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
@@ -73,6 +78,7 @@ import type { FormJson, DocumentDefinition } from '../types/form';
 import { useAuthStore } from '../app/auth';
 import { extractDOBFromNamibianID, validateDOBMatchesID } from '../lib/idNumberUtils';
 import { formatDateDMY } from '../lib/date';
+import FinancialSummaryGrid from '../components/FinancialSummaryGrid';
 
 // Map icon names from JSON to actual MUI icon components
 const PRODUCT_ICON_MAP: Record<string, React.ComponentType<any>> = {
@@ -333,6 +339,61 @@ function DropdownField({ field, value, onChange, disabled }: {
           );
         })}
       </Select>
+    </FormControl>
+  );
+}
+
+function RepeaterRadioField({ field, value, onChange, disabled }: {
+  field: any;
+  value: any;
+  onChange: (value: any) => void;
+  disabled?: boolean;
+}) {
+  const { data: lookupOptions = [] } = useQuery({
+    queryKey: ['lookups', field.optionsCategory],
+    queryFn: async () => {
+      if (!field.optionsCategory) return [];
+      const response = await LookupsApi.list(field.optionsCategory);
+      return response.data || [];
+    },
+    enabled: !!field.optionsCategory,
+  });
+
+  const rawOptions = field.optionsCategory && lookupOptions.length > 0
+    ? lookupOptions.map((o: any) => ({
+        value: o.value ?? o.key ?? o.id ?? o.label,
+        label: o.label ?? String(o.value ?? o.key ?? o.id)
+      }))
+    : (Array.isArray(field.options) ? field.options : []);
+
+  const seen = new Set<string | number>();
+  const options = rawOptions.filter((option: any) => {
+    const val = option.value ?? option;
+    if (seen.has(val)) return false;
+    seen.add(val);
+    return true;
+  });
+
+  return (
+    <FormControl component="fieldset" disabled={disabled} fullWidth size="small">
+      <FormLabel component="legend" sx={{ fontSize: '0.875rem', mb: 0.5 }}>
+        {field.label}
+      </FormLabel>
+      <RadioGroup
+        row
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {options.map((opt: any) => (
+          <FormControlLabel
+            key={opt.value}
+            value={opt.value}
+            control={<Radio size="small" />}
+            label={opt.label}
+            disabled={disabled}
+          />
+        ))}
+      </RadioGroup>
     </FormControl>
   );
 }
@@ -664,6 +725,18 @@ function RepeaterEditor({
       );
     }
 
+    if (field.type === 'radio') {
+      return (
+        <TableCell key={field.key} sx={{ p: 0.5 }}>
+          <RepeaterRadioField
+            field={field}
+            value={cellValue}
+            onChange={(newValue) => handleCellSave(rowIndex, field.key, newValue)}
+          />
+        </TableCell>
+      );
+    }
+
     // Default: text input
     return (
       <TableCell key={field.key} sx={{ p: 0 }}>
@@ -866,6 +939,21 @@ function RepeaterEditor({
                           />
                         )}
                       </>
+                    )}
+                    {field.type === 'radio' && (
+                      <Controller
+                        name={fieldPath}
+                        control={control}
+                        defaultValue=""
+                        render={({ field: controllerField }) => (
+                          <RepeaterRadioField
+                            field={field}
+                            value={controllerField.value}
+                            onChange={controllerField.onChange}
+                            disabled={field.readonly === true}
+                          />
+                        )}
+                      />
                     )}
                     {field.type === 'alphanumeric' && (
                       <Controller
@@ -1853,8 +1941,18 @@ export function UnifiedApplicationFormPage() {
     const loadSectionData = async () => {
       if (!editMode || !applicationId || !formSchema?.sections) return;
       
-      const repeaterSections = formSchema.sections.filter((s: any) => s.type === 'repeater');
-      if (repeaterSections.length === 0) return;
+      // Collect all repeater keys: top-level repeater sections + repeater groups inside multi_group
+      const repeaterKeys: string[] = [];
+      for (const s of formSchema.sections) {
+        if (s.type === 'repeater') {
+          repeaterKeys.push(s.key);
+        } else if (s.type === 'multi_group' && s.groups) {
+          for (const g of s.groups) {
+            if (g.groupType === 'repeater') repeaterKeys.push(g.key);
+          }
+        }
+      }
+      if (repeaterKeys.length === 0) return;
       
       // Skip API call if sections already loaded from initial response
       if (Object.keys(sectionDataMap).length > 0) {
@@ -1866,19 +1964,17 @@ export function UnifiedApplicationFormPage() {
       
       try {
         const { data } = await ApplicationsApi.getSections(applicationId);
-        const sections = data.sections || {};  // Extract sections object from response
+        const sections = data.sections || {};
         const newSectionData: Record<string, any[]> = {};
         
-        for (const section of repeaterSections) {
-          if (sections[section.key] && Array.isArray(sections[section.key]) && sections[section.key].length > 0) {
-            newSectionData[section.key] = sections[section.key];
+        for (const key of repeaterKeys) {
+          if (sections[key] && Array.isArray(sections[key]) && sections[key].length > 0) {
+            newSectionData[key] = sections[key];
             logger.info('AGENT_WIZARD', 'Loaded repeater section data', {
-              sectionKey: section.key,
-              rowCount: sections[section.key].length
+              sectionKey: key,
+              rowCount: sections[key].length
             });
           }
-          // Don't set empty arrays - let policy generation create them when needed
-          // Only load sections that actually have data from backend
         }
         
         // Merge with existing sectionDataMap instead of replacing
@@ -1890,7 +1986,7 @@ export function UnifiedApplicationFormPage() {
           }));
         } else {
           logger.debug('AGENT_WIZARD', 'No section data loaded from backend', {
-            sectionKeys: repeaterSections.map((s: any) => s.key)
+            sectionKeys: repeaterKeys,
           });
         }
       } catch (error: any) {
@@ -1903,6 +1999,9 @@ export function UnifiedApplicationFormPage() {
 
   // Auto-calculate net salary for Personal Loan applications
   useNetSalaryCalculation({ formData, formSchema, setFormData });
+
+  // Auto-calculate VAF finance_details totals (Cash incl. VAT, Principal Debt)
+  useVafFinanceCalculations({ formData, formSchema, setFormData });
 
   // Helper function to calculate policy split (mirrors backend logic)
   const calculatePolicySplit = useCallback((
@@ -2624,6 +2723,11 @@ export function UnifiedApplicationFormPage() {
     // For repeater sections, just check if at least one item exists (optional validation)
     if (currentSection.type === 'repeater') {
       // Repeater sections are always "complete" (user can add 0 or more items)
+      return true;
+    }
+
+    // Financial summary sections are read-only -- always valid
+    if (currentSection.type === 'financial_summary') {
       return true;
     }
     
@@ -3572,31 +3676,55 @@ export function UnifiedApplicationFormPage() {
       const sectionKey = parts[0];
       const fieldKey = parts.slice(1).join('.'); // Support nested keys
 
-      // Find section and field in schema
-      const section = sections.find((s: any) => s.key === sectionKey);
-      if (!section) continue;
+      // Find section and field in schema (also check multi_group groups)
+      let section = sections.find((s: any) => s.key === sectionKey);
+      let field: any = null;
 
-      // Skip repeater sections here — handled separately below
-      if (section.type === 'repeater') continue;
+      if (section) {
+        if (section.type === 'repeater' || section.type === 'financial_summary' || section.type === 'multi_group') continue;
+        field = section.fields?.find((f: any) => f.key === fieldKey);
+      } else {
+        // Check if sectionKey matches a group inside a multi_group section
+        for (const s of sections) {
+          if (s.type === 'multi_group' && s.groups) {
+            const group = s.groups.find((g: any) => g.key === sectionKey);
+            if (group && group.groupType === 'standard') {
+              section = { key: sectionKey, title: group.title, fields: group.fields } as any;
+              field = group.fields?.find((f: any) => f.key === fieldKey);
+              break;
+            }
+          }
+        }
+      }
+      if (!section || !field) continue;
 
-      const field = section.fields?.find((f: any) => f.key === fieldKey);
-      if (!field) continue;
-
-      // Add to section map
       if (!sectionMap.has(sectionKey)) {
         sectionMap.set(sectionKey, []);
       }
 
+      const displayLabel =
+        isAgentMode && field.agentLabel ? field.agentLabel : field.label || fieldKey;
       sectionMap.get(sectionKey)!.push({
         fieldKey,
-        label: field.label || fieldKey,
+        label: displayLabel,
         value,
         type: field.type || 'text'
       });
     }
 
-    // Convert map to array with section titles
+    // Convert map to array with section titles (preserve form ordering)
     for (const section of sections) {
+      if (section.type === 'multi_group' && section.groups) {
+        for (const group of section.groups) {
+          if (group.groupType === 'standard') {
+            const fields = sectionMap.get(group.key);
+            if (fields && fields.length > 0) {
+              groupedData.push({ sectionKey: group.key, sectionTitle: group.title || group.key, fields });
+            }
+          }
+        }
+        continue;
+      }
       const fields = sectionMap.get(section.key);
       if (fields && fields.length > 0) {
         groupedData.push({
@@ -3607,22 +3735,46 @@ export function UnifiedApplicationFormPage() {
       }
     }
 
-    // Collect repeater section rows
+    // Collect repeater section rows (top-level + multi_group groups)
     const repeaterData: typeof empty.repeaterData = [];
     for (const section of sections) {
-      if (section.type !== 'repeater') continue;
-      const rowsRaw = (formData as any)[section.key];
-      if (!Array.isArray(rowsRaw) || rowsRaw.length === 0) continue;
-      repeaterData.push({
-        sectionKey: section.key,
-        sectionTitle: section.title || section.key,
-        rows: rowsRaw,
-        fields: (section.fields ?? []).map((f: any) => ({ key: f.key, label: f.label || f.key, type: f.type || 'text' })),
-      });
+      if (section.type === 'repeater') {
+        const rows = sectionDataMap[section.key];
+        if (Array.isArray(rows) && rows.length > 0) {
+          repeaterData.push({
+            sectionKey: section.key,
+            sectionTitle: section.title || section.key,
+            rows,
+            fields: (section.fields ?? []).map((f: any) => ({
+              key: f.key,
+              label: isAgentMode && f.agentLabel ? f.agentLabel : f.label || f.key,
+              type: f.type || 'text',
+            })),
+          });
+        }
+      } else if (section.type === 'multi_group' && section.groups) {
+        for (const group of section.groups) {
+          if (group.groupType === 'repeater') {
+            const rows = sectionDataMap[group.key];
+            if (Array.isArray(rows) && rows.length > 0) {
+              repeaterData.push({
+                sectionKey: group.key,
+                sectionTitle: group.title || group.key,
+                rows,
+                fields: (group.fields ?? []).map((f: any) => ({
+                  key: f.key,
+                  label: isAgentMode && f.agentLabel ? f.agentLabel : f.label || f.key,
+                  type: f.type || 'text',
+                })),
+              });
+            }
+          }
+        }
+      }
     }
 
     return { groupedData, repeaterData };
-  }, [formSchema, formData]);
+  }, [formSchema, formData, isAgentMode, sectionDataMap]);
 
   // Helper: Render a field value based on its type
   const renderFieldValue = (value: any, type: string): ReactNode => {
@@ -4049,6 +4201,33 @@ export function UnifiedApplicationFormPage() {
                     );
                   }
 
+                  if (currentSection.type === 'financial_summary') {
+                    return (
+                      <FinancialSummaryGrid
+                        section={currentSection}
+                        formData={formData}
+                        sectionDataMap={sectionDataMap}
+                        formSchema={formSchema}
+                      />
+                    );
+                  }
+
+                  if (currentSection.type === 'multi_group') {
+                    return (
+                      <MultiGroupSection
+                        section={currentSection}
+                        applicationId={applicationId!}
+                        formData={formData}
+                        sectionDataMap={sectionDataMap}
+                        onFieldChange={handleFieldChange}
+                        onSectionDataChange={handleSectionDataChange}
+                        fieldVisibility={fieldVisibility}
+                        isAgentMode={isAgentMode}
+                        RepeaterEditor={RepeaterEditor}
+                      />
+                    );
+                  }
+
                   return (
                     <Card>
                       <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
@@ -4336,6 +4515,22 @@ export function UnifiedApplicationFormPage() {
                 </CardContent>
               </Card>
             ))}
+
+            {/* Financial Summary Grids */}
+            {formSchema?.sections
+              .filter((s: any) => s.type === 'financial_summary')
+              .map((s: any) => (
+                <Card key={s.key} sx={{ mb: 2 }}>
+                  <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
+                    <FinancialSummaryGrid
+                      section={s}
+                      formData={formData}
+                      sectionDataMap={sectionDataMap}
+                      formSchema={formSchema}
+                    />
+                  </CardContent>
+                </Card>
+              ))}
 
             {/* Signature Document Preview (Agent Mode Only) */}
             {isAgentMode && (

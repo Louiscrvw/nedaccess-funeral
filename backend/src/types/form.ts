@@ -79,6 +79,7 @@ export interface FieldBase {
     | 'boolean'
     | 'date'
     | 'dropdown'
+    | 'radio'
     | 'alphanumeric'
     | 'signature'
     | 'group'
@@ -133,6 +134,13 @@ export interface DropdownField extends FieldBase {
   allowCustom?: boolean;
 }
 
+/** Same option model as dropdown; rendered as radio buttons in the UI */
+export interface RadioField extends FieldBase {
+  type: 'radio';
+  options?: DropdownOption[];
+  optionsCategory?: string;
+}
+
 export interface AlphanumericField extends FieldBase {
   type: 'alphanumeric';
   minLength?: number;
@@ -163,6 +171,7 @@ export type Field =
   | BooleanField
   | DateField
   | DropdownField
+  | RadioField
   | AlphanumericField
   | SignatureField
   | GroupField

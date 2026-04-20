@@ -1,0 +1,526 @@
+{
+  "version": 1,
+  "productKey": "funeral_fixed",
+  "icon": "FamilyRestroom",
+  "title": "MyCover Funeral — Fixed Premium",
+  "description": "MyCover Funeral fixed-premium packages: choose from Family cover or Individual cover with free benefits and services.",
+  "shortDescription": "Fixed-premium funeral cover from R30 a month",
+  "targetAudience": "user",
+  "visibility": {
+    "user": true,
+    "agent": true,
+    "admin": true
+  },
+
+  "workflow": {
+    "initial": "APPLICATION",
+    "states": [
+      {
+        "key": "APPLICATION",
+        "label": "Application",
+        "editableBy": ["user", "agent"],
+        "transitions": [
+          { "to": "SUBMITTED", "action": "submit" }
+        ]
+      },
+      {
+        "key": "SUBMITTED",
+        "label": "Submitted",
+        "editableBy": ["admin", "ops"],
+        "transitions": [
+          { "to": "COMPLETED", "action": "complete" }
+        ]
+      },
+      {
+        "key": "COMPLETED",
+        "label": "Completed",
+        "terminal": true
+      }
+    ]
+  },
+
+  "sections": [
+    {
+      "key": "package_selection",
+      "title": "Select Your Funeral Plan",
+      "description": "Choose the MyCover Funeral plan that suits your needs.",
+      "fields": [
+        {
+          "key": "package_type",
+          "label": "Which plan would you like?",
+          "type": "radio",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "funeral_fixed_package"
+        }
+      ]
+    },
+
+    {
+      "key": "previous_policy_check",
+      "title": "Previous Policy",
+      "description": "To benefit from a reduced waiting period on your new funeral policy, please confirm if you or any dependant has cancelled a previous funeral policy in the last 31 days.",
+      "fields": [
+        {
+          "key": "cancelled_previous_policy",
+          "label": "Have you or any dependant cancelled a previous funeral policy in the last 31 days?",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "yes_no"
+        }
+      ]
+    },
+
+    {
+      "key": "privacy_consent",
+      "title": "Before We Continue",
+      "fields": [
+        {
+          "key": "information_sharing_consent",
+          "label": "I am willing to share my personal information with Nedbank Insurance and understand that the information collected from me or from third parties are processed, transferred and stored in a secure manner.",
+          "agentLabel": "I confirm that I have asked the client whether they are willing to share their personal information with Nedbank Insurance, and the client confirms they understand that information collected from them or from third parties is processed, transferred and stored in a secure manner.",
+          "type": "boolean",
+          "required": true,
+          "userside": true,
+          "defaultValue": false
+        }
+      ]
+    },
+
+    {
+      "key": "plan_setup",
+      "title": "Set Up Your Family Funeral Plan",
+      "description": "Add your partner to your family funeral plan.",
+      "visibleWhen": {
+        "all": [
+          { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family" }
+        ]
+      },
+      "fields": [
+        {
+          "key": "cover_amount_info",
+          "label": "Cover Amount",
+          "type": "info",
+          "content": "R30 000.00 — fixed cover for you and up to 6 family members at R90 per month.",
+          "readonly": true,
+          "userside": true
+        },
+        {
+          "key": "partner_has_id",
+          "label": "Do you have your partner's ID number?",
+          "type": "dropdown",
+          "required": false,
+          "userside": true,
+          "optionsCategory": "yes_no"
+        },
+        {
+          "key": "partner_id_number",
+          "label": "Partner Namibian ID Number",
+          "type": "text",
+          "required": false,
+          "userside": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "plan_setup.partner_has_id", "operator": "eq", "value": "yes" }
+            ]
+          }
+        },
+        {
+          "key": "partner_name",
+          "label": "Partner Name",
+          "type": "text",
+          "required": false,
+          "userside": true,
+          "maxLength": 50
+        },
+        {
+          "key": "partner_surname",
+          "label": "Partner Surname",
+          "type": "text",
+          "required": false,
+          "userside": true,
+          "maxLength": 50
+        },
+        {
+          "key": "partner_relationship",
+          "label": "Relationship",
+          "type": "dropdown",
+          "required": false,
+          "userside": true,
+          "optionsCategory": "funeral_fixed_partner_relationship"
+        }
+      ]
+    },
+
+    {
+      "key": "children",
+      "title": "Your Children",
+      "description": "Add children to your family funeral plan. Children must be between 0 months and 18 years old.",
+      "type": "repeater",
+      "itemLabel": "Child",
+      "maxItems": 5,
+      "visibleWhen": {
+        "all": [
+          { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family" }
+        ]
+      },
+      "fields": [
+        {
+          "key": "date_of_birth",
+          "label": "Date of Birth",
+          "type": "date",
+          "required": true,
+          "userside": true,
+          "helpText": "Children must be between 0 months and 18 years old",
+          "maxAge": 18
+        },
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "maxLength": 50
+        },
+        {
+          "key": "surname",
+          "label": "Surname",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "maxLength": 50
+        },
+        {
+          "key": "gender",
+          "label": "Gender",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "funeral_fixed_child_gender"
+        },
+        {
+          "key": "relationship",
+          "label": "Relationship to You",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "funeral_fixed_child_relationship"
+        }
+      ]
+    },
+
+    {
+      "key": "review_quote",
+      "title": "Review Your Quote",
+      "description": "Review your policy details before accepting.",
+      "fields": [
+        {
+          "key": "product_name",
+          "label": "Product Name",
+          "type": "info",
+          "content": "MyCover Funeral",
+          "readonly": true,
+          "userside": true
+        },
+        {
+          "key": "plan_type_family",
+          "label": "Funeral Plan",
+          "type": "info",
+          "content": "Family cover — R30 000 at R90 per month",
+          "readonly": true,
+          "userside": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family" }
+            ]
+          }
+        },
+        {
+          "key": "plan_type_individual_30k",
+          "label": "Funeral Plan",
+          "type": "info",
+          "content": "Individual cover — R30 000 at R50 per month",
+          "readonly": true,
+          "userside": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "individual_30k" }
+            ]
+          }
+        },
+        {
+          "key": "plan_type_individual_10k",
+          "label": "Funeral Plan",
+          "type": "info",
+          "content": "Individual cover — R10 000 at R30 per month",
+          "readonly": true,
+          "userside": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "individual_10k" }
+            ]
+          }
+        },
+        {
+          "key": "key_benefits_family",
+          "label": "Key Benefits",
+          "type": "info",
+          "content": "Funeral cover for you and up to 6 family members. Your policy will not lapse if you can pay only part of your premiums. 1 month free cover if you pay 11 full premiums in a row. Free benefits and services when you need it most.",
+          "readonly": true,
+          "userside": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family" }
+            ]
+          }
+        },
+        {
+          "key": "key_benefits_individual_30k",
+          "label": "Key Benefits",
+          "type": "info",
+          "content": "Funeral cover for yourself with free benefits and services for peace of mind. No medical tests required. 1 month free cover if you pay 11 full premiums in a row.",
+          "readonly": true,
+          "userside": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "individual_30k" }
+            ]
+          }
+        },
+        {
+          "key": "key_benefits_individual_10k",
+          "label": "Key Benefits",
+          "type": "info",
+          "content": "Funeral cover for yourself with free benefits and services for peace of mind. Your benefits don't lapse if you can pay only part of your premiums. You have a 30 day grace period to pay your premium. 1 month free cover if you pay 11 full premiums in a row.",
+          "readonly": true,
+          "userside": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "individual_10k" }
+            ]
+          }
+        },
+        {
+          "key": "policy_name",
+          "label": "Policy Name",
+          "type": "text",
+          "required": false,
+          "userside": true,
+          "defaultValue": "MyCover Funeral"
+        },
+        {
+          "key": "terms_accepted",
+          "label": "I accept the Terms and Conditions",
+          "type": "boolean",
+          "required": true,
+          "userside": true,
+          "defaultValue": false
+        }
+      ]
+    },
+
+    {
+      "key": "debit_order",
+      "title": "Debit Order Details",
+      "description": "Please select the bank account you'd like us to debit for your funeral cover.",
+      "fields": [
+        {
+          "key": "bank_type",
+          "label": "Bank Account Type",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "funeral_fixed_bank_type",
+          "defaultValue": "nedbank"
+        },
+        {
+          "key": "nedbank_account_number",
+          "label": "Nedbank Account Number",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "nedbank" }
+            ]
+          }
+        },
+        {
+          "key": "other_bank_name",
+          "label": "Bank Name",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "bank_name",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "other" }
+            ]
+          }
+        },
+        {
+          "key": "other_bank_account_number",
+          "label": "Account Number",
+          "type": "alphanumeric",
+          "required": true,
+          "userside": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "other" }
+            ]
+          }
+        },
+        {
+          "key": "other_bank_account_name",
+          "label": "Account Holder Name",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "maxLength": 100,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "other" }
+            ]
+          }
+        },
+        {
+          "key": "payment_date",
+          "label": "Payment Date",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "funeral_fixed_payment_dates",
+          "helpText": "Select the date on which money is normally paid into your account to avoid missed premiums."
+        }
+      ]
+    },
+
+    {
+      "key": "beneficiary",
+      "title": "Nominate Your Beneficiary",
+      "description": "In the event of your death, we'll pay out your funeral cover to your nominated beneficiary. Beneficiaries must be 18 years or older.",
+      "fields": [
+        {
+          "key": "beneficiary_type",
+          "label": "Beneficiary",
+          "type": "dropdown",
+          "required": false,
+          "userside": true,
+          "optionsCategory": "funeral_fixed_beneficiary_type",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_id_number",
+          "label": "Namibian ID Number",
+          "type": "text",
+          "required": false,
+          "userside": true,
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "package_selection.package_type", "operator": "neq", "value": "family" },
+              { "fieldKey": "beneficiary.beneficiary_type", "operator": "eq", "value": "other" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_name",
+          "label": "Beneficiary Name",
+          "type": "text",
+          "required": false,
+          "userside": true,
+          "maxLength": 50,
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "package_selection.package_type", "operator": "neq", "value": "family" },
+              { "fieldKey": "beneficiary.beneficiary_type", "operator": "eq", "value": "other" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_surname",
+          "label": "Beneficiary Surname",
+          "type": "text",
+          "required": false,
+          "userside": true,
+          "maxLength": 50,
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "package_selection.package_type", "operator": "neq", "value": "family" },
+              { "fieldKey": "beneficiary.beneficiary_type", "operator": "eq", "value": "other" }
+            ]
+          }
+        }
+      ]
+    },
+
+    {
+      "key": "email_confirmation",
+      "title": "Almost Done",
+      "description": "Please enter your email address below.",
+      "fields": [
+        {
+          "key": "email_address",
+          "label": "Email Address",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "maxLength": 50,
+          "placeholder": "Enter email address"
+        }
+      ]
+    }
+  ],
+
+  "optionsCategories": {
+    "funeral_fixed_package": [
+      { "value": "family", "label": "Family Package — R30 000 cover at R90/month" },
+      { "value": "individual_30k", "label": "Individual — R30 000 cover at R50/month" },
+      { "value": "individual_10k", "label": "Individual — R10 000 cover at R30/month" }
+    ],
+    "funeral_fixed_partner_relationship": [
+      { "value": "wife", "label": "Wife" },
+      { "value": "husband", "label": "Husband" },
+      { "value": "common_law_partner", "label": "Common law partner" }
+    ],
+    "funeral_fixed_child_relationship": [
+      { "value": "son", "label": "Son" },
+      { "value": "daughter", "label": "Daughter" }
+    ],
+    "funeral_fixed_child_gender": [
+      { "value": "male", "label": "Male" },
+      { "value": "female", "label": "Female" }
+    ],
+    "funeral_fixed_bank_type": [
+      { "value": "nedbank", "label": "Nedbank account" },
+      { "value": "other", "label": "Other bank" }
+    ],
+    "funeral_fixed_beneficiary_type": [
+      { "value": "partner", "label": "Partner" },
+      { "value": "other", "label": "Other" }
+    ],
+    "funeral_fixed_payment_dates": [
+      { "value": "1", "label": "1st of the month" },
+      { "value": "7", "label": "7th of the month" },
+      { "value": "15", "label": "15th of the month" },
+      { "value": "20", "label": "20th of the month" },
+      { "value": "25", "label": "25th of the month" },
+      { "value": "last", "label": "Last day of the month" }
+    ],
+    "yes_no": [
+      { "value": "yes", "label": "Yes" },
+      { "value": "no", "label": "No" }
+    ]
+  },
+
+  "termsAndConditions": {
+    "key": "terms_and_conditions",
+    "title": "Terms and Conditions",
+    "content": "By completing this application, I acknowledge and agree to the following:\n\n1. GENERAL TERMS\n- I understand that this is an application for MyCover Funeral fixed-premium cover and does not constitute acceptance by Nedgroup Life Assurance Company Ltd (Reg. No. 1993/001021/06, FSP40915).\n- The insurer reserves the right to accept or decline this application.\n- All information provided is true and accurate to the best of my knowledge.\n\n2. PREMIUM PAYMENT\n- I authorize the insurer to debit my account on the selected payment date each month.\n- Cover will only commence once the first premium has been successfully collected.\n- Failure to pay premiums may result in suspension or cancellation of cover.\n- Your policy will not lapse if you can pay only part of your premiums.\n\n3. COVER DETAILS\n- Cover amounts and premiums are fixed as per the selected plan.\n- Waiting periods apply as per the policy terms.\n- Exclusions and limitations apply as detailed in the policy document.\n- 1 month free cover is provided if you pay 11 full premiums in a row.\n\n4. CLAIMS\n- Claims must be reported within 30 days of the event.\n- Required documentation must be submitted for claims processing.\n\n5. DATA PROTECTION\n- I consent to the processing of my personal information for policy administration.\n- Information may be shared with service providers for policy management.\n\n6. CANCELLATION\n- Either party may cancel this policy by providing 30 days written notice.\n\nI confirm that I have read, understood, and agree to be bound by these terms and conditions.",
+    "agreementText": "I confirm that I have read and understood all terms and conditions"
+  }
+}

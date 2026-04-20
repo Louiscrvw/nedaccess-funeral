@@ -36,7 +36,8 @@ function zodForField(field: Field): z.ZodTypeAny {
       return z.boolean();
     case 'date':
       return z.string();
-    case 'dropdown': {
+    case 'dropdown':
+    case 'radio': {
       let s = z.string();
       const opts = (field as any).options;
       if (Array.isArray(opts) && opts.length > 0) {
@@ -113,7 +114,27 @@ router.put('/:id/section/:sectionKey', requireAuth, verifyApplicationStatus(['DR
     const form = await fetchFormByProductId(Number(appLookup[0].product_id));
     if (!form) return res.status(400).json({ error: 'form_not_found' });
 
-    const section = form.sections.find((s: any) => s.key === sectionKey);
+    let section = form.sections.find((s: any) => s.key === sectionKey);
+
+    // If not found as top-level, search within multi_group sections' groups
+    if (!section) {
+      for (const s of form.sections) {
+        if ((s as any).type === 'multi_group' && Array.isArray((s as any).groups)) {
+          const group = (s as any).groups.find((g: any) => g.key === sectionKey);
+          if (group) {
+            section = {
+              key: group.key,
+              title: group.title,
+              type: group.groupType === 'repeater' ? 'repeater' : undefined,
+              fields: group.fields,
+              itemLabel: group.itemLabel,
+            } as any;
+            break;
+          }
+        }
+      }
+    }
+
     if (!section) return res.status(404).json({ error: 'section_not_found' });
 
     // Only group or repeater allowed

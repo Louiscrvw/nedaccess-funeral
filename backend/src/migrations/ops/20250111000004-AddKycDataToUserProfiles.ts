@@ -40,42 +40,9 @@ export class AddKycDataToUserProfiles20250111000004 implements MigrationInterfac
 
     console.log('✅ kyc_data column added to user_profiles');
 
-    // Optional: Migrate existing KYC data from application_answers to user_profiles
-    console.log('🔄 Migrating existing KYC data from applications (if tables exist)...');
-
-    await queryRunner.query(`
-      IF OBJECT_ID('application_answers', 'U') IS NOT NULL 
-         AND OBJECT_ID('applications', 'U') IS NOT NULL 
-         AND OBJECT_ID('products', 'U') IS NOT NULL
-      BEGIN
-        DECLARE @sql NVARCHAR(MAX) = N'
-          UPDATE up
-          SET up.kyc_data = (
-            SELECT 
-              ''{'' + STRING_AGG(
-                ''"'' + aa.field_key + ''"'':'': '' + aa.field_value, 
-                '',''
-              ) + ''}''
-            FROM applications a
-            INNER JOIN application_answers aa ON aa.application_id = a.id
-            INNER JOIN products p ON p.id = a.product_id
-            WHERE a.user_id = CAST(up.user_id AS NVARCHAR(64))
-              AND p.key_slug = ''kyc_onboarding''
-            GROUP BY a.user_id
-          )
-          FROM user_profiles up
-          WHERE EXISTS (
-            SELECT 1
-            FROM applications a
-            INNER JOIN products p ON p.id = a.product_id
-            WHERE a.user_id = CAST(up.user_id AS NVARCHAR(64))
-              AND p.key_slug = ''kyc_onboarding''
-          )';
-        EXEC sp_executesql @sql;
-      END
-    `);
-
-    console.log('✅ Existing KYC data migration step completed (skipped if source tables missing)');
+    // Data migration step removed — this migration is deprecated and the
+    // kyc_data column is removed by 20251104000001-RemoveKycDataColumn.
+    console.log('⏭️  Skipping deprecated data migration step');
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {

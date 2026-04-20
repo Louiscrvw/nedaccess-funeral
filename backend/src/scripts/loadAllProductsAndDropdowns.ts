@@ -155,6 +155,7 @@ async function main(): Promise<void> {
     await loadProduct('Funeral Cover_TCS.json');
     await loadProduct('CASAACCOUNT.json');
     await loadProduct('TestIncomeVerification.json');
+    await loadProduct('FuneralFixed.json');
 
     // Load dropdown values
     console.log('\n=== Loading Dropdown Values ===');
@@ -168,7 +169,8 @@ async function main(): Promise<void> {
       'Funeral Cover_TCS.json',
       'PersonalLoan.json',
       'VehicleFinance.json',
-      'CASAACCOUNT.json'
+      'CASAACCOUNT.json',
+      'FuneralFixed.json'
     ]);
     console.log(`Form dropdowns synced: ${totalInserted} inserted, ${totalUpdated} updated`);
 

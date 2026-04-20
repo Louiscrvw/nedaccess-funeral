@@ -8,8 +8,8 @@ export class CreateRevokedTokensTable20251126000001 implements MigrationInterfac
   name = 'CreateRevokedTokensTable20251126000001';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    // Create revoked_tokens table
     await queryRunner.query(`
+      IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='revoked_tokens' AND xtype='U')
       CREATE TABLE revoked_tokens (
         id INT IDENTITY(1,1) PRIMARY KEY,
         token_jti NVARCHAR(255) NOT NULL,
@@ -24,18 +24,18 @@ export class CreateRevokedTokensTable20251126000001 implements MigrationInterfac
       )
     `);
 
-    // Create index for fast lookups by token_jti (most common query)
     await queryRunner.query(`
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name='IX_revoked_tokens_jti')
       CREATE INDEX IX_revoked_tokens_jti ON revoked_tokens (token_jti)
     `);
 
-    // Create index for cleanup queries (delete expired tokens)
     await queryRunner.query(`
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name='IX_revoked_tokens_expires_at')
       CREATE INDEX IX_revoked_tokens_expires_at ON revoked_tokens (expires_at)
     `);
 
-    // Create index for user-specific queries (revoke all tokens for user)
     await queryRunner.query(`
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name='IX_revoked_tokens_user_id')
       CREATE INDEX IX_revoked_tokens_user_id ON revoked_tokens (user_id)
     `);
 

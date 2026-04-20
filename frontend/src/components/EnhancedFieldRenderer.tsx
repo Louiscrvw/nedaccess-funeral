@@ -16,6 +16,10 @@ import {
   Switch,
   FormControlLabel,
   FormHelperText,
+  FormControl,
+  FormLabel,
+  RadioGroup,
+  Radio,
   Stack,
   Typography,
   Box,
@@ -187,6 +191,80 @@ const DropdownFieldInternal = memo(function DropdownFieldInternal({
         </TextField>
       </Box>
     </FieldWrapper>
+  );
+});
+
+/**
+ * Internal radio button group renderer -- supports both optionsCategory and inline options
+ */
+const RadioFieldInternal = memo(function RadioFieldInternal({
+  field,
+  value,
+  onChange,
+  required,
+  disabled,
+  readOnly,
+  error,
+}: {
+  field: FieldBase;
+  value: any;
+  onChange: (value: any) => void;
+  required?: boolean;
+  disabled?: boolean;
+  readOnly?: boolean;
+  error?: string;
+}) {
+  const q = useQuery({
+    queryKey: ['lookups', field.optionsCategory],
+    queryFn: async () => (await LookupsApi.list(field.optionsCategory as string)).data as any[],
+    enabled: !!field.optionsCategory,
+  });
+
+  const lookupOptions = q.data || [];
+
+  const rawOptions = field.optionsCategory && lookupOptions.length > 0
+    ? lookupOptions.map((o: any) => ({
+        value: o.value ?? o.key ?? o.id ?? o.label,
+        label: o.label ?? String(o.value ?? o.key ?? o.id)
+      }))
+    : (Array.isArray(field.options) ? field.options : []);
+
+  const seen = new Set<string | number>();
+  const options = rawOptions.filter((opt: any) => {
+    const val = opt.value;
+    if (seen.has(val)) return false;
+    seen.add(val);
+    return true;
+  });
+
+  return (
+    <FormControl
+      component="fieldset"
+      required={required}
+      disabled={disabled || readOnly}
+      error={!!error}
+      fullWidth
+    >
+      <FormLabel component="legend" sx={{ mb: 0.5, fontWeight: 500 }}>
+        {field.label}
+        {required && <Typography component="span" color="error.main"> *</Typography>}
+      </FormLabel>
+      <RadioGroup
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {options.map((opt) => (
+          <FormControlLabel
+            key={opt.value}
+            value={opt.value}
+            control={<Radio size="small" />}
+            label={opt.label}
+            disabled={disabled || readOnly}
+          />
+        ))}
+      </RadioGroup>
+      {error && <FormHelperText>{error}</FormHelperText>}
+    </FormControl>
   );
 });
 
@@ -463,6 +541,21 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
           readOnly={isReadonly}
           error={error}
           ocrMetadata={ocrMetadata}
+        />
+      );
+    }
+
+    // RADIO field
+    if (field.type === 'radio') {
+      return (
+        <RadioFieldInternal
+          field={field}
+          value={value}
+          onChange={handleChange}
+          required={required}
+          disabled={isDisabled}
+          readOnly={isReadonly}
+          error={error}
         />
       );
     }
@@ -764,6 +857,30 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               readOnly={isReadonly}
               error={fieldState.error?.message}
               ocrMetadata={ocrMetadata}
+            />
+          )}
+        />
+      );
+    }
+
+    // RADIO field (hook-form)
+    if (field.type === 'radio') {
+      return (
+        <Controller
+          name={fieldPath}
+          control={control}
+          render={({ field: rhf, fieldState }) => (
+            <RadioFieldInternal
+              field={field}
+              value={rhf.value}
+              onChange={(val) => {
+                rhf.onChange(val);
+                if (onPatch) onPatch(fieldPath, val);
+              }}
+              required={required}
+              disabled={isDisabled}
+              readOnly={isReadonly}
+              error={fieldState.error?.message}
             />
           )}
         />
