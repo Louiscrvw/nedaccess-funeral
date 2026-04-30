@@ -30,6 +30,7 @@ export * as otpCodes from './otpCodes';
 export * as securityEvents from './securityEvents';
 export * as awsConfig from './awsConfig';
 export * as sftpExports from './sftpExports';
+export * as sftpExportSchedules from './sftpExportSchedules';
 export * as ocrReviews from './ocrReviews';
 export * as reports from './reports';
 export * as dashboard from './dashboard';

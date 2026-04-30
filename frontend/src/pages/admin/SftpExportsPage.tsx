@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react';
+import { useMemo, useState, type ChangeEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AdminApi, type SftpExport } from '../../lib/api';
 import AdminLayout from '../../components/AdminLayout';
@@ -47,7 +47,7 @@ export function SftpExportsPage() {
     status: '',
     productKey: '',
     page: 1,
-    limit: 20,
+    size: 20,
   });
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -57,9 +57,9 @@ export function SftpExportsPage() {
   const exportsQuery = useQuery({
     queryKey: ['sftpExports', filters],
     queryFn: async () => {
-      const params: any = {
+      const params: { status?: string; productKey?: string; page: number; size: number } = {
         page: filters.page,
-        limit: filters.limit,
+        size: filters.size,
       };
       if (filters.status) params.status = filters.status;
       if (filters.productKey) params.productKey = filters.productKey;
@@ -68,6 +68,49 @@ export function SftpExportsPage() {
       return data;
     },
   });
+
+  // Pull the same product list the SFTP Configurations / Schedules tabs use,
+  // so this dropdown stays in lockstep with everything else and never goes
+  // stale when a product is added or renamed in the admin.
+  const productsQuery = useQuery({
+    queryKey: ['adminProducts'],
+    queryFn: async () => {
+      const { data } = await AdminApi.listProducts();
+      return (data.products || []) as Array<{ key_slug: string; name: string; is_active: boolean }>;
+    },
+    staleTime: 60_000,
+  });
+
+  const productNameByKey = useMemo(
+    () => new Map<string, string>((productsQuery.data ?? []).map((p) => [p.key_slug, p.name])),
+    [productsQuery.data]
+  );
+
+  // Active products + any legacy/inactive product key that already shows up
+  // in the export list (so a row's product can still be filtered by it even
+  // if the product was disabled). Sort alphabetically by display name.
+  const productOptions = useMemo(() => {
+    const all = productsQuery.data ?? [];
+    const activeKeys = new Set(all.filter((p) => p.is_active).map((p) => p.key_slug));
+    const inUse = new Set(
+      (exportsQuery.data?.items ?? [])
+        .map((e) => e.productKey)
+        .filter((k): k is string => Boolean(k))
+    );
+    const merged = new Map<string, string>();
+    for (const p of all) {
+      if (activeKeys.has(p.key_slug) || inUse.has(p.key_slug)) {
+        merged.set(p.key_slug, p.name);
+      }
+    }
+    // Surface keys that aren't in the products table at all (legacy data).
+    for (const key of inUse) {
+      if (!merged.has(key)) merged.set(key, key);
+    }
+    return Array.from(merged.entries())
+      .map(([key_slug, name]) => ({ key_slug, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [productsQuery.data, exportsQuery.data?.items]);
 
   const retryMutation = useMutation({
     mutationFn: (id: string) => AdminApi.retrySftpExport(id),
@@ -91,7 +134,9 @@ export function SftpExportsPage() {
   };
 
   const exports: SftpExport[] = exportsQuery.data?.items || [];
-  const totalPages = exportsQuery.data?.totalPages || 1;
+  const total = exportsQuery.data?.total ?? 0;
+  const pageSize = exportsQuery.data?.size ?? filters.size;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <AdminLayout>
@@ -126,7 +171,7 @@ export function SftpExportsPage() {
             </Select>
           </FormControl>
 
-          <FormControl sx={{ minWidth: 200 }}>
+          <FormControl sx={{ minWidth: 240 }} disabled={productsQuery.isLoading}>
             <InputLabel>Product</InputLabel>
             <Select
               value={filters.productKey}
@@ -134,9 +179,11 @@ export function SftpExportsPage() {
               label="Product"
             >
               <MenuItem value="">All Products</MenuItem>
-              <MenuItem value="funeral_cover">Funeral Cover</MenuItem>
-              <MenuItem value="personal_loan">Personal Loan</MenuItem>
-              <MenuItem value="outgoing_payment_order">Outgoing Payment Order</MenuItem>
+              {productOptions.map((p) => (
+                <MenuItem key={p.key_slug} value={p.key_slug}>
+                  {p.name}
+                </MenuItem>
+              ))}
             </Select>
           </FormControl>
         </Stack>
@@ -191,17 +238,31 @@ export function SftpExportsPage() {
                         </Typography>
                       </TableCell>
                       <TableCell>
-                        <MuiLink
-                          component={Link}
-                          to={`/admin/applications/${exp.applicationId}`}
-                          underline="hover"
-                        >
-                          {exp.applicationId}
-                        </MuiLink>
+                        {exp.applicationId ? (
+                          <MuiLink
+                            component={Link}
+                            to={`/admin/applications/${exp.applicationId}`}
+                            underline="hover"
+                          >
+                            {exp.applicationId}
+                          </MuiLink>
+                        ) : (
+                          <Chip
+                            label={`Batch${typeof exp.rowCount === 'number' ? ` (${exp.rowCount} rows)` : ''}`}
+                            size="small"
+                            color="info"
+                            variant="outlined"
+                          />
+                        )}
                       </TableCell>
                       <TableCell>
                         <Typography variant="body2">
-                          {exp.productKey.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase())}
+                          {exp.productKey
+                            ? productNameByKey.get(exp.productKey) ||
+                              exp.productKey
+                                .replace(/_/g, ' ')
+                                .replace(/\b\w/g, (l) => l.toUpperCase())
+                            : '—'}
                         </Typography>
                       </TableCell>
                       <TableCell>

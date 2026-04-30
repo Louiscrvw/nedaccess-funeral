@@ -18,7 +18,7 @@ import TimelineIcon from '@mui/icons-material/Timeline';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import GroupIcon from '@mui/icons-material/Group';
 import dayjs, { Dayjs } from 'dayjs';
-import { AdminApi } from '../lib/api';
+import { AdminApi } from '../../lib/api';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers

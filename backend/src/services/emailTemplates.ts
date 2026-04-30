@@ -355,9 +355,9 @@ export async function renderNewApplicationAdmin(data: NewApplicationAdminData): 
   });
   
   return {
-    subject: `New Loan Application Submitted - ${data.productName}`,
+    subject: `New Application Submitted - ${data.productName}`,
     html,
-    text: `A new loan application for ${data.productName} has been submitted by ${data.userEmail} and requires review.`
+    text: `A new application for ${data.productName} has been submitted by ${data.userEmail} and requires review.`
   };
 }
 
@@ -900,5 +900,335 @@ export async function renderAccountRestoration(data: AccountRestorationData): Pr
     subject: 'Your NedAccess Account Has Been Restored',
     html,
     text: `Your NedAccess account has been restored by our support team.\n\nTo complete the restoration and set your new password, please visit:\n${data.setupUrl}\n\nThis link will expire in 7 days.\n\nImportant: This is a new account. Any previous applications or data from your deleted account are not accessible.\n\nIf you did not request this restoration, please contact support immediately.`
+  };
+}
+
+// ============================================================================
+// Helpers for new locally-rendered templates
+// ============================================================================
+
+function formatNad(amount: number | undefined | null): string {
+  if (amount === undefined || amount === null || Number.isNaN(amount)) return '';
+  return `N$ ${Number(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function defaultFrontendUrl(): string {
+  return config.urls.frontend || config.urls.nextPublicApi || 'https://nedaccess.today-ww.net';
+}
+
+// ============================================================================
+// Profile self-service templates
+// ============================================================================
+
+export interface ProfilePasswordChangedData {
+  email: string;
+  changedAt?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderProfilePasswordChanged(data: ProfilePasswordChangedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('profile-password-changed-content');
+  const changedAt = data.changedAt
+    ? new Date(data.changedAt).toLocaleString('en-NA', { dateStyle: 'medium', timeStyle: 'short' })
+    : new Date().toLocaleString('en-NA', { dateStyle: 'medium', timeStyle: 'short' });
+
+  const html = template({
+    email: data.email,
+    changedAt,
+    emailType: data.emailType || 'SECURITY NOTIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+  });
+
+  const text = `Your NedAccess account password was changed.\n\nAccount: ${data.email}\nChanged: ${changedAt}\n\nIf you did not make this change, contact support@nedbank.com.na immediately.`;
+
+  return {
+    subject: 'Your NedAccess Password Was Changed',
+    html,
+    text,
+  };
+}
+
+export interface ProfileEmailChangeInitiatedData {
+  currentEmail: string;
+  newEmail?: string;
+  verificationUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderProfileEmailChangeInitiated(data: ProfileEmailChangeInitiatedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('profile-email-change-initiated-content');
+  const html = template({
+    currentEmail: data.currentEmail,
+    newEmail: data.newEmail,
+    verificationUrl: data.verificationUrl,
+    emailType: data.emailType || 'SECURITY NOTIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+  });
+
+  const verificationLine = data.verificationUrl
+    ? `\n\nConfirm the new email address by visiting:\n${data.verificationUrl}\n\nThis link expires in 24 hours.`
+    : '';
+
+  const text = `We received a request to change the email address on your NedAccess account.\n\nCurrent email: ${data.currentEmail}${data.newEmail ? `\nNew email: ${data.newEmail}` : ''}${verificationLine}\n\nIf you did not request this change, contact support@nedbank.com.na immediately.`;
+
+  return {
+    subject: 'Confirm Your New NedAccess Email Address',
+    html,
+    text,
+  };
+}
+
+export interface ProfileEmailChangeConfirmedData {
+  previousEmail?: string;
+  newEmail?: string;
+  changedAt?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderProfileEmailChangeConfirmed(data: ProfileEmailChangeConfirmedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('profile-email-change-confirmed-content');
+  const changedAt = data.changedAt
+    ? new Date(data.changedAt).toLocaleString('en-NA', { dateStyle: 'medium', timeStyle: 'short' })
+    : new Date().toLocaleString('en-NA', { dateStyle: 'medium', timeStyle: 'short' });
+
+  const html = template({
+    previousEmail: data.previousEmail,
+    newEmail: data.newEmail,
+    changedAt,
+    emailType: data.emailType || 'SECURITY NOTIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+  });
+
+  const text = `The email address on your NedAccess account has been changed.\n${data.previousEmail ? `\nPrevious email: ${data.previousEmail}` : ''}${data.newEmail ? `\nNew email: ${data.newEmail}` : ''}\nChanged: ${changedAt}\n\nIf you did not authorise this change, contact support@nedbank.com.na immediately.`;
+
+  return {
+    subject: 'Your NedAccess Email Address Was Changed',
+    html,
+    text,
+  };
+}
+
+// ============================================================================
+// Application — flagged for correction
+// ============================================================================
+
+export interface ApplicationFlaggedForCorrectionData {
+  email: string;
+  applicationId: number;
+  productName: string;
+  correctionNotes?: string;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderApplicationFlaggedForCorrection(data: ApplicationFlaggedForCorrectionData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('applications-flagged-for-correction-content');
+  const frontendUrl = data.frontendUrl || defaultFrontendUrl();
+
+  const html = template({
+    applicationId: data.applicationId,
+    productName: data.productName,
+    correctionNotes: data.correctionNotes,
+    frontendUrl,
+    emailType: data.emailType || 'APPLICATION STATUS UPDATE',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+  });
+
+  const text = `Your application for ${data.productName} (ID: ${data.applicationId}) requires corrections before we can continue processing it.${data.correctionNotes ? `\n\nWhat needs attention:\n${data.correctionNotes}` : ''}\n\nLog in to NedAccess to update and resubmit your application: ${frontendUrl}/applications/${data.applicationId}`;
+
+  return {
+    subject: `Action Required - Application Corrections Needed (#${data.applicationId})`,
+    html,
+    text,
+  };
+}
+
+// ============================================================================
+// Internal / Ops templates
+// ============================================================================
+
+export interface CreditTeamNotificationData {
+  applicationId: number;
+  clientName: string;
+  requestedAmount: number;
+  productName: string;
+  cdeDecision?: string;
+  cdeRecommendedAmount?: number;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderCreditTeamNotification(data: CreditTeamNotificationData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('credit-team-notification-content');
+  const frontendUrl = data.frontendUrl || defaultFrontendUrl();
+  const requestedAmountFormatted = formatNad(data.requestedAmount);
+  const cdeRecommendedAmountFormatted = data.cdeRecommendedAmount !== undefined
+    ? formatNad(data.cdeRecommendedAmount)
+    : '';
+
+  const html = template({
+    applicationId: data.applicationId,
+    clientName: data.clientName,
+    requestedAmountFormatted,
+    productName: data.productName,
+    cdeDecision: data.cdeDecision,
+    cdeRecommendedAmountFormatted,
+    frontendUrl,
+    emailType: data.emailType || 'CREDIT TEAM NOTIFICATION',
+    brandName: data.brandName || 'NedAccess Credit Team',
+    footerText: data.footerText || 'Nedbank Internal System',
+  });
+
+  const cdeLine = data.cdeDecision
+    ? `\n\nAutomated Decision Engine:\n- Decision: ${data.cdeDecision}${cdeRecommendedAmountFormatted ? `\n- Recommended Amount: ${cdeRecommendedAmountFormatted}` : ''}`
+    : '';
+
+  const text = `Application #${data.applicationId} requires credit team review.\n\nProduct: ${data.productName}\nClient: ${data.clientName}\nRequested Amount: ${requestedAmountFormatted}${cdeLine}\n\nReview at: ${frontendUrl}/admin/applications/${data.applicationId}`;
+
+  return {
+    subject: `Credit Review Required - ${data.clientName} (#${data.applicationId})`,
+    html,
+    text,
+  };
+}
+
+export interface ClientApprovalNotificationData {
+  email: string;
+  applicationId: number;
+  clientName: string;
+  approvedAmount: number;
+  requestedAmount: number;
+  interestRate: number;
+  loanTermMonths: number;
+  monthlyPayment: number;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderClientApprovalNotification(data: ClientApprovalNotificationData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('client-approval-notification-content');
+  const frontendUrl = data.frontendUrl || defaultFrontendUrl();
+  const approvedAmountFormatted = formatNad(data.approvedAmount);
+  const requestedAmountFormatted = formatNad(data.requestedAmount);
+  const monthlyPaymentFormatted = formatNad(data.monthlyPayment);
+
+  const html = template({
+    clientName: data.clientName,
+    applicationId: data.applicationId,
+    approvedAmountFormatted,
+    requestedAmountFormatted,
+    interestRate: data.interestRate,
+    loanTermMonths: data.loanTermMonths,
+    monthlyPaymentFormatted,
+    frontendUrl,
+    emailType: data.emailType || 'APPLICATION APPROVED',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+  });
+
+  const text = `Dear ${data.clientName},\n\nGreat news! Your loan application (#${data.applicationId}) has been approved.\n\nApproved Loan Terms:\n- Approved Amount: ${approvedAmountFormatted}\n- Requested Amount: ${requestedAmountFormatted}\n- Interest Rate: ${data.interestRate}% per annum\n- Loan Term: ${data.loanTermMonths} months\n- Estimated Monthly Payment: ${monthlyPaymentFormatted}\n\nLog in to NedAccess to review and respond: ${frontendUrl}/applications/${data.applicationId}`;
+
+  return {
+    subject: `Loan Approved - ${approvedAmountFormatted} (#${data.applicationId})`,
+    html,
+    text,
+  };
+}
+
+export interface SftpExportFailureData {
+  exportId: string;
+  applicationId: string;
+  productKey: string;
+  errorMessage: string;
+  attemptCount: number;
+  lastAttemptAt: Date | string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderSftpExportFailure(data: SftpExportFailureData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('sftp-export-failure-content');
+  const lastAttemptDate = data.lastAttemptAt instanceof Date
+    ? data.lastAttemptAt
+    : new Date(data.lastAttemptAt);
+  const lastAttemptAt = lastAttemptDate.toLocaleString('en-NA', { dateStyle: 'medium', timeStyle: 'short' });
+
+  const html = template({
+    exportId: data.exportId,
+    applicationId: data.applicationId,
+    productKey: data.productKey,
+    errorMessage: data.errorMessage,
+    attemptCount: data.attemptCount,
+    lastAttemptAt,
+    emailType: data.emailType || 'OPS ALERT',
+    brandName: data.brandName || 'NedAccess Ops',
+    footerText: data.footerText || 'Nedbank Internal System',
+  });
+
+  const text = `SFTP export failed after ${data.attemptCount} attempts.\n\nExport ID: ${data.exportId}\nApplication ID: ${data.applicationId}\nProduct: ${data.productKey}\nLast Attempt: ${lastAttemptAt}\n\nError:\n${data.errorMessage}\n\nVerify the SFTP destination and retry from the admin console.`;
+
+  return {
+    subject: `[OPS] SFTP Export Failure - ${data.exportId}`,
+    html,
+    text,
+  };
+}
+
+// ============================================================================
+// Income verification flagged (renderer for the existing orphan template)
+// ============================================================================
+
+export interface IncomeVerificationFlaggedData {
+  recipientName: string;
+  applicationId: number;
+  flagsList: string;
+  declaredIncome: number;
+  extractedAverage: number;
+  variancePercent: number;
+  isAgentApplication: boolean;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderIncomeVerificationFlagged(data: IncomeVerificationFlaggedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('income-verification-flagged-content');
+  const html = template({
+    recipientName: data.recipientName,
+    applicationId: data.applicationId,
+    flagsList: data.flagsList,
+    declaredIncome: Number(data.declaredIncome).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    extractedAverage: Number(data.extractedAverage).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    variancePercent: Number(data.variancePercent).toFixed(1),
+    isAgentApplication: data.isAgentApplication,
+    emailType: data.emailType || 'INCOME VERIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+  });
+
+  const audience = data.isAgentApplication ? 'agent' : 'applicant';
+  const text = `Action Required: Income Verification Issues\n\nDear ${data.recipientName},\n\nApplication #${data.applicationId} has been flagged during automated income verification:\n\n${data.flagsList}\n\nDetails:\n- Declared Income: N$ ${data.declaredIncome}\n- Average Income from Statement: N$ ${data.extractedAverage}\n- Variance: ${data.variancePercent}%\n\nPlease log in to NedAccess as the ${audience} to review and resubmit the application.`;
+
+  return {
+    subject: `Action Required - Income Verification Issues (#${data.applicationId})`,
+    html,
+    text,
   };
 }

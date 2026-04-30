@@ -105,6 +105,7 @@ function ConfigurationTab() {
   const [editRow, setEditRow] = useState<ConfigRow | null>(null);
   const [editValue, setEditValue] = useState('');
   const [editReason, setEditReason] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
   const [showSecrets, setShowSecrets] = useState<Record<string, boolean>>({});
 
   const servicesQuery = useQuery({
@@ -139,7 +140,18 @@ function ConfigurationTab() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['apiConfig', serviceKey, environment] });
       qc.invalidateQueries({ queryKey: ['apiConfigAudit', serviceKey, environment] });
+      setEditError(null);
       setEditRow(null);
+    },
+    onError: (error: any) => {
+      const code = error?.response?.data?.error;
+      if (code === 'config_encryption_not_configured') {
+        setEditError(
+          'Secret config storage is not configured on the server. Ask the platform team to set SECRETS_ENC_KEY in the backend environment, then redeploy.'
+        );
+        return;
+      }
+      setEditError(error?.response?.data?.message || error?.message || 'Failed to save value');
     },
   });
 
@@ -147,6 +159,7 @@ function ConfigurationTab() {
     setEditRow(row);
     setEditValue(row.is_secret ? '' : row.config_value);
     setEditReason('');
+    setEditError(null);
   };
 
   const handleSave = () => {
@@ -269,10 +282,13 @@ function ConfigurationTab() {
       </Accordion>
 
       {/* Edit Dialog */}
-      <Dialog open={!!editRow} onClose={() => setEditRow(null)} maxWidth="sm" fullWidth>
+      <Dialog open={!!editRow} onClose={() => { setEditRow(null); setEditError(null); }} maxWidth="sm" fullWidth>
         <DialogTitle>Edit: {editRow?.config_key}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
+            {editError && (
+              <Alert severity="error" onClose={() => setEditError(null)}>{editError}</Alert>
+            )}
             {editRow?.is_secret && (
               <Alert severity="warning">This is a secret value. Enter the new plaintext value — it will be encrypted before storage.</Alert>
             )}
@@ -296,7 +312,7 @@ function ConfigurationTab() {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setEditRow(null)}>Cancel</Button>
+          <Button onClick={() => { setEditRow(null); setEditError(null); }}>Cancel</Button>
           <Button
             onClick={handleSave}
             variant="contained"

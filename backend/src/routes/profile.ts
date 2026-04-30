@@ -7,7 +7,8 @@ import {
 	identities as QIdentities,
 	contactDetails as QContactDetails,
 	addresses as QAddresses,
-	employmentDetails as QEmploymentDetails
+	employmentDetails as QEmploymentDetails,
+	userProductAccess as QUserProductAccess,
 } from '../queries';
 import { createOrUpdateIdentity } from '../services/identityService';
 import { upsertContactDetails } from '../services/contactService';
@@ -48,7 +49,16 @@ router.get('/profile', requireAuth, async (req, res) => {
 
     // SQL Server BIT type can return either number (1/0) or boolean (true/false) depending on driver
     const passwordResetRequired = u?.password_reset_required === 1 || u?.password_reset_required === true;
-    
+
+    // For OPS users only, expose the list of product key slugs they have
+    // access to. Used by the frontend to conditionally show feature tabs
+    // (e.g. Income Verification). Admins get `undefined` (full access).
+    let authorizedProductKeys: string[] | undefined;
+    if (roles.includes('ops')) {
+      const products = await QUserProductAccess.getAuthorizedProducts(uid);
+      authorizedProductKeys = products.map((p) => p.key_slug);
+    }
+
     await audit({
       actorId: String(req.user!.id),
       action: 'profile.view',
@@ -63,6 +73,7 @@ router.get('/profile', requireAuth, async (req, res) => {
       email: u?.email,
       cellPhone: u?.cell_phone || null,
       roles, // Include roles so user maintains their role after hard refresh
+      authorizedProductKeys,
       profile: p || null,
       passwordResetRequired,
     });
@@ -1002,7 +1013,7 @@ router.post('/profile/change-email', requireAuth, async (req, res) => {
     const verificationUrl = `${frontendUrl}/verify-email-change?token=${token}`;
 
     try {
-      await sendEmailChangeInitiated({ email: newEmailLower, newEmail: newEmailLower });
+      await sendEmailChangeInitiated({ email: newEmailLower, newEmail: newEmailLower, verificationUrl });
     } catch (emailErr) {
       console.error('[profile/change-email] Failed to send verification email:', emailErr);
       // Rollback pending email change
@@ -1076,7 +1087,7 @@ router.post('/profile/verify-email-change', async (req, res) => {
 
     // Send confirmation to old email
     try {
-      await sendEmailChangeConfirmed({ email: oldEmail });
+      await sendEmailChangeConfirmed({ email: oldEmail, newEmail });
     } catch (emailErr) {
       console.error('[profile/verify-email-change] Failed to send confirmation to old email:', emailErr);
     }

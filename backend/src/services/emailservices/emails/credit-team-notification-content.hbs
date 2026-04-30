@@ -1,0 +1,42 @@
+<p>An application requires credit team review.</p>
+
+<div style="background: #f0f9ff; padding: 24px; border-radius: 12px; margin: 24px 0; border-left: 4px solid #0ea5e9;">
+  <h3 style="margin: 0 0 16px 0; color: #006341; font-size: 18px; font-weight: 600;">Application Summary</h3>
+  <div style="display: grid; gap: 12px;">
+    <div><strong style="color: #374151;">Product:</strong> <span style="color: #6b7280;">{{productName}}</span></div>
+    <div><strong style="color: #374151;">Application ID:</strong> <span style="color: #6b7280; font-family: monospace;">{{applicationId}}</span></div>
+    <div><strong style="color: #374151;">Client:</strong> <span style="color: #6b7280;">{{clientName}}</span></div>
+    <div><strong style="color: #374151;">Requested Amount:</strong> <span style="color: #6b7280; font-weight: 600;">{{requestedAmountFormatted}}</span></div>
+    <div><strong style="color: #374151;">Status:</strong> <span style="color: #f59e0b; font-weight: 600; background: #fef3c7; padding: 4px 8px; border-radius: 4px;">PENDING CREDIT REVIEW</span></div>
+  </div>
+</div>
+
+{{#if cdeDecision}}
+<div style="background: #ede9fe; padding: 20px; border-radius: 8px; margin: 24px 0; border-left: 4px solid #8b5cf6;">
+  <h4 style="margin: 0 0 12px 0; color: #6d28d9; font-size: 16px; font-weight: 600;">Automated Decision Engine</h4>
+  <div style="display: grid; gap: 12px;">
+    <div><strong style="color: #374151;">CDE Decision:</strong> <span style="color: #6d28d9; font-weight: 600;">{{cdeDecision}}</span></div>
+    {{#if cdeRecommendedAmountFormatted}}
+    <div><strong style="color: #374151;">Recommended Amount:</strong> <span style="color: #6b7280; font-weight: 600;">{{cdeRecommendedAmountFormatted}}</span></div>
+    {{/if}}
+  </div>
+</div>
+{{/if}}
+
+<div style="background: #fef3c7; padding: 20px; border-radius: 8px; margin: 24px 0; border-left: 4px solid #f59e0b;">
+  <h4 style="margin: 0 0 12px 0; color: #92400e; font-size: 16px; font-weight: 600;">Action Required</h4>
+  <ul style="margin: 0; color: #92400e; padding-left: 20px; line-height: 1.6;">
+    <li>Review the application and supporting documents</li>
+    <li>Verify income and affordability</li>
+    <li>Confirm the recommended decision or override with reasoning</li>
+    <li>Record your decision in the system</li>
+  </ul>
+</div>
+
+<div style="text-align: center; margin: 32px 0;">
+  <a href="{{frontendUrl}}/admin/applications/{{applicationId}}" style="background-color: #2563eb; background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%); color: #ffffff; padding: 14px 32px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: 600; font-size: 16px; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3); border: 2px solid #1d4ed8;">
+    Review Application
+  </a>
+</div>
+
+<p style="color: #6b7280; font-size: 14px;">This is an internal notification from the NedAccess application system.</p>

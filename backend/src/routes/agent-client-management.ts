@@ -10,6 +10,7 @@ import {
 	identities as QIdentities, 
 	employmentDetails as QEmploymentDetails,
 	addresses as QAddresses,
+	contactDetails as QContactDetails,
 	systemSettings as QSystemSettings
 } from '../queries';
 
@@ -23,6 +24,148 @@ interface AuthenticatedRequest extends Request {
 }
 
 const router = Router() as ExpressRouter;
+
+/** Identity, employment, address, contact for agent client search + GET detail (hydrate KYC wizard). */
+async function buildAgentClientProfile(
+	userId: number,
+	existingUserRow?: {
+		id: number;
+		email: string | null;
+		cell_phone: string | null;
+		username: string | null;
+		onboarded_by_agent_id: number | null;
+		kyc_status: string | null;
+		created_at: Date | string | null;
+	}
+): Promise<{
+	user: {
+		id: number;
+		email: string | null;
+		cellPhone: string | null;
+		username: string | null;
+		onboardedByAgentId: number | null;
+		kycStatus: string | null;
+		createdAt: Date | string | null;
+	};
+	identity: Record<string, unknown> | null;
+	employment: Record<string, unknown> | null;
+	address: Record<string, unknown> | null;
+	contact: Record<string, unknown> | null;
+} | null> {
+	const u =
+		existingUserRow ?? ((await QUsers.getUserForAgentClientLookup(userId))[0] as typeof existingUserRow);
+	if (!u) return null;
+
+	const identityRows = await QIdentities.getIdentityDetailsByUserId(userId);
+
+	let extractedData: any = null;
+	if (identityRows.length > 0 && identityRows[0].extracted_data_json) {
+		try {
+			extractedData =
+				typeof identityRows[0].extracted_data_json === 'string'
+					? JSON.parse(identityRows[0].extracted_data_json)
+					: identityRows[0].extracted_data_json;
+		} catch (e) {
+			console.error('Failed to parse extracted_data_json:', e);
+		}
+	}
+
+	const identity =
+		identityRows.length > 0
+			? {
+					title: identityRows[0].title,
+					firstName: identityRows[0].first_name,
+					middleName: identityRows[0].middle_name,
+					lastName: identityRows[0].last_name,
+					dateOfBirth: identityRows[0].date_of_birth,
+					sex: identityRows[0].sex,
+					nationality: identityRows[0].nationality,
+					placeOfBirth: identityRows[0].place_of_birth,
+					countryOfBirth: identityRows[0].country_of_birth,
+					residenceStatus: identityRows[0].residence_status,
+					maritalStatus: identityRows[0].marital_status || extractedData?.maritalStatus || null,
+					marriedInCommunityOfProperty: identityRows[0].married_in_community_of_property,
+					spouseFirstName: identityRows[0].spouse_first_name,
+					spouseLastName: identityRows[0].spouse_last_name,
+					spouseIdNumber: identityRows[0].spouse_id_number,
+					spouseDateOfBirth: identityRows[0].spouse_date_of_birth,
+					idType: identityRows[0].id_type,
+					idNumber: identityRows[0].id_number,
+					verificationSource: identityRows[0].verification_source,
+					verifiedAt: identityRows[0].verified_at,
+					extractedData
+				}
+			: null;
+
+	const employmentData = await QEmploymentDetails.getEmploymentDetailsByUserId(userId);
+
+	const employment = employmentData
+		? {
+				employmentStatus: employmentData.employment_status,
+				occupation: employmentData.occupation,
+				employerName: employmentData.employer_name,
+				incomeFrequency: employmentData.income_frequency,
+				totalMonthlyIncome: employmentData.total_monthly_income,
+				marriedInCommunityOfProperty: employmentData.married_in_community_of_property,
+				srcfundsSalary: employmentData.srcfunds_salary,
+				srcfundsBusiness: employmentData.srcfunds_business,
+				srcfundsInvestment: employmentData.srcfunds_investment,
+				srcfundsPension: employmentData.srcfunds_pension,
+				srcfundsOther: employmentData.srcfunds_other,
+				srcfundsOtherDescription: employmentData.srcfunds_other_description
+			}
+		: null;
+
+	const addresses = await QAddresses.getAddressesByUserId(userId);
+	const primaryAddress = addresses.find((a: any) => a.is_primary) || addresses[0] || null;
+
+	const address = primaryAddress
+		? {
+				addressType: primaryAddress.address_type,
+				unitNumber: primaryAddress.unit_number,
+				buildingName: primaryAddress.building_name,
+				streetNumber: primaryAddress.street_number,
+				streetName: primaryAddress.street_name,
+				addressLine1: primaryAddress.address_line_1,
+				addressLine2: primaryAddress.address_line_2,
+				suburb: primaryAddress.suburb,
+				city: primaryAddress.city,
+				region: primaryAddress.region,
+				postalCode: primaryAddress.postal_code,
+				country: primaryAddress.country
+			}
+		: null;
+
+	const contactRows = await QContactDetails.getContactDetailsByUserId(userId);
+	const c = contactRows[0];
+	const contact = c
+		? {
+				mobileCountryCode: c.mobile_country_code,
+				mobileNumber: c.mobile_number,
+				email: c.email,
+				allowEmail: c.allow_email,
+				allowSms: c.allow_sms,
+				allowPhone: c.allow_phone,
+				allowDirectMail: c.allow_direct_mail
+			}
+		: null;
+
+	return {
+		user: {
+			id: u.id,
+			email: u.email,
+			cellPhone: u.cell_phone,
+			username: u.username,
+			onboardedByAgentId: u.onboarded_by_agent_id,
+			kycStatus: u.kyc_status,
+			createdAt: u.created_at
+		},
+		identity,
+		employment,
+		address,
+		contact
+	};
+}
 
 // POST /agents/clients - Create or upsert client (agent-only)
 const createClientSchema = z.object({
@@ -38,7 +181,7 @@ const createClientSchema = z.object({
   { message: 'Either email or useAliasEmail must be provided', path: ['email'] }
 );
 
-router.post('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async (req: AuthenticatedRequest, res) => {
+router.post('/agents/clients', requireAuth, requireRole('agent', 'admin'), async (req: AuthenticatedRequest, res) => {
   const parse = createClientSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -232,7 +375,7 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops')
 
 // GET /agents/clients/search?email=xxx or ?phone=xxx or ?id_number=xxx&id_type=xxx - Check if user exists
 // IMPORTANT: This route MUST come BEFORE /agents/clients/:userId to avoid "search" being treated as :userId
-router.get('/agents/clients/search', requireAuth, requireRole('agent', 'admin', 'ops'), async (req: AuthenticatedRequest, res) => {
+router.get('/agents/clients/search', requireAuth, requireRole('agent', 'admin'), async (req: AuthenticatedRequest, res) => {
   try {
     const email = req.query.email as string | undefined;
     const phone = req.query.phone as string | undefined;
@@ -252,104 +395,18 @@ router.get('/agents/clients/search', requireAuth, requireRole('agent', 'admin', 
     const user = await QUsers.getUserForAgentClientManagement(searchParams);
     
     if (!user || !user.length) {
-      return res.json({ exists: false, user: null, identity: null, employment: null, address: null });
+      return res.json({ exists: false, user: null, identity: null, employment: null, address: null, contact: null });
     }
     
     const userId = user[0].id;
-    
-    // Fetch identity data if exists (including extracted_data_json for any extra fields)
-    const identityRows = await QIdentities.getIdentityDetailsByUserId(userId);
-    
-    // Parse extracted_data_json if exists (for any additional fields not in columns)
-    let extractedData: any = null;
-    if (identityRows.length > 0 && identityRows[0].extracted_data_json) {
-      try {
-        extractedData = typeof identityRows[0].extracted_data_json === 'string' 
-          ? JSON.parse(identityRows[0].extracted_data_json)
-          : identityRows[0].extracted_data_json;
-      } catch (e) {
-        console.error('Failed to parse extracted_data_json:', e);
-      }
+    const profile = await buildAgentClientProfile(userId, user[0]);
+    if (!profile) {
+      return res.status(500).json({ error: 'profile_build_failed' });
     }
-    
-    const identity = identityRows.length > 0 ? {
-      title: identityRows[0].title,
-      firstName: identityRows[0].first_name,
-      middleName: identityRows[0].middle_name,
-      lastName: identityRows[0].last_name,
-      dateOfBirth: identityRows[0].date_of_birth,
-      sex: identityRows[0].sex,
-      nationality: identityRows[0].nationality,
-      placeOfBirth: identityRows[0].place_of_birth,
-      countryOfBirth: identityRows[0].country_of_birth,
-      residenceStatus: identityRows[0].residence_status,
-      // marital_status is now a proper column (falls back to extractedData for old records)
-      maritalStatus: identityRows[0].marital_status || extractedData?.maritalStatus || null,
-      // Spouse details
-      marriedInCommunityOfProperty: identityRows[0].married_in_community_of_property,
-      spouseFirstName: identityRows[0].spouse_first_name,
-      spouseLastName: identityRows[0].spouse_last_name,
-      spouseIdNumber: identityRows[0].spouse_id_number,
-      spouseDateOfBirth: identityRows[0].spouse_date_of_birth,
-      idType: identityRows[0].id_type,
-      idNumber: identityRows[0].id_number,
-      verificationSource: identityRows[0].verification_source,
-      verifiedAt: identityRows[0].verified_at,
-      // Include full extracted data for any other fields not in columns
-      extractedData
-    } : null;
-    
-    // Fetch employment details if exists
-    const employmentData = await QEmploymentDetails.getEmploymentDetailsByUserId(userId);
-    
-    const employment = employmentData ? {
-      employmentStatus: employmentData.employment_status,
-      occupation: employmentData.occupation,
-      employerName: employmentData.employer_name,
-      incomeFrequency: employmentData.income_frequency,
-      totalMonthlyIncome: employmentData.total_monthly_income,
-      marriedInCommunityOfProperty: employmentData.married_in_community_of_property,
-      srcfundsSalary: employmentData.srcfunds_salary,
-      srcfundsBusiness: employmentData.srcfunds_business,
-      srcfundsInvestment: employmentData.srcfunds_investment,
-      srcfundsPension: employmentData.srcfunds_pension,
-      srcfundsOther: employmentData.srcfunds_other,
-      srcfundsOtherDescription: employmentData.srcfunds_other_description
-    } : null;
-    
-    // Fetch primary address if exists
-    const addresses = await QAddresses.getAddressesByUserId(userId);
-    const primaryAddress = addresses.find((a: any) => a.is_primary) || addresses[0] || null;
-    
-    const address = primaryAddress ? {
-      addressType: primaryAddress.address_type,
-      unitNumber: primaryAddress.unit_number,
-      buildingName: primaryAddress.building_name,
-      streetNumber: primaryAddress.street_number,
-      streetName: primaryAddress.street_name,
-      addressLine1: primaryAddress.address_line_1,
-      addressLine2: primaryAddress.address_line_2,
-      suburb: primaryAddress.suburb,
-      city: primaryAddress.city,
-      region: primaryAddress.region,
-      postalCode: primaryAddress.postal_code,
-      country: primaryAddress.country
-    } : null;
-    
-    return res.json({ 
-      exists: true, 
-      user: {
-        id: user[0].id,
-        email: user[0].email,
-        cellPhone: user[0].cell_phone,
-        username: user[0].username,
-        onboardedByAgentId: user[0].onboarded_by_agent_id,
-        kycStatus: user[0].kyc_status,
-        createdAt: user[0].created_at
-      },
-      identity,
-      employment,
-      address
+
+    return res.json({
+      exists: true,
+      ...profile
     });
   } catch (error) {
     console.error('Error searching for user:', error);
@@ -358,16 +415,15 @@ router.get('/agents/clients/search', requireAuth, requireRole('agent', 'admin', 
 });
 
 // GET /agents/clients - List agent's clients (with KYC status)
-router.get('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async (req: AuthenticatedRequest, res) => {
+router.get('/agents/clients', requireAuth, requireRole('agent', 'admin'), async (req: AuthenticatedRequest, res) => {
   try {
     const agentId = req.user?.id;
-    const isOpsOrAdmin = req.user?.roles?.some(r => r === 'ops' || r === 'admin');
     const searchQuery = req.query.search as string | undefined;
     
-    // OPS and ADMIN users see ALL agent-onboarded clients
-    // Regular agents see only their own clients
-    // Note: For ops/admin, we still filter by agentId - they should use admin endpoints for full access
-    // This endpoint is agent-scoped
+    // OPS users are no longer permitted on this endpoint (see requireRole above) -
+    // they are backoffice-only. Admins acting in support flows still see only the
+    // agent-scoped client list here; for cross-product visibility they should use
+    // the dedicated admin endpoints.
     const clients = await QUsers.getAgentClientsFull(agentId!, searchQuery);
 
     // Map to camelCase for consistency
@@ -399,30 +455,83 @@ router.get('/agents/clients', requireAuth, requireRole('agent', 'admin', 'ops'),
   }
 });
 
-// GET /agents/clients/:userId - Get specific client details
-router.get('/agents/clients/:userId', requireAuth, requireRole('agent', 'admin', 'ops'), async (req: AuthenticatedRequest, res) => {
-  const userId = req.params.userId;
-  
+// POST /agents/clients/:userId/cis-number — backfill identities.cis_number from ICON (only if empty)
+const cisNumberBodySchema = z.object({ cisNumber: z.string().min(1).max(50) });
+
+router.post('/agents/clients/:userId/cis-number', requireAuth, requireRole('agent', 'admin'), async (req: AuthenticatedRequest, res) => {
+  const parsed = cisNumberBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
+  }
   try {
     const agentId = req.user?.id;
-    
     if (!agentId) {
       return res.status(401).json({ error: 'unauthorized' });
     }
-    
+    const owns = await QUsers.verifyClientBelongsToAgent(String(req.params.userId), String(agentId));
+    if (!owns.length) {
+      return res.status(404).json({ error: 'client_not_found' });
+    }
+    await QIdentities.setCisNumberIfMissing(Number(req.params.userId), parsed.data.cisNumber);
+    return res.json({ ok: true });
+  } catch (error) {
+    console.error('Error updating cis_number:', error);
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// GET /agents/clients/:userId - Full client profile for agent (hydrate KYC wizard + detail header)
+router.get('/agents/clients/:userId', requireAuth, requireRole('agent', 'admin'), async (req: AuthenticatedRequest, res) => {
+  const userId = req.params.userId;
+
+  try {
+    const agentId = req.user?.id;
+
+    if (!agentId) {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+
     const clientResults = await QUsers.getClientDetailsById(String(userId), String(agentId));
-    
+
     if (!clientResults.length) {
       return res.status(404).json({ error: 'client_not_found' });
     }
-    
+
+    const row = clientResults[0] as any;
+    const profile = await buildAgentClientProfile(Number(userId));
+    if (!profile) {
+      return res.status(500).json({ error: 'profile_build_failed' });
+    }
+
+    const client = {
+      id: String(row.id),
+      email: row.email,
+      cell_phone: row.cell_phone,
+      first_name: profile.identity && typeof profile.identity.firstName === 'string' ? profile.identity.firstName : null,
+      last_name: profile.identity && typeof profile.identity.lastName === 'string' ? profile.identity.lastName : null,
+      kyc_status: row.kyc_status,
+      kyc_passed_at: row.kyc_passed_at,
+      kyc_valid_until: row.kyc_valid_until,
+      last_kyc_session_id: row.last_kyc_session_id,
+      created_at: row.created_at,
+      updated_at: row.updated_at
+    };
+
     return res
       .set({
         'Cache-Control': 'no-cache, no-store, must-revalidate',
         'Pragma': 'no-cache',
         'Expires': '0'
       })
-      .json({ client: clientResults[0] });
+      .json({
+        client,
+        exists: true,
+        user: profile.user,
+        identity: profile.identity,
+        employment: profile.employment,
+        address: profile.address,
+        contact: profile.contact
+      });
   } catch (error) {
     console.error('Error fetching agent client:', error);
     return res.status(500).json({ error: 'internal_error' });
@@ -448,9 +557,14 @@ const identitySchema = z.object({
   passport_expiry_date: z.string().optional(),
   passport_issue_place: z.string().max(200).optional(),
   passport_issue_country: z.string().max(100).optional(),
+  qualification_level: z.string().max(100).optional(),
+  has_multiple_citizenships: z.boolean().optional(),
+  is_us_citizen: z.boolean().optional(),
+  has_foreign_tax_obligations: z.boolean().optional(),
+  compliance_details: z.string().max(1000).optional(),
 });
 
-router.put('/agents/clients/:userId/identity', requireAuth, requireRole('agent', 'admin', 'ops'), async (req: AuthenticatedRequest, res) => {
+router.put('/agents/clients/:userId/identity', requireAuth, requireRole('agent', 'admin'), async (req: AuthenticatedRequest, res) => {
   const userId = req.params.userId;
   const parsed = identitySchema.safeParse(req.body);
   
@@ -480,6 +594,7 @@ router.put('/agents/clients/:userId/identity', requireAuth, requireRole('agent',
       lastName: parsed.data.last_name,
       dateOfBirth: parsed.data.date_of_birth,
       sex: parsed.data.sex,
+      maritalStatus: parsed.data.marital_status,
       nationality: parsed.data.nationality,
       placeOfBirth: parsed.data.place_of_birth,
       countryOfBirth: parsed.data.country_of_birth,
@@ -490,6 +605,11 @@ router.put('/agents/clients/:userId/identity', requireAuth, requireRole('agent',
       passportExpiryDate: parsed.data.passport_expiry_date,
       passportIssuePlace: parsed.data.passport_issue_place,
       passportIssueCountry: parsed.data.passport_issue_country,
+      qualificationLevel: parsed.data.qualification_level as any,
+      hasMultipleCitizenships: parsed.data.has_multiple_citizenships,
+      isUsCitizen: parsed.data.is_us_citizen,
+      hasForeignTaxObligations: parsed.data.has_foreign_tax_obligations,
+      complianceDetails: parsed.data.compliance_details,
     };
 
     // Apply normalization to ensure consistent data format

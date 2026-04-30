@@ -5,16 +5,57 @@
   "title": "NNLA Funeral Plan Application Form",
   "description": "Application for Funeral Plan coverage with multiple plan options",
   "userside": false,
-  
   "workflow": {
     "initial": "APPLICATION",
     "states": [
-      { "key": "APPLICATION", "label": "Application", "editableBy": ["user", "agent"], "transitions": [{ "to": "SUBMITTED", "action": "submit" }] },
-      { "key": "SUBMITTED", "label": "Submitted", "editableBy": ["admin", "ops"], "transitions": [{ "to": "COMPLETED", "action": "complete" }] },
-      { "key": "COMPLETED", "label": "Completed", "terminal": true }
+      {
+        "key": "APPLICATION",
+        "label": "Application",
+        "editableBy": [
+          "user",
+          "agent"
+        ],
+        "transitions": [
+          {
+            "to": "SUBMITTED",
+            "action": "submit"
+          },
+          {
+            "to": "CANCELLED",
+            "action": "cancel"
+          }
+        ]
+      },
+      {
+        "key": "SUBMITTED",
+        "label": "Submitted",
+        "editableBy": [
+          "admin",
+          "ops"
+        ],
+        "transitions": [
+          {
+            "to": "COMPLETED",
+            "action": "complete"
+          },
+          {
+            "to": "CANCELLED",
+            "action": "cancel"
+          }
+        ]
+      },
+      {
+        "key": "COMPLETED",
+        "label": "Completed",
+        "terminal": true
+      },
+      {
+        "key": "CANCELLED",
+        "label": "Cancelled",
+        "terminal": true
+      }
     ]
   },
-  
   "sections": [
     {
       "key": "plan_selection",
@@ -26,28 +67,48 @@
           "label": "Option A: Individual Funeral Plan",
           "type": "boolean",
           "helperText": "Coverage for yourself only",
-          "stats": { "aggregate": ["count_by_value"], "label": "Individual Plan" }
+          "stats": {
+            "aggregate": [
+              "count_by_value"
+            ],
+            "label": "Individual Plan"
+          }
         },
         {
           "key": "family_plan",
           "label": "Option B: Family Funeral Plan",
           "type": "boolean",
           "helperText": "Coverage for spouse and up to 9 children under 21",
-          "stats": { "aggregate": ["count_by_value"], "label": "Family Plan" }
+          "stats": {
+            "aggregate": [
+              "count_by_value"
+            ],
+            "label": "Family Plan"
+          }
         },
         {
           "key": "parents_plan",
           "label": "Option C: Parents Funeral Plan",
           "type": "boolean",
           "helperText": "Coverage for parents and parents-in-law",
-          "stats": { "aggregate": ["count_by_value"], "label": "Parents Plan" }
+          "stats": {
+            "aggregate": [
+              "count_by_value"
+            ],
+            "label": "Parents Plan"
+          }
         },
         {
           "key": "extended_plan",
           "label": "Option D: Extended Family Funeral Plan",
           "type": "boolean",
           "helperText": "Coverage for up to 4 extended family members",
-          "stats": { "aggregate": ["count_by_value"], "label": "Extended Family Plan" }
+          "stats": {
+            "aggregate": [
+              "count_by_value"
+            ],
+            "label": "Extended Family Plan"
+          }
         },
         {
           "key": "individual_cover",
@@ -55,15 +116,24 @@
           "type": "dropdown",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "plan_selection.individual_plan", "operator": "eq", "value": true }
+              {
+                "fieldKey": "plan_selection.individual_plan",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "plan_selection.individual_plan", "operator": "eq", "value": true }
+              {
+                "fieldKey": "plan_selection.individual_plan",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
-          "optionsCategory": "cover_amounts"
+          "optionsCategory": "cover_amounts",
+          "helperText": "Lump sum payable to your beneficiary on a valid claim."
         },
         {
           "key": "family_cover",
@@ -71,22 +141,32 @@
           "type": "dropdown",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "plan_selection.family_plan", "operator": "eq", "value": true }
+              {
+                "fieldKey": "plan_selection.family_plan",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "plan_selection.family_plan", "operator": "eq", "value": true }
+              {
+                "fieldKey": "plan_selection.family_plan",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
-          "optionsCategory": "cover_amounts"
+          "optionsCategory": "cover_amounts",
+          "helperText": "Lump sum payable to your beneficiary on a valid claim."
         },
         {
           "key": "staff_application",
           "label": "Is this a Staff Application?",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "yes_no"
+          "optionsCategory": "yes_no",
+          "helperText": "Choose Yes only if you are a Nedbank staff member applying under the staff scheme."
         }
       ]
     },
@@ -100,21 +180,24 @@
           "label": "Has this Product been explained to you adequately?",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "yes_no"
+          "optionsCategory": "yes_no",
+          "helperText": "Confirm that your consultant has explained the cover, premium and exclusions."
         },
         {
           "key": "have_dependents",
           "label": "Do you have any dependents?",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "yes_no"
+          "optionsCategory": "yes_no",
+          "helperText": "Choose Yes if there are people who rely on you financially \u2014 we'll capture their details next."
         },
         {
           "key": "can_afford",
           "label": "Can you afford this premium?",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "yes_no"
+          "optionsCategory": "yes_no",
+          "helperText": "We require this affirmation as part of the responsible-lending checks."
         }
       ]
     },
@@ -126,7 +209,11 @@
       "itemLabel": "Dependant",
       "visibleWhen": {
         "all": [
-          { "fieldKey": "declarations.have_dependents", "operator": "eq", "value": "yes" }
+          {
+            "fieldKey": "declarations.have_dependents",
+            "operator": "eq",
+            "value": "yes"
+          }
         ]
       },
       "fields": [
@@ -135,14 +222,16 @@
           "label": "First Name",
           "type": "text",
           "required": true,
-          "maxLength": 50
+          "maxLength": 50,
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "surname",
           "label": "Surname",
           "type": "text",
           "required": true,
-          "maxLength": 50
+          "maxLength": 50,
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "id_number",
@@ -163,7 +252,8 @@
           "label": "Relationship to Main Insured",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "dependant_relationships"
+          "optionsCategory": "dependant_relationships",
+          "helperText": "How this person is related to you."
         }
       ]
     },
@@ -173,14 +263,19 @@
       "description": "Details of family members to be covered",
       "visibleWhen": {
         "all": [
-          { "fieldKey": "plan_selection.family_plan", "operator": "eq", "value": true }
+          {
+            "fieldKey": "plan_selection.family_plan",
+            "operator": "eq",
+            "value": true
+          }
         ]
       },
       "fields": [
         {
           "key": "include_spouse",
           "label": "Include Spouse?",
-          "type": "boolean"
+          "type": "boolean",
+          "helperText": "Switch on to add your spouse to this family plan."
         },
         {
           "key": "spouse_initials",
@@ -188,14 +283,23 @@
           "type": "text",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+              {
+                "fieldKey": "family_members.include_spouse",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+              {
+                "fieldKey": "family_members.include_spouse",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "Use uppercase letters only, e.g. J.D."
         },
         {
           "key": "spouse_first_name",
@@ -203,14 +307,23 @@
           "type": "text",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+              {
+                "fieldKey": "family_members.include_spouse",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+              {
+                "fieldKey": "family_members.include_spouse",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "spouse_surname",
@@ -218,14 +331,23 @@
           "type": "text",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+              {
+                "fieldKey": "family_members.include_spouse",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+              {
+                "fieldKey": "family_members.include_spouse",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "spouse_id_passport",
@@ -233,18 +355,27 @@
           "type": "text",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+              {
+                "fieldKey": "family_members.include_spouse",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+              {
+                "fieldKey": "family_members.include_spouse",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "validation": {
             "pattern": "^[0-9]{11}$",
             "message": "ID number must be exactly 11 digits"
-          }
+          },
+          "helperText": "Passport number, including any letters."
         },
         {
           "key": "spouse_date_of_birth",
@@ -252,14 +383,23 @@
           "type": "date",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+              {
+                "fieldKey": "family_members.include_spouse",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "family_members.include_spouse", "operator": "eq", "value": true }
+              {
+                "fieldKey": "family_members.include_spouse",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "has_children",
@@ -279,8 +419,16 @@
       "maxItems": 9,
       "visibleWhen": {
         "all": [
-          { "fieldKey": "plan_selection.family_plan", "operator": "eq", "value": true },
-          { "fieldKey": "family_members.has_children", "operator": "eq", "value": true }
+          {
+            "fieldKey": "plan_selection.family_plan",
+            "operator": "eq",
+            "value": true
+          },
+          {
+            "fieldKey": "family_members.has_children",
+            "operator": "eq",
+            "value": true
+          }
         ]
       },
       "fields": [
@@ -289,14 +437,16 @@
           "label": "First Name",
           "type": "text",
           "required": true,
-          "maxLength": 50
+          "maxLength": 50,
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "surname",
           "label": "Surname",
           "type": "text",
           "required": true,
-          "maxLength": 50
+          "maxLength": 50,
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "date_of_birth",
@@ -311,7 +461,8 @@
           "label": "Gender",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "gender"
+          "optionsCategory": "gender",
+          "helperText": "Select male or female."
         }
       ]
     },
@@ -321,7 +472,11 @@
       "description": "Details of parents to be covered",
       "visibleWhen": {
         "all": [
-          { "fieldKey": "plan_selection.parents_plan", "operator": "eq", "value": true }
+          {
+            "fieldKey": "plan_selection.parents_plan",
+            "operator": "eq",
+            "value": true
+          }
         ]
       },
       "fields": [
@@ -336,7 +491,8 @@
         {
           "key": "include_father",
           "label": "Include Father?",
-          "type": "boolean"
+          "type": "boolean",
+          "helperText": "Switch on if this applies to you."
         },
         {
           "key": "father_first_name",
@@ -345,14 +501,23 @@
           "maxLength": 50,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "father_surname",
@@ -361,14 +526,23 @@
           "maxLength": 50,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "father_id_number",
@@ -381,12 +555,20 @@
           },
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father",
+                "operator": "eq",
+                "value": true
+              }
             ]
           }
         },
@@ -396,14 +578,23 @@
           "type": "date",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "father_age_band",
@@ -414,19 +605,28 @@
           "helperText": "Auto-calculated from ID number",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father",
+                "operator": "eq",
+                "value": true
+              }
             ]
           }
         },
         {
           "key": "include_mother",
           "label": "Include Mother?",
-          "type": "boolean"
+          "type": "boolean",
+          "helperText": "Switch on if this applies to you."
         },
         {
           "key": "mother_first_name",
@@ -435,14 +635,23 @@
           "maxLength": 50,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "mother_surname",
@@ -451,14 +660,23 @@
           "maxLength": 50,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "mother_id_number",
@@ -471,12 +689,20 @@
           },
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother",
+                "operator": "eq",
+                "value": true
+              }
             ]
           }
         },
@@ -486,14 +712,23 @@
           "type": "date",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "mother_age_band",
@@ -504,19 +739,28 @@
           "helperText": "Auto-calculated from ID number",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother",
+                "operator": "eq",
+                "value": true
+              }
             ]
           }
         },
         {
           "key": "include_father_in_law",
           "label": "Include Father-in-Law?",
-          "type": "boolean"
+          "type": "boolean",
+          "helperText": "Switch on if this applies to you."
         },
         {
           "key": "father_in_law_first_name",
@@ -525,14 +769,23 @@
           "maxLength": 50,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "father_in_law_surname",
@@ -541,14 +794,23 @@
           "maxLength": 50,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "father_in_law_id_number",
@@ -561,12 +823,20 @@
           },
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           }
         },
@@ -576,14 +846,23 @@
           "type": "date",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "father_in_law_age_band",
@@ -594,19 +873,28 @@
           "helperText": "Auto-calculated from ID number",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_father_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_father_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           }
         },
         {
           "key": "include_mother_in_law",
           "label": "Include Mother-in-Law?",
-          "type": "boolean"
+          "type": "boolean",
+          "helperText": "Switch on if this applies to you."
         },
         {
           "key": "mother_in_law_first_name",
@@ -615,14 +903,23 @@
           "maxLength": 50,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "mother_in_law_surname",
@@ -631,14 +928,23 @@
           "maxLength": 50,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "mother_in_law_id_number",
@@ -651,12 +957,20 @@
           },
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           }
         },
@@ -666,14 +980,23 @@
           "type": "date",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
-          }
+          },
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "mother_in_law_age_band",
@@ -684,12 +1007,20 @@
           "helperText": "Auto-calculated from ID number",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "parents_details.include_mother_in_law", "operator": "eq", "value": true }
+              {
+                "fieldKey": "parents_details.include_mother_in_law",
+                "operator": "eq",
+                "value": true
+              }
             ]
           }
         }
@@ -705,7 +1036,11 @@
       "maxItems": 4,
       "visibleWhen": {
         "all": [
-          { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
+          {
+            "fieldKey": "plan_selection.extended_plan",
+            "operator": "eq",
+            "value": true
+          }
         ]
       },
       "fields": [
@@ -714,14 +1049,16 @@
           "label": "First Name",
           "type": "text",
           "required": true,
-          "maxLength": 50
+          "maxLength": 50,
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "surname",
           "label": "Surname",
           "type": "text",
           "required": true,
-          "maxLength": 50
+          "maxLength": 50,
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "id_number",
@@ -747,14 +1084,16 @@
           "label": "Relationship to Main Insured",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "extended_family_relationships"
+          "optionsCategory": "extended_family_relationships",
+          "helperText": "How this person is related to you."
         },
         {
           "key": "gender",
           "label": "Gender",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "gender"
+          "optionsCategory": "gender",
+          "helperText": "Select male or female."
         },
         {
           "key": "cover_amount",
@@ -776,7 +1115,8 @@
           "label": "Relationship to Main Insured",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "beneficiary_relationships"
+          "optionsCategory": "beneficiary_relationships",
+          "helperText": "How this person is related to you."
         },
         {
           "key": "id_number",
@@ -786,25 +1126,29 @@
           "validation": {
             "pattern": "^[0-9]{11}$",
             "message": "ID number must be exactly 11 digits"
-          }
+          },
+          "helperText": "11-digit Namibian ID number (no spaces or dashes)."
         },
         {
           "key": "surname",
           "label": "Beneficiary Surname",
           "type": "text",
-          "required": true
+          "required": true,
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "first_name",
           "label": "Beneficiary First Name",
           "type": "text",
-          "required": true
+          "required": true,
+          "helperText": "As shown on the ID document."
         },
         {
           "key": "cell",
           "label": "Beneficiary Cell Number",
           "type": "text",
-          "required": true
+          "required": true,
+          "helperText": "Include the country code if outside Namibia."
         }
       ]
     },
@@ -817,20 +1161,23 @@
           "key": "account_holder",
           "label": "Account Holder Name",
           "type": "text",
-          "required": true
+          "required": true,
+          "helperText": "Name registered as the account holder at the bank."
         },
         {
           "key": "source_of_funds",
           "label": "Source of Funds/Income",
           "type": "text",
-          "required": true
+          "required": true,
+          "helperText": "Plain text \\u2014 keep it short and clear."
         },
         {
           "key": "bank",
           "label": "Bank Name",
           "type": "dropdown",
           "optionsCategory": "bank_name",
-          "required": true
+          "required": true,
+          "helperText": "The bank that holds the account we will debit."
         },
         {
           "key": "branch",
@@ -845,21 +1192,24 @@
           "key": "account_number",
           "label": "Account Number",
           "type": "text",
-          "required": true
+          "required": true,
+          "helperText": "Account number at the chosen bank (digits only)."
         },
         {
           "key": "account_type",
           "label": "Account Type",
           "type": "dropdown",
           "optionsCategory": "account_types",
-          "required": true
+          "required": true,
+          "helperText": "Choose the option that best describes you."
         },
         {
           "key": "deduction_date",
           "label": "Preferred Deduction Date",
           "type": "dropdown",
           "optionsCategory": "deduction_dates",
-          "required": true
+          "required": true,
+          "helperText": "Choose the option that best describes you."
         }
       ]
     },
@@ -877,7 +1227,11 @@
           "readonly": true,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "plan_selection.individual_plan", "operator": "eq", "value": true }
+              {
+                "fieldKey": "plan_selection.individual_plan",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "helperText": "Based on selected cover amount"
@@ -890,7 +1244,11 @@
           "readonly": true,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "plan_selection.family_plan", "operator": "eq", "value": true }
+              {
+                "fieldKey": "plan_selection.family_plan",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "helperText": "Includes spouse and up to 9 children"
@@ -903,7 +1261,11 @@
           "readonly": true,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "plan_selection.parents_plan", "operator": "eq", "value": true }
+              {
+                "fieldKey": "plan_selection.parents_plan",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "helperText": "Combined premium for all parents included"
@@ -915,7 +1277,11 @@
           "readonly": true,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "plan_selection.parents_plan", "operator": "eq", "value": true }
+              {
+                "fieldKey": "plan_selection.parents_plan",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "helperText": "Individual premium for each parent"
@@ -928,7 +1294,11 @@
           "readonly": true,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
+              {
+                "fieldKey": "plan_selection.extended_plan",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "helperText": "Combined premium for all extended family members"
@@ -940,7 +1310,11 @@
           "readonly": true,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "plan_selection.extended_plan", "operator": "eq", "value": true }
+              {
+                "fieldKey": "plan_selection.extended_plan",
+                "operator": "eq",
+                "value": true
+              }
             ]
           },
           "helperText": "Individual premium for each member"
@@ -1001,7 +1375,18 @@
           "format": "currency",
           "required": true,
           "readonly": true,
-          "stats": { "aggregate": ["sum", "avg", "min", "max", "distribution"], "label": "Cover Amount", "format": "currency" }
+          "stats": {
+            "aggregate": [
+              "sum",
+              "avg",
+              "min",
+              "max",
+              "distribution"
+            ],
+            "label": "Cover Amount",
+            "format": "currency"
+          },
+          "helperText": "Lump sum payable to your beneficiary on a valid claim."
         },
         {
           "key": "plan_type",
@@ -1009,7 +1394,13 @@
           "type": "text",
           "required": true,
           "readonly": true,
-          "stats": { "aggregate": ["count_by_value"], "label": "Plan Type" }
+          "stats": {
+            "aggregate": [
+              "count_by_value"
+            ],
+            "label": "Plan Type"
+          },
+          "helperText": "Plain text \\u2014 keep it short and clear."
         },
         {
           "key": "policy_status",
@@ -1017,14 +1408,16 @@
           "type": "dropdown",
           "optionsCategory": "policy_status",
           "required": true,
-          "readonly": true
+          "readonly": true,
+          "helperText": "Choose the option that best describes you."
         },
         {
           "key": "member_index",
           "label": "Member Index",
           "type": "numeric",
           "hidden": true,
-          "readonly": true
+          "readonly": true,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
         }
       ]
     },
@@ -1038,14 +1431,16 @@
           "label": "Preferred correspondence method",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "correspondence_preference"
+          "optionsCategory": "correspondence_preference",
+          "helperText": "Choose the option that best describes you."
         },
         {
           "key": "confirm",
           "label": "Declaration Confirmed",
           "type": "boolean",
           "hidden": true,
-          "readonly": true
+          "readonly": true,
+          "helperText": "Switch on if this applies to you."
         },
         {
           "key": "signature",
@@ -1063,7 +1458,8 @@
           "type": "date",
           "required": true,
           "readonly": true,
-          "userside": true
+          "userside": true,
+          "helperText": "Sign in the box using your mouse, finger or stylus."
         }
       ]
     },
@@ -1107,7 +1503,8 @@
           "type": "dropdown",
           "optionsCategory": "yes_no",
           "required": true,
-          "prefillFrom": "agent_profile.namfisa_registered"
+          "prefillFrom": "agent_profile.namfisa_registered",
+          "helperText": "Choose the option that best describes you."
         },
         {
           "key": "namfisa_license",
@@ -1116,14 +1513,23 @@
           "prefillFrom": "agent_profile.namfisa_license",
           "visibleWhen": {
             "all": [
-              { "fieldKey": "consultant.namfisa_registered", "operator": "eq", "value": "yes" }
+              {
+                "fieldKey": "consultant.namfisa_registered",
+                "operator": "eq",
+                "value": "yes"
+              }
             ]
           },
           "requiredWhen": {
             "all": [
-              { "fieldKey": "consultant.namfisa_registered", "operator": "eq", "value": "yes" }
+              {
+                "fieldKey": "consultant.namfisa_registered",
+                "operator": "eq",
+                "value": "yes"
+              }
             ]
-          }
+          },
+          "helperText": "Plain text \\u2014 keep it short and clear."
         },
         {
           "key": "signature",
@@ -1139,156 +1545,460 @@
           "label": "Date",
           "type": "date",
           "required": true,
-          "readonly": true
+          "readonly": true,
+          "helperText": "Sign in the box using your mouse, finger or stylus."
         }
       ]
     }
   ],
-  
   "optionsCategories": {
     "yes_no": [
-      { "value": "yes", "label": "Yes" },
-      { "value": "no", "label": "No" }
+      {
+        "value": "yes",
+        "label": "Yes"
+      },
+      {
+        "value": "no",
+        "label": "No"
+      }
     ],
     "languages": [
-      { "value": "english", "label": "English" },
-      { "value": "afrikaans", "label": "Afrikaans" },
-      { "value": "oshiwambo", "label": "Oshiwambo" },
-      { "value": "otjiherero", "label": "Otjiherero" },
-      { "value": "damara_nama", "label": "Damara/Nama" },
-      { "value": "rukavango", "label": "Rukavango" }
+      {
+        "value": "english",
+        "label": "English"
+      },
+      {
+        "value": "afrikaans",
+        "label": "Afrikaans"
+      },
+      {
+        "value": "oshiwambo",
+        "label": "Oshiwambo"
+      },
+      {
+        "value": "otjiherero",
+        "label": "Otjiherero"
+      },
+      {
+        "value": "damara_nama",
+        "label": "Damara/Nama"
+      },
+      {
+        "value": "rukavango",
+        "label": "Rukavango"
+      }
     ],
     "children_count": [
-      { "value": "0", "label": "0" },
-      { "value": "1", "label": "1" },
-      { "value": "2", "label": "2" },
-      { "value": "3", "label": "3" },
-      { "value": "4", "label": "4" },
-      { "value": "5", "label": "5" },
-      { "value": "6", "label": "6" },
-      { "value": "7", "label": "7" },
-      { "value": "8", "label": "8" },
-      { "value": "9", "label": "9" }
+      {
+        "value": "0",
+        "label": "0"
+      },
+      {
+        "value": "1",
+        "label": "1"
+      },
+      {
+        "value": "2",
+        "label": "2"
+      },
+      {
+        "value": "3",
+        "label": "3"
+      },
+      {
+        "value": "4",
+        "label": "4"
+      },
+      {
+        "value": "5",
+        "label": "5"
+      },
+      {
+        "value": "6",
+        "label": "6"
+      },
+      {
+        "value": "7",
+        "label": "7"
+      },
+      {
+        "value": "8",
+        "label": "8"
+      },
+      {
+        "value": "9",
+        "label": "9"
+      }
     ],
     "extended_count": [
-      { "value": "1", "label": "1 Member" },
-      { "value": "2", "label": "2 Members" },
-      { "value": "3", "label": "3 Members" },
-      { "value": "4", "label": "4 Members (Maximum)" }
+      {
+        "value": "1",
+        "label": "1 Member"
+      },
+      {
+        "value": "2",
+        "label": "2 Members"
+      },
+      {
+        "value": "3",
+        "label": "3 Members"
+      },
+      {
+        "value": "4",
+        "label": "4 Members (Maximum)"
+      }
     ],
     "title": [
-      { "value": "mr", "label": "Mr" },
-      { "value": "mrs", "label": "Mrs" },
-      { "value": "ms", "label": "Ms" },
-      { "value": "dr", "label": "Dr" },
-      { "value": "prof", "label": "Prof" }
+      {
+        "value": "mr",
+        "label": "Mr"
+      },
+      {
+        "value": "mrs",
+        "label": "Mrs"
+      },
+      {
+        "value": "ms",
+        "label": "Ms"
+      },
+      {
+        "value": "dr",
+        "label": "Dr"
+      },
+      {
+        "value": "prof",
+        "label": "Prof"
+      }
     ],
     "cover_amounts": [
-      { "value": "5000", "label": "N$ 5,000" },
-      { "value": "10000", "label": "N$ 10,000" },
-      { "value": "15000", "label": "N$ 15,000" },
-      { "value": "20000", "label": "N$ 20,000" },
-      { "value": "30000", "label": "N$ 30,000" },
-      { "value": "40000", "label": "N$ 40,000 (2 policies)" },
-      { "value": "50000", "label": "N$ 50,000 (2 policies)" },
-      { "value": "60000", "label": "N$ 60,000 (2 policies)" },
-      { "value": "75000", "label": "N$ 75,000 (3 policies)" }
+      {
+        "value": "5000",
+        "label": "N$ 5,000"
+      },
+      {
+        "value": "10000",
+        "label": "N$ 10,000"
+      },
+      {
+        "value": "15000",
+        "label": "N$ 15,000"
+      },
+      {
+        "value": "20000",
+        "label": "N$ 20,000"
+      },
+      {
+        "value": "30000",
+        "label": "N$ 30,000"
+      },
+      {
+        "value": "40000",
+        "label": "N$ 40,000 (2 policies)"
+      },
+      {
+        "value": "50000",
+        "label": "N$ 50,000 (2 policies)"
+      },
+      {
+        "value": "60000",
+        "label": "N$ 60,000 (2 policies)"
+      },
+      {
+        "value": "75000",
+        "label": "N$ 75,000 (3 policies)"
+      }
     ],
     "cover_amounts_extended": [
-      { "value": "5000", "label": "N$ 5,000" },
-      { "value": "10000", "label": "N$ 10,000" },
-      { "value": "15000", "label": "N$ 15,000" },
-      { "value": "20000", "label": "N$ 20,000" },
-      { "value": "40000", "label": "N$ 40,000 (2 policies)" },
-      { "value": "60000", "label": "N$ 60,000 (3 policies)" },
-      { "value": "75000", "label": "N$ 75,000 (4 policies)" }
+      {
+        "value": "5000",
+        "label": "N$ 5,000"
+      },
+      {
+        "value": "10000",
+        "label": "N$ 10,000"
+      },
+      {
+        "value": "15000",
+        "label": "N$ 15,000"
+      },
+      {
+        "value": "20000",
+        "label": "N$ 20,000"
+      },
+      {
+        "value": "40000",
+        "label": "N$ 40,000 (2 policies)"
+      },
+      {
+        "value": "60000",
+        "label": "N$ 60,000 (3 policies)"
+      },
+      {
+        "value": "75000",
+        "label": "N$ 75,000 (4 policies)"
+      }
     ],
     "account_types": [
-      { "value": "current", "label": "Current" },
-      { "value": "savings", "label": "Savings" },
-      { "value": "transmission", "label": "Transmission" }
+      {
+        "value": "current",
+        "label": "Current"
+      },
+      {
+        "value": "savings",
+        "label": "Savings"
+      },
+      {
+        "value": "transmission",
+        "label": "Transmission"
+      }
     ],
     "deduction_dates": [
-      { "value": "1", "label": "1st of the month" },
-      { "value": "7", "label": "7th of the month" },
-      { "value": "15", "label": "15th of the month" },
-      { "value": "20", "label": "20th of the month" },
-      { "value": "26", "label": "26th of the month" },
-      { "value": "last", "label": "Last day of the month" }
+      {
+        "value": "1",
+        "label": "1st of the month"
+      },
+      {
+        "value": "7",
+        "label": "7th of the month"
+      },
+      {
+        "value": "15",
+        "label": "15th of the month"
+      },
+      {
+        "value": "20",
+        "label": "20th of the month"
+      },
+      {
+        "value": "26",
+        "label": "26th of the month"
+      },
+      {
+        "value": "last",
+        "label": "Last day of the month"
+      }
     ],
     "correspondence_preference": [
-      { "value": "email", "label": "Email" },
-      { "value": "postal", "label": "Postal Service" }
+      {
+        "value": "email",
+        "label": "Email"
+      },
+      {
+        "value": "postal",
+        "label": "Postal Service"
+      }
     ],
     "beneficiary_relationships": [
-      { "value": "mother", "label": "Mother" },
-      { "value": "father", "label": "Father" },
-      { "value": "spouse", "label": "Spouse" },
-      { "value": "son", "label": "Son" },
-      { "value": "daughter", "label": "Daughter" },
-      { "value": "brother", "label": "Brother" },
-      { "value": "sister", "label": "Sister" },
-      { "value": "aunt", "label": "Aunt" },
-      { "value": "uncle", "label": "Uncle" },
-      { "value": "niece", "label": "Niece" },
-      { "value": "nephew", "label": "Nephew" },
-      { "value": "cousin", "label": "Cousin" },
-      { "value": "grandmother", "label": "Grandmother" },
-      { "value": "grandfather", "label": "Grandfather" }
+      {
+        "value": "mother",
+        "label": "Mother"
+      },
+      {
+        "value": "father",
+        "label": "Father"
+      },
+      {
+        "value": "spouse",
+        "label": "Spouse"
+      },
+      {
+        "value": "son",
+        "label": "Son"
+      },
+      {
+        "value": "daughter",
+        "label": "Daughter"
+      },
+      {
+        "value": "brother",
+        "label": "Brother"
+      },
+      {
+        "value": "sister",
+        "label": "Sister"
+      },
+      {
+        "value": "aunt",
+        "label": "Aunt"
+      },
+      {
+        "value": "uncle",
+        "label": "Uncle"
+      },
+      {
+        "value": "niece",
+        "label": "Niece"
+      },
+      {
+        "value": "nephew",
+        "label": "Nephew"
+      },
+      {
+        "value": "cousin",
+        "label": "Cousin"
+      },
+      {
+        "value": "grandmother",
+        "label": "Grandmother"
+      },
+      {
+        "value": "grandfather",
+        "label": "Grandfather"
+      }
     ],
     "dependant_relationships": [
-      { "value": "spouse", "label": "Spouse" },
-      { "value": "son", "label": "Son" },
-      { "value": "daughter", "label": "Daughter" },
-      { "value": "stepson", "label": "Stepson" },
-      { "value": "stepdaughter", "label": "Stepdaughter" },
-      { "value": "mother", "label": "Mother" },
-      { "value": "father", "label": "Father" },
-      { "value": "grandmother", "label": "Grandmother" },
-      { "value": "grandfather", "label": "Grandfather" },
-      { "value": "domestic_worker", "label": "Domestic Worker" }
+      {
+        "value": "spouse",
+        "label": "Spouse"
+      },
+      {
+        "value": "son",
+        "label": "Son"
+      },
+      {
+        "value": "daughter",
+        "label": "Daughter"
+      },
+      {
+        "value": "stepson",
+        "label": "Stepson"
+      },
+      {
+        "value": "stepdaughter",
+        "label": "Stepdaughter"
+      },
+      {
+        "value": "mother",
+        "label": "Mother"
+      },
+      {
+        "value": "father",
+        "label": "Father"
+      },
+      {
+        "value": "grandmother",
+        "label": "Grandmother"
+      },
+      {
+        "value": "grandfather",
+        "label": "Grandfather"
+      },
+      {
+        "value": "domestic_worker",
+        "label": "Domestic Worker"
+      }
     ],
     "parent_age_bands": [
-      { "value": "under_64", "label": "Under 64 years (N$27.50-165 per parent)" },
-      { "value": "64_to_74", "label": "64-74 years (N$63.50-381 per parent)" }
+      {
+        "value": "under_64",
+        "label": "Under 64 years (N$27.50-165 per parent)"
+      },
+      {
+        "value": "64_to_74",
+        "label": "64-74 years (N$63.50-381 per parent)"
+      }
     ],
     "extended_family_relationships": [
-      { "value": "brother", "label": "Brother" },
-      { "value": "sister", "label": "Sister" },
-      { "value": "daughter", "label": "Daughter" },
-      { "value": "son", "label": "Son" },
-      { "value": "uncle", "label": "Uncle" },
-      { "value": "aunt", "label": "Aunt" },
-      { "value": "niece", "label": "Niece" },
-      { "value": "nephew", "label": "Nephew" },
-      { "value": "cousin", "label": "Cousin" },
-      { "value": "grandmother", "label": "Grandmother" },
-      { "value": "grandfather", "label": "Grandfather" },
-      { "value": "grandchild", "label": "Grandchild" },
-      { "value": "stepmother", "label": "Stepmother" },
-      { "value": "stepfather", "label": "Stepfather" },
-      { "value": "stepbrother", "label": "Stepbrother" },
-      { "value": "stepsister", "label": "Stepsister" },
-      { "value": "other", "label": "Other" }
+      {
+        "value": "brother",
+        "label": "Brother"
+      },
+      {
+        "value": "sister",
+        "label": "Sister"
+      },
+      {
+        "value": "daughter",
+        "label": "Daughter"
+      },
+      {
+        "value": "son",
+        "label": "Son"
+      },
+      {
+        "value": "uncle",
+        "label": "Uncle"
+      },
+      {
+        "value": "aunt",
+        "label": "Aunt"
+      },
+      {
+        "value": "niece",
+        "label": "Niece"
+      },
+      {
+        "value": "nephew",
+        "label": "Nephew"
+      },
+      {
+        "value": "cousin",
+        "label": "Cousin"
+      },
+      {
+        "value": "grandmother",
+        "label": "Grandmother"
+      },
+      {
+        "value": "grandfather",
+        "label": "Grandfather"
+      },
+      {
+        "value": "grandchild",
+        "label": "Grandchild"
+      },
+      {
+        "value": "stepmother",
+        "label": "Stepmother"
+      },
+      {
+        "value": "stepfather",
+        "label": "Stepfather"
+      },
+      {
+        "value": "stepbrother",
+        "label": "Stepbrother"
+      },
+      {
+        "value": "stepsister",
+        "label": "Stepsister"
+      },
+      {
+        "value": "other",
+        "label": "Other"
+      }
     ],
     "policy_status": [
-      { "value": "pending", "label": "Pending Submission" },
-      { "value": "submitted", "label": "Submitted" },
-      { "value": "approved", "label": "Approved" },
-      { "value": "rejected", "label": "Rejected" },
-      { "value": "active", "label": "Active" }
+      {
+        "value": "pending",
+        "label": "Pending Submission"
+      },
+      {
+        "value": "submitted",
+        "label": "Submitted"
+      },
+      {
+        "value": "approved",
+        "label": "Approved"
+      },
+      {
+        "value": "rejected",
+        "label": "Rejected"
+      },
+      {
+        "value": "active",
+        "label": "Active"
+      }
     ]
   },
-  
   "documents": [
-
     {
       "key": "banking_details",
       "label": "Proof of Banking Details",
-      "required": true
+      "required": true,
+      "helperText": "Upload a clear photo or scan in PDF, JPG or PNG."
     }
   ],
-  
   "termsAndConditions": {
     "key": "terms_and_conditions",
     "title": "Terms and Conditions",

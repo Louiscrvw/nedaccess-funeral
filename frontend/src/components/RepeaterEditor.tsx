@@ -228,6 +228,14 @@ export interface RepeaterEditorProps {
   formData: Record<string, any>;
   onDataChange?: (sectionKey: string, data: any[]) => void;
   maxItems?: number;
+  /** Called whenever a cell is committed (inline blur or in-form Save). Used by funeral
+   *  flows to fire per-row Nedbank lookups (CoverAmountRanges, DependentList) only after
+   *  the user actually saves a value — never on form open. */
+  onCellSaved?: (params: { rowIndex: number; fieldKey: string; row: Record<string, any> }) => void;
+  /** Per-row dynamic dropdown options keyed as { rowIndex: { fieldKey: options[] } }.
+   *  Currently used to restrict `relationship_to_you` to the values Nedbank's
+   *  DependentList endpoint accepts for the row's age/gender/category. */
+  dynamicOptions?: Record<number, Record<string, Array<{ value: string; label: string }>>>;
 }
 
 export function RepeaterEditor({ 
@@ -238,7 +246,9 @@ export function RepeaterEditor({
   initialItems, 
   formData,
   onDataChange,
-  maxItems
+  maxItems,
+  onCellSaved,
+  dynamicOptions
 }: RepeaterEditorProps) {
   const methods = useForm();
   const { control, reset, getValues, setValue } = methods as any;
@@ -383,6 +393,14 @@ export function RepeaterEditor({
     setEditingCell(null);
     // Mark that user has made local edits
     hasLocalEdits.current = true;
+    // Notify parent (used by funeral flows to fire per-row Nedbank lookups)
+    if (onCellSaved) {
+      try {
+        onCellSaved({ rowIndex, fieldKey, row: updatedRows[rowIndex] });
+      } catch (e) {
+        logger.warn('REPEATER_EDITOR', 'onCellSaved callback failed', { error: (e as Error).message });
+      }
+    }
   };
 
   // Render inline editable cell
@@ -513,10 +531,15 @@ export function RepeaterEditor({
     }
 
     if (field.type === 'dropdown') {
+      // Per-row dynamic options override (used for funeral DependentList → relationship_to_you).
+      const dyn = dynamicOptions?.[rowIndex]?.[field.key];
+      const fieldForDropdown = dyn && dyn.length > 0
+        ? { ...field, options: dyn, optionsCategory: undefined }
+        : field;
       return (
         <TableCell key={field.key} sx={{ p: 0 }}>
           <DropdownField
-            field={field}
+            field={fieldForDropdown}
             value={cellValue}
             onChange={(newValue) => handleCellSave(rowIndex, field.key, newValue)}
           />
@@ -722,14 +745,24 @@ export function RepeaterEditor({
                             name={fieldPath}
                             control={control}
                             defaultValue=""
-                            render={({ field: controllerField }) => (
-                              <DropdownField
-                                field={field}
-                                value={controllerField.value}
-                                onChange={controllerField.onChange}
-                                disabled={field.readonly === true}
-                              />
-                            )}
+                            render={({ field: controllerField }) => {
+                              // Apply dynamic per-row options if provided (e.g. funeral DependentList).
+                              // editIndex === null means this is the "Add" row → use options for the
+                              // *next* row index so the agent sees Nedbank-validated relationships.
+                              const targetRow = editIndex !== null ? editIndex : savedRows.length;
+                              const dyn = dynamicOptions?.[targetRow]?.[field.key];
+                              const fieldForDropdown = dyn && dyn.length > 0
+                                ? { ...field, options: dyn, optionsCategory: undefined }
+                                : field;
+                              return (
+                                <DropdownField
+                                  field={fieldForDropdown}
+                                  value={controllerField.value}
+                                  onChange={controllerField.onChange}
+                                  disabled={field.readonly === true}
+                                />
+                              );
+                            }}
                           />
                         )}
                       </>
@@ -805,19 +838,33 @@ export function RepeaterEditor({
                     }
 
                     setSaveError(null);
+                    let savedRowIndex: number;
                     if (editIndex !== null) {
                       update(editIndex, coerced);
                       const next = [...(savedRows || items.map((x: any) => x))];
                       next[editIndex] = coerced;
                       setSavedRows(next);
                       hasLocalEdits.current = true;
+                      savedRowIndex = editIndex;
                     } else {
                       append(coerced);
                       setSavedRows([...(savedRows || items.map((x: any) => x)), coerced]);
                       hasLocalEdits.current = true;
+                      savedRowIndex = (savedRows?.length ?? items.length);
                     }
                     setValue(`${sectionKey}Editor`, {});
                     setEditIndex(null);
+                    // Notify parent for each field on the row so funeral flows can fire
+                    // per-row Nedbank lookups now that the row is committed.
+                    if (onCellSaved) {
+                      Object.keys(coerced).forEach((fieldKey) => {
+                        try {
+                          onCellSaved({ rowIndex: savedRowIndex, fieldKey, row: coerced });
+                        } catch (e) {
+                          logger.warn('REPEATER_EDITOR', 'onCellSaved callback failed', { error: (e as Error).message });
+                        }
+                      });
+                    }
                   }}
                   disabled={editIndex === null && !!maxItems && savedRows.length >= maxItems}
                 >

@@ -35,7 +35,8 @@ tar -czf build.tgz `
   .yarnrc.yml `
   package.json yarn.lock `
   dist `
-  src/*.json
+  src/*.json `
+  templates
 
 # Clean up the temporary copy
 Remove-Item (Join-Path $ScriptDir "ecosystem.config.js") -Force
@@ -123,6 +124,10 @@ fi
 echo "[REMOTE] Syncing form dropdown values"
 node dist/scripts/loadAllProductsAndDropdowns.js || {
   echo "[REMOTE] Dropdown sync failed (non-fatal)"
+}
+echo "[REMOTE] Seeding signature templates"
+node dist/scripts/seedSignatureTemplates.js || {
+  echo "[REMOTE] Signature template seeding failed (non-fatal)"
 }
 echo "[REMOTE] Restarting PM2 apps (staging)"
 pm2 delete backend-staging >/dev/null 2>&1 || true

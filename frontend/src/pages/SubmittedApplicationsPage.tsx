@@ -15,6 +15,8 @@ import {
   Skeleton,
   IconButton,
   CircularProgress,
+  Tabs,
+  Tab,
 } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import DescriptionIcon from '@mui/icons-material/Description';
@@ -29,6 +31,7 @@ export default function SubmittedApplicationsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [page, setPage] = useState<number>(Number(searchParams.get('page') || 1));
+  const [viewTab, setViewTab] = useState<'active' | 'cancelled'>('active');
   const size = 25;
 
   useEffect(() => {
@@ -39,10 +42,16 @@ export default function SubmittedApplicationsPage() {
     });
   }, [page]);
 
+  const handleTabChange = (_: React.SyntheticEvent, newValue: 'active' | 'cancelled') => {
+    setViewTab(newValue);
+    setPage(1);
+  };
+
   const { data, isLoading, isFetching, refetch } = useQuery({
-    queryKey: ['submitted', page],
+    queryKey: ['submitted', page, viewTab],
     queryFn: async () => {
-      const { data } = await ApplicationsApi.list('', page, size);
+      const statusParam = viewTab === 'cancelled' ? 'CANCELLED' : '';
+      const { data } = await ApplicationsApi.list(statusParam, page, size);
       return data as any as { items: any[]; page: number; size: number; total: number; hasNext: boolean };
     },
   });
@@ -78,6 +87,13 @@ export default function SubmittedApplicationsPage() {
         </Stack>
       </Stack>
 
+      <Card sx={{ mb: 2 }}>
+        <Tabs value={viewTab} onChange={handleTabChange}>
+          <Tab value="active" label="Active" />
+          <Tab value="cancelled" label="Cancelled" />
+        </Tabs>
+      </Card>
+
       {(!isLoading && items.length === 0) ? (
         <Card sx={{ p: { xs: 2, sm: 3 } }}>
           <Stack direction="row" alignItems="center" spacing={2}>
@@ -85,8 +101,14 @@ export default function SubmittedApplicationsPage() {
               <DescriptionIcon />
             </Avatar>
             <Box>
-              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>No applications yet</Typography>
-              <Typography color="text.secondary">When you submit an application, it will appear here.</Typography>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                {viewTab === 'cancelled' ? 'No cancelled applications' : 'No applications yet'}
+              </Typography>
+              <Typography color="text.secondary">
+                {viewTab === 'cancelled'
+                  ? 'Cancelled applications will appear here.'
+                  : 'When you submit an application, it will appear here.'}
+              </Typography>
             </Box>
           </Stack>
         </Card>

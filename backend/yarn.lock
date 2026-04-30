@@ -1557,6 +1557,7 @@ __metadata:
     cookie-parser: "npm:^1.4.7"
     copyfiles: "npm:^2.4.1"
     cors: "npm:^2.8.5"
+    cron-parser: "npm:^5.5.0"
     csurf: "npm:^1.11.0"
     csv-writer: "npm:^1.6.0"
     date-fns: "npm:^4.1.0"
@@ -3960,6 +3961,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"cron-parser@npm:^5.5.0":
+  version: 5.5.0
+  resolution: "cron-parser@npm:5.5.0"
+  dependencies:
+    luxon: "npm:^3.7.1"
+  checksum: 10c0/ffbda13dcfca26cd79c07d7cb4aa317c3634119696f3690dedf4f3baceacade5b1459fc160f65563b3a367ec1b020a2fd065fa49c4b6d937536ba3d637191cd2
+  languageName: node
+  linkType: hard
+
 "cross-spawn@npm:^7.0.6":
   version: 7.0.6
   resolution: "cross-spawn@npm:7.0.6"
@@ -5612,7 +5622,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"luxon@npm:^3.2.1":
+"luxon@npm:^3.2.1, luxon@npm:^3.7.1":
   version: 3.7.2
   resolution: "luxon@npm:3.7.2"
   checksum: 10c0/ed8f0f637826c08c343a29dd478b00628be93bba6f068417b1d8896b61cb61c6deacbe1df1e057dbd9298334044afa150f9aaabbeb3181418ac8520acfdc2ae2

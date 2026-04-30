@@ -1,5 +1,5 @@
 import { runQuery, withTransaction } from './base';
-import { encryptConfig, decryptConfig, isConfigEncryptionAvailable } from '../services/configEncryptionService';
+import { sealSecret, openSecret } from '../services/secrets';
 
 export interface ApiConfigRow {
   id: number;
@@ -41,10 +41,13 @@ export async function getServiceConfig(
 
   const config: Record<string, string> = {};
   for (const row of rows) {
-    if (row.is_secret && row.config_value && isConfigEncryptionAvailable()) {
+    if (row.is_secret && row.config_value) {
       try {
-        config[row.config_key] = decryptConfig(row.config_value);
+        config[row.config_key] = openSecret(row.config_value);
       } catch {
+        // Legacy plaintext fallback — keeps existing rows readable until the
+        // backfill script (encryptExistingApiConfigSecrets.ts) runs. After
+        // backfill this branch becomes dead code.
         config[row.config_key] = row.config_value;
       }
     } else {
@@ -91,9 +94,10 @@ export async function upsertConfigValue(params: {
 }): Promise<void> {
   const { serviceKey, environment, configKey, configValue, isSecret, description, changedBy, changeReason } = params;
 
-  const storedValue = isSecret && configValue && isConfigEncryptionAvailable()
-    ? encryptConfig(configValue)
-    : configValue;
+  // sealSecret throws if SECRETS_ENC_KEY is not configured; the route layer
+  // catches that and returns a 503 with the config_encryption_not_configured
+  // error code so admins know it is an infra problem.
+  const storedValue = isSecret && configValue ? sealSecret(configValue) : configValue;
 
   await withTransaction(async (qr) => {
     // Fetch previous value for audit

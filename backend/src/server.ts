@@ -9,6 +9,7 @@ import { scheduleKycAndTokenCleanup } from './services/kycTokenCleanup';
 // import { startTextractWorker } from './workers/textractWorker';
 import { validateTextractBucket } from './services/s3Lifecycle';
 import { getSftpRetryWorker } from './workers/sftpRetryWorker';
+import { getSftpScheduleWorker } from './workers/sftpScheduleWorker';
 import { getSftpExportQueue } from './config/queue';
 import { processSftpExportJob } from './services/sftpExportProcessor';
 import { registerAllOrchestrators } from './orchestrators';
@@ -102,6 +103,11 @@ async function bootstrap(): Promise<void> {
     const sftpRetryWorker = getSftpRetryWorker();
     sftpRetryWorker.start(1); // Check every minute
     console.log('📤 SFTP retry worker started');
+
+    const sftpScheduleWorker = getSftpScheduleWorker();
+    const schedulePollSeconds = env.SFTP_SCHEDULE_POLL_SECONDS ?? 30;
+    sftpScheduleWorker.start(schedulePollSeconds);
+    console.log(`⏰ SFTP schedule worker started (poll every ${schedulePollSeconds}s)`);
 
     // Set up SFTP export queue processor
     const sftpQueue = getSftpExportQueue();

@@ -19,7 +19,7 @@ import {
 const router = Router();
 
 // GET /agents/forms - List available product forms for agents
-router.get('/forms', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/forms', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   try {
     const { products: QProducts } = await import('../queries');
     const products = await QProducts.listProducts({ active: true });
@@ -39,7 +39,7 @@ router.get('/forms', requireAuth, requireRole('agent', 'admin', 'ops'), async (r
 });
 
 // GET /agents/forms/:productKey - Get specific product form definition
-router.get('/forms/:productKey', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/forms/:productKey', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const { productKey } = req.params;
   
   try {
@@ -74,7 +74,7 @@ router.get('/forms/:productKey', requireAuth, requireRole('agent', 'admin', 'ops
 });
 
 // GET /agents/clients - List clients for agent (only clients onboarded by this agent)
-router.get('/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/clients', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   try {
     const agentId = req.user?.id;
     const { search, kycStatus } = req.query;
@@ -121,7 +121,7 @@ router.get('/clients', requireAuth, requireRole('agent', 'admin', 'ops'), async 
 });
 
 // GET /agents/applications - List applications created by agent
-router.get('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/applications', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   try {
     const { productKey, status, fromDate, toDate, clientName } = req.query;
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
@@ -148,7 +148,7 @@ router.get('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), a
 });
 
 // POST /agents/applications - Create application on behalf of client
-router.post('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), idempotency(), async (req, res) => {
+router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempotency(), async (req, res) => {
   const { productKey, productId, clientUserId } = req.body;
   
   if (!clientUserId) {
@@ -244,7 +244,7 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin', 'ops'), 
 });
 
 // GET /agents/applications/:id - Get full application details (for agent-created apps)
-router.get('/applications/:id', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/applications/:id', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const applicationId = Number(req.params.id);
   const agentId = req.user!.id;
 
@@ -280,6 +280,14 @@ router.get('/applications/:id', requireAuth, requireRole('agent', 'admin', 'ops'
       }
     }
 
+    // Resolve corrections limit so the agent UI can show count/limit chip
+    const { getIntegrationConfig } = await import('../services/integrationConfig');
+    const correctionsLimitRaw = await getIntegrationConfig('max_correction_cycles', 3);
+    const correctionsLimitParsed = Number(correctionsLimitRaw);
+    const correctionsLimit = Number.isFinite(correctionsLimitParsed) && correctionsLimitParsed > 0
+      ? correctionsLimitParsed
+      : 3;
+
     return res.json({
       application: {
         id: app.id,
@@ -295,6 +303,9 @@ router.get('/applications/:id', requireAuth, requireRole('agent', 'admin', 'ops'
         createdAt: app.created_at,
         updatedAt: app.updated_at,
         submittedAt: app.submitted_at,
+        correctionCount: Number(app.correction_count ?? 0),
+        correctionsLimit,
+        cisNumber: app.cis_number ?? null,
         answers: answersObj,
         sections: sectionsObj
       }
@@ -306,7 +317,7 @@ router.get('/applications/:id', requireAuth, requireRole('agent', 'admin', 'ops'
 });
 
 // GET /agents/clients/:clientId/applications - Get applications for a specific client
-router.get('/clients/:clientId/applications', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/clients/:clientId/applications', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const { clientId } = req.params;
   
   try {
@@ -318,7 +329,8 @@ router.get('/clients/:clientId/applications', requireAuth, requireRole('agent', 
       return res.status(404).json({ error: 'client_not_found_or_not_yours' });
     }
     
-    const applications = await QApplications.getApplicationsByClientId(String(agentId), String(clientId));
+    const includeCancelled = req.query.includeCancelled === 'true';
+    const applications = await QApplications.getApplicationsByClientId(String(agentId), String(clientId), includeCancelled);
     
     return res.json({ applications });
   } catch (err) {
@@ -456,7 +468,7 @@ router.post('/applications/:id/offer/respond', requireAuth, requireRole('agent')
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /agents/dashboard/stats — Agent self-stats (scoped to logged-in agent)
 // ─────────────────────────────────────────────────────────────────────────────
-router.get('/dashboard/stats', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/dashboard/stats', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   try {
     const agentId = req.user!.id;
     const cacheKey = `dashboard:agent-stats:${agentId}:` + JSON.stringify(req.query);

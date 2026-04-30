@@ -5,7 +5,7 @@ import MenuIcon from '@mui/icons-material/Menu';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../app/auth';
 import { useIsMobile } from '../hooks/useResponsive';
-import { canManageAWS, canManageAPIKeys, canManageUsers, canViewReports, canViewSftpExports } from '../lib/permissions';
+import { canManageAWS, canManageAPIKeys, canManageUsers, canViewReports, canViewSftpExports, canViewIncomeVerifications } from '../lib/permissions';
 
 export function AdminLayout({ children }: PropsWithChildren) {
   const navigate = useNavigate();
@@ -20,11 +20,12 @@ export function AdminLayout({ children }: PropsWithChildren) {
   const showUsers = canManageUsers(user);
   const showReports = canViewReports(user);
   const showSftpExports = canViewSftpExports(user);
+  const showIncomeVerifications = canViewIncomeVerifications(user);
 
   const adminNav = [
     { label: 'Dashboard', path: '/admin/dashboard' },
     { label: 'Submitted Apps', path: '/admin/applications/submitted' },
-    { label: 'Income Verifications', path: '/admin/income-verifications' },
+    ...(showIncomeVerifications ? [{ label: 'Income Verifications', path: '/admin/income-verifications' }] : []),
     { label: 'KYC Reviews', path: '/admin/kyc-reviews' },
     ...(showReports ? [{ label: 'Reports', path: '/admin/reports' }] : []),
     ...(showUsers ? [{ label: 'Users', path: '/admin/users' }] : []),

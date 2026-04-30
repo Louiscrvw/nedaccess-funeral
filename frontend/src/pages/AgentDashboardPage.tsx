@@ -653,6 +653,7 @@ export function AgentDashboardPage() {
                         <MenuItem value="PROCESSING">Processing</MenuItem>
                         <MenuItem value="FULFILLMENT">Fulfillment</MenuItem>
                         <MenuItem value="DISBURSEMENT">Disbursed</MenuItem>
+                        <MenuItem value="CANCELLED">Cancelled</MenuItem>
                       </Select>
                     </FormControl>
                   </Stack>

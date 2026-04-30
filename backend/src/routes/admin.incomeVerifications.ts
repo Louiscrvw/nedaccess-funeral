@@ -6,7 +6,11 @@
 
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuth, requireRole } from '../middleware/auth';
+import { requireAuth } from '../middleware/auth';
+import {
+  requireIncomeVerificationAccess,
+  requireApplicationAccess,
+} from '../middleware/productAccess';
 import { incomeVerifications as QIncomeVerifications } from '../queries';
 import { verifyIncome, getVerificationResult } from '../services/incomeVerification';
 import { audit } from '../services/audit';
@@ -14,13 +18,17 @@ import { logger } from '../utils/logger';
 
 const router = Router();
 
-// Removed requireRole('admin', 'ops') - now using requirePermission middleware
+// Access control: admin (full) or ops users with at least one of the
+// INCOME_VERIFICATION_PRODUCT_KEYS granted in user_product_access.
+// `requireIncomeVerificationAccess` attaches `req.authorizedProductIds` for
+// OPS users; `undefined` means "all" (admins). Queries enforce the same
+// filter at the SQL level so direct ID lookups can't bypass it.
 
 /**
  * GET /admin/income-verifications
  * List income verifications with filters
  */
-router.get('/admin/income-verifications', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/admin/income-verifications', requireAuth, requireIncomeVerificationAccess, async (req, res) => {
   try {
     const querySchema = z.object({
       status: z.enum(['PENDING', 'PASSED', 'FLAGGED', 'REVIEWED', 'ERROR']).optional(),
@@ -41,10 +49,12 @@ router.get('/admin/income-verifications', requireAuth, requireRole('admin', 'ops
     if (status) filters.status = status;
     if (fromDate) filters.fromDate = new Date(fromDate);
     if (toDate) filters.toDate = new Date(toDate);
-    
+
+    const authorizedProductIds = req.authorizedProductIds;
+
     const [rows, countResult] = await Promise.all([
-      QIncomeVerifications.list(filters, limit, offset),
-      QIncomeVerifications.count(filters),
+      QIncomeVerifications.list(filters, limit, offset, authorizedProductIds),
+      QIncomeVerifications.count(filters, authorizedProductIds),
     ]);
     
     const total = countResult[0]?.count ?? 0;
@@ -97,13 +107,14 @@ router.get('/admin/income-verifications', requireAuth, requireRole('admin', 'ops
  * GET /admin/income-verifications/stats
  * Get verification statistics
  */
-router.get('/admin/income-verifications/stats', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/admin/income-verifications/stats', requireAuth, requireIncomeVerificationAccess, async (req, res) => {
   try {
+    const authorizedProductIds = req.authorizedProductIds;
     const [flaggedCount, pendingCount, passedCount, errorCount] = await Promise.all([
-      QIncomeVerifications.count({ status: 'FLAGGED' }),
-      QIncomeVerifications.count({ status: 'PENDING' }),
-      QIncomeVerifications.count({ status: 'PASSED' }),
-      QIncomeVerifications.count({ status: 'ERROR' }),
+      QIncomeVerifications.count({ status: 'FLAGGED' }, authorizedProductIds),
+      QIncomeVerifications.count({ status: 'PENDING' }, authorizedProductIds),
+      QIncomeVerifications.count({ status: 'PASSED' }, authorizedProductIds),
+      QIncomeVerifications.count({ status: 'ERROR' }, authorizedProductIds),
     ]);
     
     await audit({
@@ -133,14 +144,14 @@ router.get('/admin/income-verifications/stats', requireAuth, requireRole('admin'
  * GET /admin/income-verifications/:id
  * Get detailed verification result
  */
-router.get('/admin/income-verifications/:id', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/admin/income-verifications/:id', requireAuth, requireIncomeVerificationAccess, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (isNaN(id) || id <= 0) {
       return res.status(400).json({ error: 'invalid_id' });
     }
     
-    const rows = await QIncomeVerifications.getById(id);
+    const rows = await QIncomeVerifications.getById(id, req.authorizedProductIds);
     if (!rows || rows.length === 0) {
       return res.status(404).json({ error: 'not_found' });
     }
@@ -192,7 +203,7 @@ router.get('/admin/income-verifications/:id', requireAuth, requireRole('admin', 
  * GET /admin/applications/:id/income-verification
  * Get verification for a specific application
  */
-router.get('/admin/applications/:id/income-verification', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/admin/applications/:id/income-verification', requireAuth, requireIncomeVerificationAccess, requireApplicationAccess, async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     if (isNaN(applicationId) || applicationId <= 0) {
@@ -230,7 +241,7 @@ router.get('/admin/applications/:id/income-verification', requireAuth, requireRo
  * POST /admin/income-verifications/:id/review
  * Mark verification as reviewed with notes
  */
-router.post('/admin/income-verifications/:id/review', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.post('/admin/income-verifications/:id/review', requireAuth, requireIncomeVerificationAccess, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (isNaN(id) || id <= 0) {
@@ -250,8 +261,8 @@ router.post('/admin/income-verifications/:id/review', requireAuth, requireRole('
     const { status, reviewNotes } = parsed.data;
     const userId = (req as any).user?.userId;
     
-    // Check verification exists
-    const existing = await QIncomeVerifications.getById(id);
+    // Check verification exists (and is in scope for OPS)
+    const existing = await QIncomeVerifications.getById(id, req.authorizedProductIds);
     if (!existing || existing.length === 0 || !existing[0]) {
       return res.status(404).json({ error: 'not_found' });
     }
@@ -282,15 +293,15 @@ router.post('/admin/income-verifications/:id/review', requireAuth, requireRole('
  * GET /admin/applications/:applicationId/income-verification
  * Get income verification for a specific application (latest)
  */
-router.get('/admin/applications/:applicationId/income-verification', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/admin/applications/:applicationId/income-verification', requireAuth, requireIncomeVerificationAccess, async (req, res) => {
   try {
     const applicationId = Number(req.params.applicationId);
     if (isNaN(applicationId) || applicationId <= 0) {
       return res.status(400).json({ error: 'invalid_application_id' });
     }
     
-    // Get latest verification for this application
-    const rows = await QIncomeVerifications.getByApplicationId(applicationId);
+    // Get latest verification for this application (filtered by authorized products for OPS)
+    const rows = await QIncomeVerifications.getByApplicationId(applicationId, req.authorizedProductIds);
     
     if (!rows || rows.length === 0) {
       return res.status(404).json({ error: 'not_found', message: 'No income verification found for this application' });
@@ -343,7 +354,7 @@ router.get('/admin/applications/:applicationId/income-verification', requireAuth
  * POST /admin/applications/:id/income-verification/retry
  * Re-run income verification for an application
  */
-router.post('/admin/applications/:id/income-verification/retry', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.post('/admin/applications/:id/income-verification/retry', requireAuth, requireIncomeVerificationAccess, requireApplicationAccess, async (req, res) => {
   try {
     const applicationId = Number(req.params.id);
     if (isNaN(applicationId) || applicationId <= 0) {
@@ -377,15 +388,15 @@ router.post('/admin/applications/:id/income-verification/retry', requireAuth, re
  * Get transaction data for debugging (all banks)
  * Returns raw AWS Textract blocks and parsed transactions
  */
-router.get('/admin/income-verifications/:id/transactions', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.get('/admin/income-verifications/:id/transactions', requireAuth, requireIncomeVerificationAccess, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!id || isNaN(id)) {
       return res.status(400).json({ error: 'invalid_id' });
     }
     
-    // Get data using query function (NO INLINE SQL)
-    const rows = await QIncomeVerifications.getTransactionData(id);
+    // Get data using query function (NO INLINE SQL); product-scoped for OPS
+    const rows = await QIncomeVerifications.getTransactionData(id, req.authorizedProductIds);
     
     if (!rows || rows.length === 0) {
       return res.status(404).json({ error: 'not_found' });

@@ -10,6 +10,16 @@ import { buildApplicationSummary } from '../services/applicationSummary';
 import { audit } from '../services/audit';
 import { validateBusinessRules } from '../services/businessRules';
 import { applications as QApplications } from '../queries';
+import { getIntegrationConfig } from '../services/integrationConfig';
+
+/**
+ * Read configurable corrections limit (defaults to 3 when missing).
+ */
+async function readCorrectionsLimit(): Promise<number> {
+  const raw = await getIntegrationConfig('max_correction_cycles', 3);
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 3;
+}
 
 const router = Router();
 
@@ -34,6 +44,53 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
         currentStatus: app.status,
         message: `Application cannot be submitted - current status is ${app.status}. Only DRAFT applications can be submitted.`
       });
+    }
+
+    // Corrections-limit guard: once an application has been sent back for
+    // corrections N times (configured via system_settings.max_correction_cycles),
+    // user/agent resubmissions are blocked. The application sits in its
+    // current state until an admin cancels it or overrides via ?force=true.
+    const correctionCount = Number(app.correction_count ?? 0);
+    if (correctionCount > 0) {
+      const correctionsLimit = await readCorrectionsLimit();
+      const userRoles = (req.user?.roles as string[] | undefined) || [];
+      const isOverrideAllowed = userRoles.includes('admin') || userRoles.includes('ops');
+
+      if (correctionCount >= correctionsLimit && !(force && isOverrideAllowed)) {
+        await audit({
+          actorId: String(req.user!.id),
+          action: 'application.submit.blocked_corrections_limit',
+          resourceType: 'application',
+          resourceId: String(applicationId),
+          applicationId: String(applicationId),
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+          meta: { correctionCount, limit: correctionsLimit },
+        });
+        return res.status(422).json({
+          error: 'corrections_limit_exceeded',
+          correctionCount,
+          limit: correctionsLimit,
+          message: `This application has reached the maximum of ${correctionsLimit} correction cycles. Please contact support or cancel the application.`,
+        });
+      }
+
+      if (correctionCount >= correctionsLimit && force && isOverrideAllowed) {
+        await audit({
+          actorId: String(req.user!.id),
+          action: 'application.submit.corrections_limit_override',
+          resourceType: 'application',
+          resourceId: String(applicationId),
+          applicationId: String(applicationId),
+          ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+          meta: { correctionCount, limit: correctionsLimit, overriddenBy: req.user!.id },
+        });
+        console.warn('[SUBMIT] Corrections limit override applied', {
+          applicationId,
+          correctionCount,
+          limit: correctionsLimit,
+          actorId: req.user!.id,
+        });
+      }
     }
 
     // Get product key for signature generation
@@ -173,6 +230,7 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
       }
 
       // Transition workflow BEFORE commit (ensures atomicity)
+      let transitionResult: { from: string; to: string } | null = null;
       try {
         const prod = await QApplications.getProductKeyById(app.product_id);
         if (prod.length) {
@@ -189,7 +247,7 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
           
           // Only transition if not already SUBMITTED
           if (workflowInstance.current_state !== 'SUBMITTED') {
-            await transitionWorkflowInTransaction(
+            transitionResult = await transitionWorkflowInTransaction(
               workflowInstance,
               'SUBMITTED',
               req.user!.id,
@@ -211,7 +269,33 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
       // Commit transaction (includes both application status and workflow transition)
       await qr.commitTransaction();
       console.log(`[SUBMIT] Transaction committed successfully for app ${applicationId}`);
-      
+
+      // Fire post-commit notifications (backoffice email, generic per-state
+      // client email, etc.) using the same helper that transitionWorkflow
+      // invokes. transitionWorkflowInTransaction itself does no email work,
+      // so the dispatch must happen here, after the outer commit.
+      // Scheduled BEFORE the auto-transition setImmediate below so the
+      // SUBMITTED notifications still go out even when an auto-transition
+      // immediately moves the app to a subsequent state.
+      if (transitionResult && productKey) {
+        const _notifFrom = transitionResult.from;
+        const _notifTo = transitionResult.to;
+        const _notifProductKey = productKey;
+        setImmediate(async () => {
+          try {
+            const { firePostTransitionNotifications } = await import('../services/workflow');
+            await firePostTransitionNotifications({
+              productKey: _notifProductKey,
+              applicationId,
+              fromState: _notifFrom,
+              toState: _notifTo,
+            });
+          } catch (err) {
+            console.error('[SUBMIT] Notification dispatch failed:', err);
+          }
+        });
+      }
+
       // Audit log after successful transaction commit
       await audit({
         actorId: req.user!.id,
@@ -351,6 +435,9 @@ router.get('/:id', requireAuth, async (req, res) => {
       ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
       meta: { requestId: req.id },
     });
+
+    const correctionsLimit = await readCorrectionsLimit();
+
     return res.json({
       application: {
         id: app.id,
@@ -362,6 +449,9 @@ router.get('/:id', requireAuth, async (req, res) => {
         createdAt: app.created_at,
         updatedAt: app.updated_at,
         submittedAt: app.submitted_at,
+        correctionCount: Number(app.correction_count ?? 0),
+        correctionsLimit,
+        cisNumber: app.cisNumber ?? null,
         answers: answersObj
       }
     });

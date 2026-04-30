@@ -42,16 +42,39 @@ export async function getApplicationProductInfo(applicationId: number) {
 }
 
 /**
- * Get application with status - id, product_id, status, application_type
+ * Get application with status - id, product_id, status, application_type, correction_count
  */
 export async function getApplicationWithStatus(applicationId: number) {
 	return runQuery<any>(
-		`SELECT a.id, a.product_id, wi.current_state AS status, a.application_type
+		`SELECT a.id, a.product_id, wi.current_state AS status, a.application_type, a.correction_count
 		 FROM applications a
 		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		 WHERE a.id = @0`,
 		[applicationId]
 	);
+}
+
+/**
+ * Increment the correction_count for an application by 1.
+ * Use within a transaction (qr) when called from a workflow transition
+ * so the bump is atomic with the state change.
+ */
+export async function incrementCorrectionCount(applicationId: number | string, qr?: QueryRunner) {
+	const sql = 'UPDATE applications SET correction_count = correction_count + 1 WHERE id = @0';
+	return runQuery<any>(sql, [applicationId], qr);
+}
+
+/**
+ * Read the current correction_count for an application.
+ * Returns 0 when the application does not exist or the column is null
+ * (e.g., legacy rows pre-migration default backfill).
+ */
+export async function getCorrectionCount(applicationId: number | string): Promise<number> {
+	const rows = await runQuery<Array<{ correction_count: number | null }>>(
+		'SELECT TOP 1 correction_count FROM applications WHERE id = @0',
+		[applicationId]
+	);
+	return Number(rows[0]?.correction_count ?? 0);
 }
 
 /**
@@ -173,7 +196,7 @@ export async function getApplicationProductId(applicationId: number | string): P
  */
 export async function getApplicationByIdWithProduct(applicationId: number): Promise<any[]> {
 	const sql = `
-		SELECT 
+		SELECT
 			a.id,
 			a.user_id,
 			a.product_id,
@@ -181,11 +204,19 @@ export async function getApplicationByIdWithProduct(applicationId: number): Prom
 			a.created_at,
 			a.updated_at,
 			a.submitted_at,
+			a.correction_count,
 			p.key_slug as productKey,
-			p.name as productName
+			p.name as productName,
+			ident.cis_number AS cisNumber
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id
+		OUTER APPLY (
+			SELECT TOP 1 cis_number
+			FROM identities
+			WHERE user_id = a.user_id
+			ORDER BY id DESC
+		) ident
 		WHERE a.id = @0
 	`;
 	return runQuery<any[]>(sql, [applicationId]);
@@ -244,7 +275,16 @@ function buildAgentAppsWhere(
 		paramIndex++;
 	}
 
-	where += ` AND NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED') AND a.created_at < DATEADD(day, -30, GETDATE()))`;
+	if (filters?.status === 'CANCELLED') {
+		// When explicitly requesting CANCELLED, show all regardless of age
+		// (don't apply the terminal-hide clause)
+	} else {
+		// Default: exclude CANCELLED entirely; hide other old terminal states after 30 days
+		if (!filters?.status) {
+			where += ` AND (wi.current_state IS NULL OR wi.current_state <> 'CANCELLED')`;
+		}
+		where += ` AND NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED') AND a.created_at < DATEADD(day, -30, GETDATE()))`;
+	}
 
 	return { where, params, paramIndex };
 }
@@ -370,24 +410,32 @@ export async function createAgentApplication(params: {
  */
 export async function getApplicationByIdWithClientInfo(applicationId: number, agentId: number | string): Promise<any[]> {
 	return runQuery<any>(
-		`SELECT 
-			a.id, 
-			a.user_id, 
-			a.product_id, 
-			wi.current_state AS status, 
-			a.created_by_agent_id, 
-			a.application_type, 
-			CONVERT(VARCHAR(33), a.created_at, 127) as created_at, 
-			CONVERT(VARCHAR(33), a.updated_at, 127) as updated_at, 
+		`SELECT
+			a.id,
+			a.user_id,
+			a.product_id,
+			wi.current_state AS status,
+			a.created_by_agent_id,
+			a.application_type,
+			a.correction_count,
+			CONVERT(VARCHAR(33), a.created_at, 127) as created_at,
+			CONVERT(VARCHAR(33), a.updated_at, 127) as updated_at,
 			CONVERT(VARCHAR(33), a.submitted_at, 127) as submitted_at,
-			p.name as product_name, 
+			p.name as product_name,
 			p.key_slug as product_key,
-			u.email as client_email, 
-			u.cell_phone as client_phone
+			u.email as client_email,
+			u.cell_phone as client_phone,
+			ident.cis_number AS cis_number
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id
 		LEFT JOIN users u ON u.id = a.user_id
+		OUTER APPLY (
+			SELECT TOP 1 cis_number
+			FROM identities
+			WHERE user_id = a.user_id
+			ORDER BY id DESC
+		) ident
 		WHERE a.id = @0 AND a.created_by_agent_id = @1`,
 		[applicationId, agentId]
 	);
@@ -396,7 +444,14 @@ export async function getApplicationByIdWithClientInfo(applicationId: number, ag
 /**
  * Get applications by client ID (for agent)
  */
-export async function getApplicationsByClientId(agentId: number | string, clientId: number | string): Promise<any[]> {
+export async function getApplicationsByClientId(
+	agentId: number | string,
+	clientId: number | string,
+	includeCancelled = false
+): Promise<any[]> {
+	const cancelledClause = includeCancelled
+		? ''
+		: `AND (wi.current_state IS NULL OR wi.current_state <> 'CANCELLED')`;
 	return runQuery<any>(
 		`SELECT 
 			a.id,
@@ -412,7 +467,7 @@ export async function getApplicationsByClientId(agentId: number | string, client
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
-		WHERE a.created_by_agent_id = @0 AND a.user_id = @1
+		WHERE a.created_by_agent_id = @0 AND a.user_id = @1 ${cancelledClause}
 		ORDER BY a.created_at DESC`,
 		[agentId, clientId]
 	);
@@ -889,6 +944,12 @@ export async function listUserApplications(
 			params = [userId, 'APPROVED', 'OFFERED', offset, limit];
 			offsetParamIndex = 3;
 			sizeParamIndex = 4;
+		} else if (status === 'CANCELLED') {
+			// When explicitly requesting CANCELLED, show all (no 30-day age hide)
+			where = 'a.user_id=@0 AND wi.current_state=@1 AND a.application_type=\'USER\'';
+			params = [userId, status, offset, limit];
+			offsetParamIndex = 2;
+			sizeParamIndex = 3;
 		} else {
 			where = 'a.user_id=@0 AND wi.current_state=@1 AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'OFFER_REJECTED\', \'CREDIT_DECLINED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
 			params = [userId, status, offset, limit];
@@ -896,7 +957,8 @@ export async function listUserApplications(
 			sizeParamIndex = 3;
 		}
 	} else {
-		where = 'a.user_id=@0 AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'OFFER_REJECTED\', \'CREDIT_DECLINED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
+		// Default: exclude CANCELLED entirely (only show on explicit request via status=CANCELLED)
+		where = 'a.user_id=@0 AND a.application_type=\'USER\' AND (wi.current_state IS NULL OR wi.current_state <> \'CANCELLED\') AND NOT (wi.current_state IN (\'COMPLETED\', \'OFFER_REJECTED\', \'CREDIT_DECLINED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
 		params = [userId, offset, limit];
 		offsetParamIndex = 1;
 		sizeParamIndex = 2;
@@ -935,7 +997,8 @@ export async function countUserApplications(userId: number | string, status?: st
 			params = [userId, status];
 		}
 	} else {
-		where = 'a.user_id=@0 AND a.application_type=\'USER\'';
+		// Default: exclude CANCELLED (only returned on explicit status=CANCELLED request)
+		where = 'a.user_id=@0 AND a.application_type=\'USER\' AND (wi.current_state IS NULL OR wi.current_state <> \'CANCELLED\')';
 		params = [userId];
 	}
 	
@@ -1214,14 +1277,16 @@ export async function getApplicationsWithStatusFilter(
 	
 	// Build status filter
 	let statusFilter: string;
+	const isExplicitlyCancelled = statuses && statuses.length === 1 && statuses[0] === 'CANCELLED';
 	if (statuses && statuses.length > 0) {
 		const statusPlaceholders = statuses.map((_, i) => `@${params.length + i}`).join(',');
 		statuses.forEach(s => params.push(s));
 		statusFilter = `wi.current_state IN (${statusPlaceholders})`;
 	} else {
-		// Default: exclude APPLICATION (was DRAFT)
+		// Default: exclude APPLICATION (draft) and CANCELLED
 		params.push('APPLICATION');
-		statusFilter = `wi.current_state <> @${params.length - 1}`;
+		params.push('CANCELLED');
+		statusFilter = `wi.current_state NOT IN (@${params.length - 2}, @${params.length - 1})`;
 	}
 	
 	let whereSql = `WHERE ${statusFilter}`;
@@ -1246,8 +1311,10 @@ export async function getApplicationsWithStatusFilter(
 		whereSql += ` AND 1=0`;
 	}
 	
-	// Hide completed applications older than 30 days
-	whereSql += ` AND NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED') AND a.updated_at < DATEADD(day, -30, GETDATE()))`;
+	// Hide other terminal applications older than 30 days (not CANCELLED — handled above)
+	if (!isExplicitlyCancelled) {
+		whereSql += ` AND NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED') AND a.updated_at < DATEADD(day, -30, GETDATE()))`;
+	}
 	
 	const offsetIdx = params.length;
 	params.push(offset);
@@ -1292,9 +1359,10 @@ export async function countApplicationsWithStatusFilter(
 		statuses.forEach(s => params.push(s));
 		statusFilter = `wi.current_state IN (${statusPlaceholders})`;
 	} else {
-		// Default: exclude APPLICATION (was DRAFT)
+		// Default: exclude APPLICATION (draft) and CANCELLED
 		params.push('APPLICATION');
-		statusFilter = `wi.current_state <> @${params.length - 1}`;
+		params.push('CANCELLED');
+		statusFilter = `wi.current_state NOT IN (@${params.length - 2}, @${params.length - 1})`;
 	}
 	
 	let whereSql = `WHERE ${statusFilter}`;
@@ -1343,6 +1411,7 @@ export async function getApplicationFullWithIdentity(applicationId: number) {
 			CONVERT(VARCHAR(33), a.created_at, 127) as created_at,
 			CONVERT(VARCHAR(33), a.updated_at, 127) as updated_at,
 			CONVERT(VARCHAR(33), a.submitted_at, 127) as submitted_at,
+			a.correction_count,
 			p.key_slug as product_key, p.name as product_name,
 			u.email as user_email, u.cell_phone as user_cell_phone,
 			u.kyc_status,
@@ -1383,6 +1452,7 @@ export async function getAgentApplicationFullWithIdentity(applicationId: number)
 			CONVERT(VARCHAR(33), a.created_at, 127) as created_at,
 			CONVERT(VARCHAR(33), a.updated_at, 127) as updated_at,
 			CONVERT(VARCHAR(33), a.submitted_at, 127) as submitted_at,
+			a.correction_count,
 			p.key_slug as product_key, p.name as product_name,
 			u.email as user_email, u.cell_phone as user_cell_phone,
 			u.kyc_status,
@@ -1922,7 +1992,7 @@ export async function getSubmittedApplicationsWithFilters(
 	size: number
 ) {
 	const params: any[] = [];
-	// Default: show all non-draft applications (exclude APPLICATION/in-progress state only)
+	// Default: exclude APPLICATION (draft) and CANCELLED; show CANCELLED only when explicitly requested
 	const whereClauses: string[] = ["wi.current_state <> 'APPLICATION'"];
 	let paramIdx = 0;
 	
@@ -1930,6 +2000,9 @@ export async function getSubmittedApplicationsWithFilters(
 		whereClauses.push(`wi.current_state = @${paramIdx}`);
 		params.push(filters.status);
 		paramIdx++;
+	} else {
+		// No explicit status requested: hide CANCELLED from default view
+		whereClauses.push("wi.current_state <> 'CANCELLED'");
 	}
 	
 	if (filters.productKey) {
@@ -1982,8 +2055,10 @@ export async function getSubmittedApplicationsWithFilters(
 		whereClauses.push('1=0');
 	}
 	
-	// Hide completed applications older than 30 days
-	whereClauses.push(`NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED') AND COALESCE(a.submitted_at, a.created_at) < DATEADD(day, -30, GETDATE()))`);
+	// Hide other terminal applications older than 30 days (not CANCELLED — handled above)
+	if (filters.status !== 'CANCELLED') {
+		whereClauses.push(`NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED') AND COALESCE(a.submitted_at, a.created_at) < DATEADD(day, -30, GETDATE()))`);
+	}
 	
 	params.push(offset, size);
 	
@@ -2026,7 +2101,7 @@ export async function countSubmittedApplicationsWithFilters(filters: {
 	authorizedProductIds?: string[];
 }) {
 	const params: any[] = [];
-	// Default: show all non-draft applications (exclude APPLICATION/in-progress state only)
+	// Default: exclude APPLICATION (draft) and CANCELLED; show CANCELLED only when explicitly requested
 	const whereClauses: string[] = ["wi.current_state <> 'APPLICATION'"];
 	let paramIdx = 0;
 	
@@ -2034,6 +2109,9 @@ export async function countSubmittedApplicationsWithFilters(filters: {
 		whereClauses.push(`wi.current_state = @${paramIdx}`);
 		params.push(filters.status);
 		paramIdx++;
+	} else {
+		// No explicit status requested: hide CANCELLED from default count
+		whereClauses.push("wi.current_state <> 'CANCELLED'");
 	}
 	
 	if (filters.productKey) {
@@ -2094,4 +2172,478 @@ export async function countSubmittedApplicationsWithFilters(filters: {
 		LEFT JOIN products p ON p.id = a.product_id
 		WHERE ${whereClauses.join(' AND ')}
 	`, params);
+}
+
+/**
+ * Select applications for a scheduled batch SFTP export.
+ *
+ * Returns a denormalized row per application with the joined user/product
+ * fields. Ordered by submitted_at ASC, id ASC so that watermarking
+ * (last_exported_submitted_at) is deterministic across runs.
+ *
+ * `productKey` filters by `products.key_slug`. `statusList` filters by
+ * `workflow_instances.current_state` - if empty, no status filter is applied.
+ * `sinceSubmittedAt` (exclusive) drives INCREMENTAL/WINDOW modes; pass null
+ * for SNAPSHOT/first-INCREMENTAL run.
+ */
+export async function selectApplicationsForBatchExport(opts: {
+	productKey: string;
+	statusList: string[];
+	sinceSubmittedAt: Date | null;
+	untilSubmittedAt: Date | null;
+	limit: number;
+}): Promise<Array<{
+	application_id: string;
+	user_id: string | null;
+	user_email: string | null;
+	user_first_name: string | null;
+	user_last_name: string | null;
+	user_full_name: string | null;
+	user_cell_phone: string | null;
+	user_id_number: string | null;
+	product_key: string | null;
+	product_name: string | null;
+	status: string | null;
+	application_type: string | null;
+	submitted_at: Date | null;
+	created_at: Date;
+	updated_at: Date | null;
+}>> {
+	const params: SqlParams = [];
+	const where: string[] = ['p.key_slug = @0'];
+	params.push(opts.productKey);
+
+	if (opts.statusList.length > 0) {
+		const placeholders = opts.statusList.map((s) => {
+			params.push(s);
+			return `@${params.length - 1}`;
+		});
+		where.push(`wi.current_state IN (${placeholders.join(',')})`);
+	}
+
+	if (opts.sinceSubmittedAt) {
+		where.push(`a.submitted_at > @${params.length}`);
+		params.push(opts.sinceSubmittedAt);
+	}
+	if (opts.untilSubmittedAt) {
+		where.push(`a.submitted_at <= @${params.length}`);
+		params.push(opts.untilSubmittedAt);
+	}
+
+	// Always require submitted_at to be set so SNAPSHOT/INCREMENTAL only sees
+	// actually submitted applications - drafts have submitted_at IS NULL.
+	where.push('a.submitted_at IS NOT NULL');
+
+	const sql = `
+		SELECT TOP (${Math.max(1, Math.min(opts.limit, 50000))})
+		       a.id AS application_id,
+		       a.user_id,
+		       u.email AS user_email,
+		       u.first_name AS user_first_name,
+		       u.last_name AS user_last_name,
+		       LTRIM(RTRIM(CONCAT(ISNULL(u.first_name, ''), ' ', ISNULL(u.last_name, '')))) AS user_full_name,
+		       u.cell_phone AS user_cell_phone,
+		       i.id_number AS user_id_number,
+		       p.key_slug AS product_key,
+		       p.name AS product_name,
+		       wi.current_state AS status,
+		       a.application_type,
+		       a.submitted_at,
+		       a.created_at,
+		       a.updated_at
+		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		LEFT JOIN users u ON u.id = a.user_id
+		LEFT JOIN identities i ON i.user_id = u.id
+		LEFT JOIN products p ON p.id = a.product_id
+		WHERE ${where.join(' AND ')}
+		ORDER BY a.submitted_at ASC, a.id ASC
+	`;
+
+	return runQuery(sql, params);
+}
+
+/**
+ * Wide denormalized batch select used by the scheduled SFTP export.
+ *
+ * Adds joined columns from:
+ *   - identities (one row per user)
+ *   - addresses (primary RESIDENTIAL + primary POSTAL via OUTER APPLY)
+ *   - employment_details (latest row via OUTER APPLY)
+ *   - kyc_sessions + liveness_verifications + latest selfie_comparison
+ *
+ * Multi-row tables (addresses, employment_details, selfie_comparisons) are
+ * collapsed to a single "current" row per application so the CSV stays flat.
+ * Columns are explicitly aliased with prefixes (identity_*, residential_*,
+ * postal_*, employment_*, kyc_*, liveness_*, latest_selfie_*, user_*, product_id)
+ * so the JS row object is unambiguous.
+ *
+ * The same filtering / ordering / paging contract as `selectApplicationsForBatchExport`
+ * (kept side-by-side so per-row exports can keep using the lighter query if
+ * they need it).
+ */
+export async function selectApplicationsForBatchExportV2(opts: {
+	productKey: string;
+	statusList: string[];
+	sinceSubmittedAt: Date | null;
+	untilSubmittedAt: Date | null;
+	limit: number;
+}): Promise<any[]> {
+	const params: SqlParams = [];
+	const where: string[] = ['p.key_slug = @0'];
+	params.push(opts.productKey);
+
+	if (opts.statusList.length > 0) {
+		const placeholders = opts.statusList.map((s) => {
+			params.push(s);
+			return `@${params.length - 1}`;
+		});
+		where.push(`wi.current_state IN (${placeholders.join(',')})`);
+	}
+
+	// Effective submitted_at = best-known "moment this app entered SUBMITTED",
+	// resilient to historical NULLs. Order:
+	//   1) applications.submitted_at (the canonical denormalized stamp)
+	//   2) earliest workflow_events row whose to_state = 'SUBMITTED' for this app
+	//   3) applications.updated_at (last-resort proxy)
+	// After the Phase 1+2 fixes this almost always reduces to (1); the rest is
+	// belt-and-braces for legacy rows and any future regression in the
+	// transition writers.
+	const effectiveSubmittedAtExpr = `COALESCE(
+		a.submitted_at,
+		(
+		  SELECT MIN(we.created_at)
+		  FROM workflow_events we
+		  INNER JOIN workflow_instances wi2 ON wi2.id = we.workflow_instance_id
+		  WHERE wi2.application_id = a.id
+		    AND we.to_state = 'SUBMITTED'
+		),
+		a.updated_at
+	)`;
+
+	if (opts.sinceSubmittedAt) {
+		where.push(`${effectiveSubmittedAtExpr} > @${params.length}`);
+		params.push(opts.sinceSubmittedAt);
+	}
+	if (opts.untilSubmittedAt) {
+		where.push(`${effectiveSubmittedAtExpr} <= @${params.length}`);
+		params.push(opts.untilSubmittedAt);
+	}
+
+	// Workflow source-of-truth: anything past APPLICATION counts as "submitted".
+	// This matches the admin "submitted applications" view definition and avoids
+	// the previous strict `submitted_at IS NOT NULL` filter which silently
+	// dropped rows whose stamp was missed by a writer loophole.
+	where.push("wi.current_state IS NOT NULL AND wi.current_state <> 'APPLICATION'");
+
+	const safeTop = Math.max(1, Math.min(opts.limit, 50000));
+
+	const sql = `
+		SELECT TOP (${safeTop})
+		       a.id                                          AS application_id,
+		       a.user_id                                     AS user_id,
+		       a.product_id                                  AS product_id,
+		       a.application_type                            AS application_type,
+		       a.submitted_at                                AS submitted_at,
+		       ${effectiveSubmittedAtExpr}                   AS effective_submitted_at,
+		       a.created_at                                  AS created_at,
+		       a.updated_at                                  AS updated_at,
+		       i.kyc_session_id                              AS kyc_session_id,
+
+		       p.key_slug                                    AS product_key,
+		       p.name                                        AS product_name,
+		       wi.current_state                              AS status,
+
+		       u.email                                       AS user_email,
+		       u.first_name                                  AS user_first_name,
+		       u.last_name                                   AS user_last_name,
+		       LTRIM(RTRIM(CONCAT(ISNULL(u.first_name, ''), ' ', ISNULL(u.last_name, '')))) AS user_full_name,
+		       u.cell_phone                                  AS user_cell_phone,
+		       u.kyc_status                                  AS user_kyc_status,
+		       u.kyc_passed_at                               AS user_kyc_passed_at,
+
+		       i.id_number                                   AS user_id_number,
+
+		       i.title                                       AS identity_title,
+		       i.first_name                                  AS identity_first_name,
+		       i.middle_name                                 AS identity_middle_name,
+		       i.last_name                                   AS identity_last_name,
+		       i.date_of_birth                               AS identity_date_of_birth,
+		       i.sex                                         AS identity_sex,
+		       i.nationality                                 AS identity_nationality,
+		       i.place_of_birth                              AS identity_place_of_birth,
+		       i.country_of_birth                            AS identity_country_of_birth,
+		       i.residence_status                            AS identity_residence_status,
+		       i.marital_status                              AS identity_marital_status,
+		       i.married_in_community_of_property            AS identity_married_in_community_of_property,
+		       i.spouse_first_name                           AS identity_spouse_first_name,
+		       i.spouse_last_name                            AS identity_spouse_last_name,
+		       i.spouse_id_number                            AS identity_spouse_id_number,
+		       i.spouse_date_of_birth                        AS identity_spouse_date_of_birth,
+		       i.qualification_level                         AS identity_qualification_level,
+		       i.has_multiple_citizenships                   AS identity_has_multiple_citizenships,
+		       i.is_us_citizen                               AS identity_is_us_citizen,
+		       i.has_foreign_tax_obligations                 AS identity_has_foreign_tax_obligations,
+		       i.compliance_details                          AS identity_compliance_details,
+		       i.id_type                                     AS identity_id_type,
+		       i.id_number                                   AS identity_id_number,
+		       i.cis_number                                  AS identity_cis_number,
+		       i.passport_issue_date                         AS identity_passport_issue_date,
+		       i.passport_expiry_date                        AS identity_passport_expiry_date,
+		       i.passport_issue_place                        AS identity_passport_issue_place,
+		       i.passport_issue_country                      AS identity_passport_issue_country,
+		       i.verification_source                         AS identity_verification_source,
+		       i.verified_at                                 AS identity_verified_at,
+		       i.verified_by_agent_id                        AS identity_verified_by_agent_id,
+		       i.confidence_score                            AS identity_confidence_score,
+
+		       ra.unit_number                                AS residential_unit_number,
+		       ra.building_name                              AS residential_building_name,
+		       ra.street_number                              AS residential_street_number,
+		       ra.street_name                                AS residential_street_name,
+		       ra.address_line_1                             AS residential_address_line_1,
+		       ra.address_line_2                             AS residential_address_line_2,
+		       ra.suburb                                     AS residential_suburb,
+		       ra.city                                       AS residential_city,
+		       ra.region                                     AS residential_region,
+		       ra.postal_code                                AS residential_postal_code,
+		       ra.country                                    AS residential_country,
+		       ra.is_primary                                 AS residential_is_primary,
+
+		       pa.unit_number                                AS postal_unit_number,
+		       pa.building_name                              AS postal_building_name,
+		       pa.street_number                              AS postal_street_number,
+		       pa.street_name                                AS postal_street_name,
+		       pa.address_line_1                             AS postal_address_line_1,
+		       pa.address_line_2                             AS postal_address_line_2,
+		       pa.suburb                                     AS postal_suburb,
+		       pa.city                                       AS postal_city,
+		       pa.region                                     AS postal_region,
+		       pa.postal_code                                AS postal_postal_code,
+		       pa.country                                    AS postal_country,
+		       pa.is_primary                                 AS postal_is_primary,
+
+		       ed.employment_status                          AS employment_status,
+		       ed.income_sources                             AS employment_income_sources,
+		       ed.occupation                                 AS employment_occupation,
+		       ed.designation                                AS employment_designation,
+		       ed.employer_name                              AS employment_employer_name,
+		       ed.income_frequency                           AS employment_income_frequency,
+		       ed.total_monthly_income                       AS employment_total_monthly_income,
+		       ed.married_in_community_of_property           AS employment_married_in_community_of_property,
+		       ed.srcfunds_salary                            AS employment_srcfunds_salary,
+		       ed.srcfunds_business                          AS employment_srcfunds_business,
+		       ed.srcfunds_investment                        AS employment_srcfunds_investment,
+		       ed.srcfunds_pension                           AS employment_srcfunds_pension,
+		       ed.srcfunds_other                             AS employment_srcfunds_other,
+		       ed.srcfunds_other_description                 AS employment_srcfunds_other_description,
+
+		       ks.session_id                                 AS kyc_session_external_id,
+		       ks.kind                                       AS kyc_kind,
+		       ks.document_type                              AS kyc_document_type,
+		       ks.status                                     AS kyc_status,
+		       ks.processed_at                               AS kyc_processed_at,
+		       ks.notes                                      AS kyc_notes,
+
+		       lv.aws_session_id                             AS liveness_aws_session_id,
+		       lv.status                                     AS liveness_status,
+		       lv.confidence_score                           AS liveness_confidence_score,
+		       lv.confidence_threshold                       AS liveness_confidence_threshold,
+		       lv.selfie_similarity                          AS liveness_selfie_similarity,
+		       lv.id_front_similarity                        AS liveness_id_front_similarity,
+		       lv.verified_at                                AS liveness_verified_at,
+
+		       sc.compared_to                                AS latest_selfie_compared_to,
+		       sc.similarity                                 AS latest_selfie_similarity,
+		       sc.threshold                                  AS latest_selfie_threshold,
+		       sc.passed                                     AS latest_selfie_passed
+		FROM applications a
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		LEFT JOIN users u              ON u.id = a.user_id
+		LEFT JOIN identities i         ON i.user_id = u.id
+		LEFT JOIN products p           ON p.id = a.product_id
+		LEFT JOIN kyc_sessions ks      ON ks.id = i.kyc_session_id
+		LEFT JOIN liveness_verifications lv ON lv.kyc_session_id = ks.id
+		OUTER APPLY (
+		  SELECT TOP 1 ra1.*
+		  FROM addresses ra1
+		  WHERE ra1.user_id = u.id AND ra1.address_type = 'RESIDENTIAL'
+		  ORDER BY ra1.is_primary DESC, ra1.created_at DESC
+		) ra
+		OUTER APPLY (
+		  SELECT TOP 1 pa1.*
+		  FROM addresses pa1
+		  WHERE pa1.user_id = u.id AND pa1.address_type = 'POSTAL'
+		  ORDER BY pa1.is_primary DESC, pa1.created_at DESC
+		) pa
+		OUTER APPLY (
+		  SELECT TOP 1 ed1.*
+		  FROM employment_details ed1
+		  WHERE ed1.user_id = u.id
+		  ORDER BY ed1.created_at DESC
+		) ed
+		OUTER APPLY (
+		  SELECT TOP 1 sc1.*
+		  FROM selfie_comparisons sc1
+		  WHERE sc1.kyc_session_id = ks.id
+		  ORDER BY sc1.id DESC
+		) sc
+		WHERE ${where.join(' AND ')}
+		ORDER BY ${effectiveSubmittedAtExpr} ASC, a.id ASC
+	`;
+
+	return runQuery<any[]>(sql, params);
+}
+
+/**
+ * Bulk fetch flat application_answers for many applications. Returns a
+ * Map<applicationId, Record<fieldKey, parsedValue>>. Field values that
+ * look like JSON are JSON.parsed; everything else is returned as-is.
+ */
+export async function fetchAnswersForApplications(
+	applicationIds: Array<number | string>
+): Promise<Map<string, Record<string, unknown>>> {
+	const out = new Map<string, Record<string, unknown>>();
+	if (!applicationIds || applicationIds.length === 0) return out;
+
+	const placeholders = applicationIds.map((_, idx) => `@${idx}`).join(',');
+	const rows = await runQuery<Array<{ application_id: string; field_key: string; field_value: string | null }>>(
+		`SELECT application_id, field_key, field_value
+		 FROM application_answers
+		 WHERE application_id IN (${placeholders})`,
+		applicationIds as SqlParams
+	);
+
+	for (const r of rows || []) {
+		const appId = String(r.application_id);
+		let bucket = out.get(appId);
+		if (!bucket) {
+			bucket = {};
+			out.set(appId, bucket);
+		}
+		bucket[r.field_key] = parseAnswerValue(r.field_value);
+	}
+
+	return out;
+}
+
+/**
+ * Bulk fetch section_data blobs for many applications and flatten them
+ * into the same Map<applicationId, Record<fieldKey, value>> shape.
+ *
+ * Section data is stored as a JSON object whose keys are field keys for
+ * that section; we spread those keys into the flat map. If a flat
+ * application_answer also exists for the same key the caller is expected
+ * to overlay it (caller responsibility - we only return the section view).
+ */
+export async function fetchSectionAnswersForApplications(
+	applicationIds: Array<number | string>
+): Promise<Map<string, Record<string, unknown>>> {
+	const out = new Map<string, Record<string, unknown>>();
+	if (!applicationIds || applicationIds.length === 0) return out;
+
+	const placeholders = applicationIds.map((_, idx) => `@${idx}`).join(',');
+	const rows = await runQuery<Array<{ application_id: string; section_key: string; section_data: string | null }>>(
+		`SELECT application_id, section_key, section_data
+		 FROM application_section_answers
+		 WHERE application_id IN (${placeholders})`,
+		applicationIds as SqlParams
+	);
+
+	for (const r of rows || []) {
+		const appId = String(r.application_id);
+		let bucket = out.get(appId);
+		if (!bucket) {
+			bucket = {};
+			out.set(appId, bucket);
+		}
+		// Always carry the raw section blob too so repeater columns
+		// (`<section_key>_items`) can pick it up.
+		const parsed = parseAnswerValue(r.section_data);
+		if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+			Object.assign(bucket, parsed as Record<string, unknown>);
+		}
+		bucket[`__section__${r.section_key}`] = parsed;
+	}
+
+	return out;
+}
+
+/**
+ * Aggregate risk_events per kyc_session for export. Returns a map of
+ * sessionId -> { count, maxScore, summary[] } so the export row can render
+ * three compact columns instead of joining the raw row stream.
+ */
+export async function fetchRiskAggregatesBySession(
+	sessionIds: Array<number | string>
+): Promise<Map<string, { count: number; maxScore: number; summary: Array<Record<string, unknown>> }>> {
+	const out = new Map<string, { count: number; maxScore: number; summary: Array<Record<string, unknown>> }>();
+	if (!sessionIds || sessionIds.length === 0) return out;
+
+	const placeholders = sessionIds.map((_, idx) => `@${idx}`).join(',');
+	const rows = await runQuery<Array<{
+		kyc_session_id: string;
+		event_type: string;
+		risk_level: string;
+		risk_score: number | null;
+		resolved: boolean | number | null;
+		created_at: Date;
+	}>>(
+		`SELECT kyc_session_id, event_type, risk_level, risk_score, resolved, created_at
+		 FROM risk_events
+		 WHERE kyc_session_id IN (${placeholders})
+		 ORDER BY created_at DESC`,
+		sessionIds as SqlParams
+	);
+
+	for (const r of rows || []) {
+		const sid = String(r.kyc_session_id);
+		let agg = out.get(sid);
+		if (!agg) {
+			agg = { count: 0, maxScore: 0, summary: [] };
+			out.set(sid, agg);
+		}
+		agg.count += 1;
+		const score = Number(r.risk_score ?? 0);
+		if (Number.isFinite(score) && score > agg.maxScore) agg.maxScore = score;
+		agg.summary.push({
+			event_type: r.event_type,
+			risk_level: r.risk_level,
+			risk_score: score,
+			resolved: !!r.resolved,
+			created_at: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+		});
+	}
+
+	return out;
+}
+
+/**
+ * Best-effort JSON parse used by the answer fetchers. Treats a leading
+ * `{` / `[` / numeric / boolean string as parseable; otherwise returns the
+ * raw string. Mirrors the pattern in `applicationExportService.fetchApplicationData`.
+ */
+function parseAnswerValue(raw: string | null | undefined): unknown {
+	if (raw === null || raw === undefined) return null;
+	if (typeof raw !== 'string') return raw;
+	const trimmed = raw.trim();
+	if (trimmed === '') return '';
+	const first = trimmed.charAt(0);
+	const isJsonLike =
+		first === '{' ||
+		first === '[' ||
+		first === '"' ||
+		first === '-' ||
+		(first >= '0' && first <= '9') ||
+		trimmed === 'true' ||
+		trimmed === 'false' ||
+		trimmed === 'null';
+	if (isJsonLike) {
+		try {
+			return JSON.parse(trimmed);
+		} catch {
+			return raw;
+		}
+	}
+	return raw;
 }

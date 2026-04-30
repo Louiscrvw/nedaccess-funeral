@@ -175,16 +175,25 @@ export function SftpExportDetailsPage() {
 
             <Grid size={{ xs: 12, md: 6 }}>
               <Typography variant="subtitle2" color="text.secondary" gutterBottom>
-                Application ID
+                {exportDetails.isBatch ? 'Source' : 'Application ID'}
               </Typography>
-              <MuiLink
-                component={Link}
-                to={`/admin/applications/${exportDetails.applicationId}`}
-                underline="hover"
-                variant="body1"
-              >
-                {exportDetails.applicationId}
-              </MuiLink>
+              {exportDetails.applicationId ? (
+                <MuiLink
+                  component={Link}
+                  to={`/admin/applications/${exportDetails.applicationId}`}
+                  underline="hover"
+                  variant="body1"
+                >
+                  {exportDetails.applicationId}
+                </MuiLink>
+              ) : (
+                <Typography variant="body1">
+                  Scheduled batch export
+                  {typeof exportDetails.rowCount === 'number'
+                    ? ` (${exportDetails.rowCount} rows)`
+                    : ''}
+                </Typography>
+              )}
             </Grid>
 
             <Grid size={{ xs: 12, md: 6 }}>
@@ -192,7 +201,9 @@ export function SftpExportDetailsPage() {
                 Product
               </Typography>
               <Typography variant="body1">
-                {exportDetails.productKey.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase())}
+                {(exportDetails.productKey ?? '')
+                  .replace(/_/g, ' ')
+                  .replace(/\b\w/g, (l) => l.toUpperCase()) || '—'}
               </Typography>
             </Grid>
 
@@ -250,7 +261,9 @@ export function SftpExportDetailsPage() {
                 File Size
               </Typography>
               <Typography variant="body1">
-                {(exportDetails.fileSizeBytes / 1024 / 1024).toFixed(2)} MB
+                {exportDetails.fileSizeBytes != null
+                  ? `${(exportDetails.fileSizeBytes / 1024 / 1024).toFixed(2)} MB`
+                  : '—'}
               </Typography>
             </Grid>
 

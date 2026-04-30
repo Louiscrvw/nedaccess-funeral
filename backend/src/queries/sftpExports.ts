@@ -194,21 +194,50 @@ export async function listSftpExports(params: {
 		where += ` AND e.product_key = @${queryParams.length}`;
 		queryParams.push(params.productKey);
 	}
-	
-	const offsetIdx = queryParams.length;
-	const sizeIdx = queryParams.length + 1;
-	queryParams.push(params.offset, params.limit);
-	
+
+	// SQL Server requires `OFFSET ... FETCH NEXT ... ROWS ONLY` to receive an
+	// integer-typed argument. The mssql/tedious driver binds JS numbers as
+	// types that SQL Server rejects in this position ("Invalid usage of the
+	// option NEXT in the FETCH statement."). Both values are validated as
+	// numbers in the route layer; we coerce + clamp them here and inline
+	// them into the SQL string. No injection risk - they are guaranteed
+	// integers in a fixed range.
+	const safeOffset = Math.max(0, Math.trunc(Number(params.offset) || 0));
+	const safeLimit = Math.max(1, Math.min(1000, Math.trunc(Number(params.limit) || 20)));
+
 	const sql = `
-		SELECT e.*, a.user_id, u.email as user_email
+		SELECT
+			e.id,
+			e.application_id        AS [applicationId],
+			e.product_key           AS [productKey],
+			e.status,
+			e.csv_filename          AS [csvFilename],
+			e.zip_filename          AS [zipFilename],
+			e.remote_csv_path       AS [remoteCsvPath],
+			e.remote_zip_path       AS [remoteZipPath],
+			e.file_size_bytes       AS [fileSizeBytes],
+			e.attempt_count         AS [attemptCount],
+			e.max_attempts          AS [maxAttempts],
+			e.last_attempt_at       AS [lastAttemptAt],
+			e.next_retry_at         AS [nextRetryAt],
+			e.error_message         AS [errorMessage],
+			e.exported_at           AS [exportedAt],
+			e.created_at            AS [createdAt],
+			e.updated_at            AS [updatedAt],
+			e.schedule_id           AS [scheduleId],
+			e.is_batch              AS [isBatch],
+			e.row_count             AS [rowCount],
+			e.sftp_config_id        AS [sftpConfigId],
+			a.user_id               AS [userId],
+			u.email                 AS [userEmail]
 		FROM sftp_exports e
 		LEFT JOIN applications a ON e.application_id = a.id
 		LEFT JOIN users u ON a.user_id = u.id
 		WHERE ${where}
 		ORDER BY e.created_at DESC
-		OFFSET @${offsetIdx} ROWS FETCH NEXT @${sizeIdx} ROWS ONLY
+		OFFSET ${safeOffset} ROWS FETCH NEXT ${safeLimit} ROWS ONLY
 	`;
-	
+
 	return runQuery<any[]>(sql, queryParams);
 }
 
@@ -240,7 +269,31 @@ export async function countSftpExports(params: {
  */
 export async function getSftpExportById(exportId: string): Promise<any[]> {
 	const sql = `
-		SELECT e.*, a.user_id, u.email as user_email, c.name as config_name
+		SELECT
+			e.id,
+			e.application_id        AS [applicationId],
+			e.product_key           AS [productKey],
+			e.status,
+			e.csv_filename          AS [csvFilename],
+			e.zip_filename          AS [zipFilename],
+			e.remote_csv_path       AS [remoteCsvPath],
+			e.remote_zip_path       AS [remoteZipPath],
+			e.file_size_bytes       AS [fileSizeBytes],
+			e.attempt_count         AS [attemptCount],
+			e.max_attempts          AS [maxAttempts],
+			e.last_attempt_at       AS [lastAttemptAt],
+			e.next_retry_at         AS [nextRetryAt],
+			e.error_message         AS [errorMessage],
+			e.exported_at           AS [exportedAt],
+			e.created_at            AS [createdAt],
+			e.updated_at            AS [updatedAt],
+			e.schedule_id           AS [scheduleId],
+			e.is_batch              AS [isBatch],
+			e.row_count             AS [rowCount],
+			e.sftp_config_id        AS [sftpConfigId],
+			a.user_id               AS [userId],
+			u.email                 AS [userEmail],
+			c.name                  AS [configName]
 		FROM sftp_exports e
 		LEFT JOIN applications a ON e.application_id = a.id
 		LEFT JOIN users u ON a.user_id = u.id
@@ -354,4 +407,54 @@ export async function updateSftpConfiguration(params: {
 export async function deleteSftpConfiguration(configId: string): Promise<void> {
 	const sql = 'DELETE FROM sftp_configurations WHERE id = @0';
 	return runQuery<void>(sql, [configId]);
+}
+
+// ============================================================================
+// Batch (schedule-driven) export helpers
+// ============================================================================
+
+/**
+ * Insert an sftp_exports row representing a scheduled batch CSV upload.
+ * Unlike per-application exports this row has application_id NULL,
+ * is_batch=1, and a schedule_id pointing back at sftp_export_schedules.
+ */
+export async function insertBatchSftpExport(params: {
+	scheduleId: string;
+	productKey: string;
+	csvFilename: string;
+	maxAttempts: number;
+	rowCount: number;
+	sftpConfigId: string;
+}): Promise<{ id: string }[]> {
+	const sql = `INSERT INTO sftp_exports
+		(application_id, product_key, status, csv_filename, zip_filename,
+		 max_attempts, attempt_count, schedule_id, is_batch, row_count, sftp_config_id)
+		OUTPUT INSERTED.id
+		VALUES (NULL, @0, 'PENDING', @1, NULL, @2, 0, @3, 1, @4, @5)`;
+	return runQuery<{ id: string }[]>(sql, [
+		params.productKey,
+		params.csvFilename,
+		params.maxAttempts,
+		params.scheduleId,
+		params.rowCount,
+		params.sftpConfigId,
+	]);
+}
+
+/**
+ * Mark a batch export as successfully uploaded (no zip path - CSV-only).
+ */
+export async function markBatchSftpExportSuccess(params: {
+	exportId: string;
+	remoteCsvPath: string;
+	fileSize: number;
+}): Promise<void> {
+	const sql = `UPDATE sftp_exports
+		 SET status = 'SUCCESS',
+		     remote_csv_path = @0,
+		     file_size_bytes = @1,
+		     exported_at = GETUTCDATE(),
+		     updated_at = GETUTCDATE()
+		 WHERE id = @2`;
+	await runQuery<void>(sql, [params.remoteCsvPath, params.fileSize, params.exportId]);
 }

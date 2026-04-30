@@ -42,16 +42,27 @@ router.put('/api-configurations/:serviceKey/:environment/:configKey', wrap(async
     return;
   }
 
-  await upsertConfigValue({
-    serviceKey,
-    environment,
-    configKey,
-    configValue: String(value),
-    isSecret: isSecret ?? false,
-    description,
-    changedBy: req.user?.id ?? 'unknown',
-    changeReason,
-  });
+  try {
+    await upsertConfigValue({
+      serviceKey,
+      environment,
+      configKey,
+      configValue: String(value),
+      isSecret: isSecret ?? false,
+      description,
+      changedBy: req.user?.id ?? 'unknown',
+      changeReason,
+    });
+  } catch (err: any) {
+    if (String(err?.message || '').includes('SECRETS_ENC_KEY')) {
+      res.status(503).json({
+        error: 'config_encryption_not_configured',
+        message: 'Server is missing SECRETS_ENC_KEY; cannot store secret config values securely.',
+      });
+      return;
+    }
+    throw err;
+  }
 
   // Hot-reload the funeral service config when NEDBANK_FUNERAL is updated
   if (serviceKey === 'NEDBANK_FUNERAL') {

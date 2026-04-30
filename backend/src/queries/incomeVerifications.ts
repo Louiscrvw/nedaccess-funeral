@@ -31,32 +31,81 @@ export interface IncomeVerificationRow {
 }
 
 /**
+ * Build a SQL fragment + params that scope a query to the OPS user's
+ * authorized products. Pass `undefined` for "all products" (admin), `[]`
+ * for "no products" (defensive — yields `1=0`), or an array of product IDs.
+ *
+ * Use the returned `clause` inside an existing WHERE chain. The query MUST
+ * already join `applications a` and `agent_applications aa` (or aliases that
+ * match) so that `COALESCE(a.product_id, aa.product_id)` resolves.
+ */
+function buildProductScopeClause(
+  authorizedProductIds: string[] | undefined,
+  startIndex: number
+): { clause: string; params: SqlParams } {
+  if (authorizedProductIds === undefined) {
+    return { clause: '', params: [] };
+  }
+  if (authorizedProductIds.length === 0) {
+    return { clause: ' AND 1=0', params: [] };
+  }
+  const placeholders = authorizedProductIds
+    .map((_, i) => `@${startIndex + i}`)
+    .join(',');
+  return {
+    clause: ` AND COALESCE(a.product_id, aa.product_id) IN (${placeholders})`,
+    params: authorizedProductIds.slice(),
+  };
+}
+
+/**
  * Get verification by ID
+ *
+ * If `authorizedProductIds` is provided (OPS), the query joins applications
+ * and only returns the row when its underlying application is for one of
+ * the authorized products. Admins should pass `undefined` to skip filtering.
  */
 export async function getById(
   id: number,
+  authorizedProductIds?: string[],
   runner?: QueryRunner
 ): Promise<IncomeVerificationRow[]> {
-  const sql = `SELECT * FROM income_verifications WHERE id = @0`;
   const params: SqlParams = [id];
+  const scope = buildProductScopeClause(authorizedProductIds, params.length);
+  params.push(...scope.params);
+  const sql = `
+    SELECT iv.*
+    FROM income_verifications iv
+    LEFT JOIN applications a ON a.id = iv.application_id
+    LEFT JOIN agent_applications aa ON aa.id = iv.agent_application_id
+    WHERE iv.id = @0${scope.clause}
+  `;
   return runQuery<IncomeVerificationRow[]>(sql, params, runner);
 }
 
 /**
  * Get verification by application ID (most recent)
  * Supports both regular applications and agent applications
+ *
+ * If `authorizedProductIds` is provided (OPS), only returns the row when
+ * the underlying application's product is in the authorized list.
  */
 export async function getByApplicationId(
   applicationId: number,
+  authorizedProductIds?: string[],
   runner?: QueryRunner
 ): Promise<IncomeVerificationRow[]> {
-  const sql = `
-    SELECT TOP 1 * 
-    FROM income_verifications 
-    WHERE (application_id = @0 OR agent_application_id = @0)
-    ORDER BY created_at DESC
-  `;
   const params: SqlParams = [applicationId];
+  const scope = buildProductScopeClause(authorizedProductIds, params.length);
+  params.push(...scope.params);
+  const sql = `
+    SELECT TOP 1 iv.*
+    FROM income_verifications iv
+    LEFT JOIN applications a ON a.id = iv.application_id
+    LEFT JOIN agent_applications aa ON aa.id = iv.agent_application_id
+    WHERE (iv.application_id = @0 OR iv.agent_application_id = @0)${scope.clause}
+    ORDER BY iv.created_at DESC
+  `;
   return runQuery<IncomeVerificationRow[]>(sql, params, runner);
 }
 
@@ -81,6 +130,10 @@ export async function getAllByApplicationId(
 /**
  * List verifications with filters
  * Supports both regular applications and agent applications
+ *
+ * If `authorizedProductIds` is provided (OPS), restricts to rows whose
+ * underlying application is for one of the authorized products. Admins
+ * should pass `undefined` to skip filtering.
  */
 export async function list(
   filters: {
@@ -90,6 +143,7 @@ export async function list(
   },
   limit: number = 50,
   offset: number = 0,
+  authorizedProductIds?: string[],
   runner?: QueryRunner
 ): Promise<IncomeVerificationRow[]> {
   let sql = `
@@ -124,7 +178,14 @@ export async function list(
     params.push(filters.toDate);
     paramIndex++;
   }
-  
+
+  const scope = buildProductScopeClause(authorizedProductIds, paramIndex);
+  if (scope.clause) {
+    sql += scope.clause;
+    params.push(...scope.params);
+    paramIndex += scope.params.length;
+  }
+
   sql += ` ORDER BY iv.created_at DESC`;
   sql += ` OFFSET @${paramIndex} ROWS FETCH NEXT @${paramIndex + 1} ROWS ONLY`;
   params.push(offset, limit);
@@ -134,6 +195,9 @@ export async function list(
 
 /**
  * Count verifications with filters
+ *
+ * If `authorizedProductIds` is provided (OPS), restricts to rows whose
+ * underlying application is for one of the authorized products.
  */
 export async function count(
   filters: {
@@ -141,30 +205,43 @@ export async function count(
     fromDate?: Date;
     toDate?: Date;
   },
+  authorizedProductIds?: string[],
   runner?: QueryRunner
 ): Promise<{ count: number }[]> {
-  let sql = `SELECT COUNT(*) as count FROM income_verifications WHERE 1=1`;
+  let sql = `
+    SELECT COUNT(*) as count
+    FROM income_verifications iv
+    LEFT JOIN applications a ON a.id = iv.application_id
+    LEFT JOIN agent_applications aa ON aa.id = iv.agent_application_id
+    WHERE 1=1
+  `;
   const params: SqlParams = [];
   let paramIndex = 0;
   
   if (filters.status) {
-    sql += ` AND status = @${paramIndex}`;
+    sql += ` AND iv.status = @${paramIndex}`;
     params.push(filters.status);
     paramIndex++;
   }
   
   if (filters.fromDate) {
-    sql += ` AND created_at >= @${paramIndex}`;
+    sql += ` AND iv.created_at >= @${paramIndex}`;
     params.push(filters.fromDate);
     paramIndex++;
   }
   
   if (filters.toDate) {
-    sql += ` AND created_at <= @${paramIndex}`;
+    sql += ` AND iv.created_at <= @${paramIndex}`;
     params.push(filters.toDate);
     paramIndex++;
   }
-  
+
+  const scope = buildProductScopeClause(authorizedProductIds, paramIndex);
+  if (scope.clause) {
+    sql += scope.clause;
+    params.push(...scope.params);
+  }
+
   return runQuery<{ count: number }[]>(sql, params, runner);
 }
 
@@ -282,6 +359,7 @@ export async function getFlaggedCount(runner?: QueryRunner): Promise<{ count: nu
  */
 export async function getTransactionData(
   verificationId: number,
+  authorizedProductIds?: string[],
   runner?: QueryRunner
 ): Promise<{
   rawTableData: any[] | null;
@@ -291,6 +369,10 @@ export async function getTransactionData(
   extractedAverage: number;
   declaredIncome: number;
 }[]> {
+  const params: SqlParams = [verificationId];
+  const scope = buildProductScopeClause(authorizedProductIds, params.length);
+  params.push(...scope.params);
+
   const sql = `
     SELECT 
       iv.raw_table_data,
@@ -302,11 +384,13 @@ export async function getTransactionData(
       iv.document_ocr_id,
       ocr.kv_pairs
     FROM income_verifications iv
+    LEFT JOIN applications a ON a.id = iv.application_id
+    LEFT JOIN agent_applications aa ON aa.id = iv.agent_application_id
     LEFT JOIN document_ocr ocr ON ocr.id = iv.document_ocr_id
-    WHERE iv.id = @0
+    WHERE iv.id = @0${scope.clause}
   `;
   
-  const rows = await runQuery<any[]>(sql, [verificationId], runner);
+  const rows = await runQuery<any[]>(sql, params, runner);
   
   if (!rows || rows.length === 0) {
     return [];

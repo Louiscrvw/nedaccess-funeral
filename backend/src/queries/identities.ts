@@ -140,3 +140,17 @@ export async function getIdentityForProfile(userId: number | string): Promise<an
 	);
 }
 
+/**
+ * Backfill Nedbank CIS number on the user's latest identity row when not yet stored.
+ * No-op when `cis_number` already has a value.
+ */
+export async function setCisNumberIfMissing(userId: number | string, cisNumber: string): Promise<void> {
+	const trimmed = cisNumber.trim();
+	if (!trimmed) return;
+	await runQuery(
+		`UPDATE identities SET cis_number = @1, updated_at = GETUTCDATE()
+		 WHERE user_id = @0 AND (cis_number IS NULL OR cis_number = N'')`,
+		[userId, trimmed]
+	);
+}
+

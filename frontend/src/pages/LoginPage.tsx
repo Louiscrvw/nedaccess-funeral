@@ -130,10 +130,21 @@ export function LoginPage() {
       navigate('/change-password?required=true');
       return;
     }
-    
-    logger.navigation('Redirecting to dashboard after successful login');
+
     try { localStorage.setItem('formsCacheVersion', String(Date.now())); } catch {}
-    navigate('/dashboard');
+
+    // Role-based post-login routing.
+    // Admins and OPS go to the admin dashboard. OPS users are backoffice
+    // only and must NEVER land in the agent portal.
+    const roles: string[] = userData?.roles || [];
+    let nextRoute = '/dashboard';
+    if (roles.includes('admin') || roles.includes('ops')) {
+      nextRoute = '/admin/dashboard';
+    } else if (roles.includes('agent')) {
+      nextRoute = '/agent';
+    }
+    logger.navigation(`Redirecting to ${nextRoute} after successful login`, { roles });
+    navigate(nextRoute);
   };
   
   // Verify OTP

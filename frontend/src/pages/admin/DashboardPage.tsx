@@ -1,5 +1,5 @@
 import AdminLayout from '../../components/AdminLayout';
-import OpsDashboard from '../OpsDashboard';
+import OperationsDashboard from './OperationsDashboard';
 
 /**
  * Admin-accessible dashboard page — renders the full Operations Dashboard
@@ -8,7 +8,7 @@ import OpsDashboard from '../OpsDashboard';
 export default function DashboardPage() {
   return (
     <AdminLayout>
-      <OpsDashboard />
+      <OperationsDashboard />
     </AdminLayout>
   );
 }

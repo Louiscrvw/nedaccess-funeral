@@ -1058,6 +1058,26 @@ export async function getClientDetailsById(userId: number | string, agentId: num
 }
 
 /**
+ * Basic user row for agent client lookup payloads (used to assemble a hydrated
+ * profile from search + GET /agents/clients/:userId).
+ */
+export async function getUserForAgentClientLookup(userId: number | string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT TOP 1
+			id,
+			email,
+			cell_phone,
+			username,
+			onboarded_by_agent_id,
+			kyc_status,
+			created_at
+		FROM users
+		WHERE id = @0 AND deleted_at IS NULL`,
+		[userId]
+	);
+}
+
+/**
  * Get user by email/phone/idNumber (for agent client management)
  */
 export async function getUserForAgentClientManagement(params: {

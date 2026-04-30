@@ -1,7 +1,8 @@
 import { useParams, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { ApplicationsApi, AdminApi } from '../lib/api';
-import { Box, Typography, Stack, Divider, Chip, Card, CardContent, Button, Avatar, Tooltip, Container, Skeleton, Table, TableBody, TableRow, TableCell, Alert, AlertTitle } from '@mui/material';
+import { formatErrorMessage } from '../lib/errorUtils';
+import { Box, Typography, Stack, Divider, Chip, Card, CardContent, Button, Avatar, Tooltip, Container, Skeleton, Table, TableBody, TableRow, TableCell, Alert, AlertTitle, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions } from '@mui/material';
 import DescriptionIcon from '@mui/icons-material/Description';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -15,6 +16,7 @@ import { useEffect, useState } from 'react';
 import { getFormDefinition, getFieldLabel, getSectionTitle, getFieldDefinition, formatFieldValue, formatFieldKey } from '../lib/formFieldMapper';
 import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
 import { formatValueForDisplay, findFieldInForm, resolveSectionMeta } from '../lib/displayFormatters';
+import { RefreshButton } from '../components/RefreshButton';
 
 function renderValue(val: any) {
   if (val === null || val === undefined) return '-';
@@ -111,8 +113,33 @@ export default function SubmittedApplicationDetailPage() {
   const answers = data?.answers ?? {};
   const sections = data?.sections ?? {};
   const effectiveStatus = appDetails?.status || localStatus || 'SUBMITTED';
-  const productKey = appDetails?.product_key;
-  
+  const productKey = (appDetails as any)?.product_key || (appDetails as any)?.productKey;
+
+  // Corrections counter — exposed by GET /applications/:id and admin full endpoint.
+  const correctionCount = Number((appDetails as any)?.correctionCount ?? 0);
+  const correctionsLimit = Number((appDetails as any)?.correctionsLimit ?? 0);
+  const correctionsLimitReached = correctionsLimit > 0 && correctionCount >= correctionsLimit;
+  const correctionsLastChance = correctionsLimit > 0 && correctionCount === correctionsLimit - 1;
+  const [forceConfirmOpen, setForceConfirmOpen] = useState(false);
+
+  const forceSubmitMutation = useMutation({
+    mutationFn: async () => {
+      const { data } = await ApplicationsApi.submit(applicationId!, { force: true });
+      return data;
+    },
+    onSuccess: () => {
+      setForceConfirmOpen(false);
+      queryClient.invalidateQueries({ queryKey: ['applicationDetails', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['submittedState', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['workflowHistory', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['workflowActions', applicationId] });
+    },
+    onError: (err: any) => {
+      setForceConfirmOpen(false);
+      showError('Force Resubmit Failed', formatErrorMessage(err));
+    },
+  });
+
   // Combine loading states for critical data
   const isPageLoading = answersLoading || detailsLoading;
 
@@ -176,13 +203,39 @@ export default function SubmittedApplicationDetailPage() {
         ) : (
           <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={2}>
             <Typography variant="h4" sx={{ fontWeight: 700 }}>
-              {appDetails?.product_name || 'Application'} #{applicationId}
+              {(appDetails as any)?.product_name || (appDetails as any)?.productName || 'Application'} #{applicationId}
             </Typography>
-            <Chip 
-              label={getStatusLabel(effectiveStatus)} 
-              color={getStatusColor(effectiveStatus)} 
-              sx={{ fontWeight: 600, fontSize: '0.875rem', px: 1.5, height: 36 }}
-            />
+            <Stack direction="row" spacing={1} alignItems="center">
+              {correctionsLimit > 0 && correctionCount > 0 && (
+                <Tooltip title={`Application has been sent back for corrections ${correctionCount} of ${correctionsLimit} allowed times`}>
+                  <Chip
+                    label={`Corrections ${correctionCount}/${correctionsLimit}`}
+                    color={correctionsLimitReached ? 'error' : (correctionsLastChance ? 'warning' : 'default')}
+                    variant={correctionsLimitReached ? 'filled' : 'outlined'}
+                    sx={{ fontWeight: 600, fontSize: '0.8125rem', px: 1, height: 32 }}
+                  />
+                </Tooltip>
+              )}
+              <Chip
+                label={getStatusLabel(effectiveStatus)}
+                color={getStatusColor(effectiveStatus)}
+                sx={{ fontWeight: 600, fontSize: '0.875rem', px: 1.5, height: 36 }}
+              />
+              <RefreshButton
+                tooltip="Refresh application data"
+                size="medium"
+                onRefresh={async () => {
+                  await Promise.all([
+                    queryClient.invalidateQueries({ queryKey: ['applicationDetails', applicationId] }),
+                    queryClient.invalidateQueries({ queryKey: ['submittedState', applicationId] }),
+                    queryClient.invalidateQueries({ queryKey: ['submittedDocs', applicationId] }),
+                    queryClient.invalidateQueries({ queryKey: ['applicationOffer', applicationId] }),
+                    queryClient.invalidateQueries({ queryKey: ['workflowHistory', applicationId] }),
+                    queryClient.invalidateQueries({ queryKey: ['workflowActions', applicationId] }),
+                  ]);
+                }}
+              />
+            </Stack>
           </Stack>
         )}
       </Box>
@@ -230,10 +283,20 @@ export default function SubmittedApplicationDetailPage() {
             <>
               {/* Correction Required Banner */}
               {effectiveStatus === 'PENDING_CORRECTION' && (
-                <Alert severity="warning" sx={{ mb: 3 }} icon={<WarningAmberIcon />}>
-                  <AlertTitle sx={{ fontWeight: 700 }}>Corrections Required</AlertTitle>
+                <Alert
+                  severity={correctionsLimitReached ? 'error' : 'warning'}
+                  sx={{ mb: 3 }}
+                  icon={<WarningAmberIcon />}
+                >
+                  <AlertTitle sx={{ fontWeight: 700 }}>
+                    {correctionsLimitReached ? 'Corrections Limit Reached' : 'Corrections Required'}
+                  </AlertTitle>
                   <Typography variant="body2" paragraph sx={{ mb: 2 }}>
-                    Your application requires corrections based on income verification:
+                    {correctionsLimitReached
+                      ? `This application has been sent back for corrections ${correctionCount} times — the maximum allowed (${correctionsLimit}). Resubmissions are blocked. Please contact support or cancel and start a new application.`
+                      : correctionsLastChance
+                        ? `Your application requires corrections based on income verification. This is your last attempt — corrections used ${correctionCount} of ${correctionsLimit}.`
+                        : `Your application requires corrections based on income verification${correctionsLimit > 0 ? ` (corrections used ${correctionCount} of ${correctionsLimit})` : ''}:`}
                   </Typography>
                   {(() => {
                     try {
@@ -241,7 +304,7 @@ export default function SubmittedApplicationDetailPage() {
                       const verificationFlags = flagsAnswer ? JSON.parse(flagsAnswer) : [];
                       if (verificationFlags && verificationFlags.length > 0) {
                         return (
-                          <Box component="ul" sx={{ mt: 1, mb: 2, pl: 2, color: 'warning.dark' }}>
+                          <Box component="ul" sx={{ mt: 1, mb: 2, pl: 2, color: correctionsLimitReached ? 'error.dark' : 'warning.dark' }}>
                             {verificationFlags.map((flag: string, idx: number) => (
                               <Typography component="li" variant="body2" key={idx} sx={{ mb: 0.5 }}>
                                 {flag}
@@ -255,16 +318,52 @@ export default function SubmittedApplicationDetailPage() {
                     }
                     return null;
                   })()}
-                  <Button 
-                    variant="contained" 
-                    color="warning"
-                    onClick={() => navigate(`/applications/${applicationId}`)}
-                    sx={{ mt: 1 }}
-                  >
-                    Edit Application
-                  </Button>
+                  <Stack direction="row" spacing={1} sx={{ mt: 1 }} flexWrap="wrap">
+                    <Button
+                      variant="contained"
+                      color={correctionsLimitReached ? 'inherit' : 'warning'}
+                      onClick={() => navigate(`/applications/${applicationId}`)}
+                      disabled={correctionsLimitReached && !isAdminOrOps}
+                    >
+                      {correctionsLimitReached ? 'View Application' : 'Edit Application'}
+                    </Button>
+                    {isAdminOrOps && correctionsLimitReached && (
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        onClick={() => setForceConfirmOpen(true)}
+                      >
+                        Force Resubmit (Override)
+                      </Button>
+                    )}
+                  </Stack>
                 </Alert>
               )}
+
+              {/* Admin force-resubmit confirmation */}
+              <Dialog open={forceConfirmOpen} onClose={() => setForceConfirmOpen(false)}>
+                <DialogTitle>Override corrections limit?</DialogTitle>
+                <DialogContent>
+                  <DialogContentText>
+                    Application <strong>#{applicationId}</strong> has reached the configured corrections
+                    limit ({correctionCount}/{correctionsLimit}). Forcing a resubmit will be audit-logged
+                    against your account and bypass the global guard for this attempt only.
+                  </DialogContentText>
+                </DialogContent>
+                <DialogActions>
+                  <Button onClick={() => setForceConfirmOpen(false)} disabled={forceSubmitMutation.isPending}>
+                    Cancel
+                  </Button>
+                  <Button
+                    onClick={() => forceSubmitMutation.mutate()}
+                    color="error"
+                    variant="contained"
+                    disabled={forceSubmitMutation.isPending}
+                  >
+                    {forceSubmitMutation.isPending ? 'Submitting…' : 'Force Resubmit'}
+                  </Button>
+                </DialogActions>
+              </Dialog>
 
               {/* Offer Card - Show when application is in OFFERED state and awaiting decision */}
               {offerData && effectiveStatus === 'OFFERED' && (
@@ -345,6 +444,8 @@ export default function SubmittedApplicationDetailPage() {
                             queryClient.invalidateQueries({ queryKey: ['applicationOffer', applicationId] });
                             queryClient.invalidateQueries({ queryKey: ['submittedState', applicationId] });
                             queryClient.invalidateQueries({ queryKey: ['applicationDetails', applicationId] });
+                            queryClient.invalidateQueries({ queryKey: ['workflowHistory', applicationId] });
+                            queryClient.invalidateQueries({ queryKey: ['workflowActions', applicationId] });
                           } catch (err: any) {
                             showError('Accept Offer Failed', err.response?.data?.message || 'Failed to accept offer');
                           }
@@ -368,6 +469,8 @@ export default function SubmittedApplicationDetailPage() {
                             queryClient.invalidateQueries({ queryKey: ['applicationOffer', applicationId] });
                             queryClient.invalidateQueries({ queryKey: ['submittedState', applicationId] });
                             queryClient.invalidateQueries({ queryKey: ['applicationDetails', applicationId] });
+                            queryClient.invalidateQueries({ queryKey: ['workflowHistory', applicationId] });
+                            queryClient.invalidateQueries({ queryKey: ['workflowActions', applicationId] });
                           } catch (err: any) {
                             showError('Decline Offer Failed', err.response?.data?.message || 'Failed to decline offer');
                           }
@@ -643,7 +746,7 @@ export default function SubmittedApplicationDetailPage() {
                       Last Updated
                     </Typography>
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                      {appDetails?.updated_at ? formatDateTimeDMY(appDetails.updated_at) : '-'}
+                      {appDetails?.updatedAt ? formatDateTimeDMY(appDetails.updatedAt) : '-'}
                     </Typography>
                   </Box>
                   {effectiveStatus === 'OFFERED' && !offerData && (

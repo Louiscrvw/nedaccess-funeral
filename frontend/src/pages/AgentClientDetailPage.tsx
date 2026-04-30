@@ -16,7 +16,9 @@ import {
   TableCell,
   TableContainer,
   TableHead,
-  TableRow
+  TableRow,
+  FormControlLabel,
+  Switch,
 } from '@mui/material';
 import {
   ArrowBack,
@@ -70,14 +72,15 @@ export function AgentClientDetailPage() {
   const [applications, setApplications] = useState<ClientApplication[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [showCancelled, setShowCancelled] = useState(false);
 
   useEffect(() => {
     if (clientId) {
-      loadClientDetails();
+      loadClientDetails(showCancelled);
     }
-  }, [clientId]);
+  }, [clientId, showCancelled]);
 
-  const loadClientDetails = async () => {
+  const loadClientDetails = async (includeCancelled: boolean) => {
     if (!clientId) return;
 
     setLoading(true);
@@ -90,7 +93,7 @@ export function AgentClientDetailPage() {
       setClient(clientData);
 
       // Load client's applications using the new client-specific endpoint
-      const appsResponse = await AgentApi.getClientApplications(clientId);
+      const appsResponse = await AgentApi.getClientApplications(clientId, includeCancelled);
       const clientApps = Array.isArray(appsResponse.data) 
         ? appsResponse.data 
         : (appsResponse.data?.applications || []);
@@ -105,7 +108,7 @@ export function AgentClientDetailPage() {
       
       setApplications(mappedApps);
 
-      logger.agent('Client details loaded', { clientId, appCount: clientApps.length });
+      logger.agent('Client details loaded', { clientId, appCount: clientApps.length, includeCancelled });
     } catch (err: any) {
       logger.error('AGENT', 'Failed to load client details', { error: err, clientId });
       setError(err.response?.data?.message || 'Failed to load client details');
@@ -398,9 +401,22 @@ export function AgentClientDetailPage() {
 
       {/* Applications */}
       <Paper sx={{ p: 3 }}>
-        <Typography variant="h6" sx={{ mb: 2, fontWeight: 600 }}>
-          Applications ({applications.length})
-        </Typography>
+        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
+          <Typography variant="h6" sx={{ fontWeight: 600 }}>
+            Applications ({applications.length})
+          </Typography>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={showCancelled}
+                onChange={(e) => setShowCancelled(e.target.checked)}
+                size="small"
+              />
+            }
+            label="Show cancelled"
+            labelPlacement="start"
+          />
+        </Stack>
 
         {applications.length === 0 ? (
           <Box sx={{ textAlign: 'center', py: 4 }}>

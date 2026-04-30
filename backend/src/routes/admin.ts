@@ -2416,9 +2416,19 @@ router.get('/applications/:id/full', requireAuth, requireRole('admin', 'ops'), r
       capture: doc.capture_metadata ? JSON.parse(doc.capture_metadata) : null
     }));
     
+    // Resolve corrections limit so the admin UI can show count/limit chip
+    const { getIntegrationConfig } = await import('../services/integrationConfig');
+    const correctionsLimitRaw = await getIntegrationConfig('max_correction_cycles', 3);
+    const correctionsLimitParsed = Number(correctionsLimitRaw);
+    const correctionsLimit = Number.isFinite(correctionsLimitParsed) && correctionsLimitParsed > 0
+      ? correctionsLimitParsed
+      : 3;
+
     // Add addresses and employment to application object
     const applicationWithExtras = {
       ...appRows[0],
+      correctionCount: Number(appRows[0].correction_count ?? 0),
+      correctionsLimit,
       user: {
         addresses: addresses || [],
         employment: employment[0] || null,

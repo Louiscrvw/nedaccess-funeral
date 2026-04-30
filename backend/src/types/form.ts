@@ -71,7 +71,17 @@ export interface SectionApiConfig {
 export interface FieldBase {
   key: string;
   label: string;
+  /**
+   * Short, user-facing guidance copy rendered as MUI helperText under the input.
+   * Canonical key going forward. The frontend renderer also accepts the
+   * deprecated `helpText` and `help` aliases for backward compatibility while
+   * older product JSONs are being migrated.
+   */
+  helperText?: string;
+  /** @deprecated Use `helperText`. Still tolerated by the renderer during the migration window. */
   helpText?: string;
+  /** @deprecated Use `helperText`. Still tolerated by the renderer during the migration window. */
+  help?: string;
   placeholder?: string;
   type:
     | 'text'

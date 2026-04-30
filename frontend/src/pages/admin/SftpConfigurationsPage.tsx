@@ -1,12 +1,19 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AdminApi, type SftpConfiguration, type SftpConfigurationFormData } from '../../lib/api';
+import {
+  AdminApi,
+  type SftpConfiguration,
+  type SftpConfigurationFormData,
+  type SftpTestUploadStep,
+} from '../../lib/api';
 import AdminLayout from '../../components/AdminLayout';
 import {
   Box,
   Typography,
   Paper,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   Button,
   Table,
@@ -38,10 +45,15 @@ import {
   CheckCircle as CheckCircleIcon,
   CloudQueue as CloudQueueIcon,
   Security as SecurityIcon,
+  CloudUpload as CloudUploadIcon,
+  Cancel as CancelIcon,
+  Schedule as ScheduleIcon,
 } from '@mui/icons-material';
 import { formatDateTimeDMY } from '../../lib/date';
+import SftpSchedulesTab from './SftpSchedulesTab';
 
 export function SftpConfigurationsPage() {
+  const [tabValue, setTabValue] = useState<0 | 1>(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: string | null; name: string | null }>({
@@ -49,7 +61,13 @@ export function SftpConfigurationsPage() {
     id: null,
     name: null,
   });
-  const [testResult, setTestResult] = useState<{ configId: string; success: boolean; message: string } | null>(null);
+  const [testResult, setTestResult] = useState<{
+    configId: string;
+    kind: 'connection' | 'upload';
+    success: boolean;
+    message: string;
+    steps?: SftpTestUploadStep[];
+  } | null>(null);
   const [formData, setFormData] = useState<SftpConfigurationFormData>({
     name: '',
     productKey: null,
@@ -78,6 +96,29 @@ export function SftpConfigurationsPage() {
     },
   });
 
+  const productsQuery = useQuery({
+    queryKey: ['adminProducts'],
+    queryFn: async () => {
+      const { data } = await AdminApi.listProducts();
+      return (data.products || []) as Array<{ key_slug: string; name: string; is_active: boolean }>;
+    },
+  });
+
+  const productOptions = (productsQuery.data ?? []).filter((p) => p.is_active);
+  const productNameByKey = new Map<string, string>(
+    (productsQuery.data ?? []).map((p) => [p.key_slug, p.name])
+  );
+
+  // Map known backend error codes to friendly text so admins immediately see
+  // when a save failed because of an infra/env problem, not bad input.
+  const formatMutationError = (error: any, fallback: string): string => {
+    const code = error?.response?.data?.error;
+    if (code === 'sftp_encryption_not_configured') {
+      return 'SFTP credential storage is not configured on the server. Ask the platform team to set SECRETS_ENC_KEY in the backend environment, then redeploy.';
+    }
+    return error?.response?.data?.message || fallback;
+  };
+
   const createMutation = useMutation({
     mutationFn: (data: SftpConfigurationFormData) => AdminApi.createSftpConfiguration(data),
     onSuccess: () => {
@@ -88,7 +129,7 @@ export function SftpConfigurationsPage() {
       queryClient.invalidateQueries({ queryKey: ['sftpConfigurations'] });
     },
     onError: (error: any) => {
-      setError(error.response?.data?.message || 'Failed to create SFTP configuration');
+      setError(formatMutationError(error, 'Failed to create SFTP configuration'));
       setSuccess(null);
     },
   });
@@ -104,7 +145,7 @@ export function SftpConfigurationsPage() {
       queryClient.invalidateQueries({ queryKey: ['sftpConfigurations'] });
     },
     onError: (error: any) => {
-      setError(error.response?.data?.message || 'Failed to update SFTP configuration');
+      setError(formatMutationError(error, 'Failed to update SFTP configuration'));
       setSuccess(null);
     },
   });
@@ -127,6 +168,7 @@ export function SftpConfigurationsPage() {
     onSuccess: (response, configId) => {
       setTestResult({
         configId,
+        kind: 'connection',
         success: response.data.success,
         message: response.data.message || 'Connection successful',
       });
@@ -134,8 +176,31 @@ export function SftpConfigurationsPage() {
     onError: (error: any, configId) => {
       setTestResult({
         configId,
+        kind: 'connection',
         success: false,
         message: error.response?.data?.error || error.response?.data?.message || 'Connection test failed',
+      });
+    },
+  });
+
+  const testUploadMutation = useMutation({
+    mutationFn: (id: string) => AdminApi.testSftpUpload(id),
+    onSuccess: (response, configId) => {
+      setTestResult({
+        configId,
+        kind: 'upload',
+        success: response.data.success,
+        message: response.data.message || 'Upload test completed',
+        steps: response.data.steps,
+      });
+    },
+    onError: (error: any, configId) => {
+      setTestResult({
+        configId,
+        kind: 'upload',
+        success: false,
+        message: error.response?.data?.error || error.response?.data?.message || 'Upload test failed',
+        steps: error.response?.data?.steps,
       });
     },
   });
@@ -225,6 +290,11 @@ export function SftpConfigurationsPage() {
     testMutation.mutate(configId);
   };
 
+  const handleTestUpload = (configId: string) => {
+    setTestResult(null);
+    testUploadMutation.mutate(configId);
+  };
+
   const handleDelete = (id: string, name: string) => {
     setDeleteConfirm({ open: true, id, name });
   };
@@ -236,30 +306,53 @@ export function SftpConfigurationsPage() {
       <Box>
         <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
           <Typography variant="h5" sx={{ fontWeight: 600 }}>
-            SFTP Configurations
+            SFTP
           </Typography>
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={handleCreate}
-            sx={{ background: (t) => t.palette.gradients.primary }}
-          >
-            Add Configuration
-          </Button>
+          {tabValue === 0 && (
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={handleCreate}
+              sx={{ background: (t) => t.palette.gradients.primary }}
+            >
+              Add Configuration
+            </Button>
+          )}
         </Stack>
 
-        {error && (
+        <Paper sx={{ mb: 2 }}>
+          <Tabs
+            value={tabValue}
+            onChange={(_e, v) => setTabValue(v as 0 | 1)}
+            indicatorColor="primary"
+            textColor="primary"
+          >
+            <Tab icon={<CloudQueueIcon />} iconPosition="start" label="Configurations" />
+            <Tab icon={<ScheduleIcon />} iconPosition="start" label="Schedules" />
+          </Tabs>
+        </Paper>
+
+        {tabValue === 0 && error && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
             {error}
           </Alert>
         )}
 
-        {success && (
+        {tabValue === 0 && success && (
           <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess(null)}>
             {success}
           </Alert>
         )}
 
+        {tabValue === 1 && (
+          <SftpSchedulesTab
+            productOptions={productOptions}
+            productNameByKey={productNameByKey}
+            configurations={configurations}
+          />
+        )}
+
+        {tabValue === 0 && (
         <Paper>
           <TableContainer>
             <Table>
@@ -291,7 +384,8 @@ export function SftpConfigurationsPage() {
                   </TableRow>
                 ) : (
                   configurations.map((config: SftpConfiguration) => (
-                    <TableRow key={config.id}>
+                    <Fragment key={config.id}>
+                    <TableRow>
                       <TableCell>
                         <Stack direction="row" alignItems="center" spacing={1}>
                           <CloudQueueIcon color="primary" />
@@ -303,7 +397,7 @@ export function SftpConfigurationsPage() {
                       <TableCell>
                         {config.productKey ? (
                           <Typography variant="body2">
-                            {config.productKey.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase())}
+                            {productNameByKey.get(config.productKey) || config.productKey}
                           </Typography>
                         ) : (
                           <Typography variant="body2" color="text.secondary">
@@ -334,14 +428,24 @@ export function SftpConfigurationsPage() {
                       </TableCell>
                       <TableCell>
                         <Stack direction="row" spacing={1}>
-                          <Tooltip title="Test Connection">
+                          <Tooltip title="Test Connection (handshake only)">
                             <IconButton
                               size="small"
                               onClick={() => handleTest(config.id)}
-                              disabled={testMutation.isPending}
+                              disabled={testMutation.isPending || testUploadMutation.isPending}
                               color="info"
                             >
                               <SecurityIcon />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Test Upload (write/verify/delete probe file)">
+                            <IconButton
+                              size="small"
+                              onClick={() => handleTestUpload(config.id)}
+                              disabled={testMutation.isPending || testUploadMutation.isPending}
+                              color="info"
+                            >
+                              <CloudUploadIcon />
                             </IconButton>
                           </Tooltip>
                           <Tooltip title="Edit">
@@ -360,23 +464,71 @@ export function SftpConfigurationsPage() {
                             </IconButton>
                           </Tooltip>
                         </Stack>
-                        {testResult && testResult.configId === config.id && (
-                          <Alert
-                            severity={testResult.success ? 'success' : 'error'}
-                            sx={{ mt: 1 }}
-                            onClose={() => setTestResult(null)}
-                          >
-                            {testResult.message}
-                          </Alert>
-                        )}
                       </TableCell>
                     </TableRow>
+                    {testResult && testResult.configId === config.id && (
+                      <TableRow>
+                        <TableCell colSpan={7} sx={{ py: 1, borderBottom: 0 }}>
+                          <Alert
+                            severity={testResult.success ? 'success' : 'error'}
+                            sx={{ width: '100%' }}
+                            onClose={() => setTestResult(null)}
+                          >
+                            <Typography variant="body2" sx={{ fontWeight: 600, mb: testResult.steps?.length ? 1 : 0 }}>
+                              {testResult.kind === 'upload' ? 'Upload test' : 'Connection test'}
+                              {testResult.success ? ' succeeded' : ' failed'}: {testResult.message}
+                            </Typography>
+                            {testResult.steps && testResult.steps.length > 0 && (
+                              <Box
+                                sx={{
+                                  display: 'grid',
+                                  gridTemplateColumns: 'auto auto auto 1fr',
+                                  columnGap: 2,
+                                  rowGap: 0.5,
+                                  alignItems: 'center',
+                                  mt: 0.5,
+                                }}
+                              >
+                                {testResult.steps.map((s, idx) => (
+                                  <Fragment key={`${s.step}-${idx}`}>
+                                    {s.ok ? (
+                                      <CheckCircleIcon fontSize="small" color="success" />
+                                    ) : (
+                                      <CancelIcon fontSize="small" color="error" />
+                                    )}
+                                    <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                                      {s.step}
+                                    </Typography>
+                                    <Typography variant="body2" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+                                      {s.ms} ms
+                                    </Typography>
+                                    <Typography
+                                      variant="body2"
+                                      sx={{
+                                        color: 'text.secondary',
+                                        fontFamily: 'monospace',
+                                        fontSize: '0.8rem',
+                                        wordBreak: 'break-all',
+                                      }}
+                                    >
+                                      {s.detail || ''}
+                                    </Typography>
+                                  </Fragment>
+                                ))}
+                              </Box>
+                            )}
+                          </Alert>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    </Fragment>
                   ))
                 )}
               </TableBody>
             </Table>
           </TableContainer>
         </Paper>
+        )}
 
         {/* Create/Edit Dialog */}
         <Dialog
@@ -412,11 +564,21 @@ export function SftpConfigurationsPage() {
                   value={formData.productKey || ''}
                   onChange={(e) => setFormData({ ...formData, productKey: e.target.value || null })}
                   label="Product (Optional)"
+                  disabled={productsQuery.isLoading}
                 >
                   <MenuItem value="">All Products</MenuItem>
-                  <MenuItem value="funeral_cover">Funeral Cover</MenuItem>
-                  <MenuItem value="personal_loan">Personal Loan</MenuItem>
-                  <MenuItem value="outgoing_payment_order">Outgoing Payment Order</MenuItem>
+                  {productOptions.map((p) => (
+                    <MenuItem key={p.key_slug} value={p.key_slug}>
+                      {p.name}
+                    </MenuItem>
+                  ))}
+                  {/* Preserve legacy/inactive selections so editing an old config still shows its value */}
+                  {formData.productKey &&
+                    !productOptions.some((p) => p.key_slug === formData.productKey) && (
+                      <MenuItem value={formData.productKey}>
+                        {productNameByKey.get(formData.productKey) || formData.productKey}
+                      </MenuItem>
+                    )}
                 </Select>
               </FormControl>
 

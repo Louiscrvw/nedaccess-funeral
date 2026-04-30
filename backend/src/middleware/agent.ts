@@ -252,7 +252,9 @@ export function skipKycForAgents() {
   return requireKycOrSkipForAgents();
 }
 
-// Helper function to check if user is an agent
+// Helper function to check if user is an agent (or admin acting on behalf of one).
+// OPS users are explicitly excluded - they are backoffice users only and must not
+// be able to perform agent actions like client onboarding or KYC.
 export function isAgent(userRoles: string[]): boolean {
-  return userRoles.includes('agent') || userRoles.includes('admin') || userRoles.includes('ops');
+  return userRoles.includes('agent') || userRoles.includes('admin');
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -18,6 +18,10 @@ import {
   DialogContent,
   DialogActions,
   TextField,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
 } from '@mui/material';
 import {
   ArrowBack,
@@ -28,11 +32,12 @@ import {
   CheckCircle as CheckCircleIcon,
   ThumbDown as ThumbDownIcon,
 } from '@mui/icons-material';
-import { AgentApi, ApplicationsApi } from '../lib/api';
+import { AgentApi, ApplicationsApi, FuneralApi } from '../lib/api';
 import { formatDateDMY, formatDateTimeDMY } from '../lib/date';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import logger from '../lib/logger';
 import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
+import { RefreshButton } from '../components/RefreshButton';
 
 interface ApplicationDetail {
   id: string;
@@ -47,6 +52,10 @@ interface ApplicationDetail {
   productId: string;
   productName: string;
   productKey: string;
+  /** Number of times this application has been sent back to PENDING_CORRECTION. */
+  correctionCount?: number;
+  /** Configured global maximum (system_settings.max_correction_cycles). */
+  correctionsLimit?: number;
 }
 
 /** Align with POST /applications/:id/cancel — OFFERED uses accept/decline offer only */
@@ -68,8 +77,16 @@ export default function AgentApplicationDetailPage() {
   const { showSuccess, showError } = useNotificationHelpers();
   const queryClient = useQueryClient();
 
-  const [cancelDialog, setCancelDialog] = useState({ open: false, reason: '' });
+  const [cancelDialog, setCancelDialog] = useState<{
+    open: boolean;
+    reason: string;
+    /** Nedbank preset code when using funeral rejection list */
+    presetCode?: string;
+  }>({ open: false, reason: '' });
   const [isCancelling, setIsCancelling] = useState(false);
+  const [funeralCancelReasons, setFuneralCancelReasons] = useState<Array<{ code: string; description: string }>>([]);
+  const [funeralCancelReasonsLoading, setFuneralCancelReasonsLoading] = useState(false);
+  const [funeralCancelOtherDetail, setFuneralCancelOtherDetail] = useState('');
   const [offerDialog, setOfferDialog] = useState<{ open: boolean; decision: 'ACCEPT' | 'REJECT' | null }>({ open: false, decision: null });
   const [isRespondingToOffer, setIsRespondingToOffer] = useState(false);
 
@@ -82,6 +99,49 @@ export default function AgentApplicationDetailPage() {
     },
     enabled: !!id,
   });
+
+  useEffect(() => {
+    if (!cancelDialog.open) {
+      setFuneralCancelReasons([]);
+      setFuneralCancelOtherDetail('');
+      return;
+    }
+    const pk = appQuery.data?.productKey;
+    if (pk !== 'funeral_cover_tcs' && pk !== 'funeral_fixed') {
+      setFuneralCancelReasons([]);
+      setFuneralCancelReasonsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setFuneralCancelReasonsLoading(true);
+    FuneralApi.rejectionReasons('1')
+      .then((res) => {
+        if (cancelled) return;
+        const raw = res.data as any;
+        let rows: Array<{ code: string; description: string }> = [];
+        if (Array.isArray(raw?.rejectionReasons)) {
+          rows = raw.rejectionReasons.map((r: any) => ({
+            code: String(r.code ?? r.reasonId ?? ''),
+            description: String(r.description ?? r.reasonMessage ?? ''),
+          }));
+        } else if (Array.isArray(raw?.data)) {
+          rows = raw.data.map((r: any) => ({
+            code: String(r.reasonId ?? r.code ?? ''),
+            description: String(r.reasonMessage ?? r.description ?? ''),
+          }));
+        }
+        setFuneralCancelReasons(rows.filter((r) => r.code && r.description));
+      })
+      .catch(() => {
+        if (!cancelled) setFuneralCancelReasons([]);
+      })
+      .finally(() => {
+        if (!cancelled) setFuneralCancelReasonsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cancelDialog.open, appQuery.data?.productKey]);
 
   // Fetch application answers to get verification flags
   const answersQuery = useQuery({
@@ -117,18 +177,25 @@ export default function AgentApplicationDetailPage() {
 
   async function handleCancelApplication() {
     if (!id) return;
-    if (cancelDialog.reason.trim().length < 10) {
+    const isOtherPreset = cancelDialog.presetCode === '2147483647';
+    const finalReason = isOtherPreset
+      ? funeralCancelOtherDetail.trim()
+      : cancelDialog.reason.trim();
+    if (finalReason.length < 10) {
       showError('Cancellation reason must be at least 10 characters', 'validation');
       return;
     }
 
     setIsCancelling(true);
     try {
-      await AgentApi.cancelApplication(id, { reason: cancelDialog.reason.trim() });
+      await AgentApi.cancelApplication(id, { reason: finalReason });
       showSuccess('Application cancelled successfully', 'cancel');
       setCancelDialog({ open: false, reason: '' });
+      setFuneralCancelOtherDetail('');
       queryClient.invalidateQueries({ queryKey: ['agentApplication', id] });
       queryClient.invalidateQueries({ queryKey: ['agentApplications'] });
+      queryClient.invalidateQueries({ queryKey: ['workflowHistory', id] });
+      queryClient.invalidateQueries({ queryKey: ['workflowActions', id] });
       navigate('/agent'); // Navigate to agent dashboard after cancel
     } catch (error: any) {
       showError(error?.message || 'Failed to cancel application', 'cancel');
@@ -157,6 +224,8 @@ export default function AgentApplicationDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['agentApplicationOffer', id] });
       queryClient.invalidateQueries({ queryKey: ['agentApplication', id] });
       queryClient.invalidateQueries({ queryKey: ['agentApplications'] });
+      queryClient.invalidateQueries({ queryKey: ['workflowHistory', id] });
+      queryClient.invalidateQueries({ queryKey: ['workflowActions', id] });
       showSuccess(`Offer ${decision === 'ACCEPT' ? 'accepted' : 'rejected'} successfully`, 'offer');
     } catch (err: any) {
       showError(err?.response?.data?.message || `Failed to ${decision === 'ACCEPT' ? 'accept' : 'reject'} offer`, 'offer');
@@ -186,24 +255,53 @@ export default function AgentApplicationDetailPage() {
 
   const answers = answersQuery.data || {};
 
+  const correctionCount = Number(app.correctionCount ?? 0);
+  const correctionsLimit = Number(app.correctionsLimit ?? 0);
+  const correctionsLimitReached = correctionsLimit > 0 && correctionCount >= correctionsLimit;
+  const correctionsLastChance = correctionsLimit > 0 && correctionCount === correctionsLimit - 1;
+
   return (
     <Box sx={{ maxWidth: 800, mx: 'auto', p: 2 }}>
-      {/* Back Button */}
-          <Button
-        variant="outlined"
-            startIcon={<ArrowBack />}
-        onClick={() => navigate('/agent')}
-        sx={{ mb: 3 }}
-          >
-        Back to Applications
-          </Button>
+      {/* Back Button + Refresh */}
+      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 3 }}>
+        <Button
+          variant="outlined"
+          startIcon={<ArrowBack />}
+          onClick={() => navigate('/agent')}
+        >
+          Back to Applications
+        </Button>
+        <RefreshButton
+          tooltip="Refresh application data"
+          size="medium"
+          onRefresh={async () => {
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ['agentApplication', id] }),
+              queryClient.invalidateQueries({ queryKey: ['agentApplicationAnswers', id] }),
+              queryClient.invalidateQueries({ queryKey: ['agentApplicationOffer', id] }),
+              queryClient.invalidateQueries({ queryKey: ['workflowHistory', id] }),
+              queryClient.invalidateQueries({ queryKey: ['workflowActions', id] }),
+            ]);
+          }}
+        />
+      </Stack>
 
       {/* Correction Required Banner */}
       {app.status === 'PENDING_CORRECTION' && (
-        <Alert severity="warning" sx={{ mb: 3 }} icon={<WarningAmberIcon />}>
-          <AlertTitle sx={{ fontWeight: 700 }}>Corrections Required</AlertTitle>
+        <Alert
+          severity={correctionsLimitReached ? 'error' : 'warning'}
+          sx={{ mb: 3 }}
+          icon={<WarningAmberIcon />}
+        >
+          <AlertTitle sx={{ fontWeight: 700 }}>
+            {correctionsLimitReached ? 'Corrections Limit Reached' : 'Corrections Required'}
+          </AlertTitle>
           <Typography variant="body2" paragraph sx={{ mb: 2 }}>
-            This application requires corrections based on income verification:
+            {correctionsLimitReached
+              ? `This application has been sent back for corrections ${correctionCount} times — the maximum allowed (${correctionsLimit}). Resubmissions are blocked. Please contact the back office to cancel or reset the application.`
+              : correctionsLastChance
+                ? `This application requires corrections based on income verification. This is the last allowed correction cycle — corrections used ${correctionCount} of ${correctionsLimit}.`
+                : `This application requires corrections based on income verification${correctionsLimit > 0 ? ` (corrections used ${correctionCount} of ${correctionsLimit})` : ''}:`}
           </Typography>
           {(() => {
             try {
@@ -233,15 +331,18 @@ export default function AgentApplicationDetailPage() {
             return null;
           })()}
           <Typography variant="body2" sx={{ mb: 1, fontStyle: 'italic' }}>
-            Please review the application with your client and update the bank statement or application information as needed.
+            {correctionsLimitReached
+              ? 'No further resubmissions are possible. The back office (admin) will need to cancel or override this application.'
+              : 'Please review the application with your client and update the bank statement or application information as needed.'}
           </Typography>
-          <Button 
-            variant="contained" 
-            color="warning"
+          <Button
+            variant="contained"
+            color={correctionsLimitReached ? 'inherit' : 'warning'}
             onClick={() => navigate(`/agent/applications/${id}/edit`)}
+            disabled={correctionsLimitReached}
             sx={{ mt: 1 }}
           >
-            Edit Application
+            {correctionsLimitReached ? 'Edit Disabled' : 'Edit Application'}
           </Button>
         </Alert>
       )}
@@ -389,11 +490,21 @@ export default function AgentApplicationDetailPage() {
             Application #{app.id}
           </Typography>
         </Box>
-          <Chip
+          <Stack direction="row" spacing={1} alignItems="center">
+            {correctionsLimit > 0 && correctionCount > 0 && (
+              <Chip
+                label={`Corrections ${correctionCount}/${correctionsLimit}`}
+                color={correctionsLimitReached ? 'error' : (correctionsLastChance ? 'warning' : 'default')}
+                variant={correctionsLimitReached ? 'filled' : 'outlined'}
+                size="small"
+              />
+            )}
+            <Chip
               label={getStatusLabel(app.status)}
               color={getStatusColor(app.status)}
-            size="medium"
-          />
+              size="medium"
+            />
+          </Stack>
       </Box>
 
                 <Divider sx={{ my: 2 }} />
@@ -453,8 +564,11 @@ export default function AgentApplicationDetailPage() {
                   fullWidth
                   startIcon={<Edit />}
                   onClick={() => navigate(`/agent/applications/${id}/edit`)}
+                  disabled={app.status === 'PENDING_CORRECTION' && correctionsLimitReached}
                 >
-                  Continue Editing
+                  {app.status === 'PENDING_CORRECTION' && correctionsLimitReached
+                    ? 'Edit Disabled (Limit Reached)'
+                    : 'Continue Editing'}
                 </Button>
                 {canCancelApplication(app.status) && (
                   <Button
@@ -462,7 +576,7 @@ export default function AgentApplicationDetailPage() {
                     size="large"
                     fullWidth
                     color="error"
-                    onClick={() => setCancelDialog({ open: true, reason: '' })}
+                    onClick={() => setCancelDialog({ open: true, reason: '', presetCode: undefined })}
                   >
                     Cancel Application
                   </Button>
@@ -488,7 +602,7 @@ export default function AgentApplicationDetailPage() {
                     size="large"
                     fullWidth
                     color="error"
-                    onClick={() => setCancelDialog({ open: true, reason: '' })}
+                    onClick={() => setCancelDialog({ open: true, reason: '', presetCode: undefined })}
                   >
                     Cancel Application
                   </Button>
@@ -582,7 +696,10 @@ export default function AgentApplicationDetailPage() {
       {/* Cancel Dialog */}
       <Dialog
         open={cancelDialog.open}
-        onClose={() => !isCancelling && setCancelDialog({ open: false, reason: '' })}
+        onClose={() =>
+          !isCancelling &&
+          setCancelDialog({ open: false, reason: '' })
+        }
         maxWidth="sm"
         fullWidth
       >
@@ -591,28 +708,97 @@ export default function AgentApplicationDetailPage() {
           <Typography variant="body2" sx={{ mb: 2 }}>
             Are you sure you want to cancel this application? This action cannot be undone.
           </Typography>
-          <TextField
-            fullWidth
-            required
-            label="Reason for Cancellation"
-            placeholder="E.g., Client requested cancellation, duplicate application, etc."
-            value={cancelDialog.reason}
-            onChange={(e) => setCancelDialog((prev) => ({ ...prev, reason: e.target.value }))}
-            multiline
-            rows={3}
-            disabled={isCancelling}
-            helperText="Minimum 10 characters required"
-          />
+          {funeralCancelReasonsLoading && (
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+              <CircularProgress size={28} />
+            </Box>
+          )}
+          {!funeralCancelReasonsLoading && funeralCancelReasons.length > 0 ? (
+            <Stack spacing={2}>
+              <FormControl fullWidth required>
+                <InputLabel id="funeral-cancel-reason-label">Reason for cancellation</InputLabel>
+                <Select
+                  labelId="funeral-cancel-reason-label"
+                  label="Reason for cancellation"
+                  value={cancelDialog.presetCode ?? ''}
+                  onChange={(e) => {
+                    const code = String(e.target.value);
+                    const row = funeralCancelReasons.find((r) => r.code === code);
+                    const isOther = code === '2147483647';
+                    setCancelDialog({
+                      open: true,
+                      presetCode: code,
+                      reason: isOther ? '' : String(row?.description ?? ''),
+                    });
+                    if (!isOther) setFuneralCancelOtherDetail('');
+                  }}
+                  disabled={isCancelling}
+                >
+                  {funeralCancelReasons.map((r) => (
+                    <MenuItem key={r.code} value={r.code}>
+                      {r.description}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              {cancelDialog.presetCode === '2147483647' && (
+                <TextField
+                  fullWidth
+                  required
+                  label="Please provide details"
+                  placeholder="At least 10 characters"
+                  value={funeralCancelOtherDetail}
+                  onChange={(e) => setFuneralCancelOtherDetail(e.target.value)}
+                  multiline
+                  rows={3}
+                  disabled={isCancelling}
+                  helperText="Minimum 10 characters required"
+                />
+              )}
+            </Stack>
+          ) : (
+            !funeralCancelReasonsLoading && (
+              <TextField
+                fullWidth
+                required
+                label="Reason for Cancellation"
+                placeholder="E.g., Client requested cancellation, duplicate application, etc."
+                value={cancelDialog.reason}
+                onChange={(e) =>
+                  setCancelDialog((prev) => ({ ...prev, reason: e.target.value, presetCode: undefined }))
+                }
+                multiline
+                rows={3}
+                disabled={isCancelling}
+                helperText="Minimum 10 characters required"
+              />
+            )
+          )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setCancelDialog({ open: false, reason: '' })} disabled={isCancelling}>
+          <Button
+            onClick={() => {
+              setCancelDialog({ open: false, reason: '' });
+              setFuneralCancelOtherDetail('');
+            }}
+            disabled={isCancelling}
+          >
             Keep Application
           </Button>
           <Button
             onClick={handleCancelApplication}
             color="error"
             variant="contained"
-            disabled={isCancelling || !cancelDialog.reason.trim() || cancelDialog.reason.trim().length < 10}
+            disabled={(() => {
+              if (isCancelling) return true;
+              const isOtherPreset = cancelDialog.presetCode === '2147483647';
+              if (funeralCancelReasons.length > 0 && !funeralCancelReasonsLoading) {
+                if (!cancelDialog.presetCode) return true;
+                if (isOtherPreset) return funeralCancelOtherDetail.trim().length < 10;
+                return cancelDialog.reason.trim().length < 10;
+              }
+              return cancelDialog.reason.trim().length < 10;
+            })()}
             startIcon={isCancelling ? <CircularProgress size={20} /> : <CancelIcon />}
           >
             {isCancelling ? 'Cancelling...' : 'Yes, Cancel Application'}

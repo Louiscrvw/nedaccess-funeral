@@ -6,23 +6,18 @@ import { Box, CircularProgress, Typography } from '@mui/material';
 export function AgentRedirect() {
   const navigate = useNavigate();
   const { user, initialized } = useAuthStore();
-  const isOpsUser = (user?.roles || []).includes('ops');
   const isAgentUser = isAgent(user);
 
   useEffect(() => {
-    if (initialized && user) {
-      if (isOpsUser) {
-        // Redirect ops users to ops dashboard
-        navigate('/ops', { replace: true });
-      } else if (isAgentUser) {
-        // Redirect agents to their dedicated portal
-        navigate('/agent', { replace: true });
-      }
+    if (initialized && user && isAgentUser) {
+      // Redirect agents to their dedicated portal.
+      // OPS users never reach this component because RequireUser already
+      // redirects them to /admin/dashboard.
+      navigate('/agent', { replace: true });
     }
-  }, [initialized, user, isOpsUser, isAgentUser, navigate]);
+  }, [initialized, user, isAgentUser, navigate]);
 
-  // Only show loading if auth is initialized and user is an agent/ops
-  if (!initialized || (user && (isAgentUser || isOpsUser))) {
+  if (!initialized || (user && isAgentUser)) {
     return (
       <Box sx={{ 
         display: 'flex', 

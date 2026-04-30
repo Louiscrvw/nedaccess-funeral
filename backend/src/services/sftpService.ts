@@ -1,8 +1,25 @@
 import SftpClient from 'ssh2-sftp-client';
+import { promises as fs } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { randomBytes } from 'crypto';
 import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
-import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
+import { sealSecret, openSecret } from './secrets';
 import { logger } from '../utils/logger';
+
+export interface SftpTestStep {
+  step: string;
+  ok: boolean;
+  ms: number;
+  detail?: string;
+}
+
+export interface SftpTestUploadResult {
+  success: boolean;
+  message: string;
+  steps: SftpTestStep[];
+}
 
 interface SftpConfig {
   host: string;
@@ -75,6 +92,41 @@ export class SftpService {
       logger.error('Failed to get SFTP config', { error, productKey });
       throw error;
     }
+  }
+
+  /**
+   * Load an SFTP configuration by its primary key.
+   *
+   * Used by scheduled batch exports where the schedule is explicitly bound to
+   * a single sftp_configurations row - we cannot fall back to any other
+   * config or to env vars because that would silently send data to the wrong
+   * destination.
+   */
+  async getConfigById(configId: string | number): Promise<SftpConfig & { id: string; name: string; productKey: string | null }> {
+    const rows = await AppDataSource.query(
+      `SELECT TOP 1 * FROM sftp_configurations WHERE id = @0`,
+      [configId]
+    );
+    if (!rows || rows.length === 0) {
+      throw new Error(`SFTP configuration ${configId} not found`);
+    }
+    const cfg = rows[0];
+    if (!cfg.enabled) {
+      throw new Error(`SFTP configuration ${cfg.name} (id=${configId}) is disabled`);
+    }
+    return {
+      id: String(cfg.id),
+      name: cfg.name,
+      productKey: cfg.product_key ?? null,
+      host: cfg.host,
+      port: cfg.port,
+      username: cfg.username,
+      password: cfg.use_password_auth ? this.decryptPassword(cfg.password) : undefined,
+      privateKey: !cfg.use_password_auth ? this.decryptPrivateKey(cfg.private_key) : undefined,
+      rootPath: cfg.root_path,
+      retryIntervalMinutes: cfg.retry_interval_minutes,
+      maxRetryAttempts: cfg.max_retry_attempts,
+    };
   }
 
   /**
@@ -174,108 +226,159 @@ export class SftpService {
   }
 
   /**
-   * Encrypt password for database storage
+   * End-to-end SFTP write probe: connect, ensure a probe directory under
+   * rootPath, upload a tiny file, verify it exists, delete it, disconnect.
+   *
+   * Returns per-step timings so the admin UI can show exactly which step
+   * failed (auth vs. permissions vs. write quota vs. pathing). Always cleans
+   * up the local tmp dir and best-effort closes the SFTP client.
    */
-  encryptPassword(password: string): string {
-    const encryptionKey = env.SFTP_ENCRYPTION_KEY;
-    if (!encryptionKey) {
-      logger.warn('SFTP_ENCRYPTION_KEY not set, storing password in plain text (not recommended)');
-      return password;
-    }
+  async testUpload(config: SftpConfig): Promise<SftpTestUploadResult> {
+    const steps: SftpTestStep[] = [];
+    const recordOk = (step: string, started: number, detail?: string) => {
+      const entry: SftpTestStep = { step, ok: true, ms: Date.now() - started };
+      if (detail !== undefined) entry.detail = detail;
+      steps.push(entry);
+    };
+    const recordFail = (step: string, started: number, detail: string) => {
+      steps.push({ step, ok: false, ms: Date.now() - started, detail });
+    };
 
-    const key = Buffer.from(encryptionKey, 'utf8').subarray(0, 32);
-    const iv = randomBytes(16);
-    const cipher = createCipheriv('aes-256-cbc', key, iv);
-    let encrypted = cipher.update(password, 'utf8', 'hex');
-    encrypted += cipher.final('hex');
-    return iv.toString('hex') + ':' + encrypted;
+    const tmpDir = join(tmpdir(), `sftp-test-${randomBytes(8).toString('hex')}`);
+    const localPath = join(tmpDir, 'nedaccess-sftp-probe.txt');
+    const remoteFolder = join(config.rootPath || '/', '_healthcheck').replace(/\\/g, '/');
+    const remotePath = join(remoteFolder, `nedaccess-test-${Date.now()}.txt`).replace(/\\/g, '/');
+    const probeContents = `nedaccess sftp probe @ ${new Date().toISOString()}`;
+
+    let connected = false;
+
+    try {
+      await fs.mkdir(tmpDir, { recursive: true });
+      await fs.writeFile(localPath, probeContents, 'utf8');
+
+      let started = Date.now();
+      try {
+        await this.connect(config);
+        connected = true;
+        recordOk('connect', started, `${config.host}:${config.port}`);
+      } catch (err: any) {
+        recordFail('connect', started, err?.message || String(err));
+        return { success: false, message: 'SFTP connect failed', steps };
+      }
+
+      started = Date.now();
+      try {
+        await this.ensureDirectory(remoteFolder);
+        recordOk('ensureDirectory', started, remoteFolder);
+      } catch (err: any) {
+        recordFail('ensureDirectory', started, err?.message || String(err));
+        return { success: false, message: `Cannot create/access ${remoteFolder}`, steps };
+      }
+
+      started = Date.now();
+      try {
+        await this.uploadFile(localPath, remotePath);
+        recordOk('upload', started, remotePath);
+      } catch (err: any) {
+        recordFail('upload', started, err?.message || String(err));
+        return { success: false, message: 'Upload failed', steps };
+      }
+
+      started = Date.now();
+      try {
+        const exists = await this.client.exists(remotePath);
+        if (!exists) {
+          recordFail('verify', started, 'Probe file not found after upload');
+          return { success: false, message: 'Verification failed: probe file missing after upload', steps };
+        }
+        recordOk('verify', started, String(exists));
+      } catch (err: any) {
+        recordFail('verify', started, err?.message || String(err));
+        return { success: false, message: 'Verification failed', steps };
+      }
+
+      started = Date.now();
+      try {
+        await this.client.delete(remotePath);
+        recordOk('cleanup', started, remotePath);
+      } catch (err: any) {
+        // Cleanup failure is reported but does not flip overall success: the
+        // important guarantees (write + read-back) already passed. The probe
+        // file will be visible to admins on the SFTP server, which is fine.
+        recordFail('cleanup', started, err?.message || String(err));
+        return {
+          success: true,
+          message: `Upload round-trip succeeded but probe file ${remotePath} could not be deleted (manual cleanup may be needed).`,
+          steps,
+        };
+      }
+
+      return { success: true, message: 'Upload round-trip succeeded', steps };
+    } catch (err: any) {
+      logger.error('SFTP testUpload unexpected failure', { error: err });
+      return {
+        success: false,
+        message: err?.message || 'Unexpected upload-test failure',
+        steps,
+      };
+    } finally {
+      if (connected) {
+        try {
+          await this.disconnect();
+        } catch {
+          /* swallow: disconnect is best-effort cleanup */
+        }
+      }
+      try {
+        await fs.rm(tmpDir, { recursive: true, force: true });
+      } catch {
+        /* swallow: tmp cleanup is best-effort */
+      }
+    }
   }
 
   /**
-   * Decrypt password from database
+   * Encrypt password for database storage using the platform-wide sealSecret helper
+   * (AES-256-GCM, keyed off SECRETS_ENC_KEY). Throws if the env key is missing.
+   */
+  encryptPassword(password: string): string {
+    return sealSecret(password);
+  }
+
+  /**
+   * Decrypt password from database. Falls back to returning the raw value for
+   * legacy plaintext rows (logged) so existing data keeps working until the
+   * one-off backfill script (encryptExistingSftpCredentials.ts) runs.
    */
   private decryptPassword(encrypted: string | null): string | undefined {
     if (!encrypted) return undefined;
-
-    const encryptionKey = env.SFTP_ENCRYPTION_KEY;
-    if (!encryptionKey) {
-      logger.warn('SFTP_ENCRYPTION_KEY not set, treating password as plain text');
+    try {
+      return openSecret(encrypted);
+    } catch {
+      logger.warn('SFTP password appears unencrypted; treating as plaintext (run encryptExistingSftpCredentials.ts to fix)');
       return encrypted;
     }
-
-    try {
-      // Ensure encryption key is exactly 32 bytes
-      const keyBuffer = Buffer.alloc(32);
-      Buffer.from(encryptionKey, 'utf8').copy(keyBuffer);
-      
-      const parts = encrypted.split(':');
-      if (parts.length !== 2 || !parts[0] || !parts[1]) {
-        logger.warn('Invalid encrypted password format, treating as plain text');
-        return encrypted;
-      }
-      
-      const ivBuffer = Buffer.from(parts[0], 'hex');
-      const decipher = createDecipheriv('aes-256-cbc', keyBuffer, ivBuffer);
-      
-      let decrypted: string = decipher.update(parts[1], 'hex', 'utf8');
-      decrypted += decipher.final('utf8');
-      return decrypted;
-    } catch (error) {
-      logger.error('Failed to decrypt password', { error });
-      throw new Error('Failed to decrypt SFTP password');
-    }
   }
 
   /**
-   * Encrypt private key for database storage
+   * Encrypt private key for database storage using the platform-wide sealSecret helper.
+   * Throws if SECRETS_ENC_KEY is missing.
    */
   encryptPrivateKey(privateKey: string): string {
-    const encryptionKey = env.SFTP_ENCRYPTION_KEY;
-    if (!encryptionKey) {
-      logger.warn('SFTP_ENCRYPTION_KEY not set, storing private key in plain text (not recommended)');
-      return privateKey;
-    }
-
-    const key = Buffer.from(encryptionKey, 'utf8').subarray(0, 32);
-    const iv = randomBytes(16);
-    const cipher = createCipheriv('aes-256-cbc', key, iv);
-    let encrypted = cipher.update(privateKey, 'utf8', 'hex');
-    encrypted += cipher.final('hex');
-    return iv.toString('hex') + ':' + encrypted;
+    return sealSecret(privateKey);
   }
 
   /**
-   * Decrypt private key from database
+   * Decrypt private key from database with the same legacy-plaintext fallback as
+   * decryptPassword.
    */
   private decryptPrivateKey(encrypted: string | null): string | undefined {
     if (!encrypted) return undefined;
-
-    const encryptionKey = env.SFTP_ENCRYPTION_KEY;
-    if (!encryptionKey) {
-      logger.warn('SFTP_ENCRYPTION_KEY not set, treating private key as plain text');
-      return encrypted;
-    }
-
     try {
-      // Ensure encryption key is exactly 32 bytes
-      const keyBuffer = Buffer.alloc(32);
-      Buffer.from(encryptionKey, 'utf8').copy(keyBuffer);
-      
-      const parts = encrypted.split(':');
-      if (parts.length !== 2 || !parts[0] || !parts[1]) {
-        logger.warn('Invalid encrypted private key format, treating as plain text');
-        return encrypted;
-      }
-      
-      const ivBuffer = Buffer.from(parts[0], 'hex');
-      const decipher = createDecipheriv('aes-256-cbc', keyBuffer, ivBuffer);
-      
-      let decrypted: string = decipher.update(parts[1], 'hex', 'utf8');
-      decrypted += decipher.final('utf8');
-      return decrypted;
-    } catch (error) {
-      logger.error('Failed to decrypt private key', { error });
-      throw new Error('Failed to decrypt SFTP private key');
+      return openSecret(encrypted);
+    } catch {
+      logger.warn('SFTP private key appears unencrypted; treating as plaintext (run encryptExistingSftpCredentials.ts to fix)');
+      return encrypted;
     }
   }
 }

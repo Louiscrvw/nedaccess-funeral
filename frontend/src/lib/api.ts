@@ -542,6 +542,34 @@ export interface ApplicationAnswersResponse {
   answers: Record<string, any>;
 }
 
+export interface ApplicationDetails {
+  id: number;
+  userId: number | string;
+  productId: number | string;
+  productKey?: string;
+  productName?: string;
+  status: string;
+  createdAt?: string;
+  updatedAt?: string;
+  submittedAt?: string | null;
+  /** Number of times this application has been sent back to PENDING_CORRECTION. */
+  correctionCount: number;
+  /** Configured global maximum (system_settings.max_correction_cycles). */
+  correctionsLimit: number;
+  answers?: Record<string, any>;
+}
+
+export interface ApplicationDetailsResponse {
+  application: ApplicationDetails;
+}
+
+export interface CorrectionsLimitExceededError {
+  error: 'corrections_limit_exceeded';
+  correctionCount: number;
+  limit: number;
+  message: string;
+}
+
 // Workflow types
 export type WorkflowInstance = {
   id: number | string;
@@ -1026,7 +1054,8 @@ export const ApplicationsApi = {
   previewSignatureDocument: (applicationId: number | string) => api.get(`/applications/${applicationId}/signature-preview`, { responseType: 'blob' }),
   
   // Get application details for continued editing
-  getDetails: (applicationId: number | string) => api.get(`/applications/${applicationId}`),
+  getDetails: (applicationId: number | string) =>
+    api.get<ApplicationDetailsResponse>(`/applications/${applicationId}`),
   
   // Get application answers for continued editing
   getAnswers: (applicationId: number | string) => api.get(`/applications/${applicationId}/answers`),
@@ -1042,8 +1071,11 @@ export const ApplicationsApi = {
     body: { action?: string; to?: string }
   ) => api.post<WorkflowTransitionResult>(`/applications/${applicationId}/workflow/transition`, body),
   
-  // Submit application
-  submit: (applicationId: number | string) => api.post<{ status: string; snapshot: any }>(`/applications/${applicationId}/submit`),
+  // Submit application (admin/ops can pass force=true to override the corrections limit)
+  submit: (applicationId: number | string, opts?: { force?: boolean }) =>
+    api.post<{ status: string; snapshot: any }>(
+      `/applications/${applicationId}/submit${opts?.force ? '?force=true' : ''}`
+    ),
   
   // Cancel application (user self-cancel, DRAFT/SUBMITTED only)
   cancel: (applicationId: number | string) => api.post<{ success: boolean; applicationId: number; status: string; message: string }>(`/applications/${applicationId}/cancel`),
@@ -1375,20 +1407,26 @@ export interface SystemSettingsListResponse {
 // SFTP Export
 export interface SftpExport {
   id: string;
-  applicationId: string;
+  applicationId: string | null;
   productKey: string;
   status: 'PENDING' | 'UPLOADING' | 'SUCCESS' | 'FAILED' | 'RETRYING';
   csvFilename: string;
-  zipFilename: string;
-  remoteCsvPath: string;
-  remoteZipPath: string;
-  fileSizeBytes: number;
+  zipFilename: string | null;
+  remoteCsvPath: string | null;
+  remoteZipPath: string | null;
+  fileSizeBytes: number | null;
   attemptCount: number;
   maxAttempts: number;
-  lastAttemptAt: string;
+  lastAttemptAt: string | null;
   nextRetryAt: string | null;
   errorMessage: string | null;
   exportedAt: string | null;
+  scheduleId?: string | null;
+  isBatch?: boolean;
+  rowCount?: number | null;
+  sftpConfigId?: string | null;
+  userEmail?: string | null;
+  userId?: string | null;
   notificationSent: boolean;
   createdAt: string;
   updatedAt: string;
@@ -1398,26 +1436,33 @@ export interface SftpExportsResponse {
   items: SftpExport[];
   total: number;
   page: number;
-  limit: number;
-  totalPages: number;
+  /** Page size (server uses `size` query param + response field). */
+  size: number;
+  hasNext: boolean;
 }
 
 export interface SftpExportDetails {
   id: string;
-  applicationId: string;
+  applicationId: string | null;
   productKey: string;
   sftpConfigId: string | null;
   status: string;
   csvFilename: string;
-  zipFilename: string;
-  remoteCsvPath: string;
-  remoteZipPath: string;
-  fileSizeBytes: number;
+  zipFilename: string | null;
+  remoteCsvPath: string | null;
+  remoteZipPath: string | null;
+  fileSizeBytes: number | null;
   attemptCount: number;
   maxAttempts: number;
-  lastAttemptAt: string;
+  lastAttemptAt: string | null;
   nextRetryAt: string | null;
   errorMessage: string | null;
+  scheduleId?: string | null;
+  isBatch?: boolean;
+  rowCount?: number | null;
+  configName?: string | null;
+  userEmail?: string | null;
+  userId?: string | null;
   exportedAt: string | null;
   notificationSent: boolean;
   createdAt: string;
@@ -1468,6 +1513,85 @@ export interface SftpTestConnectionResponse {
   success: boolean;
   message: string;
   error?: string;
+}
+
+export interface SftpTestUploadStep {
+  step: string;
+  ok: boolean;
+  ms: number;
+  detail?: string;
+}
+
+export interface SftpTestUploadResponse {
+  success: boolean;
+  message: string;
+  steps: SftpTestUploadStep[];
+  error?: string;
+}
+
+// ============================================
+// Scheduled SFTP exports
+// ============================================
+
+export type SftpScheduleLookbackMode = 'INCREMENTAL' | 'SNAPSHOT' | 'WINDOW';
+
+export interface SftpSchedule {
+  id: string;
+  sftpConfigId: string;
+  sftpConfigName: string | null;
+  productKey: string;
+  name: string;
+  scheduleCron: string;
+  timezone: string;
+  statusFilter: string[];
+  lookbackMode: SftpScheduleLookbackMode;
+  lookbackHours: number | null;
+  enabled: boolean;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  lastExportedSubmittedAt: string | null;
+  lastRunStatus: string | null;
+  lastRunExportId: string | null;
+  lastRunRowCount: number | null;
+  lastRunError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SftpScheduleFormData {
+  sftpConfigId: string;
+  productKey: string;
+  name: string;
+  scheduleCron: string;
+  timezone: string;
+  statusFilter?: string[] | null;
+  lookbackMode: SftpScheduleLookbackMode;
+  lookbackHours?: number | null;
+  enabled: boolean;
+}
+
+export interface SftpScheduleListResponse {
+  items: SftpSchedule[];
+}
+
+export interface SftpScheduleDetailResponse {
+  schedule: SftpSchedule;
+  recentRuns: Array<{
+    id: string;
+    status: string;
+    row_count: number | null;
+    error_message: string | null;
+    csv_filename: string | null;
+    remote_csv_path: string | null;
+    attempt_count: number;
+    last_attempt_at: string | null;
+    exported_at: string | null;
+    created_at: string;
+  }>;
+}
+
+export interface SftpSchedulePreviewResponse {
+  next: string[];
 }
 
 // Legacy profile types (deprecated)
@@ -1531,7 +1655,9 @@ export const AgentApi = {
   getClient: (userId: string) => api.get(`/agents/clients/${userId}`, {
     headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
   }),
-  
+  setClientCisNumberIfMissing: (userId: string, cisNumber: string) =>
+    api.post<{ ok: true }>(`/agents/clients/${userId}/cis-number`, { cisNumber }),
+
   // Agent KYC Orchestration
   uploadKycDocument: (body: { clientUserId: string; role: string; fileData: string; fileName: string; mimeType: string }) =>
     api.post('/agents/kyc/upload', body),
@@ -1691,7 +1817,10 @@ export const AgentApi = {
     page?: number;
     size?: number;
   }) => api.get('/agents/applications', { params }),
-  getClientApplications: (clientId: string) => api.get(`/agents/clients/${clientId}/applications`),
+  getClientApplications: (clientId: string, includeCancelled = false) =>
+    api.get(`/agents/clients/${clientId}/applications`, {
+      params: includeCancelled ? { includeCancelled: true } : undefined,
+    }),
   createApplication: (clientId: string, body: { productKey?: string; productId?: number }) =>
     api.post('/agents/applications', { clientUserId: clientId, ...body }),
   // Get full application details (answers, sections) for agent-created apps
@@ -1715,8 +1844,16 @@ export const AgentApi = {
   updateApplicationAnswers: (clientId: string, applicationId: string, body: { section_key: string; answers: any }) =>
     api.put(`/agents/applications/${applicationId}/answers`, { clientUserId: clientId, ...body }),
   // Agent submit uses unified /applications PUT with status
-  submitApplication: (clientId: string, applicationId: string, body?: { notes?: string; answers?: Record<string, any> }) =>
-    api.put(`/applications/${applicationId}`, { status: 'SUBMITTED', clientUserId: clientId, ...(body || {}) }),
+  submitApplication: (
+    clientId: string,
+    applicationId: string,
+    body?: { notes?: string; answers?: Record<string, any> },
+    opts?: { force?: boolean }
+  ) =>
+    api.put(
+      `/applications/${applicationId}${opts?.force ? '?force=true' : ''}`,
+      { status: 'SUBMITTED', clientUserId: clientId, ...(body || {}) }
+    ),
 
   // Agent cancel application - now uses unified endpoint
   cancelApplication: (applicationId: string, body?: { reason?: string; notes?: string }) =>
@@ -1733,8 +1870,8 @@ export const AgentApi = {
   updateFatcaData: (fatcaId: string, body: any) => api.put(`/fatca/${fatcaId}`, body),
   
   // Client Profile Management (normalized)
-  updateClientIdentity: (userId: string, data: any) => 
-    api.put(`/agent/clients/${userId}/identity`, data),
+  updateClientIdentity: (userId: string, data: any) =>
+    api.put(`/agents/clients/${userId}/identity`, data),
   updateClientContact: (userId: string, data: any) => 
     api.put(`/agent/clients/${userId}/contact`, data),
   updateClientAddress: (userId: string, data: any) => 
@@ -1954,7 +2091,7 @@ export const AdminApi = {
     api.get<OcrStatsResponse>('/admin/ocr-reviews/stats'),
   
   // SFTP Export Management
-  listSftpExports: (params?: { status?: string; productKey?: string; applicationId?: string; page?: number; limit?: number }) =>
+  listSftpExports: (params?: { status?: string; productKey?: string; applicationId?: string; page?: number; size?: number }) =>
     api.get<SftpExportsResponse>('/admin/sftp-exports', { params }),
   getSftpExportDetails: (id: string) =>
     api.get<SftpExportDetails>(`/admin/sftp-exports/${id}`),
@@ -1972,8 +2109,31 @@ export const AdminApi = {
     api.post<{ ok: boolean; message: string }>('/admin/sftp-configurations', { ...data, id }),
   testSftpConnection: (id: string) =>
     api.post<SftpTestConnectionResponse>(`/admin/sftp-configurations/${id}/test`, {}),
+  testSftpUpload: (id: string) =>
+    api.post<SftpTestUploadResponse>(`/admin/sftp-configurations/${id}/test-upload`, {}),
   deleteSftpConfiguration: (id: string) =>
     api.delete(`/admin/sftp-configurations/${id}`),
+
+  // Scheduled SFTP exports
+  listSftpSchedules: (filters?: { enabled?: boolean; productKey?: string }) => {
+    const params = new URLSearchParams();
+    if (filters?.enabled !== undefined) params.set('enabled', String(filters.enabled));
+    if (filters?.productKey) params.set('productKey', filters.productKey);
+    const qs = params.toString();
+    return api.get<SftpScheduleListResponse>(`/admin/sftp-schedules${qs ? `?${qs}` : ''}`);
+  },
+  getSftpSchedule: (id: string) =>
+    api.get<SftpScheduleDetailResponse>(`/admin/sftp-schedules/${id}`),
+  createSftpSchedule: (data: SftpScheduleFormData) =>
+    api.post<{ success: boolean; id: string }>('/admin/sftp-schedules', data),
+  updateSftpSchedule: (id: string, data: SftpScheduleFormData) =>
+    api.put<{ success: boolean; id: string }>(`/admin/sftp-schedules/${id}`, data),
+  deleteSftpSchedule: (id: string) =>
+    api.delete(`/admin/sftp-schedules/${id}`),
+  runSftpScheduleNow: (id: string) =>
+    api.post<{ success: boolean; message: string }>(`/admin/sftp-schedules/${id}/run-now`, {}),
+  previewSftpCron: (cron: string, timezone: string) =>
+    api.post<SftpSchedulePreviewResponse>('/admin/sftp-schedules/preview-cron', { cron, timezone }),
   
   // Email Credentials Management
   listEmailCredentials: () =>
@@ -2547,8 +2707,8 @@ export const FuneralApi = {
   trackConsent: (productId: string, type: string, payload: any) =>
     api.put(`/funeral/products/${productId}/consents/${type}`, payload),
 
-  rejectionReasons: (featureType?: string) =>
-    api.get(`/funeral/rejectionreasons`, { params: featureType ? { featureType } : undefined }),
+  rejectionReasons: (featureType: string = '1') =>
+    api.get(`/funeral/rejectionreasons`, { params: { featureType } }),
 
   educationContent: (productId: string, type: string) =>
     api.get(`/funeral/products/${productId}/education/${type}`),

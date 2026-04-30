@@ -3,6 +3,18 @@ import { workflow as QWorkflow, applications as QApplications } from '../queries
 import { readFileSync } from 'fs';
 import path from 'path';
 import { QueryRunner } from 'typeorm';
+import { getIntegrationConfig } from './integrationConfig';
+
+/**
+ * Read the configurable global limit on how many times an application
+ * may transition into PENDING_CORRECTION. Falls back to 3 when the
+ * system_settings row is missing.
+ */
+async function getMaxCorrectionCycles(): Promise<number> {
+  const raw = await getIntegrationConfig('max_correction_cycles', 3);
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 3;
+}
 
 type WorkflowDef = {
   initial: string;
@@ -255,6 +267,22 @@ export async function transitionWorkflow(params: {
       }
     }
 
+    // Corrections-limit guard (defence in depth for admin "flag for correction"
+    // and any other path that drives an app into PENDING_CORRECTION).
+    // The submit route also enforces this on the user/agent side.
+    if (t.to === 'PENDING_CORRECTION' && params.applicationId) {
+      const limit = await getMaxCorrectionCycles();
+      const currentCount = await QApplications.getCorrectionCount(params.applicationId);
+      if (currentCount >= limit) {
+        console.warn('[WORKFLOW_CORRECTIONS_LIMIT] Blocking PENDING_CORRECTION transition', {
+          applicationId: params.applicationId,
+          currentCount,
+          limit,
+        });
+        throw new Error('corrections_limit_exceeded');
+      }
+    }
+
     await QWorkflow.updateWorkflowInstanceState(instance.id, t.to, qr);
     await QWorkflow.insertWorkflowEvent(
       {
@@ -274,6 +302,14 @@ export async function transitionWorkflow(params: {
       await QWorkflow.updateApplicationStatus(params.applicationId, t.to, qr, isAgentApp);
     }
 
+    // Atomically bump the corrections counter when entering PENDING_CORRECTION
+    if (params.applicationId && t.to === 'PENDING_CORRECTION') {
+      await QApplications.incrementCorrectionCount(params.applicationId, qr);
+      console.log('[WORKFLOW_CORRECTIONS_LIMIT] Incremented correction_count', {
+        applicationId: params.applicationId,
+      });
+    }
+
     await qr.commitTransaction();
 
     console.log('[WORKFLOW_SUCCESS]', {
@@ -283,121 +319,19 @@ export async function transitionWorkflow(params: {
       instanceId: instance.id
     });
 
-    // Email notifications based on state transitions
-    if (t.to === 'PENDING_CREDIT_APPROVAL' && params.applicationId) {
-      setImmediate(async () => {
-        try {
-          const { applications: QApplications } = await import('../queries');
-          const appDetails = await QApplications.getApplicationForWorkflow(params.applicationId!);
-          
-          if (appDetails && appDetails.length > 0) {
-            const { identities: QIdentities, products: QProducts } = await import('../queries');
-            const answersArray = await QApplications.getApplicationAnswers(params.applicationId!);
-            const answers: Record<string, any> = {};
-            for (const ans of answersArray) {
-              answers[ans.field_key] = ans.field_value;
-            }
-            const identity = await QIdentities.getIdentityByUserId(appDetails[0].user_id);
-            const productRows = await QProducts.getProductById(appDetails[0].product_id);
-            
-            const clientName = identity.length 
-              ? `${identity[0].first_name} ${identity[0].last_name}`
-              : 'Unknown Client';
-            const requestedAmount = parseFloat(answers['loan_details.loan_amount'] || '0');
-            const productName = productRows.length ? productRows[0].name : 'Personal Loan';
-            
-            const cdeDecision = answers['decision.status_admin'] as string | undefined;
-            const cdeAmount = answers['decision.approved_amount'] 
-              ? parseFloat(answers['decision.approved_amount'] as string)
-              : undefined;
-            
-            const { sendCreditTeamNotification } = await import('./creditTeamNotification');
-            await sendCreditTeamNotification(appDetails.app.product_id, {
-              applicationId: params.applicationId!,
-              clientName,
-              requestedAmount,
-              productName,
-              ...(cdeDecision ? { cdeDecision } : {}),
-              ...(cdeAmount !== undefined ? { cdeRecommendedAmount: cdeAmount } : {}),
-            });
-          }
-        } catch (emailErr) {
-          console.error('[WORKFLOW] Failed to send credit team notification:', emailErr);
-        }
-      });
-    }
-
-    if (t.to === 'APPROVED' && params.applicationId) {
-      setImmediate(async () => {
-        try {
-          const { applications: QApplications } = await import('../queries');
-          const appDetails = await QApplications.getApplicationForWorkflow(params.applicationId!);
-          
-          if (appDetails && appDetails.length > 0) {
-            const { users: QUsers, identities: QIdentities } = await import('../queries');
-            const user = await QUsers.getUserById(appDetails[0].user_id);
-            const answersArray = await QApplications.getApplicationAnswers(params.applicationId!);
-            const answers: Record<string, any> = {};
-            for (const ans of answersArray) {
-              answers[ans.field_key] = ans.field_value;
-            }
-            const identity = await QIdentities.getIdentityByUserId(appDetails[0].user_id);
-            const offer = await QApplications.getOfferFromApplication(params.applicationId!);
-            
-            if (user && user.length > 0 && offer) {
-              const clientName = identity.length 
-                ? `${identity[0].first_name} ${identity[0].last_name}`
-                : 'Valued Client';
-
-              const { shouldSendClientEmail } = await import('./featureFlags');
-              if (await shouldSendClientEmail(user[0].email)) {
-                const { sendClientApprovalNotification } = await import('./clientApprovalNotification');
-                await sendClientApprovalNotification({
-                  applicationId: params.applicationId!,
-                  clientEmail: user[0].email,
-                  clientName,
-                  approvedAmount: offer.approved_amount ?? 0,
-                  requestedAmount: parseFloat(answers['loan_details.loan_amount'] || '0'),
-                  interestRate: offer.interest_rate ?? 0,
-                  loanTermMonths: offer.loan_term_months ?? 0,
-                  monthlyPayment: offer.monthly_payment ?? 0,
-                });
-                console.log(`[WORKFLOW] Sent client approval email for app ${params.applicationId}`);
-              } else {
-                console.log(`[WORKFLOW] Client approval email suppressed (default address or toggle off) for app ${params.applicationId}`);
-              }
-            }
-          }
-        } catch (emailErr) {
-          console.error('[WORKFLOW] Failed to send client approval notification:', emailErr);
-        }
-      });
-    }
-
-    // Send backoffice submission notification (independent of client email settings)
-    if (t.to === 'SUBMITTED' && params.applicationId) {
-      setImmediate(async () => {
-        try {
-          const { applications: QApplications, users: QUsers, products: QProducts } = await import('../queries');
-          const appDetails = await QApplications.getApplicationForWorkflow(params.applicationId!);
-
-          if (appDetails && appDetails.length > 0) {
-            const user = await QUsers.getUserById(appDetails[0].user_id);
-            const productRows = await QProducts.getProductById(appDetails[0].product_id);
-
-            const userEmail = user.length ? user[0].email : 'unknown';
-            const productName = productRows.length ? productRows[0].name : 'Unknown Product';
-
-            const { sendBackofficeSubmissionNotification } = await import('./backofficeSubmissionNotification');
-            await sendBackofficeSubmissionNotification(appDetails[0].product_id, {
-              applicationId: params.applicationId!,
-              userEmail,
-              productName,
-            });
-          }
-        } catch (emailErr) {
-          console.error('[WORKFLOW] Failed to send backoffice submission notification:', emailErr);
-        }
+    // Post-commit notifications (single source of truth, also used by
+    // transactional callers - see firePostTransitionNotifications).
+    if (params.applicationId) {
+      const _notifApplicationId = params.applicationId;
+      const _notifNotes: string | undefined = typeof params.payload?.notes === 'string' ? params.payload.notes : undefined;
+      setImmediate(() => {
+        firePostTransitionNotifications({
+          productKey: params.productKey,
+          applicationId: _notifApplicationId,
+          fromState: state.key,
+          toState: t.to,
+          ...(_notifNotes !== undefined ? { notes: _notifNotes } : {}),
+        }).catch(err => console.error('[WORKFLOW] Notification dispatch failed:', err));
       });
     }
 
@@ -410,24 +344,6 @@ export async function transitionWorkflow(params: {
         } catch (err) {
           console.error('[WORKFLOW] OCR trigger failed:', err);
           // Don't throw - OCR failures shouldn't affect workflow
-        }
-      });
-    }
-
-    // Send email notification for state transition (after commit, non-blocking)
-    if (params.applicationId) {
-      setImmediate(async () => {
-        try {
-          await sendWorkflowTransitionEmail({
-            applicationId: params.applicationId!,
-            fromState: state.key,
-            toState: t.to,
-            productKey: params.productKey,
-            notes: params.payload?.notes
-          });
-        } catch (err) {
-          console.error('[WORKFLOW] Email notification failed:', err);
-          // Don't throw - email failures shouldn't affect workflow
         }
       });
     }
@@ -507,6 +423,154 @@ export async function attemptAutoTransition(
     }
   }
   return { transitioned: false };
+}
+
+/**
+ * Fire all post-commit notifications for a workflow state transition.
+ *
+ * This is the single source of truth for "what emails go out when a workflow
+ * reaches state X". It is called both by `transitionWorkflow` (the
+ * non-transactional path, after its internal commit) and by transactional
+ * callers (e.g. the user-facing submit route in
+ * `routes/applications.submit.ts`) after they commit their outer transaction.
+ *
+ * Each notification runs inside its own try/catch so a failure in one does
+ * not stop the others. The function never throws.
+ */
+export async function firePostTransitionNotifications(params: {
+  productKey: string;
+  applicationId: number;
+  fromState: string;
+  toState: string;
+  notes?: string;
+}): Promise<void> {
+  const { productKey, applicationId, fromState, toState, notes } = params;
+
+  // Credit team notification when entering PENDING_CREDIT_APPROVAL
+  if (toState === 'PENDING_CREDIT_APPROVAL') {
+    try {
+      const { applications: QApplications } = await import('../queries');
+      const appDetails = await QApplications.getApplicationForWorkflow(applicationId);
+
+      if (appDetails && appDetails.length > 0) {
+        const { identities: QIdentities, products: QProducts } = await import('../queries');
+        const answersArray = await QApplications.getApplicationAnswers(applicationId);
+        const answers: Record<string, any> = {};
+        for (const ans of answersArray) {
+          answers[ans.field_key] = ans.field_value;
+        }
+        const identity = await QIdentities.getIdentityByUserId(appDetails[0].user_id);
+        const productRows = await QProducts.getProductById(appDetails[0].product_id);
+
+        const clientName = identity.length
+          ? `${identity[0].first_name} ${identity[0].last_name}`
+          : 'Unknown Client';
+        const requestedAmount = parseFloat(answers['loan_details.loan_amount'] || '0');
+        const productName = productRows.length ? productRows[0].name : 'Personal Loan';
+
+        const cdeDecision = answers['decision.status_admin'] as string | undefined;
+        const cdeAmount = answers['decision.approved_amount']
+          ? parseFloat(answers['decision.approved_amount'] as string)
+          : undefined;
+
+        const { sendCreditTeamNotification } = await import('./creditTeamNotification');
+        await sendCreditTeamNotification(appDetails[0].product_id, {
+          applicationId,
+          clientName,
+          requestedAmount,
+          productName,
+          ...(cdeDecision ? { cdeDecision } : {}),
+          ...(cdeAmount !== undefined ? { cdeRecommendedAmount: cdeAmount } : {}),
+        });
+      }
+    } catch (emailErr) {
+      console.error('[WORKFLOW] Failed to send credit team notification:', emailErr);
+    }
+  }
+
+  // Client approval notification when entering APPROVED
+  if (toState === 'APPROVED') {
+    try {
+      const { applications: QApplications } = await import('../queries');
+      const appDetails = await QApplications.getApplicationForWorkflow(applicationId);
+
+      if (appDetails && appDetails.length > 0) {
+        const { users: QUsers, identities: QIdentities } = await import('../queries');
+        const user = await QUsers.getUserById(appDetails[0].user_id);
+        const answersArray = await QApplications.getApplicationAnswers(applicationId);
+        const answers: Record<string, any> = {};
+        for (const ans of answersArray) {
+          answers[ans.field_key] = ans.field_value;
+        }
+        const identity = await QIdentities.getIdentityByUserId(appDetails[0].user_id);
+        const offer = await QApplications.getOfferFromApplication(applicationId);
+
+        if (user && user.length > 0 && offer) {
+          const clientName = identity.length
+            ? `${identity[0].first_name} ${identity[0].last_name}`
+            : 'Valued Client';
+
+          const { shouldSendClientEmail } = await import('./featureFlags');
+          if (await shouldSendClientEmail(user[0].email)) {
+            const { sendClientApprovalNotification } = await import('./clientApprovalNotification');
+            await sendClientApprovalNotification({
+              applicationId,
+              clientEmail: user[0].email,
+              clientName,
+              approvedAmount: offer.approved_amount ?? 0,
+              requestedAmount: parseFloat(answers['loan_details.loan_amount'] || '0'),
+              interestRate: offer.interest_rate ?? 0,
+              loanTermMonths: offer.loan_term_months ?? 0,
+              monthlyPayment: offer.monthly_payment ?? 0,
+            });
+            console.log(`[WORKFLOW] Sent client approval email for app ${applicationId}`);
+          } else {
+            console.log(`[WORKFLOW] Client approval email suppressed (default address or toggle off) for app ${applicationId}`);
+          }
+        }
+      }
+    } catch (emailErr) {
+      console.error('[WORKFLOW] Failed to send client approval notification:', emailErr);
+    }
+  }
+
+  // Backoffice submission notification (independent of client email settings)
+  if (toState === 'SUBMITTED') {
+    try {
+      const { applications: QApplications, users: QUsers, products: QProducts } = await import('../queries');
+      const appDetails = await QApplications.getApplicationForWorkflow(applicationId);
+
+      if (appDetails && appDetails.length > 0) {
+        const user = await QUsers.getUserById(appDetails[0].user_id);
+        const productRows = await QProducts.getProductById(appDetails[0].product_id);
+
+        const userEmail = user.length ? user[0].email : 'unknown';
+        const productName = productRows.length ? productRows[0].name : 'Unknown Product';
+
+        const { sendBackofficeSubmissionNotification } = await import('./backofficeSubmissionNotification');
+        await sendBackofficeSubmissionNotification(appDetails[0].product_id, {
+          applicationId,
+          userEmail,
+          productName,
+        });
+      }
+    } catch (emailErr) {
+      console.error('[WORKFLOW] Failed to send backoffice submission notification:', emailErr);
+    }
+  }
+
+  // Generic per-state client email (driven by workflow definition + system settings)
+  try {
+    await sendWorkflowTransitionEmail({
+      applicationId,
+      fromState,
+      toState,
+      productKey,
+      ...(notes !== undefined ? { notes } : {}),
+    });
+  } catch (err) {
+    console.error('[WORKFLOW] Email notification failed:', err);
+  }
 }
 
 /**
@@ -781,13 +845,17 @@ export async function transitionWorkflowInTransaction(
   actorRoles: string[],
   qr: QueryRunner,
   action?: string
-) {
+): Promise<{ from: string; to: string }> {
+  // Capture from-state up-front; the caller needs it after commit to dispatch
+  // post-commit notifications via firePostTransitionNotifications.
+  const fromState: string = String(instance.current_state);
+
   // Validate transition is allowed (check workflow definition)
   const def = await getWorkflowDefinition(instance.product_key);
-  const currentState = def.states.find((s: any) => s.key === instance.current_state);
+  const currentState = def.states.find((s: any) => s.key === fromState);
   
   if (!currentState) {
-    throw new Error(`Invalid current state: ${instance.current_state}`);
+    throw new Error(`Invalid current state: ${fromState}`);
   }
   
   // Find matching transition
@@ -796,11 +864,25 @@ export async function transitionWorkflowInTransaction(
   );
   
   if (!transition) {
-    throw new Error(`Invalid transition from ${instance.current_state} to ${toState}` + (action ? ` with action ${action}` : ''));
+    throw new Error(`Invalid transition from ${fromState} to ${toState}` + (action ? ` with action ${action}` : ''));
   }
   
-  console.log(`[WORKFLOW_TX] Transitioning workflow instance ${instance.id}: ${instance.current_state} → ${toState}`);
-  
+  console.log(`[WORKFLOW_TX] Transitioning workflow instance ${instance.id}: ${fromState} → ${toState}`);
+
+  // Corrections-limit guard within transaction
+  if (toState === 'PENDING_CORRECTION' && instance.application_id) {
+    const limit = await getMaxCorrectionCycles();
+    const currentCount = await QApplications.getCorrectionCount(instance.application_id);
+    if (currentCount >= limit) {
+      console.warn('[WORKFLOW_TX_CORRECTIONS_LIMIT] Blocking PENDING_CORRECTION transition', {
+        applicationId: instance.application_id,
+        currentCount,
+        limit,
+      });
+      throw new Error('corrections_limit_exceeded');
+    }
+  }
+
   // Update workflow state within transaction
   await QWorkflow.updateWorkflowInstanceState(
     instance.id,
@@ -811,13 +893,31 @@ export async function transitionWorkflowInTransaction(
   // Record transition event within transaction
   await QWorkflow.insertWorkflowEvent({
     instanceId: instance.id,
-    fromState: instance.current_state,
+    fromState,
     toState,
     action: action || transition.action || 'transition',
     actorId,
     actorRolesJson: JSON.stringify(actorRoles),
     snapshotJson: JSON.stringify({ transitionedAt: new Date().toISOString() }),
   }, qr);
-  
-  console.log(`[WORKFLOW_TX] ✓ Successfully transitioned workflow instance ${instance.id}: ${instance.current_state} → ${toState}`);
+
+  // Atomically bump corrections counter when entering PENDING_CORRECTION
+  if (toState === 'PENDING_CORRECTION' && instance.application_id) {
+    await QApplications.incrementCorrectionCount(instance.application_id, qr);
+    console.log('[WORKFLOW_TX_CORRECTIONS_LIMIT] Incremented correction_count', {
+      applicationId: instance.application_id,
+    });
+  }
+
+  // Stamp applications.submitted_at when this transition lands on SUBMITTED.
+  // Mirrors what the non-transactional transitionWorkflow already does so the
+  // submit path can never leave submitted_at NULL once the workflow records
+  // the SUBMITTED state.
+  if (instance.application_id) {
+    await QWorkflow.stampSubmittedAtIfNeeded(instance.application_id, toState, qr);
+  }
+
+  console.log(`[WORKFLOW_TX] ✓ Successfully transitioned workflow instance ${instance.id}: ${fromState} → ${toState}`);
+
+  return { from: fromState, to: toState };
 }

@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import theme from '../theme';
-import { RequireAuth, RequireAdmin, RequireAdminOrOps, RequireAgent, RequireUser } from './auth';
+import { RequireAuth, RequireAdmin, RequireAdminOrOps, RequireAgent, RequireUser, RequireIncomeVerificationAccess } from './auth';
 import { LoadingProvider } from '../contexts/LoadingContext';
 import { NotificationProvider } from '../contexts/NotificationContext';
 import GlobalLoadingScreen from '../components/GlobalLoadingScreen';
@@ -60,7 +60,6 @@ import VerifyEmailChangePage from '../pages/VerifyEmailChangePage.tsx';
 import ChangePasswordPage from '../pages/ChangePasswordPage.tsx';
 import { ForgotPasswordPage } from '../pages/ForgotPasswordPage.tsx';
 import { ResetPasswordPage } from '../pages/ResetPasswordPage.tsx';
-import OpsDashboard from '../pages/OpsDashboard.tsx';
 import AdminDashboardPage from '../pages/admin/DashboardPage.tsx';
 import { ComingSoonPage } from '../pages/ComingSoonPage.tsx';
 import { MaintenancePage } from '../pages/MaintenancePage.tsx';
@@ -80,7 +79,7 @@ import MobileKycPage from '../pages/MobileKycPage';
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 5 * 60 * 1000,
+      staleTime: 30 * 1000,
       gcTime: 10 * 60 * 1000,
     },
   },
@@ -144,13 +143,13 @@ const router = createBrowserRouter([
   { path: '/applications/:id/form', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><UnifiedApplicationFormPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/:applicationId/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><SubmittedApplicationDetailPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/:applicationId/:status', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><SubmittedApplicationDetailPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/complete-profile', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireUser></RequireAuth> },
+  // Profile settings are available to every authenticated user (admin, ops,
+  // agent, regular user) - they all manage their own account here.
+  { path: '/profile', element: <RequireAuth><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireAuth> },
+  { path: '/complete-profile', element: <RequireAuth><ProtectedLayout><RouteLogger /><ProfileSettingsPage /></ProtectedLayout></RequireAuth> },
   { path: '/data-export', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><DataExportPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/data-export/:exportId', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><DataExportPage /></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/account-deletion', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AccountDeletionPage /></ProtectedLayout></RequireUser></RequireAuth> },
-  // Ops routes
-  { path: '/ops', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><OpsDashboard /></ProtectedLayout></RequireAgent></RequireAuth> },
   // Agent routes
   { path: '/agent', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentDashboardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/clients/:clientId', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentClientDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
@@ -186,7 +185,7 @@ const router = createBrowserRouter([
   { path: '/admin/sftp-exports', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpExportsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/sftp-exports/:id', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpExportDetailsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/sftp-configurations', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><SftpConfigurationsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
-  { path: '/admin/income-verifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><IncomeVerificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
+  { path: '/admin/income-verifications', element: <RequireAuth><RequireAdminOrOps><RequireIncomeVerificationAccess><ProtectedLayout><RouteLogger /><IncomeVerificationsPage /></ProtectedLayout></RequireIncomeVerificationAccess></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/kyc-reviews', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><KycReviewsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/api-integrations', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ApiIntegrationsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
 ]);

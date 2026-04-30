@@ -1,17 +1,16 @@
 import { AppDataSource } from '../config/typeorm.ops';
 import type { FormJson, Field, Section } from '../types/form';
 
-function flattenPrefillTargets(form: FormJson): Array<{ path: string; sourceKey: string }> {
-  const targets: Array<{ path: string; sourceKey: string }> = [];
+function flattenPrefillTargets(form: FormJson): Array<{ path: string; sourceKey: string; fieldType?: string }> {
+  const targets: Array<{ path: string; sourceKey: string; fieldType?: string }> = [];
   for (const section of form.sections as Section[]) {
     const base = (section as any).type === 'repeater' ? null : section.key;
     if (!base) continue;
-    // Skip sections without fields (e.g., TermsAndConditionsSection)
     if (!('fields' in section)) continue;
     for (const field of section.fields as Field[]) {
       const src = (field as any).prefillFromKyc as string | undefined;
       if (!src) continue;
-      targets.push({ path: `${base}.${field.key}`, sourceKey: src });
+      targets.push({ path: `${base}.${field.key}`, sourceKey: src, fieldType: field.type });
     }
   }
   return targets;
@@ -183,7 +182,13 @@ export async function prefillFromKyc(applicationId: number, form: FormJson) {
   const updates: Array<{ key: string; value: unknown }> = [];
   for (const t of targets) {
     if (Object.prototype.hasOwnProperty.call(srcMap, t.sourceKey)) {
-      updates.push({ key: t.path, value: (srcMap as any)[t.sourceKey] });
+      let val = (srcMap as any)[t.sourceKey];
+      if (t.fieldType === 'date' && val instanceof Date) {
+        val = val.toISOString().slice(0, 10);
+      } else if (t.fieldType === 'date' && typeof val === 'string' && val.includes('T')) {
+        val = val.slice(0, 10);
+      }
+      updates.push({ key: t.path, value: val });
     }
   }
   if (!updates.length) return { updated: [] as string[] };

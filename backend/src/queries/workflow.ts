@@ -80,18 +80,35 @@ export async function insertWorkflowEvent(params: {
 	);
 }
 
-export async function updateApplicationStatus(applicationId: number, toState: string, runner?: QueryRunner, isAgentApplication: boolean = false) {
-	// Note: isAgentApplication parameter kept for backward compatibility but not used
-	// All applications (agent and user) are now in the unified applications table
-	// Note: status column removed - workflow_instances.current_state is the source of truth
-	return runQuery<any>(
-		`UPDATE applications 
-		 SET submitted_at = CASE WHEN @0 = 'SUBMITTED' THEN COALESCE(submitted_at, GETUTCDATE()) ELSE submitted_at END,
-		     updated_at=GETUTCDATE() 
-		 WHERE id=@1`,
-		[toState, applicationId],
+/**
+ * Stamp `applications.submitted_at` if the workflow is landing on `SUBMITTED`
+ * for the first time. Idempotent (uses COALESCE so a stamp never moves once
+ * set). Centralizing this here so every transition path - direct, transactional,
+ * forced, or admin PUT - converges on the same single source of truth.
+ *
+ * No-op for any other `toState`.
+ */
+export async function stampSubmittedAtIfNeeded(
+	applicationId: number | string,
+	toState: string,
+	runner?: QueryRunner
+): Promise<void> {
+	if (toState !== 'SUBMITTED') return;
+	await runQuery<any>(
+		`UPDATE applications
+		 SET submitted_at = COALESCE(submitted_at, GETUTCDATE()),
+		     updated_at   = GETUTCDATE()
+		 WHERE id = @0`,
+		[applicationId],
 		runner
 	);
+}
+
+export async function updateApplicationStatus(applicationId: number, toState: string, runner?: QueryRunner, _isAgentApplication: boolean = false) {
+	// Delegated to stampSubmittedAtIfNeeded so the rule lives in one place. Kept
+	// as a thin wrapper because callers (e.g. transitionWorkflow) already use it.
+	void _isAgentApplication;
+	await stampSubmittedAtIfNeeded(applicationId, toState, runner);
 }
 
 export async function listWorkflowEvents(instanceId: number) {

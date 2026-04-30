@@ -73,6 +73,7 @@ router.get('/forms/:productKey/prefill', requireAuth, async (req, res) => {
       fieldPath: string; 
       sourceKey: string; 
       userside: boolean | undefined;
+      fieldType: string | undefined;
     }> = [];
     
     for (const section of form.sections || []) {
@@ -88,7 +89,8 @@ router.get('/forms/:productKey/prefill', requireAuth, async (req, res) => {
           prefillMappings.push({
             fieldPath: `${section.key}.${field.key}`,
             sourceKey: field.prefillFromKyc,
-            userside: field.userside
+            userside: field.userside,
+            fieldType: field.type
           });
         }
       }
@@ -126,8 +128,15 @@ router.get('/forms/:productKey/prefill', requireAuth, async (req, res) => {
         sourceData = agentSourceData;
       }
       
-      const value = getNestedValue(sourceData, mapping.sourceKey);
+      let value = getNestedValue(sourceData, mapping.sourceKey);
       if (value !== undefined && value !== null) {
+        // HTML <input type="date"> requires YYYY-MM-DD; the DB returns Date objects
+        // which serialize to full ISO strings (e.g. "1990-01-15T00:00:00.000Z").
+        if (mapping.fieldType === 'date' && value instanceof Date) {
+          value = value.toISOString().slice(0, 10);
+        } else if (mapping.fieldType === 'date' && typeof value === 'string' && value.includes('T')) {
+          value = value.slice(0, 10);
+        }
         prefilled[mapping.fieldPath] = value;
         applied.push(mapping.fieldPath);
       }

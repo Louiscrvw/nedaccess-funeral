@@ -45,6 +45,17 @@ export interface OcrMetadata {
 }
 
 /**
+ * Resolve the field's user-facing guidance copy.
+ * Canonical key is `helperText`; we also accept the legacy `helpText` and `help`
+ * keys that exist in older product JSONs so the renderer keeps working until
+ * everything is migrated. Returns undefined when there is nothing to show.
+ */
+function resolveSchemaHelper(field: FieldBase): string | undefined {
+  const f = field as any;
+  return f.helperText ?? f.helpText ?? f.help ?? undefined;
+}
+
+/**
  * Props for EnhancedFieldRenderer
  */
 export interface EnhancedFieldRendererProps {
@@ -168,6 +179,8 @@ const DropdownFieldInternal = memo(function DropdownFieldInternal({
     return true;
   });
 
+  const schemaHelper = resolveSchemaHelper(field);
+
   return (
     <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
       <Box>
@@ -180,7 +193,7 @@ const DropdownFieldInternal = memo(function DropdownFieldInternal({
           required={required}
           disabled={disabled || readOnly}
           error={!!error}
-          helperText={error}
+          helperText={error || schemaHelper}
           inputProps={{
             'aria-describedby': ocrMetadata?.isPreFilled ? `${field.key}-ocr-hint` : undefined
           }}
@@ -263,7 +276,9 @@ const RadioFieldInternal = memo(function RadioFieldInternal({
           />
         ))}
       </RadioGroup>
-      {error && <FormHelperText>{error}</FormHelperText>}
+      {(error || resolveSchemaHelper(field)) && (
+        <FormHelperText>{error || resolveSchemaHelper(field)}</FormHelperText>
+      )}
     </FormControl>
   );
 });
@@ -377,6 +392,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // TEXT field
     if (field.type === 'text') {
+      const schemaHelper = resolveSchemaHelper(field);
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
@@ -389,7 +405,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               required={required}
               disabled={isDisabled}
               error={!!error}
-              helperText={error}
+              helperText={error || schemaHelper}
               sx={isReadonly ? { 
                 bgcolor: 'grey.200',
                 '& .MuiInputBase-input': { cursor: 'not-allowed' }
@@ -407,6 +423,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
     if (field.type === 'numeric') {
       const fieldWithFormat = field as any;
       const isCurrency = fieldWithFormat.format === 'currency';
+      const schemaHelper = resolveSchemaHelper(field);
 
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
@@ -424,7 +441,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               required={required}
               disabled={isDisabled}
               error={!!error}
-              helperText={error}
+              helperText={error || schemaHelper}
               sx={isReadonly ? { 
                 bgcolor: 'grey.200',
                 '& .MuiInputBase-input': { cursor: 'not-allowed' }
@@ -447,7 +464,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // DATE field
     if (field.type === 'date') {
-      const fieldWithHelper = field as any;
+      const schemaHelper = resolveSchemaHelper(field);
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
@@ -461,7 +478,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               required={required}
               disabled={isDisabled}
               error={!!error}
-              helperText={error || fieldWithHelper.helperText}
+              helperText={error || schemaHelper}
               sx={isReadonly ? { 
                 bgcolor: 'grey.200',
                 '& .MuiInputBase-input': { cursor: 'not-allowed' }
@@ -478,7 +495,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // BOOLEAN field (Switch)
     if (field.type === 'boolean') {
-      const fieldWithHelper = field as any;
+      const schemaHelper = resolveSchemaHelper(field);
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
@@ -507,9 +524,9 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               }
               disabled={isDisabled}
             />
-            {fieldWithHelper.helperText && (
+            {schemaHelper && (
               <FormHelperText sx={{ mt: 0.5, ml: 0 }}>
-                {fieldWithHelper.helperText}
+                {schemaHelper}
               </FormHelperText>
             )}
           </Box>
@@ -562,6 +579,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // ALPHANUMERIC field (from Agent)
     if (field.type === 'alphanumeric') {
+      const schemaHelper = resolveSchemaHelper(field);
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
@@ -574,7 +592,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               required={required}
               disabled={isDisabled}
               error={!!error}
-              helperText={error}
+              helperText={error || schemaHelper}
               sx={isReadonly ? { 
                 bgcolor: 'grey.200',
                 '& .MuiInputBase-input': { cursor: 'not-allowed' }
@@ -591,6 +609,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // SIGNATURE field (from Agent)
     if (field.type === 'signature') {
+      const schemaHelper = resolveSchemaHelper(field);
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
@@ -602,6 +621,11 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               required={required}
               disabled={isDisabled}
             />
+            {schemaHelper && (
+              <FormHelperText sx={{ mt: 0.5, ml: 0 }}>
+                {schemaHelper}
+              </FormHelperText>
+            )}
           </Box>
         </FieldWrapper>
       );
@@ -634,6 +658,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // TEXT field
     if (field.type === 'text') {
+      const schemaHelper = resolveSchemaHelper(field);
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
@@ -653,7 +678,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   required={required}
                   disabled={isDisabled}
                   error={!!fieldState.error}
-                  helperText={fieldState.error?.message}
+                  helperText={fieldState.error?.message || schemaHelper}
                   sx={isReadonly ? { 
                     bgcolor: 'grey.200',
                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
@@ -673,6 +698,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
     if (field.type === 'numeric') {
       const fieldWithFormat = field as any;
       const isCurrency = fieldWithFormat.format === 'currency';
+      const schemaHelper = resolveSchemaHelper(field);
 
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
@@ -702,7 +728,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   required={required}
                   disabled={isDisabled}
                   error={!!fieldState.error}
-                  helperText={fieldState.error?.message}
+                  helperText={fieldState.error?.message || schemaHelper}
                   sx={isReadonly ? { 
                     bgcolor: 'grey.200',
                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
@@ -725,7 +751,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // DATE field
     if (field.type === 'date') {
-      const fieldWithHelper = field as any;
+      const schemaHelper = resolveSchemaHelper(field);
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
@@ -746,7 +772,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   required={required}
                   disabled={isDisabled}
                   error={!!fieldState.error}
-                  helperText={fieldState.error?.message || fieldWithHelper.helperText}
+                  helperText={fieldState.error?.message || schemaHelper}
                   sx={isReadonly ? { 
                     bgcolor: 'grey.200',
                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
@@ -765,7 +791,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // BOOLEAN field
     if (field.type === 'boolean') {
-      const fieldWithHelper = field as any;
+      const schemaHelper = resolveSchemaHelper(field);
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
@@ -803,9 +829,9 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                 />
               )}
             />
-            {fieldWithHelper.helperText && (
+            {schemaHelper && (
               <FormHelperText sx={{ mt: 0.5, ml: 0 }}>
-                {fieldWithHelper.helperText}
+                {schemaHelper}
               </FormHelperText>
             )}
           </Box>
@@ -828,7 +854,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               dependsOn: fieldWithDeps.dependsOn,
               autoFillTarget: fieldWithDeps.autoFillTarget,
               required,
-              helperText: fieldWithDeps.helperText,
+              helperText: resolveSchemaHelper(field),
             }}
             name={fieldPath}
             control={control}
@@ -889,6 +915,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // ALPHANUMERIC field
     if (field.type === 'alphanumeric') {
+      const schemaHelper = resolveSchemaHelper(field);
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
@@ -908,7 +935,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   required={required}
                   disabled={isDisabled}
                   error={!!fieldState.error}
-                  helperText={fieldState.error?.message}
+                  helperText={fieldState.error?.message || schemaHelper}
                   sx={isReadonly ? { 
                     bgcolor: 'grey.200',
                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
@@ -927,6 +954,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     // SIGNATURE field
     if (field.type === 'signature') {
+      const schemaHelper = resolveSchemaHelper(field);
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
@@ -943,7 +971,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   }}
                   onBlur={rhf.onBlur}
                   error={!!fieldState.error}
-                  helperText={fieldState.error?.message}
+                  helperText={fieldState.error?.message || schemaHelper}
                   required={required}
                   label=""
                   width={(field as any).signatureWidth || 400}

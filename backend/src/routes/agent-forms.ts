@@ -8,7 +8,7 @@ import { forms as QForms, products as QProducts, applications as QApplications, 
 const router = Router();
 
 // GET /agent-forms - List available form definitions for agents
-router.get('/agent-forms', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/agent-forms', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   try {
     const forms = await QForms.listAgentFormDefinitions();
     return res.json({ forms });
@@ -22,7 +22,7 @@ router.get('/agent-forms', requireAuth, requireRole('agent', 'admin', 'ops'), as
 // Query params:
 //   - applicationId: filter form based on application context (optional)
 //   - status: override status for filtering (optional, defaults to application.status or 'DRAFT')
-router.get('/agent-forms/:id', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/agent-forms/:id', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const formId = req.params.id;
   const applicationIdParam = req.query.applicationId as string | undefined;
   const statusParam = req.query.status as string | undefined;
@@ -108,7 +108,7 @@ const createFormSchema = z.object({
   schema: z.record(z.string(), z.any())
 });
 
-router.post('/agent-forms', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.post('/agent-forms', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const parse = createFormSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -176,7 +176,7 @@ const updateFormSchema = z.object({
   isActive: z.boolean().optional()
 });
 
-router.put('/agent-forms/:id', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.put('/agent-forms/:id', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const parse = updateFormSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   

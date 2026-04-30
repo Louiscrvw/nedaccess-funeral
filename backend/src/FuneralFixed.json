@@ -20,7 +20,8 @@
         "label": "Application",
         "editableBy": ["user", "agent"],
         "transitions": [
-          { "to": "SUBMITTED", "action": "submit" }
+          { "to": "SUBMITTED", "action": "submit" },
+          { "to": "CANCELLED", "action": "cancel" }
         ]
       },
       {
@@ -28,12 +29,18 @@
         "label": "Submitted",
         "editableBy": ["admin", "ops"],
         "transitions": [
-          { "to": "COMPLETED", "action": "complete" }
+          { "to": "COMPLETED", "action": "complete" },
+          { "to": "CANCELLED", "action": "cancel" }
         ]
       },
       {
         "key": "COMPLETED",
         "label": "Completed",
+        "terminal": true
+      },
+      {
+        "key": "CANCELLED",
+        "label": "Cancelled",
         "terminal": true
       }
     ]
@@ -84,6 +91,21 @@
           "required": true,
           "userside": true,
           "defaultValue": false
+        },
+        {
+          "key": "education_consent",
+          "label": "Customer consent (Nedbank EducationContent)",
+          "type": "boolean",
+          "required": true,
+          "userside": false,
+          "helperText": "Captured automatically when the customer accepts the product information consent on opening the form."
+        },
+        {
+          "key": "education_consent_at",
+          "label": "Education consent timestamp",
+          "type": "text",
+          "required": false,
+          "userside": false
         }
       ]
     },

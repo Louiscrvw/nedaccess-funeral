@@ -282,11 +282,105 @@ router.put('/:id',
             });
           }
 
-          // Update workflow instance state
-          await qr.manager.query(
-            `UPDATE workflow_instances SET current_state = @0, updated_at = GETUTCDATE() WHERE application_id = @1`,
-            [status, applicationId]
-          );
+          // Corrections-limit guard for SUBMITTED transitions (mirrors the
+          // POST /applications/:id/submit guard so agent resubmissions via
+          // PUT /applications/:id { status: 'SUBMITTED' } are also blocked
+          // once the configured limit has been reached).
+          if (status === 'SUBMITTED') {
+            const { getIntegrationConfig } = await import('../services/integrationConfig');
+            const correctionRows = await qr.query(
+              'SELECT TOP 1 correction_count FROM applications WHERE id = @0',
+              [applicationId]
+            );
+            const correctionCount = Number(correctionRows[0]?.correction_count ?? 0);
+
+            if (correctionCount > 0) {
+              const limitRaw = await getIntegrationConfig('max_correction_cycles', 3);
+              const limitParsed = Number(limitRaw);
+              const correctionsLimit = Number.isFinite(limitParsed) && limitParsed > 0 ? limitParsed : 3;
+              const isOverrideAllowed = roles.includes('admin') || roles.includes('ops');
+              const force = String(req.query.force || 'false') === 'true';
+
+              if (correctionCount >= correctionsLimit && !(force && isOverrideAllowed)) {
+                await qr.rollbackTransaction();
+                await qr.release();
+                await audit({
+                  actorId: String(req.user!.id),
+                  action: 'application.submit.blocked_corrections_limit',
+                  resourceType: 'application',
+                  resourceId: String(applicationId),
+                  applicationId: String(applicationId),
+                  ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+                  meta: { correctionCount, limit: correctionsLimit, via: 'PUT /applications/:id' },
+                });
+                return res.status(422).json({
+                  error: 'corrections_limit_exceeded',
+                  correctionCount,
+                  limit: correctionsLimit,
+                  message: `This application has reached the maximum of ${correctionsLimit} correction cycles. Please contact support or cancel the application.`,
+                });
+              }
+
+              if (correctionCount >= correctionsLimit && force && isOverrideAllowed) {
+                await audit({
+                  actorId: String(req.user!.id),
+                  action: 'application.submit.corrections_limit_override',
+                  resourceType: 'application',
+                  resourceId: String(applicationId),
+                  applicationId: String(applicationId),
+                  ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+                  meta: { correctionCount, limit: correctionsLimit, overriddenBy: req.user!.id, via: 'PUT /applications/:id' },
+                });
+              }
+            }
+          }
+
+          // Route the state change through the workflow service so we always
+          // get a workflow_events row AND applications.submitted_at stamped
+          // when the target is SUBMITTED. The previous raw UPDATE skipped both
+          // and was the original cause of NULL submitted_at on PUT-driven
+          // transitions.
+          const { transitionWorkflowInTransaction } = await import('../services/workflow');
+          const { workflow: QWorkflowSvc } = await import('../queries');
+          if (transitionExists) {
+            await transitionWorkflowInTransaction(
+              inst,
+              status,
+              String(req.user!.id),
+              roles,
+              qr
+            );
+          } else {
+            // Admin/agent forced transition (no declared transition exists).
+            // Mirror workflowIntegration.transitionApplicationStatus(force=true)
+            // inline so it shares the surrounding transaction.
+            await QWorkflowSvc.updateWorkflowInstanceState(inst.id, status, qr);
+            await qr.manager.query(
+              `UPDATE workflow_instances SET context_json = @0, updated_at = GETUTCDATE() WHERE id = @1`,
+              [
+                JSON.stringify({
+                  lastForceUpdate: new Date().toISOString(),
+                  forceUpdateCount:
+                    (inst.context_json ? (JSON.parse(inst.context_json).forceUpdateCount || 0) : 0) + 1,
+                  via: 'PUT /applications/:id',
+                }),
+                inst.id,
+              ]
+            );
+            await QWorkflowSvc.insertWorkflowEvent(
+              {
+                instanceId: inst.id,
+                fromState: String(inst.current_state),
+                toState: status,
+                action: 'force_update',
+                actorId: String(req.user!.id),
+                actorRolesJson: JSON.stringify(roles),
+                snapshotJson: JSON.stringify({ forced: true, via: 'PUT /applications/:id', notes }),
+              },
+              qr
+            );
+            await QWorkflowSvc.stampSubmittedAtIfNeeded(applicationId, status, qr);
+          }
 
           // Persist status as an answer for workflow-aware visibility
           const statusVal = JSON.stringify(status);

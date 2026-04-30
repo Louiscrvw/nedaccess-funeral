@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import * as QUserProductAccess from '../queries/userProductAccess';
 import * as QApplications from '../queries/applications';
 import { logger } from '../utils/logger';
+import { INCOME_VERIFICATION_PRODUCT_KEYS } from '../constants/incomeVerificationProducts';
 
 /**
  * Middleware to check if user has access to products
@@ -134,6 +135,83 @@ export async function requireApplicationAccess(
       userId: req.user?.id 
     });
     res.status(500).json({ error: 'Internal server error checking application access' });
+    return;
+  }
+}
+
+/**
+ * Middleware to gate access to the Income Verification feature.
+ *
+ * Rules:
+ *  - admin: bypass, no `req.authorizedProductIds` set (means "all").
+ *  - ops: must have at least one of INCOME_VERIFICATION_PRODUCT_KEYS in
+ *    `user_product_access`. The intersection of granted products and
+ *    INCOME_VERIFICATION_PRODUCT_KEYS is attached to `req.authorizedProductIds`
+ *    so query functions can scope rows to those products.
+ *  - any other role: 403.
+ *
+ * Apply this in place of `requireRole('admin', 'ops')` on every income
+ * verification route. The product filter MUST be re-applied at the query
+ * layer so that direct ID lookups can't bypass it.
+ */
+export async function requireIncomeVerificationAccess(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const userRoles = req.user?.roles || [];
+    const userId = req.user?.id;
+
+    if (!userId) {
+      res.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+
+    if (userRoles.includes('admin')) {
+      return next();
+    }
+
+    if (!userRoles.includes('ops')) {
+      logger.warn('Non-admin/ops user denied income verification access', {
+        userId,
+        roles: userRoles,
+        email: req.user?.email,
+      });
+      res.status(403).json({ error: 'forbidden' });
+      return;
+    }
+
+    const products = await QUserProductAccess.getAuthorizedProducts(userId);
+    const allowedKeys = new Set<string>(INCOME_VERIFICATION_PRODUCT_KEYS);
+    const authorizedProductIds = products
+      .filter((p) => allowedKeys.has(p.key_slug))
+      .map((p) => String(p.id));
+
+    if (authorizedProductIds.length === 0) {
+      logger.warn('OPS user denied income verification access (no eligible product grants)', {
+        userId,
+        email: req.user?.email,
+        grantedKeys: products.map((p) => p.key_slug),
+      });
+      res.status(403).json({
+        error: 'product_access_denied',
+        message:
+          'You do not have access to any product that uses income verification.',
+      });
+      return;
+    }
+
+    req.authorizedProductIds = authorizedProductIds;
+    return next();
+  } catch (error) {
+    logger.error('Error in requireIncomeVerificationAccess middleware', {
+      error,
+      userId: req.user?.id,
+    });
+    res
+      .status(500)
+      .json({ error: 'Internal server error checking income verification access' });
     return;
   }
 }

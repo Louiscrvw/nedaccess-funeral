@@ -14,74 +14,78 @@
   "workflow": {
     "initial": "APPLICATION",
     "states": [
-      { "key": "APPLICATION", "label": "Application", "editableBy": ["user", "agent"], "transitions": [{ "to": "SUBMITTED", "action": "submit" }] },
-      { "key": "SUBMITTED", "label": "Submitted", "editableBy": ["admin", "ops", "agent"], "transitions": [{ "to": "ONBOARDED", "action": "verify_and_onboard" }] },
-      { "key": "ONBOARDED", "label": "Onboarded", "terminal": true }
+      { "key": "APPLICATION", "label": "Application", "editableBy": ["user", "agent"], "transitions": [{ "to": "SUBMITTED", "action": "submit" }, { "to": "CANCELLED", "action": "cancel" }] },
+      { "key": "SUBMITTED", "label": "Submitted", "editableBy": ["admin", "ops", "agent"], "transitions": [{ "to": "INTERVIEW_HELD", "action": "mark_interview_held" }, { "to": "CANCELLED", "action": "cancel" }] },
+      { "key": "INTERVIEW_HELD", "label": "Interview Held", "editableBy": ["admin", "ops"], "transitions": [{ "to": "READY_FOR_ONBOARDING", "action": "ready_for_onboarding" }] },
+      { "key": "READY_FOR_ONBOARDING", "label": "Ready for Onboarding", "editableBy": ["admin", "ops"], "transitions": [{ "to": "COMPLETED", "action": "complete" }] },
+      { "key": "COMPLETED", "label": "Completed", "terminal": true },
+      { "key": "CANCELLED", "label": "Cancelled", "terminal": true }
     ]
   },
   "sections": [
     {
       "key": "agent_info",
       "title": "Agent Information",
+      "description": "Captured automatically when an agent is assisting with your application.",
       "fields": [
-        { "key": "agent_number", "label": "Agent Number", "type": "alphanumeric", "required": false, "readonly": true, "prefillFromKyc": "users.agent_number", "userside": false }
+        { "key": "agent_number", "label": "Agent Number", "type": "alphanumeric", "required": false, "readonly": true, "prefillFromKyc": "users.agent_number", "userside": false, "helperText": "Filled in by the system when an agent is assisting you. Leave as-is." }
       ]
     },
 
     {
       "key": "account_details",
       "title": "Account Details",
-      "description": "Select the type of account you would like to open.",
+      "description": "Choose the type of transactional account that best suits your daily banking needs.",
       "fields": [
-        { "key": "account_class", "label": "Account Type", "type": "dropdown", "optionsCategory": "casa_account_class", "required": true, "userside": true }
+        { "key": "account_class", "label": "Account Type", "type": "dropdown", "optionsCategory": "casa_account_class", "required": true, "userside": true, "helperText": "Pick the account that matches how you plan to use it day to day. Speak to a consultant if you are unsure which option is best." }
       ]
     },
 
     {
       "key": "branch_preference",
       "title": "Preferred Branch",
-      "description": "Select the branch where you would like to bank.",
+      "description": "Choose the Nedbank Namibia branch where you would prefer to do most of your in-person banking.",
       "fields": [
-        { "key": "branch", "label": "Branch", "type": "dropdown", "optionsCategory": "branch", "required": true, "userside": true }
+        { "key": "branch", "label": "Branch", "type": "dropdown", "optionsCategory": "branch", "required": true, "userside": true, "helperText": "Pick the branch closest to home or work \u2014 this is where your account will be held." }
       ]
     },
 
     {
       "key": "digital_channel_prefs",
       "title": "Digital & SMS Preferences",
-      "description": "Let us know if you want digital banking and SMS updates.",
+      "description": "Tell us how you would like to interact with your account online and on your phone.",
       "fields": [
-        { "key": "electronic_banking", "label": "Create Electronic Banking Profile", "type": "boolean", "required": true, "userside": true },
-        { "key": "sms_enabled", "label": "Enable SMS Notifications", "type": "boolean", "required": true, "userside": true }
+        { "key": "electronic_banking", "label": "Create Electronic Banking Profile", "type": "boolean", "required": true, "userside": true, "helperText": "Turn on to get an Internet Banking and Money App profile so you can transact and check balances 24/7." },
+        { "key": "sms_enabled", "label": "Enable SMS Notifications", "type": "boolean", "required": true, "userside": true, "helperText": "Turn on to receive an SMS each time money goes in or out of your account above the thresholds you set below." }
       ]
     },
 
     {
       "key": "sms_thresholds",
       "title": "SMS Notification Thresholds",
-      "description": "Set the minimum transaction amounts that will trigger an SMS notification.",
+      "description": "Choose the smallest transaction amounts that should trigger an SMS so you only get alerts that matter to you.",
       "fields": [
-        { "key": "sms_cr_threshold", "label": "SMS Credit Threshold (N$)", "type": "numeric", "min": 0, "default": 100.00, "required": false, "userside": true },
-        { "key": "sms_dr_threshold", "label": "SMS Debit Threshold (N$)", "type": "numeric", "min": 0, "default": 100.00, "required": false, "userside": true }
+        { "key": "sms_cr_threshold", "label": "SMS Credit Threshold (N$)", "type": "numeric", "min": 0, "default": 100.00, "required": false, "userside": true, "helperText": "We will text you when an incoming payment is at or above this amount. Default is N$100." },
+        { "key": "sms_dr_threshold", "label": "SMS Debit Threshold (N$)", "type": "numeric", "min": 0, "default": 100.00, "required": false, "userside": true, "helperText": "We will text you when money leaves your account at or above this amount. Default is N$100." }
       ]
     },
 
     {
       "key": "income_profile",
       "title": "Income Details",
-      "description": "Your monthly income as captured during KYC. Please verify and update if needed.",
+      "description": "We pull this from your KYC profile. Please double-check the figure and update it if your situation has changed.",
       "fields": [
-        { "key": "total_income", "label": "Total Monthly Income", "type": "numeric", "min": 1, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "prefillFromKyc": "employment.total_monthly_income" }
+        { "key": "total_income", "label": "Total Monthly Income", "type": "numeric", "min": 1, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "prefillFromKyc": "employment.total_monthly_income", "helperText": "Your average net monthly income from all sources, in Namibian Dollar." }
       ]
     },
 
     {
       "key": "indemnity",
       "title": "Indemnity & Electronic Interactions",
-      "description": "Consent to electronic interactions and select your preferred electronic channel (if applicable).",
+      "description": "Give us permission to act on instructions you send us electronically and choose your preferred channel.",
       "fields": [
-        { "key": "indemnity", "label": "I agree to electronic interactions (indemnity)", "type": "boolean", "required": true, "userside": true },
-        { "key": "indemnity_reason", "label": "Preferred Electronic Method", "type": "dropdown", "optionsCategory": "indemnity_reason", "required": false, "requiredWhen": { "field": "indemnity.indemnity", "equals": true }, "userside": true, "visibleWhen": { "field": "indemnity.indemnity", "equals": true } }
+        { "key": "indemnity", "label": "I agree to electronic interactions (indemnity)", "type": "boolean", "required": true, "userside": true, "helperText": "Required \u2014 by switching this on you allow Nedbank to act on instructions you send by email, app or phone." },
+        { "key": "indemnity_reason", "label": "Preferred Electronic Method", "type": "dropdown", "optionsCategory": "indemnity_reason", "required": false, "requiredWhen": { "field": "indemnity.indemnity", "equals": true }, "userside": true, "visibleWhen": { "field": "indemnity.indemnity", "equals": true }, "helperText": "Pick the channel you most often use to send us instructions \u2014 only shown because you agreed to electronic interactions above." }
       ]
     }
   ]

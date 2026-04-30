@@ -168,6 +168,23 @@ interface EmploymentData {
   srcfundsOtherDescription?: string;
 }
 
+/**
+ * Normalize an ICON title (e.g. "MRS", "Mr.", "miss") to one of the option `value`
+ * strings returned by `/lookups/title`. Compares case-insensitively against both the
+ * stored `value` (e.g. "mrs") and `label` (e.g. "Mrs"). Returns `null` if no match.
+ */
+function normalizeIconTitleToLookupValue(
+  iconTitle: string | undefined | null,
+  options: Array<{ value: string; label: string }>
+): string | null {
+  if (!iconTitle) return null;
+  const cleaned = iconTitle.replace(/\./g, '').trim().toLowerCase();
+  if (!cleaned) return null;
+  const direct = options.find(
+    (o) => o.value.toLowerCase() === cleaned || o.label.toLowerCase() === cleaned
+  );
+  return direct ? direct.value : null;
+}
 
 export default function AgentKycWizardPage() {
   const navigate = useNavigate();
@@ -177,6 +194,8 @@ export default function AgentKycWizardPage() {
   // State
   const [activeStep, setActiveStep] = useState(0);
   const [loading, setLoading] = useState(false);
+  // Scoped to AgentApi.createClient + post-create flow only — does NOT disable Next.
+  const [creatingClient, setCreatingClient] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
   // Verification mode for existing clients
@@ -463,42 +482,144 @@ export default function AgentKycWizardPage() {
     }
   }, [searchParams]);
 
-  // Load client directly by ID
+  // Load client directly by ID, hydrating identity/contact/address/employment from
+  // the enriched /agents/clients/:userId payload so a partially-completed KYC can
+  // be resumed without losing data.
   const loadClientById = async (clientId: string) => {
     setLoading(true);
     setError(null);
-    
+
     try {
       const response = await AgentApi.getClient(clientId);
-      const clientData = response.data.client || response.data;
-      
-      if (clientData) {
-        const client: Client = {
-          userId: clientData.id,
-          id: clientData.id,
-          email: clientData.email,
-          firstName: clientData.firstName || clientData.first_name || '',
-          lastName: clientData.lastName || clientData.last_name || '',
-          cellPhone: clientData.cellPhone || clientData.cell_phone || '',
-          kycStatus: clientData.kyc_status || clientData.kycStatus
-        };
-        
-        setSelectedClient(client);
-        
-        // Pre-fill identity data from client
+      const clientRow = (response.data as any).client || response.data;
+      const identity = (response.data as any).identity || null;
+      const contact = (response.data as any).contact || null;
+      const address = (response.data as any).address || null;
+      const employment = (response.data as any).employment || null;
+
+      if (!clientRow) {
+        setError('Client not found');
+        return;
+      }
+
+      const firstName = identity?.firstName || clientRow.firstName || clientRow.first_name || '';
+      const lastName = identity?.lastName || clientRow.lastName || clientRow.last_name || '';
+
+      const client: Client = {
+        userId: String(clientRow.id),
+        id: String(clientRow.id),
+        email: clientRow.email,
+        firstName,
+        lastName,
+        cellPhone: clientRow.cellPhone || clientRow.cell_phone || contact?.mobileNumber || '',
+        kycStatus: clientRow.kyc_status || clientRow.kycStatus
+      };
+
+      setSelectedClient(client);
+
+      // Hydrate identity from DB (handles partially-complete KYC).
+      if (identity) {
+        setHasExistingIdentity(true);
+        const formattedDob = identity.dateOfBirth?.includes?.('T')
+          ? identity.dateOfBirth.split('T')[0]
+          : identity.dateOfBirth || '';
+        const formattedSpouseDob = identity.spouseDateOfBirth?.includes?.('T')
+          ? identity.spouseDateOfBirth.split('T')[0]
+          : identity.spouseDateOfBirth || '';
+
         setIdentityData(prev => ({
           ...prev,
-          firstName: client.firstName,
-          lastName: client.lastName
+          title: normalizeIconTitleToLookupValue(identity.title, titleOptions) || identity.title || prev.title,
+          firstName: identity.firstName || prev.firstName,
+          middleName: identity.middleName || prev.middleName,
+          lastName: identity.lastName || prev.lastName,
+          dateOfBirth: formattedDob || prev.dateOfBirth,
+          sex: identity.sex || prev.sex,
+          nationality: identity.nationality || prev.nationality,
+          placeOfBirth: identity.placeOfBirth || prev.placeOfBirth,
+          countryOfBirth: identity.countryOfBirth || prev.countryOfBirth,
+          residenceStatus: identity.residenceStatus || prev.residenceStatus,
+          idType: identity.idType || prev.idType,
+          idNumber: identity.idNumber || prev.idNumber,
+          maritalStatus: identity.maritalStatus || prev.maritalStatus,
+          marriedInCommunityOfProperty:
+            identity.marriedInCommunityOfProperty ?? prev.marriedInCommunityOfProperty,
+          spouseFirstName: identity.spouseFirstName || prev.spouseFirstName,
+          spouseLastName: identity.spouseLastName || prev.spouseLastName,
+          spouseIdNumber: identity.spouseIdNumber || prev.spouseIdNumber,
+          spouseDateOfBirth: formattedSpouseDob || prev.spouseDateOfBirth,
         }));
-        
-        // Advance to document upload step
-        setActiveStep(1);
-        
-        logger.info('AGENT_KYC_WIZARD', 'Client loaded and advanced to document upload', { clientId });
       } else {
-        setError('Client not found');
+        setIdentityData(prev => ({ ...prev, firstName, lastName }));
       }
+
+      if (contact) {
+        setContactData(prev => ({
+          ...prev,
+          mobileCountryCode: contact.mobileCountryCode || prev.mobileCountryCode,
+          mobileNumber: contact.mobileNumber || prev.mobileNumber,
+          email: contact.email || prev.email,
+          allowEmail: contact.allowEmail ?? prev.allowEmail,
+          allowSms: contact.allowSms ?? prev.allowSms,
+          allowPhone: contact.allowPhone ?? prev.allowPhone,
+          allowDirectMail: contact.allowDirectMail ?? prev.allowDirectMail,
+        }));
+      }
+
+      if (address) {
+        setResidentialAddress(prev => ({
+          ...prev,
+          unitNumber: address.unitNumber || prev.unitNumber,
+          buildingName: address.buildingName || prev.buildingName,
+          streetNumber: address.streetNumber || prev.streetNumber,
+          streetName: address.streetName || prev.streetName,
+          addressLine1: address.addressLine1 || prev.addressLine1,
+          addressLine2: address.addressLine2 || prev.addressLine2,
+          suburb: address.suburb || prev.suburb,
+          city: address.city || prev.city,
+          region: address.region || prev.region,
+          country: address.country || prev.country,
+          postalCode: address.postalCode || prev.postalCode,
+        }));
+      }
+
+      if (employment) {
+        setEmploymentData(prev => ({
+          ...prev,
+          employmentStatus: employment.employmentStatus || prev.employmentStatus,
+          occupation: employment.occupation || prev.occupation,
+          employerName: employment.employerName || prev.employerName,
+          incomeFrequency: employment.incomeFrequency || prev.incomeFrequency,
+          totalMonthlyIncome: employment.totalMonthlyIncome ?? prev.totalMonthlyIncome,
+          marriedInCommunityOfProperty:
+            employment.marriedInCommunityOfProperty ?? prev.marriedInCommunityOfProperty,
+          srcfundsSalary: employment.srcfundsSalary ?? prev.srcfundsSalary,
+          srcfundsBusiness: employment.srcfundsBusiness ?? prev.srcfundsBusiness,
+          srcfundsInvestment: employment.srcfundsInvestment ?? prev.srcfundsInvestment,
+          srcfundsPension: employment.srcfundsPension ?? prev.srcfundsPension,
+          srcfundsOther: employment.srcfundsOther ?? prev.srcfundsOther,
+          srcfundsOtherDescription:
+            employment.srcfundsOtherDescription || prev.srcfundsOtherDescription,
+        }));
+      }
+
+      // Background ICON enrichment for cisNumber backfill (non-blocking).
+      const idForLookup = identity?.idNumber;
+      if (idForLookup && String(idForLookup).replace(/\D/g, '').length >= 11) {
+        void performIconLookupForAgent(String(idForLookup), {
+          mode: 'cis-only',
+          userId: clientRow.id,
+        });
+      }
+
+      setActiveStep(1);
+      logger.info('AGENT_KYC_WIZARD', 'Client loaded and hydrated for KYC resume', {
+        clientId,
+        hadIdentity: !!identity,
+        hadContact: !!contact,
+        hadAddress: !!address,
+        hadEmployment: !!employment,
+      });
     } catch (err: any) {
       logger.error('AGENT_KYC_WIZARD', 'Failed to load client', { error: err });
       setError(err?.response?.data?.message || 'Failed to load client');
@@ -523,32 +644,47 @@ export default function AgentKycWizardPage() {
         : { id_number: searchValue, id_type: 'NATIONAL_ID' as const };
       
       const response = await AgentApi.searchClient(params);
-      
+
       setSearchResult(response.data);
-      
+
+      // ALWAYS call ICON for 11+ digit ID searches, regardless of whether the client
+      // exists in our DB. For existing clients we use the result only to capture the
+      // missing `cis_number` (DB stays authoritative for everything else).
+      const isIdSearch =
+        searchBy === 'id_number' && searchValue.replace(/\D/g, '').length >= 11;
+
       if (response.data.exists) {
-        showInfo('Client Found', 'This client already exists. Click to select them.');
-      } else {
-        // Client not in NedAccess — try ICON lookup to prefill create form
-        if (searchBy === 'id_number' && searchValue.replace(/\D/g, '').length >= 11) {
-          const iconResult = await performIconLookupForAgent(searchValue);
-          if (iconResult?.isExistingClient && iconResult.identity) {
-            setSearchMode('create');
-            setClientData(prev => ({
-              ...prev,
-              firstName: iconResult.identity?.firstName || prev.firstName,
-              lastName: iconResult.identity?.lastName || prev.lastName,
-              idNumber: searchValue,
-            }));
-            showInfo('Client Found in Nedbank', 'Client not in NedAccess but found in Nedbank. Details prefilled — create the client to proceed.');
-          } else {
-            showInfo('No Client Found', 'No client found. You can create a new one.');
-          }
-        } else {
-          showInfo('No Client Found', 'No client found with this information. You can create a new one.');
+        if (isIdSearch && response.data.user?.id) {
+          // Fire-and-forget so the agent can click "Select This Client" immediately.
+          void performIconLookupForAgent(searchValue, {
+            mode: 'cis-only',
+            userId: response.data.user.id,
+          });
         }
+        showInfo('Client Found', 'This client already exists. Click to select them.');
+      } else if (isIdSearch) {
+        // Client not in NedAccess — try ICON lookup to prefill the create form.
+        const iconResult = await performIconLookupForAgent(searchValue);
+        if (iconResult?.isExistingClient && iconResult.identity) {
+          setSearchMode('create');
+          setClientData(prev => ({
+            ...prev,
+            firstName: iconResult.identity?.firstName || prev.firstName,
+            lastName: iconResult.identity?.lastName || prev.lastName,
+            email: iconResult.contact?.email || prev.email,
+            idNumber: searchValue,
+          }));
+          showInfo(
+            'Client Found in Nedbank',
+            'Client not in NedAccess but found in Nedbank. Details prefilled — create the client to proceed.'
+          );
+        } else {
+          showInfo('No Client Found', 'No client found. You can create a new one.');
+        }
+      } else {
+        showInfo('No Client Found', 'No client found with this information. You can create a new one.');
       }
-      
+
       logger.info('AGENT_KYC_WIZARD', 'Client search completed', { 
         searchBy, 
         exists: response.data.exists 
@@ -633,7 +769,7 @@ export default function AgentKycWizardPage() {
       
       setIdentityData(prev => ({
         ...prev,
-        title: identity.title || prev.title,
+        title: normalizeIconTitleToLookupValue(identity.title, titleOptions) || identity.title || prev.title,
         firstName: identity.firstName || prev.firstName,
         middleName: identity.middleName || prev.middleName,
         lastName: identity.lastName || prev.lastName,
@@ -654,6 +790,14 @@ export default function AgentKycWizardPage() {
         spouseIdNumber: identity.spouseIdNumber || prev.spouseIdNumber,
         spouseDateOfBirth: formattedSpouseDob || prev.spouseDateOfBirth
       }));
+
+      // Backfill cisNumber from ICON in the background — DB stays authoritative.
+      if (identity.idNumber && String(identity.idNumber).replace(/\D/g, '').length >= 11) {
+        void performIconLookupForAgent(String(identity.idNumber), {
+          mode: 'cis-only',
+          userId: client.userId,
+        });
+      }
       
       // Pre-fill address data if available
       if (addressData) {
@@ -708,63 +852,114 @@ export default function AgentKycWizardPage() {
   };
 
   /**
-   * Fire ICON GetClientDetails lookup and prefill identity/contact/address/employment
+   * Fire ICON GetClientDetails lookup and (optionally) prefill identity/contact/address/employment
    * from the Nedbank response. Non-blocking: errors are swallowed.
+   *
+   * `mode = 'fill'` overwrites empty fields only (default).
+   * `mode = 'cis-only'` returns the result and does NOT prefill state — used when the client
+   * already exists in our DB and we want to keep our DB values authoritative while still
+   * capturing the Nedbank `cisNumber`.
    */
-  const performIconLookupForAgent = async (idNumber: string): Promise<ClientLookupResult | null> => {
+  const performIconLookupForAgent = async (
+    idNumber: string,
+    options: { mode?: 'fill' | 'cis-only'; userId?: string | number } = {}
+  ): Promise<ClientLookupResult | null> => {
+    const { mode = 'fill', userId } = options;
     if (!idNumber || idNumber.replace(/\D/g, '').length < 11) return null;
     setIconLookupStatus('loading');
     try {
       const { data: result } = await FuneralApi.clientLookup(idNumber);
       if (result.isExistingClient && result.identity) {
         const id = result.identity;
-        setIdentityData(prev => ({
-          ...prev,
-          ...(id.firstName ? { firstName: id.firstName } : {}),
-          ...(id.middleName ? { middleName: id.middleName } : {}),
-          ...(id.lastName ? { lastName: id.lastName } : {}),
-          ...(id.dateOfBirth ? { dateOfBirth: id.dateOfBirth } : {}),
-          ...(id.gender ? { sex: id.gender as 'M' | 'F' | 'Other' } : {}),
-          ...(id.nationality ? { nationality: id.nationality } : {}),
-          ...(id.title ? { title: id.title } : {}),
-          ...(id.maritalStatus ? { maritalStatus: id.maritalStatus.toUpperCase() } : {}),
-          ...(id.countryOfBirth ? { countryOfBirth: id.countryOfBirth } : {}),
-          ...(id.multipleNationality !== undefined ? { hasMultipleCitizenships: id.multipleNationality } : {}),
-        }));
 
-        if (result.contact) {
-          setContactData(prev => ({
+        if (mode === 'fill') {
+          setIdentityData(prev => ({
             ...prev,
-            ...(result.contact?.mobileNumber ? { mobileNumber: result.contact.mobileNumber } : {}),
-            ...(result.contact?.mobileCountryCode ? { mobileCountryCode: result.contact.mobileCountryCode } : {}),
-            ...(result.contact?.email ? { email: result.contact.email } : {}),
+            ...(id.firstName && !prev.firstName ? { firstName: id.firstName } : {}),
+            ...(id.middleName && !prev.middleName ? { middleName: id.middleName } : {}),
+            ...(id.lastName && !prev.lastName ? { lastName: id.lastName } : {}),
+            ...(id.dateOfBirth && !prev.dateOfBirth ? { dateOfBirth: id.dateOfBirth } : {}),
+            ...(id.gender && !prev.sex ? { sex: id.gender as 'M' | 'F' | 'Other' } : {}),
+            ...(id.nationality && !prev.nationality ? { nationality: id.nationality } : {}),
+            // Normalize ICON title (e.g. "MRS") to lookup `value` (e.g. "mrs") so the Select
+            // shows a label instead of going blank.
+            ...(id.title && !prev.title
+              ? { title: normalizeIconTitleToLookupValue(id.title, titleOptions) ?? id.title }
+              : {}),
+            ...(id.maritalStatus && !prev.maritalStatus
+              ? { maritalStatus: id.maritalStatus.toUpperCase() }
+              : {}),
+            ...(id.countryOfBirth && !prev.countryOfBirth ? { countryOfBirth: id.countryOfBirth } : {}),
+            ...(id.multipleNationality !== undefined && prev.hasMultipleCitizenships === undefined
+              ? { hasMultipleCitizenships: id.multipleNationality }
+              : {}),
           }));
+
+          if (result.contact?.email) {
+            // Mirror email into the create-client field too (it never picked up ICON before).
+            setClientData(prev => (prev.email ? prev : { ...prev, email: result.contact!.email! }));
+          }
+
+          if (result.contact) {
+            setContactData(prev => ({
+              ...prev,
+              ...(result.contact?.mobileNumber && !prev.mobileNumber
+                ? { mobileNumber: result.contact.mobileNumber }
+                : {}),
+              ...(result.contact?.mobileCountryCode && !prev.mobileCountryCode
+                ? { mobileCountryCode: result.contact.mobileCountryCode }
+                : {}),
+              ...(result.contact?.email && !prev.email ? { email: result.contact.email } : {}),
+            }));
+          }
+
+          if (result.addresses?.residential) {
+            const r = result.addresses.residential;
+            setResidentialAddress(prev => ({
+              ...prev,
+              ...(r.addressLine1 && !prev.addressLine1 ? { addressLine1: r.addressLine1 } : {}),
+              ...(r.addressLine2 && !prev.addressLine2 ? { addressLine2: r.addressLine2 } : {}),
+              ...(r.city && !prev.city ? { city: r.city } : {}),
+              ...(r.region && !prev.region ? { region: r.region } : {}),
+              ...(r.postalCode && !prev.postalCode ? { postalCode: r.postalCode } : {}),
+              ...(r.country && !prev.country ? { country: r.country } : {}),
+            }));
+          }
+
+          if (result.employment) {
+            setEmploymentData(prev => ({
+              ...prev,
+              ...(result.employment?.occupation && !prev.occupation
+                ? { occupation: result.employment.occupation }
+                : {}),
+              ...(result.employment?.employerName && !prev.employerName
+                ? { employerName: result.employment.employerName }
+                : {}),
+              ...(result.employment?.sourceOfFunds && prev.srcfundsSalary === undefined
+                ? { srcfundsSalary: result.employment.sourceOfFunds.toLowerCase().includes('salary') }
+                : {}),
+            }));
+          }
         }
 
-        if (result.addresses?.residential) {
-          const r = result.addresses.residential;
-          setResidentialAddress(prev => ({
-            ...prev,
-            ...(r.addressLine1 ? { addressLine1: r.addressLine1 } : {}),
-            ...(r.addressLine2 ? { addressLine2: r.addressLine2 } : {}),
-            ...(r.city ? { city: r.city } : {}),
-            ...(r.region ? { region: r.region } : {}),
-            ...(r.postalCode ? { postalCode: r.postalCode } : {}),
-            ...(r.country ? { country: r.country } : {}),
-          }));
-        }
-
-        if (result.employment) {
-          setEmploymentData(prev => ({
-            ...prev,
-            ...(result.employment?.occupation ? { occupation: result.employment.occupation } : {}),
-            ...(result.employment?.employerName ? { employerName: result.employment.employerName } : {}),
-            ...(result.employment?.sourceOfFunds ? { srcfundsSalary: result.employment.sourceOfFunds.toLowerCase().includes('salary') } : {}),
-          }));
+        // Backfill identities.cis_number whenever we have a userId; the backend skips
+        // if we already have one stored.
+        if (id.cisNumber && userId) {
+          try {
+            await AgentApi.setClientCisNumberIfMissing(String(userId), id.cisNumber);
+          } catch (cisErr) {
+            logger.warn('AGENT_KYC_WIZARD', 'cis_number backfill failed (non-blocking)', {
+              error: (cisErr as Error).message,
+            });
+          }
         }
 
         setIconLookupStatus('found');
-        logger.info('AGENT_KYC_WIZARD', 'ICON client found — identity prefilled', { idNumber: idNumber.slice(0, 6) + '***' });
+        logger.info('AGENT_KYC_WIZARD', 'ICON client found', {
+          idNumber: idNumber.slice(0, 6) + '***',
+          mode,
+          cisCaptured: !!id.cisNumber,
+        });
         return result;
       } else {
         setIconLookupStatus('new');
@@ -822,8 +1017,8 @@ export default function AgentKycWizardPage() {
       return;
     }
 
-    setLoading(true);
-      
+    setCreatingClient(true);
+
     try {
       const response = await AgentApi.createClient({
         ...(useAliasEmail ? { useAliasEmail: true } : { email: clientData.email }),
@@ -831,7 +1026,7 @@ export default function AgentKycWizardPage() {
         lastName: clientData.lastName,
         idNumber: clientData.idNumber
       });
-      
+
       const data = response.data;
       const client: Client = {
         userId: data.userId,
@@ -841,9 +1036,9 @@ export default function AgentKycWizardPage() {
         lastName: data.lastName || clientData.lastName,
         cellPhone: ''
       };
-      
+
       setSelectedClient(client);
-      
+
       // Pre-fill identity data (including DOB derived from the ID number)
       const prefillIdNumber = clientData.idNumber || '';
       const prefillDob = prefillIdNumber ? dobFromNamibianId(prefillIdNumber) : null;
@@ -855,41 +1050,43 @@ export default function AgentKycWizardPage() {
         ...(prefillDob && { dateOfBirth: prefillDob }),
       }));
 
-      // Attempt ICON lookup to enrich identity from Nedbank
-      if (prefillIdNumber) {
-        const iconResult = await performIconLookupForAgent(prefillIdNumber);
-        if (iconResult?.isExistingClient) {
-          showSuccess('Client Created', `${client.firstName} ${client.lastName} created — identity enriched from Nedbank`);
-        } else {
-          showSuccess('Client Created', `${client.firstName} ${client.lastName} has been ${data.created ? 'created' : 'linked'} successfully`);
-        }
-      } else {
-        showSuccess('Client Created', `${client.firstName} ${client.lastName} has been ${data.created ? 'created' : 'linked'} successfully`);
-      }
-      
-      // Check if client is already verified
+      // Check if client is already verified — must complete BEFORE we leave step 0
+      // (the verification UI uses step 1).
       if (data.kycStatus === 'PASSED') {
         try {
           const verifyResponse = await AgentApi.getClientVerificationStatus(Number(data.userId));
           const verifyData = verifyResponse.data;
-          
+
           if (verifyData.canVerify && !verifyData.isExpired) {
-            // Client is verified and not expired - show verification option
             setIsVerificationMode(true);
             setShowVerificationStep(true);
-            setActiveStep(1); // Step 1 will now be verification step
+            setActiveStep(1);
+            showSuccess('Client Created', `${client.firstName} ${client.lastName} has been ${data.created ? 'created' : 'linked'} successfully`);
             return;
           }
         } catch (err) {
           logger.error('AGENT_KYC_WIZARD', 'Failed to check verification status', { error: err });
-          // Continue to normal KYC flow if verification check fails
         }
       }
-      
+
       setIsVerificationMode(false);
       setShowVerificationStep(false);
       setActiveStep(1);
-      
+      showSuccess(
+        'Client Created',
+        `${client.firstName} ${client.lastName} has been ${data.created ? 'created' : 'linked'} successfully`
+      );
+
+      // Fire ICON enrichment in the background AFTER advancing the step so the footer
+      // Next button is not blocked by a slow Nedbank call.
+      if (prefillIdNumber) {
+        void performIconLookupForAgent(prefillIdNumber, { userId: data.userId }).then((iconResult) => {
+          if (iconResult?.isExistingClient) {
+            showInfo('Identity Enriched', 'Nedbank details have been merged into the form.');
+          }
+        });
+      }
+
       logger.info('AGENT_KYC_WIZARD', 'Client created/linked successfully', { 
         userId: data.userId,
         created: data.created
@@ -897,7 +1094,6 @@ export default function AgentKycWizardPage() {
     } catch (err: any) {
       logger.error('AGENT_KYC_WIZARD', 'Failed to create client', { error: err });
       
-      // Check if it's a CSRF error
       const isCsrfError = err?.response?.status === 403 && 
                          (err?.response?.data?.error === 'csrf_token_invalid' || 
                           err?.response?.data?.error === 'csrf_invalid');
@@ -906,14 +1102,13 @@ export default function AgentKycWizardPage() {
         setError('Security token error. Please reload the page and try again.');
         showError('Security Error', 'Please reload the page to continue.');
       } else {
-        // Handle API errors (including validation errors)
         formErrors.handleApiError(err);
         const errorMsg = formErrors.generalError || 'Failed to create client';
         setError(errorMsg);
         showError('Creation Failed', errorMsg);
       }
     } finally {
-      setLoading(false);
+      setCreatingClient(false);
     }
   };
 
@@ -1630,8 +1825,8 @@ export default function AgentKycWizardPage() {
                   <Button
                     variant="contained"
                     onClick={handleCreateClient}
-                    disabled={loading}
-                    startIcon={loading ? <CircularProgress size={20} /> : <PersonAdd />}
+                    disabled={creatingClient}
+                    startIcon={creatingClient ? <CircularProgress size={20} /> : <PersonAdd />}
                     sx={{
                       background: (t) => t.palette.gradients.primary,
                       '&:hover': {

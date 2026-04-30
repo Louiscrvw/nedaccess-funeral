@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminApi, ProductsApi } from '../../lib/api';
+import { RefreshButton } from '../../components/RefreshButton';
 import { 
   Box, 
   Typography, 
@@ -51,6 +52,7 @@ interface Application {
 
 export function SubmittedApplicationsPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -120,6 +122,7 @@ export function SubmittedApplicationsPage() {
     { value: 'CREDIT_DECLINED', label: 'Credit Declined' },
     { value: 'PENDING_DOCUMENTS', label: 'Pending Docs' },
     { value: 'PENDING_INFORMATION', label: 'Pending Info' },
+    { value: 'CANCELLED', label: 'Cancelled' },
   ];
 
   const getSourceBadge = (source: string) => {
@@ -133,7 +136,19 @@ export function SubmittedApplicationsPage() {
       <Box>
         <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 3 }}>
           <Typography variant="h5" sx={{ fontWeight: 600 }}>Applications</Typography>
-          <ExportCSVDropdown />
+          <Stack direction="row" spacing={1} alignItems="center">
+            <RefreshButton
+              tooltip="Refresh applications"
+              size="medium"
+              onRefresh={async () => {
+                await Promise.all([
+                  queryClient.invalidateQueries({ queryKey: ['adminSubmitted'] }),
+                  queryClient.invalidateQueries({ queryKey: ['products'] }),
+                ]);
+              }}
+            />
+            <ExportCSVDropdown />
+          </Stack>
         </Stack>
 
         <Card sx={{ mb: 2 }}>

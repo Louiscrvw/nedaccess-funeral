@@ -23,7 +23,7 @@ function maskEmail(email: string): string {
 
 // POST /agents/kyc/generate-alias-email - Generate an alias email for an existing client
 // Used when a client does not have an email address; returns base+{clientUserId}@domain
-router.post('/agents/kyc/generate-alias-email', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.post('/agents/kyc/generate-alias-email', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const schema = z.object({ clientUserId: z.coerce.number().int().positive() });
   const parse = schema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
@@ -173,7 +173,7 @@ const runKycSchema = z.object({
 });
 // Passport validation removed - only National ID cards are accepted
 
-router.post('/agents/kyc/run', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.post('/agents/kyc/run', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const parse = await runKycSchema.safeParseAsync(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -286,7 +286,7 @@ router.post('/agents/kyc/run', requireAuth, requireRole('agent', 'admin', 'ops')
 });
 
 // GET /agents/kyc/status/:userId - Get KYC status for a client
-router.get('/agents/kyc/status/:userId', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/agents/kyc/status/:userId', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const userId = req.params.userId;
   
   if (!userId) {
@@ -326,7 +326,7 @@ const uploadDocumentSchema = z.object({
   mimeType: z.string()
 });
 
-router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const parse = uploadDocumentSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -613,7 +613,7 @@ router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin', 'op
 });
 
 // GET /agents/kyc/documents/:clientUserId - Get existing temp uploads for a client
-router.get('/agents/kyc/documents/:clientUserId', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/agents/kyc/documents/:clientUserId', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const { clientUserId } = req.params;
   
   try {
@@ -684,7 +684,7 @@ router.get('/agents/kyc/documents/:clientUserId', requireAuth, requireRole('agen
 });
 
 // GET /agents/kyc/verify-status/:clientUserId - Get client verification details
-router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const { clientUserId } = req.params;
   
   try {
@@ -852,7 +852,7 @@ const verifyExistingSchema = z.object({
   notes: z.string().optional()
 });
 
-router.post('/agents/kyc/verify-existing', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.post('/agents/kyc/verify-existing', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const parse = verifyExistingSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -938,7 +938,7 @@ router.post('/agents/kyc/verify-existing', requireAuth, requireRole('agent', 'ad
 });
 
 // GET /agents/kyc/temp-uploads/:tempId/view - View temp upload by tempId
-router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const { tempId } = req.params;
   
   try {
@@ -1006,7 +1006,7 @@ router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requireRole('ag
 });
 
 // POST /agents/kyc/update-details/:clientUserId - Update client contact & address details
-router.post('/agents/kyc/update-details/:clientUserId', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.post('/agents/kyc/update-details/:clientUserId', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const { clientUserId } = req.params;
 
   const updateDetailsSchema = z.object({
@@ -1185,7 +1185,7 @@ router.post('/agents/kyc/update-details/:clientUserId', requireAuth, requireRole
 });
 
 // GET /agents/kyc/documents/:clientUserId/:docKey/view - View client document
-router.get('/agents/kyc/documents/:clientUserId/:docKey/view', requireAuth, requireRole('agent', 'admin', 'ops'), async (req, res) => {
+router.get('/agents/kyc/documents/:clientUserId/:docKey/view', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   const { clientUserId, docKey } = req.params;
   
   // Validate parameters exist

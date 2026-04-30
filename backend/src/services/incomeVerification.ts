@@ -890,19 +890,33 @@ export async function verifyIncomeFromOcrResults(
           `[INCOME_VERIFY] Application ${applicationId} (${productKey}) income flagged with ${flags.length} issue(s) — flag-only product, no status change`
         );
       } else {
-        console.log(`[INCOME_VERIFY] Application ${applicationId} flagged with ${flags.length} issues - transitioning to PENDING_CORRECTION`);
+        // Pre-check the corrections limit so that hitting it doesn't surface
+        // as an error in the income verification flow — the verification
+        // record itself must still save (FLAGGED) so ops can review it.
+        const { getIntegrationConfig } = await import('./integrationConfig');
+        const limitRaw = await getIntegrationConfig('max_correction_cycles', 3);
+        const limit = Number.isFinite(Number(limitRaw)) && Number(limitRaw) > 0 ? Number(limitRaw) : 3;
+        const count = await QApps.getCorrectionCount(applicationId);
 
-        try {
-          await transitionWorkflow({
-            productKey,
-            applicationId,
-            actorId: 'system',
-            actorRoles: ['admin', 'ops'],
-            action: 'flag_for_correction'
-          });
-          console.log(`[INCOME_VERIFY] Application ${applicationId} successfully transitioned to PENDING_CORRECTION`);
-        } catch (transitionErr) {
-          console.error(`[INCOME_VERIFY] Failed to transition application ${applicationId} to PENDING_CORRECTION:`, transitionErr);
+        if (count >= limit) {
+          console.warn(
+            `[INCOME_VERIFY] Application ${applicationId} already at corrections limit (${count}/${limit}) — flag recorded, no PENDING_CORRECTION transition`
+          );
+        } else {
+          console.log(`[INCOME_VERIFY] Application ${applicationId} flagged with ${flags.length} issues - transitioning to PENDING_CORRECTION`);
+
+          try {
+            await transitionWorkflow({
+              productKey,
+              applicationId,
+              actorId: 'system',
+              actorRoles: ['admin', 'ops'],
+              action: 'flag_for_correction'
+            });
+            console.log(`[INCOME_VERIFY] Application ${applicationId} successfully transitioned to PENDING_CORRECTION`);
+          } catch (transitionErr) {
+            console.error(`[INCOME_VERIFY] Failed to transition application ${applicationId} to PENDING_CORRECTION:`, transitionErr);
+          }
         }
       }
       

@@ -7,6 +7,7 @@ import logger from '../lib/logger';
 import { startAutoRefresh, stopAutoRefresh, isAutoRefreshActive } from '../lib/authRefresh';
 import { useActivityRefresh } from '../hooks/useActivityRefresh';
 import { NedAccessSpinner } from '../components/NedAccessLoadingScreen';
+import { canViewIncomeVerifications } from '../lib/permissions';
 import { queryClient } from './router';
 
 
@@ -15,6 +16,8 @@ type User = {
   email: string; 
   cellPhone?: string | null; 
   roles?: string[]; 
+  /** Product key slugs the user is authorized for. OPS only; admins get undefined (= all). */
+  authorizedProductKeys?: string[];
   kycStatus?: 'NOT_STARTED' | 'ATTACHED' | 'PASSED' | 'FAILED'; 
   kycPassedAt?: string | null;
   passwordResetRequired?: boolean;
@@ -421,6 +424,38 @@ export function RequireAdmin({ children }: PropsWithChildren) {
 }
 
 /**
+ * RequireIncomeVerificationAccess: Gate the Income Verifications admin
+ * route. Admins always pass; OPS users must have at least one of the
+ * income-verification product key slugs in their authorizedProductKeys
+ * (mirrors the backend `requireIncomeVerificationAccess` middleware).
+ * Anyone else is sent to /admin/dashboard.
+ */
+export function RequireIncomeVerificationAccess({ children }: PropsWithChildren) {
+  const { user } = useAuthStore();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (user && !canViewIncomeVerifications(user)) {
+      logger.auth('RequireIncomeVerificationAccess: redirecting - no access', {
+        userId: user.id,
+        roles: user.roles,
+        authorizedProductKeys: user.authorizedProductKeys,
+      });
+      navigate('/admin/dashboard');
+    }
+  }, [user, navigate]);
+
+  if (!user || !canViewIncomeVerifications(user)) {
+    logger.debug('AUTH', 'RequireIncomeVerificationAccess: not rendering children', {
+      userId: user?.id,
+      roles: user?.roles,
+    });
+    return null;
+  }
+
+  return children;
+}
+
+/**
  * RequireAdminOrOps: Allow both admin and ops users
  * Used for admin panel routes that ops users can access
  */
@@ -446,7 +481,9 @@ export function RequireAdminOrOps({ children }: PropsWithChildren) {
   return children;
 }
 
-// RequireUser: Block admins and ops from accessing regular user routes
+// RequireUser: Block admins and ops from accessing regular user routes.
+// Both admins and ops are sent to the admin portal (/admin/dashboard).
+// Ops are NEVER sent to /agent — they are backoffice users only.
 export function RequireUser({ children }: PropsWithChildren) {
   const { user } = useAuthStore();
   const navigate = useNavigate();
@@ -456,12 +493,8 @@ export function RequireUser({ children }: PropsWithChildren) {
     const isOps = roles.includes('ops');
     
     if (user && (isAdmin || isOps)) {
-      logger.auth('RequireUser: redirecting admin/ops to admin portal', { userId: user?.id, roles: user?.roles });
-      if (isAdmin) {
-        navigate('/admin');
-      } else if (isOps) {
-        navigate('/agent');
-      }
+      logger.auth('RequireUser: redirecting admin/ops to admin dashboard', { userId: user?.id, roles: user?.roles });
+      navigate('/admin/dashboard');
     }
   }, [user, navigate]);
   
@@ -519,18 +552,27 @@ export function RequireAgent({ children }: PropsWithChildren) {
     initCsrf();
   }, [retryCount]);
   
-  // Redirect non-agents to home (only check on user change, not navigate changes)
+  // Redirect non-agents (only check on user change, not navigate changes).
+  // OPS users are explicitly NOT agents and get redirected to the admin
+  // dashboard so they can't access any agent portal pages directly via URL.
   useEffect(() => {
     const roles = user?.roles || [];
-    const isAgent = roles.includes('agent') || roles.includes('ops');
-    if (!user || !isAgent) {
-      logger.auth('RequireAgent: redirecting to home - user not agent', { userId: user?.id, roles: user?.roles });
+    const isAgent = roles.includes('agent');
+    const isOps = roles.includes('ops');
+    if (!user) {
+      logger.auth('RequireAgent: redirecting to home - no user', { roles });
+      navigate('/');
+    } else if (isOps && !isAgent) {
+      logger.auth('RequireAgent: redirecting ops to admin dashboard', { userId: user.id, roles: user.roles });
+      navigate('/admin/dashboard');
+    } else if (!isAgent) {
+      logger.auth('RequireAgent: redirecting to home - user not agent', { userId: user.id, roles: user.roles });
       navigate('/');
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]); // Only depend on user, not navigate
   
-  if (!user || !((user.roles || []).includes('agent') || (user.roles || []).includes('ops'))) {
+  if (!user || !(user.roles || []).includes('agent')) {
     logger.debug('AUTH', 'RequireAgent: not rendering children - not agent', { userId: user?.id, roles: user?.roles });
     return null;
   }
@@ -586,13 +628,13 @@ export function RequireAgent({ children }: PropsWithChildren) {
 }
 
 /**
- * Helper function to check if user is an agent
- * Note: This includes both 'agent' and 'ops' roles
- * Ops users have access to agent portal features
+ * Helper function to check if user is an agent.
+ * OPS users are NOT considered agents - they're backoffice only and cannot
+ * onboard clients or use agent portal features.
  */
 export function isAgent(user: User): boolean {
   const roles = user?.roles || [];
-  return roles.includes('agent') || roles.includes('ops');
+  return roles.includes('agent');
 }
 
 

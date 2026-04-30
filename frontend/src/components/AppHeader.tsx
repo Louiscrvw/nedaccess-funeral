@@ -34,9 +34,10 @@ export function AppHeader() {
   if (isAdmin) {
     navTabs = [];
   } else if (isOpsUser) {
-    // Ops users see unified navigation (no access to Users, Reports, SFTP, or Agent Portal)
+    // Ops users see unified navigation (no access to Users, Reports, SFTP, or Agent Portal).
+    // Backoffice only - they land in the admin dashboard, NOT the agent portal.
     navTabs = [
-      { label: 'Ops Dashboard', path: '/ops' },
+      { label: 'Admin Dashboard', path: '/admin/dashboard' },
       { label: 'Applications', path: '/admin/applications/submitted' },
     ];
   } else if (isAgentUser) {
@@ -51,7 +52,7 @@ export function AppHeader() {
     if (isAdmin) {
       logoHomeLink = '/admin';
     } else if (isOpsUser) {
-      logoHomeLink = '/ops';
+      logoHomeLink = '/admin/dashboard';
     } else if (isAgentUser) {
       logoHomeLink = '/agent';
     } else {

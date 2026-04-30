@@ -11,7 +11,7 @@ import {
   Box, Typography, Paper, Button, Chip, Grid, Divider, TextField,
   Select, MenuItem, FormControl, InputLabel, CircularProgress, Alert,
   Avatar, Checkbox, FormControlLabel, Stack, Card, CardContent,
-  CardHeader, IconButton, Tooltip, FormGroup,
+  CardHeader, IconButton, Tooltip, FormGroup, Switch,
 } from '@mui/material';
 import {
   Edit as EditIcon, Save as SaveIcon, Cancel as CancelIcon,
@@ -258,6 +258,18 @@ export default function AgentClientKycDetailPage() {
   const [employmentDraft, setEmploymentDraft] = useState<EmploymentFormData>(apiEmploymentToForm(null));
   const [employmentStepKey, setEmploymentStepKey] = useState(0);
 
+  const [identityEdit, setIdentityEdit] = useState<{
+    maritalStatus: string;
+    qualificationLevel: string;
+  }>({ maritalStatus: '', qualificationLevel: '' });
+
+  const [complianceEdit, setComplianceEdit] = useState<{
+    hasMultipleCitizenships: boolean;
+    isUsCitizen: boolean;
+    hasForeignTaxObligations: boolean;
+    complianceDetails: string;
+  }>({ hasMultipleCitizenships: false, isUsCitizen: false, hasForeignTaxObligations: false, complianceDetails: '' });
+
   const { data: designationLookups = [] } = useQuery({
     queryKey: ['lookups', 'designation', 'agent-kyc-detail'],
     queryFn: async () => (await LookupsApi.list('designation')).data as Array<{ value: string; label: string }>,
@@ -267,6 +279,18 @@ export default function AgentClientKycDetailPage() {
   const { data: incomeFrequencyLookups = [] } = useQuery({
     queryKey: ['lookups', 'income_frequency', 'agent-kyc-detail'],
     queryFn: async () => (await LookupsApi.list('income_frequency')).data as Array<{ value: string; label: string }>,
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const { data: maritalStatusOptions = [] } = useQuery({
+    queryKey: ['lookups', 'marital_status', 'agent-kyc-detail'],
+    queryFn: async () => (await LookupsApi.list('marital_status')).data as Array<{ value: string; label: string }>,
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const { data: qualificationOptions = [] } = useQuery({
+    queryKey: ['lookups', 'qualification_level', 'agent-kyc-detail'],
+    queryFn: async () => (await LookupsApi.list('qualification_level')).data as Array<{ value: string; label: string }>,
     staleTime: 10 * 60 * 1000,
   });
 
@@ -323,6 +347,20 @@ export default function AgentClientKycDetailPage() {
     if (section === 'employment') {
       setEmploymentDraft(apiEmploymentToForm(data.employment));
       setEmploymentStepKey(k => k + 1);
+    }
+    if (section === 'identity') {
+      setIdentityEdit({
+        maritalStatus: data.identity.maritalStatus ?? '',
+        qualificationLevel: data.identity.qualificationLevel ?? '',
+      });
+    }
+    if (section === 'compliance') {
+      setComplianceEdit({
+        hasMultipleCitizenships: data.compliance.hasMultipleCitizenships ?? false,
+        isUsCitizen: data.compliance.isUsCitizen ?? false,
+        hasForeignTaxObligations: data.compliance.hasForeignTaxObligations ?? false,
+        complianceDetails: data.compliance.complianceDetails ?? '',
+      });
     }
   }
 
@@ -402,6 +440,18 @@ export default function AgentClientKycDetailPage() {
               : undefined,
             srcfundsOtherDescription: employmentDraft.srcfundsOtherDescription || undefined,
           },
+        });
+      } else if (section === 'identity') {
+        await AgentApi.updateClientIdentity(String(clientId), {
+          marital_status: identityEdit.maritalStatus || undefined,
+          qualification_level: identityEdit.qualificationLevel || undefined,
+        });
+      } else if (section === 'compliance') {
+        await AgentApi.updateClientIdentity(String(clientId), {
+          has_multiple_citizenships: complianceEdit.hasMultipleCitizenships,
+          is_us_citizen: complianceEdit.isUsCitizen,
+          has_foreign_tax_obligations: complianceEdit.hasForeignTaxObligations,
+          compliance_details: complianceEdit.complianceDetails || undefined,
         });
       }
       setEditingSection(null);
@@ -515,7 +565,15 @@ export default function AgentClientKycDetailPage() {
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 6 }}>
 
-          <SectionCard title="Identity" icon={<span style={{ fontSize: 20 }}>🪪</span>}>
+          <SectionCard
+            title="Identity"
+            icon={<span style={{ fontSize: 20 }}>🪪</span>}
+            onEdit={() => startEdit('identity')}
+            editing={editingSection === 'identity'}
+            onSave={() => saveSection('identity')}
+            onCancel={cancelEdit}
+            saving={saving}
+          >
             <InfoRow label="Document Type" value={identity.documentType || identity.idType} />
             <InfoRow label="Title" value={identity.title} />
             <InfoRow label="First Name" value={identity.firstName} />
@@ -525,7 +583,41 @@ export default function AgentClientKycDetailPage() {
             <InfoRow label="Sex" value={sexLabel(identity.sex)} />
             <InfoRow label="Nationality" value={identity.nationality} />
             <InfoRow label="ID Number" value={identity.idNumber} />
-            <InfoRow label="Marital Status" value={identity.maritalStatus} />
+            {editingSection === 'identity' ? (
+              <Stack spacing={2} sx={{ mt: 1, mb: 1 }}>
+                <FormControl size="small" fullWidth>
+                  <InputLabel>Marital Status</InputLabel>
+                  <Select
+                    value={identityEdit.maritalStatus}
+                    label="Marital Status"
+                    onChange={e => setIdentityEdit(p => ({ ...p, maritalStatus: e.target.value }))}
+                  >
+                    <MenuItem value=""><em>— Not specified —</em></MenuItem>
+                    {maritalStatusOptions.map(o => (
+                      <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <FormControl size="small" fullWidth>
+                  <InputLabel>Qualification Level</InputLabel>
+                  <Select
+                    value={identityEdit.qualificationLevel}
+                    label="Qualification Level"
+                    onChange={e => setIdentityEdit(p => ({ ...p, qualificationLevel: e.target.value }))}
+                  >
+                    <MenuItem value=""><em>— Not specified —</em></MenuItem>
+                    {qualificationOptions.map(o => (
+                      <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Stack>
+            ) : (
+              <>
+                <InfoRow label="Marital Status" value={identity.maritalStatus} />
+                <InfoRow label="Qualification Level" value={identity.qualificationLevel} />
+              </>
+            )}
             {identity.marriedInCommunityOfProperty && (
               <InfoRow label="Community of Property" value="Yes" />
             )}
@@ -539,7 +631,6 @@ export default function AgentClientKycDetailPage() {
             <InfoRow label="Place of Birth" value={identity.placeOfBirth} />
             <InfoRow label="Country of Birth" value={identity.countryOfBirth} />
             <InfoRow label="Residence Status" value={identity.residenceStatus} />
-            <InfoRow label="Qualification Level" value={identity.qualificationLevel} />
             {(identity.passportIssueDate || identity.passportExpiryDate) && <>
               <Divider sx={{ my: 1 }} />
               <InfoRow label="Passport Issue Date" value={formatDateDMY(identity.passportIssueDate)} />
@@ -549,12 +640,65 @@ export default function AgentClientKycDetailPage() {
             </>}
           </SectionCard>
 
-          <SectionCard title="Compliance" icon={<span style={{ fontSize: 20 }}>🛡️</span>}>
-            <InfoRow label="Multiple Citizenships" value={compliance.hasMultipleCitizenships ? 'Yes' : 'No'} />
-            <InfoRow label="US Citizen" value={compliance.isUsCitizen ? 'Yes' : 'No'} />
-            <InfoRow label="Foreign Tax Obligations" value={compliance.hasForeignTaxObligations ? 'Yes' : 'No'} />
-            {compliance.complianceDetails && (
-              <InfoRow label="Details" value={compliance.complianceDetails} />
+          <SectionCard
+            title="Compliance"
+            icon={<span style={{ fontSize: 20 }}>🛡️</span>}
+            onEdit={() => startEdit('compliance')}
+            editing={editingSection === 'compliance'}
+            onSave={() => saveSection('compliance')}
+            onCancel={cancelEdit}
+            saving={saving}
+          >
+            {editingSection === 'compliance' ? (
+              <Stack spacing={1}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={complianceEdit.hasMultipleCitizenships}
+                      onChange={e => setComplianceEdit(p => ({ ...p, hasMultipleCitizenships: e.target.checked }))}
+                    />
+                  }
+                  label="Multiple Citizenships"
+                />
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={complianceEdit.isUsCitizen}
+                      onChange={e => setComplianceEdit(p => ({ ...p, isUsCitizen: e.target.checked }))}
+                    />
+                  }
+                  label="US Citizen"
+                />
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={complianceEdit.hasForeignTaxObligations}
+                      onChange={e => setComplianceEdit(p => ({ ...p, hasForeignTaxObligations: e.target.checked }))}
+                    />
+                  }
+                  label="Foreign Tax Obligations"
+                />
+                {(complianceEdit.hasMultipleCitizenships || complianceEdit.isUsCitizen || complianceEdit.hasForeignTaxObligations) && (
+                  <TextField
+                    label="Compliance Details"
+                    size="small"
+                    fullWidth
+                    multiline
+                    minRows={2}
+                    value={complianceEdit.complianceDetails}
+                    onChange={e => setComplianceEdit(p => ({ ...p, complianceDetails: e.target.value }))}
+                  />
+                )}
+              </Stack>
+            ) : (
+              <>
+                <InfoRow label="Multiple Citizenships" value={compliance.hasMultipleCitizenships ? 'Yes' : 'No'} />
+                <InfoRow label="US Citizen" value={compliance.isUsCitizen ? 'Yes' : 'No'} />
+                <InfoRow label="Foreign Tax Obligations" value={compliance.hasForeignTaxObligations ? 'Yes' : 'No'} />
+                {compliance.complianceDetails && (
+                  <InfoRow label="Details" value={compliance.complianceDetails} />
+                )}
+              </>
             )}
           </SectionCard>
 

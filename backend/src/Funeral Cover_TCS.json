@@ -8,9 +8,10 @@
   "workflow": {
     "initial": "APPLICATION",
     "states": [
-      { "key": "APPLICATION", "label": "Application", "editableBy": ["user", "agent"], "transitions": [{ "to": "SUBMITTED", "action": "submit" }] },
-      { "key": "SUBMITTED", "label": "Submitted", "editableBy": ["admin", "ops"], "transitions": [{ "to": "COMPLETED", "action": "complete" }] },
-      { "key": "COMPLETED", "label": "Completed", "terminal": true }
+      { "key": "APPLICATION", "label": "Application", "editableBy": ["user", "agent"], "transitions": [{ "to": "SUBMITTED", "action": "submit" }, { "to": "CANCELLED", "action": "cancel" }] },
+      { "key": "SUBMITTED", "label": "Submitted", "editableBy": ["admin", "ops"], "transitions": [{ "to": "COMPLETED", "action": "complete" }, { "to": "CANCELLED", "action": "cancel" }] },
+      { "key": "COMPLETED", "label": "Completed", "terminal": true },
+      { "key": "CANCELLED", "label": "Cancelled", "terminal": true }
     ]
   },
 
@@ -66,6 +67,21 @@
           "required": true,
           "prefillFromKyc": "identities.date_of_birth",
           "helperText": "Required to determine optional benefits eligibility (must be 18-75 years old)"
+        },
+        {
+          "key": "education_consent",
+          "label": "Customer consent (Nedbank EducationContent)",
+          "type": "boolean",
+          "required": true,
+          "userside": false,
+          "helperText": "Captured automatically when the customer accepts the product information consent on opening the form."
+        },
+        {
+          "key": "education_consent_at",
+          "label": "Education consent timestamp",
+          "type": "text",
+          "required": false,
+          "userside": false
         }
       ]
     },
@@ -178,6 +194,14 @@
           "type": "date",
           "required": true,
           "helperText": "Required for benefits eligibility"
+        },
+        {
+          "key": "gender",
+          "label": "Gender",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "gender",
+          "helperText": "Required for Nedbank dependant validation (used to populate the relationship list)."
         },
         {
           "key": "cover_amount",

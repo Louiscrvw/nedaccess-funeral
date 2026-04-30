@@ -172,6 +172,12 @@ export async function transitionApplicationStatus(
           },
           qr
         );
+
+        // Stamp applications.submitted_at when a force_update lands on
+        // SUBMITTED. Belt-and-braces alongside the transactional path so even
+        // forced integration-API transitions never leave submitted_at NULL.
+        await QWorkflow.stampSubmittedAtIfNeeded(applicationId, targetStatus, qr);
+
         await qr.commitTransaction();
       } catch (err) {
         await qr.rollbackTransaction();

@@ -146,6 +146,16 @@ export interface FieldBase {
   formatOptions?: FormatOptions;                  // Configuration for the specified format
   apiConfig?: FieldApiConfig;                     // API orchestration configuration
   maxAge?: number;                                // For date fields: max allowed age in years (blocks repeater save if exceeded)
+  /**
+   * Short, user-facing guidance copy rendered as MUI helperText under the input.
+   * This is the canonical key going forward. The renderer also accepts the
+   * deprecated `helpText` and `help` aliases for backward compatibility.
+   */
+  helperText?: string;
+  /** @deprecated Use `helperText`. Still tolerated by the renderer during the migration window. */
+  helpText?: string;
+  /** @deprecated Use `helperText`. Still tolerated by the renderer during the migration window. */
+  help?: string;
 }
 
 /**

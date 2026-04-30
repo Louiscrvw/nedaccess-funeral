@@ -136,7 +136,7 @@ export function ProductCard({ name, description, productKey, isVerified = false,
         >
           {isVerified ? 'Apply Now' : 'Complete Verification First'}
         </Button>
-        {(productKey === 'funeral_cover') && (
+        {(productKey === 'funeral_cover_tcs' || productKey === 'funeral_fixed') && (
           <IconButton
             onClick={handleExpand}
             size="small"
@@ -151,7 +151,7 @@ export function ProductCard({ name, description, productKey, isVerified = false,
         )}
       </CardActions>
 
-      {productKey === 'funeral_cover' && (
+      {(productKey === 'funeral_cover_tcs' || productKey === 'funeral_fixed') && (
         <Collapse in={expanded} timeout="auto" unmountOnExit>
           <Box sx={{ px: 2, pb: 2 }}>
             <Typography variant="body2" sx={{ opacity: 0.85, whiteSpace: 'pre-line' }}>

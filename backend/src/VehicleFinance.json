@@ -17,119 +17,283 @@
       {
         "key": "APPLICATION",
         "label": "Application",
-        "editableBy": ["user", "agent", "admin", "ops"],
+        "editableBy": [
+          "user",
+          "agent",
+          "admin",
+          "ops"
+        ],
         "transitions": [
-          { "to": "SUBMITTED", "action": "submit", "roles": ["user", "agent"] },
-          { "to": "CANCELLED", "action": "cancel" }
+          {
+            "to": "SUBMITTED",
+            "action": "submit",
+            "roles": [
+              "user",
+              "agent"
+            ]
+          },
+          {
+            "to": "CANCELLED",
+            "action": "cancel"
+          }
         ]
       },
       {
         "key": "SUBMITTED",
         "label": "Submitted",
-        "editableBy": ["admin", "ops"],
+        "editableBy": [
+          "admin",
+          "ops"
+        ],
         "transitions": [
-          { "to": "PENDING_CREDIT_APPROVAL", "when": "always" },
-          { "to": "CANCELLED", "action": "cancel" }
+          {
+            "to": "PENDING_CREDIT_APPROVAL",
+            "when": "always"
+          },
+          {
+            "to": "CANCELLED",
+            "action": "cancel"
+          }
         ]
       },
       {
         "key": "PENDING_CORRECTION",
         "label": "Pending Corrections",
-        "editableBy": ["user", "agent"],
+        "editableBy": [
+          "user",
+          "agent"
+        ],
         "transitions": [
-          { "to": "SUBMITTED", "action": "resubmit", "roles": ["user", "agent"] },
-          { "to": "CANCELLED", "action": "cancel" }
+          {
+            "to": "SUBMITTED",
+            "action": "resubmit",
+            "roles": [
+              "user",
+              "agent"
+            ]
+          },
+          {
+            "to": "CANCELLED",
+            "action": "cancel"
+          }
         ]
       },
       {
         "key": "UNDER_REVIEW",
         "label": "Under Review",
-        "editableBy": ["admin", "ops"],
+        "editableBy": [
+          "admin",
+          "ops"
+        ],
         "transitions": [
-          { "to": "PENDING_CREDIT_APPROVAL", "action": "submit_for_credit_review" },
-          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" },
-          { "to": "CANCELLED", "action": "cancel" }
+          {
+            "to": "PENDING_CREDIT_APPROVAL",
+            "action": "submit_for_credit_review"
+          },
+          {
+            "to": "PENDING_CORRECTION",
+            "action": "flag_for_correction"
+          },
+          {
+            "to": "CANCELLED",
+            "action": "cancel"
+          }
         ]
       },
       {
         "key": "PENDING_CREDIT_APPROVAL",
         "label": "Pending Credit Approval",
-        "editableBy": ["admin", "ops"],
+        "editableBy": [
+          "admin",
+          "ops"
+        ],
         "transitions": [
-          { "to": "APPROVED", "action": "credit_approve" },
-          { "to": "CREDIT_DECLINED", "action": "credit_decline" },
-          { "to": "REFERRED", "action": "credit_refer" },
-          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" }
+          {
+            "to": "APPROVED",
+            "action": "credit_approve"
+          },
+          {
+            "to": "CREDIT_DECLINED",
+            "action": "credit_decline"
+          },
+          {
+            "to": "REFERRED",
+            "action": "credit_refer"
+          },
+          {
+            "to": "PENDING_CORRECTION",
+            "action": "flag_for_correction"
+          }
         ]
       },
       {
         "key": "APPROVED",
         "label": "Approved",
-        "editableBy": ["admin", "ops"],
+        "editableBy": [
+          "admin",
+          "ops"
+        ],
         "transitions": [
-          { "to": "OFFERED", "when": "has_offer" },
-          { "to": "PENDING_CORRECTION", "action": "return_for_corrections" }
+          {
+            "to": "OFFERED",
+            "when": "has_offer"
+          },
+          {
+            "to": "PENDING_CORRECTION",
+            "action": "return_for_corrections"
+          }
         ]
       },
       {
         "key": "OFFERED",
         "label": "Offer Made",
-        "editableBy": ["user", "agent"],
+        "editableBy": [
+          "user",
+          "agent"
+        ],
         "transitions": [
-          { "to": "ACCEPTED", "action": "accept_offer" },
-          { "to": "OFFER_REJECTED", "action": "reject_offer" }
+          {
+            "to": "ACCEPTED",
+            "action": "accept_offer"
+          },
+          {
+            "to": "OFFER_REJECTED",
+            "action": "reject_offer"
+          }
         ]
       },
       {
         "key": "ACCEPTED",
         "label": "Accepted",
-        "editableBy": ["admin", "ops"],
+        "editableBy": [
+          "admin",
+          "ops"
+        ],
         "transitions": [
-          { "to": "FULFILLMENT", "action": "start_fulfillment" },
-          { "to": "PENDING_CORRECTION", "action": "return_for_corrections" }
+          {
+            "to": "FULFILLMENT",
+            "action": "start_fulfillment"
+          },
+          {
+            "to": "PENDING_CORRECTION",
+            "action": "return_for_corrections"
+          }
         ]
       },
       {
         "key": "FULFILLMENT",
         "label": "Fulfillment",
-        "editableBy": ["admin", "ops"],
+        "editableBy": [
+          "admin",
+          "ops"
+        ],
         "transitions": [
-          { "to": "COMPLETED", "action": "complete_loan" }
+          {
+            "to": "COMPLETED",
+            "action": "complete_loan"
+          }
         ]
       },
-      { "key": "COMPLETED", "label": "Completed", "terminal": true },
-      { "key": "OFFER_REJECTED", "label": "Offer Rejected", "terminal": true },
-      { "key": "CREDIT_DECLINED", "label": "Credit Declined", "terminal": true },
-      { "key": "CANCELLED", "label": "Cancelled", "terminal": true },
+      {
+        "key": "COMPLETED",
+        "label": "Completed",
+        "terminal": true
+      },
+      {
+        "key": "OFFER_REJECTED",
+        "label": "Offer Rejected",
+        "terminal": true
+      },
+      {
+        "key": "CREDIT_DECLINED",
+        "label": "Credit Declined",
+        "terminal": true
+      },
+      {
+        "key": "CANCELLED",
+        "label": "Cancelled",
+        "terminal": true
+      },
       {
         "key": "REFERRED",
         "label": "Referred",
-        "editableBy": ["admin", "ops"],
+        "editableBy": [
+          "admin",
+          "ops"
+        ],
         "transitions": [
-          { "to": "PENDING_CREDIT_APPROVAL", "action": "reconsider_decision" },
-          { "to": "PENDING_CREDIT_APPROVAL", "action": "return_to_review" }
+          {
+            "to": "PENDING_CREDIT_APPROVAL",
+            "action": "reconsider_decision"
+          },
+          {
+            "to": "PENDING_CREDIT_APPROVAL",
+            "action": "return_to_review"
+          }
         ]
       }
     ]
   },
-
   "sections": [
-
     {
       "key": "banker_info",
       "title": "Banker / Agent Information",
       "description": "Internal banker and branch details. Completed by the agent or banker capturing the application.",
-      "restrictedToRoles": ["agent", "admin", "ops"],
+      "restrictedToRoles": [
+        "agent",
+        "admin",
+        "ops"
+      ],
       "fields": [
-        { "key": "cif_number", "label": "CIF Number", "type": "alphanumeric", "required": false, "userside": false },
-        { "key": "application_date", "label": "Application Date", "type": "date", "required": false, "userside": false },
-        { "key": "banker_name_surname", "label": "Banker Name & Surname", "type": "text", "required": false, "userside": false, "prefillFrom": "agent_profile.consultant_name" },
-        { "key": "banker_branch", "label": "Branch", "type": "dropdown", "optionsCategory": "branch", "required": false, "userside": false, "prefillFrom": "agent_profile.branch" },
-        { "key": "banker_cc_number", "label": "CC Number", "type": "alphanumeric", "required": false, "userside": false, "prefillFrom": "agent_profile.cc_number" },
-        { "key": "consultant", "label": "Consultant", "type": "text", "required": false, "userside": false, "prefillFrom": "agent_profile.consultant_name" }
+        {
+          "key": "cif_number",
+          "label": "CIF Number",
+          "type": "alphanumeric",
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "application_date",
+          "label": "Application Date",
+          "type": "date",
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "banker_name_surname",
+          "label": "Banker Name & Surname",
+          "type": "text",
+          "required": false,
+          "userside": false,
+          "prefillFrom": "agent_profile.consultant_name"
+        },
+        {
+          "key": "banker_branch",
+          "label": "Branch",
+          "type": "dropdown",
+          "optionsCategory": "branch",
+          "required": false,
+          "userside": false,
+          "prefillFrom": "agent_profile.branch"
+        },
+        {
+          "key": "banker_cc_number",
+          "label": "CC Number",
+          "type": "alphanumeric",
+          "required": false,
+          "userside": false,
+          "prefillFrom": "agent_profile.cc_number"
+        },
+        {
+          "key": "consultant",
+          "label": "Consultant",
+          "type": "text",
+          "required": false,
+          "userside": false,
+          "prefillFrom": "agent_profile.consultant_name"
+        }
       ]
     },
-
     {
       "key": "vehicle_details",
       "title": "Vehicle Details",
@@ -142,7 +306,13 @@
           "optionsCategory": "vehicle_condition",
           "required": true,
           "userside": true,
-          "stats": { "aggregate": ["count_by_value"], "label": "Vehicle Condition" }
+          "stats": {
+            "aggregate": [
+              "count_by_value"
+            ],
+            "label": "Vehicle Condition"
+          },
+          "helperText": "Choose the option that best describes you."
         },
         {
           "key": "vehicle_year",
@@ -152,8 +322,15 @@
           "max": 2030,
           "required": true,
           "userside": true,
-          "help": "The model year of the vehicle",
-          "stats": { "aggregate": ["avg", "min", "max"], "label": "Vehicle Year" }
+          "helperText": "The model year of the vehicle",
+          "stats": {
+            "aggregate": [
+              "avg",
+              "min",
+              "max"
+            ],
+            "label": "Vehicle Year"
+          }
         },
         {
           "key": "vehicle_make",
@@ -161,7 +338,8 @@
           "type": "text",
           "required": true,
           "userside": true,
-          "placeholder": "e.g., Toyota, Ford, Volkswagen"
+          "placeholder": "e.g., Toyota, Ford, Volkswagen",
+          "helperText": "Plain text \\u2014 keep it short and clear."
         },
         {
           "key": "vehicle_model",
@@ -169,7 +347,8 @@
           "type": "text",
           "required": true,
           "userside": true,
-          "placeholder": "e.g., Hilux 2.8 GD-6, Ranger XLT"
+          "placeholder": "e.g., Hilux 2.8 GD-6, Ranger XLT",
+          "helperText": "Plain text \\u2014 keep it short and clear."
         },
         {
           "key": "supplier_dealership",
@@ -177,14 +356,16 @@
           "type": "text",
           "required": true,
           "userside": true,
-          "placeholder": "Name of dealership or private seller"
+          "placeholder": "Name of dealership or private seller",
+          "helperText": "Plain text \\u2014 keep it short and clear."
         },
         {
           "key": "supplier_contact_number",
           "label": "Supplier Contact Number",
           "type": "text",
           "required": false,
-          "userside": true
+          "userside": true,
+          "helperText": "Plain text \\u2014 keep it short and clear."
         },
         {
           "key": "trade_value",
@@ -194,10 +375,22 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "defaultValue": 0,
-          "help": "Trade-in value of the vehicle",
-          "stats": { "aggregate": ["avg", "min", "max", "distribution"], "label": "Trade-In Value", "format": "currency" }
+          "helperText": "Trade-in value of the vehicle",
+          "stats": {
+            "aggregate": [
+              "avg",
+              "min",
+              "max",
+              "distribution"
+            ],
+            "label": "Trade-In Value",
+            "format": "currency"
+          }
         },
         {
           "key": "retail_value",
@@ -207,14 +400,25 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "defaultValue": 0,
-          "help": "Current retail market value of the vehicle (from TransUnion / WeBuyCars / dealer guide)",
-          "stats": { "aggregate": ["avg", "min", "max", "distribution"], "label": "Retail Value", "format": "currency" }
+          "helperText": "Current retail market value of the vehicle (from TransUnion / WeBuyCars / dealer guide)",
+          "stats": {
+            "aggregate": [
+              "avg",
+              "min",
+              "max",
+              "distribution"
+            ],
+            "label": "Retail Value",
+            "format": "currency"
+          }
         }
       ]
     },
-
     {
       "key": "finance_details",
       "title": "Finance Details",
@@ -228,9 +432,23 @@
           "required": true,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "defaultValue": 0,
-          "stats": { "aggregate": ["sum", "avg", "min", "max", "distribution"], "label": "Vehicle Cash Price", "format": "currency" }
+          "stats": {
+            "aggregate": [
+              "sum",
+              "avg",
+              "min",
+              "max",
+              "distribution"
+            ],
+            "label": "Vehicle Cash Price",
+            "format": "currency"
+          },
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
         },
         {
           "key": "extras",
@@ -240,9 +458,12 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "defaultValue": 0,
-          "help": "Accessories, tow bars, service plans or other extras included in the deal"
+          "helperText": "Accessories, tow bars, service plans or other extras included in the deal"
         },
         {
           "key": "total_cash_price_including_vat",
@@ -254,9 +475,12 @@
           "readonly": true,
           "calculated": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "defaultValue": 0,
-          "help": "Automatically calculated as Cash Price + 15% VAT"
+          "helperText": "Automatically calculated as Cash Price + 15% VAT"
         },
         {
           "key": "deposit_trade_in",
@@ -266,9 +490,12 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "defaultValue": 0,
-          "help": "Cash deposit or trade-in value applied to reduce the financed amount"
+          "helperText": "Cash deposit or trade-in value applied to reduce the financed amount"
         },
         {
           "key": "principal_debt",
@@ -280,9 +507,12 @@
           "readonly": true,
           "calculated": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "defaultValue": 0,
-          "help": "Total Cash Price incl. VAT + Extras - Deposit / Trade-in"
+          "helperText": "Total Cash Price incl. VAT + Extras - Deposit / Trade-in"
         },
         {
           "key": "term_of_loan_months",
@@ -290,7 +520,8 @@
           "type": "dropdown",
           "optionsCategory": "vehicle_loan_term",
           "required": true,
-          "userside": true
+          "userside": true,
+          "helperText": "Choose the option that best describes you."
         },
         {
           "key": "has_balloon_payment",
@@ -299,7 +530,7 @@
           "required": false,
           "userside": true,
           "defaultValue": false,
-          "help": "Toggle on to add a lump-sum payment due at the end of the loan term"
+          "helperText": "Toggle on to add a lump-sum payment due at the end of the loan term"
         },
         {
           "key": "balloon_payment_amount",
@@ -309,10 +540,21 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "defaultValue": 0,
-          "help": "A lump-sum amount payable at the end of the loan term.",
-          "visibleWhen": { "all": [{ "fieldKey": "finance_details.has_balloon_payment", "operator": "eq", "value": true }] }
+          "helperText": "A lump-sum amount payable at the end of the loan term.",
+          "visibleWhen": {
+            "all": [
+              {
+                "fieldKey": "finance_details.has_balloon_payment",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          }
         },
         {
           "key": "balloon_payment_percentage",
@@ -323,8 +565,16 @@
           "required": false,
           "userside": true,
           "defaultValue": 0,
-          "help": "Balloon payment expressed as a percentage of the principal debt",
-          "visibleWhen": { "all": [{ "fieldKey": "finance_details.has_balloon_payment", "operator": "eq", "value": true }] }
+          "helperText": "Balloon payment expressed as a percentage of the principal debt",
+          "visibleWhen": {
+            "all": [
+              {
+                "fieldKey": "finance_details.has_balloon_payment",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          }
         },
         {
           "key": "interest_rate",
@@ -334,14 +584,16 @@
           "max": 100,
           "required": false,
           "userside": true,
-          "defaultValue": 0
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
         },
         {
           "key": "first_payment_due_date",
           "label": "First Payment Due Date",
           "type": "date",
           "required": false,
-          "userside": true
+          "userside": true,
+          "helperText": "Pick a date using the calendar."
         },
         {
           "key": "proposed_monthly_instalment",
@@ -351,29 +603,102 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
-          "defaultValue": 0
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
         }
       ]
     },
-
     {
       "key": "employment",
       "title": "Employment",
       "description": "Tell us about your current employment. These details help us assess stability of income.",
       "fields": [
-        { "key": "employment_type", "label": "Employment Type", "type": "dropdown", "optionsCategory": "employment_type", "required": true, "userside": true },
-        { "key": "present_employer", "label": "Present Employer", "type": "text", "required": true, "userside": true, "prefillFromKyc": "employment.employer_name" },
-        { "key": "employed_since_year", "label": "Employed Since (Year)", "type": "numeric", "min": 1900, "required": true, "userside": true },
-        { "key": "employed_since_month", "label": "Employed Since (Month)", "type": "dropdown", "optionsCategory": "month", "required": true, "userside": true },
-        { "key": "occupation", "label": "Occupation", "type": "text", "required": true, "userside": true, "prefillFromKyc": "employment.occupation" },
-        { "key": "employment_industry", "label": "Industry", "type": "dropdown", "optionsCategory": "employment_industry", "required": true, "userside": true },
-        { "key": "work_physical_address", "label": "Work Physical Address", "type": "text", "required": true, "userside": true },
-        { "key": "work_contact_number_code", "label": "Work Contact Number - Country Code", "type": "dropdown", "optionsCategory": "country_dial_code", "required": true, "userside": true },
-        { "key": "work_contact_number", "label": "Work Contact Number (HR or Line Manager)", "type": "text", "required": true, "userside": true, "placeholder": "812345678" }
+        {
+          "key": "employment_type",
+          "label": "Employment Type",
+          "type": "dropdown",
+          "optionsCategory": "employment_type",
+          "required": true,
+          "userside": true,
+          "helperText": "Choose the option that best describes you."
+        },
+        {
+          "key": "present_employer",
+          "label": "Present Employer",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "prefillFromKyc": "employment.employer_name",
+          "helperText": "Full registered name of the company or employer."
+        },
+        {
+          "key": "employed_since_year",
+          "label": "Employed Since (Year)",
+          "type": "numeric",
+          "min": 1900,
+          "required": true,
+          "userside": true,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "employed_since_month",
+          "label": "Employed Since (Month)",
+          "type": "dropdown",
+          "optionsCategory": "month",
+          "required": true,
+          "userside": true,
+          "helperText": "Choose the option that best describes you."
+        },
+        {
+          "key": "occupation",
+          "label": "Occupation",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "prefillFromKyc": "employment.occupation",
+          "helperText": "Your current job title."
+        },
+        {
+          "key": "employment_industry",
+          "label": "Industry",
+          "type": "dropdown",
+          "optionsCategory": "employment_industry",
+          "required": true,
+          "userside": true,
+          "helperText": "Choose the option that best describes you."
+        },
+        {
+          "key": "work_physical_address",
+          "label": "Work Physical Address",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "helperText": "Your full residential or postal address."
+        },
+        {
+          "key": "work_contact_number_code",
+          "label": "Work Contact Number - Country Code",
+          "type": "dropdown",
+          "optionsCategory": "country_dial_code",
+          "required": true,
+          "userside": true,
+          "helperText": "Choose the option that best describes you."
+        },
+        {
+          "key": "work_contact_number",
+          "label": "Work Contact Number (HR or Line Manager)",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "placeholder": "812345678",
+          "helperText": "Plain text \\u2014 keep it short and clear."
+        }
       ]
     },
-
     {
       "key": "income",
       "title": "Income",
@@ -386,7 +711,7 @@
           "optionsCategory": "income_type",
           "required": true,
           "userside": true,
-          "help": "Salary earners require a 3-month bank statement. Commission / variable income requires a 6-month statement."
+          "helperText": "Salary earners require a 3-month bank statement. Commission / variable income requires a 6-month statement."
         },
         {
           "key": "gross_monthly_salary",
@@ -396,9 +721,21 @@
           "required": true,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "defaultValue": 0,
-          "stats": { "aggregate": ["avg", "min", "max"], "label": "Gross Monthly Salary", "format": "currency" }
+          "stats": {
+            "aggregate": [
+              "avg",
+              "min",
+              "max"
+            ],
+            "label": "Gross Monthly Salary",
+            "format": "currency"
+          },
+          "helperText": "Net monthly amount in Namibian Dollar (after deductions)."
         },
         {
           "key": "permanent_allowances",
@@ -408,8 +745,12 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
-          "defaultValue": 0
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
         },
         {
           "key": "pension_or_retirement_annuities",
@@ -419,8 +760,12 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
-          "defaultValue": 0
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
         },
         {
           "key": "thirteenth_cheque_bonus",
@@ -430,8 +775,12 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
-          "defaultValue": 0
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
         },
         {
           "key": "overtime_and_non_recurring_income",
@@ -441,8 +790,12 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
-          "defaultValue": 0
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Net monthly amount in Namibian Dollar (after deductions)."
         },
         {
           "key": "commission_six_months_average",
@@ -452,8 +805,12 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
-          "defaultValue": 0
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
         },
         {
           "key": "rental_income",
@@ -463,8 +820,12 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
-          "defaultValue": 0
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Net monthly amount in Namibian Dollar (after deductions)."
         },
         {
           "key": "other_income",
@@ -474,8 +835,12 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
-          "defaultValue": 0
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Net monthly amount in Namibian Dollar (after deductions)."
         },
         {
           "key": "deductions_heading",
@@ -484,22 +849,132 @@
           "content": "Enter the deductions shown on your latest payslip. Enter 0 for anything that does not apply.",
           "userside": true
         },
-        { "key": "taxation", "label": "Taxation", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
-        { "key": "union_fees", "label": "Union Fees", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
-        { "key": "pension_provident", "label": "Pension / Provident", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
-        { "key": "medical_aid_deduction", "label": "Medical Aid", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
-        { "key": "assurance", "label": "Assurance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
-        { "key": "payslip_admin_orders", "label": "Admin Orders", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
-        { "key": "garnishee_orders", "label": "Garnishee Orders", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
-        { "key": "other_deductions", "label": "Other Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
-        { "key": "housing_deductions", "label": "Housing Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
-        { "key": "vehicle_deductions", "label": "Vehicle Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
-        { "key": "non_current_month_deductions", "label": "Non-current Month Deductions", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "defaultValue": 0 },
+        {
+          "key": "taxation",
+          "label": "Taxation",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "union_fees",
+          "label": "Union Fees",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "pension_provident",
+          "label": "Pension / Provident",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "medical_aid_deduction",
+          "label": "Medical Aid",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "assurance",
+          "label": "Assurance",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "payslip_admin_orders",
+          "label": "Admin Orders",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "garnishee_orders",
+          "label": "Garnishee Orders",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "other_deductions",
+          "label": "Other Deductions",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "housing_deductions",
+          "label": "Housing Deductions",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "vehicle_deductions",
+          "label": "Vehicle Deductions",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "non_current_month_deductions",
+          "label": "Non-current Month Deductions",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
         {
           "key": "net_salary_info",
           "label": "Net Salary Calculation",
           "type": "info",
-          "content": "Your net salary is automatically calculated as: Gross Salary + All Allowances \u2212 Total Payslip Deductions",
+          "content": "Your net salary is automatically calculated as: Gross Salary + All Allowances − Total Payslip Deductions",
           "userside": true
         },
         {
@@ -510,14 +985,17 @@
           "required": true,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "readonly": true,
           "calculated": true,
-          "prefillFromKyc": "employment.total_monthly_income"
+          "prefillFromKyc": "employment.total_monthly_income",
+          "helperText": "Net monthly amount in Namibian Dollar (after deductions)."
         }
       ]
     },
-
     {
       "key": "spouse_income",
       "title": "Spouse / Co-applicant Income",
@@ -529,7 +1007,8 @@
           "type": "boolean",
           "required": false,
           "userside": true,
-          "defaultValue": false
+          "defaultValue": false,
+          "helperText": "Switch on if this applies to you."
         },
         {
           "key": "spouse_name",
@@ -537,7 +1016,16 @@
           "type": "text",
           "required": false,
           "userside": true,
-          "visibleWhen": { "all": [{ "fieldKey": "spouse_income.joint_application", "operator": "eq", "value": true }] }
+          "visibleWhen": {
+            "all": [
+              {
+                "fieldKey": "spouse_income.joint_application",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          "helperText": "Plain text \\u2014 keep it short and clear."
         },
         {
           "key": "spouse_id_number",
@@ -545,7 +1033,16 @@
           "type": "text",
           "required": false,
           "userside": true,
-          "visibleWhen": { "all": [{ "fieldKey": "spouse_income.joint_application", "operator": "eq", "value": true }] }
+          "visibleWhen": {
+            "all": [
+              {
+                "fieldKey": "spouse_income.joint_application",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          "helperText": "11-digit Namibian ID number (no spaces or dashes)."
         },
         {
           "key": "spouse_gross_monthly_income",
@@ -555,9 +1052,21 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "defaultValue": 0,
-          "visibleWhen": { "all": [{ "fieldKey": "spouse_income.joint_application", "operator": "eq", "value": true }] }
+          "visibleWhen": {
+            "all": [
+              {
+                "fieldKey": "spouse_income.joint_application",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          "helperText": "Net monthly amount in Namibian Dollar (after deductions)."
         },
         {
           "key": "spouse_nett_salary",
@@ -567,9 +1076,21 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "defaultValue": 0,
-          "visibleWhen": { "all": [{ "fieldKey": "spouse_income.joint_application", "operator": "eq", "value": true }] }
+          "visibleWhen": {
+            "all": [
+              {
+                "fieldKey": "spouse_income.joint_application",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          "helperText": "Net monthly amount in Namibian Dollar (after deductions)."
         },
         {
           "key": "spouse_employer",
@@ -577,7 +1098,16 @@
           "type": "text",
           "required": false,
           "userside": true,
-          "visibleWhen": { "all": [{ "fieldKey": "spouse_income.joint_application", "operator": "eq", "value": true }] }
+          "visibleWhen": {
+            "all": [
+              {
+                "fieldKey": "spouse_income.joint_application",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          "helperText": "Full registered name of the company or employer."
         },
         {
           "key": "spouse_other_income",
@@ -587,52 +1117,196 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" },
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
           "defaultValue": 0,
-          "visibleWhen": { "all": [{ "fieldKey": "spouse_income.joint_application", "operator": "eq", "value": true }] }
+          "visibleWhen": {
+            "all": [
+              {
+                "fieldKey": "spouse_income.joint_application",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          "helperText": "Net monthly amount in Namibian Dollar (after deductions)."
         }
       ]
     },
-
     {
       "key": "household_expenses",
       "title": "Monthly Household Expenses",
       "description": "Your typical monthly household expenses. Enter 0 for any items that do not apply.",
       "fields": [
-        { "key": "accommodation_rent", "label": "Accommodation / Rent / Bond Payment", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "transport", "label": "Transport / Fuel", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "food_groceries", "label": "Food & Groceries", "type": "numeric", "min": 0, "required": true, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "education", "label": "Education / School Fees / Daycare", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "medical_expenses", "label": "Medical Expenses", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "water_and_electricity", "label": "Water & Electricity / Utilities", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "maintenance_expense", "label": "Child Support / Maintenance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "insurance_premiums", "label": "Insurance Premiums (Life, Vehicle, Household)", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "subscriptions", "label": "Subscriptions (DStv, Internet, Gym etc.)", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "bank_fees_and_overdraft_interest", "label": "Bank Fees & Overdraft Interest", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "other_household_expenses", "label": "Other Household Expenses", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
+        {
+          "key": "accommodation_rent",
+          "label": "Accommodation / Rent / Bond Payment",
+          "type": "numeric",
+          "min": 0,
+          "required": true,
+          "userside": true,
+          "format": "currency",
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "transport",
+          "label": "Transport / Fuel",
+          "type": "numeric",
+          "min": 0,
+          "required": true,
+          "userside": true,
+          "format": "currency",
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "food_groceries",
+          "label": "Food & Groceries",
+          "type": "numeric",
+          "min": 0,
+          "required": true,
+          "userside": true,
+          "format": "currency",
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "education",
+          "label": "Education / School Fees / Daycare",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "medical_expenses",
+          "label": "Medical Expenses",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Average monthly amount in Namibian Dollar."
+        },
+        {
+          "key": "water_and_electricity",
+          "label": "Water & Electricity / Utilities",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Your full residential or postal address."
+        },
+        {
+          "key": "maintenance_expense",
+          "label": "Child Support / Maintenance",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Average monthly amount in Namibian Dollar."
+        },
+        {
+          "key": "insurance_premiums",
+          "label": "Insurance Premiums (Life, Vehicle, Household)",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "The monthly amount payable for this cover."
+        },
+        {
+          "key": "subscriptions",
+          "label": "Subscriptions (DStv, Internet, Gym etc.)",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "bank_fees_and_overdraft_interest",
+          "label": "Bank Fees & Overdraft Interest",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+        },
+        {
+          "key": "other_household_expenses",
+          "label": "Other Household Expenses",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "formatOptions": {
+            "currencySymbol": "N$",
+            "currencyPosition": "prefix"
+          },
+          "defaultValue": 0,
+          "helperText": "Average monthly amount in Namibian Dollar."
+        }
       ]
     },
-
-    {
-      "key": "existing_debt",
-      "title": "Existing Debt Obligations",
-      "description": "Provide your current monthly debt repayments. These are used to calculate your affordability. Enter 0 where not applicable.",
-      "fields": [
-        { "key": "overdraft_monthly_payment", "label": "Overdraft - Monthly Repayment", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "overdraft_institution", "label": "Overdraft - Institution", "type": "text", "required": false, "userside": true },
-        { "key": "vehicle_loan_monthly_instalment", "label": "Vehicle Loan - Monthly Instalment", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "vehicle_loan_institution", "label": "Vehicle Loan - Institution", "type": "text", "required": false, "userside": true },
-        { "key": "mortgage_monthly_payment", "label": "Mortgage Bond - Monthly Payment", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "mortgage_institution", "label": "Mortgage Bond - Institution", "type": "text", "required": false, "userside": true },
-        { "key": "personal_loan_monthly_instalment", "label": "Personal Loan - Monthly Instalment", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "personal_loan_institution", "label": "Personal Loan - Institution", "type": "text", "required": false, "userside": true },
-        { "key": "credit_card_monthly_payment", "label": "Credit Card - Monthly Repayment", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "credit_card_institution", "label": "Credit Card - Institution", "type": "text", "required": false, "userside": true },
-        { "key": "retail_credit_monthly_payment", "label": "Retail Accounts - Monthly Repayment", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-        { "key": "retail_credit_institution", "label": "Retail Accounts - Institution(s)", "type": "text", "required": false, "userside": true }
-      ]
-    },
-
     {
       "key": "personal_balance_sheet",
       "title": "Personal Balance Sheet",
@@ -647,13 +1321,93 @@
           "groupType": "repeater",
           "itemLabel": "Property",
           "maxItems": 5,
-      "fields": [
-            { "key": "erf_no", "label": "Erf No", "type": "text", "required": false, "userside": true },
-            { "key": "description", "label": "Description / Area", "type": "text", "required": false, "userside": true, "placeholder": "e.g., Finkenstein, Windhoek" },
-            { "key": "value", "label": "Market Value", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "financed_by", "label": "Financed By", "type": "text", "required": false, "userside": true, "placeholder": "e.g., Nedbank, Bank Windhoek" },
-            { "key": "bond_amount", "label": "Original Bond Amount", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "loan_balance", "label": "Outstanding Balance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0, "help": "Current outstanding amount owed on this property bond" }
+          "fields": [
+            {
+              "key": "erf_no",
+              "label": "Erf No",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "description",
+              "label": "Description / Area",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "placeholder": "e.g., Finkenstein, Windhoek",
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "value",
+              "label": "Market Value",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "financed_by",
+              "label": "Financed By",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "placeholder": "e.g., Nedbank, Bank Windhoek",
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "bond_amount",
+              "label": "Original Bond Amount",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "loan_balance",
+              "label": "Outstanding Balance",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Current outstanding amount owed on this property bond"
+            },
+            {
+              "key": "monthly_repayment",
+              "label": "Monthly Repayment",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Monthly instalment paid towards this outstanding balance (used in affordability calculation)"
+            }
           ]
         },
         {
@@ -664,12 +1418,90 @@
           "itemLabel": "Farm / Plot",
           "maxItems": 3,
           "fields": [
-            { "key": "erf_no", "label": "Erf No / Farm No", "type": "text", "required": false, "userside": true },
-            { "key": "description", "label": "Description / Area", "type": "text", "required": false, "userside": true },
-            { "key": "value", "label": "Market Value", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "financed_by", "label": "Financed By", "type": "text", "required": false, "userside": true },
-            { "key": "bond_amount", "label": "Original Bond Amount", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "loan_balance", "label": "Outstanding Balance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
+            {
+              "key": "erf_no",
+              "label": "Erf No / Farm No",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "description",
+              "label": "Description / Area",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "value",
+              "label": "Market Value",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "financed_by",
+              "label": "Financed By",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "bond_amount",
+              "label": "Original Bond Amount",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "loan_balance",
+              "label": "Outstanding Balance",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "monthly_repayment",
+              "label": "Monthly Repayment",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Monthly instalment paid towards this outstanding balance (used in affordability calculation)"
+            }
           ]
         },
         {
@@ -680,11 +1512,79 @@
           "itemLabel": "Vehicle",
           "maxItems": 6,
           "fields": [
-            { "key": "model_year", "label": "Year", "type": "numeric", "min": 1970, "max": 2030, "required": false, "userside": true },
-            { "key": "description", "label": "Make & Model", "type": "text", "required": false, "userside": true, "placeholder": "e.g., Toyota Hilux 2.8 GD-6" },
-            { "key": "value", "label": "Market Value", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "financed_by", "label": "Financed By", "type": "text", "required": false, "userside": true, "placeholder": "e.g., Nedbank, FNB, Cash" },
-            { "key": "outstanding", "label": "Outstanding Balance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
+            {
+              "key": "model_year",
+              "label": "Year",
+              "type": "numeric",
+              "min": 1970,
+              "max": 2030,
+              "required": false,
+              "userside": true,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "description",
+              "label": "Make & Model",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "placeholder": "e.g., Toyota Hilux 2.8 GD-6",
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "value",
+              "label": "Market Value",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "financed_by",
+              "label": "Financed By",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "placeholder": "e.g., Nedbank, FNB, Cash",
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "outstanding",
+              "label": "Outstanding Balance",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "monthly_repayment",
+              "label": "Monthly Repayment",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Monthly instalment paid towards this outstanding balance (used in affordability calculation)"
+            }
           ]
         },
         {
@@ -695,9 +1595,37 @@
           "itemLabel": "Investment",
           "maxItems": 5,
           "fields": [
-            { "key": "institution", "label": "Institution / Company", "type": "text", "required": false, "userside": true },
-            { "key": "shares", "label": "No. / % Shares", "type": "text", "required": false, "userside": true },
-            { "key": "value", "label": "Estimated Value", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
+            {
+              "key": "institution",
+              "label": "Institution / Company",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "shares",
+              "label": "No. / % Shares",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "value",
+              "label": "Estimated Value",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            }
           ]
         },
         {
@@ -708,10 +1636,67 @@
           "itemLabel": "Item",
           "maxItems": 3,
           "fields": [
-            { "key": "description", "label": "Description", "type": "text", "required": false, "userside": true },
-            { "key": "value", "label": "Market Value", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "financed_by", "label": "Financed By", "type": "text", "required": false, "userside": true },
-            { "key": "outstanding", "label": "Outstanding Balance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
+            {
+              "key": "description",
+              "label": "Description",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "value",
+              "label": "Market Value",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "financed_by",
+              "label": "Financed By",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "outstanding",
+              "label": "Outstanding Balance",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "monthly_repayment",
+              "label": "Monthly Repayment",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Monthly instalment paid towards this outstanding balance (used in affordability calculation)"
+            }
           ]
         },
         {
@@ -720,11 +1705,81 @@
           "description": "Other personal assets of value.",
           "groupType": "standard",
           "fields": [
-            { "key": "household_furniture", "label": "Household Furniture", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "jewelry", "label": "Jewelry", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "clothes_and_attire", "label": "Clothes & Attire", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "weapons", "label": "Weapons / Firearms", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "other_1", "label": "Other (specify)", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
+            {
+              "key": "household_furniture",
+              "label": "Household Furniture",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "jewelry",
+              "label": "Jewelry",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "clothes_and_attire",
+              "label": "Clothes & Attire",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "weapons",
+              "label": "Weapons / Firearms",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "other_1",
+              "label": "Other (specify)",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            }
           ]
         },
         {
@@ -735,9 +1790,53 @@
           "itemLabel": "Loan",
           "maxItems": 5,
           "fields": [
-            { "key": "bank_institution", "label": "Bank / Institution", "type": "text", "required": false, "userside": true },
-            { "key": "facility_type", "label": "Facility Type", "type": "text", "required": false, "userside": true, "placeholder": "e.g., Overdraft, Credit Card, Personal Loan" },
-            { "key": "outstanding", "label": "Outstanding Balance", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
+            {
+              "key": "bank_institution",
+              "label": "Bank / Institution",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "facility_type",
+              "label": "Facility Type",
+              "type": "text",
+              "required": false,
+              "userside": true,
+              "placeholder": "e.g., Overdraft, Credit Card, Personal Loan",
+              "helperText": "Plain text \\u2014 keep it short and clear."
+            },
+            {
+              "key": "outstanding",
+              "label": "Outstanding Balance",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "monthly_repayment",
+              "label": "Monthly Repayment",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Monthly instalment paid towards this outstanding balance (used in affordability calculation)"
+            }
           ]
         },
         {
@@ -746,15 +1845,70 @@
           "description": "Other outstanding liabilities not captured elsewhere.",
           "groupType": "standard",
           "fields": [
-            { "key": "furniture_accounts", "label": "Furniture Accounts", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "jewelry_accounts", "label": "Jewelry Accounts", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "clothing_accounts", "label": "Clothing Accounts", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 },
-            { "key": "other_liability_1", "label": "Other (specify)", "type": "numeric", "min": 0, "required": false, "userside": true, "format": "currency", "formatOptions": { "currencySymbol": "N$", "currencyPosition": "prefix" }, "defaultValue": 0 }
+            {
+              "key": "furniture_accounts",
+              "label": "Furniture Accounts",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "jewelry_accounts",
+              "label": "Jewelry Accounts",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "clothing_accounts",
+              "label": "Clothing Accounts",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            },
+            {
+              "key": "other_liability_1",
+              "label": "Other (specify)",
+              "type": "numeric",
+              "min": 0,
+              "required": false,
+              "userside": true,
+              "format": "currency",
+              "formatOptions": {
+                "currencySymbol": "N$",
+                "currencyPosition": "prefix"
+              },
+              "defaultValue": 0,
+              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+            }
           ]
         }
       ]
     },
-
     {
       "key": "income_statement_summary",
       "title": "Income Statement Summary",
@@ -767,33 +1921,81 @@
           "label": "INCOME",
           "style": "positive",
           "sources": [
-            { "section": "income", "fields": ["gross_monthly_salary", "permanent_allowances", "pension_or_retirement_annuities", "thirteenth_cheque_bonus", "overtime_and_non_recurring_income", "commission_six_months_average", "rental_income", "other_income"] }
+            {
+              "section": "income",
+              "fields": [
+                "gross_monthly_salary",
+                "permanent_allowances",
+                "pension_or_retirement_annuities",
+                "thirteenth_cheque_bonus",
+                "overtime_and_non_recurring_income",
+                "commission_six_months_average",
+                "rental_income",
+                "other_income"
+              ]
+            }
           ]
         },
         {
           "label": "PAYSLIP DEDUCTIONS",
           "style": "negative",
           "sources": [
-            { "section": "income", "fields": ["taxation", "union_fees", "pension_provident", "medical_aid_deduction", "assurance", "payslip_admin_orders", "garnishee_orders", "other_deductions", "housing_deductions", "vehicle_deductions", "non_current_month_deductions"] }
+            {
+              "section": "income",
+              "fields": [
+                "taxation",
+                "union_fees",
+                "pension_provident",
+                "medical_aid_deduction",
+                "assurance",
+                "payslip_admin_orders",
+                "garnishee_orders",
+                "other_deductions",
+                "housing_deductions",
+                "vehicle_deductions",
+                "non_current_month_deductions"
+              ]
+            }
           ]
         },
         {
           "label": "HOUSEHOLD EXPENSES",
           "style": "negative",
           "sources": [
-            { "section": "household_expenses", "fields": "*" }
+            {
+              "section": "household_expenses",
+              "fields": "*"
+            }
           ]
         },
         {
           "label": "DEBT REPAYMENTS",
           "style": "negative",
           "sources": [
-            { "section": "existing_debt", "numericOnly": true }
+            {
+              "section": "bs_residential_property",
+              "valueField": "monthly_repayment"
+            },
+            {
+              "section": "bs_farms_and_vacant_plots",
+              "valueField": "monthly_repayment"
+            },
+            {
+              "section": "bs_owned_vehicles",
+              "valueField": "monthly_repayment"
+            },
+            {
+              "section": "bs_machinery_and_implements",
+              "valueField": "monthly_repayment"
+            },
+            {
+              "section": "bs_other_loan_balances",
+              "valueField": "monthly_repayment"
+            }
           ]
         }
       ]
     },
-
     {
       "key": "balance_sheet_summary",
       "title": "Personal Balance Sheet Summary",
@@ -806,56 +2008,176 @@
           "label": "ASSETS",
           "style": "positive",
           "sources": [
-            { "section": "bs_residential_property", "valueField": "value" },
-            { "section": "bs_farms_and_vacant_plots", "valueField": "value" },
-            { "section": "bs_owned_vehicles", "valueField": "value" },
-            { "section": "bs_stocks_and_shares", "valueField": "value" },
-            { "section": "bs_machinery_and_implements", "valueField": "value" },
-            { "section": "bs_other_assets", "fields": "*" }
+            {
+              "section": "bs_residential_property",
+              "valueField": "value"
+            },
+            {
+              "section": "bs_farms_and_vacant_plots",
+              "valueField": "value"
+            },
+            {
+              "section": "bs_owned_vehicles",
+              "valueField": "value"
+            },
+            {
+              "section": "bs_stocks_and_shares",
+              "valueField": "value"
+            },
+            {
+              "section": "bs_machinery_and_implements",
+              "valueField": "value"
+            },
+            {
+              "section": "bs_other_assets",
+              "fields": "*"
+            }
           ]
         },
         {
           "label": "LIABILITIES",
           "style": "negative",
           "sources": [
-            { "section": "bs_residential_property", "valueField": "loan_balance" },
-            { "section": "bs_farms_and_vacant_plots", "valueField": "loan_balance" },
-            { "section": "bs_owned_vehicles", "valueField": "outstanding" },
-            { "section": "bs_machinery_and_implements", "valueField": "outstanding" },
-            { "section": "bs_other_loan_balances", "valueField": "outstanding" },
-            { "section": "bs_other_liabilities", "fields": "*" }
+            {
+              "section": "bs_residential_property",
+              "valueField": "loan_balance"
+            },
+            {
+              "section": "bs_farms_and_vacant_plots",
+              "valueField": "loan_balance"
+            },
+            {
+              "section": "bs_owned_vehicles",
+              "valueField": "outstanding"
+            },
+            {
+              "section": "bs_machinery_and_implements",
+              "valueField": "outstanding"
+            },
+            {
+              "section": "bs_other_loan_balances",
+              "valueField": "outstanding"
+            },
+            {
+              "section": "bs_other_liabilities",
+              "fields": "*"
+            }
           ]
         }
       ]
     },
-
     {
       "key": "debit_order",
       "title": "Debit Order Details",
       "description": "Provide the bank account from which monthly instalments will be debited.",
       "fields": [
-        { "key": "bank_name", "label": "Bank Name", "type": "dropdown", "optionsCategory": "bank_name", "required": true, "userside": true },
-        { "key": "branch", "label": "Branch", "type": "dropdown", "optionsCategory": "bank_branch", "dependsOn": "debit_order.bank_name", "required": true, "userside": true, "helperText": "Select your bank first to see available branches" },
-        { "key": "account_number", "label": "Account Number", "type": "alphanumeric", "required": true, "userside": true },
-        { "key": "account_name", "label": "Account Name", "type": "text", "required": true, "userside": true, "help": "Name of the account holder as it appears at the bank" }
+        {
+          "key": "bank_name",
+          "label": "Bank Name",
+          "type": "dropdown",
+          "optionsCategory": "bank_name",
+          "required": true,
+          "userside": true,
+          "helperText": "The bank that holds the account we will debit."
+        },
+        {
+          "key": "branch",
+          "label": "Branch",
+          "type": "dropdown",
+          "optionsCategory": "bank_branch",
+          "dependsOn": "debit_order.bank_name",
+          "required": true,
+          "userside": true,
+          "helperText": "Select your bank first to see available branches"
+        },
+        {
+          "key": "account_number",
+          "label": "Account Number",
+          "type": "alphanumeric",
+          "required": true,
+          "userside": true,
+          "helperText": "Account number at the chosen bank (digits only)."
+        },
+        {
+          "key": "account_name",
+          "label": "Account Name",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "helperText": "Name of the account holder as it appears at the bank"
+        }
       ]
     },
-
     {
       "key": "marketing_consent",
       "title": "Communication Preferences",
       "description": "Let us know how you would like to hear from Nedbank.",
       "fields": [
-        { "key": "consent_new_products_offers", "label": "I consent to Nedbank informing me of new products and special offers", "type": "boolean", "required": false, "userside": true, "defaultValue": false },
-        { "key": "consent_exclusive_offers", "label": "I consent to Nedbank presenting exclusive offers from other organisations", "type": "boolean", "required": false, "userside": true, "defaultValue": false },
-        { "key": "consent_research_contact", "label": "I consent to reputable research organisations contacting me on behalf of Nedbank", "type": "boolean", "required": false, "userside": true, "defaultValue": false },
-        { "key": "comms_email", "label": "Preferred Communication: Email", "type": "boolean", "required": false, "userside": true, "defaultValue": false },
-        { "key": "comms_sms", "label": "Preferred Communication: SMS", "type": "boolean", "required": false, "userside": true, "defaultValue": false },
-        { "key": "comms_direct_mail", "label": "Preferred Communication: Direct Mail", "type": "boolean", "required": false, "userside": true, "defaultValue": false },
-        { "key": "comms_telephone", "label": "Preferred Communication: Telephone", "type": "boolean", "required": false, "userside": true, "defaultValue": false }
+        {
+          "key": "consent_new_products_offers",
+          "label": "I consent to Nedbank informing me of new products and special offers",
+          "type": "boolean",
+          "required": false,
+          "userside": true,
+          "defaultValue": false,
+          "helperText": "Switch on if this applies to you."
+        },
+        {
+          "key": "consent_exclusive_offers",
+          "label": "I consent to Nedbank presenting exclusive offers from other organisations",
+          "type": "boolean",
+          "required": false,
+          "userside": true,
+          "defaultValue": false,
+          "helperText": "Switch on if this applies to you."
+        },
+        {
+          "key": "consent_research_contact",
+          "label": "I consent to reputable research organisations contacting me on behalf of Nedbank",
+          "type": "boolean",
+          "required": false,
+          "userside": true,
+          "defaultValue": false,
+          "helperText": "Switch on if this applies to you."
+        },
+        {
+          "key": "comms_email",
+          "label": "Preferred Communication: Email",
+          "type": "boolean",
+          "required": false,
+          "userside": true,
+          "defaultValue": false,
+          "helperText": "We use this to send your policy documents and updates."
+        },
+        {
+          "key": "comms_sms",
+          "label": "Preferred Communication: SMS",
+          "type": "boolean",
+          "required": false,
+          "userside": true,
+          "defaultValue": false,
+          "helperText": "Switch on if this applies to you."
+        },
+        {
+          "key": "comms_direct_mail",
+          "label": "Preferred Communication: Direct Mail",
+          "type": "boolean",
+          "required": false,
+          "userside": true,
+          "defaultValue": false,
+          "helperText": "Switch on if this applies to you."
+        },
+        {
+          "key": "comms_telephone",
+          "label": "Preferred Communication: Telephone",
+          "type": "boolean",
+          "required": false,
+          "userside": true,
+          "defaultValue": false,
+          "helperText": "Include the country code if outside Namibia."
+        }
       ]
     },
-
     {
       "key": "consent",
       "title": "Declaration and Consent",
@@ -865,95 +2187,281 @@
           "label": "I hereby declare that all information provided in this application is true, accurate, and complete to the best of my knowledge. I confirm that all documents submitted are authentic and have not been altered or falsified. I understand that providing false or misleading information may result in the rejection of my application and may constitute fraud.",
           "type": "boolean",
           "required": true,
-          "userside": true
+          "userside": true,
+          "helperText": "Switch on if this applies to you."
         },
         {
           "key": "authorize_debit_order",
           "label": "I authorize Nedbank to debit my account with the agreed monthly instalment amount on the due date each month for the duration of the loan.",
           "type": "boolean",
           "required": true,
-          "userside": true
+          "userside": true,
+          "helperText": "Switch on if this applies to you."
         }
-      ]
+      ],
+      "description": "Complete the details below for: Declaration and Consent."
     },
-
     {
       "key": "signatures",
       "title": "Signatures",
       "description": "Applicant and consultant signatures confirming the application.",
       "fields": [
-        { "key": "applicant_signature", "label": "Applicant Signature", "type": "signature", "required": true, "userside": true },
-        { "key": "applicant_signature_date", "label": "Date Signed", "type": "date", "required": true, "userside": true },
-        { "key": "consultant_signature", "label": "Consultant / Banker Signature", "type": "signature", "required": false, "userside": false, "restrictedToRoles": ["agent", "admin", "ops"] },
-        { "key": "consultant_signature_date", "label": "Consultant Signature Date", "type": "date", "required": false, "userside": false, "restrictedToRoles": ["agent", "admin", "ops"] }
+        {
+          "key": "applicant_signature",
+          "label": "Applicant Signature",
+          "type": "signature",
+          "required": true,
+          "userside": true,
+          "helperText": "Sign in the box using your mouse, finger or stylus."
+        },
+        {
+          "key": "applicant_signature_date",
+          "label": "Date Signed",
+          "type": "date",
+          "required": true,
+          "userside": true,
+          "helperText": "Sign in the box using your mouse, finger or stylus."
+        },
+        {
+          "key": "consultant_signature",
+          "label": "Consultant / Banker Signature",
+          "type": "signature",
+          "required": false,
+          "userside": false,
+          "restrictedToRoles": [
+            "agent",
+            "admin",
+            "ops"
+          ]
+        },
+        {
+          "key": "consultant_signature_date",
+          "label": "Consultant Signature Date",
+          "type": "date",
+          "required": false,
+          "userside": false,
+          "restrictedToRoles": [
+            "agent",
+            "admin",
+            "ops"
+          ]
+        }
       ]
     },
-
     {
       "key": "admin_decision",
       "title": "Admin Decision",
       "description": "Credit assessment and approval details (Admin / Ops only)",
-      "restrictedToRoles": ["admin", "ops"],
+      "restrictedToRoles": [
+        "admin",
+        "ops"
+      ],
       "visibleWhen": {
         "any": [
-          { "fieldKey": "app.status", "operator": "in", "value": ["UNDER_REVIEW", "APPROVED", "CREDIT_DECLINED", "REFERRED", "ACCEPTED", "PROCESSING", "FULFILLMENT"] }
+          {
+            "fieldKey": "app.status",
+            "operator": "in",
+            "value": [
+              "UNDER_REVIEW",
+              "APPROVED",
+              "CREDIT_DECLINED",
+              "REFERRED",
+              "ACCEPTED",
+              "PROCESSING",
+              "FULFILLMENT"
+            ]
+          }
         ]
       },
       "fields": [
-        { "key": "approved_amount", "label": "Approved Finance Amount (N$)", "type": "numeric", "format": "currency", "required": false, "userside": false },
-        { "key": "approved_interest_rate", "label": "Approved Interest Rate (%)", "type": "numeric", "min": 0, "max": 100, "required": false, "userside": false },
-        { "key": "approved_term_months", "label": "Approved Term (Months)", "type": "numeric", "min": 1, "required": false, "userside": false },
-        { "key": "approved_monthly_instalment", "label": "Approved Monthly Instalment (N$)", "type": "numeric", "format": "currency", "required": false, "userside": false },
-        { "key": "approved_balloon_payment", "label": "Approved Balloon Payment (N$)", "type": "numeric", "format": "currency", "required": false, "userside": false },
-        { "key": "rejection_reason", "label": "Credit Decline Reason", "type": "text", "required": false, "userside": false },
-        { "key": "comments_conditions", "label": "Comments / Conditions", "type": "text", "required": false, "userside": false },
-        { "key": "admin_notes", "label": "Admin Notes", "type": "text", "required": false, "userside": false }
+        {
+          "key": "approved_amount",
+          "label": "Approved Finance Amount (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "approved_interest_rate",
+          "label": "Approved Interest Rate (%)",
+          "type": "numeric",
+          "min": 0,
+          "max": 100,
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "approved_term_months",
+          "label": "Approved Term (Months)",
+          "type": "numeric",
+          "min": 1,
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "approved_monthly_instalment",
+          "label": "Approved Monthly Instalment (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "approved_balloon_payment",
+          "label": "Approved Balloon Payment (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "rejection_reason",
+          "label": "Credit Decline Reason",
+          "type": "text",
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "comments_conditions",
+          "label": "Comments / Conditions",
+          "type": "text",
+          "required": false,
+          "userside": false
+        },
+        {
+          "key": "admin_notes",
+          "label": "Admin Notes",
+          "type": "text",
+          "required": false,
+          "userside": false
+        }
       ]
     },
-
     {
       "key": "offer_details",
       "title": "Loan Offer",
       "description": "Final offer terms presented to the client",
-      "restrictedToRoles": ["admin", "ops", "agent"],
+      "restrictedToRoles": [
+        "admin",
+        "ops",
+        "agent"
+      ],
       "visibleWhen": {
         "any": [
-          { "fieldKey": "app.status", "operator": "in", "value": ["OFFERED", "ACCEPTED", "OFFER_REJECTED", "PROCESSING", "FULFILLMENT", "COMPLETED"] }
+          {
+            "fieldKey": "app.status",
+            "operator": "in",
+            "value": [
+              "OFFERED",
+              "ACCEPTED",
+              "OFFER_REJECTED",
+              "PROCESSING",
+              "FULFILLMENT",
+              "COMPLETED"
+            ]
+          }
         ]
       },
       "fields": [
-        { "key": "approved_amount", "label": "Approved Loan Amount (N$)", "type": "numeric", "format": "currency", "required": false, "userside": false, "readonly": true },
-        { "key": "interest_rate", "label": "Interest Rate (% p.a.)", "type": "numeric", "required": false, "userside": false, "readonly": true },
-        { "key": "loan_term_months", "label": "Loan Term (Months)", "type": "numeric", "required": false, "userside": false, "readonly": true },
-        { "key": "monthly_payment", "label": "Monthly Instalment (N$)", "type": "numeric", "format": "currency", "required": false, "userside": false, "readonly": true },
-        { "key": "expires_at", "label": "Offer Expires", "type": "date", "required": false, "userside": false, "readonly": true }
+        {
+          "key": "approved_amount",
+          "label": "Approved Loan Amount (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": false,
+          "userside": false,
+          "readonly": true
+        },
+        {
+          "key": "interest_rate",
+          "label": "Interest Rate (% p.a.)",
+          "type": "numeric",
+          "required": false,
+          "userside": false,
+          "readonly": true
+        },
+        {
+          "key": "loan_term_months",
+          "label": "Loan Term (Months)",
+          "type": "numeric",
+          "required": false,
+          "userside": false,
+          "readonly": true
+        },
+        {
+          "key": "monthly_payment",
+          "label": "Monthly Instalment (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": false,
+          "userside": false,
+          "readonly": true
+        },
+        {
+          "key": "expires_at",
+          "label": "Offer Expires",
+          "type": "date",
+          "required": false,
+          "userside": false,
+          "readonly": true
+        }
       ]
     }
-
   ],
-
   "documents": [
     {
       "key": "vehicle_quote",
       "label": "Vehicle Quote / Pro Forma Invoice",
       "required": true,
-      "accept": ["application/pdf", "image/jpeg", "image/png"],
+      "accept": [
+        "application/pdf",
+        "image/jpeg",
+        "image/png"
+      ],
       "maxSizeMB": 10,
-      "help": "Pro forma invoice or official quote from the dealership or seller",
+      "helperText": "Pro forma invoice or official quote from the dealership or seller",
       "ocr": {
         "enabled": true,
         "mode": "QUERIES",
         "triggerState": "SUBMITTED",
         "queries": [
-          { "alias": "vehicle_make", "text": "What is the vehicle make or manufacturer on this invoice or quote?" },
-          { "alias": "vehicle_model", "text": "What is the vehicle model on this invoice or quote?" },
-          { "alias": "vehicle_year", "text": "What is the vehicle year or model year on this invoice?" },
-          { "alias": "vehicle_price", "text": "What is the total cash price or selling price of the vehicle (excluding extras or accessories)?" },
-          { "alias": "total_price", "text": "What is the total amount due or grand total on this invoice?" },
-          { "alias": "supplier_name", "text": "What is the name of the dealership or seller on this invoice?" },
-          { "alias": "invoice_number", "text": "What is the invoice number or quote reference number?" },
-          { "alias": "invoice_date", "text": "What is the date of this invoice or quote?" },
-          { "alias": "vin_number", "text": "What is the VIN, chassis number, or stock number of the vehicle?" }
+          {
+            "alias": "vehicle_make",
+            "text": "What is the vehicle make or manufacturer on this invoice or quote?"
+          },
+          {
+            "alias": "vehicle_model",
+            "text": "What is the vehicle model on this invoice or quote?"
+          },
+          {
+            "alias": "vehicle_year",
+            "text": "What is the vehicle year or model year on this invoice?"
+          },
+          {
+            "alias": "vehicle_price",
+            "text": "What is the total cash price or selling price of the vehicle (excluding extras or accessories)?"
+          },
+          {
+            "alias": "total_price",
+            "text": "What is the total amount due or grand total on this invoice?"
+          },
+          {
+            "alias": "supplier_name",
+            "text": "What is the name of the dealership or seller on this invoice?"
+          },
+          {
+            "alias": "invoice_number",
+            "text": "What is the invoice number or quote reference number?"
+          },
+          {
+            "alias": "invoice_date",
+            "text": "What is the date of this invoice or quote?"
+          },
+          {
+            "alias": "vin_number",
+            "text": "What is the VIN, chassis number, or stock number of the vehicle?"
+          }
         ]
       }
     },
@@ -961,38 +2469,77 @@
       "key": "payslip",
       "label": "Latest Payslip",
       "required": true,
-      "accept": ["application/pdf"],
+      "accept": [
+        "application/pdf"
+      ],
       "maxSizeMB": 10,
-      "requiredWhen": { "field": "employment.employment_type", "in": ["Permanent Employee", "Fixed Term", "Contractor"] },
+      "requiredWhen": {
+        "field": "employment.employment_type",
+        "in": [
+          "Permanent Employee",
+          "Fixed Term",
+          "Contractor"
+        ]
+      },
       "ocr": {
         "enabled": true,
         "mode": "QUERIES",
         "triggerState": "SUBMITTED",
         "queries": [
-          { "alias": "gross_salary", "text": "What is the gross salary or total package amount on the payslip?" },
-          { "alias": "net_salary", "text": "What is the net salary amount?" },
-          { "alias": "employer_name", "text": "What is the name of the employer?" },
-          { "alias": "employee_name", "text": "What is the name of the employee?" },
-          { "alias": "pay_period", "text": "What is the pay period or pay date on the payslip?" }
+          {
+            "alias": "gross_salary",
+            "text": "What is the gross salary or total package amount on the payslip?"
+          },
+          {
+            "alias": "net_salary",
+            "text": "What is the net salary amount?"
+          },
+          {
+            "alias": "employer_name",
+            "text": "What is the name of the employer?"
+          },
+          {
+            "alias": "employee_name",
+            "text": "What is the name of the employee?"
+          },
+          {
+            "alias": "pay_period",
+            "text": "What is the pay period or pay date on the payslip?"
+          }
         ]
-      }
+      },
+      "helperText": "Upload a clear photo or scan in PDF, JPG or PNG."
     },
     {
       "key": "bank_statement",
       "label": "Bank Statement (3-6 months based on income type)",
       "required": true,
-      "accept": ["application/pdf"],
+      "accept": [
+        "application/pdf"
+      ],
       "maxSizeMB": 20,
-      "help": "Salary earners: 3-month statement. Commission / variable income: 6-month statement.",
+      "helperText": "Salary earners: 3-month statement. Commission / variable income: 6-month statement.",
       "ocr": {
         "enabled": true,
         "mode": "QUERIES",
         "triggerState": "SUBMITTED",
         "queries": [
-          { "alias": "bank_name", "text": "What is the name of the bank or financial institution shown in the header or logo of this statement?" },
-          { "alias": "account_holder", "text": "What is the account holder or client name to which this statement belongs?" },
-          { "alias": "account_number", "text": "What is the account number to which this statement belongs?" },
-          { "alias": "statement_period", "text": "What is the statement period or date range shown on this bank statement?" }
+          {
+            "alias": "bank_name",
+            "text": "What is the name of the bank or financial institution shown in the header or logo of this statement?"
+          },
+          {
+            "alias": "account_holder",
+            "text": "What is the account holder or client name to which this statement belongs?"
+          },
+          {
+            "alias": "account_number",
+            "text": "What is the account number to which this statement belongs?"
+          },
+          {
+            "alias": "statement_period",
+            "text": "What is the statement period or date range shown on this bank statement?"
+          }
         ]
       }
     },
@@ -1000,9 +2547,13 @@
       "key": "marriage_certificate",
       "label": "Marriage Certificate / ANC (if applicable)",
       "required": false,
-      "accept": ["application/pdf", "image/jpeg", "image/png"],
+      "accept": [
+        "application/pdf",
+        "image/jpeg",
+        "image/png"
+      ],
       "maxSizeMB": 10,
-      "help": "Required if you are married in or out of community of property"
+      "helperText": "Required if you are married in or out of community of property"
     },
     {
       "key": "additional_docs",
@@ -1013,22 +2564,37 @@
         "enabled": true,
         "mode": "DETECT_TEXT",
         "triggerState": "SUBMITTED"
-      }
+      },
+      "helperText": "Upload a clear photo or scan in PDF, JPG or PNG."
     }
   ],
-
   "calculatedFields": [
     {
       "key": "income.calculated_household_expenses",
       "description": "Household expenses derived from Gross PIM (gross salary + permanent allowances)",
-      "inputs": ["income.gross_monthly_salary", "income.permanent_allowances"],
+      "inputs": [
+        "income.gross_monthly_salary",
+        "income.permanent_allowances"
+      ],
       "calculation": {
         "type": "income_scaling",
         "tiers": [
-          { "upTo": 10000, "rate": 0.26 },
-          { "upTo": 25000, "rate": 0.23 },
-          { "upTo": 50000, "rate": 0.20 },
-          { "upTo": null,  "rate": 0.18 }
+          {
+            "upTo": 10000,
+            "rate": 0.26
+          },
+          {
+            "upTo": 25000,
+            "rate": 0.23
+          },
+          {
+            "upTo": 50000,
+            "rate": 0.2
+          },
+          {
+            "upTo": null,
+            "rate": 0.18
+          }
         ]
       }
     }

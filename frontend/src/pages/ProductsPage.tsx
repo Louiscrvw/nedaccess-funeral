@@ -31,7 +31,7 @@ export function ProductsPage() {
   const [educationContent, setEducationContent] = useState<Record<string, string>>({});
   const fetchEducationContent = useCallback((productKey: string) => {
     if (educationContent[productKey]) return;
-    FuneralApi.educationContent('FUN', 'quote')
+    FuneralApi.educationContent('1390', 'quote')
       .then(({ data }) => {
         const text = typeof data === 'string' ? data :
           (data?.content || data?.educationContent || JSON.stringify(data));

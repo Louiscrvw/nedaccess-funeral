@@ -45,6 +45,8 @@ import { canViewOcr } from '../../lib/permissions';
 import { useNotificationHelpers } from '../../contexts/NotificationContext';
 import { formatValueForDisplay, findFieldInForm, resolveSectionMeta } from '../../lib/displayFormatters';
 import { useFeatureFlag } from '../../hooks/useFeatureFlags';
+import { useWorkflowHistory } from '../../hooks/useWorkflowHistory';
+import { RefreshButton } from '../../components/RefreshButton';
 
 interface TabPanelProps {
   children?: ReactNode;
@@ -218,6 +220,13 @@ export function ApplicationReviewPage() {
     enabled: !!applicationId,
   });
 
+  // Fetch workflow event history (rendered on the History tab).
+  // Backed by useQuery, so mutations invalidate it via queryKey ['workflowHistory', applicationId].
+  const {
+    events: workflowEvents,
+    loading: workflowHistoryLoading,
+  } = useWorkflowHistory(applicationId!);
+
   // Fetch income verification for this application
   const { data: incomeVerificationData, isLoading: incomeVerLoading } = useQuery({
     queryKey: ['applicationIncomeVerification', applicationId],
@@ -264,7 +273,9 @@ export function ApplicationReviewPage() {
       logger.info('ADMIN', 'Application transitioned', { applicationId, from: result.from, to: result.to });
       queryClient.invalidateQueries({ queryKey: ['adminApplicationDetails', applicationId] });
       queryClient.invalidateQueries({ queryKey: ['workflowActions', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['workflowHistory', applicationId] });
       queryClient.invalidateQueries({ queryKey: ['adminApplications'] });
+      queryClient.invalidateQueries({ queryKey: ['adminSubmitted'] });
       setTransitionDialogOpen(false);
       setSelectedTransition(null);
       setTransitionNotes('');
@@ -296,7 +307,9 @@ export function ApplicationReviewPage() {
       logger.info('ADMIN', 'Application approved with loan terms', { applicationId });
       queryClient.invalidateQueries({ queryKey: ['adminApplicationDetails', applicationId] });
       queryClient.invalidateQueries({ queryKey: ['adminApplications'] });
+      queryClient.invalidateQueries({ queryKey: ['adminSubmitted'] });
       queryClient.invalidateQueries({ queryKey: ['workflowActions', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['workflowHistory', applicationId] });
       setApproveDialogOpen(false);
       setApprovalData({
         approved_amount: '',
@@ -347,6 +360,9 @@ export function ApplicationReviewPage() {
       logger.info('ADMIN', 'Application declined', { applicationId });
       queryClient.invalidateQueries({ queryKey: ['adminApplicationDetails', applicationId] });
       queryClient.invalidateQueries({ queryKey: ['adminApplications'] });
+      queryClient.invalidateQueries({ queryKey: ['adminSubmitted'] });
+      queryClient.invalidateQueries({ queryKey: ['workflowActions', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['workflowHistory', applicationId] });
       setDeclineDialogOpen(false);
       setDeclineReason('');
       setDeclineNotes('');
@@ -539,6 +555,20 @@ export function ApplicationReviewPage() {
               </Typography>
             </Box>
             <Stack direction="row" spacing={1} alignItems="center">
+              <RefreshButton
+                tooltip="Refresh application data"
+                size="medium"
+                onRefresh={async () => {
+                  await Promise.all([
+                    queryClient.invalidateQueries({ queryKey: ['adminApplicationDetails', applicationId] }),
+                    queryClient.invalidateQueries({ queryKey: ['workflowActions', applicationId] }),
+                    queryClient.invalidateQueries({ queryKey: ['workflowHistory', applicationId] }),
+                    queryClient.invalidateQueries({ queryKey: ['applicationOcr', applicationId] }),
+                    queryClient.invalidateQueries({ queryKey: ['applicationIncomeVerification', applicationId] }),
+                    queryClient.invalidateQueries({ queryKey: ['applicationInvoiceVerification', applicationId] }),
+                  ]);
+                }}
+              />
               <Button
                 onClick={() => {
                   console.log('Current user:', user);
@@ -1834,35 +1864,136 @@ export function ApplicationReviewPage() {
 
           {/* Tab 7: History */}
           <TabPanel value={currentTab} index={6}>
-            <Card variant="outlined">
-              <CardContent>
-                <Typography variant="h6" sx={{ mb: 2 }}>Audit Trail</Typography>
-                <Table size="small">
-                  <TableBody>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 600 }}>Created</TableCell>
-                      <TableCell>{formatDateTimeDMY(application?.created_at)}</TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 600 }}>Last Updated</TableCell>
-                      <TableCell>{formatDateTimeDMY(application?.updated_at)}</TableCell>
-                    </TableRow>
-                    {application?.submitted_at && (
+            <Stack spacing={3}>
+              <Card variant="outlined">
+                <CardContent>
+                  <Typography variant="h6" sx={{ mb: 2 }}>Audit Trail</Typography>
+                  <Table size="small">
+                    <TableBody>
                       <TableRow>
-                        <TableCell sx={{ fontWeight: 600 }}>Submitted</TableCell>
-                        <TableCell>{formatDateTimeDMY(application.submitted_at)}</TableCell>
+                        <TableCell sx={{ fontWeight: 600 }}>Created</TableCell>
+                        <TableCell>{formatDateTimeDMY(application?.created_at)}</TableCell>
                       </TableRow>
-                    )}
-                    {application?.rejection_reason && (
                       <TableRow>
-                        <TableCell sx={{ fontWeight: 600 }}>Decline Reason</TableCell>
-                        <TableCell>{application.rejection_reason}</TableCell>
+                        <TableCell sx={{ fontWeight: 600 }}>Last Updated</TableCell>
+                        <TableCell>{formatDateTimeDMY(application?.updated_at)}</TableCell>
                       </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
+                      {application?.submitted_at && (
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Submitted</TableCell>
+                          <TableCell>{formatDateTimeDMY(application.submitted_at)}</TableCell>
+                        </TableRow>
+                      )}
+                      {application?.rejection_reason && (
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Decline Reason</TableCell>
+                          <TableCell>{application.rejection_reason}</TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+
+              <Card variant="outlined">
+                <CardContent>
+                  <Typography variant="h6" sx={{ mb: 2 }}>Workflow Transitions</Typography>
+                  {workflowHistoryLoading ? (
+                    <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
+                      <CircularProgress size={24} />
+                    </Box>
+                  ) : workflowEvents.length === 0 ? (
+                    <Typography variant="body2" color="text.secondary">
+                      No transitions yet.
+                    </Typography>
+                  ) : (
+                    <Stack spacing={2}>
+                      {workflowEvents.map((e) => {
+                        const humanAction = e.action
+                          ? e.action.charAt(0).toUpperCase() + e.action.slice(1).replace(/_/g, ' ')
+                          : null;
+                        let notes: string | undefined;
+                        try {
+                          const s = typeof e.snapshot_json === 'string'
+                            ? JSON.parse(e.snapshot_json)
+                            : e.snapshot_json;
+                          if (s && typeof s.notes === 'string' && s.notes.trim()) {
+                            notes = s.notes;
+                          }
+                        } catch {
+                          // ignore malformed snapshot_json
+                        }
+                        return (
+                          <Box
+                            key={e.id}
+                            sx={{
+                              p: 2,
+                              border: 1,
+                              borderColor: 'divider',
+                              borderRadius: 1,
+                              bgcolor: 'background.paper',
+                            }}
+                          >
+                            <Stack
+                              direction="row"
+                              spacing={1}
+                              alignItems="center"
+                              flexWrap="wrap"
+                              sx={{ mb: 1 }}
+                            >
+                              {e.from_state ? (
+                                <Chip label={e.from_state} size="small" variant="outlined" />
+                              ) : (
+                                <Chip label="—" size="small" variant="outlined" />
+                              )}
+                              <Typography variant="body2" color="text.secondary">→</Typography>
+                              <Chip label={e.to_state} size="small" color="primary" />
+                              {humanAction && (
+                                <Chip label={humanAction} size="small" variant="outlined" />
+                              )}
+                            </Stack>
+                            <Stack
+                              direction="row"
+                              spacing={2}
+                              flexWrap="wrap"
+                              sx={{ color: 'text.secondary', fontSize: 13, mb: notes ? 1 : 0 }}
+                            >
+                              <Typography variant="caption">
+                                {formatDateTimeDMY(e.created_at)}
+                              </Typography>
+                              {e.actor_id != null && (
+                                <Typography variant="caption">
+                                  User #{String(e.actor_id)}
+                                </Typography>
+                              )}
+                            </Stack>
+                            {notes && (
+                              <Box
+                                sx={{
+                                  mt: 1,
+                                  p: 1.5,
+                                  bgcolor: 'grey.50',
+                                  borderRadius: 1,
+                                  borderLeft: 3,
+                                  borderColor: 'primary.main',
+                                }}
+                              >
+                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                                  Notes
+                                </Typography>
+                                <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
+                                  {notes}
+                                </Typography>
+                              </Box>
+                            )}
+                          </Box>
+                        );
+                      })}
+                    </Stack>
+                  )}
+                </CardContent>
+              </Card>
+            </Stack>
           </TabPanel>
 
           {/* Tab 8: OCR Results */}

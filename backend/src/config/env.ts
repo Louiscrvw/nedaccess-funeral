@@ -158,14 +158,12 @@ const EnvSchema = z.object({
   SFTP_RETRY_INTERVAL_MINUTES: z.coerce.number().int().positive().default(10),
   SFTP_MAX_RETRY_ATTEMPTS: z.coerce.number().int().positive().default(6),
   SFTP_FAILURE_NOTIFICATION_EMAIL: z.string().email().optional(),
-  SFTP_ENCRYPTION_KEY: z.string().min(32).optional(),
+  SFTP_SCHEDULE_POLL_SECONDS: z.coerce.number().int().positive().default(30),
   // Nedbank API Configuration
   NEDBANK_API_BASE_URL: z.string().url().optional(),
   NEDBANK_API_KEY: z.string().optional(),
   NEDBANK_API_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
   NEDBANK_API_ENABLED: z.coerce.boolean().default(false),
-  // Config encryption (api_configurations secrets)
-  CONFIG_ENCRYPTION_KEY: z.string().length(64).optional(),
   // Cookie Configuration
   COOKIE_DOMAIN: z.string().optional(), // Domain for cookies in production (e.g., '.example.com')
   // Income Verification

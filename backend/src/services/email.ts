@@ -168,17 +168,39 @@ export async function sendApplicationCompleted(data: { email: string; applicatio
   await notifications.sendApplicationCompleted({ email: data.email, applicationId: data.applicationId, productName: data.productName || '' });
 }
 
-export async function sendOfferMade(data: { email: string; applicationId: number; approvedAmount?: string; productName?: string; [key: string]: any }): Promise<void> {
+export async function sendOfferMade(data: {
+  email: string;
+  applicationId: number;
+  approvedAmount?: string;
+  interestRate?: string;
+  loanTerm?: string;
+  monthlyPayment?: string;
+  expiresAt?: string;
+  productName?: string;
+  [key: string]: any;
+}): Promise<void> {
   await notifications.sendOfferMade({
     email: data.email,
     applicationId: data.applicationId,
     productName: data.productName || '',
     ...(data.approvedAmount ? { approvedAmount: data.approvedAmount } : {}),
+    ...(data.interestRate ? { interestRate: data.interestRate } : {}),
+    ...(data.loanTerm ? { loanTerm: data.loanTerm } : {}),
+    ...(data.monthlyPayment ? { monthlyPayment: data.monthlyPayment } : {}),
+    ...(data.expiresAt ? { expiresAt: data.expiresAt } : {}),
   });
 }
 
 export async function sendOfferAccepted(data: any): Promise<void> {
-  await notifications.sendOfferAccepted({ email: data.email, applicationId: data.applicationId, productName: data.productName || '' });
+  await notifications.sendOfferAccepted({
+    email: data.email,
+    applicationId: data.applicationId,
+    productName: data.productName || '',
+    ...(data.approvedAmount ? { approvedAmount: data.approvedAmount } : {}),
+    ...(data.interestRate ? { interestRate: data.interestRate } : {}),
+    ...(data.loanTerm ? { loanTerm: data.loanTerm } : {}),
+    ...(data.monthlyPayment ? { monthlyPayment: data.monthlyPayment } : {}),
+  });
 }
 
 export async function sendOfferDeclined(data: any): Promise<void> {
@@ -186,7 +208,12 @@ export async function sendOfferDeclined(data: any): Promise<void> {
 }
 
 export async function sendApplicationProcessing(data: any): Promise<void> {
-  await notifications.sendApplicationProcessing({ email: data.email, applicationId: data.applicationId, productName: data.productName || '' });
+  await notifications.sendApplicationProcessing({
+    email: data.email,
+    applicationId: data.applicationId,
+    productName: data.productName || '',
+    ...(data.approvedAmount ? { approvedAmount: data.approvedAmount } : {}),
+  });
 }
 
 export async function sendKycValidationFailedEmail(data: { email: string; kycSessionId: number; mismatches: Array<{ field: string; extracted: string; declared: string }>; [key: string]: any }): Promise<void> {
