@@ -60,6 +60,21 @@ class FuneralInsuranceService {
     return this.loaded;
   }
 
+  getProductConfig(): {
+    productCategoryId:    string;
+    epcProductIdTcs:      string;
+    epcProductIdFixed10k: string;
+    epcProductIdFixed30k: string;
+  } {
+    this.ensureLoaded();
+    return {
+      productCategoryId:    this.config['PRODUCT_CATEGORY_ID']      || 'FUN',
+      epcProductIdTcs:      this.config['EPC_PRODUCT_ID_TCS']       || '1390',
+      epcProductIdFixed10k: this.config['EPC_PRODUCT_ID_FIXED_10K'] || '4232',
+      epcProductIdFixed30k: this.config['EPC_PRODUCT_ID_FIXED_30K'] || '4229',
+    };
+  }
+
   private ensureLoaded(): void {
     if (!this.loaded) {
       throw new Error('FuneralInsuranceService not initialised — call loadConfig() first');

@@ -58,12 +58,17 @@ async function fetchApplicantProfile(applicationId: number) {
   const appRow = appRows[0];
   const clientUserId = appRow.user_id;
   
-  // Fetch addresses and employment
-  const [addresses, employment] = await Promise.all([
+  // Fetch addresses, employment, and contact details (for mobile number fallback)
+  const [addresses, employment, contactDetailsRows] = await Promise.all([
     clientUserId ? QAddresses.getAddressesByUserId(clientUserId) : Promise.resolve([]),
     clientUserId ? QEmployment.getEmploymentDetailsByUserId(Number(clientUserId)).then(r => r ? [r] : []) : Promise.resolve([]),
+    clientUserId
+      ? AppDataSource.query('SELECT TOP 1 mobile_number FROM contact_details WHERE user_id = @0', [clientUserId])
+      : Promise.resolve([]),
   ]);
-  
+
+  const mobileNumber = appRow.user_cell_phone || contactDetailsRows[0]?.mobile_number || '';
+
   // Build identity object
   const identity = appRow.first_name ? {
     first_name: appRow.first_name,
@@ -77,10 +82,10 @@ async function fetchApplicantProfile(applicationId: number) {
     title: appRow.title
   } : null;
   
-  // Build contact object
-  const contact = appRow.user_email || appRow.user_cell_phone ? {
+  // Build contact object — mobile_number falls back to contact_details if users.cell_phone is empty
+  const contact = appRow.user_email || mobileNumber ? {
     email: appRow.user_email,
-    mobile_number: appRow.user_cell_phone
+    mobile_number: mobileNumber
   } : null;
   
   return {
@@ -256,9 +261,9 @@ function extractSignatures(data: CollectedData): Record<string, string> {
   }
 
   console.log('[SIGNATURE_DEBUG] Final signatures object keys:', Object.keys(signatures));
-  console.log('[SIGNATURE_DEBUG] Expected keys: ["declaration_signature", "consultant_consultant_signature"]');
+  console.log('[SIGNATURE_DEBUG] Expected keys: ["declaration_signature", "consultant_signature"]');
   console.log('[SIGNATURE_DEBUG] Missing keys:', 
-    ['declaration_signature', 'consultant_consultant_signature'].filter(k => !signatures[k]));
+    ['declaration_signature', 'consultant_signature'].filter(k => !signatures[k]));
   console.log('[SIGNATURE_DEBUG] ==========================================');
   
   return signatures;
@@ -789,7 +794,7 @@ export async function generateSignatureDocuments(
   for (const template of templates) {
     try {
       console.log(`[SIGNATURE_DOCS] Processing template: ${template.templateKey}`);
-      console.log(`[SIGNATURE_DEBUG] Template contains 'consultant_consultant_signature': ${template.templateHtml.includes('consultant_consultant_signature')}`);
+      console.log(`[SIGNATURE_DEBUG] Template contains 'consultant_signature': ${template.templateHtml.includes('consultant_signature')}`);
 
       // Check required fields
       if (!checkRequiredFields(template.requiredFields, formData)) {
@@ -905,10 +910,10 @@ export async function generateSignatureDocuments(
       console.log('[SIGNATURE_DEBUG] Template data applicant keys with "signature":', 
         Object.keys(applicantData).filter(k => k.includes('signature')));
       console.log('[SIGNATURE_DEBUG] Template data signatures keys:', Object.keys(signatures));
-      console.log('[SIGNATURE_DEBUG] Template data signatures.consultant_consultant_signature exists:', 
-        !!templateData.signatures.consultant_consultant_signature);
-      console.log('[SIGNATURE_DEBUG] Template data signatures.consultant_consultant_signature value preview:',
-        templateData.signatures.consultant_consultant_signature?.substring(0, 100));
+      console.log('[SIGNATURE_DEBUG] Template data signatures.consultant_signature exists:',
+        !!templateData.signatures.consultant_signature);
+      console.log('[SIGNATURE_DEBUG] Template data signatures.consultant_signature value preview:',
+        templateData.signatures.consultant_signature?.substring(0, 100));
 
       // Render template
       const html = renderTemplate(template.templateHtml, templateData);
@@ -957,7 +962,7 @@ export async function previewSignatureDocument(
     console.log(`[SIGNATURE_PREVIEW] No template found`);
     return null;
   }
-  console.log(`[SIGNATURE_DEBUG] (PREVIEW) Template contains 'consultant_consultant_signature': ${template.templateHtml.includes('consultant_consultant_signature')}`);
+  console.log(`[SIGNATURE_DEBUG] (PREVIEW) Template contains 'consultant_signature': ${template.templateHtml.includes('consultant_signature')}`);
   
   // Check required fields
   console.log(`[SIGNATURE_PREVIEW] Checking required fields... (elapsed: ${Date.now() - startTime}ms)`);
@@ -1099,10 +1104,10 @@ export async function previewSignatureDocument(
   console.log('[SIGNATURE_DEBUG] (PREVIEW) Template data applicant keys with "signature":', 
     Object.keys(applicantData).filter(k => k.includes('signature')));
   console.log('[SIGNATURE_DEBUG] (PREVIEW) Template data signatures keys:', Object.keys(signatures));
-  console.log('[SIGNATURE_DEBUG] (PREVIEW) Template data signatures.consultant_consultant_signature exists:', 
-    !!templateData.signatures.consultant_consultant_signature);
-  console.log('[SIGNATURE_DEBUG] (PREVIEW) Template data signatures.consultant_consultant_signature value preview:',
-    templateData.signatures.consultant_consultant_signature?.substring(0, 100));
+  console.log('[SIGNATURE_DEBUG] (PREVIEW) Template data signatures.consultant_signature exists:',
+    !!templateData.signatures.consultant_signature);
+  console.log('[SIGNATURE_DEBUG] (PREVIEW) Template data signatures.consultant_signature value preview:',
+    templateData.signatures.consultant_signature?.substring(0, 100));
 
   // Render template
   console.log(`[SIGNATURE_PREVIEW] Rendering HTML template (elapsed: ${Date.now() - startTime}ms)`);

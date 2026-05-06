@@ -1122,6 +1122,12 @@ export const LookupsApi = {
     api.get(`/lookups/${category}`, { params: { q, parentValue } }),
 };
 
+// Workflow catalogue — state keys and labels aggregated from all product definitions
+export const WorkflowApi = {
+  /** Returns all unique workflow state keys and labels across all products. */
+  getStates: () => api.get<Array<{ key: string; label: string }>>('/workflow/states'),
+};
+
 // Orchestration API for form workflows
 export const OrchestrationApi = {
   /**
@@ -2712,5 +2718,13 @@ export const FuneralApi = {
 
   educationContent: (productId: string, type: string) =>
     api.get(`/funeral/products/${productId}/education/${type}`),
+
+  getProductConfig: () =>
+    api.get<{
+      productCategoryId:    string;
+      epcProductIdTcs:      string;
+      epcProductIdFixed10k: string;
+      epcProductIdFixed30k: string;
+    }>('/funeral/product-config'),
 };
 

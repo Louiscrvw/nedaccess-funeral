@@ -3,7 +3,7 @@
   "productKey": "funeral_fixed",
   "icon": "FamilyRestroom",
   "title": "MyCover Funeral — Fixed Premium",
-  "description": "MyCover Funeral fixed-premium packages: choose from Family cover or Individual cover with free benefits and services.",
+  "description": "MyCover Funeral fixed-premium packages: choose from Individual cover options with free benefits and services.",
   "shortDescription": "Fixed-premium funeral cover from R30 a month",
   "targetAudience": "user",
   "visibility": {
@@ -111,128 +111,6 @@
     },
 
     {
-      "key": "plan_setup",
-      "title": "Set Up Your Family Funeral Plan",
-      "description": "Add your partner to your family funeral plan.",
-      "visibleWhen": {
-        "all": [
-          { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family" }
-        ]
-      },
-      "fields": [
-        {
-          "key": "cover_amount_info",
-          "label": "Cover Amount",
-          "type": "info",
-          "content": "R30 000.00 — fixed cover for you and up to 6 family members at R90 per month.",
-          "readonly": true,
-          "userside": true
-        },
-        {
-          "key": "partner_has_id",
-          "label": "Do you have your partner's ID number?",
-          "type": "dropdown",
-          "required": false,
-          "userside": true,
-          "optionsCategory": "yes_no"
-        },
-        {
-          "key": "partner_id_number",
-          "label": "Partner Namibian ID Number",
-          "type": "text",
-          "required": false,
-          "userside": true,
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "plan_setup.partner_has_id", "operator": "eq", "value": "yes" }
-            ]
-          }
-        },
-        {
-          "key": "partner_name",
-          "label": "Partner Name",
-          "type": "text",
-          "required": false,
-          "userside": true,
-          "maxLength": 50
-        },
-        {
-          "key": "partner_surname",
-          "label": "Partner Surname",
-          "type": "text",
-          "required": false,
-          "userside": true,
-          "maxLength": 50
-        },
-        {
-          "key": "partner_relationship",
-          "label": "Relationship",
-          "type": "dropdown",
-          "required": false,
-          "userside": true,
-          "optionsCategory": "funeral_fixed_partner_relationship"
-        }
-      ]
-    },
-
-    {
-      "key": "children",
-      "title": "Your Children",
-      "description": "Add children to your family funeral plan. Children must be between 0 months and 18 years old.",
-      "type": "repeater",
-      "itemLabel": "Child",
-      "maxItems": 5,
-      "visibleWhen": {
-        "all": [
-          { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family" }
-        ]
-      },
-      "fields": [
-        {
-          "key": "date_of_birth",
-          "label": "Date of Birth",
-          "type": "date",
-          "required": true,
-          "userside": true,
-          "helpText": "Children must be between 0 months and 18 years old",
-          "maxAge": 18
-        },
-        {
-          "key": "name",
-          "label": "Name",
-          "type": "text",
-          "required": true,
-          "userside": true,
-          "maxLength": 50
-        },
-        {
-          "key": "surname",
-          "label": "Surname",
-          "type": "text",
-          "required": true,
-          "userside": true,
-          "maxLength": 50
-        },
-        {
-          "key": "gender",
-          "label": "Gender",
-          "type": "dropdown",
-          "required": true,
-          "userside": true,
-          "optionsCategory": "funeral_fixed_child_gender"
-        },
-        {
-          "key": "relationship",
-          "label": "Relationship to You",
-          "type": "dropdown",
-          "required": true,
-          "userside": true,
-          "optionsCategory": "funeral_fixed_child_relationship"
-        }
-      ]
-    },
-
-    {
       "key": "review_quote",
       "title": "Review Your Quote",
       "description": "Review your policy details before accepting.",
@@ -244,19 +122,6 @@
           "content": "MyCover Funeral",
           "readonly": true,
           "userside": true
-        },
-        {
-          "key": "plan_type_family",
-          "label": "Funeral Plan",
-          "type": "info",
-          "content": "Family cover — R30 000 at R90 per month",
-          "readonly": true,
-          "userside": true,
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family" }
-            ]
-          }
         },
         {
           "key": "plan_type_individual_30k",
@@ -281,19 +146,6 @@
           "visibleWhen": {
             "all": [
               { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "individual_10k" }
-            ]
-          }
-        },
-        {
-          "key": "key_benefits_family",
-          "label": "Key Benefits",
-          "type": "info",
-          "content": "Funeral cover for you and up to 6 family members. Your policy will not lapse if you can pay only part of your premiums. 1 month free cover if you pay 11 full premiums in a row. Free benefits and services when you need it most.",
-          "readonly": true,
-          "userside": true,
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family" }
             ]
           }
         },
@@ -424,30 +276,11 @@
       "description": "In the event of your death, we'll pay out your funeral cover to your nominated beneficiary. Beneficiaries must be 18 years or older.",
       "fields": [
         {
-          "key": "beneficiary_type",
-          "label": "Beneficiary",
-          "type": "dropdown",
-          "required": false,
-          "userside": true,
-          "optionsCategory": "funeral_fixed_beneficiary_type",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family" }
-            ]
-          }
-        },
-        {
           "key": "beneficiary_id_number",
           "label": "Namibian ID Number",
           "type": "text",
           "required": false,
-          "userside": true,
-          "visibleWhen": {
-            "any": [
-              { "fieldKey": "package_selection.package_type", "operator": "neq", "value": "family" },
-              { "fieldKey": "beneficiary.beneficiary_type", "operator": "eq", "value": "other" }
-            ]
-          }
+          "userside": true
         },
         {
           "key": "beneficiary_name",
@@ -455,13 +288,7 @@
           "type": "text",
           "required": false,
           "userside": true,
-          "maxLength": 50,
-          "visibleWhen": {
-            "any": [
-              { "fieldKey": "package_selection.package_type", "operator": "neq", "value": "family" },
-              { "fieldKey": "beneficiary.beneficiary_type", "operator": "eq", "value": "other" }
-            ]
-          }
+          "maxLength": 50
         },
         {
           "key": "beneficiary_surname",
@@ -469,13 +296,7 @@
           "type": "text",
           "required": false,
           "userside": true,
-          "maxLength": 50,
-          "visibleWhen": {
-            "any": [
-              { "fieldKey": "package_selection.package_type", "operator": "neq", "value": "family" },
-              { "fieldKey": "beneficiary.beneficiary_type", "operator": "eq", "value": "other" }
-            ]
-          }
+          "maxLength": 50
         }
       ]
     },
@@ -500,30 +321,12 @@
 
   "optionsCategories": {
     "funeral_fixed_package": [
-      { "value": "family", "label": "Family Package — R30 000 cover at R90/month" },
       { "value": "individual_30k", "label": "Individual — R30 000 cover at R50/month" },
       { "value": "individual_10k", "label": "Individual — R10 000 cover at R30/month" }
-    ],
-    "funeral_fixed_partner_relationship": [
-      { "value": "wife", "label": "Wife" },
-      { "value": "husband", "label": "Husband" },
-      { "value": "common_law_partner", "label": "Common law partner" }
-    ],
-    "funeral_fixed_child_relationship": [
-      { "value": "son", "label": "Son" },
-      { "value": "daughter", "label": "Daughter" }
-    ],
-    "funeral_fixed_child_gender": [
-      { "value": "male", "label": "Male" },
-      { "value": "female", "label": "Female" }
     ],
     "funeral_fixed_bank_type": [
       { "value": "nedbank", "label": "Nedbank account" },
       { "value": "other", "label": "Other bank" }
-    ],
-    "funeral_fixed_beneficiary_type": [
-      { "value": "partner", "label": "Partner" },
-      { "value": "other", "label": "Other" }
     ],
     "funeral_fixed_payment_dates": [
       { "value": "1", "label": "1st of the month" },

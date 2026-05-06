@@ -921,3 +921,47 @@ export async function transitionWorkflowInTransaction(
 
   return { from: fromState, to: toState };
 }
+
+// ─── Aggregated workflow state catalogue ──────────────────────────────────────
+
+export interface WorkflowStateInfo {
+  key: string;
+  label: string;
+}
+
+let _cachedWorkflowStates: WorkflowStateInfo[] | null = null;
+
+/**
+ * Returns a deduplicated, insertion-ordered list of all workflow state keys
+ * and their labels, aggregated across every product JSON definition.
+ * Result is cached in-process after the first call.
+ */
+export function getAllWorkflowStates(): WorkflowStateInfo[] {
+  if (_cachedWorkflowStates) return _cachedWorkflowStates;
+
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const productJsons: any[] = [
+    require('../PersonalLoan.json'),
+    require('../Funeral Cover.json'),
+    require('../Funeral Cover_TCS.json'),
+    require('../FuneralFixed.json'),
+    require('../CASAACCOUNT.json'),
+    require('../VehicleFinance.json'),
+  ];
+
+  const seen = new Set<string>();
+  const result: WorkflowStateInfo[] = [];
+
+  for (const product of productJsons) {
+    const states: Array<{ key: string; label?: string }> = product?.workflow?.states ?? [];
+    for (const state of states) {
+      if (state.key && !seen.has(state.key)) {
+        seen.add(state.key);
+        result.push({ key: state.key, label: state.label ?? state.key });
+      }
+    }
+  }
+
+  _cachedWorkflowStates = result;
+  return result;
+}

@@ -24,6 +24,8 @@
     "load:all": "ts-node src/scripts/loadAllProductsAndDropdowns.ts",
     "sync:form-dropdowns": "ts-node src/scripts/syncFormDropdowns.ts",
     "seed:signature-templates": "ts-node src/scripts/seedSignatureTemplates.ts",
+    "fix:funeral-signature-template": "ts-node src/scripts/fixFuneralSignatureTemplate.ts",
+    "regen:funeral-signatures": "ts-node src/scripts/regenerateFuneralSignatureDocs.ts",
     "verify:data": "ts-node src/scripts/verifyLoadedData.ts",
     "seed:test-product": "ts-node src/scripts/seedTestProduct.ts",
     "hash:kyc:certs": "ts-node src/scripts/hashExistingKycCertPaths.ts",

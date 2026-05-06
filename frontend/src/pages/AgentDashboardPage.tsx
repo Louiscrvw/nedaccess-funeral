@@ -47,7 +47,7 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import dayjs from 'dayjs';
 import { useAuthStore, isAgent } from '../app/auth';
-import { AgentApi, ProductsApi } from '../lib/api';
+import { AgentApi, ProductsApi, WorkflowApi } from '../lib/api';
 import logger from '../lib/logger';
 import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
 import { formatDateDMY } from '../lib/date';
@@ -320,6 +320,13 @@ export function AgentDashboardPage() {
       const result = await ProductsApi.list();
       return result || [];
     },
+  });
+
+  // ── Workflow states for status filter dropdown ──
+  const { data: workflowStates = [] } = useQuery({
+    queryKey: ['workflow', 'states'],
+    queryFn: async () => (await WorkflowApi.getStates()).data,
+    staleTime: 5 * 60 * 1000,
   });
 
   // ── Auth gate ──
@@ -612,17 +619,16 @@ export function AgentDashboardPage() {
               {/* Filters */}
               <Box sx={{ mb: 2, pb: 2, borderBottom: 1, borderColor: 'divider' }}>
                 <Stack spacing={2}>
-                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems="center">
                     <TextField
                       label="Client Name"
                       placeholder="Search by client name"
                       value={appFilters.clientName}
                       onChange={(e) => setAppFilters({ ...appFilters, clientName: e.target.value })}
                       size="small"
-                      fullWidth
-                      sx={{ flex: 1 }}
+                      sx={{ flex: 1, minWidth: 0 }}
                     />
-                    <FormControl size="small" sx={{ minWidth: { xs: 120, sm: 200 } }}>
+                    <FormControl size="small" sx={{ flex: 1, minWidth: 0 }}>
                       <InputLabel>Product</InputLabel>
                       <Select
                         value={appFilters.productKey}
@@ -635,7 +641,7 @@ export function AgentDashboardPage() {
                         ))}
                       </Select>
                     </FormControl>
-                    <FormControl size="small" sx={{ minWidth: { xs: 120, sm: 200 } }}>
+                    <FormControl size="small" sx={{ flex: 1, minWidth: 0 }}>
                       <InputLabel>Status</InputLabel>
                       <Select
                         value={appFilters.status}
@@ -643,21 +649,13 @@ export function AgentDashboardPage() {
                         label="Status"
                       >
                         <MenuItem value="">All Statuses</MenuItem>
-                        <MenuItem value="DRAFT">Draft</MenuItem>
-                        <MenuItem value="SUBMITTED">Submitted</MenuItem>
-                        <MenuItem value="PENDING_CORRECTION">Corrections Required</MenuItem>
-                        <MenuItem value="UNDER_REVIEW">Under Review</MenuItem>
-                        <MenuItem value="APPROVED">Approved</MenuItem>
-                        <MenuItem value="OFFERED">Offer Made</MenuItem>
-                        <MenuItem value="ACCEPTED">Accepted</MenuItem>
-                        <MenuItem value="PROCESSING">Processing</MenuItem>
-                        <MenuItem value="FULFILLMENT">Fulfillment</MenuItem>
-                        <MenuItem value="DISBURSEMENT">Disbursed</MenuItem>
-                        <MenuItem value="CANCELLED">Cancelled</MenuItem>
+                        {workflowStates.map(s => (
+                          <MenuItem key={s.key} value={s.key}>{getStatusLabel(s.key)}</MenuItem>
+                        ))}
                       </Select>
                     </FormControl>
                   </Stack>
-                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems="center">
                     <TextField
                       label="From Date"
                       type="date"
@@ -665,8 +663,7 @@ export function AgentDashboardPage() {
                       onChange={(e) => setAppFilters({ ...appFilters, fromDate: e.target.value })}
                       slotProps={{ inputLabel: { shrink: true } }}
                       size="small"
-                      fullWidth
-                      sx={{ flex: 1 }}
+                      sx={{ flex: 1, minWidth: 0 }}
                     />
                     <TextField
                       label="To Date"
@@ -675,13 +672,12 @@ export function AgentDashboardPage() {
                       onChange={(e) => setAppFilters({ ...appFilters, toDate: e.target.value })}
                       slotProps={{ inputLabel: { shrink: true } }}
                       size="small"
-                      fullWidth
-                      sx={{ flex: 1 }}
+                      sx={{ flex: 1, minWidth: 0 }}
                     />
                     <Button
                       variant="outlined"
                       onClick={() => setAppFilters({ productKey: '', status: '', fromDate: '', toDate: '', clientName: '' })}
-                      sx={{ minWidth: { xs: 100, sm: 150 } }}
+                      sx={{ flex: 1, minWidth: 0 }}
                     >
                       Clear Filters
                     </Button>

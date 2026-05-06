@@ -4,7 +4,12 @@ import { AppDataSource } from '../config/typeorm.ops';
 
 const TEMPLATES_DIR = path.resolve(__dirname, '..', '..', 'templates');
 
-const FUNERAL_COVER_TEMPLATE = `<!DOCTYPE html>
+const FUNERAL_COVER_TEMPLATE_FROM_FILE = fs.readFileSync(
+  path.join(TEMPLATES_DIR, 'signaturedeclaration.html'),
+  'utf8'
+);
+
+const FUNERAL_COVER_TEMPLATE_LEGACY = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="UTF-8">
@@ -465,6 +470,10 @@ const FUNERAL_COVER_TEMPLATE = `<!DOCTYPE html>
   </div>
 </body>
 </html>`;
+
+// Use the file-based template as the source of truth; fall back to the inline
+// legacy string only if the file cannot be read.
+const FUNERAL_COVER_TEMPLATE = FUNERAL_COVER_TEMPLATE_FROM_FILE || FUNERAL_COVER_TEMPLATE_LEGACY;
 
 const PERSONAL_LOAN_TEMPLATE = `<!DOCTYPE html>
 <html>

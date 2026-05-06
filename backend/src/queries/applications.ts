@@ -749,16 +749,39 @@ export async function getApplicationAnswers(applicationId: number | string) {
 }
 
 /**
- * Get application section answer
+ * Check whether an application section answer row exists (existence check only).
  * @param applicationId - Application ID
  * @param sectionKey - Section key
- * @returns Section answer row if exists
+ * @returns Non-empty array if the row exists
  */
 export async function getApplicationSectionAnswer(applicationId: number | string, sectionKey: string) {
 	return runQuery<any>(
 		'SELECT TOP 1 1 FROM application_section_answers WHERE application_id=@0 AND section_key=@1',
 		[applicationId, sectionKey]
 	);
+}
+
+/**
+ * Read the JSON rows stored in an application section (e.g. dependants, children).
+ * Returns a parsed array of row objects, or an empty array when the section is absent.
+ * @param applicationId - Application ID
+ * @param sectionKey - Section key (e.g. 'dependants', 'children')
+ */
+export async function getApplicationSection(
+	applicationId: number | string,
+	sectionKey: string
+): Promise<any[]> {
+	const rows = await runQuery<Array<{ section_data: string }>>(
+		'SELECT TOP 1 section_data FROM application_section_answers WHERE application_id=@0 AND section_key=@1',
+		[applicationId, sectionKey]
+	);
+	if (!rows || rows.length === 0) return [];
+	try {
+		const parsed = JSON.parse(rows[0]!.section_data);
+		return Array.isArray(parsed) ? parsed : [];
+	} catch {
+		return [];
+	}
 }
 
 /**

@@ -46,6 +46,7 @@ import {
 } from '@mui/icons-material';
 import {
   AdminApi,
+  WorkflowApi,
   type SftpConfiguration,
   type SftpSchedule,
   type SftpScheduleFormData,
@@ -54,7 +55,6 @@ import {
 import { formatDateTimeDMY } from '../../lib/date';
 
 const TIMEZONES = ['Africa/Windhoek', 'UTC', 'Africa/Johannesburg'];
-const DEFAULT_STATUS_OPTIONS = ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'COMPLETED'];
 
 const EMPTY_FORM: SftpScheduleFormData = {
   sftpConfigId: '',
@@ -102,6 +102,12 @@ export function SftpSchedulesTab({
       const { data } = await AdminApi.listSftpSchedules();
       return data.items || [];
     },
+  });
+
+  const { data: workflowStates = [] } = useQuery({
+    queryKey: ['workflow', 'states'],
+    queryFn: async () => (await WorkflowApi.getStates()).data,
+    staleTime: 5 * 60 * 1000,
   });
 
   const enabledConfigs = useMemo(
@@ -568,7 +574,7 @@ export function SftpSchedulesTab({
             <Autocomplete
               multiple
               freeSolo
-              options={DEFAULT_STATUS_OPTIONS}
+              options={workflowStates.map(s => s.key)}
               value={formData.statusFilter ?? []}
               onChange={(_e, value) => setFormData({ ...formData, statusFilter: value })}
               renderInput={(params) => (

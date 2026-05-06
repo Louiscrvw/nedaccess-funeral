@@ -57,7 +57,7 @@ import {
   AccountBalanceWallet as AccountBalanceWalletIcon,
   Assessment as AssessmentIcon
 } from '@mui/icons-material';
-import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, ApplicationsApi, AgentProfileApi, FuneralApi } from '../lib/api';
+import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, ApplicationsApi, AgentProfileApi } from '../lib/api';
 import logger from '../lib/logger';
 import SignatureField from '../components/SignatureField';
 import { DependentDropdownField } from '../components/DependentDropdownField';
@@ -69,6 +69,7 @@ import { useFormVisibility } from '../hooks/useFormVisibility';
 import { useNetSalaryCalculation } from '../hooks/useNetSalaryCalculation';
 import { useVafFinanceCalculations } from '../hooks/useVafFinanceCalculations';
 import { useFeatureFlag } from '../hooks/useFeatureFlags';
+import { useFuneralApi } from '../hooks/useFuneralApi';
 import { validateAnswerKeys, validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
 import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
 import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
@@ -641,7 +642,7 @@ function RepeaterEditor({
               setSavedRows(updatedRows);
               hasLocalEdits.current = true;
             }}
-            inputProps={field.type === 'alphanumeric' ? { pattern: '[a-zA-Z0-9]*' } : undefined}
+            slotProps={{ htmlInput: field.type === 'alphanumeric' ? { pattern: '[a-zA-Z0-9]*' } : {} }}
             sx={{ '& .MuiInputBase-input': { py: 1 } }}
           />
         </TableCell>
@@ -681,8 +682,8 @@ function RepeaterEditor({
                 hasLocalEdits.current = true;
               });
             }}
-            inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
             slotProps={{
+              htmlInput: { inputMode: 'decimal' as const, pattern: '[0-9]*' },
               input: field.format === 'currency' ? {
                 startAdornment: <InputAdornment position="start">N$</InputAdornment>
               } : undefined
@@ -865,8 +866,8 @@ function RepeaterEditor({
                               bgcolor: 'grey.200',
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
-                            inputProps={{ inputMode: 'decimal' as const, pattern: '[0-9]*' }}
                             slotProps={{
+                              htmlInput: { inputMode: 'decimal' as const, pattern: '[0-9]*' },
                               input: field.format === 'currency' ? {
                                 startAdornment: <InputAdornment position="start">N$</InputAdornment>
                               } : undefined
@@ -892,10 +893,12 @@ function RepeaterEditor({
                               bgcolor: 'grey.200',
                               '& .MuiInputBase-input': { cursor: 'not-allowed', pointerEvents: 'none' }
                             } : undefined}
-                            slotProps={{ inputLabel: { shrink: true } }}
-                            inputProps={{
-                              ...(field.maxAge !== undefined ? { max: new Date().toISOString().split('T')[0] } : {}),
-                              ...(field.readonly === true ? { readOnly: true } : {}),
+                            slotProps={{
+                              inputLabel: { shrink: true },
+                              htmlInput: {
+                                ...(field.maxAge !== undefined ? { max: new Date().toISOString().split('T')[0] } : {}),
+                                ...(field.readonly === true ? { readOnly: true } : {}),
+                              },
                             }}
                           />
                         )}
@@ -997,7 +1000,7 @@ function RepeaterEditor({
                               bgcolor: 'grey.200',
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
-                            inputProps={{ pattern: '[a-zA-Z0-9]*' }}
+                            slotProps={{ htmlInput: { pattern: '[a-zA-Z0-9]*' } }}
                           />
                         )}
                       />
@@ -1581,30 +1584,6 @@ export function UnifiedApplicationFormPage() {
   // Track manually edited DOB fields to prevent overwriting user changes
   const [manuallyEditedFields, setManuallyEditedFields] = useState<Set<string>>(new Set());
 
-  // Nedbank API products: funeral_cover_tcs and funeral_fixed use Nedbank MyCover APIs.
-  // funeral_cover is the OLD legacy NNLA product — must NOT call Nedbank APIs.
-  const isFuneralApiProduct = (pk?: string) =>
-    pk === 'funeral_cover_tcs' || pk === 'funeral_fixed';
-
-  // Funeral Cover API integration state (only used by TCS and Fixed products)
-  const [funeralPolicySections, setFuneralPolicySections] = useState<any[] | null>(null);
-  const [funeralMaxDependents, setFuneralMaxDependents] = useState<number | null>(null);
-  const [funeralMaxDependentsLoading, setFuneralMaxDependentsLoading] = useState<boolean>(false);
-  const [funeralQuoteRef, setFuneralQuoteRef] = useState<string | null>(null);
-  const [funeralRejectionReasons, setFuneralRejectionReasons] = useState<Array<{ code: string; description: string }> | null>(null);
-  const [funeralEducation, setFuneralEducation] = useState<any | null>(null);
-  const [funeralEducationLoading, setFuneralEducationLoading] = useState<boolean>(false);
-  const funeralEducationFetchedRef = useRef<boolean>(false);
-  const funeralPolicySectionFetchedRef = useRef<string | null>(null);
-  const funeralMaxDepsFetchKeyRef = useRef<string | null>(null);
-
-  // Nedbank product identifiers per spec (FUNERAL_API_TIMING_ANSWERS.md):
-  //  • PolicySectionCount uses `productCategoryId` = 'FUN'
-  //  • All other product endpoints use the EPC product code, '1390' for funeral.
-  const FUNERAL_PRODUCT_CATEGORY_ID = 'FUN';
-  const FUNERAL_EPC_PRODUCT_ID = '1390';
-  // Education consent keys are derived later (after `formSchema` is in scope) via
-  // `getFuneralEducationConsentKeys()` to avoid a TDZ error here.
 
   // Format a readable label for client options
   const formatClientLabel = useCallback((c: any) => {
@@ -1927,18 +1906,6 @@ export function UnifiedApplicationFormPage() {
     enabled: !!selectedProduct?.key,
     retry: 2
   });
-
-  // Funeral education-content consent keys.
-  // TCS stores under setup_plan.*; Fixed (no setup_plan) stores under privacy_consent.*.
-  const FUNERAL_EDUCATION_CONSENT_KEY = formSchema?.productKey === 'funeral_fixed'
-    ? 'privacy_consent.education_consent'
-    : 'setup_plan.education_consent';
-  const FUNERAL_EDUCATION_CONSENT_AT_KEY = formSchema?.productKey === 'funeral_fixed'
-    ? 'privacy_consent.education_consent_at'
-    : 'setup_plan.education_consent_at';
-  const funeralEducationConsentGiven =
-    formData?.[FUNERAL_EDUCATION_CONSENT_KEY] === true ||
-    formData?.['funeral_education_consent'] === true; // legacy fallback
 
   // Aggregate loading state for critical data
   const isCriticalDataLoading = useMemo(() => {
@@ -2487,162 +2454,6 @@ export function UnifiedApplicationFormPage() {
     }));
   }, []);
 
-  // ── Funeral API: per-row debounced CoverAmountRanges + DependentList ──
-  // CRITICAL: these MUST NOT fire on form open. They are triggered ONLY from
-  // the dependant repeater after the user saves a value (category, DOB, gender)
-  // — and only when the row has the inputs the Nedbank endpoints actually
-  // require. See FUNERAL_API_TIMING_ANSWERS.md §2 and §5.
-  const [funeralDependentErrors, setFuneralDependentErrors] = useState<string[]>([]);
-  const [funeralDepRelationshipOptionsByRow, setFuneralDepRelationshipOptionsByRow] = useState<
-    Record<number, Array<{ value: string; label: string }>>
-  >({});
-  const funeralDependentListDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const funeralCoverRangesDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  /** Map a dependant-row gender value (e.g. "M", "Male") to Nedbank's code. */
-  const mapGenderFieldToNedbankCode = useCallback((g: any): 'M' | 'F' | null => {
-    if (!g) return null;
-    const s = String(g).trim().toUpperCase();
-    if (s === 'M' || s === 'MALE') return 'M';
-    if (s === 'F' || s === 'FEMALE') return 'F';
-    return null;
-  }, []);
-
-  /** Compute age in whole years from a YYYY-MM-DD string. Returns null on bad input. */
-  const ageFromDob = useCallback((dob: string | undefined): number | null => {
-    if (!dob) return null;
-    const d = new Date(dob);
-    if (Number.isNaN(d.getTime())) return null;
-    return Math.floor((Date.now() - d.getTime()) / (365.25 * 24 * 60 * 60 * 1000));
-  }, []);
-
-  /** Derive Nedbank `categoryType` (e.g. "Spouse") from the row's category dropdown value. */
-  const mapRowCategoryToNedbank = useCallback((row: any): string | null => {
-    const raw = row?.category_all || row?.category_restricted || row?.category;
-    if (!raw) return null;
-    // Lookup values are already CamelCase Nedbank codes (e.g. "Spouse", "Parent").
-    return String(raw);
-  }, []);
-
-  const handleDependantRepeaterCellSaved = useCallback(
-    (params: { rowIndex: number; fieldKey: string; row: Record<string, any> }) => {
-      const pk = formSchema?.productKey || selectedProduct?.key;
-      if (!isFuneralApiProduct(pk)) return;
-
-      const { rowIndex, fieldKey, row } = params;
-      const triggers = ['category_all', 'category_restricted', 'category', 'date_of_birth', 'gender'];
-      if (!triggers.includes(fieldKey)) return;
-
-      const category = mapRowCategoryToNedbank(row);
-      const age = ageFromDob(row?.date_of_birth);
-      const gender = mapGenderFieldToNedbankCode(row?.gender);
-
-      const coverPlan =
-        formData?.['setup_plan.cover_plan'] || formData?.['package_selection.package_type'];
-      const isMMCovered = coverPlan ? coverPlan !== 'dependants_only' : true;
-      const mainMemberCoverAmount = Number(
-        formData?.['setup_plan.self_cover_amount'] || formData?.['self_cover_amount'] || 0
-      );
-
-      // CoverAmountRanges — fire when category changes (and we have a main-member cover amount).
-      if (
-        (fieldKey === 'category_all' || fieldKey === 'category_restricted' || fieldKey === 'category') &&
-        category
-      ) {
-        if (funeralCoverRangesDebounceRef.current) clearTimeout(funeralCoverRangesDebounceRef.current);
-        funeralCoverRangesDebounceRef.current = setTimeout(() => {
-          const payload: any = {
-            categoryType: [category],
-            mainMemberCoverAmount: mainMemberCoverAmount || 0,
-            dependentAge: age ?? 30,
-            dependentsCount: 1,
-          };
-          FuneralApi.coverAmountRanges(FUNERAL_EPC_PRODUCT_ID, payload)
-            .then(({ data }) => {
-              const ranges = data?.coverAmountRanges ?? data?.data ?? null;
-              if (ranges) {
-                logger.info('FUNERAL_API', 'CoverAmountRanges loaded', {
-                  rowIndex,
-                  category,
-                  count: Array.isArray(ranges) ? ranges.length : 0,
-                });
-              }
-            })
-            .catch((err) => {
-              logger.warn('FUNERAL_API', 'CoverAmountRanges failed (non-blocking)', {
-                error: err?.message,
-              });
-            });
-        }, 400);
-      }
-
-      // DependentList — fire only when category + DOB + gender are ALL present.
-      if (category && age != null && gender) {
-        if (funeralDependentListDebounceRef.current) clearTimeout(funeralDependentListDebounceRef.current);
-        funeralDependentListDebounceRef.current = setTimeout(() => {
-          const payload: any = {
-            productId: FUNERAL_EPC_PRODUCT_ID,
-            categoryType: category,
-            age,
-            gender,
-            isMMCovered,
-          };
-          FuneralApi.dependentList(payload)
-            .then(({ data }) => {
-              const list = data?.dependentList ?? data?.data ?? null;
-              if (Array.isArray(list)) {
-                const opts = list
-                  .map((entry: any) => {
-                    const value = String(entry?.relationshipCode ?? entry?.value ?? entry).trim();
-                    const label = String(entry?.relationshipDescription ?? entry?.label ?? value).trim();
-                    return value ? { value, label: label || value } : null;
-                  })
-                  .filter(Boolean) as Array<{ value: string; label: string }>;
-
-                if (opts.length) {
-                  setFuneralDepRelationshipOptionsByRow((prev) => ({ ...prev, [rowIndex]: opts }));
-                  logger.info('FUNERAL_API', 'DependentList loaded', {
-                    rowIndex,
-                    count: opts.length,
-                  });
-                }
-                setFuneralDependentErrors([]);
-              } else if (data?.errors) {
-                setFuneralDependentErrors(data.errors);
-              }
-            })
-            .catch((err) => {
-              logger.warn('FUNERAL_API', 'DependentList failed (non-blocking)', {
-                error: err?.message,
-              });
-            });
-        }, 400);
-      }
-    },
-    [
-      formSchema?.productKey,
-      selectedProduct?.key,
-      formData?.['setup_plan.cover_plan'],
-      formData?.['package_selection.package_type'],
-      formData?.['setup_plan.self_cover_amount'],
-      formData?.['self_cover_amount'],
-      mapRowCategoryToNedbank,
-      ageFromDob,
-      mapGenderFieldToNedbankCode,
-    ]
-  );
-
-  // Reset row-keyed dependent options when the underlying dependants array changes length
-  // (rows added/removed) so we don't show stale relationships from a different row.
-  useEffect(() => {
-    const deps = sectionDataMap['dependants'] || sectionDataMap['children'] || [];
-    setFuneralDepRelationshipOptionsByRow((prev) => {
-      const next: typeof prev = {};
-      deps.forEach((_, i) => { if (prev[i]) next[i] = prev[i]; });
-      return next;
-    });
-  }, [sectionDataMap['dependants'], sectionDataMap['children']]);
-
   // Get product key and ID from form schema or selected product
   const productKey = selectedProduct?.key || formSchema?.product_key;
   const productId = formSchema?.product_id || selectedProduct?.id;
@@ -2791,124 +2602,32 @@ export function UnifiedApplicationFormPage() {
     return true;
   }, [activeStep, editMode, isAgentMode, formSchema, visibleSections, currentSectionIndex, fieldVisibility, formData]);
 
-  // ── Funeral consent gate: blocks section-0 navigation until consent is given ──
-  const funeralConsentGateActive = useMemo(() => {
-    const pk = formSchema?.productKey || selectedProduct?.key;
-    return isFuneralApiProduct(pk) && currentSectionIndex === 0 && !funeralEducationConsentGiven;
-  }, [formSchema?.productKey, selectedProduct?.key, currentSectionIndex, funeralEducationConsentGiven]);
-
-  // ══════════════════════════════════════════════════════════════════════
-  // ──  REBUILT FUNERAL API EFFECTS (per FUNERAL_API_TIMING_ANSWERS.md) ─
-  // ══════════════════════════════════════════════════════════════════════
-
-  // 3a. EducationContent — fires ONCE when the form step opens for a funeral product.
-  useEffect(() => {
-    const pk = formSchema?.productKey || selectedProduct?.key;
-    if (!isOnFormStep || !applicationId || !isFuneralApiProduct(pk)) return;
-    if (funeralEducationFetchedRef.current) return;
-    funeralEducationFetchedRef.current = true;
-
-    let cancelled = false;
-    setFuneralEducationLoading(true);
-    FuneralApi.educationContent(FUNERAL_EPC_PRODUCT_ID, 'quote')
-      .then(({ data: resp }) => {
-        if (cancelled) return;
-        const edu = resp?.data ?? resp;
-        if (edu) {
-          setFuneralEducation(edu);
-          logger.info('FUNERAL_API', 'EducationContent loaded', { identifier: edu.identifier });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setFuneralEducation({
-            title: 'Acknowledge product information',
-            description:
-              'Product information could not be loaded from Nedbank. Please confirm with the customer that they understand this is a funeral cover product before continuing.',
-            button: { title: "Let's get started" },
-          });
-        }
-      })
-      .finally(() => { setFuneralEducationLoading(false); });
-
-    return () => { cancelled = true; };
-  }, [isOnFormStep, applicationId, formSchema?.productKey, selectedProduct?.key]);
-
-  // 3b. PolicySectionCount — fires once on form open when client ID number is available.
-  useEffect(() => {
-    const pk = formSchema?.productKey || selectedProduct?.key;
-    if (!isOnFormStep || !applicationId || !isFuneralApiProduct(pk)) return;
-
-    const idNumber = formData?.['personal_details.id_number'] || formData?.['id_number'];
-    if (!idNumber) return;
-    if (funeralPolicySectionFetchedRef.current === idNumber) return;
-    funeralPolicySectionFetchedRef.current = idNumber;
-
-    let cancelled = false;
-    FuneralApi.policySectionCount(FUNERAL_PRODUCT_CATEGORY_ID, idNumber)
-      .then(({ data }) => {
-        if (!cancelled && data?.policySectionCounts) {
-          setFuneralPolicySections(data.policySectionCounts);
-          logger.info('FUNERAL_API', 'PolicySectionCount loaded', { counts: data.policySectionCounts.length });
-        }
-      })
-      .catch(() => { /* non-blocking */ });
-
-    return () => { cancelled = true; };
-  }, [isOnFormStep, applicationId, formSchema?.productKey, selectedProduct?.key,
-      formData?.['personal_details.id_number'], formData?.['id_number']]);
-
-  // 3d. MaximumDependents — fires when user navigates to a dependants/children section
-  //     AND a cover plan has been selected. NOT on form open.
-  useEffect(() => {
-    const pk = formSchema?.productKey || selectedProduct?.key;
-    if (!isOnFormStep || !applicationId || !isFuneralApiProduct(pk)) return;
-
-    const currentSection = visibleSections?.[currentSectionIndex];
-    const sectionKey = currentSection?.key;
-    if (sectionKey !== 'dependants' && sectionKey !== 'children') return;
-
-    const coverPlan = formData?.['setup_plan.cover_plan'] || formData?.['package_selection.package_type'];
-    if (!coverPlan) return;
-
-    const isMMCovered = coverPlan !== 'dependants_only';
-    const fetchKey = `${pk}|${coverPlan}|${isMMCovered}`;
-    if (funeralMaxDepsFetchKeyRef.current === fetchKey) return;
-    funeralMaxDepsFetchKeyRef.current = fetchKey;
-
-    let cancelled = false;
-    setFuneralMaxDependentsLoading(true);
-    FuneralApi.maximumDependents(FUNERAL_EPC_PRODUCT_ID, isMMCovered)
-      .then(({ data }) => {
-        if (cancelled) return;
-        const max = data?.maximumDependents ?? data?.data ?? null;
-        if (max != null) {
-          setFuneralMaxDependents(max);
-          logger.info('FUNERAL_API', 'MaximumDependents loaded', { max });
-        }
-      })
-      .catch(() => { /* non-blocking */ })
-      .finally(() => { setFuneralMaxDependentsLoading(false); });
-
-    return () => { cancelled = true; };
-  }, [isOnFormStep, applicationId, formSchema?.productKey, selectedProduct?.key,
-      currentSectionIndex, visibleSections,
-      formData?.['setup_plan.cover_plan'], formData?.['package_selection.package_type']]);
-
-  // 3c. RejectionReasons — lazy-fetched on demand, NOT via useEffect.
-  const fetchRejectionReasonsIfNeeded = useCallback(async () => {
-    if (funeralRejectionReasons) return funeralRejectionReasons;
-    try {
-      const { data } = await FuneralApi.rejectionReasons('1');
-      if (data?.rejectionReasons) {
-        setFuneralRejectionReasons(data.rejectionReasons);
-        return data.rejectionReasons as Array<{ code: string; description: string }>;
-      }
-    } catch { /* non-blocking */ }
-    return null;
-  }, [funeralRejectionReasons]);
-
-  // ══════════════════════════════════════════════════════════════════════
+  // ── useFuneralApi hook — all Nedbank MyCover funeral-specific logic ──────────
+  const {
+    funeralEducation,
+    funeralEducationLoading,
+    funeralConsentGateActive,
+    funeralMaxDependents,
+    funeralMaxDependentsLoading,
+    funeralPolicySections,
+    funeralDepRelationshipOptionsByRow,
+    funeralDependentErrors,
+    FUNERAL_EDUCATION_CONSENT_KEY,
+    FUNERAL_EDUCATION_CONSENT_AT_KEY,
+    handleDependantCellSaved,
+    trackFuneralConsent,
+    issueFuneralPolicy,
+  } = useFuneralApi({
+    productKey,
+    applicationId,
+    isOnFormStep,
+    formData,
+    formSchema,
+    selectedProduct,
+    currentSectionIndex,
+    visibleSections,
+    showError,
+  });
 
   // Function to prefill form fields from agent profile data
   const prefillFromAgentProfile = useCallback(async (schema: any, existingData: Record<string, any>) => {
@@ -3540,40 +3259,8 @@ export function UnifiedApplicationFormPage() {
     }
     
     // Funeral Cover (TCS/Fixed): Issue policy via Nedbank API before final submission
-    const pk = formSchema?.productKey || selectedProduct?.key;
-    if (isFuneralApiProduct(pk) && applicationId) {
-        try {
-          const { data: policyData } = await FuneralApi.issuePolicyForApplication(
-            applicationId,
-            FUNERAL_EPC_PRODUCT_ID,
-          );
-
-          if (policyData?.policyNumber) {
-            logger.info('FUNERAL_API', 'Policy issued', {
-              policyNumber: policyData.policyNumber,
-              status: policyData.status,
-            });
-
-            if (policyData.status === 'REJECTED') {
-              const reasonCode = policyData.rejectionReasonCode;
-              const reasons = await fetchRejectionReasonsIfNeeded();
-              const matchedReason = reasons?.find(
-                (r: any) => r.code === reasonCode,
-              );
-              const reasonText =
-                matchedReason?.description ||
-                policyData.rejectionReasonDescription ||
-                'The policy could not be issued. Please review the application details.';
-              showError('Policy Rejected', reasonText);
-              return;
-            }
-          }
-        } catch (err: any) {
-          logger.warn('FUNERAL_API', 'IssuePolicy failed — proceeding with internal submission', {
-            error: err?.message,
-          });
-        }
-    }
+    const proceed = await issueFuneralPolicy();
+    if (!proceed) return;
 
     try {
       await submitMutation.mutateAsync();
@@ -3617,17 +3304,8 @@ export function UnifiedApplicationFormPage() {
         }
 
         // Funeral Cover (TCS/Fixed): Track consent with Nedbank when declaration is signed
-        const pk = formSchema?.productKey;
-        if (isFuneralApiProduct(pk)) {
-          const idNum = prev?.['personal_details.id_number'] || prev?.['id_number'] || '';
-          if (idNum) {
-            FuneralApi.trackConsent(FUNERAL_EPC_PRODUCT_ID, 'quote', {
-              idNumber: idNum,
-              consentGiven: true,
-              consentDate: new Date().toISOString().split('T')[0],
-            }).catch(() => { /* non-blocking */ });
-          }
-        }
+        const idNum = prev?.['personal_details.id_number'] || prev?.['id_number'] || '';
+        if (idNum) trackFuneralConsent(idNum);
       }
       
       // Auto-populate date_of_birth when id_number changes
@@ -4417,9 +4095,9 @@ export function UnifiedApplicationFormPage() {
                     // Get section items from sectionDataMap - ensure we get latest data
                     const sectionItems = sectionDataMap[currentSection.key] || [];
 
-                    const productKey = formSchema?.productKey;
+                    const sectionProductKey = formSchema?.productKey;
                     const isFuneralDepRepeater =
-                      isFuneralApiProduct(productKey) &&
+                      (sectionProductKey === 'funeral_cover_tcs' || sectionProductKey === 'funeral_fixed') &&
                       (currentSection.key === 'dependants' || currentSection.key === 'children');
 
                     // Funeral dependants/children: pause the repeater until MaximumDependents
@@ -4474,7 +4152,7 @@ export function UnifiedApplicationFormPage() {
                           formData={formData}
                           onDataChange={handleSectionDataChange}
                           maxItems={computedMaxItems}
-                          onCellSaved={isFuneralDepRepeater ? handleDependantRepeaterCellSaved : undefined}
+                          onCellSaved={isFuneralDepRepeater ? handleDependantCellSaved : undefined}
                           dynamicOptions={
                             isFuneralDepRepeater
                               ? Object.fromEntries(

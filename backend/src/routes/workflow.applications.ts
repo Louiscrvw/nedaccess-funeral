@@ -1,10 +1,15 @@
 import { Router } from 'express';
 import { logger } from '../utils/logger';
 import { requireAuth } from '../middleware/auth';
-import { getWorkflowInstance, transitionWorkflow, listWorkflowEvents, getWorkflowDefinition } from '../services/workflow';
+import { getWorkflowInstance, transitionWorkflow, listWorkflowEvents, getWorkflowDefinition, getAllWorkflowStates } from '../services/workflow';
 import { workflow as QWorkflow } from '../queries';
 
 const router = Router();
+
+// GET /workflow/states — all unique workflow state keys and labels across all products
+router.get('/workflow/states', requireAuth, (_req, res) => {
+  return res.json(getAllWorkflowStates());
+});
 
 router.get('/applications/:id/workflow', requireAuth, async (req, res) => {
   const applicationId = Number(req.params.id);

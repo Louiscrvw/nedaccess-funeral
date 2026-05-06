@@ -286,12 +286,12 @@
     <h3>Consultant Signature</h3>
     <div class="signature-box">
       <h4>Nedbank Consultant</h4>
-      {{#signatures.consultant_consultant_signature}}
-        {{{signatures.consultant_consultant_signature}}}
-      {{/signatures.consultant_consultant_signature}}
-      {{^signatures.consultant_consultant_signature}}
+      {{#signatures.consultant_signature}}
+        {{{signatures.consultant_signature}}}
+      {{/signatures.consultant_signature}}
+      {{^signatures.consultant_signature}}
         <p style="color: #999; font-style: italic;">No consultant signature provided</p>
-      {{/signatures.consultant_consultant_signature}}
+      {{/signatures.consultant_signature}}
       <div class="signature-date">
         <strong>Signature Date:</strong> {{applicant.consultant_signature_date}}
       </div>
@@ -430,9 +430,9 @@
     </div>
 
     <div class="car-signature-line">
-      {{#signatures.consultant_consultant_signature}}
-        {{{signatures.consultant_consultant_signature}}}
-      {{/signatures.consultant_consultant_signature}}
+      {{#signatures.consultant_signature}}
+        {{{signatures.consultant_signature}}}
+      {{/signatures.consultant_signature}}
     </div>
     <div>Signature of Intermediary</div>
 

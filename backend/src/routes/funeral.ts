@@ -16,6 +16,11 @@ const wrap = (fn: (req: Request, res: Response, next: NextFunction) => Promise<v
 
 router.use(requireAuth);
 
+// ── 0. Product config (non-secret, served from in-memory service config) ──
+router.get('/product-config', wrap(async (_req, res) => {
+  res.json(funeralInsuranceService.getProductConfig());
+}));
+
 // ── 1. Maximum Dependents ──
 router.get('/products/:productId/maximumdependents', wrap(async (req, res) => {
   try {
@@ -259,32 +264,105 @@ router.post('/issue-policy-for-application', wrap(async (req, res) => {
       return;
     }
 
+    // ── Helper: compute age in whole years from a YYYY-MM-DD string ──
+    const computeAge = (dob: string | undefined): number => {
+      if (!dob) return 30;
+      const ms = Date.now() - new Date(dob).getTime();
+      return Math.max(0, Math.floor(ms / (365.25 * 24 * 60 * 60 * 1000)));
+    };
+
+    // ── Helper: first future date whose day-of-month matches debitDay ──
+    const nextOccurrenceOf = (day: number): string => {
+      const now = new Date();
+      const candidate = new Date(now.getFullYear(), now.getMonth(), day);
+      if (candidate <= now) candidate.setMonth(candidate.getMonth() + 1);
+      return candidate.toISOString().split('T')[0] as string;
+    };
+
+    // ── Main member ──────────────────────────────────────────────────────────
     const idNumber = answers['personal_details.id_number'] || answers['id_number'] || '';
     const dob = answers['personal_details.date_of_birth'] || answers['date_of_birth'] || '';
     const gender = answers['personal_details.sex'] || answers['sex'] || 'M';
     const coverAmount = Number(
+      answers['setup_plan.self_cover_amount'] ||
       answers['plan_selection.individual_cover'] ||
       answers['plan_selection.family_cover'] ||
       answers['individual_cover'] || 0
     );
+    const age = computeAge(dob);
 
-    const age = dob ? Math.floor(
-      (Date.now() - new Date(dob).getTime()) / (365.25 * 24 * 60 * 60 * 1000)
-    ) : 30;
+    const mainMember = {
+      idNumber,
+      dateOfBirth: dob,
+      age,
+      gender,
+      coverAmount,
+      title: answers['personal_details.title'] || answers['title'],
+      firstName: answers['personal_details.first_name'] || answers['first_name'],
+      lastName: answers['personal_details.last_name'] || answers['last_name'],
+    };
+
+    // ── Policy owner (same person as main member for this product) ──────────
+    const policyOwner = {
+      idNumber,
+      title: answers['personal_details.title'] || answers['title'],
+      firstName: answers['personal_details.first_name'] || answers['first_name'],
+      lastName: answers['personal_details.last_name'] || answers['last_name'],
+      dateOfBirth: dob,
+      gender,
+      contactNumber: answers['contact_details.cell_phone'] || answers['cell_phone'],
+      emailAddress: answers['email_confirmation.email_address'] || answers['email_address'],
+    };
+
+    // ── Dependants — read from saved section rows ────────────────────────────
+    const depRows =
+      (await QApplications.getApplicationSection(applicationId, 'dependants')) ||
+      (await QApplications.getApplicationSection(applicationId, 'children'));
+
+    const dependents = depRows.map((dep: any) => ({
+      idNumber: dep.id_number,
+      firstName: dep.first_name || dep.name,
+      lastName: dep.surname,
+      dateOfBirth: dep.date_of_birth,
+      age: computeAge(dep.date_of_birth),
+      gender: dep.gender,
+      relationshipType: dep.relationship_to_you || dep.relationship,
+      coverAmount: Number(dep.cover_amount || 0),
+    }));
+
+    // ── Bank details ─────────────────────────────────────────────────────────
+    const bankDetails = {
+      bankName:
+        answers['payment.bank'] ||
+        answers['debit_order.other_bank_name'] ||
+        answers['debit_order.bank'],
+      accountNumber:
+        answers['payment.account_number'] ||
+        answers['debit_order.other_bank_account_number'] ||
+        answers['debit_order.nedbank_account_number'],
+      accountType: answers['payment.account_type'] || 'Current',
+      branchCode: answers['payment.branch'] || '',
+    };
+
+    // ── Debit order ──────────────────────────────────────────────────────────
+    const debitDay = Number(
+      answers['payment.deduction_date'] ||
+      answers['debit_order.payment_date'] ||
+      1
+    );
+    const debitOrder = {
+      debitDay,
+      commencementDate: nextOccurrenceOf(debitDay),
+    };
 
     const payload: any = {
       quoteReferenceNumber: quoteRef,
       consentTracked: true,
-      mainMember: {
-        idNumber,
-        dateOfBirth: dob,
-        age,
-        gender,
-        coverAmount,
-        title: answers['personal_details.title'] || answers['title'],
-        firstName: answers['personal_details.first_name'] || answers['first_name'],
-        lastName: answers['personal_details.last_name'] || answers['last_name'],
-      },
+      mainMember,
+      policyOwner,
+      ...(dependents.length > 0 ? { dependents } : {}),
+      bankDetails,
+      debitOrder,
     };
 
     const policyResponse = await funeralInsuranceService.issuePolicy(productCode, payload);

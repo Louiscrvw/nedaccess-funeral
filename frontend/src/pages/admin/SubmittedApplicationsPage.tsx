@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AdminApi, ProductsApi } from '../../lib/api';
+import { AdminApi, ProductsApi, WorkflowApi } from '../../lib/api';
 import { RefreshButton } from '../../components/RefreshButton';
 import { 
   Box, 
@@ -85,6 +85,12 @@ export function SubmittedApplicationsPage() {
     queryFn: () => ProductsApi.list()
   });
 
+  const { data: workflowStates = [] } = useQuery({
+    queryKey: ['workflow', 'states'],
+    queryFn: async () => (await WorkflowApi.getStates()).data,
+    staleTime: 5 * 60 * 1000,
+  });
+
   const items: Application[] = data?.items ?? [];
   const total = data?.total ?? 0;
   const products = productsData ?? [];
@@ -105,24 +111,9 @@ export function SubmittedApplicationsPage() {
 
   const statusTabs = [
     { value: 'all', label: 'All' },
-    { value: 'SUBMITTED', label: 'Submitted' },
-    { value: 'PENDING_CORRECTION', label: 'Corrections Required' },
-    { value: 'UNDER_REVIEW', label: 'Under Review' },
-    { value: 'PENDING_CREDIT_APPROVAL', label: 'Credit Review' },
-    { value: 'APPROVED', label: 'Approved' },
-    { value: 'OFFERED', label: 'Offered' },
-    { value: 'ACCEPTED', label: 'Accepted' },
-    { value: 'REFERRED', label: 'Referred' },
-    { value: 'OFFER_REJECTED', label: 'Offer Rejected' },
-    { value: 'PROCESSING', label: 'Processing' },
-    { value: 'FULFILLMENT', label: 'Fulfillment' },
-    { value: 'DISBURSEMENT', label: 'Disbursed' },
-    { value: 'COMPLETED', label: 'Completed' },
-    { value: 'ONBOARDED', label: 'Onboarded' },
-    { value: 'CREDIT_DECLINED', label: 'Credit Declined' },
-    { value: 'PENDING_DOCUMENTS', label: 'Pending Docs' },
-    { value: 'PENDING_INFORMATION', label: 'Pending Info' },
-    { value: 'CANCELLED', label: 'Cancelled' },
+    ...workflowStates
+      .filter(s => s.key !== 'APPLICATION')
+      .map(s => ({ value: s.key, label: getStatusLabel(s.key) })),
   ];
 
   const getSourceBadge = (source: string) => {
