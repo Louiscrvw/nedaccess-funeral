@@ -25,12 +25,16 @@
     }
     .section {
       margin: 30px 0;
+      break-inside: avoid;
+      page-break-inside: avoid;
     }
     .section h3 {
       background: #ecf0f1;
       padding: 10px 15px;
       margin: 20px 0 15px 0;
       border-left: 4px solid #3498db;
+      break-after: avoid;
+      page-break-after: avoid;
     }
     .info-grid {
       display: grid;
@@ -42,6 +46,8 @@
       padding: 10px;
       background: #f9f9f9;
       border-radius: 4px;
+      break-inside: avoid;
+      page-break-inside: avoid;
     }
     .info-label {
       font-weight: 600;
@@ -59,6 +65,8 @@
       margin: 20px 0;
       border-radius: 8px;
       background: #ffffff;
+      break-inside: avoid;
+      page-break-inside: avoid;
     }
     .signature-box h4 {
       margin: 0 0 15px 0;
@@ -82,6 +90,8 @@
       margin: 20px 0;
       font-size: 13px;
       line-height: 1.8;
+      break-inside: avoid;
+      page-break-inside: avoid;
     }
     .footer {
       margin-top: 50px;
@@ -99,6 +109,10 @@
     table td {
       padding: 8px;
       border-bottom: 1px solid #ecf0f1;
+    }
+    table tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
     }
     table td:first-child {
       font-weight: 600;
@@ -213,19 +227,58 @@
         <td>Plan Type:</td>
         <td><strong>{{#applicant.plan_selection_individual_plan}}Individual{{/applicant.plan_selection_individual_plan}}{{#applicant.plan_selection_family_plan}}Family{{/applicant.plan_selection_family_plan}}{{#applicant.plan_selection_parents_plan}}Parents{{/applicant.plan_selection_parents_plan}}{{#applicant.plan_selection_extended_plan}}Extended Family{{/applicant.plan_selection_extended_plan}}</strong></td>
       </tr>
+      {{#applicant.plan_selection_individual_plan}}
       <tr>
-        <td>Cover Amount:</td>
-        <td><strong>{{applicant.plan_selection_individual_cover}}{{applicant.plan_selection_family_cover}}{{applicant.plan_selection_parents_cover}}</strong></td>
+        <td>Individual Cover:</td>
+        <td><strong>{{applicant.plan_selection_individual_cover}}</strong></td>
       </tr>
+      {{/applicant.plan_selection_individual_plan}}
+      {{#applicant.plan_selection_family_plan}}
+      <tr>
+        <td>Family Cover:</td>
+        <td><strong>{{applicant.plan_selection_family_cover}}</strong></td>
+      </tr>
+      {{/applicant.plan_selection_family_plan}}
+      {{#applicant.plan_selection_parents_plan}}
+      <tr>
+        <td>Parents Cover:</td>
+        <td><strong>{{applicant.plan_selection_parents_cover}}</strong></td>
+      </tr>
+      {{/applicant.plan_selection_parents_plan}}
+      {{#applicant.plan_selection_extended_plan}}
+      <tr>
+        <td>Extended Family Cover:</td>
+        <td><strong>{{applicant.plan_selection_extended_cover}}</strong></td>
+      </tr>
+      {{/applicant.plan_selection_extended_plan}}
     </table>
   </div>
 
-  {{#applicant.extended_members_json}}
+  {{#applicant.has_extended_members}}
   <div class="section">
     <h3>Extended Family Members</h3>
-    <p style="font-size: 12px; color: #666;">This application includes extended family member coverage.</p>
+    <table class="info-table">
+      <tr>
+        <th>Name</th>
+        <th>ID Number</th>
+        <th>Date of Birth</th>
+        <th>Relationship</th>
+        <th>Gender</th>
+        <th>Cover Amount</th>
+      </tr>
+      {{#applicant.extended_members_list}}
+      <tr>
+        <td>{{first_name}} {{surname}}</td>
+        <td>{{id_number}}</td>
+        <td>{{date_of_birth}}</td>
+        <td>{{relationship}}</td>
+        <td>{{gender}}</td>
+        <td>{{cover_amount}}</td>
+      </tr>
+      {{/applicant.extended_members_list}}
+    </table>
   </div>
-  {{/applicant.extended_members_json}}
+  {{/applicant.has_extended_members}}
 
   <div class="section">
     <h3>Consultant Details</h3>

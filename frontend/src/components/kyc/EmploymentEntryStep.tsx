@@ -74,9 +74,10 @@ function deriveInitialSources(data: EmploymentData): string[] {
   if (data.employmentStatus === 'EMPLOYED')      sources.push('PERMANENT_EMPLOYEE');
   if (data.employmentStatus === 'SELF_EMPLOYED') sources.push('SELF_EMPLOYED');
   if (data.employmentStatus === 'RETIRED')       sources.push('PENSIONER');
-  if (data.srcfundsBusiness && !sources.includes('SELF_EMPLOYED')) sources.push('SELF_EMPLOYED');
-  if (data.srcfundsPension  && !sources.includes('PENSIONER'))     sources.push('PENSIONER');
-  if (data.srcfundsOther)                                          sources.push('OTHER');
+  if (data.srcfundsSalary   && !sources.includes('PERMANENT_EMPLOYEE')) sources.push('PERMANENT_EMPLOYEE');
+  if (data.srcfundsBusiness && !sources.includes('SELF_EMPLOYED'))      sources.push('SELF_EMPLOYED');
+  if (data.srcfundsPension  && !sources.includes('PENSIONER'))          sources.push('PENSIONER');
+  if (data.srcfundsOther)                                               sources.push('OTHER');
   return [...new Set(sources)];
 }
 
@@ -123,6 +124,16 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
     LookupsApi.list('designation').then(res => setDesignationOptions(res.data)).catch(() => {});
     LookupsApi.list('income_frequency').then(res => setIncomeFrequencyOptions(res.data)).catch(() => {});
   }, []);
+
+  // Auto-match designation when occupation is pre-populated (e.g. from ICON prefill) and
+  // designation hasn't been set yet. Runs whenever occupation text or options list changes.
+  useEffect(() => {
+    if (data.occupation && !data.designation && designationOptions.length > 0) {
+      const matched = matchDesignation(data.occupation, designationOptions);
+      if (matched) onChange({ ...data, designation: matched, incomeSources: selectedSources });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.occupation, designationOptions]);
 
   const toggleSource = (value: string) => {
     const next = selectedSources.includes(value)

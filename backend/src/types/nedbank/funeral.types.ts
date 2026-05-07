@@ -371,6 +371,7 @@ export interface ClientLookupIdentity {
   dateOfBirth?: string;
   gender?: string;
   nationality?: string;
+  countryOfCitizenship?: string;
   countryOfBirth?: string;
   countryOfResidence?: string;
   maritalStatus?: string;

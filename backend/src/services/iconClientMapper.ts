@@ -92,6 +92,7 @@ export function mapIconClientToNedAccess(
   set('dateOfBirth', parseIconDate(data.dateOfBirth));
   set('gender', orUndefined(data.gender));
   set('nationality', orUndefined(data.nationality));
+  set('countryOfCitizenship', orUndefined(data.countryOfCitizenship));
   set('countryOfBirth', orUndefined(data.countryOfBirth));
   set('countryOfResidence', orUndefined(data.countryOfResidence));
   set('maritalStatus', orUndefined(data.maritalStatus));

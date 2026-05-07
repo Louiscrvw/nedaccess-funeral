@@ -34,6 +34,7 @@ import {
   InputAdornment,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
+import DeleteIcon from '@mui/icons-material/Delete';
 import { ApplicationsApi, LookupsApi } from '../lib/api';
 import { DependentDropdownField } from './DependentDropdownField';
 import { isFieldVisible } from '../lib/formConditions';
@@ -236,6 +237,8 @@ export interface RepeaterEditorProps {
    *  Currently used to restrict `relationship_to_you` to the values Nedbank's
    *  DependentList endpoint accepts for the row's age/gender/category. */
   dynamicOptions?: Record<number, Record<string, Array<{ value: string; label: string }>>>;
+  /** Minimum number of rows that must remain; delete is disabled when at this limit. */
+  minItems?: number;
 }
 
 export function RepeaterEditor({ 
@@ -248,7 +251,8 @@ export function RepeaterEditor({
   onDataChange,
   maxItems,
   onCellSaved,
-  dynamicOptions
+  dynamicOptions,
+  minItems,
 }: RepeaterEditorProps) {
   const methods = useForm();
   const { control, reset, getValues, setValue } = methods as any;
@@ -400,6 +404,46 @@ export function RepeaterEditor({
       } catch (e) {
         logger.warn('REPEATER_EDITOR', 'onCellSaved callback failed', { error: (e as Error).message });
       }
+    }
+  };
+
+  // All rows can be deleted; minItems is enforced only at submit-time validation
+  const canDelete = (_idx: number) => true;
+
+  // Delete a row and immediately persist to DB
+  const handleDeleteRow = async (idx: number) => {
+    const updatedRows = savedRows.filter((_, i) => i !== idx);
+    setSaving(true);
+    setSaveError(null);
+    setSaveOk(null);
+    try {
+      const data = updatedRows
+        .map(coerceRow)
+        .filter((r: any) => (fields || []).some((f) => {
+          const v = r?.[f.key];
+          return v !== undefined && v !== null && String(v) !== '';
+        }));
+      await ApplicationsApi.updateSection(applicationId, sectionKey, data);
+      setSavedRows(data);
+      replace(data.map((row: any, i: number) => ({ id: `${i}`, ...row })));
+      hasLocalEdits.current = false;
+      previousInitialItems.current = data;
+      setSaveOk(`Row deleted`);
+      // Clear edit state if deleting the row being edited
+      if (editIndex === idx) {
+        setEditIndex(null);
+        setValue(`${sectionKey}Editor`, {});
+      } else if (editIndex !== null && editIndex > idx) {
+        setEditIndex(editIndex - 1);
+      }
+      if (onDataChange) {
+        onDataChange(sectionKey, data);
+      }
+    } catch (e: any) {
+      const msg = e?.response?.data?.message || e?.response?.data?.error || e?.message || 'Failed to delete row';
+      setSaveError(msg);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -950,7 +994,7 @@ export function RepeaterEditor({
                           </Box>
                         );
                       })}
-                      <Box sx={{ textAlign: 'right' }}>
+                      <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
                         <Button 
                           size="small" 
                           variant="text"
@@ -958,7 +1002,6 @@ export function RepeaterEditor({
                           onClick={() => {
                             setSaveError(null);
                             setEditIndex(idx);
-                            // Set the editor data as a whole object
                             setValue(`${sectionKey}Editor`, savedRows[idx] || {}, { shouldValidate: true, shouldDirty: true });
                             setTimeout(() => {
                               const el = editorRef.current;
@@ -969,6 +1012,16 @@ export function RepeaterEditor({
                           }}
                         >
                           Edit
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="text"
+                          color="error"
+                          startIcon={<DeleteIcon />}
+                          disabled={!canDelete(idx) || saving}
+                          onClick={() => handleDeleteRow(idx)}
+                        >
+                          Delete
                         </Button>
                       </Box>
                     </Stack>
@@ -1014,7 +1067,6 @@ export function RepeaterEditor({
                           onClick={() => {
                             setSaveError(null);
                             setEditIndex(idx);
-                            // Set the editor data as a whole object
                             setValue(`${sectionKey}Editor`, savedRows[idx] || {}, { shouldValidate: true, shouldDirty: true });
                             setTimeout(() => {
                               const el = editorRef.current;
@@ -1025,6 +1077,14 @@ export function RepeaterEditor({
                           }}
                         >
                           <EditIcon fontSize="small" />
+                        </IconButton>
+                        <IconButton
+                          size="small"
+                          color="error"
+                          disabled={!canDelete(idx) || saving}
+                          onClick={() => handleDeleteRow(idx)}
+                        >
+                          <DeleteIcon fontSize="small" />
                         </IconButton>
                       </TableCell>
                     </TableRow>

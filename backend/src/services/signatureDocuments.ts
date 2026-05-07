@@ -863,10 +863,40 @@ export async function generateSignatureDocuments(
         ...flattenedData,
         
         // Formatted currency amounts
+        // individual_cover and family_cover live under plan_selection section
+        // parents cover lives under parents_details.overall_cover_amount (different section)
+        // extended cover is summed from the extended_members repeater
         plan_selection_individual_cover: formatCurrency(flattenedData.plan_selection_individual_cover),
         plan_selection_family_cover: formatCurrency(flattenedData.plan_selection_family_cover),
-        plan_selection_parents_cover: formatCurrency(flattenedData.plan_selection_parents_cover),
-        
+        plan_selection_parents_cover: formatCurrency(flattenedData.parents_details_overall_cover_amount),
+        plan_selection_extended_cover: (() => {
+          try {
+            const members = JSON.parse(flattenedData.extended_members_json || '[]');
+            const total = (members as any[]).reduce((sum: number, m: any) => sum + (parseFloat(m.cover_amount) || 0), 0);
+            return total > 0 ? formatCurrency(total) : '';
+          } catch { return ''; }
+        })(),
+        extended_members_list: (() => {
+          try {
+            const members = JSON.parse(flattenedData.extended_members_json || '[]');
+            return (members as any[]).map((m: any) => ({
+              first_name: m.first_name || '',
+              surname: m.surname || '',
+              id_number: m.id_number || '',
+              date_of_birth: m.date_of_birth || '',
+              relationship: m.relationship || '',
+              gender: m.gender || '',
+              cover_amount: formatCurrency(m.cover_amount),
+            }));
+          } catch { return []; }
+        })(),
+        has_extended_members: (() => {
+          try {
+            const members = JSON.parse(flattenedData.extended_members_json || '[]');
+            return (members as any[]).length > 0;
+          } catch { return false; }
+        })(),
+
         // Fix consultant date field (consultant.date -> consultant_date for template)
         consultant_signature_date: flattenedData.consultant_date || '',
         
@@ -1058,10 +1088,40 @@ export async function previewSignatureDocument(
     ...flattenedData,
     
     // Formatted currency amounts
+    // individual_cover and family_cover live under plan_selection section
+    // parents cover lives under parents_details.overall_cover_amount (different section)
+    // extended cover is summed from the extended_members repeater
     plan_selection_individual_cover: formatCurrency(flattenedData.plan_selection_individual_cover),
     plan_selection_family_cover: formatCurrency(flattenedData.plan_selection_family_cover),
-    plan_selection_parents_cover: formatCurrency(flattenedData.plan_selection_parents_cover),
-    
+    plan_selection_parents_cover: formatCurrency(flattenedData.parents_details_overall_cover_amount),
+    plan_selection_extended_cover: (() => {
+      try {
+        const members = JSON.parse(flattenedData.extended_members_json || '[]');
+        const total = (members as any[]).reduce((sum: number, m: any) => sum + (parseFloat(m.cover_amount) || 0), 0);
+        return total > 0 ? formatCurrency(total) : '';
+      } catch { return ''; }
+    })(),
+    extended_members_list: (() => {
+      try {
+        const members = JSON.parse(flattenedData.extended_members_json || '[]');
+        return (members as any[]).map((m: any) => ({
+          first_name: m.first_name || '',
+          surname: m.surname || '',
+          id_number: m.id_number || '',
+          date_of_birth: m.date_of_birth || '',
+          relationship: m.relationship || '',
+          gender: m.gender || '',
+          cover_amount: formatCurrency(m.cover_amount),
+        }));
+      } catch { return []; }
+    })(),
+    has_extended_members: (() => {
+      try {
+        const members = JSON.parse(flattenedData.extended_members_json || '[]');
+        return (members as any[]).length > 0;
+      } catch { return false; }
+    })(),
+
     // Fix consultant date field (consultant.date -> consultant_date for template)
     consultant_signature_date: flattenedData.consultant_date || '',
     

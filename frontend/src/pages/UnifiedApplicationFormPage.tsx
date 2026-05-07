@@ -48,6 +48,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveIcon from '@mui/icons-material/Save';
 import SendIcon from '@mui/icons-material/Send';
 import EditIcon from '@mui/icons-material/Edit';
+import DeleteIcon from '@mui/icons-material/Delete';
 import NedAccessLoadingScreen from '../components/NedAccessLoadingScreen';
 import { DocumentPreview } from '../components/DocumentPreview';
 import { 
@@ -421,7 +422,8 @@ function RepeaterEditor({
   onDataChange,
   maxItems,
   onCellSaved,
-  dynamicOptions
+  dynamicOptions,
+  minItems,
 }: { 
   applicationId: string | number; 
   sectionKey: string; 
@@ -435,6 +437,8 @@ function RepeaterEditor({
   onCellSaved?: (params: { rowIndex: number; fieldKey: string; row: Record<string, any> }) => void;
   /** Per-row dynamic dropdown options keyed by rowIndex -> fieldKey -> options. */
   dynamicOptions?: Record<number, Record<string, Array<{ value: string; label: string }>>>;
+  /** Minimum number of rows that must remain; delete is disabled when at this limit. */
+  minItems?: number;
 }) {
   const methods = useForm();
   const { control, reset, getValues, setValue, watch } = methods as any;
@@ -585,6 +589,45 @@ function RepeaterEditor({
       } catch (e) {
         logger.warn('REPEATER_EDITOR', 'onCellSaved callback failed', { error: (e as Error).message });
       }
+    }
+  };
+
+  // All rows can be deleted; minItems is enforced only at submit-time validation
+  const canDelete = (_idx: number) => true;
+
+  // Delete a row and immediately persist to DB
+  const handleDeleteRow = async (idx: number) => {
+    const updatedRows = savedRows.filter((_, i) => i !== idx);
+    setSaving(true);
+    setSaveError(null);
+    setSaveOk(null);
+    try {
+      const data = updatedRows
+        .map(coerceRow)
+        .filter((r: any) => (fields || []).some((f) => {
+          const v = r?.[f.key];
+          return v !== undefined && v !== null && String(v) !== '';
+        }));
+      await ApplicationsApi.updateSection(applicationId, sectionKey, data);
+      setSavedRows(data);
+      replace(data.map((row: any, i: number) => ({ id: `${i}`, ...row })));
+      hasLocalEdits.current = false;
+      previousInitialItems.current = data;
+      setSaveOk(`Row deleted`);
+      if (editIndex === idx) {
+        setEditIndex(null);
+        setValue(`${sectionKey}Editor`, {});
+      } else if (editIndex !== null && editIndex > idx) {
+        setEditIndex(editIndex - 1);
+      }
+      if (onDataChange) {
+        onDataChange(sectionKey, data);
+      }
+    } catch (e: any) {
+      const msg = e?.response?.data?.message || e?.response?.data?.error || e?.message || 'Failed to delete row';
+      setSaveError(msg);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1211,7 +1254,7 @@ function RepeaterEditor({
                           </Box>
                         );
                       })}
-                      <Box sx={{ textAlign: 'right' }}>
+                      <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
                         <Button 
                           size="small" 
                           variant="text"
@@ -1219,7 +1262,6 @@ function RepeaterEditor({
                           onClick={() => {
                             setSaveError(null);
                             setEditIndex(idx);
-                            // Set the editor data as a whole object
                             setValue(`${sectionKey}Editor`, savedRows[idx] || {}, { shouldValidate: true, shouldDirty: true });
                             setTimeout(() => {
                               const el = editorRef.current;
@@ -1230,6 +1272,16 @@ function RepeaterEditor({
                           }}
                         >
                           Edit
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="text"
+                          color="error"
+                          startIcon={<DeleteIcon />}
+                          disabled={!canDelete(idx) || saving}
+                          onClick={() => handleDeleteRow(idx)}
+                        >
+                          Delete
                         </Button>
                       </Box>
                     </Stack>
@@ -1275,7 +1327,6 @@ function RepeaterEditor({
                           onClick={() => {
                             setSaveError(null);
                             setEditIndex(idx);
-                            // Set the editor data as a whole object
                             setValue(`${sectionKey}Editor`, savedRows[idx] || {}, { shouldValidate: true, shouldDirty: true });
                             setTimeout(() => {
                               const el = editorRef.current;
@@ -1286,6 +1337,14 @@ function RepeaterEditor({
                           }}
                         >
                           <EditIcon fontSize="small" />
+                        </IconButton>
+                        <IconButton
+                          size="small"
+                          color="error"
+                          disabled={!canDelete(idx) || saving}
+                          onClick={() => handleDeleteRow(idx)}
+                        >
+                          <DeleteIcon fontSize="small" />
                         </IconButton>
                       </TableCell>
                     </TableRow>
@@ -1781,7 +1840,8 @@ export function UnifiedApplicationFormPage() {
             value
           });
           
-          if (Array.isArray(value) && value.length > 0) {
+          if (Array.isArray(value)) {
+            // Include empty arrays so a DB-stored [] explicitly clears stale in-memory data
             sectionsToLoad[key] = value;
             logger.info('AGENT_WIZARD', 'Loaded repeater section from initial response', {
               sectionKey: key,
@@ -2011,7 +2071,8 @@ export function UnifiedApplicationFormPage() {
         const newSectionData: Record<string, any[]> = {};
         
         for (const key of repeaterKeys) {
-          if (sections[key] && Array.isArray(sections[key]) && sections[key].length > 0) {
+          if (sections[key] !== undefined && Array.isArray(sections[key])) {
+            // Include empty arrays so a DB-stored [] explicitly clears stale in-memory data
             newSectionData[key] = sections[key];
             logger.info('AGENT_WIZARD', 'Loaded repeater section data', {
               sectionKey: key,
@@ -2877,9 +2938,9 @@ export function UnifiedApplicationFormPage() {
         await ApplicationsApi.patchAnswers(applicationId, processedAnswers);
       }
       
-      // 2. Save all repeater sections
+      // 2. Save all repeater sections (including empty arrays so deletions are persisted)
       const sectionSavePromises = Object.entries(sectionDataMap)
-        .filter(([_, data]) => Array.isArray(data) && data.length > 0)
+        .filter(([_, data]) => Array.isArray(data))
         .map(([sectionKey, data]) => 
           ApplicationsApi.updateSection(applicationId, sectionKey, data)
         );
@@ -2887,10 +2948,10 @@ export function UnifiedApplicationFormPage() {
       if (sectionSavePromises.length > 0) {
         await Promise.all(sectionSavePromises);
         logger.info('AGENT_WIZARD', 'Saved repeater sections', {
-          sectionKeys: Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k]) && sectionDataMap[k].length > 0),
+          sectionKeys: Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k])),
           sectionCounts: Object.fromEntries(
             Object.entries(sectionDataMap)
-              .filter(([_, data]) => Array.isArray(data) && data.length > 0)
+              .filter(([_, data]) => Array.isArray(data))
               .map(([k, v]) => [k, Array.isArray(v) ? v.length : 0])
           )
         });
@@ -4152,6 +4213,7 @@ export function UnifiedApplicationFormPage() {
                           formData={formData}
                           onDataChange={handleSectionDataChange}
                           maxItems={computedMaxItems}
+                          minItems={(currentSection as any).minItems}
                           onCellSaved={isFuneralDepRepeater ? handleDependantCellSaved : undefined}
                           dynamicOptions={
                             isFuneralDepRepeater
@@ -4236,7 +4298,7 @@ export function UnifiedApplicationFormPage() {
                               : field;
                             
                             return (
-                              <Box key={field.key}>
+                              <Box key={fieldPath}>
                                 {/* Special handling for dependent dropdowns (Phase 3 will consolidate) */}
                                 {field.type === 'dropdown' && (field as any).dependsOn ? (
                                   <DependentDropdownFieldWrapper

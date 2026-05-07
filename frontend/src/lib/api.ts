@@ -1677,7 +1677,7 @@ export const AgentApi = {
       lastName: string;
       middleName?: string;
       dateOfBirth: string;
-      sex: 'M'|'F'|'Other';
+      sex: 'M'|'F'|'';
       nationality: string;
       idType?: string;
       idNumber: string;
@@ -2637,6 +2637,7 @@ export interface ClientLookupResult {
     dateOfBirth?: string;
     gender?: string;
     nationality?: string;
+    countryOfCitizenship?: string;
     countryOfBirth?: string;
     countryOfResidence?: string;
     maritalStatus?: string;

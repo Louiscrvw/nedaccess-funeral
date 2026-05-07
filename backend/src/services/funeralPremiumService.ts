@@ -292,113 +292,72 @@ export function calculateTotalPremium(formData: Record<string, unknown>): Premiu
   // PARENTS PLAN
   // -------------------------------------------------------------------------
   const parentsPlan = getValue('plan_selection.parents_plan');
-  
+
   if (parentsPlan === true) {
-    // Father
-    const includeFather = getValue('parents_details.include_father');
-    if (includeFather === true) {
-      const fatherDob = getValue('parents_details.father_date_of_birth') as string | undefined;
-      const fatherCover = getValue('parents_details.father_cover_amount');
-      const fatherFirstName = getValue('parents_details.father_first_name') as string || 'Father';
-      
-      if (fatherDob && fatherCover) {
-        try {
-          const age = calculateAgeFromDOB(fatherDob);
-          const ageBand = getParentAgeBand(age);
-          const premium = calculateParentPremium(age, Number(fatherCover));
-          parentsPremium += premium;
-          parentsBreakdown.push({
-            role: 'Father',
-            name: fatherFirstName,
-            age,
-            ageBand,
-            cover: Number(fatherCover),
-            premium,
-          });
-        } catch (err) {
-          errors.push(`Father: ${(err as Error).message}`);
+    const overallCover = getValue('parents_details.overall_cover_amount');
+
+    const parentDefs = [
+      { key: 'father',        role: 'Father' },
+      { key: 'mother',        role: 'Mother' },
+      { key: 'father_in_law', role: 'Father-in-Law' },
+      { key: 'mother_in_law', role: 'Mother-in-Law' },
+    ];
+
+    // Collect included parents with their ages
+    const includedParents: Array<{ role: string; name: string; age: number; ageBand: ParentAgeBand }> = [];
+
+    for (const { key, role } of parentDefs) {
+      const include = getValue(`parents_details.include_${key}`);
+      if (include !== true) continue;
+
+      const dob = getValue(`parents_details.${key}_date_of_birth`) as string | undefined;
+      const firstName = getValue(`parents_details.${key}_first_name`) as string || role;
+
+      if (dob) {
+        const age = calculateAgeFromDOB(dob);
+        if (age > 74) {
+          errors.push(`${role} age (${age}) exceeds maximum of 74 years`);
+        } else {
+          includedParents.push({ role, name: firstName, age, ageBand: getParentAgeBand(age) });
         }
       }
     }
-    
-    // Mother
-    const includeMother = getValue('parents_details.include_mother');
-    if (includeMother === true) {
-      const motherDob = getValue('parents_details.mother_date_of_birth') as string | undefined;
-      const motherCover = getValue('parents_details.mother_cover_amount');
-      const motherFirstName = getValue('parents_details.mother_first_name') as string || 'Mother';
-      
-      if (motherDob && motherCover) {
+
+    if (overallCover && includedParents.length > 0) {
+      const totalCover = Number(overallCover);
+      let remainingCover = totalCover;
+      let parentIndex = 0;
+
+      // Generate policies of up to N$30,000 each, cycling through included parents.
+      // e.g. 75,000 with 1 parent → 3 policies (30k + 30k + 15k).
+      while (remainingCover > 0) {
+        const parent = includedParents[parentIndex % includedParents.length]!;
+        const policyCover = Math.min(remainingCover, MAX_COVER_PER_POLICY_STANDARD);
+
+        // Round down to the nearest valid cover amount
+        let closestCover: number = VALID_COVER_AMOUNTS_STANDARD[0]!;
+        for (const validCover of VALID_COVER_AMOUNTS_STANDARD) {
+          if (validCover <= policyCover) closestCover = validCover;
+        }
+
         try {
-          const age = calculateAgeFromDOB(motherDob);
-          const ageBand = getParentAgeBand(age);
-          const premium = calculateParentPremium(age, Number(motherCover));
+          const premium = calculateParentPremium(parent.age, closestCover);
           parentsPremium += premium;
           parentsBreakdown.push({
-            role: 'Mother',
-            name: motherFirstName,
-            age,
-            ageBand,
-            cover: Number(motherCover),
+            role: parent.role,
+            name: parent.name,
+            age: parent.age,
+            ageBand: parent.ageBand,
+            cover: closestCover,
             premium,
           });
+          remainingCover -= closestCover;
         } catch (err) {
-          errors.push(`Mother: ${(err as Error).message}`);
+          errors.push(`${parent.role}: ${(err as Error).message}`);
+          break;
         }
-      }
-    }
-    
-    // Father-in-Law
-    const includeFatherInLaw = getValue('parents_details.include_father_in_law');
-    if (includeFatherInLaw === true) {
-      const filDob = getValue('parents_details.father_in_law_date_of_birth') as string | undefined;
-      const filCover = getValue('parents_details.father_in_law_cover_amount');
-      const filFirstName = getValue('parents_details.father_in_law_first_name') as string || 'Father-in-Law';
-      
-      if (filDob && filCover) {
-        try {
-          const age = calculateAgeFromDOB(filDob);
-          const ageBand = getParentAgeBand(age);
-          const premium = calculateParentPremium(age, Number(filCover));
-          parentsPremium += premium;
-          parentsBreakdown.push({
-            role: 'Father-in-Law',
-            name: filFirstName,
-            age,
-            ageBand,
-            cover: Number(filCover),
-            premium,
-          });
-        } catch (err) {
-          errors.push(`Father-in-Law: ${(err as Error).message}`);
-        }
-      }
-    }
-    
-    // Mother-in-Law
-    const includeMotherInLaw = getValue('parents_details.include_mother_in_law');
-    if (includeMotherInLaw === true) {
-      const milDob = getValue('parents_details.mother_in_law_date_of_birth') as string | undefined;
-      const milCover = getValue('parents_details.mother_in_law_cover_amount');
-      const milFirstName = getValue('parents_details.mother_in_law_first_name') as string || 'Mother-in-Law';
-      
-      if (milDob && milCover) {
-        try {
-          const age = calculateAgeFromDOB(milDob);
-          const ageBand = getParentAgeBand(age);
-          const premium = calculateParentPremium(age, Number(milCover));
-          parentsPremium += premium;
-          parentsBreakdown.push({
-            role: 'Mother-in-Law',
-            name: milFirstName,
-            age,
-            ageBand,
-            cover: Number(milCover),
-            premium,
-          });
-        } catch (err) {
-          errors.push(`Mother-in-Law: ${(err as Error).message}`);
-        }
+
+        parentIndex++;
       }
     }
   }
@@ -424,15 +383,26 @@ export function calculateTotalPremium(formData: Record<string, unknown>): Premiu
           try {
             const age = calculateAgeFromDOB(memberDob);
             const ageBand = getExtendedAgeBand(age);
-            const premium = calculateExtendedMemberPremium(age, Number(memberCover));
-            extendedPremium += premium;
-            extendedBreakdown.push({
-              name: memberFirstName,
-              age,
-              ageBand,
-              cover: Number(memberCover),
-              premium,
-            });
+            // Split cover into policies of max N$20,000 each (same pattern as parents plan).
+            // A member with 40,000 cover produces 2 policies (20k + 20k).
+            let remainingCover = Number(memberCover);
+            while (remainingCover > 0) {
+              const policyCover = Math.min(remainingCover, MAX_COVER_PER_POLICY_EXTENDED);
+              let closestCover: number = VALID_COVER_AMOUNTS_EXTENDED[0]!;
+              for (const validCover of VALID_COVER_AMOUNTS_EXTENDED) {
+                if (validCover <= policyCover) closestCover = validCover;
+              }
+              const premium = calculateExtendedMemberPremium(age, closestCover);
+              extendedPremium += premium;
+              extendedBreakdown.push({
+                name: memberFirstName,
+                age,
+                ageBand,
+                cover: closestCover,
+                premium,
+              });
+              remainingCover -= closestCover;
+            }
           } catch (err) {
             errors.push(`Extended Member ${i + 1}: ${(err as Error).message}`);
           }

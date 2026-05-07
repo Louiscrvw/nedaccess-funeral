@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback, type PointerEvent, type MouseEvent } from 'react';
+import { useRef, useState, useCallback, useEffect, type PointerEvent, type MouseEvent } from 'react';
 import {
   Box,
   Button,
@@ -37,6 +37,12 @@ export default function SignatureField({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [signatureData, setSignatureData] = useState<string>(value || '');
   const [hasInk, setHasInk] = useState(false);
+
+  // Sync local display state when the value prop changes (e.g. navigating between
+  // sections that share the same field key, which would otherwise reuse this instance)
+  useEffect(() => {
+    setSignatureData(value || '');
+  }, [value]);
 
   const updateInkStateFromCanvas = useCallback(() => {
     const canvas = canvasRef.current;

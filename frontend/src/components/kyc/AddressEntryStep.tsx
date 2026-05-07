@@ -199,7 +199,10 @@ export default function AddressEntryStep({ data, onChange, hideIntro = false }: 
         <Autocomplete
           options={regions}
           getOptionLabel={(option) => option.label}
-          value={regions.find(r => r.value === localData.region || r.label === localData.region) || null}
+          value={regions.find(r => {
+            const regionUpper = localData.region?.toUpperCase();
+            return r.value === regionUpper || r.label?.toUpperCase() === regionUpper;
+          }) || null}
           onChange={(_, newValue) => updateAndSync('region', newValue ? newValue.label : '')}
           isOptionEqualToValue={(option, value) => option.value === value.value}
           loading={loadingRegions}

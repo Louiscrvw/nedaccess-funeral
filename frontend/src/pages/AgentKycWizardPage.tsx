@@ -56,6 +56,15 @@ import { validateEmail, validatePhone, validateName } from '../lib/validators';
 import { LinkExistingUserDialog } from '../components/agent/LinkExistingUserDialog';
 import { VerifyExistingClientStep } from '../components/agent/VerifyExistingClientStep';
 
+/** Map ICON single-letter marital codes to the full uppercased values used by the dropdown. */
+const ICON_MARITAL_MAP: Record<string, string> = {
+  M: 'MARRIED', S: 'SINGLE', D: 'DIVORCED', W: 'WIDOWED', SE: 'SEPARATED',
+};
+function normalizeIconMaritalStatus(raw: string): string {
+  const upper = raw.trim().toUpperCase();
+  return ICON_MARITAL_MAP[upper] ?? upper;
+}
+
 const steps = [
   'Search or Create Client',
   'Upload ID Documents',
@@ -93,7 +102,7 @@ interface IdentityData {
   lastName: string;
   middleName?: string;
   dateOfBirth: string;
-  sex: 'M' | 'F' | 'Other';
+  sex: 'M' | 'F' | '';
   nationality: string;
   idType?: string;
   idNumber: string;
@@ -282,7 +291,7 @@ export default function AgentKycWizardPage() {
     lastName: '',
     middleName: '',
     dateOfBirth: '',
-    sex: 'M',
+    sex: '',
     nationality: 'NA',
     idType: '',
     idNumber: '',
@@ -879,15 +888,20 @@ export default function AgentKycWizardPage() {
             ...(id.middleName && !prev.middleName ? { middleName: id.middleName } : {}),
             ...(id.lastName && !prev.lastName ? { lastName: id.lastName } : {}),
             ...(id.dateOfBirth && !prev.dateOfBirth ? { dateOfBirth: id.dateOfBirth } : {}),
-            ...(id.gender && !prev.sex ? { sex: id.gender as 'M' | 'F' | 'Other' } : {}),
-            ...(id.nationality && !prev.nationality ? { nationality: id.nationality } : {}),
+            ...(id.gender && !prev.sex ? { sex: id.gender as 'M' | 'F' } : {}),
+            ...((() => {
+              const iconNationality = id.nationality || id.countryOfCitizenship;
+              return iconNationality && (!prev.nationality || prev.nationality === 'NA')
+                ? { nationality: iconNationality }
+                : {};
+            })()),
             // Normalize ICON title (e.g. "MRS") to lookup `value` (e.g. "mrs") so the Select
             // shows a label instead of going blank.
             ...(id.title && !prev.title
               ? { title: normalizeIconTitleToLookupValue(id.title, titleOptions) ?? id.title }
               : {}),
             ...(id.maritalStatus && !prev.maritalStatus
-              ? { maritalStatus: id.maritalStatus.toUpperCase() }
+              ? { maritalStatus: normalizeIconMaritalStatus(id.maritalStatus) }
               : {}),
             ...(id.countryOfBirth && !prev.countryOfBirth ? { countryOfBirth: id.countryOfBirth } : {}),
             ...(id.multipleNationality !== undefined && prev.hasMultipleCitizenships === undefined
@@ -926,17 +940,36 @@ export default function AgentKycWizardPage() {
             }));
           }
 
+          if (result.addresses?.postal) {
+            const p = result.addresses.postal;
+            setPostalAddress(prev => ({
+              ...prev,
+              ...(p.addressLine1 && !prev.addressLine1 ? { addressLine1: p.addressLine1 } : {}),
+              ...(p.addressLine2 && !prev.addressLine2 ? { addressLine2: p.addressLine2 } : {}),
+              ...(p.city && !prev.city ? { city: p.city } : {}),
+              ...(p.region && !prev.region ? { region: p.region } : {}),
+              ...(p.postalCode && !prev.postalCode ? { postalCode: p.postalCode } : {}),
+              ...(p.country && !prev.country ? { country: p.country } : {}),
+            }));
+          }
+
           if (result.employment) {
+            const isSalaryEarner = result.employment.sourceOfFunds?.toLowerCase().includes('salary') ?? false;
             setEmploymentData(prev => ({
               ...prev,
               ...(result.employment?.occupation && !prev.occupation
                 ? { occupation: result.employment.occupation }
                 : {}),
-              ...(result.employment?.employerName && !prev.employerName
+              ...(result.employment?.employerName && isSalaryEarner && !prev.employerName
                 ? { employerName: result.employment.employerName }
                 : {}),
               ...(result.employment?.sourceOfFunds && prev.srcfundsSalary === undefined
-                ? { srcfundsSalary: result.employment.sourceOfFunds.toLowerCase().includes('salary') }
+                ? {
+                    srcfundsSalary: isSalaryEarner,
+                    ...(isSalaryEarner && !prev.incomeSources?.length
+                      ? { incomeSources: ['PERMANENT_EMPLOYEE'] }
+                      : {}),
+                  }
                 : {}),
             }));
           }
@@ -2104,7 +2137,6 @@ export default function AgentKycWizardPage() {
               >
                 <FormControlLabel value="M" control={<Radio disabled={hasExistingIdentity && !!identityData.sex} />} label="Male" />
                 <FormControlLabel value="F" control={<Radio disabled={hasExistingIdentity && !!identityData.sex} />} label="Female" />
-                <FormControlLabel value="Other" control={<Radio disabled={hasExistingIdentity && !!identityData.sex} />} label="Other" />
               </RadioGroup>
             </FormControl>
           </Stack>
@@ -2706,7 +2738,7 @@ export default function AgentKycWizardPage() {
                   <strong>Date of Birth:</strong> {identityData.dateOfBirth} ({Math.floor((Date.now() - new Date(identityData.dateOfBirth).getTime()) / (365.25 * 24 * 60 * 60 * 1000))} years old)
                 </Typography>
                 <Typography variant="body2">
-                  <strong>Sex:</strong> {identityData.sex === 'M' ? 'Male' : identityData.sex === 'F' ? 'Female' : 'Other'}
+                  <strong>Sex:</strong> {identityData.sex === 'M' ? 'Male' : identityData.sex === 'F' ? 'Female' : ''}
                 </Typography>
                 <Typography variant="body2">
                   <strong>Nationality:</strong> {identityData.nationality}
