@@ -2184,12 +2184,10 @@ export function UnifiedApplicationFormPage() {
     const extendedPlan = planSelection.extended_plan;
     
     if (!formData || !formSchema || productKey !== 'funeral_cover') {
-      // Clear policies if not funeral cover product
+      // Clear policies if not funeral cover product (set to [] so auto-save writes [] to DB)
       setSectionDataMap(prev => {
         if (prev['generated_policies']) {
-          const next = { ...prev };
-          delete next['generated_policies'];
-          return next;
+          return { ...prev, generated_policies: [] };
         }
         return prev;
       });
@@ -2363,17 +2361,22 @@ export function UnifiedApplicationFormPage() {
         return next;
       });
       
-      // Clear generated policies if no valid selection (only for new applications)
+      // Clear generated policies if no valid selection
       setSectionDataMap(prev => {
-        // Don't clear if we're in edit mode and policies exist (preserve backend data)
-        if (editMode && prev['generated_policies'] && prev['generated_policies'].length > 0) {
+        // Check if extended members were explicitly emptied (user deleted all rows)
+        const extendedMembers = prev['extended_members'];
+        const extendedMembersExplicitlyEmpty = extendedPlan &&
+          Array.isArray(extendedMembers) && extendedMembers.length === 0;
+
+        // Preserve backend-loaded policies in edit mode UNLESS the user has
+        // explicitly deleted all extended members (in which case policies must go too)
+        if (editMode && !extendedMembersExplicitlyEmpty &&
+            prev['generated_policies'] && prev['generated_policies'].length > 0) {
           return prev;
         }
-        
-        // Clear for new applications
-        const next = { ...prev };
-        delete next['generated_policies'];
-        return next;
+
+        // Set to [] so auto-save writes [] to DB (key must be present, not deleted)
+        return { ...prev, generated_policies: [] };
       });
     }
   }, [
