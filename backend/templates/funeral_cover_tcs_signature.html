@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    body {
+      font-family: 'Arial', sans-serif;
+      padding: 40px;
+      line-height: 1.6;
+      color: #333;
+    }
+    .header {
+      text-align: center;
+      margin-bottom: 30px;
+      border-bottom: 3px solid #2c3e50;
+      padding-bottom: 20px;
+    }
+    .header h1 {
+      color: #2c3e50;
+      margin: 0 0 10px 0;
+    }
+    .header p {
+      margin: 5px 0;
+      color: #7f8c8d;
+    }
+    .section {
+      margin: 30px 0;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .section h3 {
+      background: #ecf0f1;
+      padding: 10px 15px;
+      margin: 20px 0 15px 0;
+      border-left: 4px solid #3498db;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    .info-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 15px;
+      margin: 15px 0;
+    }
+    .info-item {
+      padding: 10px;
+      background: #f9f9f9;
+      border-radius: 4px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .info-label {
+      font-weight: 600;
+      color: #555;
+      font-size: 12px;
+      text-transform: uppercase;
+    }
+    .info-value {
+      margin-top: 5px;
+      font-size: 14px;
+    }
+    .signature-box {
+      border: 2px solid #bdc3c7;
+      padding: 20px;
+      margin: 20px 0;
+      border-radius: 8px;
+      background: #ffffff;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .signature-box h4 {
+      margin: 0 0 15px 0;
+      color: #2c3e50;
+    }
+    .signature-image {
+      max-width: 400px;
+      border-bottom: 2px solid #2c3e50;
+      display: block;
+      margin: 10px 0;
+    }
+    .signature-date {
+      margin-top: 10px;
+      font-size: 14px;
+      color: #7f8c8d;
+    }
+    .declaration-text {
+      background: #f8f9fa;
+      padding: 20px;
+      border-left: 4px solid #3498db;
+      margin: 20px 0;
+      font-size: 13px;
+      line-height: 1.8;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .footer {
+      margin-top: 50px;
+      padding-top: 20px;
+      border-top: 1px solid #ddd;
+      font-size: 11px;
+      color: #95a5a6;
+      text-align: center;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 15px 0;
+    }
+    table td, table th {
+      padding: 8px;
+      border-bottom: 1px solid #ecf0f1;
+    }
+    table th {
+      background: #ecf0f1;
+      font-weight: 600;
+      color: #555;
+      font-size: 12px;
+      text-transform: uppercase;
+      text-align: left;
+    }
+    table tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    table td:first-child {
+      font-weight: 600;
+      color: #555;
+      width: 40%;
+    }
+    .badge {
+      display: inline-block;
+      background: #27ae60;
+      color: #fff;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      vertical-align: middle;
+      margin-left: 6px;
+    }
+    .badge-no {
+      background: #95a5a6;
+    }
+    /* CAR-specific styles */
+    .car-page {
+      page-break-before: always;
+      margin-top: 50px;
+    }
+    .car-logo {
+      display: block;
+      width: 120px;
+      height: auto;
+      margin-bottom: 20px;
+    }
+    .car-header {
+      text-align: right;
+      font-size: 14px;
+      margin-bottom: 25px;
+      clear: both;
+    }
+    .car-section-title {
+      font-size: 12px;
+      margin-top: 25px;
+      border-bottom: 2px solid #000;
+      padding-bottom: 4px;
+    }
+    .car-row {
+      display: grid;
+      grid-template-columns: 1fr 2fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .car-line {
+      border-bottom: 1px dotted #000;
+      min-height: 16px;
+    }
+    .car-checkbox-group {
+      display: flex;
+      gap: 30px;
+      margin-top: 12px;
+    }
+    .car-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 15px;
+    }
+    .car-table, .car-table th, .car-table td {
+      border: 1px solid #000;
+    }
+    .car-table th, .car-table td {
+      padding: 6px;
+      min-height: 30px;
+      vertical-align: top;
+    }
+    .car-signature-line {
+      border-bottom: 1px solid #000;
+      width: 250px;
+      margin-top: 40px;
+    }
+    .page-break {
+      page-break-before: always;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>{{application.productName}}</h1>
+    <h2>Application Declaration &amp; Signature Document</h2>
+    <p><strong>Application ID:</strong> {{application.id}}</p>
+    <p><strong>Policy Number:</strong> {{application.policyNumber}}</p>
+    <p><strong>Submitted:</strong> {{application.submittedAt}}</p>
+    <p><strong>Status:</strong> {{application.status}}</p>
+  </div>
+
+  <!-- MAIN INSURED INFORMATION -->
+  <div class="section">
+    <h3>Main Insured Information</h3>
+    <div class="info-grid">
+      <div class="info-item">
+        <div class="info-label">Full Name</div>
+        <div class="info-value">{{applicant.identity_title}} {{applicant.identity_first_name}} {{applicant.identity_last_name}}</div>
+      </div>
+      <div class="info-item">
+        <div class="info-label">ID / Passport Number</div>
+        <div class="info-value">{{applicant.identity_id_number}}</div>
+      </div>
+      <div class="info-item">
+        <div class="info-label">Date of Birth</div>
+        <div class="info-value">{{applicant.identity_date_of_birth}}</div>
+      </div>
+      <div class="info-item">
+        <div class="info-label">Gender</div>
+        <div class="info-value">{{applicant.identity_sex}}</div>
+      </div>
+      <div class="info-item">
+        <div class="info-label">Mobile Number</div>
+        <div class="info-value">{{applicant.contact_mobile}}</div>
+      </div>
+      <div class="info-item">
+        <div class="info-label">Email Address</div>
+        <div class="info-value">{{applicant.contact_email}}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- COVER PLAN -->
+  <div class="section">
+    <h3>Coverage Details</h3>
+    <table>
+      <tr>
+        <td>Cover Plan:</td>
+        <td>
+          <strong>
+            {{#applicant.tcs_cover_myself}}Myself{{/applicant.tcs_cover_myself}}
+            {{^applicant.tcs_cover_myself}}
+              {{#applicant.setup_plan_cover_plan}}{{applicant.setup_plan_cover_plan}}{{/applicant.setup_plan_cover_plan}}
+            {{/applicant.tcs_cover_myself}}
+          </strong>
+        </td>
+      </tr>
+      {{#applicant.tcs_cover_myself}}
+      <tr>
+        <td>Self Cover Amount:</td>
+        <td><strong>{{applicant.setup_plan_self_cover_amount_formatted}}</strong></td>
+      </tr>
+      {{/applicant.tcs_cover_myself}}
+      <tr>
+        <td>Total Monthly Premium:</td>
+        <td><strong>{{applicant.review_quote_total_premium_formatted}}</strong></td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- DEPENDANTS -->
+  {{#applicant.has_dependants}}
+  <div class="section">
+    <h3>Dependants</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>First Name</th>
+          <th>Surname</th>
+          <th>ID Number</th>
+          <th>Date of Birth</th>
+          <th>Relationship</th>
+          <th>Gender</th>
+          <th>Cover Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#applicant.dependants_list}}
+        <tr>
+          <td style="font-weight:normal;">{{first_name}}</td>
+          <td style="font-weight:normal;">{{surname}}</td>
+          <td style="font-weight:normal;">{{id_number}}</td>
+          <td style="font-weight:normal;">{{date_of_birth}}</td>
+          <td style="font-weight:normal;">{{relationship_to_you}}</td>
+          <td style="font-weight:normal;">{{gender}}</td>
+          <td style="font-weight:normal;">{{cover_amount}}</td>
+        </tr>
+        {{/applicant.dependants_list}}
+      </tbody>
+    </table>
+  </div>
+  {{/applicant.has_dependants}}
+
+  <!-- OPTIONAL BENEFITS -->
+  <div class="section">
+    <h3>Optional Benefits</h3>
+    <table>
+      <tr>
+        <td>Family Supporter Benefit:</td>
+        <td>
+          {{#applicant.optional_benefits_main_family_supporter}}
+            <strong>Yes</strong> — {{applicant.optional_benefits_main_family_supporter_amount}}/month for {{applicant.optional_benefits_main_family_supporter_period}}
+          {{/applicant.optional_benefits_main_family_supporter}}
+          {{^applicant.optional_benefits_main_family_supporter}}
+            Not selected
+          {{/applicant.optional_benefits_main_family_supporter}}
+        </td>
+      </tr>
+      <tr>
+        <td>Waiver of Premium (WoP):</td>
+        <td>
+          {{#applicant.optional_benefits_main_premium_waiver}}
+            <strong>Yes</strong> — {{applicant.optional_benefits_main_premium_waiver_period}}
+          {{/applicant.optional_benefits_main_premium_waiver}}
+          {{^applicant.optional_benefits_main_premium_waiver}}
+            Not selected
+          {{/applicant.optional_benefits_main_premium_waiver}}
+        </td>
+      </tr>
+      <tr>
+        <td>Cashback Benefit:</td>
+        <td>
+          {{#applicant.optional_benefits_main_cashback}}
+            <strong>Yes</strong>
+          {{/applicant.optional_benefits_main_cashback}}
+          {{^applicant.optional_benefits_main_cashback}}
+            Not selected
+          {{/applicant.optional_benefits_main_cashback}}
+        </td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- PREVIOUS POLICY -->
+  {{#applicant.previous_policy_has_cancelled_previous_policy}}
+  <div class="section">
+    <h3>Previous Policy</h3>
+    <table>
+      <tr>
+        <td>Previous Insurer:</td>
+        <td>{{applicant.previous_policy_previous_insurer_name}}</td>
+      </tr>
+      <tr>
+        <td>Previous Policy Number:</td>
+        <td>{{applicant.previous_policy_previous_policy_number}}</td>
+      </tr>
+    </table>
+  </div>
+  {{/applicant.previous_policy_has_cancelled_previous_policy}}
+
+  <!-- PAYMENT / DEBIT ORDER -->
+  <div class="section">
+    <h3>Debit Order Details</h3>
+    <table>
+      <tr>
+        <td>Account Holder:</td>
+        <td>{{applicant.payment_account_holder}}</td>
+      </tr>
+      <tr>
+        <td>Source of Funds:</td>
+        <td>{{applicant.payment_source_of_funds}}</td>
+      </tr>
+      <tr>
+        <td>Bank:</td>
+        <td>{{applicant.payment_bank}}</td>
+      </tr>
+      <tr>
+        <td>Branch:</td>
+        <td>{{applicant.payment_branch}}</td>
+      </tr>
+      <tr>
+        <td>Account Number:</td>
+        <td>{{applicant.payment_account_number}}</td>
+      </tr>
+      <tr>
+        <td>Account Type:</td>
+        <td>{{applicant.payment_account_type}}</td>
+      </tr>
+      <tr>
+        <td>Preferred Deduction Date:</td>
+        <td>{{applicant.payment_deduction_date}}</td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- BENEFICIARY -->
+  {{#applicant.has_beneficiary}}
+  <div class="section">
+    <h3>Nominated Beneficiary</h3>
+    <table>
+      <tr>
+        <td>Beneficiary Name:</td>
+        <td>{{applicant.beneficiary_beneficiary_first_name}} {{applicant.beneficiary_beneficiary_last_name}}</td>
+      </tr>
+      <tr>
+        <td>ID Number:</td>
+        <td>{{applicant.beneficiary_beneficiary_id_number}}</td>
+      </tr>
+      <tr>
+        <td>Date of Birth:</td>
+        <td>{{applicant.beneficiary_beneficiary_date_of_birth}}</td>
+      </tr>
+      <tr>
+        <td>Relationship:</td>
+        <td>{{applicant.beneficiary_beneficiary_relationship}}</td>
+      </tr>
+    </table>
+  </div>
+  {{/applicant.has_beneficiary}}
+
+  <!-- CONSULTANT DETAILS -->
+  <div class="section">
+    <h3>Consultant Details</h3>
+    <div class="info-grid">
+      <div class="info-item">
+        <div class="info-label">Consultant Name</div>
+        <div class="info-value">{{applicant.agent_consultant_name}}</div>
+      </div>
+      <div class="info-item">
+        <div class="info-label">Staff Code</div>
+        <div class="info-value">{{applicant.agent_staff_code}}</div>
+      </div>
+      <div class="info-item">
+        <div class="info-label">Phone</div>
+        <div class="info-value">{{applicant.agent_consultant_phone}}</div>
+      </div>
+      <div class="info-item">
+        <div class="info-label">Email</div>
+        <div class="info-value">{{applicant.agent_consultant_email}}</div>
+      </div>
+      <div class="info-item">
+        <div class="info-label">NAMFISA Registered</div>
+        <div class="info-value">{{applicant.agent_namfisa_registered}}</div>
+      </div>
+      <div class="info-item">
+        <div class="info-label">NAMFISA License</div>
+        <div class="info-value">{{applicant.agent_namfisa_license}}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DECLARATION -->
+  <div class="section">
+    <h3>Declaration</h3>
+    <div class="declaration-text">
+      <p>I, the undersigned, hereby declare that:</p>
+      <ul>
+        <li>All information provided in this application is true, accurate, and complete to the best of my knowledge.</li>
+        <li>I understand that any false or misleading information may result in the rejection or cancellation of my policy.</li>
+        <li>I have read and understood the terms and conditions of the MyCover Funeral policy.</li>
+        <li>I authorize the insurer to verify the information provided and to collect any necessary data for underwriting purposes.</li>
+        <li>I consent to the processing of my personal data in accordance with applicable data protection laws.</li>
+        <li>I authorize the deduction of the monthly premium from the bank account stated above on the selected deduction date.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- APPLICANT SIGNATURE -->
+  <div class="section">
+    <h3>Applicant Signature</h3>
+    <div class="signature-box">
+      <h4>Main Insured / Applicant</h4>
+      {{{signatures.declaration_signature}}}
+      <div class="signature-date">
+        <strong>Signature Date:</strong> {{applicant.declaration_signature_date}}
+      </div>
+    </div>
+  </div>
+
+  <!-- CONSULTANT SIGNATURE -->
+  <div class="section">
+    <h3>Consultant Signature</h3>
+    <div class="signature-box">
+      <h4>Nedbank Consultant</h4>
+      {{#signatures.consultant_signature}}
+        {{{signatures.consultant_signature}}}
+      {{/signatures.consultant_signature}}
+      {{^signatures.consultant_signature}}
+        <p style="color: #999; font-style: italic;">No consultant signature provided</p>
+      {{/signatures.consultant_signature}}
+      <div class="signature-date">
+        <strong>Signature Date:</strong> {{applicant.consultant_signature_date}}
+      </div>
+    </div>
+  </div>
+
+  <!-- CLIENT ADVICE RECORD (CAR) - PAGE 1 -->
+  <div class="car-page">
+    <div style="overflow: auto; margin-bottom: 20px;">
+      <img style="float: left;" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAToAAAE5CAYAAAAA1uzyAAAACXBIWXMAAC4jAAAuIwF4pT92AAAQ40lEQVR4nO3dX4gd5RnH8ffETU2WSGJ6UEGCKUrTuywIvWrMcnohsUVXg0IqrVKPRSmitgmK/zYBQ6MJMVYiYlbQFFGqsfFCpTeb1Vz1QrJeRqwk5iaVNWarbKJGT5k4Rybpzu6ZM88787zP+/1AQEI4Z84c39/8zuy88zY6nY4DAMsW8O0CsI6gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACYR9ABMI+gA2AeQQfAPIIOgHkEHQDzCDoA5hF0AMwj6ACQdADMI+gAmEfQATCPoANgHkEHwDyCDoB5BB0A8wg6AOYRdADMI+gAmEfQATCPoANgHkEHwDyCDoB5BB0A8wg6AOYRdADMI+gAmEfQATCPoANgHkEHwDyCDoB5BB0A8wg6AOYRdADMI+gAmEfQATCPoANgHkEHwDyCDoB5BB0A8wg6AOYRdADMI+gAmEfQATCPoANgHkEHwDyCDoB5BB0A8wg6AOYRdADMI+gAmEfQATCPoANgHkEHwDyCDoB5BB0A8wg6AOYRdADMI+gAmEfQATCPoANgHkEHwDyCDoB5BB0A8wg6AOYRdADMI+gAmEfQATCPoANgHkEHwDyCDoB5BB0A8wg6AOYRdADMI+gAmEfQATCPoANgHkEHwDyCDoB5BB0A8wg6AOYRdADMI+gAmEfQATCPoANgHkEHwDyCDoB5BB0A8wg6AOYRdADMI+gAmEfQATCPoANgHkEHwDyCDoB5BB0A8wg6AOb9H67tOyTyldoMAAAAAElFTkSuQmCC" class="car-logo" alt="Nedbank Logo">
+    </div>
+    <div class="car-header">
+      <strong>CLIENT RECORD OF ADVICE<br>FOR INDIVIDUALS AND JURISTICS</strong>
+    </div>
+
+    <h2 class="car-section-title">CLIENT INFORMATION</h2>
+
+    <div class="car-checkbox-group">
+      <label><input type="checkbox"> New client</label>
+      <label><input type="checkbox"> Existing client</label>
+      <label>CIF Number: <span class="car-line" style="display:inline-block;width:120px;"></span></label>
+    </div>
+
+    <div class="car-row">
+      <div>Client name / Legal entity name:</div>
+      <div class="car-line">{{applicant.identity_title}} {{applicant.identity_first_name}} {{applicant.identity_last_name}}</div>
+    </div>
+
+    <div class="car-row">
+      <div>Email address:</div>
+      <div class="car-line">{{applicant.contact_email}}</div>
+    </div>
+
+    <h2 class="car-section-title">Individuals</h2>
+
+    <div class="car-row">
+      <div>Identity / Passport number:</div>
+      <div class="car-line">{{applicant.identity_id_number}}</div>
+    </div>
+
+    <div class="car-row">
+      <div>Monthly income (N$):</div>
+      <div class="car-line">{{applicant.employment_monthly_income}}</div>
+    </div>
+
+    <div class="car-row">
+      <div>Monthly expenditure (N$):</div>
+      <div class="car-line"></div>
+    </div>
+
+    <h2 class="car-section-title">THE FOLLOWING SECTION MUST BE COMPLETED IN FULL</h2>
+
+    <table class="car-table">
+      <tr>
+        <th>What are the client's needs?</th>
+        <th>Transactional</th>
+        <th>Investment &amp; Savings</th>
+        <th>Credit</th>
+        <th>Digital</th>
+        <th>Other</th>
+      </tr>
+      <tr>
+        <td></td>
+        <td></td>
+        <td></td>
+        <td></td>
+        <td></td>
+        <td style="text-align: center;">&#9745;</td>
+      </tr>
+      <tr>
+        <td colspan="6">Details: MyCover Funeral Insurance</td>
+      </tr>
+      <tr>
+        <td colspan="6">Which products were discussed with the client?<br><strong>NNLA MyCover Funeral — {{application.productName}}</strong></td>
+      </tr>
+      <tr>
+        <td colspan="6">Which products were chosen by the client?<br><strong>NNLA MyCover Funeral — {{application.productName}}</strong></td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- CLIENT ADVICE RECORD (CAR) - PAGE 2 -->
+  <div class="page-break">
+    <h2 class="car-section-title">DECLARATION BY INTERMEDIARY</h2>
+
+    <p>
+      I confirm that I have comprehensively and clearly discussed all appropriate
+      products with the client, based on their needs.
+    </p>
+
+    <div class="car-row">
+      <div>Signed at:</div>
+      <div class="car-line">Digital</div>
+    </div>
+
+    <div class="car-row">
+      <div>Date:</div>
+      <div class="car-line">{{applicant.consultant_signature_date}}</div>
+    </div>
+
+    <div class="car-row">
+      <div>Intermediary name:</div>
+      <div class="car-line">{{applicant.agent_consultant_name}}</div>
+    </div>
+
+    <div class="car-row">
+      <div>Employee number:</div>
+      <div class="car-line">{{applicant.agent_staff_code}}</div>
+    </div>
+
+    <div class="car-signature-line">
+      {{#signatures.consultant_signature}}
+        {{{signatures.consultant_signature}}}
+      {{/signatures.consultant_signature}}
+    </div>
+    <div>Signature of Intermediary</div>
+
+    <h2 class="car-section-title">DECLARATION BY CLIENT</h2>
+
+    <ul>
+      <li>The advisor showed their licence before rendering financial services.</li>
+      <li>I received product information including pricing, costs, features, benefits and terms.</li>
+      <li>This information was explained and understood.</li>
+      <li>The product(s) chosen meet my financial needs and objectives.</li>
+      <li>A complaints process and conflict of interest policy are available.</li>
+    </ul>
+
+    <div class="car-signature-line">
+      {{{signatures.declaration_signature}}}
+    </div>
+    <div>Signature of client</div>
+  </div>
+
+  <div class="footer">
+    <p><strong>Certificate ID:</strong> {{certificateId}}</p>
+    <p><strong>Generated:</strong> {{generatedAt}}</p>
+    <p>This document was generated automatically by the NedAccess Application System.</p>
+  </div>
+</body>
+</html>

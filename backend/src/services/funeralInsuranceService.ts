@@ -2,6 +2,9 @@ import axios, { AxiosInstance } from 'axios';
 import { v4 as uuidv4 } from 'uuid';
 import { getServiceConfig } from '../queries/apiConfigurations';
 import { logger } from '../utils/logger';
+import { logExternalApiCall } from './externalApiCallLogger';
+import { getPayloadTemplateJson } from './funeralPayloadTemplateCache';
+import { buildTemplateContext, resolveTemplateJson } from './payloadTemplateResolver';
 import type {
   MaximumDependentsResponse,
   CoverAmountRangesRequest,
@@ -29,6 +32,7 @@ class FuneralInsuranceService {
   private client: AxiosInstance;
   private config: Record<string, string> = {};
   private loaded = false;
+  private environment: string = 'QA';
 
   private refDataBase = '';
   private clientRefBase = '';
@@ -47,6 +51,7 @@ class FuneralInsuranceService {
     environment: string = 'QA'
   ): Promise<void> {
     this.config = await getServiceConfig(SERVICE_KEY, environment);
+    this.environment = environment;
     const base = this.config['BASE_URL'] || '';
     this.refDataBase = `${base}/wealthservices/insurancereferencedata/v2`;
     this.clientRefBase = `${base}/wealthservices/insuranceclientsreferencedata/v2`;
@@ -99,16 +104,163 @@ class FuneralInsuranceService {
     };
   }
 
+  private async request<T>(params: {
+    operation: string;
+    method: 'GET' | 'POST' | 'PUT';
+    url: string;
+    headers: Record<string, string>;
+    query?: Record<string, unknown>;
+    body?: unknown;
+    templateContext?: {
+      applicationId?: number;
+      params?: Record<string, unknown>;
+      body?: unknown;
+    };
+  }): Promise<T> {
+    const start = Date.now();
+    try {
+      const { operation, method, url, headers, query, body, templateContext } = params;
+      let data: unknown;
+      if (method === 'GET') {
+        const resp = await this.client.get(url, { headers, params: query });
+        data = resp.data;
+        await logExternalApiCall({
+          serviceKey: SERVICE_KEY,
+          environment: this.environment,
+          operation,
+          method,
+          url,
+          correlationId: headers['x-ned-transaction-id'],
+          query,
+          requestHeaders: headers,
+          statusCode: resp.status,
+          durationMs: Date.now() - start,
+          responseHeaders: resp.headers,
+          responseBody: resp.data,
+        });
+        return data as T;
+      }
+      if (method === 'POST') {
+        const templateJson = await getPayloadTemplateJson({
+          serviceKey: SERVICE_KEY,
+          environment: this.environment,
+          operation,
+        });
+
+        let requestBody: unknown = body;
+        if (templateJson) {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(templateJson);
+          } catch {
+            parsed = {};
+          }
+          const ctx = await buildTemplateContext({
+            applicationId: templateContext?.applicationId,
+            base: {
+              params: templateContext?.params ?? {},
+              body: templateContext?.body ?? body,
+            },
+          });
+          requestBody = resolveTemplateJson(parsed, ctx);
+        }
+
+        const resp = await this.client.post(url, requestBody, { headers, params: query });
+        data = resp.data;
+        await logExternalApiCall({
+          serviceKey: SERVICE_KEY,
+          environment: this.environment,
+          operation,
+          method,
+          url,
+          correlationId: headers['x-ned-transaction-id'],
+          query,
+          requestHeaders: headers,
+          requestBody: requestBody,
+          statusCode: resp.status,
+          durationMs: Date.now() - start,
+          responseHeaders: resp.headers,
+          responseBody: resp.data,
+        });
+        return data as T;
+      }
+      // PUT
+      const templateJson = await getPayloadTemplateJson({
+        serviceKey: SERVICE_KEY,
+        environment: this.environment,
+        operation,
+      });
+
+      let requestBody: unknown = body;
+      if (templateJson) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(templateJson);
+        } catch {
+          parsed = {};
+        }
+        const ctx = await buildTemplateContext({
+          applicationId: templateContext?.applicationId,
+          base: {
+            params: templateContext?.params ?? {},
+            body: templateContext?.body ?? body,
+          },
+        });
+        requestBody = resolveTemplateJson(parsed, ctx);
+      }
+
+      const resp = await this.client.put(url, requestBody, { headers, params: query });
+      data = resp.data;
+      await logExternalApiCall({
+        serviceKey: SERVICE_KEY,
+        environment: this.environment,
+        operation,
+        method,
+        url,
+        correlationId: headers['x-ned-transaction-id'],
+        query,
+        requestHeaders: headers,
+        requestBody: requestBody,
+        statusCode: resp.status,
+        durationMs: Date.now() - start,
+        responseHeaders: resp.headers,
+        responseBody: resp.data,
+      });
+      return data as T;
+    } catch (err: any) {
+      await logExternalApiCall({
+        serviceKey: SERVICE_KEY,
+        environment: this.environment,
+        operation: params.operation,
+        method: params.method,
+        url: params.url,
+        correlationId: params.headers['x-ned-transaction-id'],
+        query: params.query,
+        requestHeaders: params.headers,
+        requestBody: params.body,
+        statusCode: err?.response?.status ?? null,
+        durationMs: Date.now() - start,
+        responseHeaders: err?.response?.headers,
+        responseBody: err?.response?.data,
+        error: { message: err?.message, code: err?.code, data: err?.response?.data },
+      });
+      throw err;
+    }
+  }
+
   // ── 1. Maximum Dependents ──
 
   async getMaximumDependents(productId: string, isMMCovered: boolean): Promise<MaximumDependentsResponse> {
     this.ensureLoaded();
     const url = `${this.clientRefBase}/products/${productId}/maximumdependents`;
-    const { data } = await this.client.get(url, {
-      headers: this.buildHeaders(),
-      params: { isMMCovered },
+    const headers = this.buildHeaders();
+    return await this.request<MaximumDependentsResponse>({
+      operation: 'getMaximumDependents',
+      method: 'GET',
+      url,
+      headers,
+      query: { isMMCovered },
     });
-    return data as MaximumDependentsResponse;
   }
 
   // ── 2. Cover Amount Ranges ──
@@ -116,10 +268,15 @@ class FuneralInsuranceService {
   async getCoverAmountRanges(productId: string, payload: CoverAmountRangesRequest): Promise<CoverAmountRangesResponse> {
     this.ensureLoaded();
     const url = `${this.clientRefBase}/products/${productId}/coveramountranges`;
-    const { data } = await this.client.post(url, payload, {
-      headers: this.buildHeaders(),
+    const headers = this.buildHeaders();
+    return await this.request<CoverAmountRangesResponse>({
+      operation: 'getCoverAmountRanges',
+      method: 'POST',
+      url,
+      headers,
+      templateContext: { params: { productId }, body: payload },
+      body: payload,
     });
-    return data as CoverAmountRangesResponse;
   }
 
   // ── 3. Cover Amount Details ──
@@ -127,10 +284,15 @@ class FuneralInsuranceService {
   async getCoverAmountDetails(productId: string, idNumbers: string[]): Promise<CoverAmountDetailsResponse> {
     this.ensureLoaded();
     const url = `${this.clientRefBase}/products/${productId}/coveramountdetails`;
-    const { data } = await this.client.post(url, idNumbers, {
-      headers: this.buildHeaders(),
+    const headers = this.buildHeaders();
+    return await this.request<CoverAmountDetailsResponse>({
+      operation: 'getCoverAmountDetails',
+      method: 'POST',
+      url,
+      headers,
+      templateContext: { params: { productId }, body: idNumbers },
+      body: idNumbers,
     });
-    return data as CoverAmountDetailsResponse;
   }
 
   // ── 4. Policy Section Count ──
@@ -138,12 +300,16 @@ class FuneralInsuranceService {
   async getPolicySectionCount(productCategoryId: string, clientId: string): Promise<PolicySectionCountResponse> {
     this.ensureLoaded();
     const url = `${this.refDataBase}/products/${productCategoryId}/policysectioncounts`;
-    const { data } = await this.client.post(
+    const headers = this.buildHeaders();
+    return await this.request<PolicySectionCountResponse>({
+      operation: 'getPolicySectionCount',
+      method: 'POST',
       url,
-      { id: clientId },
-      { headers: this.buildHeaders(), params: this.defaultQueryParams() }
-    );
-    return data as PolicySectionCountResponse;
+      headers,
+      query: this.defaultQueryParams(),
+      templateContext: { params: { productCategoryId, clientId }, body: { id: clientId } },
+      body: { id: clientId },
+    });
   }
 
   // ── 5. Dependent List ──
@@ -151,10 +317,15 @@ class FuneralInsuranceService {
   async getDependentList(payload: DependentListRequest): Promise<DependentListResponse> {
     this.ensureLoaded();
     const url = `${this.clientRefBase}/products/dependentlists`;
-    const { data } = await this.client.post(url, payload, {
-      headers: this.buildHeaders(),
+    const headers = this.buildHeaders();
+    return await this.request<DependentListResponse>({
+      operation: 'getDependentList',
+      method: 'POST',
+      url,
+      headers,
+      templateContext: { body: payload },
+      body: payload,
     });
-    return data as DependentListResponse;
   }
 
   // ── 6. Generate Quote ──
@@ -162,10 +333,15 @@ class FuneralInsuranceService {
   async generateQuote(productCode: string, payload: GenerateQuoteRequest): Promise<GenerateQuoteResponse> {
     this.ensureLoaded();
     const url = `${this.quoteAdminBase}/policies/${productCode}`;
-    const { data } = await this.client.post(url, payload, {
-      headers: this.buildHeaders(),
+    const headers = this.buildHeaders();
+    return await this.request<GenerateQuoteResponse>({
+      operation: 'generateQuote',
+      method: 'POST',
+      url,
+      headers,
+      templateContext: { params: { productCode }, body: payload },
+      body: payload,
     });
-    return data as GenerateQuoteResponse;
   }
 
   // ── 7. Issue Policy ──
@@ -173,10 +349,15 @@ class FuneralInsuranceService {
   async issuePolicy(productCode: string, payload: IssuePolicyRequest): Promise<IssuePolicyResponse> {
     this.ensureLoaded();
     const url = `${this.issuePolicyBase}/quotes/${productCode}`;
-    const { data } = await this.client.post(url, payload, {
-      headers: this.buildHeaders(),
+    const headers = this.buildHeaders();
+    return await this.request<IssuePolicyResponse>({
+      operation: 'issuePolicy',
+      method: 'POST',
+      url,
+      headers,
+      templateContext: { params: { productCode }, body: payload },
+      body: payload,
     });
-    return data as IssuePolicyResponse;
   }
 
   // ── 8. Rejection Reasons ──
@@ -184,11 +365,14 @@ class FuneralInsuranceService {
   async getRejectionReasons(featureType: string = '1'): Promise<RejectionReasonsResponse> {
     this.ensureLoaded();
     const url = `${this.refDataBase}/products/${featureType}/rejectionreasons`;
-    const { data } = await this.client.get(url, {
-      headers: this.buildHeaders(),
-      params: this.defaultQueryParams(),
+    const headers = this.buildHeaders();
+    return await this.request<RejectionReasonsResponse>({
+      operation: 'getRejectionReasons',
+      method: 'GET',
+      url,
+      headers,
+      query: this.defaultQueryParams(),
     });
-    return data as RejectionReasonsResponse;
   }
 
   // ── 9. Get Banks ──
@@ -196,11 +380,14 @@ class FuneralInsuranceService {
   async getBanks(): Promise<GetBanksResponse> {
     this.ensureLoaded();
     const url = `${this.refDataBase}/products/banks`;
-    const { data } = await this.client.get(url, {
-      headers: this.buildHeaders(),
-      params: this.defaultQueryParams(),
+    const headers = this.buildHeaders();
+    return await this.request<GetBanksResponse>({
+      operation: 'getBanks',
+      method: 'GET',
+      url,
+      headers,
+      query: this.defaultQueryParams(),
     });
-    return data as GetBanksResponse;
   }
 
   // ── 10. Education Content ──
@@ -208,11 +395,14 @@ class FuneralInsuranceService {
   async getEducationContent(productId: string, type: 'quote' | 'claim' | 'admin'): Promise<EducationContentResponse> {
     this.ensureLoaded();
     const url = `${this.refDataBase}/products/${productId}/education/educationtypes/${type}`;
-    const { data } = await this.client.get(url, {
-      headers: this.buildHeaders(),
-      params: this.defaultQueryParams(),
+    const headers = this.buildHeaders();
+    return await this.request<EducationContentResponse>({
+      operation: 'getEducationContent',
+      method: 'GET',
+      url,
+      headers,
+      query: this.defaultQueryParams(),
     });
-    return data as EducationContentResponse;
   }
 
   // ── 11. Track Consent ──
@@ -220,11 +410,16 @@ class FuneralInsuranceService {
   async trackConsent(productId: string, type: string, payload: TrackConsentRequest): Promise<TrackConsentResponse> {
     this.ensureLoaded();
     const url = `${this.refDataBase}/products/${productId}/education/consents/${type}`;
-    const { data } = await this.client.put(url, payload, {
-      headers: this.buildHeaders(),
-      params: this.defaultQueryParams(),
+    const headers = this.buildHeaders();
+    return await this.request<TrackConsentResponse>({
+      operation: 'trackConsent',
+      method: 'PUT',
+      url,
+      headers,
+      query: this.defaultQueryParams(),
+      templateContext: { params: { productId, type }, body: payload },
+      body: payload,
     });
-    return data as TrackConsentResponse;
   }
 
   // ── 12. Client Details (ICON) ──
@@ -232,12 +427,15 @@ class FuneralInsuranceService {
   async getClientDetails(idNumber: string): Promise<ClientDetailsResponse> {
     this.ensureLoaded();
     const url = `${this.clientRefBase}/getclientdetails`;
-    const { data } = await this.client.post(
+    const headers = this.buildHeaders();
+    return await this.request<ClientDetailsResponse>({
+      operation: 'getClientDetails',
+      method: 'POST',
       url,
-      { idnumber: idNumber },
-      { headers: this.buildHeaders() }
-    );
-    return data as ClientDetailsResponse;
+      headers,
+      templateContext: { params: { idNumber }, body: { idnumber: idNumber } },
+      body: { idnumber: idNumber },
+    });
   }
 }
 

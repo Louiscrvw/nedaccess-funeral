@@ -43,6 +43,7 @@ export * as productSettings from './productSettings';
 export * as systemSettings from './systemSettings';
 export * as mobileHandoff from './mobileHandoff';
 export * as apiConfigurations from './apiConfigurations';
+export * as apiPayloadTemplates from './apiPayloadTemplates';
 // export * as profileKyc from './profileKyc'; // Removed - KYC uses normalized tables now
 
 

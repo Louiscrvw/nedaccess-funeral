@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
   Box, Tabs, Tab, Typography, Paper, Table, TableHead, TableRow, TableCell,
   TableBody, TableContainer, Button, TextField, Select, MenuItem, FormControl,
@@ -14,7 +14,8 @@ import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AdminLayout } from '../../components/AdminLayout';
-import { ApiConfigApi, FuneralApiTestApi } from '../../lib/api';
+import { ApiConfigApi, ExternalApiLogsApi, FuneralApiTestApi, FuneralPayloadTemplatesApi } from '../../lib/api';
+import { FUNERAL_ENDPOINTS } from '../../lib/funeralApiRegistry';
 
 // ── Types ──
 
@@ -57,20 +58,13 @@ interface EndpointDef {
   jsonField?: string;
 }
 
-const ENDPOINTS: EndpointDef[] = [
-  { name: 'getMaximumDependents', label: 'Maximum Dependents', method: 'GET', fields: ['productId', 'isMMCovered'] },
-  { name: 'getCoverAmountRanges', label: 'Cover Amount Ranges', method: 'POST', fields: ['productId'], jsonField: 'payload' },
-  { name: 'getCoverAmountDetails', label: 'Cover Amount Details', method: 'POST', fields: ['productId'], jsonField: 'idNumbers' },
-  { name: 'getPolicySectionCount', label: 'Policy Section Count', method: 'POST', fields: ['productCategoryId', 'clientId'] },
-  { name: 'getDependentList', label: 'Dependent List', method: 'POST', jsonField: 'payload' },
-  { name: 'generateQuote', label: 'Generate Quote', method: 'POST', fields: ['productCode'], jsonField: 'payload' },
-  { name: 'issuePolicy', label: 'Issue Policy', method: 'POST', fields: ['productCode'], jsonField: 'payload' },
-  { name: 'getRejectionReasons', label: 'Rejection Reasons', method: 'GET', fields: ['featureType'] },
-  { name: 'getBanks', label: 'Get Banks', method: 'GET' },
-  { name: 'getEducationContent', label: 'Education Content', method: 'GET', fields: ['productId', 'type'] },
-  { name: 'trackConsent', label: 'Track Consent', method: 'PUT', fields: ['productId', 'type'], jsonField: 'payload' },
-  { name: 'getClientDetails', label: 'Client Details', method: 'POST', fields: ['idNumber'] },
-];
+const ENDPOINTS: EndpointDef[] = FUNERAL_ENDPOINTS.map((e) => ({
+  name: e.operation,
+  label: e.label,
+  method: e.method,
+  fields: e.fields,
+  jsonField: e.jsonField,
+}));
 
 // ── Main Component ──
 
@@ -85,12 +79,243 @@ export default function ApiIntegrationsPage() {
           <Tabs value={tab} onChange={(_e, v) => setTab(v)}>
             <Tab label="Configuration" />
             <Tab label="API Testing" />
+            <Tab label="Payload Templates" />
+            <Tab label="Logs" />
           </Tabs>
         </Paper>
         {tab === 0 && <ConfigurationTab />}
         {tab === 1 && <ApiTestingTab />}
+        {tab === 2 && <PayloadTemplatesTab />}
+        {tab === 3 && <LogsTab />}
       </Box>
     </AdminLayout>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
+// Payload Templates Tab
+// ────────────────────────────────────────────────────────────
+
+type PayloadTemplateRow = {
+  id: number;
+  service_key: string;
+  environment: string;
+  operation: string;
+  template_json: string;
+  description?: string | null;
+  updated_by: string;
+  updated_at: string;
+};
+
+const TEMPLATE_BACKED_ENDPOINTS = FUNERAL_ENDPOINTS.filter((e) => e.templateBacked === true);
+
+function PayloadTemplatesTab() {
+  const qc = useQueryClient();
+  const [environment, setEnvironment] = useState<'QA' | 'PRODUCTION'>('QA');
+  const [operation, setOperation] = useState<string>(TEMPLATE_BACKED_ENDPOINTS[0]?.operation ?? 'generateQuote');
+  const [description, setDescription] = useState<string>('');
+  const [templateJson, setTemplateJson] = useState<string>('{}');
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const [previewApplicationId, setPreviewApplicationId] = useState<string>('');
+  const [previewResult, setPreviewResult] = useState<{ template: string; resolved: unknown } | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  const templatesQuery = useQuery({
+    queryKey: ['funeralPayloadTemplates', environment],
+    queryFn: async () => {
+      const { data } = await FuneralPayloadTemplatesApi.list(environment);
+      return (data as any)?.templates as PayloadTemplateRow[];
+    },
+  });
+
+  const currentTemplateRow = (templatesQuery.data ?? []).find((t) => t.operation === operation) ?? null;
+
+  // Keep editor in sync when operation/env changes or templates reload
+  // (but don't overwrite user edits while saving/previewing — only set from server snapshot)
+  const syncFromServer = useCallback(() => {
+    setSaveMessage(null);
+    setSaveError(null);
+    setPreviewResult(null);
+    setPreviewError(null);
+    setDescription(currentTemplateRow?.description ?? '');
+    setTemplateJson(currentTemplateRow?.template_json ?? '{}');
+  }, [currentTemplateRow?.description, currentTemplateRow?.template_json]);
+
+  useEffect(() => {
+    syncFromServer();
+  }, [syncFromServer, operation, environment, templatesQuery.data]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      // validate JSON client-side so we fail fast
+      JSON.parse(templateJson);
+      await FuneralPayloadTemplatesApi.upsert(environment, operation, templateJson, description || null);
+    },
+    onSuccess: () => {
+      setSaveError(null);
+      setSaveMessage('Saved.');
+      qc.invalidateQueries({ queryKey: ['funeralPayloadTemplates', environment] });
+    },
+    onError: (err: any) => {
+      setSaveMessage(null);
+      setSaveError(err?.response?.data?.message || err?.message || 'Failed to save template');
+    },
+  });
+
+  const previewMutation = useMutation({
+    mutationFn: async () => {
+      setPreviewResult(null);
+      setPreviewError(null);
+      const appId = Number(previewApplicationId);
+      if (!appId || Number.isNaN(appId)) {
+        throw new Error('Application ID is required for preview');
+      }
+      const { data } = await FuneralPayloadTemplatesApi.preview(environment, operation, appId);
+      return data as { template: string; resolved: unknown };
+    },
+    onSuccess: (data) => {
+      setPreviewError(null);
+      setPreviewResult(data);
+    },
+    onError: (err: any) => {
+      setPreviewResult(null);
+      setPreviewError(err?.response?.data?.message || err?.message || 'Failed to preview template');
+    },
+  });
+
+  return (
+    <Box>
+      <Stack direction="row" spacing={2} sx={{ mb: 2 }} alignItems="center">
+        <Typography variant="subtitle2">Environment:</Typography>
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={environment}
+          onChange={(_e, v) => v && setEnvironment(v)}
+        >
+          <ToggleButton value="QA">QA</ToggleButton>
+          <ToggleButton value="PRODUCTION">PRODUCTION</ToggleButton>
+        </ToggleButtonGroup>
+
+        <FormControl size="small" sx={{ minWidth: 260 }}>
+          <InputLabel>Operation</InputLabel>
+          <Select
+            value={operation}
+            label="Operation"
+            onChange={(e) => setOperation(String(e.target.value))}
+          >
+            {TEMPLATE_BACKED_ENDPOINTS.map((e) => (
+              <MenuItem key={e.operation} value={e.operation}>
+                {e.label} ({e.operation})
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+
+        <IconButton
+          onClick={() => qc.invalidateQueries({ queryKey: ['funeralPayloadTemplates'] })}
+          title="Refresh"
+        >
+          <RefreshIcon />
+        </IconButton>
+      </Stack>
+
+      {templatesQuery.isLoading && <CircularProgress size={24} />}
+      {templatesQuery.isError && <Alert severity="error">Failed to load templates</Alert>}
+
+      {(saveError || saveMessage) && (
+        <Alert severity={saveError ? 'error' : 'success'} sx={{ mb: 2 }} onClose={() => { setSaveError(null); setSaveMessage(null); }}>
+          {saveError ?? saveMessage}
+        </Alert>
+      )}
+
+      <Paper sx={{ p: 2, mb: 2 }}>
+        <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+          Template
+        </Typography>
+        <Divider sx={{ mb: 2 }} />
+
+        <TextField
+          label="Description (optional)"
+          size="small"
+          fullWidth
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          sx={{ mb: 2 }}
+        />
+
+        <TextField
+          label="templateJson (JSON with {{placeholders}})"
+          multiline
+          minRows={10}
+          maxRows={22}
+          fullWidth
+          value={templateJson}
+          onChange={(e) => setTemplateJson(e.target.value)}
+          sx={{ fontFamily: 'monospace', mb: 2 }}
+        />
+
+        <Stack direction="row" spacing={2} alignItems="center">
+          <Button
+            variant="contained"
+            disabled={saveMutation.isPending}
+            onClick={() => saveMutation.mutate()}
+          >
+            {saveMutation.isPending ? <CircularProgress size={18} /> : 'Save'}
+          </Button>
+          {currentTemplateRow && (
+            <Typography variant="caption" color="text.secondary">
+              Last updated {new Date(currentTemplateRow.updated_at).toLocaleString()} by {currentTemplateRow.updated_by}
+            </Typography>
+          )}
+        </Stack>
+      </Paper>
+
+      <Paper sx={{ p: 2 }}>
+        <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+          Preview (requires Application ID)
+        </Typography>
+        <Divider sx={{ mb: 2 }} />
+
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }} alignItems="center">
+          <TextField
+            size="small"
+            label="Application ID"
+            value={previewApplicationId}
+            onChange={(e) => setPreviewApplicationId(e.target.value)}
+            sx={{ width: { xs: '100%', sm: 220 } }}
+          />
+          <Button
+            variant="outlined"
+            disabled={previewMutation.isPending}
+            onClick={() => previewMutation.mutate()}
+          >
+            {previewMutation.isPending ? <CircularProgress size={18} /> : 'Preview'}
+          </Button>
+        </Stack>
+
+        {previewError && (
+          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setPreviewError(null)}>
+            {previewError}
+          </Alert>
+        )}
+
+        {previewResult && (
+          <Stack spacing={1.5}>
+            <Typography variant="subtitle2">Stored template</Typography>
+            <Box sx={{ maxHeight: 220, overflow: 'auto', bgcolor: '#1e1e1e', color: '#d4d4d4', borderRadius: 1, p: 1.5, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+              {previewResult.template}
+            </Box>
+            <Typography variant="subtitle2">Resolved payload</Typography>
+            <Box sx={{ maxHeight: 320, overflow: 'auto', bgcolor: '#1e1e1e', color: '#d4d4d4', borderRadius: 1, p: 1.5, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+              {JSON.stringify(previewResult.resolved, null, 2)}
+            </Box>
+          </Stack>
+        )}
+      </Paper>
+    </Box>
   );
 }
 
@@ -335,11 +560,58 @@ function ApiTestingTab() {
   const [testEnv, setTestEnv] = useState<'QA' | 'PRODUCTION'>('QA');
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [jsonValue, setJsonValue] = useState('{}');
+  const [templateJson, setTemplateJson] = useState<string | null>(null);
+  const [templateInfo, setTemplateInfo] = useState<{ updated_at: string; updated_by: string; description?: string | null } | null>(null);
+  const [previewApplicationId, setPreviewApplicationId] = useState<string>('');
+  const [previewResolved, setPreviewResolved] = useState<unknown | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [result, setResult] = useState<TestResult | null>(null);
   const [resultTab, setResultTab] = useState(0);
   const [history, setHistory] = useState<{ endpoint: string; ts: number; success: boolean; durationMs: number }[]>([]);
 
   const ep = ENDPOINTS.find((e) => e.name === selected)!;
+
+  const templatesQuery = useQuery({
+    queryKey: ['funeralPayloadTemplatesForTest', testEnv],
+    queryFn: async () => {
+      const { data } = await FuneralPayloadTemplatesApi.list(testEnv);
+      return (data as any)?.templates as PayloadTemplateRow[];
+    },
+  });
+
+  useEffect(() => {
+    const row = (templatesQuery.data ?? []).find((t) => t.operation === ep.name) ?? null;
+    if (row) {
+      setTemplateJson(row.template_json);
+      setTemplateInfo({ updated_at: row.updated_at, updated_by: row.updated_by, description: row.description });
+      // Prefill editor with template (placeholders visible) so tests are easy to iterate.
+      if (ep.jsonField) setJsonValue(row.template_json || '{}');
+    } else {
+      setTemplateJson(null);
+      setTemplateInfo(null);
+      setPreviewResolved(null);
+      setPreviewError(null);
+    }
+  }, [templatesQuery.data, ep.name, ep.jsonField]);
+
+  const previewMutation = useMutation({
+    mutationFn: async () => {
+      setPreviewResolved(null);
+      setPreviewError(null);
+      const appId = Number(previewApplicationId);
+      if (!appId || Number.isNaN(appId)) throw new Error('Application ID is required for preview');
+      const { data } = await FuneralPayloadTemplatesApi.preview(testEnv, ep.name, appId);
+      return data as { resolved: unknown };
+    },
+    onSuccess: (data) => {
+      setPreviewError(null);
+      setPreviewResolved((data as any)?.resolved ?? data);
+    },
+    onError: (err: any) => {
+      setPreviewResolved(null);
+      setPreviewError(err?.response?.data?.message || err?.message || 'Failed to preview template');
+    },
+  });
 
   const testMutation = useMutation({
     mutationFn: async () => {
@@ -356,6 +628,8 @@ function ApiTestingTab() {
       // JSON field
       if (ep.jsonField) {
         try {
+          // If a template exists, backend will ignore payload and use template-only.
+          // We still parse JSON so errors are surfaced while editing the template JSON.
           params[ep.jsonField] = JSON.parse(jsonValue);
         } catch {
           throw new Error(`Invalid JSON in ${ep.jsonField}`);
@@ -377,6 +651,11 @@ function ApiTestingTab() {
     setSelected(name);
     setFieldValues({});
     setJsonValue('{}');
+    setTemplateJson(null);
+    setTemplateInfo(null);
+    setPreviewApplicationId('');
+    setPreviewResolved(null);
+    setPreviewError(null);
     setResult(null);
   }, []);
 
@@ -424,6 +703,20 @@ function ApiTestingTab() {
           </Typography>
           <Divider sx={{ mb: 2 }} />
 
+          {templateJson && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              A payload template exists for <strong>{ep.name}</strong> in <strong>{testEnv}</strong>. The backend will use the template (template-only) when running this test.
+              {templateInfo && (
+                <>
+                  <br />
+                  <span style={{ opacity: 0.85 }}>
+                    Last updated {new Date(templateInfo.updated_at).toLocaleString()} by {templateInfo.updated_by}
+                  </span>
+                </>
+              )}
+            </Alert>
+          )}
+
           {/* Simple parameter fields */}
           {ep.fields && ep.fields.length > 0 && (
             <Stack spacing={1.5} sx={{ mb: 2 }}>
@@ -453,6 +746,33 @@ function ApiTestingTab() {
               onChange={(e) => setJsonValue(e.target.value)}
               sx={{ fontFamily: 'monospace', mb: 2 }}
             />
+          )}
+
+          {templateJson && (
+            <Paper variant="outlined" sx={{ p: 1.5, mb: 2 }}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems="center">
+                <TextField
+                  size="small"
+                  label="Preview Application ID"
+                  value={previewApplicationId}
+                  onChange={(e) => setPreviewApplicationId(e.target.value)}
+                  sx={{ width: { xs: '100%', sm: 220 } }}
+                />
+                <Button
+                  variant="outlined"
+                  disabled={previewMutation.isPending}
+                  onClick={() => previewMutation.mutate()}
+                >
+                  {previewMutation.isPending ? <CircularProgress size={18} /> : 'Preview Resolved'}
+                </Button>
+              </Stack>
+              {previewError && <Alert severity="error" sx={{ mt: 1.5 }} onClose={() => setPreviewError(null)}>{previewError}</Alert>}
+              {previewResolved != null && (
+                <Box sx={{ mt: 1.5, maxHeight: 240, overflow: 'auto', bgcolor: '#1e1e1e', color: '#d4d4d4', borderRadius: 1, p: 1.5, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                  {JSON.stringify(previewResolved as any, null, 2)}
+                </Box>
+              )}
+            </Paper>
           )}
 
           <Button
@@ -519,6 +839,254 @@ function ApiTestingTab() {
         )}
       </Box>
       </Box>
+    </Box>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
+// Logs Tab
+// ────────────────────────────────────────────────────────────
+
+function prettyJson(raw: string | null | undefined): string {
+  if (!raw) return '(none)';
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
+type ExternalApiLogRow = {
+  id: number;
+  created_at: string;
+  service_key: string;
+  environment: string;
+  operation: string;
+  method: string;
+  url: string;
+  correlation_id?: string | null;
+  application_id?: number | null;
+  actor_user_id?: string | null;
+  status_code?: number | null;
+  duration_ms?: number | null;
+  query_json?: string | null;
+  request_headers_json?: string | null;
+  request_body_json?: string | null;
+  response_headers_json?: string | null;
+  response_body_json?: string | null;
+  error_json?: string | null;
+};
+
+function LogsTab() {
+  const qc = useQueryClient();
+  const [environment, setEnvironment] = useState<'QA' | 'PRODUCTION'>('QA');
+  const [operation, setOperation] = useState('');
+  const [applicationId, setApplicationId] = useState('');
+  const [selectedRow, setSelectedRow] = useState<ExternalApiLogRow | null>(null);
+
+  const logsQuery = useQuery({
+    queryKey: ['externalApiLogs', environment, operation, applicationId],
+    queryFn: async () => {
+      const { data } = await ExternalApiLogsApi.list({
+        serviceKey: 'NEDBANK_FUNERAL',
+        environment,
+        operation: operation || undefined,
+        applicationId: applicationId || undefined,
+        limit: 200,
+        offset: 0,
+      });
+      return data as { rows: ExternalApiLogRow[]; total: number };
+    },
+  });
+
+  return (
+    <Box>
+      <Stack direction="row" spacing={2} sx={{ mb: 2 }} alignItems="center">
+        <Typography variant="subtitle2">Environment:</Typography>
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={environment}
+          onChange={(_e, v) => v && setEnvironment(v)}
+        >
+          <ToggleButton value="QA">QA</ToggleButton>
+          <ToggleButton value="PRODUCTION">PRODUCTION</ToggleButton>
+        </ToggleButtonGroup>
+
+        <TextField
+          size="small"
+          label="Operation (optional)"
+          value={operation}
+          onChange={(e) => setOperation(e.target.value)}
+          placeholder="e.g. generateQuote"
+          sx={{ minWidth: 220 }}
+        />
+        <TextField
+          size="small"
+          label="Application ID (optional)"
+          value={applicationId}
+          onChange={(e) => setApplicationId(e.target.value)}
+          sx={{ width: 180 }}
+        />
+
+        <IconButton
+          onClick={() => qc.invalidateQueries({ queryKey: ['externalApiLogs'] })}
+          title="Refresh"
+        >
+          <RefreshIcon />
+        </IconButton>
+      </Stack>
+
+      {logsQuery.isLoading && <CircularProgress size={24} />}
+      {logsQuery.isError && (
+        <Alert severity="error">Failed to load logs</Alert>
+      )}
+
+      {logsQuery.data && (
+        <TableContainer component={Paper}>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>Time</TableCell>
+                <TableCell>Op</TableCell>
+                <TableCell>Method</TableCell>
+                <TableCell>Status</TableCell>
+                <TableCell>Duration</TableCell>
+                <TableCell>App</TableCell>
+                <TableCell sx={{ maxWidth: 420 }}>URL</TableCell>
+                <TableCell align="right">Details</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {logsQuery.data.rows.map((r) => (
+                <TableRow key={r.id} hover>
+                  <TableCell>{new Date(r.created_at).toLocaleString()}</TableCell>
+                  <TableCell><strong>{r.operation}</strong></TableCell>
+                  <TableCell><Chip label={r.method} size="small" /></TableCell>
+                  <TableCell>
+                    {r.status_code != null
+                      ? <Chip label={String(r.status_code)} size="small" color={(r.status_code >= 400) ? 'error' : 'success'} />
+                      : '-'}
+                  </TableCell>
+                  <TableCell>{r.duration_ms != null ? `${r.duration_ms}ms` : '-'}</TableCell>
+                  <TableCell>{r.application_id ?? '-'}</TableCell>
+                  <TableCell sx={{ maxWidth: 420, wordBreak: 'break-all' }}>{r.url}</TableCell>
+                  <TableCell align="right">
+                    <IconButton size="small" onClick={() => setSelectedRow(r)}>
+                      <VisibilityIcon fontSize="small" />
+                    </IconButton>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {logsQuery.data.rows.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={8}>
+                    <Typography variant="body2" color="text.secondary">No logs found.</Typography>
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+
+      <Dialog open={!!selectedRow} onClose={() => setSelectedRow(null)} fullWidth maxWidth="lg">
+        <DialogTitle>
+          API Call Details — {selectedRow?.operation}
+          {selectedRow?.status_code != null && (
+            <Chip
+              label={selectedRow.status_code}
+              size="small"
+              color={selectedRow.status_code >= 400 ? 'error' : 'success'}
+              sx={{ ml: 1.5 }}
+            />
+          )}
+        </DialogTitle>
+        <DialogContent dividers>
+          {selectedRow && (
+            <Stack spacing={2}>
+              {/* Summary row */}
+              <Stack direction="row" spacing={3} flexWrap="wrap" useFlexGap>
+                <Typography variant="body2"><strong>Time:</strong> {new Date(selectedRow.created_at).toLocaleString()}</Typography>
+                <Typography variant="body2"><strong>Method:</strong> {selectedRow.method}</Typography>
+                <Typography variant="body2"><strong>Env:</strong> {selectedRow.environment}</Typography>
+                {selectedRow.duration_ms != null && (
+                  <Typography variant="body2"><strong>Duration:</strong> {selectedRow.duration_ms}ms</Typography>
+                )}
+                {selectedRow.application_id != null && (
+                  <Typography variant="body2"><strong>App ID:</strong> {selectedRow.application_id}</Typography>
+                )}
+                {selectedRow.correlation_id && (
+                  <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>
+                    <strong>Correlation:</strong> {selectedRow.correlation_id}
+                  </Typography>
+                )}
+              </Stack>
+
+              <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>
+                <strong>URL:</strong> {selectedRow.url}
+              </Typography>
+
+              <Divider />
+
+              {/* Query params */}
+              {selectedRow.query_json && (
+                <>
+                  <Typography variant="subtitle2">Query Parameters</Typography>
+                  <Box sx={{ maxHeight: 120, overflow: 'auto', bgcolor: '#1e1e1e', color: '#d4d4d4', borderRadius: 1, p: 1.5, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                    {prettyJson(selectedRow.query_json)}
+                  </Box>
+                </>
+              )}
+
+              {/* Request headers */}
+              {selectedRow.request_headers_json && (
+                <>
+                  <Typography variant="subtitle2">Request Headers (masked)</Typography>
+                  <Box sx={{ maxHeight: 160, overflow: 'auto', bgcolor: '#1e1e1e', color: '#d4d4d4', borderRadius: 1, p: 1.5, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                    {prettyJson(selectedRow.request_headers_json)}
+                  </Box>
+                </>
+              )}
+
+              {/* Request body */}
+              <Typography variant="subtitle2">Request Body (masked)</Typography>
+              <Box sx={{ maxHeight: 280, overflow: 'auto', bgcolor: '#1e1e1e', color: '#d4d4d4', borderRadius: 1, p: 1.5, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                {prettyJson(selectedRow.request_body_json)}
+              </Box>
+
+              {/* Response headers */}
+              {selectedRow.response_headers_json && (
+                <>
+                  <Typography variant="subtitle2">Response Headers</Typography>
+                  <Box sx={{ maxHeight: 120, overflow: 'auto', bgcolor: '#1e1e1e', color: '#d4d4d4', borderRadius: 1, p: 1.5, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                    {prettyJson(selectedRow.response_headers_json)}
+                  </Box>
+                </>
+              )}
+
+              {/* Response body */}
+              <Typography variant="subtitle2">Response Body (masked)</Typography>
+              <Box sx={{ maxHeight: 340, overflow: 'auto', bgcolor: '#1e1e1e', color: '#d4d4d4', borderRadius: 1, p: 1.5, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                {prettyJson(selectedRow.response_body_json)}
+              </Box>
+
+              {/* Error */}
+              {selectedRow.error_json && (
+                <>
+                  <Typography variant="subtitle2" color="error">Error</Typography>
+                  <Box sx={{ maxHeight: 200, overflow: 'auto', bgcolor: '#2d1515', color: '#f48fb1', borderRadius: 1, p: 1.5, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                    {prettyJson(selectedRow.error_json)}
+                  </Box>
+                </>
+              )}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setSelectedRow(null)}>Close</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

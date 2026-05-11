@@ -505,6 +505,26 @@ export async function updateUserRoles(
 }
 
 /**
+ * Disable a user account (admin action)
+ */
+export async function setUserDisabled(userId: string | number) {
+	return runQuery<any>(
+		'UPDATE users SET disabled_at = GETUTCDATE(), updated_at = GETUTCDATE() WHERE id = @0',
+		[userId]
+	);
+}
+
+/**
+ * Re-enable a disabled user account (admin action)
+ */
+export async function setUserEnabled(userId: string | number) {
+	return runQuery<any>(
+		'UPDATE users SET disabled_at = NULL, updated_at = GETUTCDATE() WHERE id = @0',
+		[userId]
+	);
+}
+
+/**
  * Get user by ID with roles
  * @param userId - User ID
  * @returns User row with id, email, roles

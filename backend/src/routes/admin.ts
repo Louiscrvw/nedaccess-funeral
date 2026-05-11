@@ -586,6 +586,79 @@ router.post('/users/:email/unlock', requireAuth, requireRole('admin'), idempoten
   }
 });
 
+// POST /admin/users/:userId/disable - Disable a user account
+router.post('/users/:userId/disable', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const userId = String(req.params.userId || '');
+    if (!userId) {
+      return res.status(400).json({ error: 'invalid_user_id' });
+    }
+
+    const adminUserId = String(req.user!.id);
+    if (userId === adminUserId) {
+      return res.status(400).json({ error: 'cannot_disable_self' });
+    }
+
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+    const userRows = await QUsers.findUserByIdWithHash(userId);
+    if (!userRows.length) {
+      return res.status(404).json({ error: 'user_not_found' });
+    }
+
+    await QUsers.setUserDisabled(userId);
+
+    await audit({
+      actorId: adminUserId,
+      action: 'user.disable',
+      resourceType: 'user',
+      resourceId: userId,
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, disabledBy: adminUserId },
+    });
+
+    return res.json({ ok: true, message: `User ${userId} has been disabled` });
+  } catch (err) {
+    logger.error('Disable user failed', { err, userId: req.user?.id, path: req.path });
+    return res.status(500).json({ error: 'disable_user_failed' });
+  }
+});
+
+// POST /admin/users/:userId/enable - Re-enable a disabled user account
+router.post('/users/:userId/enable', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const userId = String(req.params.userId || '');
+    if (!userId) {
+      return res.status(400).json({ error: 'invalid_user_id' });
+    }
+
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+    const userRows = await QUsers.findUserByIdWithHash(userId);
+    if (!userRows.length) {
+      return res.status(404).json({ error: 'user_not_found' });
+    }
+
+    await QUsers.setUserEnabled(userId);
+
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'user.enable',
+      resourceType: 'user',
+      resourceId: userId,
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, enabledBy: String(req.user!.id) },
+    });
+
+    return res.json({ ok: true, message: `User ${userId} has been enabled` });
+  } catch (err) {
+    logger.error('Enable user failed', { err, userId: req.user?.id, path: req.path });
+    return res.status(500).json({ error: 'enable_user_failed' });
+  }
+});
+
 // POST /admin/users/:userId/reset-password - Admin reset user password
 router.post('/users/:userId/reset-password', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   try {

@@ -129,6 +129,10 @@ echo "[REMOTE] Seeding signature templates"
 node dist/scripts/seedSignatureTemplates.js || {
   echo "[REMOTE] Signature template seeding failed (non-fatal)"
 }
+echo "[REMOTE] Seeding funeral TCS & Fixed signature templates"
+node dist/scripts/seedFuneralCoverSignatureTemplates.js || {
+  echo "[REMOTE] Funeral TCS/Fixed template seeding failed (non-fatal)"
+}
 echo "[REMOTE] Restarting PM2 apps (staging)"
 pm2 delete backend-staging >/dev/null 2>&1 || true
 pm2 delete ocr-worker-staging >/dev/null 2>&1 || true

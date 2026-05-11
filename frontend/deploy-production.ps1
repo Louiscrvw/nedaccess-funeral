@@ -11,6 +11,15 @@ $RemoteBase   = "/var/www/frontend-production"
 $ScriptDir = $PSScriptRoot
 Set-Location $ScriptDir
 
+# --- Safety Guard (Production) ---
+Write-Host "⚠️  You are about to deploy FRONTEND to PRODUCTION." -ForegroundColor Yellow
+Write-Host "    Target: $SshUser@$ServerIP" -ForegroundColor Yellow
+$confirm = Read-Host "Type DEPLOY-PROD to continue (anything else will abort)"
+if ($confirm -ne "DEPLOY-PROD") {
+  Write-Host "Aborted." -ForegroundColor Red
+  exit 1
+}
+
 # --- Build Phase (Local) ---
 Write-Host "Building application for PRODUCTION..." -ForegroundColor Green
 corepack enable | Out-Null

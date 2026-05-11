@@ -225,7 +225,8 @@ export async function listUsersForReport(params: {
 		SELECT u.id, u.email, u.cell_phone, u.roles, u.created_at,
 			${kycStatusExpr} AS kyc_status,
 			u.kyc_valid_until,
-			u.account_locked_until
+			u.account_locked_until,
+			u.disabled_at
 		${baseFrom}
 		${whereSql}
 		ORDER BY u.created_at DESC

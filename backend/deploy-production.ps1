@@ -11,6 +11,15 @@ $RemoteBase   = "/var/www/backend-production"
 $ScriptDir = $PSScriptRoot
 Set-Location $ScriptDir
 
+# --- Safety Guard (Production) ---
+Write-Host "⚠️  You are about to deploy BACKEND to PRODUCTION." -ForegroundColor Yellow
+Write-Host "    Target: $SshUser@$ServerIP" -ForegroundColor Yellow
+$confirm = Read-Host "Type DEPLOY-PROD to continue (anything else will abort)"
+if ($confirm -ne "DEPLOY-PROD") {
+  Write-Host "Aborted." -ForegroundColor Red
+  exit 1
+}
+
 # --- build (CI on your PC) ---
 corepack enable | Out-Null
 corepack prepare yarn@4.10.3 --activate | Out-Null
@@ -111,6 +120,10 @@ fi
 echo "[REMOTE] Syncing form dropdown values"
 node dist/scripts/loadAllProductsAndDropdowns.js || {
   echo "[REMOTE] Dropdown sync failed (non-fatal)"
+}
+echo "[REMOTE] Seeding funeral TCS & Fixed signature templates"
+node dist/scripts/seedFuneralCoverSignatureTemplates.js || {
+  echo "[REMOTE] Funeral TCS/Fixed template seeding failed (non-fatal)"
 }
 echo "[REMOTE] Restarting PM2 apps (production)"
 pm2 delete backend-production >/dev/null 2>&1 || true

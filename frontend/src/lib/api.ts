@@ -2007,6 +2007,8 @@ export const AdminApi = {
   resetUserPassword: (userId: number | string, body?: { sendEmail?: boolean; temporaryPassword?: string }) =>
     api.post(`/admin/users/${userId}/reset-password`, body || {}),
   unlockUser: (email: string) => api.post(`/admin/users/${encodeURIComponent(email)}/unlock`, {}),
+  disableUser: (userId: number | string) => api.post(`/admin/users/${userId}/disable`, {}),
+  enableUser: (userId: number | string) => api.post(`/admin/users/${userId}/enable`, {}),
 
   // Risk
   createRiskEvent: (body: any) => api.post('/admin/risk/events', body),
@@ -2618,6 +2620,33 @@ export const ApiConfigApi = {
 export const FuneralApiTestApi = {
   runTest: (endpoint: string, params: Record<string, unknown>, environment: string = 'QA') =>
     api.post('/admin/funeral-api-test', { endpoint, params, environment }),
+};
+
+/**
+ * Outbound external API call logs (admin)
+ */
+export const ExternalApiLogsApi = {
+  list: (params: {
+    serviceKey?: string;
+    environment?: string;
+    operation?: string;
+    applicationId?: number | string;
+    from?: string;
+    to?: string;
+    limit?: number;
+    offset?: number;
+  }) => api.get('/admin/external-api-logs', { params }),
+};
+
+/**
+ * Nedbank Funeral payload templates (admin)
+ */
+export const FuneralPayloadTemplatesApi = {
+  list: (environment: string) => api.get(`/admin/funeral-payload-templates/${environment}`),
+  upsert: (environment: string, operation: string, templateJson: string, description?: string | null) =>
+    api.put(`/admin/funeral-payload-templates/${environment}/${operation}`, { templateJson, description }),
+  preview: (environment: string, operation: string, applicationId: number | string) =>
+    api.post(`/admin/funeral-payload-templates/${environment}/${operation}/preview`, { applicationId }),
 };
 
 /**

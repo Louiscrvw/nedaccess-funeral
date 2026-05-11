@@ -40,6 +40,10 @@ export default function UsersPage() {
   const [selectedProductIds, setSelectedProductIds] = useState<number[]>([]);
   const [newUserProductIds, setNewUserProductIds] = useState<number[]>([]);
 
+  // Disable/enable dialog state
+  const [disableConfirmOpen, setDisableConfirmOpen] = useState(false);
+  const [selectedUserForDisable, setSelectedUserForDisable] = useState<{ id: number; email: string; isDisabled: boolean } | null>(null);
+
   // Bulk upload state
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkStep, setBulkStep] = useState<'upload' | 'preview' | 'results'>('upload');
@@ -150,6 +154,36 @@ export default function UsersPage() {
     },
     onSuccess: () => {
       query.refetch();
+    },
+  });
+
+  const disableUser = useMutation({
+    mutationFn: async (userId: number) => AdminApi.disableUser(userId),
+    onSuccess: () => {
+      setSuccess('User has been disabled.');
+      setError(null);
+      setDisableConfirmOpen(false);
+      setSelectedUserForDisable(null);
+      query.refetch();
+    },
+    onError: () => {
+      setError('Failed to disable user');
+      setSuccess(null);
+    },
+  });
+
+  const enableUser = useMutation({
+    mutationFn: async (userId: number) => AdminApi.enableUser(userId),
+    onSuccess: () => {
+      setSuccess('User has been re-enabled.');
+      setError(null);
+      setDisableConfirmOpen(false);
+      setSelectedUserForDisable(null);
+      query.refetch();
+    },
+    onError: () => {
+      setError('Failed to enable user');
+      setSuccess(null);
     },
   });
 
@@ -411,7 +445,9 @@ export default function UsersPage() {
                   </TableCell>
                   <TableCell>{u.created_at ? formatDateDMY(u.created_at) : '-'}</TableCell>
                   <TableCell>
-                    {u.account_locked_until && new Date(u.account_locked_until) > new Date() ? (
+                    {u.disabled_at ? (
+                      <Chip size="small" label="Disabled" color="default" />
+                    ) : u.account_locked_until && new Date(u.account_locked_until) > new Date() ? (
                       <Chip size="small" label="Locked" color="error" />
                     ) : (
                       <Chip size="small" label="Active" color="success" />
@@ -469,6 +505,33 @@ export default function UsersPage() {
                           onClick={() => unlockUser.mutate(u.email)}
                         >
                           Unlock
+                        </Button>
+                      )}
+                      {u.disabled_at ? (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="success"
+                          disabled={enableUser.isPending}
+                          onClick={() => {
+                            setSelectedUserForDisable({ id: u.id, email: u.email, isDisabled: true });
+                            setDisableConfirmOpen(true);
+                          }}
+                        >
+                          Enable
+                        </Button>
+                      ) : (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="warning"
+                          disabled={disableUser.isPending}
+                          onClick={() => {
+                            setSelectedUserForDisable({ id: u.id, email: u.email, isDisabled: false });
+                            setDisableConfirmOpen(true);
+                          }}
+                        >
+                          Disable
                         </Button>
                       )}
                     </Stack>
@@ -703,6 +766,45 @@ export default function UsersPage() {
               disabled={!selectedUserForRole || changeRoles.isPending || (selectedRole === 'ops' && selectedProductIds.length === 0)}
             >
               Update Role
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Disable / Enable Confirmation Dialog */}
+        <Dialog open={disableConfirmOpen} onClose={() => { setDisableConfirmOpen(false); setSelectedUserForDisable(null); }} fullWidth maxWidth="xs">
+          <DialogTitle>{selectedUserForDisable?.isDisabled ? 'Enable User' : 'Disable User'}</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              {error && <Alert severity="error">{error}</Alert>}
+              {selectedUserForDisable?.isDisabled ? (
+                <Typography variant="body2">
+                  Re-enable <strong>{selectedUserForDisable?.email}</strong>? They will be able to log in again immediately.
+                </Typography>
+              ) : (
+                <Alert severity="warning">
+                  <Typography variant="body2">
+                    Disable <strong>{selectedUserForDisable?.email}</strong>? Their active sessions will be rejected on the next request and they will not be able to log in until re-enabled.
+                  </Typography>
+                </Alert>
+              )}
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => { setDisableConfirmOpen(false); setSelectedUserForDisable(null); }}>Cancel</Button>
+            <Button
+              variant="contained"
+              color={selectedUserForDisable?.isDisabled ? 'success' : 'warning'}
+              disabled={disableUser.isPending || enableUser.isPending}
+              onClick={() => {
+                if (!selectedUserForDisable) return;
+                if (selectedUserForDisable.isDisabled) {
+                  enableUser.mutate(selectedUserForDisable.id);
+                } else {
+                  disableUser.mutate(selectedUserForDisable.id);
+                }
+              }}
+            >
+              {selectedUserForDisable?.isDisabled ? 'Enable User' : 'Disable User'}
             </Button>
           </DialogActions>
         </Dialog>

@@ -65,6 +65,8 @@ import featureFlags from './featureFlags';
 import funeral from './funeral';
 import adminApiConfigurations from './admin.apiConfigurations';
 import adminFuneralApiTest from './admin.funeralApiTest';
+import adminExternalApiLogs from './admin.externalApiLogs';
+import adminFuneralPayloadTemplates from './admin.funeralPayloadTemplates';
 
 const router = Router();
 
@@ -135,6 +137,8 @@ router.use('/', featureFlags);
 router.use('/funeral', funeral);
 router.use('/admin', adminApiConfigurations);
 router.use('/admin', adminFuneralApiTest);
+router.use('/admin', adminExternalApiLogs);
+router.use('/admin', adminFuneralPayloadTemplates);
 router.use('/admin', adminSecurityEvents);
 router.use('/admin/workflow', adminWorkflow);
 

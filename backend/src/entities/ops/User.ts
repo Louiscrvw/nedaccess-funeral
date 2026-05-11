@@ -53,6 +53,9 @@ export class User {
   @Column({ name: 'agent_number', type: 'varchar', length: 50, nullable: true })
   agentNumber!: string | null;
 
+  @Column({ name: 'disabled_at', type: 'datetime2', nullable: true })
+  disabledAt!: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'datetime2', default: () => 'GETUTCDATE()' })
   createdAt!: Date;
 

@@ -936,6 +936,46 @@ export async function generateSignatureDocuments(
         Object.assign(templateData.application, vafContext.application);
       }
 
+      // Inject funeral_cover_tcs computed fields
+      if (productKey === 'funeral_cover_tcs') {
+        const tcsDependantsList = (() => {
+          try {
+            const rows = JSON.parse(flattenedData.dependants_json || '[]');
+            return (rows as any[]).map((m: any) => ({
+              first_name: m.first_name || '',
+              surname: m.surname || '',
+              id_number: m.id_number || '',
+              date_of_birth: m.date_of_birth || '',
+              relationship_to_you: m.relationship_to_you || '',
+              gender: m.gender || '',
+              cover_amount: formatCurrency(m.cover_amount),
+            }));
+          } catch { return []; }
+        })();
+        const coverPlan = flattenedData.setup_plan_cover_plan || '';
+        Object.assign(templateData.applicant, {
+          dependants_list: tcsDependantsList,
+          has_dependants: tcsDependantsList.length > 0,
+          tcs_cover_myself: coverPlan === 'myself' || coverPlan === 'myself_and_dependants',
+          setup_plan_self_cover_amount_formatted: formatCurrency(flattenedData.setup_plan_self_cover_amount),
+          review_quote_total_premium_formatted: formatCurrency(flattenedData.review_quote_total_premium),
+          has_beneficiary: !!flattenedData.beneficiary_beneficiary_first_name,
+        });
+      }
+
+      // Inject funeral_fixed computed fields
+      if (productKey === 'funeral_fixed') {
+        const packageType = flattenedData.package_selection_package_type || '';
+        Object.assign(templateData.applicant, {
+          plan_is_30k: packageType === 'individual_30k',
+          plan_is_10k: packageType === 'individual_10k',
+          has_previous_policy: flattenedData.previous_policy_check_cancelled_previous_policy === 'yes',
+          debit_is_nedbank: flattenedData.debit_order_bank_type === 'nedbank',
+          debit_is_other: flattenedData.debit_order_bank_type === 'other',
+          has_beneficiary: !!flattenedData.beneficiary_beneficiary_name,
+        });
+      }
+
       // Debug: Log template data before rendering
       console.log('[SIGNATURE_DEBUG] Template data applicant keys with "signature":', 
         Object.keys(applicantData).filter(k => k.includes('signature')));
@@ -1158,6 +1198,46 @@ export async function previewSignatureDocument(
     const vafContext = buildVafContext(flattenedData, formData, applicantProfile, agentProfile, formatCurrency);
     Object.assign(templateData, vafContext);
     Object.assign(templateData.application, vafContext.application);
+  }
+
+  // Inject funeral_cover_tcs computed fields
+  if (productKey === 'funeral_cover_tcs') {
+    const tcsDependantsList = (() => {
+      try {
+        const rows = JSON.parse(flattenedData.dependants_json || '[]');
+        return (rows as any[]).map((m: any) => ({
+          first_name: m.first_name || '',
+          surname: m.surname || '',
+          id_number: m.id_number || '',
+          date_of_birth: m.date_of_birth || '',
+          relationship_to_you: m.relationship_to_you || '',
+          gender: m.gender || '',
+          cover_amount: formatCurrency(m.cover_amount),
+        }));
+      } catch { return []; }
+    })();
+    const coverPlan = flattenedData.setup_plan_cover_plan || '';
+    Object.assign(templateData.applicant, {
+      dependants_list: tcsDependantsList,
+      has_dependants: tcsDependantsList.length > 0,
+      tcs_cover_myself: coverPlan === 'myself' || coverPlan === 'myself_and_dependants',
+      setup_plan_self_cover_amount_formatted: formatCurrency(flattenedData.setup_plan_self_cover_amount),
+      review_quote_total_premium_formatted: formatCurrency(flattenedData.review_quote_total_premium),
+      has_beneficiary: !!flattenedData.beneficiary_beneficiary_first_name,
+    });
+  }
+
+  // Inject funeral_fixed computed fields
+  if (productKey === 'funeral_fixed') {
+    const packageType = flattenedData.package_selection_package_type || '';
+    Object.assign(templateData.applicant, {
+      plan_is_30k: packageType === 'individual_30k',
+      plan_is_10k: packageType === 'individual_10k',
+      has_previous_policy: flattenedData.previous_policy_check_cancelled_previous_policy === 'yes',
+      debit_is_nedbank: flattenedData.debit_order_bank_type === 'nedbank',
+      debit_is_other: flattenedData.debit_order_bank_type === 'other',
+      has_beneficiary: !!flattenedData.beneficiary_beneficiary_name,
+    });
   }
 
   // Debug: Log template data before rendering (same as generate function)

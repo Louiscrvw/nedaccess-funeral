@@ -89,6 +89,14 @@ export async function isClientEmailsEnabled(): Promise<boolean> {
 }
 
 /**
+ * Enable logging of outbound external API calls (Nedbank Funeral only) into the logs database.
+ * Defaults to false unless explicitly enabled in system_settings.external_api_logging_enabled.
+ */
+export async function isExternalApiLoggingEnabled(): Promise<boolean> {
+  return isFeatureEnabled('external_api_logging_enabled', false);
+}
+
+/**
  * Returns true if the given email is a default alias address assigned to clients
  * who have no real email. These addresses are internal-only and the client cannot
  * access them, so sending emails there is pointless.

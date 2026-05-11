@@ -84,11 +84,11 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
         });
       }
       
-      // SECURITY: Check if user account has been deleted
+      // SECURITY: Check if user account has been deleted or disabled
       try {
         if (!AppDataSource.isInitialized) await AppDataSource.initialize();
         const userCheck = await AppDataSource.query(
-          'SELECT TOP 1 deleted_at FROM users WHERE id = @0',
+          'SELECT TOP 1 deleted_at, disabled_at FROM users WHERE id = @0',
           [claims.sub]
         );
         
@@ -97,6 +97,14 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
           return res.status(401).json({ 
             error: 'account_deleted',
             message: 'This account has been deleted. Please contact support if you believe this is an error.'
+          });
+        }
+
+        if (userCheck[0].disabled_at !== null) {
+          logger.warn('Attempt to use token for disabled user', { userId: claims.sub });
+          return res.status(401).json({
+            error: 'account_disabled',
+            message: 'Your account has been disabled. Please contact support for assistance.',
           });
         }
       } catch (err) {
