@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import {
   Box, Tabs, Tab, Typography, Paper, Table, TableHead, TableRow, TableCell,
-  TableBody, TableContainer, Button, TextField, Select, MenuItem, FormControl,
+  TableBody, TableContainer, TablePagination, Button, TextField, Select, MenuItem, FormControl,
   InputLabel, IconButton, Dialog, DialogTitle, DialogContent, DialogActions,
   Chip, Alert, CircularProgress, Stack, ToggleButton, ToggleButtonGroup, Divider,
   Accordion, AccordionSummary, AccordionDetails, Radio, RadioGroup, FormControlLabel,
@@ -877,23 +877,31 @@ type ExternalApiLogRow = {
   error_json?: string | null;
 };
 
+const LOGS_PAGE_SIZE = 25;
+
 function LogsTab() {
   const qc = useQueryClient();
   const [environment, setEnvironment] = useState<'QA' | 'PRODUCTION'>('QA');
   const [operation, setOperation] = useState('');
   const [applicationId, setApplicationId] = useState('');
+  const [page, setPage] = useState(0);
   const [selectedRow, setSelectedRow] = useState<ExternalApiLogRow | null>(null);
 
+  // Reset to first page when filters change
+  const handleEnvironmentChange = (_e: any, v: any) => { if (v) { setEnvironment(v); setPage(0); } };
+  const handleOperationChange = (e: React.ChangeEvent<HTMLInputElement>) => { setOperation(e.target.value); setPage(0); };
+  const handleApplicationIdChange = (e: React.ChangeEvent<HTMLInputElement>) => { setApplicationId(e.target.value); setPage(0); };
+
   const logsQuery = useQuery({
-    queryKey: ['externalApiLogs', environment, operation, applicationId],
+    queryKey: ['externalApiLogs', environment, operation, applicationId, page],
     queryFn: async () => {
       const { data } = await ExternalApiLogsApi.list({
         serviceKey: 'NEDBANK_FUNERAL',
         environment,
         operation: operation || undefined,
         applicationId: applicationId || undefined,
-        limit: 200,
-        offset: 0,
+        limit: LOGS_PAGE_SIZE,
+        offset: page * LOGS_PAGE_SIZE,
       });
       return data as { rows: ExternalApiLogRow[]; total: number };
     },
@@ -907,7 +915,7 @@ function LogsTab() {
           size="small"
           exclusive
           value={environment}
-          onChange={(_e, v) => v && setEnvironment(v)}
+          onChange={handleEnvironmentChange}
         >
           <ToggleButton value="QA">QA</ToggleButton>
           <ToggleButton value="PRODUCTION">PRODUCTION</ToggleButton>
@@ -917,7 +925,7 @@ function LogsTab() {
           size="small"
           label="Operation (optional)"
           value={operation}
-          onChange={(e) => setOperation(e.target.value)}
+          onChange={handleOperationChange}
           placeholder="e.g. generateQuote"
           sx={{ minWidth: 220 }}
         />
@@ -925,12 +933,12 @@ function LogsTab() {
           size="small"
           label="Application ID (optional)"
           value={applicationId}
-          onChange={(e) => setApplicationId(e.target.value)}
+          onChange={handleApplicationIdChange}
           sx={{ width: 180 }}
         />
 
         <IconButton
-          onClick={() => qc.invalidateQueries({ queryKey: ['externalApiLogs'] })}
+          onClick={() => { setPage(0); qc.invalidateQueries({ queryKey: ['externalApiLogs'] }); }}
           title="Refresh"
         >
           <RefreshIcon />
@@ -943,51 +951,61 @@ function LogsTab() {
       )}
 
       {logsQuery.data && (
-        <TableContainer component={Paper}>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>Time</TableCell>
-                <TableCell>Op</TableCell>
-                <TableCell>Method</TableCell>
-                <TableCell>Status</TableCell>
-                <TableCell>Duration</TableCell>
-                <TableCell>App</TableCell>
-                <TableCell sx={{ maxWidth: 420 }}>URL</TableCell>
-                <TableCell align="right">Details</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {logsQuery.data.rows.map((r) => (
-                <TableRow key={r.id} hover>
-                  <TableCell>{new Date(r.created_at).toLocaleString()}</TableCell>
-                  <TableCell><strong>{r.operation}</strong></TableCell>
-                  <TableCell><Chip label={r.method} size="small" /></TableCell>
-                  <TableCell>
-                    {r.status_code != null
-                      ? <Chip label={String(r.status_code)} size="small" color={(r.status_code >= 400) ? 'error' : 'success'} />
-                      : '-'}
-                  </TableCell>
-                  <TableCell>{r.duration_ms != null ? `${r.duration_ms}ms` : '-'}</TableCell>
-                  <TableCell>{r.application_id ?? '-'}</TableCell>
-                  <TableCell sx={{ maxWidth: 420, wordBreak: 'break-all' }}>{r.url}</TableCell>
-                  <TableCell align="right">
-                    <IconButton size="small" onClick={() => setSelectedRow(r)}>
-                      <VisibilityIcon fontSize="small" />
-                    </IconButton>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {logsQuery.data.rows.length === 0 && (
+        <Paper>
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
                 <TableRow>
-                  <TableCell colSpan={8}>
-                    <Typography variant="body2" color="text.secondary">No logs found.</Typography>
-                  </TableCell>
+                  <TableCell>Time</TableCell>
+                  <TableCell>Op</TableCell>
+                  <TableCell>Method</TableCell>
+                  <TableCell>Status</TableCell>
+                  <TableCell>Duration</TableCell>
+                  <TableCell>App</TableCell>
+                  <TableCell sx={{ maxWidth: 420 }}>URL</TableCell>
+                  <TableCell align="right">Details</TableCell>
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
+              </TableHead>
+              <TableBody>
+                {logsQuery.data.rows.map((r) => (
+                  <TableRow key={r.id} hover>
+                    <TableCell>{new Date(r.created_at).toLocaleString()}</TableCell>
+                    <TableCell><strong>{r.operation}</strong></TableCell>
+                    <TableCell><Chip label={r.method} size="small" /></TableCell>
+                    <TableCell>
+                      {r.status_code != null
+                        ? <Chip label={String(r.status_code)} size="small" color={(r.status_code >= 400) ? 'error' : 'success'} />
+                        : '-'}
+                    </TableCell>
+                    <TableCell>{r.duration_ms != null ? `${r.duration_ms}ms` : '-'}</TableCell>
+                    <TableCell>{r.application_id ?? '-'}</TableCell>
+                    <TableCell sx={{ maxWidth: 420, wordBreak: 'break-all' }}>{r.url}</TableCell>
+                    <TableCell align="right">
+                      <IconButton size="small" onClick={() => setSelectedRow(r)}>
+                        <VisibilityIcon fontSize="small" />
+                      </IconButton>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {logsQuery.data.rows.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={8}>
+                      <Typography variant="body2" color="text.secondary">No logs found.</Typography>
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+          <TablePagination
+            component="div"
+            count={logsQuery.data.total}
+            page={page}
+            onPageChange={(_e, newPage) => setPage(newPage)}
+            rowsPerPage={LOGS_PAGE_SIZE}
+            rowsPerPageOptions={[LOGS_PAGE_SIZE]}
+          />
+        </Paper>
       )}
 
       <Dialog open={!!selectedRow} onClose={() => setSelectedRow(null)} fullWidth maxWidth="lg">

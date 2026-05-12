@@ -111,6 +111,82 @@
     },
 
     {
+      "key": "debit_order",
+      "title": "Debit Order Details",
+      "description": "Please select the bank account you'd like us to debit for your funeral cover.",
+      "fields": [
+        {
+          "key": "bank_type",
+          "label": "Bank Account Type",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "funeral_fixed_bank_type",
+          "defaultValue": "nedbank"
+        },
+        {
+          "key": "nedbank_account_number",
+          "label": "Nedbank Account Number",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "nedbank" }
+            ]
+          }
+        },
+        {
+          "key": "other_bank_name",
+          "label": "Bank Name",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "bank_name",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "other" }
+            ]
+          }
+        },
+        {
+          "key": "other_bank_account_number",
+          "label": "Account Number",
+          "type": "alphanumeric",
+          "required": true,
+          "userside": true,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "other" }
+            ]
+          }
+        },
+        {
+          "key": "other_bank_account_name",
+          "label": "Account Holder Name",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "maxLength": 100,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "other" }
+            ]
+          }
+        },
+        {
+          "key": "payment_date",
+          "label": "Payment Date",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "funeral_fixed_payment_dates",
+          "helpText": "Select the date on which money is normally paid into your account to avoid missed premiums."
+        }
+      ]
+    },
+
+    {
       "key": "review_quote",
       "title": "Review Your Quote",
       "description": "Review your policy details before accepting.",
@@ -190,82 +266,6 @@
           "required": true,
           "userside": true,
           "defaultValue": false
-        }
-      ]
-    },
-
-    {
-      "key": "debit_order",
-      "title": "Debit Order Details",
-      "description": "Please select the bank account you'd like us to debit for your funeral cover.",
-      "fields": [
-        {
-          "key": "bank_type",
-          "label": "Bank Account Type",
-          "type": "dropdown",
-          "required": true,
-          "userside": true,
-          "optionsCategory": "funeral_fixed_bank_type",
-          "defaultValue": "nedbank"
-        },
-        {
-          "key": "nedbank_account_number",
-          "label": "Nedbank Account Number",
-          "type": "text",
-          "required": true,
-          "userside": true,
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "nedbank" }
-            ]
-          }
-        },
-        {
-          "key": "other_bank_name",
-          "label": "Bank Name",
-          "type": "dropdown",
-          "required": true,
-          "userside": true,
-          "optionsCategory": "bank_name",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "other" }
-            ]
-          }
-        },
-        {
-          "key": "other_bank_account_number",
-          "label": "Account Number",
-          "type": "alphanumeric",
-          "required": true,
-          "userside": true,
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "other" }
-            ]
-          }
-        },
-        {
-          "key": "other_bank_account_name",
-          "label": "Account Holder Name",
-          "type": "text",
-          "required": true,
-          "userside": true,
-          "maxLength": 100,
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "other" }
-            ]
-          }
-        },
-        {
-          "key": "payment_date",
-          "label": "Payment Date",
-          "type": "dropdown",
-          "required": true,
-          "userside": true,
-          "optionsCategory": "funeral_fixed_payment_dates",
-          "helpText": "Select the date on which money is normally paid into your account to avoid missed premiums."
         }
       ]
     },

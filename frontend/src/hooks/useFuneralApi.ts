@@ -40,19 +40,18 @@ export interface UseFuneralApiReturn {
   funeralMaxDependents: number | null;
   funeralMaxDependentsLoading: boolean;
   funeralPolicySections: any[] | null;
-  funeralDepRelationshipOptionsByRow: Record<number, Array<{ value: string; label: string }>>;
   funeralDependentErrors: string[];
 
   // Consent field keys used in JSX onClick
   FUNERAL_EDUCATION_CONSENT_KEY: string;
   FUNERAL_EDUCATION_CONSENT_AT_KEY: string;
 
-  // Callbacks passed to child components
-  handleDependantCellSaved: (params: {
-    rowIndex: number;
-    fieldKey: string;
-    row: Record<string, any>;
-  }) => void;
+  // Async validation called on "Add Dependant" press before committing the row
+  validateDependantRow: (
+    row: Record<string, any>,
+    existingRows: Record<string, any>[],
+    editIndex?: number | null,
+  ) => Promise<string | null>;
 
   // Called in handleFieldChange when a signature field is completed
   trackFuneralConsent: (idNumber: string) => void;
@@ -108,16 +107,10 @@ export function useFuneralApi({
   const [funeralEducation, setFuneralEducation] = useState<any | null>(null);
   const [funeralEducationLoading, setFuneralEducationLoading] = useState<boolean>(false);
   const [funeralDependentErrors, setFuneralDependentErrors] = useState<string[]>([]);
-  const [funeralDepRelationshipOptionsByRow, setFuneralDepRelationshipOptionsByRow] = useState<
-    Record<number, Array<{ value: string; label: string }>>
-  >({});
-
   // ── Refs (prevent duplicate fetches) ────────────────────────────────────
   const funeralEducationFetchedRef = useRef<boolean>(false);
   const funeralPolicySectionFetchedRef = useRef<string | null>(null);
   const funeralMaxDepsFetchKeyRef = useRef<string | null>(null);
-  const funeralDependentListDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const funeralCoverRangesDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Education consent keys ───────────────────────────────────────────────
   // TCS stores under setup_plan.*; Fixed (no setup_plan) stores under privacy_consent.*.
@@ -159,12 +152,18 @@ export function useFuneralApi({
   }, []);
 
   const mapRowCategoryToNedbank = useCallback((row: any): string | null => {
-    const raw = row?.category_all || row?.category_restricted || row?.category;
+    const raw =
+      row?.category_all ||
+      row?.category_restricted ||
+      row?.category ||
+      row?.relationship_to_you;
     if (!raw) return null;
     return String(raw);
   }, []);
 
   // ── 3a. EducationContent — once when form step opens ────────────────────
+  // NOTE: Nedbank type 'quote' = educational content shown during the quoting flow
+  // (not a price quote). Other types are 'claim' and 'admin'.
   useEffect(() => {
     if (!isOnFormStep || !applicationId || !active) return;
     if (funeralEducationFetchedRef.current) return;
@@ -293,124 +292,6 @@ export function useFuneralApi({
     return null;
   }, [funeralRejectionReasons]);
 
-  // ── handleDependantCellSaved ─────────────────────────────────────────────
-  const handleDependantCellSaved = useCallback(
-    (params: { rowIndex: number; fieldKey: string; row: Record<string, any> }) => {
-      if (!active) return;
-
-      const { rowIndex, fieldKey, row } = params;
-      const triggers = ['category_all', 'category_restricted', 'category', 'date_of_birth', 'gender'];
-      if (!triggers.includes(fieldKey)) return;
-
-      const category = mapRowCategoryToNedbank(row);
-      const age = ageFromDob(row?.date_of_birth);
-      const gender = mapGenderFieldToNedbankCode(row?.gender);
-
-      const coverPlan =
-        formData?.['setup_plan.cover_plan'] || formData?.['package_selection.package_type'];
-      const isMMCovered = coverPlan ? coverPlan !== 'dependants_only' : true;
-      const mainMemberCoverAmount = Number(
-        formData?.['setup_plan.self_cover_amount'] || formData?.['self_cover_amount'] || 0
-      );
-
-      // CoverAmountRanges — fire when category changes
-      if (
-        (fieldKey === 'category_all' ||
-          fieldKey === 'category_restricted' ||
-          fieldKey === 'category') &&
-        category
-      ) {
-        if (funeralCoverRangesDebounceRef.current)
-          clearTimeout(funeralCoverRangesDebounceRef.current);
-        funeralCoverRangesDebounceRef.current = setTimeout(() => {
-          const payload: any = {
-            categoryType: [category],
-            mainMemberCoverAmount: mainMemberCoverAmount || 0,
-            dependentAge: age ?? 30,
-            dependentsCount: 1,
-          };
-          FuneralApi.coverAmountRanges(epcProductId, payload)
-            .then(({ data }) => {
-              const ranges = data?.coverAmountRanges ?? data?.data ?? null;
-              if (ranges) {
-                logger.info('FUNERAL_API', 'CoverAmountRanges loaded', {
-                  rowIndex,
-                  category,
-                  count: Array.isArray(ranges) ? ranges.length : 0,
-                });
-              }
-            })
-            .catch((err) => {
-              logger.warn('FUNERAL_API', 'CoverAmountRanges failed (non-blocking)', {
-                error: err?.message,
-              });
-            });
-        }, 400);
-      }
-
-      // DependentList — fire only when category + DOB + gender are ALL present
-      if (category && age != null && gender) {
-        if (funeralDependentListDebounceRef.current)
-          clearTimeout(funeralDependentListDebounceRef.current);
-        funeralDependentListDebounceRef.current = setTimeout(() => {
-          const payload: any = {
-            productId: epcProductId,
-            categoryType: category,
-            age,
-            gender,
-            isMMCovered,
-          };
-          FuneralApi.dependentList(payload)
-            .then(({ data }) => {
-              const list = data?.dependentList ?? data?.data ?? null;
-              if (Array.isArray(list)) {
-                const opts = list
-                  .map((entry: any) => {
-                    const value = String(
-                      entry?.relationshipCode ?? entry?.value ?? entry
-                    ).trim();
-                    const label = String(
-                      entry?.relationshipDescription ?? entry?.label ?? value
-                    ).trim();
-                    return value ? { value, label: label || value } : null;
-                  })
-                  .filter(Boolean) as Array<{ value: string; label: string }>;
-
-                if (opts.length) {
-                  setFuneralDepRelationshipOptionsByRow((prev) => ({
-                    ...prev,
-                    [rowIndex]: opts,
-                  }));
-                  logger.info('FUNERAL_API', 'DependentList loaded', {
-                    rowIndex,
-                    count: opts.length,
-                  });
-                }
-                setFuneralDependentErrors([]);
-              } else if (data?.errors) {
-                setFuneralDependentErrors(data.errors);
-              }
-            })
-            .catch((err) => {
-              logger.warn('FUNERAL_API', 'DependentList failed (non-blocking)', {
-                error: err?.message,
-              });
-            });
-        }, 400);
-      }
-    },
-    [
-      active,
-      epcProductId,
-      formData?.['setup_plan.cover_plan'],
-      formData?.['package_selection.package_type'],
-      formData?.['setup_plan.self_cover_amount'],
-      formData?.['self_cover_amount'],
-      mapRowCategoryToNedbank,
-      ageFromDob,
-      mapGenderFieldToNedbankCode,
-    ]
-  );
 
   // ── trackFuneralConsent ──────────────────────────────────────────────────
   const trackFuneralConsent = useCallback(
@@ -424,6 +305,109 @@ export function useFuneralApi({
     },
     [active, epcProductId]
   );
+
+  // ── validateDependantRow ─────────────────────────────────────────────────
+  /**
+   * Called on "Add Dependant" press. Fetches Nedbank constraints for the
+   * selected category and validates age range + max count before committing.
+   * Returns a user-facing error string, or null if the row is valid.
+   * Never throws — API failures are non-blocking (returns null).
+   */
+  const validateDependantRow = useCallback(async (
+    row: Record<string, any>,
+    existingRows: Record<string, any>[],
+    editIndex: number | null = null,
+  ): Promise<string | null> => {
+    if (!active) return null;
+
+    const category = mapRowCategoryToNedbank(row);
+    const age = ageFromDob(row?.date_of_birth);
+    const gender = mapGenderFieldToNedbankCode(row?.gender);
+    if (!category || age == null || !gender) return null;
+
+    const coverPlan =
+      formData?.['setup_plan.cover_plan'] || formData?.['package_selection.package_type'];
+    const isMMCovered = coverPlan ? coverPlan !== 'dependants_only' : true;
+    const mmCoverAmount = Number(
+      formData?.['setup_plan.self_cover_amount'] || formData?.['self_cover_amount'] || 0
+    );
+    const enteredCoverAmount = Number(row?.cover_amount ?? 0);
+
+    try {
+      const [depListResp, rangesResp] = await Promise.all([
+        FuneralApi.dependentList({
+          productId: epcProductId,
+          categoryType: category,
+          age,
+          gender,
+          isMMCovered,
+        }),
+        FuneralApi.coverAmountRanges(epcProductId, {
+          categoryType: [category],
+          mainMemberCoverAmount: mmCoverAmount,
+          dependentAge: age,
+          dependentsCount: 1,
+        }),
+      ]);
+
+      // ── dependentList: age range + max count ─────────────────────────────
+      const depResultCode = depListResp.data?.resultSet?.resultCode ?? 'R00';
+      const depResultDesc = depListResp.data?.resultSet?.resultDescription ?? '';
+      if (depResultCode !== 'R00') {
+        // Nedbank explicitly rejected this combination — surface the message
+        return depResultDesc || `${category} dependant is not valid for the entered age (${age})`;
+      }
+
+      const depItems: any[] = depListResp.data?.data ?? [];
+      const depEntry = depItems.find(
+        (e: any) => String(e.relationCategory ?? '').toLowerCase() === category.toLowerCase()
+      );
+
+      if (depEntry) {
+        if (age < depEntry.ageRangeMin || age > depEntry.ageRangeMax) {
+          return `${depEntry.relationCategory} dependant age must be between ${depEntry.ageRangeMin} and ${depEntry.ageRangeMax} years (calculated age: ${age})`;
+        }
+        const existingCount = existingRows.filter((r, idx) => {
+          if (editIndex !== null && idx === editIndex) return false;
+          return String(mapRowCategoryToNedbank(r) ?? '').toLowerCase() === category.toLowerCase();
+        }).length;
+        if (existingCount >= depEntry.maxCountsAllowed) {
+          return `You can only add ${depEntry.maxCountsAllowed} ${depEntry.relationCategory} dependant(s)`;
+        }
+      }
+
+      // ── coverAmountRanges: min/max cover amount ───────────────────────────
+      const rangesResultCode = rangesResp.data?.resultSet?.resultCode ?? 'R00';
+      const rangesResultDesc = rangesResp.data?.resultSet?.resultDescription ?? '';
+      if (rangesResultCode !== 'R00') {
+        return rangesResultDesc || `Cover amount is not valid for a ${category} dependant`;
+      }
+
+      const ranges: any[] = rangesResp.data?.coverAmountRanges ?? rangesResp.data?.data ?? [];
+      const rangeEntry = ranges.find(
+        (r: any) =>
+          String(r.dependentType ?? r.categoryType ?? '').toLowerCase() === category.toLowerCase()
+      );
+      if (rangeEntry && enteredCoverAmount > 0) {
+        const minCover = Number(rangeEntry.minCoverAmount ?? rangeEntry.minimumCoverAmount ?? 0);
+        const maxCover = Number(rangeEntry.maxCoverAmount ?? rangeEntry.maximumCoverAmount ?? Infinity);
+        if (enteredCoverAmount < minCover) {
+          return `Minimum cover amount for ${category} is N$${minCover.toLocaleString()}`;
+        }
+        if (enteredCoverAmount > maxCover) {
+          return `Maximum cover amount for ${category} is N$${maxCover.toLocaleString()}`;
+        }
+        if (enteredCoverAmount % 1000 !== 0) {
+          return `Cover amount for ${category} must be in multiples of N$1,000 (e.g. N$${(Math.round(enteredCoverAmount / 1000) * 1000).toLocaleString()})`;
+        }
+      }
+
+      return null;
+    } catch (err: any) {
+      logger.warn('FUNERAL_API', 'validateDependantRow failed (non-blocking)', { error: err?.message });
+      return null;
+    }
+  }, [active, epcProductId, formData, mapRowCategoryToNedbank, ageFromDob, mapGenderFieldToNedbankCode]);
 
   // ── issueFuneralPolicy ───────────────────────────────────────────────────
   const issueFuneralPolicy = useCallback(async (): Promise<boolean> => {
@@ -469,11 +453,10 @@ export function useFuneralApi({
     funeralMaxDependents,
     funeralMaxDependentsLoading,
     funeralPolicySections,
-    funeralDepRelationshipOptionsByRow,
     funeralDependentErrors,
     FUNERAL_EDUCATION_CONSENT_KEY,
     FUNERAL_EDUCATION_CONSENT_AT_KEY,
-    handleDependantCellSaved,
+    validateDependantRow,
     trackFuneralConsent,
     issueFuneralPolicy,
   };

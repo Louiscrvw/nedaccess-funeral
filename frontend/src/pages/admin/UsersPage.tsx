@@ -3,12 +3,18 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { AdminApi, AuthApi, type BulkUploadResponse } from '../../lib/api';
-import { Box, Typography, Paper, Stack, TextField, Button, MenuItem, Table, TableHead, TableRow, TableCell, TableBody, Pagination, Dialog, DialogTitle, DialogContent, DialogActions, Alert, TableContainer, Chip, FormControlLabel, Checkbox, RadioGroup, Radio, FormControl, FormLabel, Select, OutlinedInput, type SelectChangeEvent, LinearProgress, Tooltip } from '@mui/material';
+import { Box, Typography, Paper, Stack, TextField, Button, MenuItem, Table, TableHead, TableRow, TableCell, TableBody, Pagination, Dialog, DialogTitle, DialogContent, DialogActions, Alert, TableContainer, Chip, FormControlLabel, Checkbox, RadioGroup, Radio, FormControl, FormLabel, Select, OutlinedInput, type SelectChangeEvent, LinearProgress, Tooltip, IconButton, Menu, ListItemIcon, ListItemText, Divider } from '@mui/material';
 import { formatDateDMY } from '../../lib/date';
 import { useAuthStore } from '../../app/auth';
 import Papa from 'papaparse';
 import CloudUploadIcon from '@mui/icons-material/CloudUpload';
 import DownloadIcon from '@mui/icons-material/Download';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import ManageAccountsIcon from '@mui/icons-material/ManageAccounts';
+import LockResetIcon from '@mui/icons-material/LockReset';
+import LockOpenIcon from '@mui/icons-material/LockOpen';
+import BlockIcon from '@mui/icons-material/Block';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 
 export default function UsersPage() {
   const navigate = useNavigate();
@@ -39,6 +45,9 @@ export default function UsersPage() {
   // Product visibility for OPS users
   const [selectedProductIds, setSelectedProductIds] = useState<number[]>([]);
   const [newUserProductIds, setNewUserProductIds] = useState<number[]>([]);
+
+  // Per-row action menu
+  const [actionMenu, setActionMenu] = useState<{ el: HTMLElement; user: any; userRoles: string[] } | null>(null);
 
   // Disable/enable dialog state
   const [disableConfirmOpen, setDisableConfirmOpen] = useState(false);
@@ -418,7 +427,7 @@ export default function UsersPage() {
                 <TableCell>Status</TableCell>
                 <TableCell>KYC Status</TableCell>
                 <TableCell>KYC Valid Until</TableCell>
-                <TableCell>Actions</TableCell>
+                <TableCell align="center" sx={{ width: 48 }}>Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -457,84 +466,15 @@ export default function UsersPage() {
                     <Chip size="small" label={(u.kycStatus || u.kyc_status || '-')} color={String(u.kycStatus || u.kyc_status).startsWith('ACTIVE') ? 'success' : 'secondary' } />
                   </TableCell>
                   <TableCell>{u.kycValidUntil || u.kyc_valid_until ? formatDateDMY(u.kycValidUntil || u.kyc_valid_until) : '-'}</TableCell>
-                  <TableCell>
-                    <Stack direction="row" spacing={1} flexWrap="wrap">
-                      <Button 
-                        size="small" 
-                        variant="outlined" 
-                        onClick={async () => {
-                          setSelectedUserForRole({ id: u.id, email: u.email, roles: userRoles });
-                          // Take first role as primary (or default to 'user')
-                          const primaryRole = userRoles.length > 0 ? userRoles[0] : 'user';
-                          setSelectedRole(primaryRole);
-                          
-                          // If OPS user, fetch current product access
-                          if (primaryRole === 'ops') {
-                            try {
-                              const access = await AdminApi.getUserProductAccess(u.id);
-                              setSelectedProductIds(access.data.products.map((a: any) => a.product_id));
-                            } catch (err) {
-                              setSelectedProductIds([]);
-                            }
-                          } else {
-                            setSelectedProductIds([]);
-                          }
-                          
-                          setRoleChangeOpen(true);
-                        }}
+                  <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
+                    <Tooltip title="Actions">
+                      <IconButton
+                        size="small"
+                        onClick={(e) => setActionMenu({ el: e.currentTarget, user: u, userRoles })}
                       >
-                        Change Role
-                      </Button>
-                      <Button 
-                        size="small" 
-                        variant="outlined" 
-                        onClick={() => {
-                          setSelectedUserId(u.id);
-                          setResetPasswordOpen(true);
-                          setResetResult(null);
-                        }}
-                      >
-                        Reset Password
-                      </Button>
-                      {u.account_locked_until && new Date(u.account_locked_until) > new Date() && (
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          color="error"
-                          disabled={unlockUser.isPending}
-                          onClick={() => unlockUser.mutate(u.email)}
-                        >
-                          Unlock
-                        </Button>
-                      )}
-                      {u.disabled_at ? (
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          color="success"
-                          disabled={enableUser.isPending}
-                          onClick={() => {
-                            setSelectedUserForDisable({ id: u.id, email: u.email, isDisabled: true });
-                            setDisableConfirmOpen(true);
-                          }}
-                        >
-                          Enable
-                        </Button>
-                      ) : (
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          color="warning"
-                          disabled={disableUser.isPending}
-                          onClick={() => {
-                            setSelectedUserForDisable({ id: u.id, email: u.email, isDisabled: false });
-                            setDisableConfirmOpen(true);
-                          }}
-                        >
-                          Disable
-                        </Button>
-                      )}
-                    </Stack>
+                        <MoreVertIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
                   </TableCell>
                 </TableRow>
               );})}
@@ -769,6 +709,94 @@ export default function UsersPage() {
             </Button>
           </DialogActions>
         </Dialog>
+
+        {/* Per-row actions dropdown menu */}
+        <Menu
+          anchorEl={actionMenu?.el}
+          open={Boolean(actionMenu)}
+          onClose={() => setActionMenu(null)}
+          transformOrigin={{ horizontal: 'right', vertical: 'top' }}
+          anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
+        >
+          <MenuItem
+            onClick={async () => {
+              if (!actionMenu) return;
+              const { user: u, userRoles } = actionMenu;
+              setActionMenu(null);
+              setSelectedUserForRole({ id: u.id, email: u.email, roles: userRoles });
+              const primaryRole = userRoles.length > 0 ? userRoles[0] : 'user';
+              setSelectedRole(primaryRole);
+              if (primaryRole === 'ops') {
+                try {
+                  const access = await AdminApi.getUserProductAccess(u.id);
+                  setSelectedProductIds(access.data.products.map((a: any) => a.product_id));
+                } catch {
+                  setSelectedProductIds([]);
+                }
+              } else {
+                setSelectedProductIds([]);
+              }
+              setRoleChangeOpen(true);
+            }}
+          >
+            <ListItemIcon><ManageAccountsIcon fontSize="small" /></ListItemIcon>
+            <ListItemText>Change Role</ListItemText>
+          </MenuItem>
+
+          <MenuItem
+            onClick={() => {
+              if (!actionMenu) return;
+              setSelectedUserId(actionMenu.user.id);
+              setResetPasswordOpen(true);
+              setResetResult(null);
+              setActionMenu(null);
+            }}
+          >
+            <ListItemIcon><LockResetIcon fontSize="small" /></ListItemIcon>
+            <ListItemText>Reset Password</ListItemText>
+          </MenuItem>
+
+          {actionMenu?.user.account_locked_until && new Date(actionMenu.user.account_locked_until) > new Date() && (
+            <MenuItem
+              onClick={() => {
+                if (!actionMenu) return;
+                unlockUser.mutate(actionMenu.user.email);
+                setActionMenu(null);
+              }}
+            >
+              <ListItemIcon><LockOpenIcon fontSize="small" color="error" /></ListItemIcon>
+              <ListItemText sx={{ color: 'error.main' }}>Unlock Account</ListItemText>
+            </MenuItem>
+          )}
+
+          <Divider />
+
+          {actionMenu?.user.disabled_at ? (
+            <MenuItem
+              onClick={() => {
+                if (!actionMenu) return;
+                setSelectedUserForDisable({ id: actionMenu.user.id, email: actionMenu.user.email, isDisabled: true });
+                setDisableConfirmOpen(true);
+                setActionMenu(null);
+              }}
+            >
+              <ListItemIcon><CheckCircleOutlineIcon fontSize="small" color="success" /></ListItemIcon>
+              <ListItemText sx={{ color: 'success.main' }}>Enable User</ListItemText>
+            </MenuItem>
+          ) : (
+            <MenuItem
+              onClick={() => {
+                if (!actionMenu) return;
+                setSelectedUserForDisable({ id: actionMenu.user.id, email: actionMenu.user.email, isDisabled: false });
+                setDisableConfirmOpen(true);
+                setActionMenu(null);
+              }}
+            >
+              <ListItemIcon><BlockIcon fontSize="small" color="warning" /></ListItemIcon>
+              <ListItemText sx={{ color: 'warning.main' }}>Disable User</ListItemText>
+            </MenuItem>
+          )}
+        </Menu>
 
         {/* Disable / Enable Confirmation Dialog */}
         <Dialog open={disableConfirmOpen} onClose={() => { setDisableConfirmOpen(false); setSelectedUserForDisable(null); }} fullWidth maxWidth="xs">

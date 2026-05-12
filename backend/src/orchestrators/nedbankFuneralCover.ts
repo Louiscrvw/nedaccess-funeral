@@ -367,7 +367,10 @@ export class NedbankFuneralCoverOrchestrator extends BaseOrchestrator {
    * Handles repeater field structure: setup_plan.dependants[0].field_name
    */
   private extractDependantsFromFormData(formData: Record<string, any>): Array<{
+    dependantId: string;
     idNumber?: string;
+    title?: string;
+    initials?: string;
     firstName?: string;
     surname?: string;
     category: string;
@@ -390,7 +393,10 @@ export class NedbankFuneralCoverOrchestrator extends BaseOrchestrator {
     indices.forEach(index => {
       const prefix = `setup_plan.dependants[${index}]`;
       dependants.push({
+        dependantId: formData[`${prefix}.dependant_id`] || `DEPENDENT${index + 1}`,
         idNumber: formData[`${prefix}.id_number`],
+        title: formData[`${prefix}.title`],
+        initials: formData[`${prefix}.initials`],
         firstName: formData[`${prefix}.first_name`],
         surname: formData[`${prefix}.surname`],
         category: formData[`${prefix}.category`],

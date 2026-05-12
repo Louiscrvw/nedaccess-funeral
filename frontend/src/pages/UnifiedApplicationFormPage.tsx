@@ -424,6 +424,7 @@ function RepeaterEditor({
   onCellSaved,
   dynamicOptions,
   minItems,
+  onValidateDependant,
 }: { 
   applicationId: string | number; 
   sectionKey: string; 
@@ -439,6 +440,8 @@ function RepeaterEditor({
   dynamicOptions?: Record<number, Record<string, Array<{ value: string; label: string }>>>;
   /** Minimum number of rows that must remain; delete is disabled when at this limit. */
   minItems?: number;
+  /** Async validation called on Add/Update press before committing; returns error string or null. */
+  onValidateDependant?: (row: Record<string, any>, existingRows: Record<string, any>[], editIndex: number | null) => Promise<string | null>;
 }) {
   const methods = useForm();
   const { control, reset, getValues, setValue, watch } = methods as any;
@@ -446,6 +449,7 @@ function RepeaterEditor({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveOk, setSaveOk] = useState<string | null>(null);
+  const [saveLoading, setSaveLoading] = useState(false);
   const [savedRows, setSavedRows] = useState<any[]>(Array.isArray(initialItems) ? initialItems : []);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const [editIndex, setEditIndex] = useState<number | null>(null);
@@ -943,6 +947,16 @@ function RepeaterEditor({
                                 ...(field.readonly === true ? { readOnly: true } : {}),
                               },
                             }}
+                            onChange={(e) => {
+                              controllerField.onChange(e);
+                              if (onCellSaved) {
+                                const rowIndex = editIndex !== null ? editIndex : savedRows.length;
+                                const currentData = getValues(`${sectionKey}Editor`) || {};
+                                try {
+                                  onCellSaved({ rowIndex, fieldKey: field.key, row: { ...currentData, [field.key]: e.target.value } });
+                                } catch (e) {}
+                              }
+                            }}
                           />
                         )}
                       />
@@ -991,11 +1005,8 @@ function RepeaterEditor({
                             control={control}
                             defaultValue=""
                             render={({ field: controllerField }) => {
-                              // When editing an existing row, surface any per-row
-                              // dynamic options (e.g. cover amounts driven by relationship).
-                              const rowDyn = editIndex !== null
-                                ? dynamicOptions?.[editIndex]?.[field.key]
-                                : undefined;
+                              const targetRow = editIndex !== null ? editIndex : savedRows.length;
+                              const rowDyn = dynamicOptions?.[targetRow]?.[field.key];
                               const fieldForRender = rowDyn && rowDyn.length > 0
                                 ? { ...field, options: rowDyn, optionsCategory: undefined }
                                 : field;
@@ -1003,7 +1014,16 @@ function RepeaterEditor({
                                 <DropdownField
                                   field={fieldForRender}
                                   value={controllerField.value}
-                                  onChange={controllerField.onChange}
+                                  onChange={(newValue) => {
+                                    controllerField.onChange(newValue);
+                                    if (onCellSaved) {
+                                      const rowIndex = editIndex !== null ? editIndex : savedRows.length;
+                                      const currentData = getValues(`${sectionKey}Editor`) || {};
+                                      try {
+                                        onCellSaved({ rowIndex, fieldKey: field.key, row: { ...currentData, [field.key]: newValue } });
+                                      } catch (e) {}
+                                    }
+                                  }}
                                   disabled={field.readonly === true}
                                 />
                               );
@@ -1097,37 +1117,66 @@ function RepeaterEditor({
                       return;
                     }
 
-                    setSaveError(null);
-                    let committedRowIndex: number;
-                    if (editIndex !== null) {
-                      update(editIndex, coerced);
-                      const next = [...(savedRows || items.map((x: any) => x))];
-                      next[editIndex] = coerced;
-                      setSavedRows(next);
-                      hasLocalEdits.current = true;
-                      committedRowIndex = editIndex;
-                    } else {
-                      append(coerced);
-                      const next = [...(savedRows || items.map((x: any) => x)), coerced];
-                      setSavedRows(next);
-                      hasLocalEdits.current = true;
-                      committedRowIndex = next.length - 1;
-                    }
-                    if (onCellSaved) {
-                      // Notify per field so consumers can debounce / dedupe their API calls
-                      // off whichever fields they actually care about.
-                      for (const k of Object.keys(coerced)) {
-                        try {
-                          onCellSaved({ rowIndex: committedRowIndex, fieldKey: k, row: coerced });
-                        } catch (e) {
-                          logger.warn('REPEATER_EDITOR', 'onCellSaved (commit) failed', { error: (e as Error).message });
+                    const commitRow = () => {
+                      // Auto-assign a stable sequential ID for dependant rows
+                      const rowToCommit = sectionKey === 'dependants'
+                        ? {
+                            ...coerced,
+                            dependant_id: editIndex !== null
+                              ? (savedRows[editIndex]?.dependant_id || `DEPENDENT${editIndex + 1}`)
+                              : `DEPENDENT${savedRows.length + 1}`,
+                          }
+                        : coerced;
+
+                      let committedRowIndex: number;
+                      if (editIndex !== null) {
+                        update(editIndex, rowToCommit);
+                        const next = [...(savedRows || items.map((x: any) => x))];
+                        next[editIndex] = rowToCommit;
+                        setSavedRows(next);
+                        hasLocalEdits.current = true;
+                        committedRowIndex = editIndex;
+                      } else {
+                        append(rowToCommit);
+                        const next = [...(savedRows || items.map((x: any) => x)), rowToCommit];
+                        setSavedRows(next);
+                        hasLocalEdits.current = true;
+                        committedRowIndex = next.length - 1;
+                      }
+                      if (onCellSaved) {
+                        for (const k of Object.keys(rowToCommit)) {
+                          try {
+                            onCellSaved({ rowIndex: committedRowIndex, fieldKey: k, row: rowToCommit });
+                          } catch (e) {
+                            logger.warn('REPEATER_EDITOR', 'onCellSaved (commit) failed', { error: (e as Error).message });
+                          }
                         }
                       }
+                      setSaveError(null);
+                      setValue(`${sectionKey}Editor`, {});
+                      setEditIndex(null);
+                    };
+
+                    if (onValidateDependant) {
+                      setSaveLoading(true);
+                      onValidateDependant(coerced, savedRows, editIndex)
+                        .then((err) => {
+                          if (err) {
+                            setSaveError(err);
+                          } else {
+                            commitRow();
+                          }
+                        })
+                        .catch(() => {
+                          // non-blocking — allow commit if API fails
+                          commitRow();
+                        })
+                        .finally(() => setSaveLoading(false));
+                    } else {
+                      commitRow();
                     }
-                    setValue(`${sectionKey}Editor`, {});
-                    setEditIndex(null);
                   }}
-                  disabled={(() => {
+                  disabled={saveLoading || (() => {
                     // Standard maxItems check
                     const maxReached = editIndex === null && !!maxItems && savedRows.length >= maxItems;
                     if (maxReached) return true;
@@ -1153,14 +1202,19 @@ function RepeaterEditor({
                     return false;
                   })()}
                 >
-                  {editIndex === null ? `Add ${itemLabel || 'Row'}` : `Update ${itemLabel || 'Row'}`}
+                  {saveLoading
+                    ? 'Checking...'
+                    : editIndex === null ? `Add ${itemLabel || 'Row'}` : `Update ${itemLabel || 'Row'}`}
                 </Button>
                 <Button 
                   type="button" 
                   variant="outlined" 
                   color="inherit" 
-                  onClick={() => { 
-                    setValue(`${sectionKey}Editor`, {}); 
+                  onClick={() => {
+                    reset({
+                      [`${sectionKey}Items`]: getValues(`${sectionKey}Items`),
+                      [`${sectionKey}Editor`]: {},
+                    });
                     setEditIndex(null); 
                   }}
                 >
@@ -2537,9 +2591,27 @@ export function UnifiedApplicationFormPage() {
     };
   }, [formData, existingApp?.status, applicationId, productKey, productId]);
 
+  // When in agent mode, swap any field's optionsCategory with its agentOptionsCategory
+  // so agents see labels appropriate for their context (e.g. "Main member only" vs "Myself").
+  const resolvedFormSchema = useMemo(() => {
+    if (!formSchema || !isAgentMode) return formSchema;
+    const swapOptions = (node: any): any => {
+      if (Array.isArray(node)) return node.map(swapOptions);
+      if (node && typeof node === 'object') {
+        const out: Record<string, any> = {};
+        for (const k of Object.keys(node)) out[k] = swapOptions(node[k]);
+        if (out.agentOptionsCategory) out.optionsCategory = out.agentOptionsCategory;
+        if (out.agentLabel) out.label = out.agentLabel;
+        return out;
+      }
+      return node;
+    };
+    return swapOptions(formSchema);
+  }, [formSchema, isAgentMode]);
+
   // Conditional visibility logic
   const { visibleSections, fieldVisibility, fieldsToClear } = useFormVisibility({
-    form: formSchema as FormJson | null,
+    form: resolvedFormSchema as FormJson | null,
     formData: enhancedFormData,  // Pass enhanced data with app metadata
     userRoles: user?.roles || [] // Use actual user roles to determine field visibility
   });
@@ -2674,11 +2746,10 @@ export function UnifiedApplicationFormPage() {
     funeralMaxDependents,
     funeralMaxDependentsLoading,
     funeralPolicySections,
-    funeralDepRelationshipOptionsByRow,
     funeralDependentErrors,
     FUNERAL_EDUCATION_CONSENT_KEY,
     FUNERAL_EDUCATION_CONSENT_AT_KEY,
-    handleDependantCellSaved,
+    validateDependantRow,
     trackFuneralConsent,
     issueFuneralPolicy,
   } = useFuneralApi({
@@ -4116,22 +4187,7 @@ export function UnifiedApplicationFormPage() {
                               </Box>
                             )}
 
-                            {edu?.consent && (
-                              <Box sx={{ p: 2, bgcolor: 'action.hover', borderRadius: 1 }}>
-                                {edu.consent.title && (
-                                  <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 0.5 }}>
-                                    {edu.consent.title}
-                                  </Typography>
-                                )}
-                                {Array.isArray(edu.consent.items) && edu.consent.items.length > 0 && (
-                                  edu.consent.items.map((item: string, idx: number) => (
-                                    <Typography variant="body2" color="text.secondary" key={idx} sx={{ mb: 0.5 }}>
-                                      {item}
-                                    </Typography>
-                                  ))
-                                )}
-                              </Box>
-                            )}
+                            {/* consent block intentionally hidden — covered by signature document */}
 
                             <Box>
                               <Button
@@ -4217,16 +4273,7 @@ export function UnifiedApplicationFormPage() {
                           onDataChange={handleSectionDataChange}
                           maxItems={computedMaxItems}
                           minItems={(currentSection as any).minItems}
-                          onCellSaved={isFuneralDepRepeater ? handleDependantCellSaved : undefined}
-                          dynamicOptions={
-                            isFuneralDepRepeater
-                              ? Object.fromEntries(
-                                  Object.entries(funeralDepRelationshipOptionsByRow).map(
-                                    ([rowIndex, opts]) => [Number(rowIndex), { relationship_to_you: opts }]
-                                  )
-                                )
-                              : undefined
-                          }
+                          onValidateDependant={isFuneralDepRepeater ? validateDependantRow : undefined}
                         />
                         {(currentSection.key === 'dependants' || currentSection.key === 'children') &&
                           funeralDependentErrors.length > 0 && (

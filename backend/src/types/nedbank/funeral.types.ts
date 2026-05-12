@@ -73,9 +73,9 @@ export interface CoverAmountRangesRequest {
 }
 
 export interface CoverAmountRangeItem {
-  categoryType: CategoryType;
-  maximumCoverAmount: number;
-  minimumCoverAmount: number;
+  dependentType: string;
+  maxCoverAmount: number;
+  minCoverAmount: number;
 }
 
 export interface CoverAmountRangesResponse {
@@ -127,20 +127,22 @@ export interface DependentListRequest {
   featureType?: string;
 }
 
+export interface DependentRelationType {
+  code: string;
+  description: string;
+}
+
 export interface DependentListItem {
-  relationshipType: string;
-  minimumEntryAge: number;
-  maximumEntryAge: number;
-  maximumDependentCount: number;
-  dependentLives: {
-    lifeType: string;
-    minimumAge: number;
-    maximumAge: number;
-  }[];
+  relationCategory: string;
+  maxCountsAllowed: number;
+  ageRangeMin: number;
+  ageRangeMax: number;
+  relationTypes: DependentRelationType[];
 }
 
 export interface DependentListResponse {
-  dependentList: DependentListItem[];
+  data: DependentListItem[];
+  resultSet: { resultCode: string; resultDescription: string };
 }
 
 // ── 5.6  Generate Quote ──
@@ -163,6 +165,8 @@ export interface QuoteDependent {
   gender: string;
   relationshipType: string;
   coverAmount: number;
+  title?: string;
+  initials?: string;
   firstName?: string;
   lastName?: string;
 }

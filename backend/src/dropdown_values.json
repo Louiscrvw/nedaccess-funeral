@@ -417,6 +417,22 @@
   },
   {
     "id": null,
+    "category": "gender_funeral",
+    "value": "M",
+    "label": "Male",
+    "is_active": 1,
+    "sort_order": 1
+  },
+  {
+    "id": null,
+    "category": "gender_funeral",
+    "value": "F",
+    "label": "Female",
+    "is_active": 1,
+    "sort_order": 2
+  },
+  {
+    "id": null,
     "category": "marital_status",
     "value": "Single",
     "label": "Single",

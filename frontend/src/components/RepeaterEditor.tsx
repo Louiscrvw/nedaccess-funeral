@@ -653,9 +653,11 @@ export function RepeaterEditor({
               {fields.map((field) => {
                 const fieldPath = `${sectionKey}Editor.${field.key}`;
                 
-                // For repeater fields, check visibility based on current editor item's data
+                // For repeater fields, check visibility based on current editor item's data.
+                // Merge parent formData first so visibleWhen conditions referencing parent-level
+                // fields (e.g. setup_plan.cover_plan) are resolved correctly; row data wins on conflict.
                 const editorData = getValues(`${sectionKey}Editor`) || {};
-                const visible = isFieldVisible(field, editorData, []);
+                const visible = isFieldVisible(field, { ...formData, ...editorData }, []);
                 
                 if (!visible) return null;
                 
@@ -742,6 +744,18 @@ export function RepeaterEditor({
                               ...(field.maxAge !== undefined ? { max: new Date().toISOString().split('T')[0] } : {}),
                               ...(field.readonly === true ? { readOnly: true } : {}),
                             }}
+                            onChange={(e) => {
+                              controllerField.onChange(e);
+                              if (onCellSaved) {
+                                const rowIndex = editIndex !== null ? editIndex : savedRows.length;
+                                const currentData = getValues(`${sectionKey}Editor`) || {};
+                                try {
+                                  onCellSaved({ rowIndex, fieldKey: field.key, row: { ...currentData, [field.key]: e.target.value } });
+                                } catch (err) {
+                                  logger.warn('REPEATER_EDITOR', 'onCellSaved (editor date) failed', { error: (err as Error).message });
+                                }
+                              }
+                            }}
                           />
                         )}
                       />
@@ -790,9 +804,6 @@ export function RepeaterEditor({
                             control={control}
                             defaultValue=""
                             render={({ field: controllerField }) => {
-                              // Apply dynamic per-row options if provided (e.g. funeral DependentList).
-                              // editIndex === null means this is the "Add" row → use options for the
-                              // *next* row index so the agent sees Nedbank-validated relationships.
                               const targetRow = editIndex !== null ? editIndex : savedRows.length;
                               const dyn = dynamicOptions?.[targetRow]?.[field.key];
                               const fieldForDropdown = dyn && dyn.length > 0
@@ -802,7 +813,18 @@ export function RepeaterEditor({
                                 <DropdownField
                                   field={fieldForDropdown}
                                   value={controllerField.value}
-                                  onChange={controllerField.onChange}
+                                  onChange={(newValue) => {
+                                    controllerField.onChange(newValue);
+                                    if (onCellSaved) {
+                                      const rowIndex = editIndex !== null ? editIndex : savedRows.length;
+                                      const currentData = getValues(`${sectionKey}Editor`) || {};
+                                      try {
+                                        onCellSaved({ rowIndex, fieldKey: field.key, row: { ...currentData, [field.key]: newValue } });
+                                      } catch (e) {
+                                        logger.warn('REPEATER_EDITOR', 'onCellSaved (editor dropdown) failed', { error: (e as Error).message });
+                                      }
+                                    }
+                                  }}
                                   disabled={field.readonly === true}
                                 />
                               );
@@ -855,8 +877,9 @@ export function RepeaterEditor({
                       return;
                     }
                     
-                    // Validate ALL required fields that are currently visible in the editor
-                    const visibleFields = (fields || []).filter((f) => isFieldVisible(f as any, coerced, undefined));
+                    // Validate ALL required fields that are currently visible in the editor.
+                    // Merge parent formData so cross-section visibleWhen references resolve correctly.
+                    const visibleFields = (fields || []).filter((f) => isFieldVisible(f as any, { ...formData, ...coerced }, undefined));
                     const missingRequired = visibleFields.filter((f) => {
                       if (!f.required) return false;
                       const v = coerced?.[f.key];
@@ -918,8 +941,11 @@ export function RepeaterEditor({
                   type="button" 
                   variant="outlined" 
                   color="inherit" 
-                  onClick={() => { 
-                    setValue(`${sectionKey}Editor`, {}); 
+                  onClick={() => {
+                    reset({
+                      [`${sectionKey}Items`]: getValues(`${sectionKey}Items`),
+                      [`${sectionKey}Editor`]: {},
+                    });
                     setEditIndex(null); 
                   }}
                 >

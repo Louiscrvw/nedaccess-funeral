@@ -26,7 +26,8 @@
           "label": "Please select who you would like to cover",
           "type": "radio",
           "required": true,
-          "optionsCategory": "cover_plan_options"
+          "optionsCategory": "cover_plan_options",
+          "agentOptionsCategory": "cover_plan_options_agent"
         },
         {
           "key": "dependants_restriction_notice",
@@ -155,38 +156,23 @@
           "type": "text",
           "required": true
         },
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "title"
+        },
+        { "key": "initials", "label": "Initials", "type": "text", "required": true, "maxLength": 5 },
         { "key": "first_name", "label": "First Name", "type": "text", "required": true },
         { "key": "surname", "label": "Surname", "type": "text", "required": true },
         {
-          "key": "category_all",
-          "label": "Category",
-          "type": "dropdown",
-          "required": true,
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
-            ]
-          },
-          "optionsCategory": "dependant_category_full"
-        },
-        {
-          "key": "category_restricted",
-          "label": "Category",
-          "type": "dropdown",
-          "required": true,
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "dependants_only" }
-            ]
-          },
-          "optionsCategory": "dependant_category_restricted"
-        },
-        {
           "key": "relationship_to_you",
           "label": "Relationship to you",
+          "agentLabel": "Relationship to client",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "relationship_options"
+          "optionsCategory": "dependant_category_full"
         },
         {
           "key": "date_of_birth",
@@ -200,7 +186,7 @@
           "label": "Gender",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "gender",
+          "optionsCategory": "gender_funeral",
           "helperText": "Required for Nedbank dependant validation (used to populate the relationship list)."
         },
         {
@@ -210,7 +196,9 @@
           "format": "currency",
           "min": 5000,
           "max": 100000,
-          "required": true
+          "step": 1000,
+          "required": true,
+          "helperText": "Must be in multiples of N$1,000"
         },
         {
           "key": "beneficiary_first_name",
@@ -399,53 +387,6 @@
     },
 
     {
-      "key": "review_quote",
-      "title": "Review your quote",
-      "description": "Confirm policy details and accept terms and conditions",
-      "fields": [
-        { "key": "policy_name", "label": "Policy name", "type": "text", "readonly": true, "defaultValue": "MyCover Funeral" },
-        {
-          "key": "plan_label",
-          "label": "Cover plan",
-          "type": "text",
-          "readonly": true,
-          "prefillFrom": "setup_plan.cover_plan"
-        },
-        { 
-          "key": "self_cover_amount_view", 
-          "label": "Your cover", 
-          "type": "numeric", 
-          "format": "currency", 
-          "readonly": true, 
-          "prefillFrom": "setup_plan.self_cover_amount",
-          "visibleWhen": {
-            "any": [
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
-            ]
-          }
-        },
-        { 
-          "key": "dependants_count_view", 
-          "label": "Dependants covered", 
-          "type": "text", 
-          "readonly": true,
-          "helperText": "Total number of dependants you've added",
-          "visibleWhen": {
-            "any": [
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" },
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "dependants_only" }
-            ]
-          }
-        },
-        { "key": "digital_discount", "label": "Digital discount", "type": "text", "readonly": true, "defaultValue": "5%" },
-        { "key": "client_discount", "label": "Nedbank client discount", "type": "text", "readonly": true, "defaultValue": "5%" },
-        { "key": "total_premium", "label": "Total premium", "type": "numeric", "format": "currency", "readonly": true },
-        { "key": "accept_tcs", "label": "Can the client afford the quoted premiums and you have explained the various benefits", "type": "boolean", "required": true }
-      ]
-    },
-
-    {
       "key": "payment",
       "title": "Debit order details",
       "description": "Banking details for debit order",
@@ -499,6 +440,52 @@
           "optionsCategory": "deduction_dates",
           "required": true
         }
+      ]
+    },
+
+    {
+      "key": "review_quote",
+      "title": "Review your quote",
+      "description": "Confirm policy details and accept terms and conditions",
+      "fields": [
+        { "key": "policy_name", "label": "Policy name", "type": "text", "readonly": true, "defaultValue": "MyCover Funeral" },
+        {
+          "key": "plan_label",
+          "label": "Cover plan",
+          "type": "text",
+          "readonly": true,
+          "prefillFrom": "setup_plan.cover_plan"
+        },
+        { 
+          "key": "self_cover_amount_view", 
+          "label": "Your cover", 
+          "type": "numeric", 
+          "format": "currency", 
+          "readonly": true, 
+          "prefillFrom": "setup_plan.self_cover_amount",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          }
+        },
+        { 
+          "key": "dependants_count_view", 
+          "label": "Dependants covered", 
+          "type": "text", 
+          "readonly": true,
+          "helperText": "Total number of dependants you've added",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "dependants_only" }
+            ]
+          }
+        },
+        { "key": "client_discount", "label": "Nedbank client discount", "type": "text", "readonly": true, "defaultValue": "5%" },
+        { "key": "total_premium", "label": "Total premium", "type": "numeric", "format": "currency", "readonly": true },
+        { "key": "accept_tcs", "label": "Can the client afford the quoted premiums and you have explained the various benefits", "type": "boolean", "required": true }
       ]
     },
 
@@ -577,42 +564,35 @@
   ],
 
   "optionsCategories": {
-    "relationship_options": [
-      { "value": "wife", "label": "Wife" },
-      { "value": "husband", "label": "Husband" },
-      { "value": "son", "label": "Son" },
-      { "value": "daughter", "label": "Daughter" },
-      { "value": "mother", "label": "Mother" },
-      { "value": "father", "label": "Father" },
-      { "value": "grandmother", "label": "Grandmother" },
-      { "value": "grandfather", "label": "Grandfather" },
-      { "value": "employee", "label": "Employee (Domestic worker)" },
-      { "value": "other", "label": "Other" }
-    ],
     "cover_plan_options": [
       { "value": "myself", "label": "Myself" },
       { "value": "myself_and_dependants", "label": "Myself and my dependants" },
       { "value": "dependants_only", "label": "Just my dependants" }
     ],
+    "cover_plan_options_agent": [
+      { "value": "myself", "label": "Main member only" },
+      { "value": "myself_and_dependants", "label": "Main member plus dependants" },
+      { "value": "dependants_only", "label": "Dependants only" }
+    ],
     "dependant_category_full": [
-      { "value": "spouse", "label": "Spouse" },
-      { "value": "parent", "label": "Parent" },
-      { "value": "grandparent", "label": "Grandparent" },
-      { "value": "domestic_worker", "label": "Domestic worker" },
-      { "value": "child", "label": "Child" },
-      { "value": "sibling", "label": "Sibling" },
-      { "value": "extended", "label": "Extended family" },
-      { "value": "other", "label": "Other" }
+      { "value": "spouse",          "label": "Spouse" },
+      { "value": "child",           "label": "Child" },
+      { "value": "parent",          "label": "Parent" },
+      { "value": "grandparent",     "label": "Grandparent" },
+      { "value": "relatives",       "label": "Relatives" },
+      { "value": "sibling",         "label": "Sibling" },
+      { "value": "cousin",          "label": "Cousin" },
+      { "value": "domestic_worker", "label": "Domestic Worker" }
     ],
     "dependant_category_restricted": [
-      { "value": "spouse", "label": "Spouse" },
-      { "value": "parent", "label": "Parent" },
-      { "value": "grandparent", "label": "Grandparent" },
-      { "value": "domestic_worker", "label": "Domestic worker" }
-    ],
-    "premium_payment_options": [
-      { "value": "nedbank_debit_order", "label": "N$450.00 pm – 10% off for Nedbank debit order" },
-      { "value": "other_bank_debit_order", "label": "N$500.00 pm – 5% off for other banks" }
+      { "value": "spouse",          "label": "Spouse" },
+      { "value": "child",           "label": "Child" },
+      { "value": "parent",          "label": "Parent" },
+      { "value": "grandparent",     "label": "Grandparent" },
+      { "value": "relatives",       "label": "Relatives" },
+      { "value": "sibling",         "label": "Sibling" },
+      { "value": "cousin",          "label": "Cousin" },
+      { "value": "domestic_worker", "label": "Domestic Worker" }
     ],
     "waiver_period_options": [
       { "value": "12_months", "label": "12 months" },
