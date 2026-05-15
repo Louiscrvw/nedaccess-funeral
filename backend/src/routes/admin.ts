@@ -2611,16 +2611,24 @@ router.get('/applications/:id/export/funeral-cover-csv', requireAuth, requireRol
     const appRow = appRows[0];
     const userId = appRow.user_id;
     
-    // Fetch addresses and employment (not in the joined query)
-    const [addresses, employment] = await Promise.all([
+    // Fetch addresses, employment and contact_details cell number in parallel
+    const { contactDetails: QContactDetails } = await import('../queries');
+    const [addresses, employment, contactDetailsRows] = await Promise.all([
       userId ? QAddresses.getAddressesByUserId(userId) : Promise.resolve([]),
       userId ? QEmploymentDetails.getEmploymentDetailsByUserId(Number(userId)).then(r => r ? [r] : []) : Promise.resolve([]),
+      userId ? QContactDetails.getContactDetailsByUserId(userId) : Promise.resolve([]),
     ]);
-    
-    // Get contact details from the joined query
-    const contact = appRow.user_email || appRow.user_cell_phone ? [{
+
+    // Build cell number: prefer contact_details (mobile_country_code + mobile_number), fall back to users.cell_phone
+    const cdRow = contactDetailsRows[0];
+    const contactCell = (cdRow?.mobile_country_code && cdRow?.mobile_number)
+      ? `${cdRow.mobile_country_code}${cdRow.mobile_number}`
+      : (appRow.user_cell_phone || '');
+
+    // Get contact details from the joined query + contact_details cell
+    const contact = appRow.user_email || contactCell ? [{
       email: appRow.user_email,
-      mobile_number: appRow.user_cell_phone
+      mobile_number: contactCell
     }] : [];
     
     // Build identity object from joined query fields
@@ -3023,16 +3031,24 @@ router.get('/applications/export/csv', requireAuth, requireRole('admin', 'ops'),
             }
           }
           
-          // Fetch addresses and employment (not in the joined query)
-          const [addresses, employment] = await Promise.all([
+          // Fetch addresses, employment and contact_details cell number in parallel
+          const { contactDetails: QContactDetailsBulk } = await import('../queries');
+          const [addresses, employment, bulkContactDetailsRows] = await Promise.all([
             userId ? QAddresses.getAddressesByUserId(userId) : Promise.resolve([]),
             userId ? QEmployment.getEmploymentDetailsByUserId(Number(userId)).then(r => r ? [r] : []) : Promise.resolve([]),
+            userId ? QContactDetailsBulk.getContactDetailsByUserId(userId) : Promise.resolve([]),
           ]);
-          
-          // Get contact details from the joined query or fetch separately
-          const contact = appRow.user_email || appRow.user_cell_phone ? [{
+
+          // Build cell number: prefer contact_details, fall back to users.cell_phone
+          const bulkCdRow = bulkContactDetailsRows[0];
+          const bulkContactCell = (bulkCdRow?.mobile_country_code && bulkCdRow?.mobile_number)
+            ? `${bulkCdRow.mobile_country_code}${bulkCdRow.mobile_number}`
+            : (appRow.user_cell_phone || '');
+
+          // Get contact details from the joined query + contact_details cell
+          const contact = appRow.user_email || bulkContactCell ? [{
             email: appRow.user_email,
-            mobile_number: appRow.user_cell_phone
+            mobile_number: bulkContactCell
           }] : [];
           
           // Build identity object from joined query fields

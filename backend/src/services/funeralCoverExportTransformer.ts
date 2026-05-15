@@ -68,9 +68,9 @@ interface StandardFuneralCoverRow {
   
   // Plan & Cover (4 fields)
   plan: string;
-  cover_amount_a: number;
-  cover_amount_b: number;
-  cover_amount_c: number;
+  cover_amount_a: number | string;
+  cover_amount_b: number | string;
+  cover_amount_c: number | string;
   
   // Spouse (4 fields)
   spouse_surname: string;
@@ -626,6 +626,140 @@ function formatDate(date: Date | string | null | undefined): string {
   }
 }
 
+/**
+ * Map sex/gender code to full word required by NNLA export spec.
+ * F / FEMALE → FEMALE, M / MALE → MALE; anything else passed through uppercase.
+ */
+function formatGender(sex: string): string {
+  const v = (sex || '').trim().toUpperCase();
+  if (v === 'F' || v === 'FEMALE') return 'FEMALE';
+  if (v === 'M' || v === 'MALE') return 'MALE';
+  return v;
+}
+
+/**
+ * Format any date value as compact YYYYMMDD (no separators).
+ * Handles incoming formats:
+ *   - DD/MM/YYYY  (e.g. "30/04/1995")
+ *   - YYYY-MM-DD  (ISO date, e.g. "1995-04-30")
+ *   - ISO datetime (e.g. "1995-04-30T00:00:00.000Z")
+ * Returns '' on invalid/missing input.
+ */
+function formatDateCompact(date: Date | string | null | undefined): string {
+  if (!date) return '';
+  try {
+    let d: Date;
+    if (typeof date === 'string') {
+      // DD/MM/YYYY detection
+      const ddmmyyyy = date.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      if (ddmmyyyy) {
+        d = new Date(
+          Number(ddmmyyyy[3]),
+          Number(ddmmyyyy[2]) - 1,
+          Number(ddmmyyyy[1])
+        );
+      } else {
+        d = new Date(date);
+      }
+    } else {
+      d = date;
+    }
+    if (isNaN(d.getTime())) return '';
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}${mm}${dd}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Map plan type to NNLA export plan code.
+ * INDIVIDUAL → A, FAMILY → B, PARENTS → C; others pass through uppercase.
+ */
+function formatPlanCode(planType: string): string {
+  const v = (planType || '').trim().toUpperCase();
+  if (v === 'INDIVIDUAL') return 'A';
+  if (v === 'FAMILY') return 'B';
+  if (v === 'PARENTS') return 'C';
+  return v;
+}
+
+/**
+ * Map account type value to NNLA export numeric code.
+ * current → 1, savings → 2; others pass through uppercase.
+ */
+function formatAccountType(type: string): string {
+  const v = (type || '').trim().toLowerCase();
+  if (v === 'current') return '1';
+  if (v === 'savings') return '2';
+  return (type || '').toUpperCase();
+}
+
+/**
+ * Compute the next calendar occurrence of a given debit day and return as YYYYMMDD.
+ * dayStr: '1', '7', '15', '20', '26', or 'last' (last day of month).
+ * If today's date is >= the candidate day, advance to next month.
+ */
+function formatDebitDate(dayStr: string): string {
+  if (!dayStr) return '';
+  const now = new Date();
+  let year = now.getFullYear();
+  let month = now.getMonth(); // 0-based
+
+  let day: number;
+  if ((dayStr || '').trim().toLowerCase() === 'last') {
+    // Last day of current month
+    const candidate = new Date(year, month + 1, 0); // day 0 of next month = last of current
+    if (candidate <= now) {
+      // Advance to next month's last day
+      const next = new Date(year, month + 2, 0);
+      const y = next.getFullYear();
+      const m = String(next.getMonth() + 1).padStart(2, '0');
+      const d = String(next.getDate()).padStart(2, '0');
+      return `${y}${m}${d}`;
+    }
+    const y = candidate.getFullYear();
+    const m = String(candidate.getMonth() + 1).padStart(2, '0');
+    const d = String(candidate.getDate()).padStart(2, '0');
+    return `${y}${m}${d}`;
+  }
+
+  day = parseInt(dayStr, 10);
+  if (isNaN(day) || day < 1 || day > 31) return dayStr;
+
+  let candidate = new Date(year, month, day);
+  // If day doesn't exist in this month (e.g. day 31 in April), Date rolls over — clamp to end of month
+  if (candidate.getMonth() !== month) {
+    candidate = new Date(year, month + 1, 0);
+  }
+  // Advance by a month if we've already passed this day
+  if (candidate <= now) {
+    candidate = new Date(year, month + 1, day);
+    if (candidate.getMonth() !== month + 1) {
+      // Clamp to end of next month
+      candidate = new Date(year, month + 2, 0);
+    }
+  }
+
+  const y = candidate.getFullYear();
+  const m = String(candidate.getMonth() + 1).padStart(2, '0');
+  const d = String(candidate.getDate()).padStart(2, '0');
+  return `${y}${m}${d}`;
+}
+
+/**
+ * Normalise bank name for NNLA export.
+ * Any value containing 'nedbank' (case-insensitive) → 'NEDBANK NAMIBIA'.
+ * Others pass through toUpperCase.
+ */
+function formatBankName(bank: string): string {
+  if (!bank) return '';
+  if ((bank).toLowerCase().includes('nedbank')) return 'NEDBANK NAMIBIA';
+  return bank.toUpperCase();
+}
+
 // ========================================
 // TRANSFORMER FUNCTIONS
 // ========================================
@@ -674,7 +808,7 @@ function transformForIndividualFamilyParent(
       surname: child.surname || '',
       first_name: child.first_name || '',
       id: child.id_number || '',
-      dob: formatDate(child.date_of_birth)
+      dob: formatDateCompact(child.date_of_birth)
     })) : []
   );
   
@@ -696,7 +830,7 @@ function transformForIndividualFamilyParent(
     const rowSpouseSurname = isFamily ? toUpperCase(familyMembers.spouse_surname || '') : '';
     const rowSpouseFirstname = isFamily ? toUpperCase(familyMembers.spouse_first_name || '') : '';
     const rowSpouseId = isFamily ? toUpperCase(familyMembers.spouse_id_passport || '') : '';
-    const rowSpouseDob = isFamily ? formatDate(familyMembers.spouse_date_of_birth) : '';
+    const rowSpouseDob = isFamily ? formatDateCompact(familyMembers.spouse_date_of_birth) : '';
 
     // Children fields only on family plan rows
     const rowChildrenCols = isFamily ? childrenCols : mapChildrenToColumns([]);
@@ -705,30 +839,30 @@ function transformForIndividualFamilyParent(
     const rowFatherSurname = isParents ? toUpperCase(parentsDetails.father_surname || '') : '';
     const rowFatherFirstname = isParents ? toUpperCase(parentsDetails.father_first_name || '') : '';
     const rowFatherId = isParents ? toUpperCase(parentsDetails.father_id_number || '') : '';
-    const rowFatherDob = isParents ? formatDate(parentsDetails.father_date_of_birth) : '';
+    const rowFatherDob = isParents ? formatDateCompact(parentsDetails.father_date_of_birth) : '';
     const rowMotherSurname = isParents ? toUpperCase(parentsDetails.mother_surname || '') : '';
     const rowMotherFirstname = isParents ? toUpperCase(parentsDetails.mother_first_name || '') : '';
     const rowMotherId = isParents ? toUpperCase(parentsDetails.mother_id_number || '') : '';
-    const rowMotherDob = isParents ? formatDate(parentsDetails.mother_date_of_birth) : '';
+    const rowMotherDob = isParents ? formatDateCompact(parentsDetails.mother_date_of_birth) : '';
     const rowFatherInlawSurname = isParents ? toUpperCase(parentsDetails.father_in_law_surname || '') : '';
     const rowFatherInlawFirstname = isParents ? toUpperCase(parentsDetails.father_in_law_first_name || '') : '';
     const rowFatherInlawId = isParents ? toUpperCase(parentsDetails.father_in_law_id_number || '') : '';
-    const rowFatherInlawDob = isParents ? formatDate(parentsDetails.father_in_law_date_of_birth) : '';
+    const rowFatherInlawDob = isParents ? formatDateCompact(parentsDetails.father_in_law_date_of_birth) : '';
     const rowMotherInlawSurname = isParents ? toUpperCase(parentsDetails.mother_in_law_surname || '') : '';
     const rowMotherInlawFirstname = isParents ? toUpperCase(parentsDetails.mother_in_law_first_name || '') : '';
     const rowMotherInlawId = isParents ? toUpperCase(parentsDetails.mother_in_law_id_number || '') : '';
-    const rowMotherInlawDob = isParents ? formatDate(parentsDetails.mother_in_law_date_of_birth) : '';
+    const rowMotherInlawDob = isParents ? formatDateCompact(parentsDetails.mother_in_law_date_of_birth) : '';
 
     const row: StandardFuneralCoverRow = {
       // Applicant data (20 fields) - using KYC data exclusively
       title: toUpperCase(appData.applicant?.identity?.title || ''),
-      language: 'ENGLISH',
+      language: 'EN',
       surname: toUpperCase(appData.applicant?.identity?.last_name || ''),
-      gender: toUpperCase(appData.applicant?.identity?.sex || ''),
+      gender: formatGender(appData.applicant?.identity?.sex || ''),
       firstname: toUpperCase(applicantFirstName),
       initials: toUpperCase(deriveInitials(applicantFirstName)),
       id_number: toUpperCase(appData.applicant?.identity?.id_number || ''),
-      dob: formatDate(appData.applicant?.identity?.date_of_birth),
+      dob: formatDateCompact(appData.applicant?.identity?.date_of_birth),
       tel_w: applicantCell,
       cell: applicantCell,
       tel_h: applicantCell,
@@ -742,11 +876,11 @@ function transformForIndividualFamilyParent(
       occupation: toUpperCase(appData.applicant?.employment?.occupation || ''),
       
       // Plan & Cover (4 fields)
-      // Individual → cover_amount_a, Family → cover_amount_b, Parents → cover_amount_c
-      plan: toUpperCase(policy.plan_type || ''),
-      cover_amount_a: planTypeLower === 'individual' ? Number(policy.cover_amount) || 0 : 0,
-      cover_amount_b: isFamily ? Number(policy.cover_amount) || 0 : 0,
-      cover_amount_c: isParents ? Number(policy.cover_amount) || 0 : 0,
+      // Individual → cover_amount_a (plan A), Family → cover_amount_b (plan B), Parents → cover_amount_c (plan C)
+      plan: formatPlanCode(policy.plan_type || ''),
+      cover_amount_a: planTypeLower === 'individual' ? Number(policy.cover_amount) || 0 : '',
+      cover_amount_b: isFamily ? Number(policy.cover_amount) || 0 : '',
+      cover_amount_c: isParents ? Number(policy.cover_amount) || 0 : '',
       
       // Spouse (4 fields) — populated only for family plan rows
       spouse_surname: rowSpouseSurname,
@@ -783,12 +917,12 @@ function transformForIndividualFamilyParent(
       beneficiary_dob: extractDOBFromID(beneficiary.id_number || ''),
       
       // Banking (6 fields)
-      bank: toUpperCase(payment.bank || ''),
+      bank: formatBankName(payment.bank || ''),
       branch: toUpperCase(getBranchName(payment.branch || '', branchLookup)),
       branch_code: toUpperCase(payment.branch_code || payment.branch || ''),
       account_number: toUpperCase(payment.account_number || ''),
-      type_of_account: toUpperCase(payment.account_type || ''),
-      debit_date: toUpperCase(payment.deduction_date || ''),
+      type_of_account: formatAccountType(payment.account_type || ''),
+      debit_date: formatDebitDate(payment.deduction_date || ''),
       
       // Consultant (3 fields)
       consultant_surname: toUpperCase(consultantSurname),
@@ -894,19 +1028,19 @@ function transformForExtended(
     const row: ExtendedFuneralCoverRow = {
       // Applicant data (19 fields) - using KYC data
       title: toUpperCase(appData.applicant?.identity?.title || ''),
-      language: 'ENGLISH', // Hardcoded as per requirements
+      language: 'EN',
       surname: toUpperCase(appData.applicant?.identity?.last_name || ''),
-      gender: toUpperCase(appData.applicant?.identity?.sex || ''),
+      gender: formatGender(appData.applicant?.identity?.sex || ''),
       firstname: toUpperCase(applicantFirstName),
       initials: deriveInitials(applicantFirstName),
       id_number: toUpperCase(appData.applicant?.identity?.id_number || ''),
-      dob: formatDate(appData.applicant?.identity?.date_of_birth),
-      tel_w: applicantCell, // Use cell for tel_w
+      dob: formatDateCompact(appData.applicant?.identity?.date_of_birth),
+      tel_w: applicantCell,
       cell: applicantCell,
-      tel_h: applicantCell, // Use cell for tel_h
+      tel_h: applicantCell,
       email: toUpperCase(appData.applicant?.contact?.email || ''),
-      postal_address1: toUpperCase(postalLine1), // PO Box (normalized)
-      postal_address2: toUpperCase(postalLine2), // Postal address line 2
+      postal_address1: toUpperCase(postalLine1),
+      postal_address2: toUpperCase(postalLine2),
       suburb: toUpperCase(postalAddress?.suburb || ''),
       town: toUpperCase(postalAddress?.city || ''),
       code: toUpperCase(postalAddress?.postal_code || ''),
@@ -921,33 +1055,33 @@ function transformForExtended(
       member_1_surname: toUpperCase(memberSlots[0]?.surname || ''),
       member_1_first: toUpperCase(memberSlots[0]?.first_name || ''),
       member_1_id: toUpperCase(memberSlots[0]?.id_number || ''),
-      member_1_dob: formatDate(memberSlots[0]?.date_of_birth),
+      member_1_dob: formatDateCompact(memberSlots[0]?.date_of_birth),
       
       member_2_relation: toUpperCase(memberSlots[1]?.relationship || ''),
       member_2_surname: toUpperCase(memberSlots[1]?.surname || ''),
       member_2_first: toUpperCase(memberSlots[1]?.first_name || ''),
       member_2_id: toUpperCase(memberSlots[1]?.id_number || ''),
-      member_2_dob: formatDate(memberSlots[1]?.date_of_birth),
+      member_2_dob: formatDateCompact(memberSlots[1]?.date_of_birth),
       
       member_3_relation: toUpperCase(memberSlots[2]?.relationship || ''),
       member_3_surname: toUpperCase(memberSlots[2]?.surname || ''),
       member_3_first: toUpperCase(memberSlots[2]?.first_name || ''),
       member_3_id: toUpperCase(memberSlots[2]?.id_number || ''),
-      member_3_dob: formatDate(memberSlots[2]?.date_of_birth),
+      member_3_dob: formatDateCompact(memberSlots[2]?.date_of_birth),
       
       member_4_relation: toUpperCase(memberSlots[3]?.relationship || ''),
       member_4_surname: toUpperCase(memberSlots[3]?.surname || ''),
       member_4_first: toUpperCase(memberSlots[3]?.first_name || ''),
       member_4_id: toUpperCase(memberSlots[3]?.id_number || ''),
-      member_4_dob: formatDate(memberSlots[3]?.date_of_birth),
+      member_4_dob: formatDateCompact(memberSlots[3]?.date_of_birth),
       
       // Banking (6 fields)
-      bank: toUpperCase(payment.bank || ''),
-      branch: toUpperCase(getBranchName(payment.branch || '', branchLookup)), // Look up branch name from code
-      branch_code: toUpperCase(payment.branch_code || payment.branch || ''), // Branch code
+      bank: formatBankName(payment.bank || ''),
+      branch: toUpperCase(getBranchName(payment.branch || '', branchLookup)),
+      branch_code: toUpperCase(payment.branch_code || payment.branch || ''),
       account_number: toUpperCase(payment.account_number || ''),
-      type_of_account: toUpperCase(payment.account_type || ''),
-      debit_date: toUpperCase(payment.deduction_date || ''),
+      type_of_account: formatAccountType(payment.account_type || ''),
+      debit_date: formatDebitDate(payment.deduction_date || ''),
       
       // Consultant (3 fields)
       consultant_surname: toUpperCase(consultantSurname),

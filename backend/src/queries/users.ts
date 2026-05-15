@@ -200,6 +200,7 @@ export async function updateContactDetailsEmail(userId: number | string, newEmai
 	);
 }
 
+
 export async function findUserForResetByEmail(email: string) {
 	return runQuery<any>('SELECT TOP 1 id, email, password_hash FROM users WHERE email=@0 AND deleted_at IS NULL', [email]);
 }
