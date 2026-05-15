@@ -2,8 +2,8 @@
   "version": 1,
   "productKey": "funeral_cover_tcs",
   "icon": "Shield",
-  "title": "MyCover Funeral",
-  "description": "Application for MyCover Funeral with dynamic plan selection and dependant capture",
+  "title": "Build your own (BYO)",
+  "description": "Application for Build your own (BYO) funeral cover with dynamic plan selection and dependant capture",
 
   "workflow": {
     "initial": "APPLICATION",
@@ -208,12 +208,12 @@
           "helperText": "Provide beneficiary details for this domestic worker. The payout will go to the nominated beneficiary.",
           "requiredWhen": {
             "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
             ]
           },
           "visibleWhen": {
             "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
             ]
           }
         },
@@ -224,12 +224,12 @@
           "required": false,
           "requiredWhen": {
             "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
             ]
           },
           "visibleWhen": {
             "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
             ]
           }
         },
@@ -241,12 +241,12 @@
           "helperText": "Beneficiary must be 18 years or older",
           "requiredWhen": {
             "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
             ]
           },
           "visibleWhen": {
             "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
             ]
           }
         },
@@ -258,12 +258,12 @@
           "optionsCategory": "beneficiary_relationships",
           "requiredWhen": {
             "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
             ]
           },
           "visibleWhen": {
             "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
             ]
           }
         },
@@ -274,12 +274,12 @@
           "required": false,
           "requiredWhen": {
             "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
             ]
           },
           "visibleWhen": {
             "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "employee" }
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
             ]
           }
         }
@@ -448,7 +448,7 @@
       "title": "Review your quote",
       "description": "Confirm policy details and accept terms and conditions",
       "fields": [
-        { "key": "policy_name", "label": "Policy name", "type": "text", "readonly": true, "defaultValue": "MyCover Funeral" },
+        { "key": "policy_name", "label": "Policy name", "type": "text", "readonly": true, "defaultValue": "Build your own (BYO)" },
         {
           "key": "plan_label",
           "label": "Cover plan",
@@ -483,7 +483,18 @@
             ]
           }
         },
-        { "key": "client_discount", "label": "Nedbank client discount", "type": "text", "readonly": true, "defaultValue": "5%" },
+        {
+          "key": "client_discount",
+          "label": "Nedbank client discount",
+          "type": "text",
+          "readonly": true,
+          "defaultValue": "5%",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "payment.bank", "operator": "eq", "value": "Nedbank" }
+            ]
+          }
+        },
         { "key": "total_premium", "label": "Total premium", "type": "numeric", "format": "currency", "readonly": true },
         { "key": "accept_tcs", "label": "Can the client afford the quoted premiums and you have explained the various benefits", "type": "boolean", "required": true }
       ]
@@ -493,6 +504,11 @@
       "key": "beneficiary",
       "title": "Nominate your beneficiary",
       "description": "The payout will go to your nominated beneficiary on death. Beneficiaries must be 18 years and older.",
+      "visibleWhen": {
+        "all": [
+          { "fieldKey": "review_quote.accept_tcs", "operator": "eq", "value": true }
+        ]
+      },
       "fields": [
         {
           "key": "beneficiary_first_name",
@@ -558,6 +574,89 @@
             "message": "ID number must be exactly 11 digits"
           },
           "helperText": "Required if you selected the Premium Waiver benefit."
+        }
+      ]
+    },
+
+    {
+      "key": "declaration",
+      "title": "Declaration",
+      "description": "Please read and confirm",
+      "fields": [
+        {
+          "key": "confirm",
+          "label": "Declaration Confirmed",
+          "type": "boolean",
+          "hidden": true,
+          "readonly": true
+        },
+        {
+          "key": "monthly_expenditure",
+          "label": "Monthly expenditure (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": true,
+          "userside": true,
+          "helperText": "Total monthly expenses including rent, food, transport, utilities etc."
+        },
+        {
+          "key": "signature",
+          "label": "Applicant Signature",
+          "type": "signature",
+          "required": true,
+          "userside": true,
+          "helperText": "By signing, I confirm that I have read and understood all declarations",
+          "signatureWidth": 500,
+          "signatureHeight": 150
+        },
+        {
+          "key": "signature_date",
+          "label": "Signature Date",
+          "type": "date",
+          "required": true,
+          "readonly": true,
+          "userside": true,
+          "helperText": "Sign in the box using your mouse, finger or stylus."
+        }
+      ]
+    },
+
+    {
+      "key": "consultant",
+      "title": "Consultant Details",
+      "description": "Agent/consultant information",
+      "fields": [
+        {
+          "key": "consultant_name",
+          "label": "Consultant Name",
+          "type": "text",
+          "required": true,
+          "userside": false,
+          "prefillFrom": "agent_profile.consultant_name"
+        },
+        {
+          "key": "staff_code",
+          "label": "Staff Code",
+          "type": "text",
+          "userside": false,
+          "prefillFrom": "agent_profile.cc_number"
+        },
+        {
+          "key": "signature",
+          "label": "Consultant Signature",
+          "type": "signature",
+          "required": true,
+          "userside": false,
+          "signatureWidth": 500,
+          "signatureHeight": 150
+        },
+        {
+          "key": "signature_date",
+          "label": "Date",
+          "type": "date",
+          "required": true,
+          "readonly": true,
+          "helperText": "Sign in the box using your mouse, finger or stylus."
         }
       ]
     }
@@ -628,6 +727,39 @@
       { "value": "granddaughter", "label": "Granddaughter" },
       { "value": "child", "label": "Child" },
       { "value": "other", "label": "Other" }
+    ],
+    "deduction_dates": [
+      { "value": "1", "label": "1" },
+      { "value": "2", "label": "2" },
+      { "value": "3", "label": "3" },
+      { "value": "4", "label": "4" },
+      { "value": "5", "label": "5" },
+      { "value": "6", "label": "6" },
+      { "value": "7", "label": "7" },
+      { "value": "8", "label": "8" },
+      { "value": "9", "label": "9" },
+      { "value": "10", "label": "10" },
+      { "value": "11", "label": "11" },
+      { "value": "12", "label": "12" },
+      { "value": "13", "label": "13" },
+      { "value": "14", "label": "14" },
+      { "value": "15", "label": "15" },
+      { "value": "16", "label": "16" },
+      { "value": "17", "label": "17" },
+      { "value": "18", "label": "18" },
+      { "value": "19", "label": "19" },
+      { "value": "20", "label": "20" },
+      { "value": "21", "label": "21" },
+      { "value": "22", "label": "22" },
+      { "value": "23", "label": "23" },
+      { "value": "24", "label": "24" },
+      { "value": "25", "label": "25" },
+      { "value": "26", "label": "26" },
+      { "value": "27", "label": "27" },
+      { "value": "28", "label": "28" },
+      { "value": "29", "label": "29" },
+      { "value": "30", "label": "30" },
+      { "value": "31", "label": "31" }
     ]
   },
 

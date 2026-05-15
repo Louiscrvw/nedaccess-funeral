@@ -159,6 +159,10 @@ const EnvSchema = z.object({
   SFTP_MAX_RETRY_ATTEMPTS: z.coerce.number().int().positive().default(6),
   SFTP_FAILURE_NOTIFICATION_EMAIL: z.string().email().optional(),
   SFTP_SCHEDULE_POLL_SECONDS: z.coerce.number().int().positive().default(30),
+  // Set to true to emit verbose SSH handshake debug logs (use temporarily to diagnose timeouts)
+  SFTP_DEBUG: z.coerce.boolean().default(false),
+  // SSH handshake ready timeout in ms (default 30s; increase if server is slow to respond)
+  SFTP_READY_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
   // Nedbank API Configuration
   NEDBANK_API_BASE_URL: z.string().url().optional(),
   NEDBANK_API_KEY: z.string().optional(),

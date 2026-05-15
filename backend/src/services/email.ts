@@ -156,6 +156,26 @@ export async function sendSftpExportFailureEmail(data: SftpExportFailureData): P
   });
 }
 
+export interface SftpExportSuccessData {
+  to: string;
+  exportId: string;
+  productKey: string;
+  fileName: string;
+  rowCount: number;
+  completedAt: Date;
+}
+
+export async function sendSftpExportSuccessEmail(data: SftpExportSuccessData): Promise<void> {
+  await notifications.sendSftpExportSuccess({
+    email: data.to,
+    exportId: data.exportId,
+    productKey: data.productKey,
+    fileName: data.fileName,
+    rowCount: data.rowCount,
+    completedAt: data.completedAt,
+  });
+}
+
 export async function sendApplicationSubmitted(data: { email: string; applicationId: number; productName?: string; [key: string]: any }): Promise<void> {
   await notifications.sendApplicationSubmitted({ email: data.email, applicationId: data.applicationId, productName: data.productName || '' });
 }

@@ -1,5 +1,7 @@
 import { logger } from '../utils/logger';
 import { SftpService } from './sftpService';
+import { sendSftpExportSuccessEmail } from './email';
+import { FUNERAL_PRODUCTS, FUNERAL_TCS_FIXED_HEADERS, buildFuneralTcsFixedRow } from './funeralTcsBatchTransformer';
 import { createObjectCsvStringifier, createObjectCsvWriter } from 'csv-writer';
 import archiver from 'archiver';
 import { createWriteStream, promises as fs, statSync } from 'fs';
@@ -639,7 +641,13 @@ export class ApplicationExportService {
       id: `answer_${d.key}`,
       title: `answer_${d.key}`,
     }));
-    const headers = [...STATIC_HEADERS, ...dynamicHeaders];
+
+    // Product-specific header override: Funeral TCS / Fixed use a fixed 131-column
+    // layout instead of the generic STATIC_HEADERS + dynamic answer_* columns.
+    const isFuneral = FUNERAL_PRODUCTS.has(schedule.product_key);
+    const headers = isFuneral
+      ? (FUNERAL_TCS_FIXED_HEADERS as Array<{ id: string; title: string }>)
+      : [...STATIC_HEADERS, ...dynamicHeaders];
 
     // Use the file-writer flavor so wide+long sheets don't blow memory
     const csvWriter = createObjectCsvWriter({
@@ -668,6 +676,12 @@ export class ApplicationExportService {
         ...(sectionsByApp.get(appId) || {}),
         ...(answersByApp.get(appId) || {}),
       };
+
+      // Funeral TCS / Fixed: use the product-specific fixed-column row builder
+      if (isFuneral) {
+        return buildFuneralTcsFixedRow(a as Record<string, unknown>, merged);
+      }
+
       const risk = a.kyc_session_id ? riskBySession.get(String(a.kyc_session_id)) : null;
 
       const row: Record<string, unknown> = {
@@ -788,6 +802,21 @@ export class ApplicationExportService {
         remotePath,
         rowCount: records.length,
       });
+
+      if (sftpConfig.successNotificationEmail) {
+        try {
+          await sendSftpExportSuccessEmail({
+            to: sftpConfig.successNotificationEmail,
+            exportId,
+            productKey: schedule.product_key,
+            fileName: csvFilename,
+            rowCount: records.length,
+            completedAt: new Date(),
+          });
+        } catch (emailErr: any) {
+          logger.warn('Failed to send SFTP export success email', { exportId, error: emailErr?.message });
+        }
+      }
 
       return {
         exportId,

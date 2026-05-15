@@ -166,6 +166,7 @@ const sftpConfigSchema = z.object({
   retryIntervalMinutes: z.number().int().min(1).max(1440).default(10),
   maxRetryAttempts: z.number().int().min(1).max(100).default(6),
   failureNotificationEmail: z.string().email().optional().nullable(),
+  successNotificationEmail: z.string().email().optional().nullable(),
   ipWhitelist: z.array(z.string()).optional().nullable(),
 });
 
@@ -216,6 +217,7 @@ router.post('/sftp-configurations', requireAuth, requireRole('admin'), async (re
         retryIntervalMinutes: config.retryIntervalMinutes,
         maxRetryAttempts: config.maxRetryAttempts,
         failureNotificationEmail: config.failureNotificationEmail || null,
+        successNotificationEmail: config.successNotificationEmail || null,
         ipWhitelist: ipWhitelistJson
       });
 
@@ -245,6 +247,7 @@ router.post('/sftp-configurations', requireAuth, requireRole('admin'), async (re
         retryIntervalMinutes: config.retryIntervalMinutes,
         maxRetryAttempts: config.maxRetryAttempts,
         failureNotificationEmail: config.failureNotificationEmail || null,
+        successNotificationEmail: config.successNotificationEmail || null,
         ipWhitelist: ipWhitelistJson
       });
 

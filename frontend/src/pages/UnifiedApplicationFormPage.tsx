@@ -2743,6 +2743,7 @@ export function UnifiedApplicationFormPage() {
     funeralEducation,
     funeralEducationLoading,
     funeralConsentGateActive,
+    funeralQuoteGateActive,
     funeralMaxDependents,
     funeralMaxDependentsLoading,
     funeralPolicySections,
@@ -4101,6 +4102,8 @@ export function UnifiedApplicationFormPage() {
                     value={currentSectionIndex}
                     onChange={(_, newValue) => {
                       if (funeralConsentGateActive && newValue > 0) return;
+                      const reviewQuoteIndex = visibleSections.findIndex((s: any) => s.key === 'review_quote');
+                      if (funeralQuoteGateActive && reviewQuoteIndex !== -1 && newValue > reviewQuoteIndex) return;
                       setCurrentSectionIndex(newValue);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
@@ -4426,7 +4429,7 @@ export function UnifiedApplicationFormPage() {
                       // Scroll to top for better UX, especially on mobile
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    disabled={funeralConsentGateActive || currentSectionIndex >= visibleSections.length - 1}
+                    disabled={funeralConsentGateActive || funeralQuoteGateActive || currentSectionIndex >= visibleSections.length - 1}
                     sx={{ 
                       order: { xs: 2, sm: 2 },
                       minHeight: { xs: 44, sm: 36 }

@@ -18,10 +18,11 @@ router.use(requireAuth, requireRole('admin'));
  * Returns: { success, data?, error?, durationMs }
  */
 router.post('/funeral-api-test', wrap(async (req, res) => {
-  const { endpoint, params, environment = 'QA' } = req.body as {
+  const { endpoint, params, environment = 'QA', applicationId } = req.body as {
     endpoint: FuneralEndpointName;
     params: Record<string, any>;
     environment?: string;
+    applicationId?: number;
   };
 
   if (!endpoint) {
@@ -36,9 +37,11 @@ router.post('/funeral-api-test', wrap(async (req, res) => {
 
   await funeralInsuranceService.loadConfig(environment);
 
+  const appId = applicationId && Number.isFinite(Number(applicationId)) ? Number(applicationId) : undefined;
+
   const start = Date.now();
   try {
-    const data = await dispatch(endpoint, params || {});
+    const data = await dispatch(endpoint, params || {}, appId);
     res.json({ success: true, data, durationMs: Date.now() - start });
   } catch (err) {
     const apiErr = handleNedbankError(err);
@@ -46,22 +49,25 @@ router.post('/funeral-api-test', wrap(async (req, res) => {
   }
 }));
 
-async function dispatch(endpoint: FuneralEndpointName, p: Record<string, any>): Promise<unknown> {
+async function dispatch(endpoint: FuneralEndpointName, p: Record<string, any>, applicationId?: number): Promise<unknown> {
   switch (endpoint) {
     case 'getMaximumDependents':
       return funeralInsuranceService.getMaximumDependents(p.productId, p.isMMCovered === true || p.isMMCovered === 'true');
     case 'getCoverAmountRanges':
-      return funeralInsuranceService.getCoverAmountRanges(p.productId, p.payload);
+      return funeralInsuranceService.getCoverAmountRanges(p.productId, p.payload, applicationId);
     case 'getCoverAmountDetails':
-      return funeralInsuranceService.getCoverAmountDetails(p.productId, p.idNumbers);
-    case 'getPolicySectionCount':
-      return funeralInsuranceService.getPolicySectionCount(p.productCategoryId, p.clientId);
+      return funeralInsuranceService.getCoverAmountDetails(p.productId, p.idNumbers, applicationId);
+    case 'getPolicySectionCount': {
+      // productCategoryId comes from DB config (PRODUCT_CATEGORY_ID), not from user-entered test params
+      const productCategoryId = funeralInsuranceService.getProductConfig().productCategoryId;
+      return funeralInsuranceService.getPolicySectionCount(productCategoryId, p.clientId ?? '', applicationId);
+    }
     case 'getDependentList':
-      return funeralInsuranceService.getDependentList(p.payload);
+      return funeralInsuranceService.getDependentList(p.payload, applicationId);
     case 'generateQuote':
-      return funeralInsuranceService.generateQuote(p.productCode, p.payload);
+      return funeralInsuranceService.generateQuote(p.productCode, p.payload, applicationId);
     case 'issuePolicy':
-      return funeralInsuranceService.issuePolicy(p.productCode, p.payload);
+      return funeralInsuranceService.issuePolicy(p.productCode, p.payload, applicationId);
     case 'getRejectionReasons':
       return funeralInsuranceService.getRejectionReasons(p.featureType ?? '1');
     case 'getBanks':
@@ -69,9 +75,9 @@ async function dispatch(endpoint: FuneralEndpointName, p: Record<string, any>): 
     case 'getEducationContent':
       return funeralInsuranceService.getEducationContent(p.productId, p.type ?? 'quote');
     case 'trackConsent':
-      return funeralInsuranceService.trackConsent(p.productId, p.type ?? 'quote', p.payload);
+      return funeralInsuranceService.trackConsent(p.productId, p.type ?? 'quote', p.payload, applicationId);
     case 'getClientDetails':
-      return funeralInsuranceService.getClientDetails(p.idNumber);
+      return funeralInsuranceService.getClientDetails(p.idNumber, applicationId);
     default:
       throw new Error(`Unknown endpoint: ${endpoint}`);
   }

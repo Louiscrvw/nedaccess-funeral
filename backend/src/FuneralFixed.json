@@ -2,8 +2,8 @@
   "version": 1,
   "productKey": "funeral_fixed",
   "icon": "FamilyRestroom",
-  "title": "MyCover Funeral — Fixed Premium",
-  "description": "MyCover Funeral fixed-premium packages: choose from Individual cover options with free benefits and services.",
+  "title": "Individual",
+  "description": "Individual fixed-premium funeral cover packages with free benefits and services.",
   "shortDescription": "Fixed-premium funeral cover from R30 a month",
   "targetAudience": "user",
   "visibility": {
@@ -195,7 +195,7 @@
           "key": "product_name",
           "label": "Product Name",
           "type": "info",
-          "content": "MyCover Funeral",
+          "content": "Individual",
           "readonly": true,
           "userside": true
         },
@@ -257,7 +257,7 @@
           "type": "text",
           "required": false,
           "userside": true,
-          "defaultValue": "MyCover Funeral"
+          "defaultValue": "Individual"
         },
         {
           "key": "terms_accepted",
@@ -314,6 +314,89 @@
           "userside": true,
           "maxLength": 50,
           "placeholder": "Enter email address"
+        }
+      ]
+    },
+
+    {
+      "key": "declaration",
+      "title": "Declaration",
+      "description": "Please read and confirm",
+      "fields": [
+        {
+          "key": "confirm",
+          "label": "Declaration Confirmed",
+          "type": "boolean",
+          "hidden": true,
+          "readonly": true
+        },
+        {
+          "key": "monthly_expenditure",
+          "label": "Monthly expenditure (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": true,
+          "userside": true,
+          "helperText": "Total monthly expenses including rent, food, transport, utilities etc."
+        },
+        {
+          "key": "signature",
+          "label": "Applicant Signature",
+          "type": "signature",
+          "required": true,
+          "userside": true,
+          "helperText": "By signing, I confirm that I have read and understood all declarations",
+          "signatureWidth": 500,
+          "signatureHeight": 150
+        },
+        {
+          "key": "signature_date",
+          "label": "Signature Date",
+          "type": "date",
+          "required": true,
+          "readonly": true,
+          "userside": true,
+          "helperText": "Sign in the box using your mouse, finger or stylus."
+        }
+      ]
+    },
+
+    {
+      "key": "consultant",
+      "title": "Consultant Details",
+      "description": "Agent/consultant information",
+      "fields": [
+        {
+          "key": "consultant_name",
+          "label": "Consultant Name",
+          "type": "text",
+          "required": true,
+          "userside": false,
+          "prefillFrom": "agent_profile.consultant_name"
+        },
+        {
+          "key": "staff_code",
+          "label": "Staff Code",
+          "type": "text",
+          "userside": false,
+          "prefillFrom": "agent_profile.cc_number"
+        },
+        {
+          "key": "signature",
+          "label": "Consultant Signature",
+          "type": "signature",
+          "required": true,
+          "userside": false,
+          "signatureWidth": 500,
+          "signatureHeight": 150
+        },
+        {
+          "key": "signature_date",
+          "label": "Date",
+          "type": "date",
+          "required": true,
+          "readonly": true,
+          "helperText": "Sign in the box using your mouse, finger or stylus."
         }
       ]
     }

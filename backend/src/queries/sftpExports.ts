@@ -308,9 +308,18 @@ export async function getSftpExportById(exportId: string): Promise<any[]> {
  */
 export async function listSftpConfigurations(): Promise<any[]> {
 	const sql = `
-		SELECT id, name, product_key, host, port, username, root_path, enabled,
-			use_password_auth, retry_interval_minutes, max_retry_attempts,
-			failure_notification_email, created_at, updated_at
+		SELECT id, name,
+			product_key              AS productKey,
+			host, port, username,
+			root_path                AS rootPath,
+			enabled,
+			use_password_auth        AS usePasswordAuth,
+			retry_interval_minutes   AS retryIntervalMinutes,
+			max_retry_attempts       AS maxRetryAttempts,
+			failure_notification_email AS failureNotificationEmail,
+			success_notification_email AS successNotificationEmail,
+			created_at               AS createdAt,
+			updated_at               AS updatedAt
 		FROM sftp_configurations
 		ORDER BY created_at DESC
 	`;
@@ -342,21 +351,22 @@ export async function createSftpConfiguration(params: {
 	retryIntervalMinutes: number;
 	maxRetryAttempts: number;
 	failureNotificationEmail: string | null;
+	successNotificationEmail: string | null;
 	ipWhitelist: string | null;
 }): Promise<{ id: string }[]> {
 	const sql = `
 		INSERT INTO sftp_configurations
 		(name, product_key, host, port, username, password, private_key, root_path,
 		 enabled, use_password_auth, retry_interval_minutes, max_retry_attempts,
-		 failure_notification_email, ip_whitelist)
+		 failure_notification_email, success_notification_email, ip_whitelist)
 		OUTPUT INSERTED.id
-		VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13)
+		VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, @14)
 	`;
 	const queryParams: SqlParams = [
 		params.name, params.productKey, params.host, params.port, params.username,
 		params.password, params.privateKey, params.rootPath, params.enabled,
 		params.usePasswordAuth, params.retryIntervalMinutes, params.maxRetryAttempts,
-		params.failureNotificationEmail, params.ipWhitelist
+		params.failureNotificationEmail, params.successNotificationEmail, params.ipWhitelist
 	];
 	return runQuery<{ id: string }[]>(sql, queryParams);
 }
@@ -379,6 +389,7 @@ export async function updateSftpConfiguration(params: {
 	retryIntervalMinutes: number;
 	maxRetryAttempts: number;
 	failureNotificationEmail: string | null;
+	successNotificationEmail: string | null;
 	ipWhitelist: string | null;
 }): Promise<void> {
 	const sql = `
@@ -388,15 +399,16 @@ export async function updateSftpConfiguration(params: {
 			private_key = CASE WHEN @6 IS NOT NULL THEN @6 ELSE private_key END,
 			root_path = @7, enabled = @8, use_password_auth = @9,
 			retry_interval_minutes = @10, max_retry_attempts = @11,
-			failure_notification_email = @12, ip_whitelist = @13,
+			failure_notification_email = @12, success_notification_email = @13,
+			ip_whitelist = @14,
 			updated_at = GETUTCDATE()
-		WHERE id = @14
+		WHERE id = @15
 	`;
 	const queryParams: SqlParams = [
 		params.name, params.productKey, params.host, params.port, params.username,
 		params.password, params.privateKey, params.rootPath, params.enabled,
 		params.usePasswordAuth, params.retryIntervalMinutes, params.maxRetryAttempts,
-		params.failureNotificationEmail, params.ipWhitelist, params.id
+		params.failureNotificationEmail, params.successNotificationEmail, params.ipWhitelist, params.id
 	];
 	return runQuery<void>(sql, queryParams);
 }

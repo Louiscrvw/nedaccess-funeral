@@ -857,7 +857,7 @@ export async function generateSignatureDocuments(
         residential_address: residentialAddress ? `${residentialAddress.street_address || ''}, ${residentialAddress.city || ''}`.replace(/^,\s*|,\s*$/g, '') : '',
         
         // Employment fields
-        employment_monthly_income: employment?.monthly_income || '',
+        employment_monthly_income: employment?.total_monthly_income || '',
         
         // Form answers (already flattened - includes consultant_signature)
         ...flattenedData,
@@ -1034,12 +1034,10 @@ export async function previewSignatureDocument(
   }
   console.log(`[SIGNATURE_DEBUG] (PREVIEW) Template contains 'consultant_signature': ${template.templateHtml.includes('consultant_signature')}`);
   
-  // Check required fields
-  console.log(`[SIGNATURE_PREVIEW] Checking required fields... (elapsed: ${Date.now() - startTime}ms)`);
-  if (!checkRequiredFields(template.requiredFields, formData)) {
-    console.log(`[SIGNATURE_PREVIEW] Required fields missing`);
-    return null;
-  }
+  // NOTE: required_fields are intentionally NOT checked during preview.
+  // The preview is shown to the agent before the client has signed, so signature
+  // fields will not exist yet. required_fields are only enforced during final
+  // document generation (generateSignatureDocuments).
 
   // Get application details (including agent ID)
   console.log(`[SIGNATURE_PREVIEW] Fetching application details... (elapsed: ${Date.now() - startTime}ms)`);

@@ -278,7 +278,7 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin'), async
           cellPhone: mobile || null,
           firstName,
           lastName,
-          idNumber: null,
+          idNumber: idNumber || null,
           onboardedByAgentId: agentId
         });
         
@@ -507,8 +507,9 @@ router.get('/agents/clients/:userId', requireAuth, requireRole('agent', 'admin')
       id: String(row.id),
       email: row.email,
       cell_phone: row.cell_phone,
-      first_name: profile.identity && typeof profile.identity.firstName === 'string' ? profile.identity.firstName : null,
-      last_name: profile.identity && typeof profile.identity.lastName === 'string' ? profile.identity.lastName : null,
+      first_name: (profile.identity?.firstName as string | undefined) || row.first_name || null,
+      last_name: (profile.identity?.lastName as string | undefined) || row.last_name || null,
+      id_number: (profile.identity?.idNumber as string | undefined) || row.id_number || null,
       kyc_status: row.kyc_status,
       kyc_passed_at: row.kyc_passed_at,
       kyc_valid_until: row.kyc_valid_until,

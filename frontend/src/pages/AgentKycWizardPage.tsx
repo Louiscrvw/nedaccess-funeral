@@ -559,7 +559,15 @@ export default function AgentKycWizardPage() {
           spouseDateOfBirth: formattedSpouseDob || prev.spouseDateOfBirth,
         }));
       } else {
-        setIdentityData(prev => ({ ...prev, firstName, lastName }));
+        const prefillIdNumber = clientRow.id_number || clientRow.idNumber || '';
+        const prefillDob = prefillIdNumber ? dobFromNamibianId(prefillIdNumber) : null;
+        setIdentityData(prev => ({
+          ...prev,
+          firstName,
+          lastName,
+          idNumber: prefillIdNumber || prev.idNumber,
+          ...(prefillDob && { dateOfBirth: prefillDob }),
+        }));
       }
 
       if (contact) {

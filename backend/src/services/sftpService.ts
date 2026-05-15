@@ -102,7 +102,7 @@ export class SftpService {
    * config or to env vars because that would silently send data to the wrong
    * destination.
    */
-  async getConfigById(configId: string | number): Promise<SftpConfig & { id: string; name: string; productKey: string | null }> {
+  async getConfigById(configId: string | number): Promise<SftpConfig & { id: string; name: string; productKey: string | null; failureNotificationEmail: string | null; successNotificationEmail: string | null }> {
     const rows = await AppDataSource.query(
       `SELECT TOP 1 * FROM sftp_configurations WHERE id = @0`,
       [configId]
@@ -126,6 +126,8 @@ export class SftpService {
       rootPath: cfg.root_path,
       retryIntervalMinutes: cfg.retry_interval_minutes,
       maxRetryAttempts: cfg.max_retry_attempts,
+      failureNotificationEmail: cfg.failure_notification_email ?? null,
+      successNotificationEmail: cfg.success_notification_email ?? null,
     };
   }
 
@@ -137,10 +139,48 @@ export class SftpService {
       host: config.host,
       port: config.port,
       username: config.username,
-      readyTimeout: 30000,
-      retries: 3,
-      retry_factor: 2,
-      retry_minTimeout: 2000
+      // Configurable; default 30s. Raise via SFTP_READY_TIMEOUT_MS if the server
+      // is slow to complete the SSH handshake.
+      readyTimeout: env.SFTP_READY_TIMEOUT_MS,
+      // Explicit algorithm lists prevent the SSH library from proposing legacy
+      // algorithms first. When the server has dropped support for older algorithms
+      // it may silently close the connection instead of sending an error, which
+      // manifests as a handshake timeout. Listing only modern algorithms forces
+      // immediate agreement and eliminates that ambiguity.
+      algorithms: {
+        kex: [
+          'curve25519-sha256',
+          'curve25519-sha256@libssh.org',
+          'ecdh-sha2-nistp256',
+          'ecdh-sha2-nistp384',
+          'ecdh-sha2-nistp521',
+          'diffie-hellman-group-exchange-sha256',
+          'diffie-hellman-group14-sha256',
+          'diffie-hellman-group16-sha512',
+          'diffie-hellman-group18-sha512',
+        ],
+        serverHostKey: [
+          'ssh-ed25519',
+          'ecdsa-sha2-nistp256',
+          'ecdsa-sha2-nistp384',
+          'ecdsa-sha2-nistp521',
+          'rsa-sha2-512',
+          'rsa-sha2-256',
+        ],
+        cipher: [
+          'aes256-gcm@openssh.com',
+          'aes128-gcm@openssh.com',
+          'aes256-ctr',
+          'aes192-ctr',
+          'aes128-ctr',
+        ],
+        hmac: [
+          'hmac-sha2-256-etm@openssh.com',
+          'hmac-sha2-512-etm@openssh.com',
+          'hmac-sha2-256',
+          'hmac-sha2-512',
+        ],
+      },
     };
 
     if (config.password) {
@@ -149,6 +189,14 @@ export class SftpService {
       connectConfig.privateKey = config.privateKey;
     } else {
       throw new Error('Either password or privateKey must be provided for SFTP authentication');
+    }
+
+    // SSH-level debug logging — enable with SFTP_DEBUG=true to diagnose handshake
+    // failures. Disable in production once the issue is resolved (very verbose).
+    if (env.SFTP_DEBUG) {
+      connectConfig.debug = (msg: string) => {
+        logger.debug(`[SFTP SSH] ${msg}`, { host: config.host, port: config.port });
+      };
     }
 
     try {

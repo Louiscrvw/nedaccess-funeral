@@ -1192,6 +1192,48 @@ export async function renderSftpExportFailure(data: SftpExportFailureData): Prom
 }
 
 // ============================================================================
+// SFTP export success notification
+// ============================================================================
+
+export interface SftpExportSuccessData {
+  exportId: string;
+  productKey: string;
+  fileName: string;
+  rowCount: number;
+  completedAt: Date | string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderSftpExportSuccess(data: SftpExportSuccessData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('sftp-export-success-content');
+  const completedDate = data.completedAt instanceof Date
+    ? data.completedAt
+    : new Date(data.completedAt);
+  const completedAt = completedDate.toLocaleString('en-NA', { dateStyle: 'medium', timeStyle: 'short' });
+
+  const html = template({
+    exportId: data.exportId,
+    productKey: data.productKey,
+    fileName: data.fileName,
+    rowCount: data.rowCount,
+    completedAt,
+    emailType: data.emailType || 'OPS NOTIFICATION',
+    brandName: data.brandName || 'NedAccess Ops',
+    footerText: data.footerText || 'Nedbank Internal System',
+  });
+
+  const text = `SFTP batch export completed successfully.\n\nExport ID: ${data.exportId}\nProduct: ${data.productKey}\nFile: ${data.fileName}\nRows: ${data.rowCount}\nCompleted At: ${completedAt}`;
+
+  return {
+    subject: `[OPS] SFTP Export Success - ${data.fileName}`,
+    html,
+    text,
+  };
+}
+
+// ============================================================================
 // Income verification flagged (renderer for the existing orphan template)
 // ============================================================================
 

@@ -737,7 +737,7 @@ function buildAgentClientsWhere(
 	let paramIndex = 1;
 
 	if (filters?.search) {
-		where += ` AND (i.first_name LIKE @${paramIndex} OR i.last_name LIKE @${paramIndex} OR u.email LIKE @${paramIndex})`;
+		where += ` AND (i.first_name LIKE @${paramIndex} OR i.last_name LIKE @${paramIndex} OR u.first_name LIKE @${paramIndex} OR u.last_name LIKE @${paramIndex} OR u.email LIKE @${paramIndex})`;
 		params.push(`%${filters.search}%`);
 		paramIndex++;
 	}
@@ -777,17 +777,17 @@ export async function listAgentClients(
 			u.kyc_status,
 			CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
 			CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
-			u.last_kyc_session_id,
-			CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-			CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
-			i.first_name,
-			i.last_name
-		FROM users u
-		LEFT JOIN identities i ON i.user_id = u.id
-		LEFT JOIN contact_details cd ON cd.user_id = u.id
-		WHERE ${where}
-		ORDER BY u.created_at DESC
-		OFFSET @${paramIndex} ROWS FETCH NEXT @${paramIndex + 1} ROWS ONLY`;
+		u.last_kyc_session_id,
+		CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+		CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
+		COALESCE(i.first_name, u.first_name) as first_name,
+		COALESCE(i.last_name, u.last_name) as last_name
+	FROM users u
+	LEFT JOIN identities i ON i.user_id = u.id
+	LEFT JOIN contact_details cd ON cd.user_id = u.id
+	WHERE ${where}
+	ORDER BY u.created_at DESC
+	OFFSET @${paramIndex} ROWS FETCH NEXT @${paramIndex + 1} ROWS ONLY`;
 
 	params.push(offset, size);
 	return runQuery<any>(sql, params);
@@ -969,16 +969,16 @@ export async function getAgentClientsFull(agentId: number | string, searchQuery?
 					CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
 					CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
 					u.last_kyc_session_id,
-					CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
-					i.first_name,
-					i.last_name
-				FROM users u
-				LEFT JOIN identities i ON i.user_id = u.id
-				WHERE u.onboarded_by_agent_id IS NOT NULL
-					AND u.deleted_at IS NULL
-					AND (u.email LIKE @0 OR u.cell_phone LIKE @0 OR i.first_name LIKE @0 OR i.last_name LIKE @0)
-				ORDER BY u.created_at DESC`,
+				CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+				CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
+				COALESCE(i.first_name, u.first_name) as first_name,
+				COALESCE(i.last_name, u.last_name) as last_name
+			FROM users u
+			LEFT JOIN identities i ON i.user_id = u.id
+			WHERE u.onboarded_by_agent_id IS NOT NULL
+				AND u.deleted_at IS NULL
+				AND (u.email LIKE @0 OR u.cell_phone LIKE @0 OR i.first_name LIKE @0 OR i.last_name LIKE @0 OR u.first_name LIKE @0 OR u.last_name LIKE @0)
+			ORDER BY u.created_at DESC`,
 				[search]
 			);
 		} else {
@@ -992,15 +992,15 @@ export async function getAgentClientsFull(agentId: number | string, searchQuery?
 					CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
 					CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
 					u.last_kyc_session_id,
-					CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
-					i.first_name,
-					i.last_name
-				FROM users u
-				LEFT JOIN identities i ON i.user_id = u.id
-				WHERE u.onboarded_by_agent_id IS NOT NULL
-					AND u.deleted_at IS NULL
-				ORDER BY u.created_at DESC`
+				CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+				CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
+				COALESCE(i.first_name, u.first_name) as first_name,
+				COALESCE(i.last_name, u.last_name) as last_name
+			FROM users u
+			LEFT JOIN identities i ON i.user_id = u.id
+			WHERE u.onboarded_by_agent_id IS NOT NULL
+				AND u.deleted_at IS NULL
+			ORDER BY u.created_at DESC`
 			);
 		}
 	} else {
@@ -1017,16 +1017,16 @@ export async function getAgentClientsFull(agentId: number | string, searchQuery?
 					CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
 					CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
 					u.last_kyc_session_id,
-					CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
-					i.first_name,
-					i.last_name
-				FROM users u
-				LEFT JOIN identities i ON i.user_id = u.id
-				WHERE u.onboarded_by_agent_id = @0
-					AND u.deleted_at IS NULL
-					AND (u.email LIKE @1 OR u.cell_phone LIKE @1 OR i.first_name LIKE @1 OR i.last_name LIKE @1)
-				ORDER BY u.created_at DESC`,
+				CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+				CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
+				COALESCE(i.first_name, u.first_name) as first_name,
+				COALESCE(i.last_name, u.last_name) as last_name
+			FROM users u
+			LEFT JOIN identities i ON i.user_id = u.id
+			WHERE u.onboarded_by_agent_id = @0
+				AND u.deleted_at IS NULL
+				AND (u.email LIKE @1 OR u.cell_phone LIKE @1 OR i.first_name LIKE @1 OR i.last_name LIKE @1 OR u.first_name LIKE @1 OR u.last_name LIKE @1)
+			ORDER BY u.created_at DESC`,
 				[agentId, search]
 			);
 		} else {
@@ -1040,15 +1040,15 @@ export async function getAgentClientsFull(agentId: number | string, searchQuery?
 					CONVERT(VARCHAR(33), u.kyc_passed_at, 127) as kyc_passed_at,
 					CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
 					u.last_kyc_session_id,
-					CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-					CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
-					i.first_name,
-					i.last_name
-				FROM users u
-				LEFT JOIN identities i ON i.user_id = u.id
-				WHERE u.onboarded_by_agent_id = @0
-					AND u.deleted_at IS NULL
-				ORDER BY u.created_at DESC`,
+				CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
+				CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
+				COALESCE(i.first_name, u.first_name) as first_name,
+				COALESCE(i.last_name, u.last_name) as last_name
+			FROM users u
+			LEFT JOIN identities i ON i.user_id = u.id
+			WHERE u.onboarded_by_agent_id = @0
+				AND u.deleted_at IS NULL
+			ORDER BY u.created_at DESC`,
 				[agentId]
 			);
 		}
@@ -1070,7 +1070,10 @@ export async function getClientDetailsById(userId: number | string, agentId: num
 			CONVERT(VARCHAR(33), u.kyc_valid_until, 127) as kyc_valid_until,
 			u.last_kyc_session_id,
 			CONVERT(VARCHAR(33), u.created_at, 127) as created_at,
-			CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at
+			CONVERT(VARCHAR(33), u.updated_at, 127) as updated_at,
+			u.first_name,
+			u.last_name,
+			u.id_number
 		FROM users u
 		WHERE u.id = @0 AND u.onboarded_by_agent_id = @1 AND u.deleted_at IS NULL`,
 		[userId, agentId]

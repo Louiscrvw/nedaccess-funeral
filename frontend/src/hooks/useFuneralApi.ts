@@ -37,6 +37,7 @@ export interface UseFuneralApiReturn {
   funeralEducation: any | null;
   funeralEducationLoading: boolean;
   funeralConsentGateActive: boolean;
+  funeralQuoteGateActive: boolean;
   funeralMaxDependents: number | null;
   funeralMaxDependentsLoading: boolean;
   funeralPolicySections: any[] | null;
@@ -134,6 +135,16 @@ export function useFuneralApi({
     [active, currentSectionIndex, funeralEducationConsentGiven]
   );
 
+  // ── funeralQuoteGateActive ────────────────────────────────────────────────
+  // Blocks navigation away from review_quote when the agent has not confirmed
+  // that the client can afford the premiums (accept_tcs !== true).
+  const funeralQuoteGateActive = useMemo(() => {
+    if (!active) return false;
+    const onReviewQuote = visibleSections[currentSectionIndex]?.key === 'review_quote';
+    if (!onReviewQuote) return false;
+    return formData?.['review_quote.accept_tcs'] !== true;
+  }, [active, currentSectionIndex, visibleSections, formData]);
+
   // ── Utility callbacks ────────────────────────────────────────────────────
 
   const mapGenderFieldToNedbankCode = useCallback((g: any): 'M' | 'F' | null => {
@@ -158,7 +169,18 @@ export function useFuneralApi({
       row?.category ||
       row?.relationship_to_you;
     if (!raw) return null;
-    return String(raw);
+    const NEDBANK_CATEGORY_MAP: Record<string, string> = {
+      spouse: 'Spouse',
+      child: 'Child',
+      parent: 'Parent',
+      grandparent: 'Grandparent',
+      relatives: 'Relatives',
+      sibling: 'Sibling',
+      cousin: 'Cousin',
+      domestic_worker: 'DomesticWorker',
+    };
+    const key = String(raw).toLowerCase();
+    return NEDBANK_CATEGORY_MAP[key] ?? String(raw);
   }, []);
 
   // ── 3a. EducationContent — once when form step opens ────────────────────
@@ -404,6 +426,13 @@ export function useFuneralApi({
 
       return null;
     } catch (err: any) {
+      // Surface Nedbank upstream errors so the add is blocked with a meaningful message
+      const upstreamDesc =
+        err?.response?.data?.upstream?.resultSet?.resultDescription ||
+        err?.response?.data?.upstream?.metadata?.result?.[0]?.description ||
+        err?.response?.data?.resultDescription;
+      if (upstreamDesc) return String(upstreamDesc);
+      // Network/auth errors remain non-blocking — don't prevent the add for connectivity issues
       logger.warn('FUNERAL_API', 'validateDependantRow failed (non-blocking)', { error: err?.message });
       return null;
     }
@@ -450,6 +479,7 @@ export function useFuneralApi({
     funeralEducation,
     funeralEducationLoading,
     funeralConsentGateActive,
+    funeralQuoteGateActive,
     funeralMaxDependents,
     funeralMaxDependentsLoading,
     funeralPolicySections,

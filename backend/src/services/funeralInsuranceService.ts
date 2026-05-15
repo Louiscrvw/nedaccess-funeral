@@ -265,7 +265,7 @@ class FuneralInsuranceService {
 
   // ── 2. Cover Amount Ranges ──
 
-  async getCoverAmountRanges(productId: string, payload: CoverAmountRangesRequest): Promise<CoverAmountRangesResponse> {
+  async getCoverAmountRanges(productId: string, payload: CoverAmountRangesRequest, applicationId?: number): Promise<CoverAmountRangesResponse> {
     this.ensureLoaded();
     const url = `${this.clientRefBase}/products/${productId}/coveramountranges`;
     const headers = this.buildHeaders();
@@ -274,14 +274,14 @@ class FuneralInsuranceService {
       method: 'POST',
       url,
       headers,
-      templateContext: { params: { productId }, body: payload },
+      templateContext: { applicationId, params: { productId }, body: payload },
       body: payload,
     });
   }
 
   // ── 3. Cover Amount Details ──
 
-  async getCoverAmountDetails(productId: string, idNumbers: string[]): Promise<CoverAmountDetailsResponse> {
+  async getCoverAmountDetails(productId: string, idNumbers: string[], applicationId?: number): Promise<CoverAmountDetailsResponse> {
     this.ensureLoaded();
     const url = `${this.clientRefBase}/products/${productId}/coveramountdetails`;
     const headers = this.buildHeaders();
@@ -290,14 +290,14 @@ class FuneralInsuranceService {
       method: 'POST',
       url,
       headers,
-      templateContext: { params: { productId }, body: idNumbers },
+      templateContext: { applicationId, params: { productId }, body: idNumbers },
       body: idNumbers,
     });
   }
 
   // ── 4. Policy Section Count ──
 
-  async getPolicySectionCount(productCategoryId: string, clientId: string): Promise<PolicySectionCountResponse> {
+  async getPolicySectionCount(productCategoryId: string, clientId: string, applicationId?: number): Promise<PolicySectionCountResponse> {
     this.ensureLoaded();
     const url = `${this.refDataBase}/products/${productCategoryId}/policysectioncounts`;
     const headers = this.buildHeaders();
@@ -307,14 +307,14 @@ class FuneralInsuranceService {
       url,
       headers,
       query: this.defaultQueryParams(),
-      templateContext: { params: { productCategoryId, clientId }, body: { id: clientId } },
+      templateContext: { applicationId, params: { productCategoryId, clientId }, body: { id: clientId } },
       body: { id: clientId },
     });
   }
 
   // ── 5. Dependent List ──
 
-  async getDependentList(payload: DependentListRequest): Promise<DependentListResponse> {
+  async getDependentList(payload: DependentListRequest, applicationId?: number): Promise<DependentListResponse> {
     this.ensureLoaded();
     const url = `${this.clientRefBase}/products/dependentlists`;
     const headers = this.buildHeaders();
@@ -323,14 +323,14 @@ class FuneralInsuranceService {
       method: 'POST',
       url,
       headers,
-      templateContext: { body: payload },
+      templateContext: { applicationId, body: payload },
       body: payload,
     });
   }
 
   // ── 6. Generate Quote ──
 
-  async generateQuote(productCode: string, payload: GenerateQuoteRequest): Promise<GenerateQuoteResponse> {
+  async generateQuote(productCode: string, payload: GenerateQuoteRequest, applicationId?: number): Promise<GenerateQuoteResponse> {
     this.ensureLoaded();
     const url = `${this.quoteAdminBase}/policies/${productCode}`;
     const headers = this.buildHeaders();
@@ -339,14 +339,14 @@ class FuneralInsuranceService {
       method: 'POST',
       url,
       headers,
-      templateContext: { params: { productCode }, body: payload },
+      templateContext: { applicationId, params: { productCode }, body: payload },
       body: payload,
     });
   }
 
   // ── 7. Issue Policy ──
 
-  async issuePolicy(productCode: string, payload: IssuePolicyRequest): Promise<IssuePolicyResponse> {
+  async issuePolicy(productCode: string, payload: IssuePolicyRequest, applicationId?: number): Promise<IssuePolicyResponse> {
     this.ensureLoaded();
     const url = `${this.issuePolicyBase}/quotes/${productCode}`;
     const headers = this.buildHeaders();
@@ -355,7 +355,7 @@ class FuneralInsuranceService {
       method: 'POST',
       url,
       headers,
-      templateContext: { params: { productCode }, body: payload },
+      templateContext: { applicationId, params: { productCode }, body: payload },
       body: payload,
     });
   }
@@ -407,7 +407,7 @@ class FuneralInsuranceService {
 
   // ── 11. Track Consent ──
 
-  async trackConsent(productId: string, type: string, payload: TrackConsentRequest): Promise<TrackConsentResponse> {
+  async trackConsent(productId: string, type: string, payload: TrackConsentRequest, applicationId?: number): Promise<TrackConsentResponse> {
     this.ensureLoaded();
     const url = `${this.refDataBase}/products/${productId}/education/consents/${type}`;
     const headers = this.buildHeaders();
@@ -417,14 +417,14 @@ class FuneralInsuranceService {
       url,
       headers,
       query: this.defaultQueryParams(),
-      templateContext: { params: { productId, type }, body: payload },
+      templateContext: { applicationId, params: { productId, type }, body: payload },
       body: payload,
     });
   }
 
   // ── 12. Client Details (ICON) ──
 
-  async getClientDetails(idNumber: string): Promise<ClientDetailsResponse> {
+  async getClientDetails(idNumber: string, applicationId?: number): Promise<ClientDetailsResponse> {
     this.ensureLoaded();
     const url = `${this.clientRefBase}/getclientdetails`;
     const headers = this.buildHeaders();
@@ -433,7 +433,7 @@ class FuneralInsuranceService {
       method: 'POST',
       url,
       headers,
-      templateContext: { params: { idNumber }, body: { idnumber: idNumber } },
+      templateContext: { applicationId, params: { idNumber }, body: { idnumber: idNumber } },
       body: { idnumber: idNumber },
     });
   }

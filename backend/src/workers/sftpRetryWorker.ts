@@ -67,11 +67,39 @@ export class SftpRetryWorker {
     this.isProcessing = true;
 
     try {
-      // Find exports ready for retry
+      // Recover any per-application exports that are stuck in UPLOADING due to a
+      // server restart mid-upload. Batch exports (application_id IS NULL) stuck
+      // at UPLOADING are handled separately below.
+      await AppDataSource.query(
+        `UPDATE sftp_exports
+         SET status = 'RETRYING',
+             next_retry_at = GETUTCDATE(),
+             updated_at    = GETUTCDATE()
+         WHERE status = 'UPLOADING'
+           AND application_id IS NOT NULL
+           AND last_attempt_at < DATEADD(MINUTE, -10, GETUTCDATE())`,
+      );
+
+      // Mark orphaned batch UPLOADING records as FAILED so they stop cluttering
+      // the exports list. Batch export retries are re-triggered via the schedule
+      // "Run Now" action, not via this worker.
+      await AppDataSource.query(
+        `UPDATE sftp_exports
+         SET status       = 'FAILED',
+             error_message = 'Orphaned: server restarted mid-upload (batch export cannot be retried by retry worker)',
+             updated_at    = GETUTCDATE()
+         WHERE status = 'UPLOADING'
+           AND is_batch = 1`,
+      );
+
+      // Find per-application exports ready for retry (batch exports are excluded:
+      // they have application_id IS NULL and cannot be retried via exportApplicationToSftp)
       const pendingRetries = await AppDataSource.query(
         `SELECT id, application_id, attempt_count, max_attempts 
          FROM sftp_exports 
-         WHERE status = @0 AND next_retry_at <= GETUTCDATE()`,
+         WHERE status = @0
+           AND application_id IS NOT NULL
+           AND next_retry_at <= GETUTCDATE()`,
         ['RETRYING']
       );
 
@@ -118,7 +146,23 @@ export class SftpRetryWorker {
       logger.info(`[SFTP Retry Worker] Successfully retried export ${id}`);
     } catch (error: any) {
       logger.error(`[SFTP Retry Worker] Failed to retry export ${id}`, { error });
-      // Error handling is done within exportApplicationToSftp
+      // exportApplicationToSftp calls handleExportFailure internally when exportId
+      // is set. However if it threw before creating the export record (e.g. app not
+      // found), the record is still at UPLOADING. Reset it explicitly so the
+      // orphan-recovery logic above can pick it up on the next tick.
+      try {
+        await AppDataSource.query(
+          `UPDATE sftp_exports
+           SET status        = 'RETRYING',
+               next_retry_at = DATEADD(MINUTE, 10, GETUTCDATE()),
+               error_message = @0,
+               updated_at    = GETUTCDATE()
+           WHERE id = @1 AND status = 'UPLOADING'`,
+          [(error?.message || String(error)).slice(0, 4000), id]
+        );
+      } catch (updateErr: any) {
+        logger.error(`[SFTP Retry Worker] Failed to reset stuck UPLOADING record ${id}`, { updateErr });
+      }
     }
   }
 

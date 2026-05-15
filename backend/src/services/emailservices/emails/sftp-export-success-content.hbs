@@ -1,0 +1,15 @@
+<p>A scheduled SFTP batch export completed successfully.</p>
+
+<div style="background: #dcfce7; padding: 24px; border-radius: 12px; margin: 24px 0; border-left: 4px solid #16a34a;">
+  <h3 style="margin: 0 0 16px 0; color: #15803d; font-size: 18px; font-weight: 600;">Export Success Details</h3>
+  <div style="display: grid; gap: 12px;">
+    <div><strong style="color: #374151;">Export ID:</strong> <span style="color: #6b7280; font-family: monospace;">{{exportId}}</span></div>
+    <div><strong style="color: #374151;">Product:</strong> <span style="color: #6b7280;">{{productKey}}</span></div>
+    <div><strong style="color: #374151;">File Name:</strong> <span style="color: #6b7280; font-family: monospace;">{{fileName}}</span></div>
+    <div><strong style="color: #374151;">Row Count:</strong> <span style="color: #15803d; font-weight: 600;">{{rowCount}}</span></div>
+    <div><strong style="color: #374151;">Completed At:</strong> <span style="color: #6b7280;">{{completedAt}}</span></div>
+    <div><strong style="color: #374151;">Status:</strong> <span style="color: #15803d; font-weight: 600; background: #dcfce7; padding: 4px 8px; border-radius: 4px;">SUCCESS</span></div>
+  </div>
+</div>
+
+<p style="color: #6b7280; font-size: 14px;">This is an automated notification from the NedAccess SFTP schedule worker.</p>

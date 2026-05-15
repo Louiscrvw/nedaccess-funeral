@@ -25,6 +25,7 @@ import {
   renderCreditTeamNotification,
   renderClientApprovalNotification,
   renderSftpExportFailure,
+  renderSftpExportSuccess,
   renderIncomeVerificationFlagged,
   renderDataExportReady,
   renderAccountDeleted,
@@ -110,6 +111,9 @@ export async function sendCustomEmail(opts: {
   const { baseUrl, apiKey } = await loadConfig();
   const url = `${baseUrl}/email`;
 
+  // Strip plus-alias from recipient: "user+TAG@domain.com" → "user@domain.com"
+  const to = opts.to.replace(/\+[^@]+(?=@)/, '');
+
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -117,7 +121,7 @@ export async function sendCustomEmail(opts: {
       'X-API-Key': apiKey,
     },
     body: JSON.stringify({
-      to: opts.to,
+      to,
       subject: opts.subject,
       html: opts.html,
       text: opts.text,
@@ -531,6 +535,24 @@ export async function sendSftpExportFailure(opts: {
     errorMessage: opts.errorMessage,
     attemptCount: opts.attemptCount,
     lastAttemptAt: opts.lastAttemptAt,
+  });
+  await sendRendered({ to: opts.email }, rendered);
+}
+
+export async function sendSftpExportSuccess(opts: {
+  email: string;
+  exportId: string;
+  productKey: string;
+  fileName: string;
+  rowCount: number;
+  completedAt: Date;
+}): Promise<void> {
+  const rendered = await renderSftpExportSuccess({
+    exportId: opts.exportId,
+    productKey: opts.productKey,
+    fileName: opts.fileName,
+    rowCount: opts.rowCount,
+    completedAt: opts.completedAt,
   });
   await sendRendered({ to: opts.email }, rendered);
 }

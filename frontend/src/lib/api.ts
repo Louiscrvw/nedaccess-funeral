@@ -1489,6 +1489,7 @@ export interface SftpConfiguration {
   retryIntervalMinutes: number;
   maxRetryAttempts: number;
   failureNotificationEmail: string | null;
+  successNotificationEmail: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1512,6 +1513,7 @@ export interface SftpConfigurationFormData {
   retryIntervalMinutes: number;
   maxRetryAttempts: number;
   failureNotificationEmail?: string | null;
+  successNotificationEmail?: string | null;
   ipWhitelist?: string[];
 }
 
@@ -2618,8 +2620,8 @@ export const ApiConfigApi = {
  * Funeral Insurance API Testing (admin)
  */
 export const FuneralApiTestApi = {
-  runTest: (endpoint: string, params: Record<string, unknown>, environment: string = 'QA') =>
-    api.post('/admin/funeral-api-test', { endpoint, params, environment }),
+  runTest: (endpoint: string, params: Record<string, unknown>, environment: string = 'QA', applicationId?: number) =>
+    api.post('/admin/funeral-api-test', { endpoint, params, environment, ...(applicationId ? { applicationId } : {}) }),
 };
 
 /**
@@ -2645,8 +2647,8 @@ export const FuneralPayloadTemplatesApi = {
   list: (environment: string) => api.get(`/admin/funeral-payload-templates/${environment}`),
   upsert: (environment: string, operation: string, templateJson: string, description?: string | null) =>
     api.put(`/admin/funeral-payload-templates/${environment}/${operation}`, { templateJson, description }),
-  preview: (environment: string, operation: string, applicationId: number | string) =>
-    api.post(`/admin/funeral-payload-templates/${environment}/${operation}/preview`, { applicationId }),
+  preview: (environment: string, operation: string, applicationId: number | string, body?: unknown) =>
+    api.post(`/admin/funeral-payload-templates/${environment}/${operation}/preview`, { applicationId, body }),
 };
 
 /**

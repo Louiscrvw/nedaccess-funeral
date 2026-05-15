@@ -28,7 +28,7 @@ export const FUNERAL_ENDPOINTS: FuneralEndpointDef[] = [
   { operation: 'getMaximumDependents', label: 'Maximum Dependents', method: 'GET', fields: ['productId', 'isMMCovered'] },
   { operation: 'getCoverAmountRanges', label: 'Cover Amount Ranges', method: 'POST', fields: ['productId'], jsonField: 'payload', templateBacked: true },
   { operation: 'getCoverAmountDetails', label: 'Cover Amount Details', method: 'POST', fields: ['productId'], jsonField: 'idNumbers', templateBacked: true },
-  { operation: 'getPolicySectionCount', label: 'Policy Section Count', method: 'POST', fields: ['productCategoryId', 'clientId'], templateBacked: true },
+  { operation: 'getPolicySectionCount', label: 'Policy Section Count', method: 'POST', fields: ['clientId'], templateBacked: true },
   { operation: 'getDependentList', label: 'Dependent List', method: 'POST', jsonField: 'payload', templateBacked: true },
   { operation: 'generateQuote', label: 'Generate Quote', method: 'POST', fields: ['productCode'], jsonField: 'payload', templateBacked: true },
   { operation: 'issuePolicy', label: 'Issue Policy', method: 'POST', fields: ['productCode'], jsonField: 'payload', templateBacked: true },

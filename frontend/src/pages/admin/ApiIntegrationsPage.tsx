@@ -600,7 +600,12 @@ function ApiTestingTab() {
       setPreviewError(null);
       const appId = Number(previewApplicationId);
       if (!appId || Number.isNaN(appId)) throw new Error('Application ID is required for preview');
-      const { data } = await FuneralPayloadTemplatesApi.preview(testEnv, ep.name, appId);
+      // Parse the JSON editor value so {{body.*}} placeholders resolve in the preview
+      let previewBody: unknown = {};
+      if (ep.jsonField && jsonValue && jsonValue.trim() !== '{}') {
+        try { previewBody = JSON.parse(jsonValue); } catch { /* ignore parse errors during preview */ }
+      }
+      const { data } = await FuneralPayloadTemplatesApi.preview(testEnv, ep.name, appId, previewBody);
       return data as { resolved: unknown };
     },
     onSuccess: (data) => {
@@ -635,7 +640,8 @@ function ApiTestingTab() {
           throw new Error(`Invalid JSON in ${ep.jsonField}`);
         }
       }
-      const { data } = await FuneralApiTestApi.runTest(ep.name, params, testEnv);
+      const appId = previewApplicationId ? Number(previewApplicationId) : undefined;
+      const { data } = await FuneralApiTestApi.runTest(ep.name, params, testEnv, appId && !Number.isNaN(appId) ? appId : undefined);
       return data as TestResult;
     },
     onSuccess: (data) => {
@@ -775,14 +781,26 @@ function ApiTestingTab() {
             </Paper>
           )}
 
-          <Button
-            variant="contained"
-            startIcon={testMutation.isPending ? <CircularProgress size={16} color="inherit" /> : <PlayArrowIcon />}
-            disabled={testMutation.isPending}
-            onClick={() => testMutation.mutate()}
-          >
-            Run Test
-          </Button>
+          <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
+            <Button
+              variant="contained"
+              startIcon={testMutation.isPending ? <CircularProgress size={16} color="inherit" /> : <PlayArrowIcon />}
+              disabled={testMutation.isPending}
+              onClick={() => testMutation.mutate()}
+            >
+              Run Test
+            </Button>
+            {templateJson && previewApplicationId && Number(previewApplicationId) > 0 && (
+              <Typography variant="caption" color="text.secondary">
+                Using application <strong>#{previewApplicationId}</strong> context to resolve template placeholders
+              </Typography>
+            )}
+            {templateJson && (!previewApplicationId || Number(previewApplicationId) <= 0) && (
+              <Typography variant="caption" color="warning.main">
+                No application ID set — template placeholders like <code>{'{{identity.*}}'}</code> will not resolve
+              </Typography>
+            )}
+          </Stack>
         </Paper>
 
         {/* Result panel */}

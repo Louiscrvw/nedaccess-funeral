@@ -65,26 +65,18 @@ function zodForSection(section: any): z.ZodTypeAny {
   if (section.type === 'repeater') {
     const itemShape: Record<string, z.ZodTypeAny> = {};
     for (const f of section.fields as Field[]) {
-      if (f.type === 'group' || f.type === 'repeater') continue; // keep scalar-only for repeater items for now
-      const isRequired = (f as any).required === true;
-      const hasVisibleWhen = !!(f as any).visibleWhen;
-      let base = zodForField(f);
-      
-      // For required numeric fields (without visibleWhen), ensure they're numbers (not null)
-      if (f.type === 'numeric' && isRequired && !hasVisibleWhen) {
-        let numSchema: z.ZodNumber = z.number();
-        if (typeof (f as any).min === 'number') numSchema = numSchema.min((f as any).min);
-        if (typeof (f as any).max === 'number') numSchema = numSchema.max((f as any).max);
-        base = numSchema;
-      }
-      
-      // Fields with visibleWhen should always be optional in the schema,
-      // since their "required" state is conditional on visibility.
-      // The frontend handles visibility-based required validation.
-      const isSchemaRequired = isRequired && !hasVisibleWhen;
-      itemShape[f.key] = isSchemaRequired ? base : base.optional();
+      if (f.type === 'group' || f.type === 'repeater') continue;
+      const base = zodForField(f);
+      // All repeater item fields are optional at the backend level.
+      // The frontend enforces required validation before submission.
+      // Making them optional here provides backward compatibility when
+      // new required fields are added to an existing repeater (old saved
+      // rows won't have them and must still pass validation).
+      itemShape[f.key] = base.optional();
     }
-    return z.array(z.object(itemShape));
+    // Allow auto-generated system fields that are not in the form schema
+    itemShape['dependant_id'] = z.string().optional();
+    return z.array(z.object(itemShape).passthrough());
   }
   // group-like section
   const objShape: Record<string, z.ZodTypeAny> = {};

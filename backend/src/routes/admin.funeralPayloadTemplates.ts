@@ -60,7 +60,8 @@ router.put('/funeral-payload-templates/:environment/:operation', async (req, res
 router.post('/funeral-payload-templates/:environment/:operation/preview', async (req, res) => {
   const environment = String(req.params.environment || '').trim().toUpperCase();
   const operation = String(req.params.operation || '').trim();
-  const applicationId = Number((req.body as any)?.applicationId);
+  const { applicationId: rawAppId, body: previewBody } = req.body as any;
+  const applicationId = Number(rawAppId);
   if (!operation) return res.status(400).json({ error: 'operation_required' });
   if (environment !== 'QA' && environment !== 'PRODUCTION') return res.status(400).json({ error: 'invalid_environment' });
   if (!applicationId || Number.isNaN(applicationId)) return res.status(400).json({ error: 'applicationId_required' });
@@ -74,7 +75,9 @@ router.post('/funeral-payload-templates/:environment/:operation/preview', async 
     return res.status(400).json({ error: 'invalid_json' });
   }
 
-  const ctx = await buildFuneralTemplateContext(applicationId);
+  const appCtx = await buildFuneralTemplateContext(applicationId);
+  // Merge the test body (from JSON editor) into the context so {{body.*}} placeholders resolve
+  const ctx = { ...appCtx, body: previewBody ?? {} };
   const resolved = resolveTemplateJson(parsed, ctx);
   res.json({ template, resolved });
 });

@@ -82,6 +82,7 @@ export function SftpConfigurationsPage() {
     retryIntervalMinutes: 10,
     maxRetryAttempts: 6,
     failureNotificationEmail: '',
+    successNotificationEmail: '',
   });
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -220,6 +221,7 @@ export function SftpConfigurationsPage() {
       retryIntervalMinutes: 10,
       maxRetryAttempts: 6,
       failureNotificationEmail: '',
+      successNotificationEmail: '',
     });
   };
 
@@ -246,6 +248,7 @@ export function SftpConfigurationsPage() {
       retryIntervalMinutes: config.retryIntervalMinutes,
       maxRetryAttempts: config.maxRetryAttempts,
       failureNotificationEmail: config.failureNotificationEmail || '',
+      successNotificationEmail: config.successNotificationEmail || '',
     });
     setEditOpen(true);
   };
@@ -270,6 +273,7 @@ export function SftpConfigurationsPage() {
       ...formData,
       productKey: formData.productKey || null,
       failureNotificationEmail: formData.failureNotificationEmail || null,
+      successNotificationEmail: formData.successNotificationEmail || null,
     };
 
     // Don't send empty password/privateKey for updates
@@ -689,6 +693,15 @@ export function SftpConfigurationsPage() {
                 onChange={(e) => setFormData({ ...formData, failureNotificationEmail: e.target.value })}
                 fullWidth
                 helperText="Optional: Email address to notify on upload failures"
+              />
+
+              <TextField
+                label="Success Notification Email"
+                type="email"
+                value={formData.successNotificationEmail}
+                onChange={(e) => setFormData({ ...formData, successNotificationEmail: e.target.value })}
+                fullWidth
+                helperText="Optional: Email address to notify on successful batch uploads"
               />
 
               <FormControlLabel
