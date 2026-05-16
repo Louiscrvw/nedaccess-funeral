@@ -72,9 +72,10 @@ async function bootstrap(): Promise<void> {
   // Register all orchestrators for API-driven forms
   registerAllOrchestrators();
 
-  // Load Funeral Insurance API config from DB (non-blocking — service works once config is seeded)
-  funeralInsuranceService.loadConfig().catch((err) => {
-    console.warn('⚠️  FuneralInsuranceService config load failed (will retry on first request):', err.message);
+  // Load Funeral Insurance API config from DB — use PRODUCTION credentials when running in production
+  const funeralApiEnvironment = config.server.nodeEnv === 'production' ? 'PRODUCTION' : 'QA';
+  funeralInsuranceService.loadConfig(funeralApiEnvironment).catch((err) => {
+    console.warn(`⚠️  FuneralInsuranceService config load failed for ${funeralApiEnvironment} (will retry on first request):`, err.message);
   });
 
   // Schedule cleanup of unverified users (runs every hour)
