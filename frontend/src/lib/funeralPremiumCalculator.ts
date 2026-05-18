@@ -8,7 +8,7 @@
 // TYPES
 // ============================================================================
 
-export type ParentAgeBand = 'PARENT_LT_64' | 'PARENT_64_TO_74';
+export type ParentAgeBand = 'PARENT_LT_64' | 'PARENT_64_TO_75';
 export type ExtendedAgeBand = 'EXT_LT_19' | 'EXT_20_TO_64' | 'EXT_65_TO_74';
 
 export interface ParentBreakdownItem {
@@ -81,7 +81,7 @@ export const PARENT_PREMIUMS: Record<ParentAgeBand, Record<number, number>> = {
     20000: 110.00,
     30000: 165.00,
   },
-  PARENT_64_TO_74: {
+  PARENT_64_TO_75: {
     5000: 63.50,
     10000: 127.00,
     15000: 190.50,
@@ -115,7 +115,7 @@ export const EXTENDED_PREMIUMS: Record<ExtendedAgeBand, Record<number, number>> 
 // Age band labels for display
 export const PARENT_AGE_BAND_LABELS: Record<ParentAgeBand, string> = {
   PARENT_LT_64: 'Under 64 years',
-  PARENT_64_TO_74: '64-74 years',
+  PARENT_64_TO_75: '64-75 years',
 };
 
 export const EXTENDED_AGE_BAND_LABELS: Record<ExtendedAgeBand, string> = {
@@ -152,7 +152,7 @@ export function getParentAgeBand(age: number): ParentAgeBand {
   if (age < 64) {
     return 'PARENT_LT_64';
   }
-  return 'PARENT_64_TO_74';
+  return 'PARENT_64_TO_75';
 }
 
 /**

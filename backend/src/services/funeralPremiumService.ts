@@ -7,7 +7,7 @@
 // TYPES
 // ============================================================================
 
-export type ParentAgeBand = 'PARENT_LT_64' | 'PARENT_64_TO_74';
+export type ParentAgeBand = 'PARENT_LT_64' | 'PARENT_64_TO_75';
 export type ExtendedAgeBand = 'EXT_LT_19' | 'EXT_20_TO_64' | 'EXT_65_TO_74';
 
 export interface PremiumBreakdown {
@@ -72,7 +72,7 @@ export const PARENT_PREMIUMS: Record<ParentAgeBand, Record<number, number>> = {
     20000: 110.00,
     30000: 165.00,
   },
-  PARENT_64_TO_74: {
+  PARENT_64_TO_75: {
     5000: 63.50,
     10000: 127.00,
     15000: 190.50,
@@ -136,7 +136,7 @@ export function getParentAgeBand(age: number): ParentAgeBand {
   if (age < 64) {
     return 'PARENT_LT_64';
   }
-  return 'PARENT_64_TO_74';
+  return 'PARENT_64_TO_75';
 }
 
 /**
@@ -191,8 +191,8 @@ export function calculateFamilyPremium(cover: number): number {
  * @returns Monthly premium for this parent
  */
 export function calculateParentPremium(age: number, cover: number): number {
-  if (age > 74) {
-    throw new Error(`Parent age ${age} exceeds maximum of 74 years`);
+  if (age > 75) {
+    throw new Error(`Parent age ${age} exceeds maximum of 75 years`);
   }
   
   const ageBand = getParentAgeBand(age);
@@ -315,8 +315,8 @@ export function calculateTotalPremium(formData: Record<string, unknown>): Premiu
 
       if (dob) {
         const age = calculateAgeFromDOB(dob);
-        if (age > 74) {
-          errors.push(`${role} age (${age}) exceeds maximum of 74 years`);
+        if (age > 75) {
+          errors.push(`${role} age (${age}) exceeds maximum of 75 years`);
         } else {
           includedParents.push({ role, name: firstName, age, ageBand: getParentAgeBand(age) });
         }

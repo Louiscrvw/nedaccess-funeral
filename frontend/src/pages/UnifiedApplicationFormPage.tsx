@@ -3510,7 +3510,7 @@ export function UnifiedApplicationFormPage() {
         const ageBandFieldKey = parentAgeBandMap[fieldKey];
         if (ageBandFieldKey && extractedDOB && value.length === 11) {
           const ageYears = (Date.now() - new Date(extractedDOB).getTime()) / (365.25 * 24 * 60 * 60 * 1000);
-          const ageBand = ageYears < 64 ? 'under_64' : ageYears <= 74 ? '64_to_74' : null;
+          const ageBand = ageYears < 64 ? 'under_64' : ageYears < 76 ? '64_to_75' : null;
           if (ageBand) {
             updated[ageBandFieldKey] = ageBand;
             logger.info('FORM_AUTO_FILL', 'Auto-selected parent age band from ID', {
