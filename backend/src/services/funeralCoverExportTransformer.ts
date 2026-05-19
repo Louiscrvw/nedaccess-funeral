@@ -914,7 +914,7 @@ function transformForIndividualFamilyParent(
       beneficiary_surname: toUpperCase(beneficiary.surname || ''),
       beneficiary_firstname: toUpperCase(beneficiary.first_name || ''),
       beneficiary_id: toUpperCase(beneficiary.id_number || ''),
-      beneficiary_dob: extractDOBFromID(beneficiary.id_number || ''),
+      beneficiary_dob: formatDateCompact(extractDOBFromID(beneficiary.id_number || '')),
       
       // Banking (6 fields)
       bank: formatBankName(payment.bank || ''),
