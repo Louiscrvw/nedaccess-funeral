@@ -48,6 +48,7 @@ import {
   AdminApi,
   WorkflowApi,
   type SftpConfiguration,
+  type SftpExportFormat,
   type SftpSchedule,
   type SftpScheduleFormData,
   type SftpScheduleLookbackMode,
@@ -55,6 +56,9 @@ import {
 import { formatDateTimeDMY } from '../../lib/date';
 
 const TIMEZONES = ['Africa/Windhoek', 'UTC', 'Africa/Johannesburg'];
+
+/** Products that support the Nedbank TCS 23-column export format. */
+const FUNERAL_PRODUCTS = new Set(['funeral_cover_tcs', 'funeral_fixed']);
 
 const EMPTY_FORM: SftpScheduleFormData = {
   sftpConfigId: '',
@@ -66,6 +70,7 @@ const EMPTY_FORM: SftpScheduleFormData = {
   lookbackMode: 'INCREMENTAL',
   lookbackHours: null,
   enabled: true,
+  exportFormat: 'STANDARD',
 };
 
 interface SftpSchedulesTabProps {
@@ -227,6 +232,7 @@ export function SftpSchedulesTab({
       lookbackMode: s.lookbackMode,
       lookbackHours: s.lookbackHours,
       enabled: s.enabled,
+      exportFormat: s.exportFormat ?? 'STANDARD',
     });
     setCronPreview([]);
     setCronError(null);
@@ -499,7 +505,15 @@ export function SftpSchedulesTab({
               <Select
                 value={formData.productKey}
                 label="Product"
-                onChange={(e) => setFormData({ ...formData, productKey: String(e.target.value) })}
+                onChange={(e) => {
+                  const key = String(e.target.value);
+                  setFormData({
+                    ...formData,
+                    productKey: key,
+                    // Reset export format to STANDARD when switching to a non-funeral product
+                    exportFormat: FUNERAL_PRODUCTS.has(key) ? formData.exportFormat : 'STANDARD',
+                  });
+                }}
               >
                 {productOptions.map((p) => (
                   <MenuItem key={p.key_slug} value={p.key_slug}>
@@ -515,6 +529,22 @@ export function SftpSchedulesTab({
                   )}
               </Select>
             </FormControl>
+
+            {FUNERAL_PRODUCTS.has(formData.productKey) && (
+              <FormControl fullWidth>
+                <InputLabel>Export Format</InputLabel>
+                <Select
+                  value={formData.exportFormat}
+                  label="Export Format"
+                  onChange={(e) =>
+                    setFormData({ ...formData, exportFormat: e.target.value as SftpExportFormat })
+                  }
+                >
+                  <MenuItem value="STANDARD">Standard (131-column)</MenuItem>
+                  <MenuItem value="NEDBANK_TCS">Nedbank TCS (23-column)</MenuItem>
+                </Select>
+              </FormControl>
+            )}
 
             <TextField
               label="Cron Expression"

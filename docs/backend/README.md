@@ -14,8 +14,8 @@ Backend API for KYC, dynamic forms, document analysis, and application processin
   - `corepack enable`
   - Yarn version is pinned in `package.json` (`"packageManager": "yarn@4.x"`)
 - Microsoft SQL Server (locally or remote) with two databases:
-  - `verifytoday` (ops)
-  - `verifytoday_logs` (logs)
+  - `nedaccess` (ops)
+  - `nedaccess_logs` (logs)
 
 ### Quick start (local)
 - Install deps: `yarn install`
@@ -40,14 +40,14 @@ OPS_DB_HOST=localhost
 OPS_DB_PORT=1433
 OPS_DB_USER=sa
 OPS_DB_PASS=YourStrong!Passw0rd
-OPS_DB_NAME=verifytoday
+OPS_DB_NAME=nedaccess
 
 # LOGS DB (analytics/audit)
 LOGS_DB_HOST=localhost
 LOGS_DB_PORT=1433
 LOGS_DB_USER=sa
 LOGS_DB_PASS=YourStrong!Passw0rd
-LOGS_DB_NAME=verifytoday_logs
+LOGS_DB_NAME=nedaccess_logs
 
 # Auth
 JWT_SECRET=please_set_a_long_random_secret

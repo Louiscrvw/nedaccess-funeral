@@ -395,6 +395,7 @@ const scheduleBodySchema = z.object({
   lookbackMode: z.enum(['INCREMENTAL', 'SNAPSHOT', 'WINDOW']).default('INCREMENTAL'),
   lookbackHours: z.number().int().min(1).max(24 * 30).optional().nullable(),
   enabled: z.boolean().default(true),
+  exportFormat: z.enum(['STANDARD', 'NEDBANK_TCS']).default('STANDARD'),
 });
 
 function serializeSchedule(row: any) {
@@ -412,6 +413,7 @@ function serializeSchedule(row: any) {
     lookbackMode: row.lookback_mode,
     lookbackHours: row.lookback_hours,
     enabled: !!row.enabled,
+    exportFormat: (row.export_format as string) || 'STANDARD',
     lastRunAt: row.last_run_at,
     nextRunAt: row.next_run_at,
     lastExportedSubmittedAt: row.last_exported_submitted_at,
@@ -497,6 +499,7 @@ router.post('/sftp-schedules', requireAuth, requireRole('admin'), async (req, re
       lookbackMode: body.lookbackMode,
       lookbackHours: body.lookbackHours ?? null,
       enabled: body.enabled,
+      exportFormat: body.exportFormat,
       nextRunAt,
     });
     if (!result || !result[0]) {
@@ -570,6 +573,7 @@ router.put('/sftp-schedules/:id', requireAuth, requireRole('admin'), async (req,
       lookbackMode: body.lookbackMode,
       lookbackHours: body.lookbackHours ?? null,
       enabled: body.enabled,
+      exportFormat: body.exportFormat,
       nextRunAt,
     });
 

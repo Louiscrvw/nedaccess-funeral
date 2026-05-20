@@ -2,8 +2,9 @@ import { Request, Response, NextFunction } from 'express';
 import { AppDataSource } from '../config/typeorm.ops';
 import { logger } from '../utils/logger';
 import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
+import { getKycValidityDays } from '../services/featureFlags';
 
-// Enforce: user must have a PASSED KYC session updated within last 90 days for this application
+// Enforce: user must have a PASSED KYC session within the configured validity period for this application
 export async function requireRecentKyc(req: Request, res: Response, next: NextFunction) {
   try {
     const applicationId = Number(req.params.id || req.params.applicationId);
@@ -33,7 +34,8 @@ export async function requireRecentKyc(req: Request, res: Response, next: NextFu
       return res.status(403).json({ error: 'kyc_required' });
     }
     const updatedAt = Date.parse(rows[0].updated_at);
-    const maxAgeMs = 90 * 24 * 60 * 60 * 1000; // 90 days
+    const validityDays = await getKycValidityDays();
+    const maxAgeMs = validityDays * 24 * 60 * 60 * 1000;
     if (Date.now() - updatedAt > maxAgeMs) {
       await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
         userId: req.user?.id,

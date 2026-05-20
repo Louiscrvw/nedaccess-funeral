@@ -91,9 +91,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // SECURITY: Clear any legacy user data from localStorage
       // User authentication state should only come from server-side session validation
       try {
-        localStorage.removeItem('VerifyToday:user');
+        localStorage.removeItem('nedaccess:user');
         localStorage.removeItem('user');
-        localStorage.removeItem('VerifyToday:accessToken');
+        localStorage.removeItem('nedaccess:accessToken');
         localStorage.removeItem('accessToken');
       } catch {}
 

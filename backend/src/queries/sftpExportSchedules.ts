@@ -1,5 +1,7 @@
 import { runQuery, withTransaction, SqlParams } from './base';
 
+export type SftpExportFormat = 'STANDARD' | 'NEDBANK_TCS';
+
 export interface SftpExportScheduleRow {
 	id: string;
 	sftp_config_id: string;
@@ -11,6 +13,7 @@ export interface SftpExportScheduleRow {
 	lookback_mode: 'INCREMENTAL' | 'SNAPSHOT' | 'WINDOW';
 	lookback_hours: number | null;
 	enabled: boolean;
+	export_format: SftpExportFormat;
 	last_run_at: Date | null;
 	next_run_at: Date | null;
 	last_exported_submitted_at: Date | null;
@@ -24,6 +27,7 @@ export interface SftpExportScheduleRow {
 
 const FULL_SELECT = `SELECT s.id, s.sftp_config_id, s.product_key, s.name, s.schedule_cron,
        s.timezone, s.status_filter, s.lookback_mode, s.lookback_hours, s.enabled,
+       s.export_format,
        s.last_run_at, s.next_run_at, s.last_exported_submitted_at,
        s.last_run_status, s.last_run_export_id, s.last_run_row_count, s.last_run_error,
        s.created_at, s.updated_at,
@@ -77,15 +81,16 @@ export interface CreateScheduleInput {
 	lookbackMode: 'INCREMENTAL' | 'SNAPSHOT' | 'WINDOW';
 	lookbackHours: number | null;
 	enabled: boolean;
+	exportFormat: SftpExportFormat;
 	nextRunAt: Date | null;
 }
 
 export async function createSchedule(input: CreateScheduleInput): Promise<{ id: string }[]> {
 	const sql = `INSERT INTO sftp_export_schedules
 		(sftp_config_id, product_key, name, schedule_cron, timezone, status_filter,
-		 lookback_mode, lookback_hours, enabled, next_run_at, last_run_status)
+		 lookback_mode, lookback_hours, enabled, export_format, next_run_at, last_run_status)
 		OUTPUT INSERTED.id
-		VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, 'IDLE')`;
+		VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, 'IDLE')`;
 	return runQuery(sql, [
 		input.sftpConfigId,
 		input.productKey,
@@ -96,6 +101,7 @@ export async function createSchedule(input: CreateScheduleInput): Promise<{ id: 
 		input.lookbackMode,
 		input.lookbackHours,
 		input.enabled ? 1 : 0,
+		input.exportFormat,
 		input.nextRunAt,
 	]);
 }
@@ -111,6 +117,7 @@ export interface UpdateScheduleInput {
 	lookbackMode: 'INCREMENTAL' | 'SNAPSHOT' | 'WINDOW';
 	lookbackHours: number | null;
 	enabled: boolean;
+	exportFormat: SftpExportFormat;
 	nextRunAt: Date | null;
 }
 
@@ -125,9 +132,10 @@ export async function updateSchedule(input: UpdateScheduleInput): Promise<void> 
 		    lookback_mode = @6,
 		    lookback_hours = @7,
 		    enabled = @8,
-		    next_run_at = @9,
+		    export_format = @9,
+		    next_run_at = @10,
 		    updated_at = GETUTCDATE()
-		WHERE id = @10`;
+		WHERE id = @11`;
 	await runQuery(sql, [
 		input.sftpConfigId,
 		input.productKey,
@@ -138,6 +146,7 @@ export async function updateSchedule(input: UpdateScheduleInput): Promise<void> 
 		input.lookbackMode,
 		input.lookbackHours,
 		input.enabled ? 1 : 0,
+		input.exportFormat,
 		input.nextRunAt,
 		input.id,
 	]);
@@ -181,6 +190,7 @@ export async function bumpNextRunToNow(id: string): Promise<void> {
 export async function findDueSchedules(now: Date): Promise<SftpExportScheduleRow[]> {
 	const sql = `SELECT s.id, s.sftp_config_id, s.product_key, s.name, s.schedule_cron,
 	       s.timezone, s.status_filter, s.lookback_mode, s.lookback_hours, s.enabled,
+	       s.export_format,
 	       s.last_run_at, s.next_run_at, s.last_exported_submitted_at,
 	       s.last_run_status, s.last_run_export_id, s.last_run_row_count, s.last_run_error,
 	       s.created_at, s.updated_at

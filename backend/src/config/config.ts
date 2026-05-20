@@ -74,7 +74,7 @@ export const config = {
   server: {
     port: env.PORT,
     nodeEnv: env.NODE_ENV,
-    apiName: 'VerifyToday API',
+    apiName: 'NedAccess API',
   },
 
   // HTTPS / SSL

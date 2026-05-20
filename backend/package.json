@@ -45,7 +45,6 @@
     "test:emails:send": "ts-node src/scripts/send-email-templates.ts",
     "test:email:single": "ts-node src/scripts/test-single-email.ts",
     "test:sendgrid": "ts-node src/scripts/test-sendgrid-direct.ts",
-    "test:dynamic-emails": "ts-node src/scripts/test-dynamic-emails.ts",
     "demo:credit-life-email": "ts-node src/scripts/demo-credit-life-email.ts",
     "send:credit-life-demo": "ts-node src/scripts/send-credit-life-demo.ts",
     "fix:missing-tables": "ts-node src/scripts/fixMissingTables.ts",

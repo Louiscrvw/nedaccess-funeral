@@ -133,3 +133,13 @@ export async function shouldSendClientEmail(email: string): Promise<boolean> {
   if (await isDefaultClientEmail(email)) return false;
   return true;
 }
+
+/**
+ * Returns the number of days a passed KYC verification remains valid.
+ * Read from system_settings key 'kyc_validity_days' with a 5-minute cache.
+ * Falls back to 90 if the row is missing or the query fails.
+ */
+export async function getKycValidityDays(): Promise<number> {
+  const { getIntegrationConfig } = await import('./integrationConfig');
+  return getIntegrationConfig('kyc_validity_days', 90);
+}

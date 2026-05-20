@@ -1,7 +1,13 @@
 import { logger } from '../utils/logger';
 import { SftpService } from './sftpService';
 import { sendSftpExportSuccessEmail } from './email';
-import { FUNERAL_PRODUCTS, FUNERAL_TCS_FIXED_HEADERS, buildFuneralTcsFixedRow } from './funeralTcsBatchTransformer';
+import {
+  FUNERAL_PRODUCTS,
+  FUNERAL_TCS_FIXED_HEADERS,
+  NEDBANK_TCS_HEADERS,
+  buildFuneralTcsFixedRow,
+  buildNedbankTcsRow,
+} from './funeralTcsBatchTransformer';
 import { createObjectCsvStringifier, createObjectCsvWriter } from 'csv-writer';
 import archiver from 'archiver';
 import { createWriteStream, promises as fs, statSync } from 'fs';
@@ -642,12 +648,18 @@ export class ApplicationExportService {
       title: `answer_${d.key}`,
     }));
 
-    // Product-specific header override: Funeral TCS / Fixed use a fixed 131-column
-    // layout instead of the generic STATIC_HEADERS + dynamic answer_* columns.
+    // Product-specific header override: Funeral TCS / Fixed products support two
+    // fixed-column layouts selectable per schedule via export_format:
+    //   'NEDBANK_TCS' → 23-column fixed-width Nedbank format
+    //   'STANDARD'    → existing 131-column layout (default)
+    // All other products always use the generic STATIC_HEADERS + dynamic answer_* columns.
     const isFuneral = FUNERAL_PRODUCTS.has(schedule.product_key);
-    const headers = isFuneral
-      ? (FUNERAL_TCS_FIXED_HEADERS as Array<{ id: string; title: string }>)
-      : [...STATIC_HEADERS, ...dynamicHeaders];
+    const isNedbankTcs = isFuneral && schedule.export_format === 'NEDBANK_TCS';
+    const headers = isNedbankTcs
+      ? (NEDBANK_TCS_HEADERS as Array<{ id: string; title: string }>)
+      : isFuneral
+        ? (FUNERAL_TCS_FIXED_HEADERS as Array<{ id: string; title: string }>)
+        : [...STATIC_HEADERS, ...dynamicHeaders];
 
     // Use the file-writer flavor so wide+long sheets don't blow memory
     const csvWriter = createObjectCsvWriter({
@@ -677,7 +689,10 @@ export class ApplicationExportService {
         ...(answersByApp.get(appId) || {}),
       };
 
-      // Funeral TCS / Fixed: use the product-specific fixed-column row builder
+      // Funeral TCS / Fixed: use the selected fixed-column row builder
+      if (isNedbankTcs) {
+        return buildNedbankTcsRow(a as Record<string, unknown>, merged);
+      }
       if (isFuneral) {
         return buildFuneralTcsFixedRow(a as Record<string, unknown>, merged);
       }

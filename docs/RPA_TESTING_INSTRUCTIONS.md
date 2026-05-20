@@ -244,7 +244,7 @@ curl -X PATCH "https://nedaccess.today-ww.net/api/integrations/applications/123/
 
 ## Postman Collection
 
-Import the Postman collection at [`backend/VerifyToday.postman_collection.json`](../backend/VerifyToday.postman_collection.json) for pre-configured requests.
+Import the Postman collection at [`backend/NedAccess.postman_collection.json`](../backend/NedAccess.postman_collection.json) for pre-configured requests.
 
 **Environment Variables** to set in Postman:
 - `base_url`: `https://nedaccess.today-ww.net/api`

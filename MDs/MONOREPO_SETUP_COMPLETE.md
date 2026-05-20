@@ -100,9 +100,9 @@ This will install dependencies for both workspaces.
 PORT=3000
 NODE_ENV=development
 OPS_DB_HOST=localhost
-OPS_DB_NAME=verifytoday
+OPS_DB_NAME=nedaccess
 LOGS_DB_HOST=localhost
-LOGS_DB_NAME=verifytoday_logs
+LOGS_DB_NAME=nedaccess_logs
 JWT_SECRET=your_secret_key
 FRONTEND_ORIGIN=http://localhost:5173
 ```

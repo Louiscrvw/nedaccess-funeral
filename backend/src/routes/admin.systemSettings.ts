@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { systemSettings as QSystemSettings } from '../queries';
 import { audit } from '../services/audit';
+import { funeralInsuranceService } from '../services/funeralInsuranceService';
 
 const router = Router();
 
@@ -99,6 +100,13 @@ router.put('/system-settings/:key', requireAuth, requireRole('admin', 'ops'), as
 
     const updatedBy = req.user?.email || String(req.user?.id);
     await QSystemSettings.updateSystemSetting(settingKey, settingValue, updatedBy);
+
+    if (settingKey === 'nedbank_api_environment') {
+      const newEnv = settingValue === 'PRODUCTION' ? 'PRODUCTION' : 'QA';
+      funeralInsuranceService.loadConfig(newEnv).catch((err) => {
+        console.warn(`⚠️  FuneralInsuranceService hot-reload failed for ${newEnv}:`, err.message);
+      });
+    }
 
     await audit({
       actorId: String(req.user!.id),

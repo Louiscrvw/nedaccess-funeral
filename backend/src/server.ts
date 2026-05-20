@@ -14,6 +14,7 @@ import { getSftpExportQueue } from './config/queue';
 import { processSftpExportJob } from './services/sftpExportProcessor';
 import { registerAllOrchestrators } from './orchestrators';
 import { funeralInsuranceService } from './services/funeralInsuranceService';
+import { getSystemSetting } from './queries/systemSettings';
 
 const port = config.server.port;
 // In production, default to 0.0.0.0 to allow external connections
@@ -63,17 +64,20 @@ async function bootstrap(): Promise<void> {
 
   await AppDataSource.initialize();
   // eslint-disable-next-line no-console
-  console.log('verifytoday connected');
+  console.log('NedAccess connected');
 
   await LogsDataSource.initialize();
   // eslint-disable-next-line no-console
-  console.log('verifytoday_logs connected');
+  console.log('NedAccess_logs connected');
 
   // Register all orchestrators for API-driven forms
   registerAllOrchestrators();
 
-  // Load Funeral Insurance API config from DB — use PRODUCTION credentials when running in production
-  const funeralApiEnvironment = config.server.nodeEnv === 'production' ? 'PRODUCTION' : 'QA';
+  // Load Funeral Insurance API config from DB — environment is controlled by the
+  // nedbank_api_environment system_setting (QA or PRODUCTION) so each deployment's
+  // database determines which credentials are used, regardless of NODE_ENV.
+  const envSetting = await getSystemSetting('nedbank_api_environment').catch(() => null);
+  const funeralApiEnvironment = envSetting?.setting_value === 'PRODUCTION' ? 'PRODUCTION' : 'QA';
   funeralInsuranceService.loadConfig(funeralApiEnvironment).catch((err) => {
     console.warn(`⚠️  FuneralInsuranceService config load failed for ${funeralApiEnvironment} (will retry on first request):`, err.message);
   });

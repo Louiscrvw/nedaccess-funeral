@@ -231,9 +231,9 @@ Both workspaces have independent deployment scripts that handle:
 PORT=3000
 NODE_ENV=development
 OPS_DB_HOST=localhost
-OPS_DB_NAME=verifytoday
+OPS_DB_NAME=NedAccess
 LOGS_DB_HOST=localhost
-LOGS_DB_NAME=verifytoday_logs
+LOGS_DB_NAME=NedAccess_logs
 JWT_SECRET=your_secret_key
 FRONTEND_ORIGIN=http://localhost:5173
 ```

@@ -1542,6 +1542,7 @@ export interface SftpTestUploadResponse {
 // ============================================
 
 export type SftpScheduleLookbackMode = 'INCREMENTAL' | 'SNAPSHOT' | 'WINDOW';
+export type SftpExportFormat = 'STANDARD' | 'NEDBANK_TCS';
 
 export interface SftpSchedule {
   id: string;
@@ -1555,6 +1556,7 @@ export interface SftpSchedule {
   lookbackMode: SftpScheduleLookbackMode;
   lookbackHours: number | null;
   enabled: boolean;
+  exportFormat: SftpExportFormat;
   lastRunAt: string | null;
   nextRunAt: string | null;
   lastExportedSubmittedAt: string | null;
@@ -1576,6 +1578,7 @@ export interface SftpScheduleFormData {
   lookbackMode: SftpScheduleLookbackMode;
   lookbackHours?: number | null;
   enabled: boolean;
+  exportFormat: SftpExportFormat;
 }
 
 export interface SftpScheduleListResponse {

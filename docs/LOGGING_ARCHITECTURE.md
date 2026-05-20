@@ -1,7 +1,7 @@
 # NedAccess Logging Architecture
 
 This document describes how logging works across the NedAccess platform – from ephemeral
-stdout/PM2 logs to the persisted `verifytoday_logs` database. It covers the structured
+stdout/PM2 logs to the persisted `NedAccess_logs` database. It covers the structured
 JSON logger, request tracing, security/audit events, document access logs, API-key request
 logs, PII redaction, and how each piece is wired together.
 
@@ -15,17 +15,17 @@ NedAccess uses a **multi-layer logging strategy**:
 |---|---|---|---|
 | **Structured stdout logger** (`logger`) | PM2 `~/.pm2/logs/` (per-process `*.log`) | Real-time observability, debugging, alerting | Whatever PM2 / log rotation is configured to keep |
 | **Request access log** (`requestLogger` middleware) | PM2 stdout | Per-request method / path / status / duration | Same as stdout |
-| **Audit log** (`audit_log` table) | `verifytoday_logs` MSSQL DB | Compliance / forensic trail of all sensitive actions | Long term (compliance) |
-| **API-key request log** (`api_key_request_logs` table) | `verifytoday_logs` MSSQL DB | Third-party API usage analytics, rate-limit forensics | Long term |
-| **Document access log** (`document_access_logs` table) | `verifytoday` (ops) MSSQL DB | Track every download / view / forbidden access of customer documents | 90 days default (`cleanupOldAuditLogs`) |
-| **Risk events** (`risk_events` table) | `verifytoday` (ops) MSSQL DB | KYC / fraud risk indicators tied to a session | Long term |
-| **Workflow events** (`workflow_events` table) | `verifytoday` (ops) MSSQL DB | State-machine transitions for applications | Long term |
+| **Audit log** (`audit_log` table) | `NedAccess_logs` MSSQL DB | Compliance / forensic trail of all sensitive actions | Long term (compliance) |
+| **API-key request log** (`api_key_request_logs` table) | `NedAccess_logs` MSSQL DB | Third-party API usage analytics, rate-limit forensics | Long term |
+| **Document access log** (`document_access_logs` table) | `NedAccess` (ops) MSSQL DB | Track every download / view / forbidden access of customer documents | 90 days default (`cleanupOldAuditLogs`) |
+| **Risk events** (`risk_events` table) | `NedAccess` (ops) MSSQL DB | KYC / fraud risk indicators tied to a session | Long term |
+| **Workflow events** (`workflow_events` table) | `NedAccess` (ops) MSSQL DB | State-machine transitions for applications | Long term |
 
 Two physically separated MSSQL databases are used:
 
-- **`verifytoday`** (ops) — application/business data + ops-side audit-style tables
+- **`NedAccess`** (ops) — application/business data + ops-side audit-style tables
   (`document_access_logs`, `risk_events`, `workflow_events`).
-- **`verifytoday_logs`** (logs) — append-only logging tables (`audit_log`,
+- **`NedAccess_logs`** (logs) — append-only logging tables (`audit_log`,
   `api_key_request_logs`).
 
 Both are configured separately so the logs DB can be sized, backed up and retained
@@ -35,7 +35,7 @@ independently from operational data.
 
 ## 2. Database Connections
 
-### `verifytoday_logs` (LogsDataSource)
+### `NedAccess_logs` (LogsDataSource)
 
 Configured in `backend/src/config/typeorm.logs.ts`:
 
@@ -67,7 +67,7 @@ Driven by these env vars (validated by Zod in `backend/src/config/env.ts`):
 The data source loads entities from `backend/src/entities/logs/` and migrations from
 `backend/src/migrations/logs/`.
 
-### `verifytoday` (AppDataSource)
+### `NedAccess` (AppDataSource)
 
 The ops connection (`backend/src/config/typeorm.ops.ts`) is used for `document_access_logs`,
 `risk_events`, and `workflow_events`. Standard `runQuery` infrastructure applies (see
@@ -188,7 +188,7 @@ never sees stack traces in production; ops sees them in PM2 logs.
 This is the **central log table** that answers “who did what, when, on which resource?”
 Every meaningful state-changing or sensitive action writes a row here.
 
-### Table: `audit_log` (in `verifytoday_logs`)
+### Table: `audit_log` (in `NedAccess_logs`)
 
 Defined by the entity `backend/src/entities/logs/AuditLog.ts` and created by
 `backend/src/migrations/logs/20250101000001-CreateLogsTables.ts`:
@@ -312,7 +312,7 @@ This is a **fire-and-forget per-request log** that runs only when a request is
 authenticated via API key (i.e. external partner integrations), implemented as
 middleware.
 
-### Table: `api_key_request_logs` (in `verifytoday_logs`)
+### Table: `api_key_request_logs` (in `NedAccess_logs`)
 
 Defined by entity `backend/src/entities/logs/ApiKeyRequestLog.ts` and migration
 `backend/src/migrations/logs/20250111000001-CreateApiKeyRequestLogs.ts`.
@@ -376,7 +376,7 @@ Helpers exposed by the same file (consumed by admin endpoints):
 Every download / view / forbidden access of a customer document is logged here.
 This satisfies the “who looked at this document?” requirement for KYC, GDPR/POPIA, etc.
 
-### Table: `document_access_logs` (in `verifytoday` / ops DB)
+### Table: `document_access_logs` (in `NedAccess` / ops DB)
 
 Created by `backend/src/migrations/ops/20251106140000-CreateDocumentAccessLogs.ts`:
 
@@ -470,7 +470,7 @@ A user submitting an application:
    on failure).
 5. Route handler runs business logic; on success it calls
    `audit({ action: 'application.submit', resourceType: 'application', resourceId, applicationId, actorId, ip, meta: {...} })`.
-6. `audit()` sanitizes `meta` and inserts a row into `verifytoday_logs.audit_log`.
+6. `audit()` sanitizes `meta` and inserts a row into `NedAccess_logs.audit_log`.
 7. Response returns. `requestLogger` logs `phase: "end"` with `status` and `durationMs`.
 8. The user’s correlation ID is returned in `x-correlation-id` so they can quote it
    in support tickets — ops can grep PM2 logs and `audit_log` for that ID.

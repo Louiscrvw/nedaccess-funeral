@@ -476,6 +476,27 @@ router.put('/:id',
           }
         }
 
+        // Fire post-transition notifications after commit so the notification
+        // services read the final committed state. Mirrors applications.submit.ts.
+        if (statusUpdated && productKey && status) {
+          const _notifFrom = inst.current_state; // state before the transition
+          const _notifTo   = status;
+          const _notifPK   = productKey;
+          setImmediate(async () => {
+            try {
+              const { firePostTransitionNotifications } = await import('../services/workflow');
+              await firePostTransitionNotifications({
+                productKey: _notifPK,
+                applicationId,
+                fromState: _notifFrom,
+                toState: _notifTo,
+              });
+            } catch (err) {
+              logger.warn('[UPDATE] Notification dispatch failed', { err, applicationId });
+            }
+          });
+        }
+
         return res.json({
           success: true,
           applicationId,

@@ -33,8 +33,8 @@ The platform uses **two separate MS SQL Server databases**:
 
 | Database | Name | TypeORM Config | Purpose |
 |----------|------|---------------|---------|
-| **OPS** | `verifytoday` | `config/typeorm.ops.ts` | All application, user, KYC, workflow, and configuration data |
-| **Logs** | `verifytoday_logs` | `config/typeorm.logs.ts` | Immutable audit trail and API key request logs — no PII |
+| **OPS** | `NedAccess` | `config/typeorm.ops.ts` | All application, user, KYC, workflow, and configuration data |
+| **Logs** | `NedAccess_logs` | `config/typeorm.logs.ts` | Immutable audit trail and API key request logs — no PII |
 
 Both connections use TLS and connection pooling via the `mssql` driver. `synchronize: false` is enforced on both — all schema changes go through TypeORM migrations in `src/migrations/ops/` and `src/migrations/logs/`.
 
@@ -46,7 +46,7 @@ All primary keys are `BIGINT` (auto-increment) unless noted. All timestamps use 
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────────────┐
-│  OPS DATABASE (verifytoday)                                                             │
+│  OPS DATABASE (NedAccess)                                                             │
 │                                                                                         │
 │  ┌──────────┐    1:1    ┌───────────────┐                                               │
 │  │  users   │──────────▶│ user_profiles │  (pivot/shell — data lives in normalized tables)
@@ -110,7 +110,7 @@ All primary keys are `BIGINT` (auto-increment) unless noted. All timestamps use 
 └─────────────────────────────────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────┐
-│  LOGS DATABASE (verifytoday_logs)       │
+│  LOGS DATABASE (NedAccess_logs)       │
 │  audit_log          (all actions)       │
 │  api_key_request_logs  (third-party)    │
 └─────────────────────────────────────────┘
@@ -1048,7 +1048,7 @@ The old `user_profiles` table stored a `profile_json` blob. This was replaced wi
 `user_profiles` now exists only as a shell/pivot row.
 
 ### Dual Database for Audit Separation
-Audit and API request logs are in a separate database (`verifytoday_logs`). This ensures:
+Audit and API request logs are in a separate database (`NedAccess_logs`). This ensures:
 - Audit records cannot be modified even by the main app's DB user
 - Logs can be retained independently on a different schedule
 - PII is kept out of the logs DB by design

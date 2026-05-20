@@ -109,13 +109,21 @@ if [ ! -d "node_modules" ]; then
   echo "[REMOTE] ERROR: node_modules not found after install" >&2
   exit 1
 fi
-echo "[REMOTE] Running database migrations"
+echo "[REMOTE] Running OPS database migrations"
 if [ -f "dist/config/typeorm.ops.js" ]; then
-  NODE_ENV=production corepack yarn typeorm -- migration:run -d dist/config/typeorm.ops.js || {
-    echo "[REMOTE] Migration failed or no pending migrations (non-fatal)"
+  NODE_ENV=production node node_modules/.bin/typeorm migration:run -d dist/config/typeorm.ops.js || {
+    echo "[REMOTE] OPS migration failed or no pending migrations (non-fatal)"
   }
 else
-  echo "[REMOTE] TypeORM config not found, skipping migrations"
+  echo "[REMOTE] TypeORM OPS config not found, skipping OPS migrations"
+fi
+echo "[REMOTE] Running LOGS database migrations"
+if [ -f "dist/config/typeorm.logs.js" ]; then
+  NODE_ENV=production node node_modules/.bin/typeorm migration:run -d dist/config/typeorm.logs.js || {
+    echo "[REMOTE] LOGS migration failed or no pending migrations (non-fatal)"
+  }
+else
+  echo "[REMOTE] TypeORM LOGS config not found, skipping LOGS migrations"
 fi
 echo "[REMOTE] Syncing form dropdown values"
 node dist/scripts/loadAllProductsAndDropdowns.js || {

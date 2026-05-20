@@ -1,5 +1,5 @@
 ---
-description: MS SQL migration rules for VerifyToday - convert MySQL syntax to SQL Server
+description: MS SQL migration rules for NedAccess - convert MySQL syntax to SQL Server
 globs: ["**/*.ts", "**/*.js", "**/*.sql"]
 alwaysApply: true
 ---

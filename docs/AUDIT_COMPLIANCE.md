@@ -85,7 +85,7 @@ ORDER BY created_at DESC
 **Requirement**: Financial records retained for 7 years
 
 **Implementation**:
-- ✅ Separate `verifytoday_logs` database for long-term retention
+- ✅ Separate `NedAccess_logs` database for long-term retention
 - ✅ Application-related audit logs linked via `application_id`
 - ⚠️ **Action Required**: Implement automated retention policy
   - Keep audit logs for 7 years
@@ -250,7 +250,7 @@ const report = await getDataAccessReport(userId, dateFrom, dateTo);
 
 ### Main Audit Log
 
-**Database**: `verifytoday_logs`
+**Database**: `NedAccess_logs`
 **Table**: `audit_log`
 
 **Columns**:

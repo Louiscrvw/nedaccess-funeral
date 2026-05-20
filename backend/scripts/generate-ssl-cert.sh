@@ -13,7 +13,7 @@ DAYS_VALID=365
 COUNTRY="NA"
 STATE="Khomas"
 CITY="Windhoek"
-ORG="VerifyToday"
+ORG="NedAccess"
 COMMON_NAME="localhost"
 
 # Colors

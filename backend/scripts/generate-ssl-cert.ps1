@@ -40,7 +40,7 @@ try {
         # Generate certificate
         Write-Host "Generating self-signed certificate..." -ForegroundColor Yellow
         & openssl req -new -x509 -key $keyPath -out $certPath -days $Days `
-            -subj "/C=NA/ST=Khomas/L=Windhoek/O=VerifyToday/CN=$Domain"
+            -subj "/C=NA/ST=Khomas/L=Windhoek/O=NedAccess/CN=$Domain"
         
         Write-Host ""
         Write-Host "✅ SSL certificates generated successfully!" -ForegroundColor Green

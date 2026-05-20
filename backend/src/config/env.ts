@@ -8,13 +8,13 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(0).max(65535).default(3000),
   MAINTENANCE_MODE: z.string().default('false').transform((val) => val.toLowerCase() === 'true'),
-  // OPS DB (verifytoday)
+  // OPS DB (NedAccess)
   OPS_DB_HOST: z.string().min(1),
   OPS_DB_PORT: z.coerce.number().int().positive(),
   OPS_DB_USER: z.string().min(1),
   OPS_DB_PASS: z.string().min(0),
   OPS_DB_NAME: z.string().min(1),
-  // LOGS DB (verifytoday_logs)
+  // LOGS DB (NedAccess_logs)
   LOGS_DB_HOST: z.string().min(1),
   LOGS_DB_PORT: z.coerce.number().int().positive(),
   LOGS_DB_USER: z.string().min(1),
@@ -96,7 +96,7 @@ const EnvSchema = z.object({
   JWT_REFRESH_EXPIRES_IN: z.string().default('5d'), // Match absolute session limit
   // Email
   EMAIL_API_KEY: z.string().optional(),
-  EMAIL_FROM_ADDRESS: z.string().email().default('noreply@verifytoday.com'),
+  EMAIL_FROM_ADDRESS: z.email().default('noreply@NedAccess.com'),
   EMAIL_PROVIDER: z.string().default('generic'),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
@@ -157,7 +157,7 @@ const EnvSchema = z.object({
   SFTP_ROOT_PATH: z.string().default('/'),
   SFTP_RETRY_INTERVAL_MINUTES: z.coerce.number().int().positive().default(10),
   SFTP_MAX_RETRY_ATTEMPTS: z.coerce.number().int().positive().default(6),
-  SFTP_FAILURE_NOTIFICATION_EMAIL: z.string().email().optional(),
+  SFTP_FAILURE_NOTIFICATION_EMAIL: z.email().optional(),
   SFTP_SCHEDULE_POLL_SECONDS: z.coerce.number().int().positive().default(30),
   // Set to true to emit verbose SSH handshake debug logs (use temporarily to diagnose timeouts)
   SFTP_DEBUG: z.coerce.boolean().default(false),

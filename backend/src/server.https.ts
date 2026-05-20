@@ -83,10 +83,10 @@ async function bootstrap(): Promise<void> {
     // Initialize databases
     console.log('📦 Initializing databases...');
     await AppDataSource.initialize();
-    console.log('✅ verifytoday database connected');
+    console.log('✅ NedAccess database connected');
 
     await LogsDataSource.initialize();
-    console.log('✅ verifytoday_logs database connected');
+    console.log('✅ NedAccess_logs database connected');
 
     // Determine protocol and create server
     const sslOptions = getSSLOptions();
@@ -115,7 +115,7 @@ async function bootstrap(): Promise<void> {
     server.listen(port, host, () => {
       console.log('');
       console.log('🚀 ═══════════════════════════════════════════════════════');
-      console.log(`   Server: ${config.server.apiName || 'VerifyToday API'}`);
+      console.log(`   Server: ${config.server.apiName || 'NedAccess API'}`);
       console.log(`   Environment: ${config.server.nodeEnv}`);
       console.log(`   Protocol: ${protocol.toUpperCase()}`);
       console.log(`   Address: ${protocol}://${host}:${port}`);

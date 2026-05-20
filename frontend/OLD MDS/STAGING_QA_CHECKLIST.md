@@ -34,7 +34,7 @@
 - [ ] Favicon loads in browser tab
 - [ ] Brand name "NedAccess" appears in header
 - [ ] Primary brand color (Nedbank Green) applied throughout
-- [ ] No "VerifyToday" or "PayToday" references visible in UI
+- [ ] No "nedaccess" or "PayToday" references visible in UI
 
 ### Theme & Styling
 - [ ] Primary buttons use brand gradient

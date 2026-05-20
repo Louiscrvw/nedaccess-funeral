@@ -213,6 +213,150 @@ const STATIC_IDS = new Set<string>([
   'employment_srcfunds_pension', 'employment_srcfunds_other', 'employment_srcfunds_other_description',
 ]);
 
+// ── Nedbank TCS 23-column format ─────────────────────────────────────────────
+
+/**
+ * 23-column header definition for the Nedbank TCS / Fixed format.
+ * Each value is padded to a fixed width; headers are written as-is.
+ */
+export const NEDBANK_TCS_HEADERS: ReadonlyArray<{ id: string; title: string }> = [
+  { id: 'CUSTOMER_NO',        title: 'CUSTOMER_NO' },
+  { id: 'ENTITY_TYPE',        title: 'ENTITY_TYPE' },
+  { id: 'DCAR_CODE',          title: 'DCAR_CODE' },
+  { id: 'STATUS',             title: 'STATUS' },
+  { id: 'FIRST_NAME',         title: 'FIRST_NAME' },
+  { id: 'LAST_NAME',          title: 'LAST_NAME' },
+  { id: 'COMPANY_NAME',       title: 'COMPANY_NAME' },
+  { id: 'COUNTRY_OF_BIRTH',   title: 'COUNTRY_OF_BIRTH' },
+  { id: 'BIRTH_INCORP_DATE',  title: 'BIRTH_INCORP_DATE' },
+  { id: 'TITLE',              title: 'TITLE' },
+  { id: 'MIDDLE_NAME',        title: 'MIDDLE_NAME' },
+  { id: 'GENDER',             title: 'GENDER' },
+  { id: 'PHONE_WORK',         title: 'PHONE_WORK' },
+  { id: 'PHONE_HOME',         title: 'PHONE_HOME' },
+  { id: 'EMAIL_ADDRESS',      title: 'EMAIL_ADDRESS' },
+  { id: 'ID_CARD_NO',         title: 'ID_CARD_NO' },
+  { id: 'PST_ADDRESS_LINE_1', title: 'PST_ADDRESS_LINE_1' },
+  { id: 'PST_ADDRESS_LINE_2', title: 'PST_ADDRESS_LINE_2' },
+  { id: 'PST_ADDRESS_LINE_3', title: 'PST_ADDRESS_LINE_3' },
+  { id: 'PST_CITY',           title: 'PST_CITY' },
+  { id: 'PST_COUNTRY',        title: 'PST_COUNTRY' },
+  { id: 'PST_POSTCODE',       title: 'PST_POSTCODE' },
+  { id: 'POLICY',             title: 'POLICY' },
+] as const;
+
+/** Fixed widths (characters) for each Nedbank TCS column. */
+const NEDBANK_TCS_WIDTHS: Record<string, number> = {
+  CUSTOMER_NO:        13,
+  ENTITY_TYPE:        10,
+  DCAR_CODE:           5,
+  STATUS:             12,
+  FIRST_NAME:         20,
+  LAST_NAME:          20,
+  COMPANY_NAME:       30,
+  COUNTRY_OF_BIRTH:    2,
+  BIRTH_INCORP_DATE:   5,
+  TITLE:               5,
+  MIDDLE_NAME:        20,
+  GENDER:              1,
+  PHONE_WORK:         16,
+  PHONE_HOME:         16,
+  EMAIL_ADDRESS:      50,
+  ID_CARD_NO:         13,
+  PST_ADDRESS_LINE_1: 32,
+  PST_ADDRESS_LINE_2: 32,
+  PST_ADDRESS_LINE_3: 32,
+  PST_CITY:           32,
+  PST_COUNTRY:        30,
+  PST_POSTCODE:        8,
+  POLICY:              0,
+};
+
+/**
+ * Left-align `value` and right-pad with spaces to `width` characters.
+ * If `width` is 0 the result is always an empty string.
+ * Values longer than `width` are truncated.
+ */
+function padField(value: string, width: number): string {
+  if (width === 0) return '';
+  const s = value.slice(0, width);
+  return s.padEnd(width, ' ');
+}
+
+/**
+ * Convert a date value to an Excel serial number (days since Dec 30, 1899).
+ * Excel's erroneous 1900 leap-year bug is replicated here so the numbers
+ * match what Excel itself would display.
+ *
+ * Example: 1994-12-12 → 34680
+ */
+function toExcelSerial(date: unknown): string {
+  if (!date) return '';
+  const d = date instanceof Date ? date : new Date(String(date));
+  if (isNaN(d.getTime())) return '';
+  const excelEpoch = new Date(Date.UTC(1899, 11, 30)); // Dec 30, 1899
+  const serial = Math.round((d.getTime() - excelEpoch.getTime()) / 86_400_000);
+  return String(serial);
+}
+
+/** Extract first character uppercase (for single-char gender field). */
+function firstCharUpper(s: unknown): string {
+  if (!s || typeof s !== 'string') return '';
+  return s.charAt(0).toUpperCase();
+}
+
+/**
+ * Build one CSV record for the Nedbank TCS 23-column batch export format.
+ *
+ * Each field value is left-aligned and right-padded with spaces to the
+ * column's fixed width. Names, titles, and address fields are uppercased.
+ *
+ * @param app    - Joined application row from selectApplicationsForBatchExportV2
+ * @param _merged - Merged answers (unused for this format; all data comes from KYC/identity)
+ */
+export function buildNedbankTcsRow(
+  app: Record<string, unknown>,
+  _merged: Record<string, unknown>,
+): Record<string, unknown> {
+  const str = (v: unknown) => (v != null ? String(v) : '');
+  const up  = (v: unknown) => str(v).toUpperCase();
+
+  const row: Record<string, string> = {
+    CUSTOMER_NO:        padField(str(app['identity_id_number']),         NEDBANK_TCS_WIDTHS['CUSTOMER_NO']!),
+    ENTITY_TYPE:        padField('Individual',                            NEDBANK_TCS_WIDTHS['ENTITY_TYPE']!),
+    DCAR_CODE:          padField('41700',                                 NEDBANK_TCS_WIDTHS['DCAR_CODE']!),
+    STATUS:             padField('Active',                                NEDBANK_TCS_WIDTHS['STATUS']!),
+    FIRST_NAME:         padField(up(app['identity_first_name']),          NEDBANK_TCS_WIDTHS['FIRST_NAME']!),
+    LAST_NAME:          padField(up(app['identity_last_name']),           NEDBANK_TCS_WIDTHS['LAST_NAME']!),
+    COMPANY_NAME:       padField('',                                      NEDBANK_TCS_WIDTHS['COMPANY_NAME']!),
+    COUNTRY_OF_BIRTH:   padField(str(app['identity_country_of_birth']),   NEDBANK_TCS_WIDTHS['COUNTRY_OF_BIRTH']!),
+    BIRTH_INCORP_DATE:  padField(toExcelSerial(app['identity_date_of_birth']), NEDBANK_TCS_WIDTHS['BIRTH_INCORP_DATE']!),
+    TITLE:              padField(up(app['identity_title']),               NEDBANK_TCS_WIDTHS['TITLE']!),
+    MIDDLE_NAME:        padField(up(app['identity_middle_name']),         NEDBANK_TCS_WIDTHS['MIDDLE_NAME']!),
+    GENDER:             padField(firstCharUpper(app['identity_sex']),     NEDBANK_TCS_WIDTHS['GENDER']!),
+    PHONE_WORK:         padField('',                                      NEDBANK_TCS_WIDTHS['PHONE_WORK']!),
+    PHONE_HOME:         padField(
+      app['contact_mobile_country_code'] && app['contact_mobile_number']
+        ? `${str(app['contact_mobile_country_code'])}${str(app['contact_mobile_number'])}`
+        : '',
+      NEDBANK_TCS_WIDTHS['PHONE_HOME']!
+    ),
+    EMAIL_ADDRESS:      padField(str(app['user_email']),                  NEDBANK_TCS_WIDTHS['EMAIL_ADDRESS']!),
+    ID_CARD_NO:         padField(str(app['identity_id_number']),          NEDBANK_TCS_WIDTHS['ID_CARD_NO']!),
+    PST_ADDRESS_LINE_1: padField(up(app['postal_address_line_1']),        NEDBANK_TCS_WIDTHS['PST_ADDRESS_LINE_1']!),
+    PST_ADDRESS_LINE_2: padField(up(app['postal_address_line_2']),        NEDBANK_TCS_WIDTHS['PST_ADDRESS_LINE_2']!),
+    PST_ADDRESS_LINE_3: padField(up(app['postal_suburb']),                NEDBANK_TCS_WIDTHS['PST_ADDRESS_LINE_3']!),
+    PST_CITY:           padField(up(app['postal_city']),                  NEDBANK_TCS_WIDTHS['PST_CITY']!),
+    PST_COUNTRY:        padField(up(app['postal_country']),               NEDBANK_TCS_WIDTHS['PST_COUNTRY']!),
+    PST_POSTCODE:       padField(str(app['postal_postal_code']),          NEDBANK_TCS_WIDTHS['PST_POSTCODE']!),
+    POLICY:             '',
+  };
+
+  return row;
+}
+
+// ── Standard 131-column format ────────────────────────────────────────────────
+
 /**
  * Build one CSV record for a Funeral TCS / Fixed batch export row.
  *

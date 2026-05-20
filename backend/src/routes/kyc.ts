@@ -15,7 +15,7 @@ import { env } from '../config/env';
 import { documents as QDocuments, kycSessions as QKycSessions, kycDocuments as QKycDocuments, users as QUsers, identities as QIdentities, userConsents as QUserConsents, systemSettings as QSystemSettings } from '../queries';
 import { validateFileType } from '../utils/fileValidation';
 import { scanFileContent } from '../utils/contentScanner';
-import { isKycAutomatedEnabled } from '../services/featureFlags';
+import { isKycAutomatedEnabled, getKycValidityDays } from '../services/featureFlags';
 
 const router: IRouter = Router();
 
@@ -1205,9 +1205,10 @@ router.post('/kyc/sessions/:id/certificate', requireAuth, requireKycSessionOwner
   }
 });
 
-// GET /kyc/status?days=90 → checks latest PASSED session in last N days for the current user
+// GET /kyc/status → checks latest PASSED session within the configured validity window for the current user
 router.get('/kyc/status', requireAuth, async (req: Request, res: Response) => {
-  const days = Number.isFinite(Number(req.query.days)) ? Number(req.query.days) : 90;
+  const validityDays = await getKycValidityDays();
+  const days = Number.isFinite(Number(req.query.days)) ? Number(req.query.days) : validityDays;
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     

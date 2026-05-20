@@ -558,7 +558,7 @@ const api = axios.create({
 ### Token Storage
 
 - **httpOnly cookies**: Access and refresh tokens — **not readable by JavaScript**
-- **No localStorage for tokens**: Legacy keys (`VerifyToday:accessToken`, `accessToken`, etc.) are actively cleaned up on hydration
+- **No localStorage for tokens**: Legacy keys (`NedAccess:accessToken`, `accessToken`, etc.) are actively cleaned up on hydration
 - **Readable cookie**: CSRF token only
 
 ---

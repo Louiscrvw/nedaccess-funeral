@@ -2479,7 +2479,10 @@ export async function selectApplicationsForBatchExportV2(opts: {
 		       sc.compared_to                                AS latest_selfie_compared_to,
 		       sc.similarity                                 AS latest_selfie_similarity,
 		       sc.threshold                                  AS latest_selfie_threshold,
-		       sc.passed                                     AS latest_selfie_passed
+		       sc.passed                                     AS latest_selfie_passed,
+
+		       cd.mobile_country_code                        AS contact_mobile_country_code,
+		       cd.mobile_number                              AS contact_mobile_number
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		LEFT JOIN users u              ON u.id = a.user_id
@@ -2511,6 +2514,12 @@ export async function selectApplicationsForBatchExportV2(opts: {
 		  WHERE sc1.kyc_session_id = ks.id
 		  ORDER BY sc1.id DESC
 		) sc
+		OUTER APPLY (
+		  SELECT TOP 1 cd1.mobile_country_code, cd1.mobile_number
+		  FROM contact_details cd1
+		  WHERE cd1.user_id = u.id
+		  ORDER BY cd1.created_at DESC
+		) cd
 		WHERE ${where.join(' AND ')}
 		ORDER BY ${effectiveSubmittedAtExpr} ASC, a.id ASC
 	`;

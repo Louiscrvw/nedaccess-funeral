@@ -6,6 +6,7 @@
  */
 
 import { AppDataSource } from '../config/typeorm.ops';
+import { getKycValidityDays } from '../services/featureFlags';
 
 async function fixKycStatus() {
   try {
@@ -45,7 +46,8 @@ async function fixKycStatus() {
 
       const sessionId = latestSession[0].id;
       const passedAt = latestSession[0].updated_at || new Date();
-      const validUntil = new Date(new Date(passedAt).getTime() + 90 * 24 * 60 * 60 * 1000); // 90 days validity
+      const validityDays = await getKycValidityDays();
+      const validUntil = new Date(new Date(passedAt).getTime() + validityDays * 24 * 60 * 60 * 1000);
 
       await AppDataSource.query(`
         UPDATE users

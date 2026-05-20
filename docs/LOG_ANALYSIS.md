@@ -33,7 +33,7 @@ pm2 logs backend-staging --lines 1000 | grep "2026-01-29"
 
 ### Database Logs
 
-**Audit Logs**: `verifytoday_logs` database → `audit_log` table
+**Audit Logs**: `NedAccess_logs` database → `audit_log` table
 **Document Access**: `nedaccess` database → `document_access_logs` table
 **Data Access Summary**: `nedaccess` database → `data_access_summary` table
 

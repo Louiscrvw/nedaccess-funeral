@@ -84,8 +84,8 @@ NedAccess is a digital financial services platform that allows customers to appl
                                             │
                              ┌──────────────▼──────────────┐
                              │   MS SQL Server             │
-                             │  OPS DB  (verifytoday)      │
-                             │  LOGS DB (verifytoday_logs) │
+                             │  OPS DB  (NedAccess)      │
+                             │  LOGS DB (NedAccess_logs) │
                              │  Port 1433  /  TLS          │
                              └─────────────────────────────┘
 
@@ -218,8 +218,8 @@ The platform uses **two MS SQL Server databases**:
 
 | Database | TypeORM Config | Purpose |
 |----------|---------------|---------|
-| **OPS** (`verifytoday`) | `config/typeorm.ops.ts` | All application data |
-| **Logs** (`verifytoday_logs`) | `config/typeorm.logs.ts` | Audit trail and API key logs |
+| **OPS** (`NedAccess`) | `config/typeorm.ops.ts` | All application data |
+| **Logs** (`NedAccess_logs`) | `config/typeorm.logs.ts` | Audit trail and API key logs |
 
 ### OPS Database — Entity Overview
 

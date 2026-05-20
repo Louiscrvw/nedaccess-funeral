@@ -350,7 +350,7 @@ export async function renderNewApplicationAdmin(data: NewApplicationAdminData): 
     userEmail: data.userEmail,
     frontendUrl: data.frontendUrl || config.urls.frontend || config.urls.nextPublicApi,
     emailType: data.emailType || 'ADMIN NOTIFICATION',
-    brandName: data.brandName || 'VerifyToday',
+    brandName: data.brandName || 'NedAccess',
     footerText: data.footerText || 'Powered by Nedbank Namibia'
   });
   

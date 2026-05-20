@@ -1,5 +1,5 @@
 ---
-description: Global API/auth conventions and error handling for VerifyToday frontend. Enforce cookie-first auth, strict ownership checks, and consistent error UX.
+description: Global API/auth conventions and error handling for nedaccess frontend. Enforce cookie-first auth, strict ownership checks, and consistent error UX.
 globs:
   - "src/**/*.{ts,tsx}"
   - "README.md"
