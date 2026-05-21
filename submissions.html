@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Submissions — NedAccess Agent Portal</title>
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/submissions.css">
+  <meta name="theme-color" content="#005f2f">
+</head>
+<body>
+
+<header class="portal-header">
+  <div class="portal-header-inner">Agent Portal</div>
+</header>
+
+<div id="listView">
+  <main class="sub-page">
+    <div class="sub-toolbar">
+      <a href="index.html" class="btn-back">← Back to application</a>
+    </div>
+
+    <h1 class="sub-title">Submissions</h1>
+    <p class="sub-subtitle">MyCover Funeral applications synced to your database</p>
+
+    <div class="sub-stats">
+      <div class="sub-stat">
+        <div id="statTotal" class="sub-stat-value">—</div>
+        <div class="sub-stat-label">Total applications</div>
+      </div>
+      <div class="sub-stat">
+        <div id="statSubmitted" class="sub-stat-value">—</div>
+        <div class="sub-stat-label">Submitted</div>
+      </div>
+      <div class="sub-stat">
+        <div id="statPremium" class="sub-stat-value">—</div>
+        <div class="sub-stat-label">Avg. premium</div>
+      </div>
+    </div>
+
+    <section class="sub-card">
+      <div class="sub-card-head">
+        <h2>All submissions</h2>
+        <input id="searchInput" class="sub-search" type="search" placeholder="Search by ref, name, plan…" autocomplete="off">
+      </div>
+      <div class="sub-table-wrap">
+        <table class="sub-table">
+          <thead>
+            <tr>
+              <th>Reference</th>
+              <th>Cover plan / Holder</th>
+              <th>Premium</th>
+              <th>Dependants</th>
+              <th>Status</th>
+              <th>Synced</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <tr><td colspan="6" class="sub-loading">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="detailView" class="sub-hidden">
+  <main class="sub-page">
+    <div class="sub-toolbar">
+      <button id="backToListBtn" type="button" class="btn-back">← Back to submissions</button>
+      <a href="index.html" class="link-muted">Open form</a>
+    </div>
+    <div id="detailMount"></div>
+  </main>
+</div>
+
+<script src="js/schema.js"></script>
+<script src="js/submissions-view.js"></script>
+</body>
+</html>

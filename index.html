@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MyCover Funeral — NedAccess Agent Portal</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="css/app.css">
+  <meta name="theme-color" content="#005f2f">
+</head>
+<body>
+
+<header class="portal-header">
+  <div class="portal-header-inner">Agent Portal</div>
+</header>
+
+<main class="page">
+  <div class="page-toolbar">
+    <button id="backDashboardBtn" type="button" class="btn-back">← Back to Dashboard</button>
+    <a href="submissions.html" class="link-muted">View submissions dashboard</a>
+  </div>
+
+  <h1 class="page-title">Edit Application</h1>
+  <p id="appSubtitle" class="page-subtitle">Continue working on application</p>
+
+  <div id="statusBanner" class="banner" hidden></div>
+
+  <div class="status-strip">
+    <span id="connectionStatus">Checking…</span>
+    <span id="syncStatus">Waiting…</span>
+  </div>
+
+  <div class="action-row">
+    <button id="saveDraftBtn" type="button" class="btn-secondary">Save draft</button>
+    <button id="syncBtn" type="button" class="btn-ghost">Sync now</button>
+    <button id="newAppBtn" type="button" class="btn-ghost">New application</button>
+  </div>
+
+  <section class="card stepper-card">
+    <div id="stepper"></div>
+  </section>
+
+  <section class="card form-card">
+    <h2 class="form-card-title">Application Form</h2>
+    <div id="subStepMobile" class="substep-mobile" hidden></div>
+    <div id="subSteps" class="substeps"></div>
+    <div id="formPanel" class="form-panel"></div>
+
+    <div class="wizard-bar">
+      <button id="backStepBtn" type="button" class="btn-secondary">Back</button>
+      <button id="nextStepBtn" type="button" class="btn-primary">Next</button>
+      <button id="submitBtn" type="button" class="btn-primary" hidden>Submit</button>
+    </div>
+  </section>
+</main>
+
+<script src="js/local-store.js"></script>
+<script src="js/schema.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/form-ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "name": "NedAccess MyCover Funeral",
+  "short_name": "NedAccess Funeral",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#e9f3ec",
+  "theme_color": "#005f2f",
+  "icons": []
+}
