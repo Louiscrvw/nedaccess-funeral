@@ -107,7 +107,11 @@ const FuneralUI = (() => {
     const required = E.isFieldRequired(field, state, context);
     const readonly = !!field.readonly;
 
-    const wrap = node("div", { className: "field", "data-span": field.type === "boolean" ? "full" : undefined });
+    const wrap = node("div", {
+      className: "field",
+      "data-field-key": fullKey,
+      "data-span": field.type === "boolean" ? "full" : undefined,
+    });
     wrap.appendChild(
       node("div", { className: "field-label-row" }, [
         node("label", { className: "field-label", for: fullKey, text: field.label }),
@@ -118,18 +122,12 @@ const FuneralUI = (() => {
     let input = null;
 
     if (field.type === "text" || field.type === "numeric") {
-      const isId = field.key.includes("id_number");
+      const kind = E.classifyInput(field);
+      const isId = kind === "digits" && field.key.includes("id_number");
       const isAccount = field.key === "account_number";
 
       function syncInput(el) {
-        let v = el.value;
-        if (isId) {
-          v = v.replace(/\D/g, "").slice(0, 11);
-        } else if (isAccount) {
-          v = v.replace(/\D/g, "").slice(0, 16);
-        } else if (field.type === "numeric" || field.format === "currency") {
-          v = v.replace(/[^\d\s,.-]/g, "");
-        }
+        const v = E.sanitizeInput(field, el.value);
         if (el.value !== v) el.value = v;
         return v;
       }
@@ -139,25 +137,26 @@ const FuneralUI = (() => {
         name: fullKey,
         type: "text",
         inputmode:
-          field.type === "numeric" || field.format === "currency"
+          kind === "currency"
             ? "decimal"
-            : isId || isAccount
+            : kind === "digits"
             ? "numeric"
+            : kind === "name"
+            ? "text"
             : "text",
         maxlength: isId ? "11" : isAccount ? "16" : null,
+        autocomplete: kind === "name" ? "name" : kind === "digits" ? "off" : "on",
         value: value != null ? String(value) : "",
         placeholder: field.placeholder || "",
         readonly: readonly ? "true" : null,
         className: readonly ? "is-readonly" : "",
-        oninput: readonly
-          ? null
-          : (e) => onChange(fullKey, syncInput(e.target)),
+        oninput: readonly ? null : (e) => onChange(fullKey, syncInput(e.target)),
         onblur: readonly
           ? null
           : (e) => {
               let v = syncInput(e.target);
               onChange(fullKey, v, { blur: true });
-              if (field.type === "numeric" || field.format === "currency") {
+              if (kind === "currency") {
                 const n = E.parseNumber(v);
                 e.target.value = n != null ? String(n) : "";
               }
@@ -327,54 +326,68 @@ const FuneralUI = (() => {
   }
 
   function renderDocuments({ schema, state, applicationId, onChange, onFileQueued }) {
+    const E = FuneralEngine;
+    const allowed = E.ALLOWED_DOCUMENTS;
+
     const card = node("div", { className: "section-card" });
     card.appendChild(node("div", { className: "section-title", text: "Upload documents" }));
     card.appendChild(
       node("p", {
         className: "section-desc",
-        text: "Documents are saved on this device immediately and will sync when you are online.",
+        text: `Accepted formats: ${allowed.label}. Files are saved on this device and sync when online.`,
       })
     );
 
     const list = node("div", { className: "doc-list" });
     (schema.documents || []).forEach((doc) => {
-      const required = doc.requiredWhen
-        ? FuneralEngine.evaluateCondition(doc.requiredWhen, state)
-        : !!doc.required;
-      const visible = doc.visibleWhen
-        ? FuneralEngine.evaluateCondition(doc.visibleWhen, state)
-        : required || true;
+      const required = doc.requiredWhen ? E.evaluateCondition(doc.requiredWhen, state) : !!doc.required;
+      const visible = doc.visibleWhen ? E.evaluateCondition(doc.visibleWhen, state) : required || true;
       if (!visible && !required) return;
 
       const fullKey = `documents.${doc.key}`;
-      const stored = FuneralEngine.getByPath(state, fullKey);
+      const stored = E.getByPath(state, fullKey);
       const syncBadge = stored?.syncState === "pending" ? " (saved offline)" : stored ? " (ready)" : "";
+      const fileInputId = `${fullKey}__file`;
 
       list.appendChild(
-        node("div", { className: "doc-row" }, [
+        node("div", { className: "doc-row", id: fullKey, "data-field-key": fullKey }, [
           node("div", {}, [
             node("div", { className: "doc-label", text: doc.label + (required ? " *" : "") }),
             doc.helperText ? node("div", { className: "helper-text", text: doc.helperText }) : null,
+            node("div", { className: "helper-text", text: allowed.label }),
             stored?.fileName
               ? node("div", { className: "doc-selected", text: `${stored.fileName}${syncBadge}` })
               : null,
           ]),
           node("input", {
+            id: fileInputId,
             type: "file",
-            accept: ".pdf,.jpg,.jpeg,.png,.doc,.docx",
+            accept: allowed.accept,
+            "aria-describedby": `${fullKey}__error`,
             onchange: async (e) => {
               const file = e.target.files?.[0];
+              clearFieldError(fullKey);
               if (!file) return;
+
+              const err = E.validateDocumentFile(file);
+              if (err) {
+                markFieldError(fullKey, err);
+                e.target.value = "";
+                return;
+              }
+
               const base64 = await readFileAsBase64(file);
               const meta = {
                 fileName: file.name,
                 size: file.size,
                 mimeType: file.type || "application/octet-stream",
+                extension: E.fileExtension(file.name),
                 capturedAt: new Date().toISOString(),
                 syncState: "pending",
                 contentBase64: base64,
               };
               onChange(fullKey, meta);
+              clearFieldError(fullKey);
               if (onFileQueued) {
                 await onFileQueued({
                   applicationId,
@@ -386,7 +399,11 @@ const FuneralUI = (() => {
               }
             },
           }),
-          node("div", { className: "field-error", "data-error-for": fullKey }),
+          node("div", {
+            className: "field-error",
+            id: `${fullKey}__error`,
+            "data-error-for": fullKey,
+          }),
         ])
       );
     });
@@ -451,12 +468,101 @@ const FuneralUI = (() => {
   }
 
   function clearErrors(root) {
-    root.querySelectorAll("[data-error-for]").forEach((n) => (n.textContent = ""));
+    if (!root) return;
+    root.querySelectorAll("[data-error-for]").forEach((slot) => {
+      slot.textContent = "";
+      slot.removeAttribute("role");
+    });
+    root.querySelectorAll(".field--invalid, .doc-row--invalid, .toggle-row--invalid").forEach((el) => {
+      el.classList.remove("field--invalid", "doc-row--invalid", "toggle-row--invalid");
+    });
+    root.querySelectorAll(".is-invalid").forEach((el) => {
+      el.classList.remove("is-invalid");
+      el.removeAttribute("aria-invalid");
+    });
+  }
+
+  function clearFieldError(key) {
+    const root = lastArgs?.mounts?.panel;
+    if (!root) return;
+    const slot = root.querySelector(`[data-error-for="${CSS.escape(key)}"]`);
+    if (slot) slot.textContent = "";
+    unmarkField(key);
+  }
+
+  function unmarkField(key) {
+    const root = lastArgs?.mounts?.panel;
+    if (!root) return;
+    const target =
+      root.querySelector(`#${CSS.escape(key)}`) ||
+      root.querySelector(`[data-field-key="${CSS.escape(key)}"]`) ||
+      root.querySelector(`#${CSS.escape(key)}`);
+    const wrap =
+      target?.closest(".field") ||
+      target?.closest(".doc-row") ||
+      root.querySelector(`[data-field-key="${CSS.escape(key)}"]`);
+    wrap?.classList.remove("field--invalid", "doc-row--invalid");
+    const input = root.querySelector(`#${CSS.escape(key)}`) || wrap?.querySelector("input, select");
+    input?.classList.remove("is-invalid");
+    input?.removeAttribute("aria-invalid");
+  }
+
+  function markFieldError(key, msg) {
+    const root = lastArgs?.mounts?.panel;
+    if (!root) return;
+    const slot = root.querySelector(`[data-error-for="${CSS.escape(key)}"]`);
+    if (slot) {
+      slot.textContent = msg || "";
+      slot.setAttribute("role", "alert");
+    }
+
+    const byId = root.querySelector(`#${CSS.escape(key)}`);
+    const wrap =
+      byId?.closest(".field") ||
+      byId?.closest(".doc-row") ||
+      byId?.closest("label")?.closest(".section-card") ||
+      root.querySelector(`[data-field-key="${CSS.escape(key)}"]`) ||
+      root.querySelector(`#${CSS.escape(key)}`);
+
+    if (wrap?.classList.contains("field") || wrap?.classList.contains("doc-row")) {
+      wrap.classList.add(wrap.classList.contains("doc-row") ? "doc-row--invalid" : "field--invalid");
+    } else if (wrap) {
+      wrap.classList.add("field--invalid");
+    }
+
+    const input =
+      byId ||
+      wrap?.querySelector(`#${CSS.escape(key)}`) ||
+      wrap?.querySelector(`#${CSS.escape(key)}__file`) ||
+      wrap?.querySelector("input, select, textarea");
+
+    if (input) {
+      input.classList.add("is-invalid");
+      input.setAttribute("aria-invalid", "true");
+    }
+
+    if (key.startsWith("terms.")) {
+      const toggle = root.querySelector(`#${CSS.escape(key)}`)?.closest(".toggle-row");
+      toggle?.classList.add("toggle-row--invalid");
+    }
   }
 
   function setError(root, key, msg) {
-    const slot = root.querySelector(`[data-error-for="${CSS.escape(key)}"]`);
-    if (slot) slot.textContent = msg || "";
+    markFieldError(key, msg);
+  }
+
+  function scrollToField(key) {
+    const root = lastArgs?.mounts?.panel || document;
+    const el =
+      root.querySelector(`#${CSS.escape(key)}`) ||
+      root.querySelector(`#${CSS.escape(key)}__file`) ||
+      root.querySelector(`[data-field-key="${CSS.escape(key)}"]`);
+
+    if (!el) return;
+
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const focusable = el.matches("input, select, textarea") ? el : el.querySelector("input, select, textarea");
+    focusable?.focus?.({ preventScroll: true });
   }
 
   function validate(schema, state, root, opts = {}) {
@@ -521,12 +627,21 @@ const FuneralUI = (() => {
         const required = doc.requiredWhen
           ? E.evaluateCondition(doc.requiredWhen, state)
           : !!doc.required;
-        if (!required) return;
         const fullKey = `documents.${doc.key}`;
-        if (!E.getByPath(state, fullKey)) {
+        const stored = E.getByPath(state, fullKey);
+
+        if (required && !stored) {
           ok = false;
           setError(root, fullKey, "This document is required.");
           if (!firstKey) firstKey = fullKey;
+        } else if (stored?.fileName) {
+          const fakeFile = { name: stored.fileName, size: stored.size || 0, type: stored.mimeType || "" };
+          const fmtErr = E.validateDocumentFile(fakeFile);
+          if (fmtErr) {
+            ok = false;
+            setError(root, fullKey, fmtErr);
+            if (!firstKey) firstKey = fullKey;
+          }
         }
       });
 
@@ -536,9 +651,25 @@ const FuneralUI = (() => {
         setError(root, agreeKey, "Please accept the terms and conditions.");
         if (!firstKey) firstKey = agreeKey;
       }
+
+      const acceptKey = "review_quote.accept_tcs";
+      if (E.getByPath(state, acceptKey) !== true) {
+        ok = false;
+        setError(root, acceptKey, "Please confirm the client can afford the quoted premiums.");
+        if (!firstKey) firstKey = acceptKey;
+      }
     }
 
-    return { ok, firstKey, firstSectionIdx };
+    return { ok, firstKey, firstSectionIdx: firstSectionIdx >= 0 ? firstSectionIdx : findSectionIndex(sections, firstKey) };
+  }
+
+  function findSectionIndex(sections, key) {
+    if (!key || key.startsWith("documents.") || key.startsWith("terms.")) return -1;
+    if (key.startsWith("dependants.items")) {
+      return sections.findIndex((s) => s.key === "dependants");
+    }
+    const sectionKey = key.split(".")[0];
+    return sections.findIndex((s) => s.key === sectionKey);
   }
 
   function rerender() {
@@ -619,7 +750,17 @@ const FuneralUI = (() => {
     return apiRef;
   }
 
-  return { render, getUiState, restoreUiState, goWizardStep, goSubStep, rerender };
+  return {
+    render,
+    getUiState,
+    restoreUiState,
+    goWizardStep,
+    goSubStep,
+    rerender,
+    scrollToField,
+    markFieldError,
+    clearFieldError,
+  };
 })();
 
 window.FuneralUI = FuneralUI;

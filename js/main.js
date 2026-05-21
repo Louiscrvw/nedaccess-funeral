@@ -95,6 +95,7 @@
   function updateChrome() {
     els.subtitle.textContent = `Continue working on application #${displayId(application.id)}`;
     els.banner.hidden = false;
+    els.banner.className = "banner banner--info";
     els.banner.textContent = loadedDraft
       ? "Editing existing draft application. Form data has been loaded."
       : "New application started. Complete each sub-step below.";
@@ -190,6 +191,7 @@
         const normalized = meta.blur ? E.normalizeOnBlur(key, value, schema) : E.normalizeInput(key, value, schema);
         E.setByPath(application.data, key, normalized);
         application.syncState = "local";
+        UI.clearFieldError(key);
         scheduleSave();
         if (shouldRerender(key)) {
           paint();
@@ -237,17 +239,23 @@
 
   function focusInvalid(result) {
     if (!result?.firstKey) return;
-    if (result.firstSectionIdx >= 0 && UI.getUiState().wizardStep === 1) {
-      UI.goSubStep(result.firstSectionIdx);
+    const key = result.firstKey;
+
+    if (key.startsWith("documents.") || key.startsWith("terms.")) {
+      if (UI.getUiState().wizardStep !== 2) UI.goWizardStep(2);
+    } else if (result.firstSectionIdx >= 0) {
+      if (UI.getUiState().wizardStep !== 1) UI.goWizardStep(1);
+      if (UI.getUiState().subStepIdx !== result.firstSectionIdx) UI.goSubStep(result.firstSectionIdx);
     }
-    if (result.firstKey.startsWith("documents.") || result.firstKey.startsWith("terms.")) {
-      UI.goWizardStep(2);
-    }
+
     setTimeout(() => {
-      const target = document.getElementById(result.firstKey);
-      target?.scrollIntoView({ behavior: "smooth", block: "center" });
-      target?.focus?.();
-    }, 50);
+      uiApi?.validate({ allSections: true });
+      UI.scrollToField(key);
+      els.banner.hidden = false;
+      els.banner.className = "banner banner--error";
+      els.banner.textContent = "Please correct the highlighted fields before continuing.";
+      els.sync.textContent = "Please fix validation errors";
+    }, 0);
   }
 
   async function pushToServer(app) {
@@ -339,7 +347,6 @@
     const result = uiApi.validate(onLastSubStep ? { allSections: true } : {});
     if (!result.ok) {
       focusInvalid(result);
-      els.sync.textContent = "Please fix validation errors";
       return;
     }
 
@@ -355,7 +362,6 @@
     const result = uiApi.validate({ allSections: true });
     if (!result.ok) {
       focusInvalid(result);
-      els.sync.textContent = "Please fix validation errors";
       return;
     }
 

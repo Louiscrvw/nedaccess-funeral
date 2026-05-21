@@ -1,4 +1,4 @@
-const CACHE = "nedaccess-funeral-v3";
+const CACHE = "nedaccess-funeral-v4";
 const ASSETS = [
   "./",
   "./index.html",

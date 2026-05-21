@@ -50,26 +50,92 @@ const FuneralEngine = (() => {
   }
 
   function isIdField(field) {
-    return field && (field.key.includes("id_number") || field.key === "account_number");
+    return field && field.key.includes("id_number");
+  }
+
+  function isAccountNumberField(field) {
+    return field && field.key === "account_number";
+  }
+
+  function isNameField(field) {
+    if (!field) return false;
+    return (
+      /(^|_)(first_name|surname|last_name|account_holder)$/.test(field.key) ||
+      field.key === "previous_insurer_name"
+    );
+  }
+
+  function classifyInput(field) {
+    if (!field) return "text";
+    if (field.type === "numeric" || field.format === "currency") return "currency";
+    if (isIdField(field) || isAccountNumberField(field)) return "digits";
+    if (isNameField(field)) return "name";
+    if (field.key === "previous_policy_number") return "alphanumeric";
+    return "text";
+  }
+
+  const ALLOWED_DOCUMENTS = {
+    extensions: [".pdf", ".doc", ".docx"],
+    mimeTypes: [
+      "application/pdf",
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ],
+    maxBytes: 10 * 1024 * 1024,
+    accept: ".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    label: "PDF, DOC, or DOCX (max 10 MB)",
+  };
+
+  function fileExtension(name) {
+    const parts = String(name || "").toLowerCase().split(".");
+    return parts.length > 1 ? `.${parts.pop()}` : "";
+  }
+
+  function validateDocumentFile(file) {
+    if (!file) return "Please select a document.";
+    const ext = fileExtension(file.name);
+    if (!ALLOWED_DOCUMENTS.extensions.includes(ext)) {
+      return "Only PDF, DOC, and DOCX files are allowed.";
+    }
+    if (file.type && !ALLOWED_DOCUMENTS.mimeTypes.includes(file.type)) {
+      return "This file type is not supported. Use PDF, DOC, or DOCX.";
+    }
+    if (file.size > ALLOWED_DOCUMENTS.maxBytes) {
+      return "File must be 10 MB or smaller.";
+    }
+    return null;
+  }
+
+  function sanitizeInput(field, raw) {
+    const kind = classifyInput(field);
+    let value = String(raw ?? "");
+
+    switch (kind) {
+      case "digits":
+        value = value.replace(/\D/g, "");
+        value = value.slice(0, isIdField(field) ? 11 : 16);
+        break;
+      case "currency":
+        value = value.replace(/[^\d\s,.-]/g, "");
+        break;
+      case "name":
+        value = value.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ'-\s]/g, "").replace(/\s{2,}/g, " ");
+        break;
+      case "alphanumeric":
+        value = value.replace(/[^A-Za-z0-9\-/\s]/g, "");
+        break;
+      default:
+        value = value.replace(/[^\w\s\-'.,&()/]/g, "");
+        break;
+    }
+
+    return value;
   }
 
   function normalizeInput(fullKey, raw, schema) {
     const { field } = findFieldByKey(schema, fullKey);
     if (!field) return raw;
-
-    if (isIdField(field)) {
-      return String(raw ?? "").replace(/\D/g, "").slice(0, field.key.includes("id_number") ? 11 : 24);
-    }
-
-    if (field.type === "numeric" || field.format === "currency") {
-      return String(raw ?? "").replace(/[^\d\s,.-]/g, "");
-    }
-
-    if (field.type === "text" && field.key === "account_number") {
-      return String(raw ?? "").replace(/\D/g, "").slice(0, 16);
-    }
-
-    return raw;
+    return sanitizeInput(field, raw);
   }
 
   function normalizeOnBlur(fullKey, raw, schema) {
@@ -81,8 +147,8 @@ const FuneralEngine = (() => {
       return n == null ? "" : n;
     }
 
-    if (isIdField(field)) {
-      return String(raw ?? "").replace(/\D/g, "").slice(0, field.key.includes("id_number") ? 11 : 24);
+    if (classifyInput(field) === "digits") {
+      return sanitizeInput(field, raw);
     }
 
     if (typeof raw === "string") return raw.trim();
@@ -178,9 +244,28 @@ const FuneralEngine = (() => {
 
     if (field.type === "numeric" || field.format === "currency") {
       const n = parseNumber(value);
-      if (n == null) return "Enter a valid amount.";
+      if (n == null) return "Enter numbers only.";
       if (field.min != null && n < field.min) return `Minimum is N$ ${field.min.toLocaleString()}.`;
       if (field.max != null && n > field.max) return `Maximum is N$ ${field.max.toLocaleString()}.`;
+    }
+
+    if (field.type === "text" && !isNameField(field) && !isIdField(field) && !isAccountNumberField(field)) {
+      if (field.key === "previous_policy_number") {
+        if (!/^[A-Za-z0-9\-/\s]{2,}$/.test(String(value).trim())) {
+          return "Enter a valid policy number (letters and numbers only).";
+        }
+      }
+    }
+
+    if (isNameField(field)) {
+      const trimmed = String(value).trim();
+      if (!/^[A-Za-zÀ-ÖØ-öø-ÿ'-\s]{2,}$/.test(trimmed)) {
+        return "Enter letters only (minimum 2 characters).";
+      }
+    }
+
+    if (isAccountNumberField(field)) {
+      if (!/^\d{6,16}$/.test(String(value))) return "Enter a valid account number (6–16 digits).";
     }
 
     if (field.type === "date") {
@@ -203,10 +288,6 @@ const FuneralEngine = (() => {
 
     if (field.key.includes("id_number")) {
       if (!/^\d{11}$/.test(String(value))) return "ID number must be exactly 11 digits.";
-    }
-
-    if (field.key === "account_number") {
-      if (!/^\d{6,16}$/.test(String(value))) return "Enter a valid account number (6–16 digits).";
     }
 
     if (field.validation?.pattern) {
@@ -301,8 +382,13 @@ const FuneralEngine = (() => {
     resolveOptions,
     normalizeInput,
     normalizeOnBlur,
+    sanitizeInput,
+    classifyInput,
     findFieldByKey,
     validateField,
+    validateDocumentFile,
+    ALLOWED_DOCUMENTS,
+    fileExtension,
     computeDerivedFields,
     visibleSections,
   };

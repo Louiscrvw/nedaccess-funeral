@@ -182,6 +182,19 @@ body {
 
 .banner[hidden] { display: none; }
 
+.banner--error {
+  background: #fde8ea;
+  border-color: #f3c2c8;
+  color: #8b0018;
+}
+
+.banner--error::before {
+  content: "!";
+  background: #b00020;
+  font-style: normal;
+  font-family: inherit;
+}
+
 .form-card-title {
   margin: 0 0 16px;
   text-align: center;
@@ -405,6 +418,30 @@ select:focus-visible {
   min-height: 14px;
   font-size: 12px;
   color: var(--danger);
+  font-weight: 600;
+}
+
+.field--invalid .field-label {
+  color: var(--danger);
+}
+
+.field--invalid input,
+.field--invalid select,
+.field--invalid textarea,
+.is-invalid {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 3px rgba(176, 0, 32, 0.12) !important;
+  background: #fffafa;
+}
+
+.doc-row--invalid {
+  border-color: #f3c2c8;
+  background: #fffafa;
+}
+
+.toggle-row--invalid {
+  border-color: #f3c2c8;
+  background: #fffafa;
 }
 
 .radio-group {
