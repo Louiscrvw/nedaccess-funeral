@@ -174,6 +174,28 @@
     }
   }
 
+  function repairStoredBooleans(data) {
+    function walk(obj, path = "") {
+      if (!obj || typeof obj !== "object") return;
+      if (Array.isArray(obj)) {
+        obj.forEach((item, i) => walk(item, `${path}[${i}]`));
+        return;
+      }
+      for (const [key, val] of Object.entries(obj)) {
+        const fullKey = path ? `${path}.${key}` : key;
+        if (val === "true" || val === "false") {
+          const { field } = E.findFieldByKey(schema, fullKey);
+          if (field?.type === "boolean" || fullKey.startsWith("terms.")) {
+            obj[key] = val === "true";
+          }
+        } else if (val && typeof val === "object") {
+          walk(val, fullKey);
+        }
+      }
+    }
+    walk(data);
+  }
+
   function paint() {
     const focus = captureFocus();
     E.computeDerivedFields(schema, application.data);
@@ -188,7 +210,12 @@
         panel: els.panel,
       },
       onChange: (key, value, meta = {}) => {
-        const normalized = meta.blur ? E.normalizeOnBlur(key, value, schema) : E.normalizeInput(key, value, schema);
+        const normalized =
+          typeof value === "boolean"
+            ? value
+            : meta.blur
+            ? E.normalizeOnBlur(key, value, schema)
+            : E.normalizeInput(key, value, schema);
         E.setByPath(application.data, key, normalized);
         application.syncState = "local";
         UI.clearFieldError(key);
@@ -397,6 +424,7 @@
     application = await loadApplication();
     if (application.uiState) UI.restoreUiState(application.uiState);
     if (!application.data?.dependants?.items) E.setByPath(application.data, "dependants.items", []);
+    repairStoredBooleans(application.data);
     await Vault.saveApplication(application);
     updateChrome();
     setOnlineState();

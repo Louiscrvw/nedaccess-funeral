@@ -210,11 +210,12 @@ const FuneralUI = (() => {
         )
       );
     } else if (field.type === "boolean") {
-      input = node("label", { className: "toggle-row", "data-span": "full" }, [
+      const checked = E.coerceBoolean(value);
+      input = node("label", { className: "toggle-row", "data-span": "full", "data-field-key": fullKey }, [
         node("input", {
           id: fullKey,
           type: "checkbox",
-          checked: value === true ? "true" : null,
+          checked: checked ? "true" : null,
           onchange: (e) => onChange(fullKey, e.target.checked),
         }),
         node("span", { className: "toggle-text", text: field.label }),
@@ -420,11 +421,11 @@ const FuneralUI = (() => {
     card.appendChild(node("div", { className: "section-title", text: tc.title }));
     card.appendChild(node("div", { className: "tc-body", text: tc.content }));
     card.appendChild(
-      node("label", { className: "toggle-row" }, [
+      node("label", { className: "toggle-row", "data-field-key": agreeKey }, [
         node("input", {
           id: agreeKey,
           type: "checkbox",
-          checked: FuneralEngine.getByPath(state, agreeKey) === true ? "true" : null,
+          checked: E.coerceBoolean(FuneralEngine.getByPath(state, agreeKey)) ? "true" : null,
           onchange: (e) => onChange(agreeKey, e.target.checked),
         }),
         node("span", { className: "toggle-text", text: tc.agreementText }),
@@ -646,14 +647,14 @@ const FuneralUI = (() => {
       });
 
       const agreeKey = `terms.${schema.termsAndConditions?.key}`;
-      if (schema.termsAndConditions && E.getByPath(state, agreeKey) !== true) {
+      if (schema.termsAndConditions && !E.coerceBoolean(E.getByPath(state, agreeKey))) {
         ok = false;
         setError(root, agreeKey, "Please accept the terms and conditions.");
         if (!firstKey) firstKey = agreeKey;
       }
 
       const acceptKey = "review_quote.accept_tcs";
-      if (E.getByPath(state, acceptKey) !== true) {
+      if (!E.coerceBoolean(E.getByPath(state, acceptKey))) {
         ok = false;
         setError(root, acceptKey, "Please confirm the client can afford the quoted premiums.");
         if (!firstKey) firstKey = acceptKey;

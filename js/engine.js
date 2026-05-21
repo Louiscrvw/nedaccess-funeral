@@ -65,6 +65,10 @@ const FuneralEngine = (() => {
     );
   }
 
+  function coerceBoolean(value) {
+    return value === true || value === "true";
+  }
+
   function classifyInput(field) {
     if (!field) return "text";
     if (field.type === "numeric" || field.format === "currency") return "currency";
@@ -134,13 +138,15 @@ const FuneralEngine = (() => {
 
   function normalizeInput(fullKey, raw, schema) {
     const { field } = findFieldByKey(schema, fullKey);
-    if (!field) return raw;
+    if (!field) return typeof raw === "boolean" ? raw : raw;
+    if (field.type === "boolean") return coerceBoolean(raw);
     return sanitizeInput(field, raw);
   }
 
   function normalizeOnBlur(fullKey, raw, schema) {
     const { field } = findFieldByKey(schema, fullKey);
-    if (!field) return raw;
+    if (!field) return typeof raw === "boolean" ? raw : raw;
+    if (field.type === "boolean") return coerceBoolean(raw);
 
     if (field.type === "numeric" || field.format === "currency") {
       const n = parseNumber(raw);
@@ -177,8 +183,10 @@ const FuneralEngine = (() => {
       const expected = rule.value;
       switch (rule.operator) {
         case "eq":
+          if (typeof expected === "boolean") return coerceBoolean(actual) === expected;
           return actual === expected;
         case "neq":
+          if (typeof expected === "boolean") return coerceBoolean(actual) !== expected;
           return actual !== expected;
         default:
           return actual === expected;
@@ -237,7 +245,7 @@ const FuneralEngine = (() => {
     const empty =
       value == null ||
       value === "" ||
-      (field.type === "boolean" && value !== true);
+      (field.type === "boolean" && !coerceBoolean(value));
 
     if (required && empty) return "This field is required.";
     if (empty) return null;
@@ -314,13 +322,13 @@ const FuneralEngine = (() => {
     }
 
     const benefits = getByPath(data, "optional_benefits") || {};
-    if (benefits.main_family_supporter) {
+    if (coerceBoolean(benefits.main_family_supporter)) {
       monthly += (parseNumber(benefits.main_family_supporter_amount) || 500) * 0.12;
     }
-    if (benefits.main_premium_waiver) {
+    if (coerceBoolean(benefits.main_premium_waiver)) {
       monthly += benefits.main_premium_waiver_period === "24_months" ? 85 : 55;
     }
-    if (benefits.main_cashback) monthly += 35;
+    if (coerceBoolean(benefits.main_cashback)) monthly += 35;
 
     monthly *= 0.9;
     return Math.max(Math.round(monthly * 100) / 100, 0);
@@ -384,6 +392,7 @@ const FuneralEngine = (() => {
     normalizeOnBlur,
     sanitizeInput,
     classifyInput,
+    coerceBoolean,
     findFieldByKey,
     validateField,
     validateDocumentFile,
