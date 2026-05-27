@@ -2306,15 +2306,18 @@ export async function selectApplicationsForBatchExport(opts: {
  * they need it).
  */
 export async function selectApplicationsForBatchExportV2(opts: {
-	productKey: string;
+	productKeys: string[];
 	statusList: string[];
 	sinceSubmittedAt: Date | null;
 	untilSubmittedAt: Date | null;
 	limit: number;
 }): Promise<any[]> {
 	const params: SqlParams = [];
-	const where: string[] = ['p.key_slug = @0'];
-	params.push(opts.productKey);
+	const keyPlaceholders = opts.productKeys.map((k) => {
+		params.push(k);
+		return `@${params.length - 1}`;
+	});
+	const where: string[] = [`p.key_slug IN (${keyPlaceholders.join(',')})`];
 
 	if (opts.statusList.length > 0) {
 		const placeholders = opts.statusList.map((s) => {

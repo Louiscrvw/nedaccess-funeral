@@ -71,6 +71,8 @@ const EMPTY_FORM: SftpScheduleFormData = {
   lookbackHours: null,
   enabled: true,
   exportFormat: 'STANDARD',
+  fileExtension: 'csv',
+  fileNamePrefix: null,
 };
 
 interface SftpSchedulesTabProps {
@@ -233,6 +235,8 @@ export function SftpSchedulesTab({
       lookbackHours: s.lookbackHours,
       enabled: s.enabled,
       exportFormat: s.exportFormat ?? 'STANDARD',
+      fileExtension: s.fileExtension ?? 'csv',
+      fileNamePrefix: s.fileNamePrefix ?? null,
     });
     setCronPreview([]);
     setCronError(null);
@@ -545,6 +549,35 @@ export function SftpSchedulesTab({
                 </Select>
               </FormControl>
             )}
+
+            <TextField
+              label="File Name Prefix"
+              value={formData.fileNamePrefix ?? ''}
+              onChange={(e) =>
+                setFormData({
+                  ...formData,
+                  fileNamePrefix: e.target.value.trim() || null,
+                })
+              }
+              fullWidth
+              placeholder="Leave blank to use the schedule name"
+              helperText={`Output: ${(formData.fileNamePrefix?.trim() || formData.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'schedule')}_YYYYMMDD-HHMMSS.${formData.fileExtension ?? 'csv'}`}
+              inputProps={{ maxLength: 100 }}
+            />
+
+            <FormControl fullWidth>
+              <InputLabel>File Extension</InputLabel>
+              <Select
+                value={formData.fileExtension ?? 'csv'}
+                label="File Extension"
+                onChange={(e) =>
+                  setFormData({ ...formData, fileExtension: e.target.value })
+                }
+              >
+                <MenuItem value="csv">CSV (.csv)</MenuItem>
+                <MenuItem value="txt">Text (.txt)</MenuItem>
+              </Select>
+            </FormControl>
 
             <TextField
               label="Cron Expression"

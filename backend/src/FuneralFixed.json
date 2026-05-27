@@ -260,7 +260,7 @@
           "defaultValue": "Individual"
         },
         {
-          "key": "terms_accepted",
+          "key": "accept_tcs",
           "label": "I accept the Terms and Conditions",
           "type": "boolean",
           "required": true,

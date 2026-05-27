@@ -14,6 +14,8 @@ export interface SftpExportScheduleRow {
 	lookback_hours: number | null;
 	enabled: boolean;
 	export_format: SftpExportFormat;
+	file_extension: string;
+	file_name_prefix: string | null;
 	last_run_at: Date | null;
 	next_run_at: Date | null;
 	last_exported_submitted_at: Date | null;
@@ -27,7 +29,7 @@ export interface SftpExportScheduleRow {
 
 const FULL_SELECT = `SELECT s.id, s.sftp_config_id, s.product_key, s.name, s.schedule_cron,
        s.timezone, s.status_filter, s.lookback_mode, s.lookback_hours, s.enabled,
-       s.export_format,
+       s.export_format, s.file_extension, s.file_name_prefix,
        s.last_run_at, s.next_run_at, s.last_exported_submitted_at,
        s.last_run_status, s.last_run_export_id, s.last_run_row_count, s.last_run_error,
        s.created_at, s.updated_at,
@@ -82,15 +84,17 @@ export interface CreateScheduleInput {
 	lookbackHours: number | null;
 	enabled: boolean;
 	exportFormat: SftpExportFormat;
+	fileExtension: string;
+	fileNamePrefix: string | null;
 	nextRunAt: Date | null;
 }
 
 export async function createSchedule(input: CreateScheduleInput): Promise<{ id: string }[]> {
 	const sql = `INSERT INTO sftp_export_schedules
 		(sftp_config_id, product_key, name, schedule_cron, timezone, status_filter,
-		 lookback_mode, lookback_hours, enabled, export_format, next_run_at, last_run_status)
+		 lookback_mode, lookback_hours, enabled, export_format, file_extension, file_name_prefix, next_run_at, last_run_status)
 		OUTPUT INSERTED.id
-		VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, 'IDLE')`;
+		VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, 'IDLE')`;
 	return runQuery(sql, [
 		input.sftpConfigId,
 		input.productKey,
@@ -102,6 +106,8 @@ export async function createSchedule(input: CreateScheduleInput): Promise<{ id: 
 		input.lookbackHours,
 		input.enabled ? 1 : 0,
 		input.exportFormat,
+		input.fileExtension,
+		input.fileNamePrefix ?? null,
 		input.nextRunAt,
 	]);
 }
@@ -118,6 +124,8 @@ export interface UpdateScheduleInput {
 	lookbackHours: number | null;
 	enabled: boolean;
 	exportFormat: SftpExportFormat;
+	fileExtension: string;
+	fileNamePrefix: string | null;
 	nextRunAt: Date | null;
 }
 
@@ -133,9 +141,11 @@ export async function updateSchedule(input: UpdateScheduleInput): Promise<void> 
 		    lookback_hours = @7,
 		    enabled = @8,
 		    export_format = @9,
-		    next_run_at = @10,
+		    file_extension = @10,
+		    file_name_prefix = @11,
+		    next_run_at = @12,
 		    updated_at = GETUTCDATE()
-		WHERE id = @11`;
+		WHERE id = @13`;
 	await runQuery(sql, [
 		input.sftpConfigId,
 		input.productKey,
@@ -147,6 +157,8 @@ export async function updateSchedule(input: UpdateScheduleInput): Promise<void> 
 		input.lookbackHours,
 		input.enabled ? 1 : 0,
 		input.exportFormat,
+		input.fileExtension,
+		input.fileNamePrefix ?? null,
 		input.nextRunAt,
 		input.id,
 	]);
@@ -190,7 +202,7 @@ export async function bumpNextRunToNow(id: string): Promise<void> {
 export async function findDueSchedules(now: Date): Promise<SftpExportScheduleRow[]> {
 	const sql = `SELECT s.id, s.sftp_config_id, s.product_key, s.name, s.schedule_cron,
 	       s.timezone, s.status_filter, s.lookback_mode, s.lookback_hours, s.enabled,
-	       s.export_format,
+	       s.export_format, s.file_extension, s.file_name_prefix,
 	       s.last_run_at, s.next_run_at, s.last_exported_submitted_at,
 	       s.last_run_status, s.last_run_export_id, s.last_run_row_count, s.last_run_error,
 	       s.created_at, s.updated_at

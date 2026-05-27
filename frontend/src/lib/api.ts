@@ -1557,6 +1557,8 @@ export interface SftpSchedule {
   lookbackHours: number | null;
   enabled: boolean;
   exportFormat: SftpExportFormat;
+  fileExtension: string;
+  fileNamePrefix: string | null;
   lastRunAt: string | null;
   nextRunAt: string | null;
   lastExportedSubmittedAt: string | null;
@@ -1579,6 +1581,8 @@ export interface SftpScheduleFormData {
   lookbackHours?: number | null;
   enabled: boolean;
   exportFormat: SftpExportFormat;
+  fileExtension: string;
+  fileNamePrefix: string | null;
 }
 
 export interface SftpScheduleListResponse {

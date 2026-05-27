@@ -481,8 +481,18 @@ export class ApplicationExportService {
     }
     // SNAPSHOT: leave null (no time floor)
 
+    // Determine format early so we can use it when building the query and path.
+    const isFuneral = FUNERAL_PRODUCTS.has(schedule.product_key);
+    const isNedbankTcs = isFuneral && schedule.export_format === 'NEDBANK_TCS';
+
+    // When using the Nedbank TCS 23-column format, both funeral products are
+    // merged into one file — query for both product keys together.
+    const productKeys = isNedbankTcs
+      ? ['funeral_cover_tcs', 'funeral_fixed']
+      : [schedule.product_key];
+
     const apps = await QApps.selectApplicationsForBatchExportV2({
-      productKey: schedule.product_key,
+      productKeys,
       statusList,
       sinceSubmittedAt,
       untilSubmittedAt: null,
@@ -503,8 +513,14 @@ export class ApplicationExportService {
     await fs.mkdir(tmpDir, { recursive: true });
 
     const ts = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '-');
-    const slug = String(schedule.name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-    const csvFilename = `${slug || 'schedule'}_${ts}.csv`;
+    // Use the custom file_name_prefix when set; otherwise fall back to the
+    // slugified schedule name so existing schedules are unaffected.
+    const rawPrefix = schedule.file_name_prefix
+      ? String(schedule.file_name_prefix).trim()
+      : String(schedule.name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const slug = rawPrefix || 'schedule';
+    const ext = (schedule.file_extension || 'csv').replace(/^\./, '');
+    const csvFilename = `${slug}_${ts}.${ext}`;
     const csvPath = join(tmpDir, csvFilename);
 
     // 4a. Resolve the dynamic application_answers columns from the
@@ -650,11 +666,10 @@ export class ApplicationExportService {
 
     // Product-specific header override: Funeral TCS / Fixed products support two
     // fixed-column layouts selectable per schedule via export_format:
-    //   'NEDBANK_TCS' → 23-column fixed-width Nedbank format
+    //   'NEDBANK_TCS' → 23-column fixed-width Nedbank format (combined TCS+Fixed)
     //   'STANDARD'    → existing 131-column layout (default)
     // All other products always use the generic STATIC_HEADERS + dynamic answer_* columns.
-    const isFuneral = FUNERAL_PRODUCTS.has(schedule.product_key);
-    const isNedbankTcs = isFuneral && schedule.export_format === 'NEDBANK_TCS';
+    // (isFuneral and isNedbankTcs are computed above, before the query.)
     const headers = isNedbankTcs
       ? (NEDBANK_TCS_HEADERS as Array<{ id: string; title: string }>)
       : isFuneral
@@ -794,8 +809,13 @@ export class ApplicationExportService {
     const exportId = String(insertResult[0]!.id);
 
     try {
-      // 7. Upload to SFTP using the schedule's bound config
-      const productFolder = join(sftpConfig.rootPath, schedule.product_key).replace(/\\/g, '/');
+      // 7. Upload to SFTP using the schedule's bound config.
+      //    Combined Nedbank TCS exports land in a dedicated folder so both
+      //    funeral products are not split across separate directories.
+      const productFolder = join(
+        sftpConfig.rootPath,
+        isNedbankTcs ? 'funeral_nedbank_tcs' : schedule.product_key
+      ).replace(/\\/g, '/');
       const remotePath = join(productFolder, csvFilename).replace(/\\/g, '/');
 
       try {
