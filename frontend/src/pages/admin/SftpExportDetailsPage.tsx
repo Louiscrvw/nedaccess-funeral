@@ -114,7 +114,7 @@ export function SftpExportDetailsPage() {
             </Typography>
           </Stack>
           <Stack direction="row" spacing={2}>
-            {(exportDetails.status === 'FAILED' || exportDetails.status === 'RETRYING') && (
+            {(exportDetails.status === 'FAILED' || exportDetails.status === 'RETRYING') && !exportDetails.isBatch && (
               <Button
                 variant="contained"
                 startIcon={<CloudUploadIcon />}

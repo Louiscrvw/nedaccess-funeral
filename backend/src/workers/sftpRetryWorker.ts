@@ -85,10 +85,23 @@ export class SftpRetryWorker {
       // "Run Now" action, not via this worker.
       await AppDataSource.query(
         `UPDATE sftp_exports
-         SET status       = 'FAILED',
+         SET status        = 'FAILED',
              error_message = 'Orphaned: server restarted mid-upload (batch export cannot be retried by retry worker)',
              updated_at    = GETUTCDATE()
          WHERE status = 'UPLOADING'
+           AND is_batch = 1`,
+      );
+
+      // Also clean up any batch exports stuck in RETRYING - the retry worker
+      // cannot process them (it only handles per-application exports). These
+      // were created before this fix was deployed. Mark them FAILED so admins
+      // can see the outcome clearly and re-run via the schedule "Run Now" action.
+      await AppDataSource.query(
+        `UPDATE sftp_exports
+         SET status        = 'FAILED',
+             error_message = COALESCE(error_message, 'Upload failed (batch export cannot be auto-retried; use Run Now on the schedule)'),
+             updated_at    = GETUTCDATE()
+         WHERE status = 'RETRYING'
            AND is_batch = 1`,
       );
 

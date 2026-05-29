@@ -294,7 +294,7 @@ export function SftpExportsPage() {
                               <VisibilityIcon />
                             </IconButton>
                           </Tooltip>
-                          {(exp.status === 'FAILED' || exp.status === 'RETRYING') && (
+                          {(exp.status === 'FAILED' || exp.status === 'RETRYING') && !exp.isBatch && (
                             <Tooltip title="Retry Export">
                               <IconButton
                                 size="small"

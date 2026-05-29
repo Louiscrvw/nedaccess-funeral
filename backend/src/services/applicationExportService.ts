@@ -417,7 +417,14 @@ export class ApplicationExportService {
     }
 
     const applicationId = exports[0].application_id;
-    
+
+    if (!applicationId) {
+      throw new Error(
+        `Export ${exportId} is a batch export and cannot be retried via this action. ` +
+        `Use "Run Now" on the schedule to re-trigger the batch.`
+      );
+    }
+
     // Reset export record
     await QSftpExports.resetSftpExportForRetry(exportId, 'PENDING');
 
@@ -512,7 +519,12 @@ export class ApplicationExportService {
     const tmpDir = join(tmpdir(), `sftp-batch-${randomBytes(8).toString('hex')}`);
     await fs.mkdir(tmpDir, { recursive: true });
 
-    const ts = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '-');
+    const now = new Date();
+    // YYYYMMDD — used as the default date-only suffix
+    const dateOnly = now.toISOString().slice(0, 10).replace(/-/g, '');
+    // YYYYMMDD-HHMMSS — fallback when same-day file already exists
+    const fullTs = now.toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '-');
+
     // Use the custom file_name_prefix when set; otherwise fall back to the
     // slugified schedule name so existing schedules are unaffected.
     const rawPrefix = schedule.file_name_prefix
@@ -520,7 +532,38 @@ export class ApplicationExportService {
       : String(schedule.name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
     const slug = rawPrefix || 'schedule';
     const ext = (schedule.file_extension || 'csv').replace(/^\./, '');
-    const csvFilename = `${slug}_${ts}.${ext}`;
+
+    // Compute the SFTP product folder once — reused for existence check and upload.
+    const productFolder = join(
+      sftpConfig.rootPath,
+      isNedbankTcs ? 'funeral_nedbank_tcs' : schedule.product_key
+    ).replace(/\\/g, '/');
+
+    let csvFilename: string;
+    if (schedule.static_filename) {
+      // Fixed name — always overwrite.
+      csvFilename = `${slug}.${ext}`;
+    } else {
+      // Default to date-only suffix. Promote to full timestamp only if a
+      // same-day file already exists on SFTP (second run on the same day).
+      const dateFilename = `${slug}_${dateOnly}.${ext}`;
+      const remoteDatePath = join(productFolder, dateFilename).replace(/\\/g, '/');
+
+      let dateFileExists = false;
+      try {
+        await this.sftpService.connect(sftpConfig);
+        dateFileExists = await this.sftpService.fileExists(remoteDatePath);
+      } catch {
+        // If we can't reach the server at this point, treat as not exists
+        // and proceed — the upload step will surface the real error.
+      } finally {
+        try { await this.sftpService.disconnect(); } catch { /* best effort */ }
+      }
+
+      csvFilename = dateFileExists
+        ? `${slug}_${fullTs}.${ext}`
+        : dateFilename;
+    }
     const csvPath = join(tmpDir, csvFilename);
 
     // 4a. Resolve the dynamic application_answers columns from the
@@ -810,12 +853,7 @@ export class ApplicationExportService {
 
     try {
       // 7. Upload to SFTP using the schedule's bound config.
-      //    Combined Nedbank TCS exports land in a dedicated folder so both
-      //    funeral products are not split across separate directories.
-      const productFolder = join(
-        sftpConfig.rootPath,
-        isNedbankTcs ? 'funeral_nedbank_tcs' : schedule.product_key
-      ).replace(/\\/g, '/');
+      //    productFolder was computed above (before filename resolution).
       const remotePath = join(productFolder, csvFilename).replace(/\\/g, '/');
 
       try {
@@ -860,10 +898,19 @@ export class ApplicationExportService {
         watermarkSubmittedAt,
       };
     } catch (err: any) {
-      // Hand off to the existing per-export retry pipeline so SftpRetryWorker
-      // will pick this up and retry per the config's retry_interval_minutes /
-      // max_retry_attempts.
-      await this.handleExportFailure(exportId, err);
+      // Batch exports cannot be automatically retried by SftpRetryWorker (which
+      // only handles per-application exports). Mark as FAILED directly so the
+      // admin can see the failure and re-run via "Run Now" on the schedule.
+      if (exportId) {
+        try {
+          await QSftpExports.markBatchSftpExportFailed({
+            exportId,
+            errorMessage: err?.message || String(err),
+          });
+        } catch (updateErr: any) {
+          logger.warn('Failed to mark batch export as failed', { exportId, updateErr: updateErr?.message });
+        }
+      }
       throw err;
     } finally {
       // Cleanup local temp dir

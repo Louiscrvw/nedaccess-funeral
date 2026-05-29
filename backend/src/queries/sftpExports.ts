@@ -470,3 +470,23 @@ export async function markBatchSftpExportSuccess(params: {
 		 WHERE id = @2`;
 	await runQuery<void>(sql, [params.remoteCsvPath, params.fileSize, params.exportId]);
 }
+
+/**
+ * Mark a batch export as failed. Increments attempt_count and sets status
+ * directly to FAILED. Batch exports cannot be auto-retried by SftpRetryWorker
+ * (which only handles per-application exports); re-runs must be triggered via
+ * the schedule "Run Now" action.
+ */
+export async function markBatchSftpExportFailed(params: {
+	exportId: string;
+	errorMessage: string;
+}): Promise<void> {
+	const sql = `UPDATE sftp_exports
+		 SET status = 'FAILED',
+		     attempt_count = attempt_count + 1,
+		     error_message = @0,
+		     last_attempt_at = GETUTCDATE(),
+		     updated_at = GETUTCDATE()
+		 WHERE id = @1`;
+	await runQuery<void>(sql, [params.errorMessage.slice(0, 4000), params.exportId]);
+}
