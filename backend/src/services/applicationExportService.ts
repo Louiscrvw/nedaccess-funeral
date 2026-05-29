@@ -546,7 +546,7 @@ export class ApplicationExportService {
     } else {
       // Default to date-only suffix. Promote to full timestamp only if a
       // same-day file already exists on SFTP (second run on the same day).
-      const dateFilename = `${slug}_${dateOnly}.${ext}`;
+      const dateFilename = `${slug}${dateOnly}.${ext}`;
       const remoteDatePath = join(productFolder, dateFilename).replace(/\\/g, '/');
 
       let dateFileExists = false;
@@ -561,7 +561,7 @@ export class ApplicationExportService {
       }
 
       csvFilename = dateFileExists
-        ? `${slug}_${fullTs}.${ext}`
+        ? `${slug}${fullTs}.${ext}`
         : dateFilename;
     }
     const csvPath = join(tmpDir, csvFilename);

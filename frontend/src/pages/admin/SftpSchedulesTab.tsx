@@ -73,6 +73,7 @@ const EMPTY_FORM: SftpScheduleFormData = {
   exportFormat: 'STANDARD',
   fileExtension: 'csv',
   fileNamePrefix: null,
+  staticFilename: false,
 };
 
 interface SftpSchedulesTabProps {
@@ -237,6 +238,7 @@ export function SftpSchedulesTab({
       exportFormat: s.exportFormat ?? 'STANDARD',
       fileExtension: s.fileExtension ?? 'csv',
       fileNamePrefix: s.fileNamePrefix ?? null,
+      staticFilename: s.staticFilename ?? false,
     });
     setCronPreview([]);
     setCronError(null);
@@ -561,8 +563,29 @@ export function SftpSchedulesTab({
               }
               fullWidth
               placeholder="Leave blank to use the schedule name"
-              helperText={`Output: ${(formData.fileNamePrefix?.trim() || formData.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'schedule')}_YYYYMMDD-HHMMSS.${formData.fileExtension ?? 'csv'}`}
+              helperText={(() => {
+                const prefix =
+                  formData.fileNamePrefix?.trim() ||
+                  formData.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') ||
+                  'schedule';
+                const ext = formData.fileExtension ?? 'csv';
+                return formData.staticFilename
+                  ? `Output: ${prefix}.${ext}  (overwrites each run)`
+                  : `Output: ${prefix}YYYYMMDD.${ext}  (falls back to ${prefix}YYYYMMDD-HHMMSS.${ext} if same-day file exists)`;
+              })()}
               inputProps={{ maxLength: 100 }}
+            />
+
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={formData.staticFilename ?? false}
+                  onChange={(e) =>
+                    setFormData({ ...formData, staticFilename: e.target.checked })
+                  }
+                />
+              }
+              label="Static filename (overwrite on each run)"
             />
 
             <FormControl fullWidth>
