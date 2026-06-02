@@ -16,6 +16,7 @@ export interface SftpExportScheduleRow {
 	export_format: SftpExportFormat;
 	file_extension: string;
 	file_name_prefix: string | null;
+	static_filename: boolean;
 	last_run_at: Date | null;
 	next_run_at: Date | null;
 	last_exported_submitted_at: Date | null;
@@ -29,7 +30,7 @@ export interface SftpExportScheduleRow {
 
 const FULL_SELECT = `SELECT s.id, s.sftp_config_id, s.product_key, s.name, s.schedule_cron,
        s.timezone, s.status_filter, s.lookback_mode, s.lookback_hours, s.enabled,
-       s.export_format, s.file_extension, s.file_name_prefix,
+       s.export_format, s.file_extension, s.file_name_prefix, s.static_filename,
        s.last_run_at, s.next_run_at, s.last_exported_submitted_at,
        s.last_run_status, s.last_run_export_id, s.last_run_row_count, s.last_run_error,
        s.created_at, s.updated_at,
@@ -86,15 +87,16 @@ export interface CreateScheduleInput {
 	exportFormat: SftpExportFormat;
 	fileExtension: string;
 	fileNamePrefix: string | null;
+	staticFilename: boolean;
 	nextRunAt: Date | null;
 }
 
 export async function createSchedule(input: CreateScheduleInput): Promise<{ id: string }[]> {
 	const sql = `INSERT INTO sftp_export_schedules
 		(sftp_config_id, product_key, name, schedule_cron, timezone, status_filter,
-		 lookback_mode, lookback_hours, enabled, export_format, file_extension, file_name_prefix, next_run_at, last_run_status)
+		 lookback_mode, lookback_hours, enabled, export_format, file_extension, file_name_prefix, static_filename, next_run_at, last_run_status)
 		OUTPUT INSERTED.id
-		VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, 'IDLE')`;
+		VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, 'IDLE')`;
 	return runQuery(sql, [
 		input.sftpConfigId,
 		input.productKey,
@@ -108,6 +110,7 @@ export async function createSchedule(input: CreateScheduleInput): Promise<{ id: 
 		input.exportFormat,
 		input.fileExtension,
 		input.fileNamePrefix ?? null,
+		input.staticFilename ? 1 : 0,
 		input.nextRunAt,
 	]);
 }
@@ -126,6 +129,7 @@ export interface UpdateScheduleInput {
 	exportFormat: SftpExportFormat;
 	fileExtension: string;
 	fileNamePrefix: string | null;
+	staticFilename: boolean;
 	nextRunAt: Date | null;
 }
 
@@ -143,9 +147,10 @@ export async function updateSchedule(input: UpdateScheduleInput): Promise<void> 
 		    export_format = @9,
 		    file_extension = @10,
 		    file_name_prefix = @11,
-		    next_run_at = @12,
+		    static_filename = @12,
+		    next_run_at = @13,
 		    updated_at = GETUTCDATE()
-		WHERE id = @13`;
+		WHERE id = @14`;
 	await runQuery(sql, [
 		input.sftpConfigId,
 		input.productKey,
@@ -159,6 +164,7 @@ export async function updateSchedule(input: UpdateScheduleInput): Promise<void> 
 		input.exportFormat,
 		input.fileExtension,
 		input.fileNamePrefix ?? null,
+		input.staticFilename ? 1 : 0,
 		input.nextRunAt,
 		input.id,
 	]);
@@ -202,7 +208,7 @@ export async function bumpNextRunToNow(id: string): Promise<void> {
 export async function findDueSchedules(now: Date): Promise<SftpExportScheduleRow[]> {
 	const sql = `SELECT s.id, s.sftp_config_id, s.product_key, s.name, s.schedule_cron,
 	       s.timezone, s.status_filter, s.lookback_mode, s.lookback_hours, s.enabled,
-	       s.export_format, s.file_extension, s.file_name_prefix,
+	       s.export_format, s.file_extension, s.file_name_prefix, s.static_filename,
 	       s.last_run_at, s.next_run_at, s.last_exported_submitted_at,
 	       s.last_run_status, s.last_run_export_id, s.last_run_row_count, s.last_run_error,
 	       s.created_at, s.updated_at
@@ -286,4 +292,53 @@ export async function getRecentRunsForSchedule(
 		WHERE e.schedule_id = @0
 		ORDER BY e.created_at DESC`;
 	return runQuery(sql, [scheduleId]);
+}
+
+/**
+ * Paginated list of all batch export runs across all schedules (or filtered
+ * to a single schedule). Used by the admin "Run Logs" tab.
+ */
+export async function listBatchExportRuns(params: {
+	scheduleId?: string;
+	status?: string;
+	page: number;
+	size: number;
+}): Promise<{ items: any[]; total: number }> {
+	const { page, size } = params;
+	const safeSize = Math.min(Math.max(1, size), 100);
+	const safeOffset = (Math.max(1, page) - 1) * safeSize;
+
+	const conditions: string[] = ['e.is_batch = 1', 'e.schedule_id IS NOT NULL'];
+	const queryParams: (string | number | boolean | Date | null)[] = [];
+	let idx = 0;
+
+	if (params.scheduleId) {
+		conditions.push(`e.schedule_id = @${idx++}`);
+		queryParams.push(params.scheduleId);
+	}
+	if (params.status) {
+		conditions.push(`e.status = @${idx++}`);
+		queryParams.push(params.status);
+	}
+
+	const where = `WHERE ${conditions.join(' AND ')}`;
+
+	const countSql = `SELECT COUNT(*) AS total FROM sftp_exports e ${where}`;
+	const countResult = await runQuery<{ total: number }[]>(countSql, queryParams);
+	const total = Number(countResult[0]?.total ?? 0);
+
+	const dataSql = `
+		SELECT e.id, e.status, e.row_count, e.csv_filename, e.remote_csv_path,
+		       e.error_message, e.created_at, e.exported_at, e.attempt_count,
+		       e.last_attempt_at,
+		       s.id   AS schedule_id,
+		       s.name AS schedule_name
+		FROM sftp_exports e
+		JOIN sftp_export_schedules s ON s.id = e.schedule_id
+		${where}
+		ORDER BY e.created_at DESC
+		OFFSET ${safeOffset} ROWS FETCH NEXT ${safeSize} ROWS ONLY`;
+
+	const items = await runQuery<any[]>(dataSql, queryParams);
+	return { items, total };
 }

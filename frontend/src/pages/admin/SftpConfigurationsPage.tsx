@@ -51,9 +51,11 @@ import {
 } from '@mui/icons-material';
 import { formatDateTimeDMY } from '../../lib/date';
 import SftpSchedulesTab from './SftpSchedulesTab';
+import SftpRunLogsTab from './SftpRunLogsTab';
+import { History as HistoryIcon } from '@mui/icons-material';
 
 export function SftpConfigurationsPage() {
-  const [tabValue, setTabValue] = useState<0 | 1>(0);
+  const [tabValue, setTabValue] = useState<0 | 1 | 2>(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: string | null; name: string | null }>({
@@ -327,12 +329,13 @@ export function SftpConfigurationsPage() {
         <Paper sx={{ mb: 2 }}>
           <Tabs
             value={tabValue}
-            onChange={(_e, v) => setTabValue(v as 0 | 1)}
+            onChange={(_e, v) => setTabValue(v as 0 | 1 | 2)}
             indicatorColor="primary"
             textColor="primary"
           >
             <Tab icon={<CloudQueueIcon />} iconPosition="start" label="Configurations" />
             <Tab icon={<ScheduleIcon />} iconPosition="start" label="Schedules" />
+            <Tab icon={<HistoryIcon />} iconPosition="start" label="Run Logs" />
           </Tabs>
         </Paper>
 
@@ -355,6 +358,8 @@ export function SftpConfigurationsPage() {
             configurations={configurations}
           />
         )}
+
+        {tabValue === 2 && <SftpRunLogsTab />}
 
         {tabValue === 0 && (
         <Paper>

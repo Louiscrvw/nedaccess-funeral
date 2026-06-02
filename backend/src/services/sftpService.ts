@@ -261,6 +261,19 @@ export class SftpService {
   }
 
   /**
+   * Check whether a remote file exists. Must be called while connected.
+   * Returns true for any entry type (file or directory).
+   */
+  async fileExists(remotePath: string): Promise<boolean> {
+    try {
+      const result = await this.client.exists(remotePath);
+      return !!result;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Test SFTP connection
    */
   async testConnection(config: SftpConfig): Promise<{ success: boolean; message: string }> {

@@ -62,6 +62,20 @@
           }
         },
         {
+          "key": "cover_escalation",
+          "label": "Annual cover escalation",
+          "type": "dropdown",
+          "required": false,
+          "optionsCategory": "cover_escalation_options",
+          "helperText": "Choose an annual increase to keep your cover in line with inflation (0%, 5%, or 10%)",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          }
+        },
+        {
           "key": "date_of_birth",
           "label": "Date of birth",
           "type": "date",
@@ -85,6 +99,19 @@
           "userside": false
         }
       ]
+    },
+
+    {
+      "key": "family_packages",
+      "title": "Family Packages",
+      "description": "Optionally cover a spouse and/or children under shared benefit amounts. Each package has its own cover amount and can include up to 1 spouse and 5 children. All package members count towards your total dependant limit.",
+      "type": "family_packages",
+      "visibleWhen": {
+        "any": [
+          { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
+          { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+        ]
+      }
     },
 
     {
@@ -135,158 +162,6 @@
         }
       ]
     },
-
-    {
-      "key": "dependants",
-      "title": "Your Dependants",
-      "description": "Add dependants you would like to cover",
-      "type": "repeater",
-      "itemLabel": "Dependant",
-      "maxItems": 29,
-      "visibleWhen": {
-        "any": [
-          { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" },
-          { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "dependants_only" }
-        ]
-      },
-      "fields": [
-        {
-          "key": "id_number",
-          "label": "Namibian ID number",
-          "type": "text",
-          "required": true
-        },
-        {
-          "key": "title",
-          "label": "Title",
-          "type": "dropdown",
-          "required": true,
-          "optionsCategory": "title"
-        },
-        { "key": "initials", "label": "Initials", "type": "text", "required": true, "maxLength": 5 },
-        { "key": "first_name", "label": "First Name", "type": "text", "required": true },
-        { "key": "surname", "label": "Surname", "type": "text", "required": true },
-        {
-          "key": "relationship_to_you",
-          "label": "Relationship to you",
-          "agentLabel": "Relationship to client",
-          "type": "dropdown",
-          "required": true,
-          "optionsCategory": "dependant_category_full"
-        },
-        {
-          "key": "date_of_birth",
-          "label": "Date of birth",
-          "type": "date",
-          "required": true,
-          "helperText": "Required for benefits eligibility"
-        },
-        {
-          "key": "gender",
-          "label": "Gender",
-          "type": "dropdown",
-          "required": true,
-          "optionsCategory": "gender_funeral",
-          "helperText": "Required for Nedbank dependant validation (used to populate the relationship list)."
-        },
-        {
-          "key": "cover_amount",
-          "label": "Dependant cover (N$)",
-          "type": "numeric",
-          "format": "currency",
-          "min": 5000,
-          "max": 100000,
-          "step": 1000,
-          "required": true,
-          "helperText": "Must be in multiples of N$1,000"
-        },
-        {
-          "key": "beneficiary_first_name",
-          "label": "Domestic Worker's Beneficiary first name",
-          "type": "text",
-          "required": false,
-          "helperText": "Provide beneficiary details for this domestic worker. The payout will go to the nominated beneficiary.",
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          },
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          }
-        },
-        {
-          "key": "beneficiary_last_name",
-          "label": "Domestic Worker's Beneficiary surname",
-          "type": "text",
-          "required": false,
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          },
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          }
-        },
-        {
-          "key": "beneficiary_date_of_birth",
-          "label": "Domestic Worker's Beneficiary date of birth",
-          "type": "date",
-          "required": false,
-          "helperText": "Beneficiary must be 18 years or older",
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          },
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          }
-        },
-        {
-          "key": "beneficiary_relationship",
-          "label": "Beneficiary Relationship to Domestic Worker",
-          "type": "dropdown",
-          "required": false,
-          "optionsCategory": "beneficiary_relationships",
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          },
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          }
-        },
-        {
-          "key": "beneficiary_id_number",
-          "label": "Domestic Worker's Beneficiary Namibian ID number",
-          "type": "text",
-          "required": false,
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          },
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          }
-        }
-      ]
-    },
-
-    
 
     {
       "key": "optional_benefits",
@@ -380,6 +255,198 @@
             "any": [
               { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
               { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          }
+        }
+      ]
+    },
+
+    {
+      "key": "dependants",
+      "title": "Your Dependants",
+      "description": "Add dependants you would like to cover",
+      "type": "repeater",
+      "itemLabel": "Dependant",
+      "maxItems": 29,
+      "visibleWhen": {
+        "any": [
+          { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" },
+          { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "dependants_only" }
+        ]
+      },
+      "fields": [
+        {
+          "key": "id_number",
+          "label": "Namibian ID number",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "title"
+        },
+        { "key": "initials", "label": "Initials", "type": "text", "required": true, "maxLength": 5 },
+        { "key": "first_name", "label": "First Name", "type": "text", "required": true },
+        { "key": "surname", "label": "Surname", "type": "text", "required": true },
+        {
+          "key": "date_of_birth",
+          "label": "Date of birth",
+          "type": "date",
+          "required": true,
+          "helperText": "Required for benefits eligibility"
+        },
+        {
+          "key": "gender",
+          "label": "Gender",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "gender_funeral",
+          "helperText": "Required for Nedbank dependant validation (used to populate the relationship list)."
+        },
+        {
+          "key": "relationship_to_you",
+          "label": "Relationship to you",
+          "agentLabel": "Relationship to client",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "dependant_category_full"
+        },
+        {
+          "key": "cover_amount",
+          "label": "Dependant cover (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "min": 1000,
+          "max": 100000,
+          "step": 1000,
+          "required": true,
+          "helperText": "Must be in multiples of N$1,000"
+        },
+        {
+          "key": "cover_escalation",
+          "label": "Annual cover escalation",
+          "type": "dropdown",
+          "required": false,
+          "optionsCategory": "cover_escalation_options",
+          "helperText": "Choose an annual increase for this dependant's cover (0%, 5%, or 10%)"
+        },
+        {
+          "key": "beneficiary_title",
+          "label": "Domestic Worker's Beneficiary title",
+          "type": "dropdown",
+          "required": false,
+          "optionsCategory": "title",
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_gender",
+          "label": "Domestic Worker's Beneficiary gender",
+          "type": "dropdown",
+          "required": false,
+          "optionsCategory": "gender_funeral",
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_first_name",
+          "label": "Domestic Worker's Beneficiary first name",
+          "type": "text",
+          "required": false,
+          "helperText": "Provide beneficiary details for this domestic worker. The payout will go to the nominated beneficiary.",
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_last_name",
+          "label": "Domestic Worker's Beneficiary surname",
+          "type": "text",
+          "required": false,
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_date_of_birth",
+          "label": "Domestic Worker's Beneficiary date of birth",
+          "type": "date",
+          "required": false,
+          "helperText": "Beneficiary must be 18 years or older",
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_relationship",
+          "label": "Beneficiary Relationship to Domestic Worker",
+          "type": "dropdown",
+          "required": false,
+          "optionsCategory": "beneficiary_relationships",
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          }
+        },
+        {
+          "key": "beneficiary_id_number",
+          "label": "Domestic Worker's Beneficiary Namibian ID number",
+          "type": "text",
+          "required": false,
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
+            ]
+          },
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
             ]
           }
         }
@@ -495,7 +562,12 @@
             ]
           }
         },
-        { "key": "total_premium", "label": "Total premium", "type": "numeric", "format": "currency", "readonly": true },
+        { "key": "gross_premium",        "label": "Gross premium",         "type": "numeric", "format": "currency", "readonly": true },
+        { "key": "discount_amount",       "label": "Discount amount",       "type": "numeric", "format": "currency", "readonly": true },
+        { "key": "discount_percentage",   "label": "Discount (%)",          "type": "text",    "readonly": true },
+        { "key": "admin_fee",             "label": "Administration fee",    "type": "numeric", "format": "currency", "readonly": true },
+        { "key": "total_premium",         "label": "Total monthly premium", "type": "numeric", "format": "currency", "readonly": true },
+        { "key": "tracking_id",           "label": "Tracking ID",           "type": "text",    "readonly": true, "hidden": true },
         { "key": "accept_tcs", "label": "Can the client afford the quoted premiums and you have explained the various benefits", "type": "boolean", "required": true }
       ]
     },
@@ -511,69 +583,54 @@
       },
       "fields": [
         {
+          "key": "beneficiary_id_number",
+          "label": "Beneficiary Namibian ID number",
+          "type": "text",
+          "required": true,
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          }
+        },
+        {
+          "key": "beneficiary_title",
+          "label": "Beneficiary title",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "title"
+        },
+        {
+          "key": "beneficiary_gender",
+          "label": "Beneficiary gender",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "gender_funeral"
+        },
+        {
           "key": "beneficiary_first_name",
           "label": "Beneficiary first name",
           "type": "text",
-          "required": false,
-          "requiredWhen": {
-            "any": [
-              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
-            ]
-          },
-          "helperText": "Required if you selected the Premium Waiver benefit."
+          "required": true
         },
         {
           "key": "beneficiary_last_name",
           "label": "Beneficiary surname",
           "type": "text",
-          "required": false,
-          "requiredWhen": {
-            "any": [
-              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
-            ]
-          },
-          "helperText": "Required if you selected the Premium Waiver benefit."
+          "required": true
         },
         {
           "key": "beneficiary_date_of_birth",
           "label": "Beneficiary date of birth",
           "type": "date",
-          "required": false,
-          "requiredWhen": {
-            "any": [
-              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
-            ]
-          },
-          "helperText": "Required if you selected the Premium Waiver benefit. Beneficiaries must be 18 years and older."
+          "required": true,
+          "helperText": "Beneficiaries must be 18 years and older."
         },
         {
           "key": "beneficiary_relationship",
           "label": "Relationship to beneficiary",
           "type": "dropdown",
-          "required": false,
-          "requiredWhen": {
-            "any": [
-              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
-            ]
-          },
-          "optionsCategory": "beneficiary_relationships",
-          "helperText": "Required if you selected the Premium Waiver benefit."
-        },
-        {
-          "key": "beneficiary_id_number",
-          "label": "Beneficiary Namibian ID number",
-          "type": "text",
-          "required": false,
-          "requiredWhen": {
-            "any": [
-              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
-            ]
-          },
-          "validation": {
-            "pattern": "^[0-9]{11}$",
-            "message": "ID number must be exactly 11 digits"
-          },
-          "helperText": "Required if you selected the Premium Waiver benefit."
+          "required": true,
+          "optionsCategory": "beneficiary_relationships"
         }
       ]
     },

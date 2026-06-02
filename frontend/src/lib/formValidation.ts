@@ -245,8 +245,8 @@ export function validateFormSubmission(
       continue;
     }
 
-    // Financial summary and multi_group sections are read-only/optional -- skip validation
-    if (section.type === 'financial_summary' || section.type === 'multi_group') {
+    // Financial summary, multi_group, and family_packages sections manage their own data -- skip scalar validation
+    if (section.type === 'financial_summary' || section.type === 'multi_group' || section.type === 'family_packages') {
       continue;
     }
 

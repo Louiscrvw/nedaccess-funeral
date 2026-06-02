@@ -194,7 +194,7 @@ export interface BaseSection {
   key: string;                          // Unique section identifier
   title: string;                        // Display title
   description?: string;                 // Optional description
-  type?: 'standard' | 'repeater' | 'group' | 'financial_summary' | 'multi_group';
+  type?: 'standard' | 'repeater' | 'group' | 'financial_summary' | 'multi_group' | 'family_packages';
   itemLabel?: string;                   // Label for repeater items (e.g., "Asset", "Debt Item")
   summaryType?: 'income_statement' | 'balance_sheet';  // For financial_summary sections
   sourceGroups?: FinancialSourceGroup[];               // Data sources for financial_summary

@@ -5,7 +5,10 @@ import { logger } from '../utils/logger';
 import { logExternalApiCall } from './externalApiCallLogger';
 import { getPayloadTemplateJson } from './funeralPayloadTemplateCache';
 import { buildTemplateContext, resolveTemplateJson } from './payloadTemplateResolver';
+import { buildGenerateQuotePayload } from './funeralQuoteBuilder';
+import { buildIssuePolicyPayload } from './funeralIssuePolicyBuilder';
 import type {
+  IssuePolicyOLifEPayload,
   MaximumDependentsResponse,
   CoverAmountRangesRequest,
   CoverAmountRangesResponse,
@@ -80,6 +83,11 @@ class FuneralInsuranceService {
     };
   }
 
+  getDistributionChannelCode(): string {
+    this.ensureLoaded();
+    return this.config['DISTRIBUTION_CHANNEL_CODE'] || 'NEDNAM';
+  }
+
   private ensureLoaded(): void {
     if (!this.loaded) {
       throw new Error('FuneralInsuranceService not initialised — call loadConfig() first');
@@ -111,6 +119,8 @@ class FuneralInsuranceService {
     headers: Record<string, string>;
     query?: Record<string, unknown>;
     body?: unknown;
+    /** When true the body is sent as-is; no DB template lookup is performed. */
+    skipTemplate?: boolean;
     templateContext?: {
       applicationId?: number;
       params?: Record<string, unknown>;
@@ -141,7 +151,7 @@ class FuneralInsuranceService {
         return data as T;
       }
       if (method === 'POST') {
-        const templateJson = await getPayloadTemplateJson({
+        const templateJson = params.skipTemplate ? null : await getPayloadTemplateJson({
           serviceKey: SERVICE_KEY,
           environment: this.environment,
           operation,
@@ -274,12 +284,12 @@ class FuneralInsuranceService {
       method: 'POST',
       url,
       headers,
-      templateContext: { applicationId, params: { productId }, body: payload },
+      skipTemplate: true,
       body: payload,
     });
   }
 
-  // ── 3. Cover Amount Details ──
+  // ── 3. Cover Amount Details (template-backed, used by admin test) ──
 
   async getCoverAmountDetails(productId: string, idNumbers: string[], applicationId?: number): Promise<CoverAmountDetailsResponse> {
     this.ensureLoaded();
@@ -291,6 +301,23 @@ class FuneralInsuranceService {
       url,
       headers,
       templateContext: { applicationId, params: { productId }, body: idNumbers },
+      body: idNumbers,
+    });
+  }
+
+  // ── 3b. Consumer Cover Amount Details (no template — raw array body) ──
+  // Used by the /consumer-cover-check route. Uses a unique operation name so
+  // no stored payload template interferes with the plain JSON array body.
+
+  async getConsumerCoverAmountDetails(productId: string, idNumbers: string[]): Promise<CoverAmountDetailsResponse> {
+    this.ensureLoaded();
+    const url = `${this.clientRefBase}/products/${productId}/coveramountdetails`;
+    const headers = this.buildHeaders();
+    return await this.request<CoverAmountDetailsResponse>({
+      operation: 'getConsumerCoverAmountDetails',
+      method: 'POST',
+      url,
+      headers,
       body: idNumbers,
     });
   }
@@ -323,7 +350,7 @@ class FuneralInsuranceService {
       method: 'POST',
       url,
       headers,
-      templateContext: { applicationId, body: payload },
+      skipTemplate: true,
       body: payload,
     });
   }
@@ -332,7 +359,7 @@ class FuneralInsuranceService {
 
   async generateQuote(productCode: string, payload: GenerateQuoteRequest, applicationId?: number): Promise<GenerateQuoteResponse> {
     this.ensureLoaded();
-    const url = `${this.quoteAdminBase}/policies/${productCode}`;
+    const url = `${this.issuePolicyBase}/quotes/funeral`;
     const headers = this.buildHeaders();
     return await this.request<GenerateQuoteResponse>({
       operation: 'generateQuote',
@@ -344,11 +371,39 @@ class FuneralInsuranceService {
     });
   }
 
+  /**
+   * Generate quote using programmatic payload builder (recommended).
+   * This builds the OLifE payload dynamically based on application data,
+   * including only the coverages that were actually selected.
+   */
+  async generateQuoteForApplication(applicationId: number, productCode: string, adviserCode?: string): Promise<GenerateQuoteResponse> {
+    this.ensureLoaded();
+    const url = `${this.issuePolicyBase}/quotes/funeral`;
+    const headers = this.buildHeaders();
+
+    // Build payload programmatically
+    const payload = await buildGenerateQuotePayload({
+      applicationId,
+      productCode,
+      adviserCode: adviserCode || this.config['DEFAULT_ADVISER_CODE'] || 'NEDACCESS001',
+      distributionChannelCode: this.getDistributionChannelCode(),
+    });
+
+    return await this.request<GenerateQuoteResponse>({
+      operation: 'generateQuoteProgrammatic',
+      method: 'POST',
+      url,
+      headers,
+      templateContext: { applicationId, params: { productCode }, body: payload },
+      body: payload as any,
+    });
+  }
+
   // ── 7. Issue Policy ──
 
   async issuePolicy(productCode: string, payload: IssuePolicyRequest, applicationId?: number): Promise<IssuePolicyResponse> {
     this.ensureLoaded();
-    const url = `${this.issuePolicyBase}/quotes/${productCode}`;
+    const url = `${this.quoteAdminBase}/policies/funeral`;
     const headers = this.buildHeaders();
     return await this.request<IssuePolicyResponse>({
       operation: 'issuePolicy',
@@ -357,6 +412,28 @@ class FuneralInsuranceService {
       headers,
       templateContext: { applicationId, params: { productCode }, body: payload },
       body: payload,
+    });
+  }
+
+  /**
+   * Issue policy using programmatic payload builder (recommended).
+   * Bypasses template lookup by using a distinct operation name.
+   */
+  async issuePolicyProgrammatic(applicationId: number, productCode: string): Promise<IssuePolicyResponse> {
+    this.ensureLoaded();
+    const url = `${this.quoteAdminBase}/policies/funeral`;
+    const headers = this.buildHeaders();
+
+    const payload: IssuePolicyOLifEPayload = await buildIssuePolicyPayload({ applicationId, productCode });
+    const body = payload;
+
+    return await this.request<IssuePolicyResponse>({
+      operation: 'issuePolicyProgrammatic',
+      method: 'POST',
+      url,
+      headers,
+      templateContext: { applicationId, params: { productCode }, body: payload },
+      body: payload as any,
     });
   }
 

@@ -223,6 +223,16 @@ export const repeaterSectionSchema = z.object({
   fields: z.array(fieldSchema).min(1),
 });
 
+// Family packages section — custom editor, no scalar fields in the schema itself.
+export const familyPackagesSectionSchema = z.object({
+  key: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string().optional(),
+  type: z.literal('family_packages'),
+  restrictedToRoles: z.array(z.string()).optional(),
+  visibleWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),
+});
+
 export const termsAndConditionsSectionSchema = z.object({
   key: z.string().min(1),
   title: z.string().min(1),
@@ -336,6 +346,7 @@ export const formJsonSchema = z.object({
   // Prefer matching repeater and special sections first so their types are preserved
   sections: z.array(z.union([
     repeaterSectionSchema,
+    familyPackagesSectionSchema,
     termsAndConditionsSectionSchema,
     multiGroupSectionSchema,
     financialSummarySectionSchema,

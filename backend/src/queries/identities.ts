@@ -61,6 +61,7 @@ export async function getIdentityDetailsByUserId(userId: number | string): Promi
 			spouse_date_of_birth,
 			id_type,
 			id_number,
+			cis_number,
 			verification_source,
 			verified_at,
 			extracted_data_json

@@ -80,6 +80,8 @@ import { useAuthStore } from '../app/auth';
 import { extractDOBFromNamibianID, validateDOBMatchesID } from '../lib/idNumberUtils';
 import { formatDateDMY } from '../lib/date';
 import FinancialSummaryGrid from '../components/FinancialSummaryGrid';
+import ReviewQuoteSection from '../components/ReviewQuoteSection';
+import { FamilyPackageEditor } from '../components/FamilyPackageEditor';
 
 // Map icon names from JSON to actual MUI icon components
 const PRODUCT_ICON_MAP: Record<string, React.ComponentType<any>> = {
@@ -94,6 +96,40 @@ const PRODUCT_ICON_MAP: Record<string, React.ComponentType<any>> = {
 function getProductIcon(iconName?: string) {
   if (!iconName) return AccountBalanceIcon; // default
   return PRODUCT_ICON_MAP[iconName] || AccountBalanceIcon;
+}
+
+// ── Family Supporter Benefit — cover cap helpers ──────────────────────────────
+
+const FS_AMOUNT_VALUES = ['500', '1000', '1500', '2000', '2500'];
+const FS_PERIOD_VALUES = ['3_months', '6_months', '9_months', '12_months'];
+
+const FS_AMOUNT_LABELS: Record<string, string> = {
+  '500':  'N$500 per month',
+  '1000': 'N$1,000 per month',
+  '1500': 'N$1,500 per month',
+  '2000': 'N$2,000 per month',
+  '2500': 'N$2,500 per month',
+};
+
+const FS_PERIOD_LABELS: Record<string, string> = {
+  '3_months':  '3 months',
+  '6_months':  '6 months',
+  '9_months':  '9 months',
+  '12_months': '12 months',
+};
+
+function computeFamilySupporterOptions(headroom: number) {
+  // Keep amounts where at least the minimum period (3 months) fits within headroom
+  const amounts = FS_AMOUNT_VALUES.filter(a => Number(a) * 3 <= headroom);
+  // Keep periods where the chosen monthly amount fits within headroom
+  const periodsFor = (amount: string) =>
+    FS_PERIOD_VALUES.filter(p => Number(amount) * Number(p.split('_')[0]) <= headroom);
+  return {
+    amounts: amounts.map(v => ({ value: v, label: FS_AMOUNT_LABELS[v] ?? v })),
+    periodsFor: (amount: string) =>
+      periodsFor(amount).map(v => ({ value: v, label: FS_PERIOD_LABELS[v] ?? v })),
+    disabled: amounts.length === 0,
+  };
 }
 
 // Wrapper for DependentDropdownField that works with plain state (non-react-hook-form)
@@ -191,6 +227,15 @@ function DependentDropdownFieldWrapper({
       </Select>
     </FormControl>
   );
+}
+
+// Resolves a field's effective max, honouring maxFromField when present
+function resolveFieldMax(field: any, formData: Record<string, any>): any {
+  if (!field.maxFromField) return field;
+  const resolved = Number(formData[field.maxFromField]);
+  if (!resolved || isNaN(resolved)) return field;
+  const effectiveMax = field.max !== undefined ? Math.min(field.max, resolved) : resolved;
+  return { ...field, max: effectiveMax };
 }
 
 // Handler for numeric field changes - prevents negative values and validates min/max
@@ -425,6 +470,8 @@ function RepeaterEditor({
   dynamicOptions,
   minItems,
   onValidateDependant,
+  onFetchRelationTypes,
+  funeralCategoryLimits,
 }: { 
   applicationId: string | number; 
   sectionKey: string; 
@@ -442,6 +489,10 @@ function RepeaterEditor({
   minItems?: number;
   /** Async validation called on Add/Update press before committing; returns error string or null. */
   onValidateDependant?: (row: Record<string, any>, existingRows: Record<string, any>[], editIndex: number | null) => Promise<string | null>;
+  /** Funeral: fetch Nedbank relationship types when category + DOB + gender are all filled. */
+  onFetchRelationTypes?: (params: { category: string; dob: string; gender: string }) => Promise<Array<{ code: string; description: string }> | { error: string } | null>;
+  /** Funeral: max allowed count per Nedbank category (e.g. { Spouse: 1, Child: 7 }). */
+  funeralCategoryLimits?: Record<string, number>;
 }) {
   const methods = useForm();
   const { control, reset, getValues, setValue, watch } = methods as any;
@@ -457,6 +508,71 @@ function RepeaterEditor({
   const hasLocalEdits = useRef(false);
   const previousInitialItems = useRef<any[]>(Array.isArray(initialItems) ? initialItems : []);
   const isSyncingFromProps = useRef(false);
+
+  // ── Funeral relationship type state ────────────────────────────────────────
+  const [relationTypeOptions, setRelationTypeOptions] = useState<Array<{ code: string; description: string }>>([]);
+  const [relationTypeLoading, setRelationTypeLoading] = useState(false);
+  const [relationTypeError, setRelationTypeError] = useState<string | null>(null);
+
+  // Watch the three fields that together trigger a DependentList API call
+  const watchedCategory = onFetchRelationTypes ? watch(`${sectionKey}Editor.relationship_to_you`) : undefined;
+  const watchedDob = onFetchRelationTypes ? watch(`${sectionKey}Editor.date_of_birth`) : undefined;
+  const watchedGender = onFetchRelationTypes ? watch(`${sectionKey}Editor.gender`) : undefined;
+
+  // Stable ref so the effect doesn't capture a stale callback closure
+  const onFetchRelationTypesRef = useRef(onFetchRelationTypes);
+  useEffect(() => { onFetchRelationTypesRef.current = onFetchRelationTypes; }, [onFetchRelationTypes]);
+
+  useEffect(() => {
+    if (!onFetchRelationTypes) return;
+
+    setRelationTypeOptions([]);
+    setRelationTypeError(null);
+    // Preserve any already-saved code so it can be restored if still valid after fetch
+    const existingCode = getValues(`${sectionKey}Editor.relationship_code`) || '';
+    setValue(`${sectionKey}Editor.relationship_code`, '');
+    setValue(`${sectionKey}Editor.relationship_description`, '');
+
+    if (!watchedCategory || !watchedDob || !watchedGender) return;
+
+    let cancelled = false;
+    setRelationTypeLoading(true);
+    onFetchRelationTypesRef.current!({ category: watchedCategory, dob: watchedDob, gender: watchedGender })
+      .then((result) => {
+        if (cancelled) return;
+        if (result && 'error' in result) {
+          setRelationTypeError(result.error);
+          setRelationTypeOptions([]);
+          return;
+        }
+        const opts = result ?? [];
+        setRelationTypeError(null);
+        setRelationTypeOptions(opts);
+        // When editing an existing row, restore the pre-saved code if it is still valid
+        if (existingCode) {
+          const match = opts.find((o) => o.code === existingCode);
+          if (match) {
+            setValue(`${sectionKey}Editor.relationship_code`, match.code);
+            setValue(`${sectionKey}Editor.relationship_description`, match.description);
+          }
+        }
+      })
+      .catch(() => { if (!cancelled) { setRelationTypeOptions([]); setRelationTypeError(null); } })
+      .finally(() => { if (!cancelled) setRelationTypeLoading(false); });
+
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchedCategory, watchedDob, watchedGender, sectionKey]);
+
+  // Maps a form category value (lowercase) to the Nedbank display name for counters
+  const toNedbankCategory = (raw: string): string => {
+    const MAP: Record<string, string> = {
+      spouse: 'Spouse', child: 'Child', parent: 'Parent',
+      grandparent: 'Grandparent', relatives: 'Relatives',
+      sibling: 'Sibling', cousin: 'Cousin', domestic_worker: 'DomesticWorker',
+    };
+    return MAP[String(raw).toLowerCase()] ?? raw;
+  };
 
   // Propagate savedRows changes back to parent - but NOT when syncing from props
   useEffect(() => {
@@ -707,7 +823,7 @@ function RepeaterEditor({
             onBlur={(e) => {
               handleNumericBlur(
                 e.target.value,
-                field,
+                resolveFieldMax(field, formData),
                 (finalValue) => handleCellSave(rowIndex, field.key, finalValue)
               );
             }}
@@ -719,7 +835,7 @@ function RepeaterEditor({
               }
             }}
             onChange={(e) => {
-              handleNumericChange(e, field, (value) => {
+              handleNumericChange(e, resolveFieldMax(field, formData), (value) => {
                 const updatedRows = [...savedRows];
                 if (!updatedRows[rowIndex]) {
                   updatedRows[rowIndex] = {};
@@ -905,8 +1021,8 @@ function RepeaterEditor({
                             type="text"
                             label={field.label}
                             value={controllerField.value ?? ''}
-                            onChange={(e) => handleNumericChange(e, field, controllerField.onChange)}
-                            onBlur={() => handleNumericBlur(controllerField.value, field, controllerField.onChange)}
+                            onChange={(e) => handleNumericChange(e, resolveFieldMax(field, formData), controllerField.onChange)}
+                            onBlur={() => handleNumericBlur(controllerField.value, resolveFieldMax(field, formData), controllerField.onChange)}
                             required={field.required}
                             disabled={field.readonly === true}
                             sx={field.readonly ? { 
@@ -1072,6 +1188,50 @@ function RepeaterEditor({
                 );
               })}
               
+              {/* Dynamic relationship type dropdown — funeral products only */}
+              {onFetchRelationTypes && (
+                <Box>
+                  <FormControl fullWidth>
+                    <InputLabel>Relationship type *</InputLabel>
+                    <Select
+                      value={watch(`${sectionKey}Editor.relationship_code`) || ''}
+                      label="Relationship type *"
+                      disabled={relationTypeLoading || relationTypeOptions.length === 0}
+                      onChange={(e) => {
+                        const code = e.target.value as string;
+                        const found = relationTypeOptions.find((o) => o.code === code);
+                        setValue(`${sectionKey}Editor.relationship_code`, code);
+                        setValue(`${sectionKey}Editor.relationship_description`, found?.description || '');
+                      }}
+                    >
+                      {relationTypeOptions.map((opt) => (
+                        <MenuItem key={opt.code} value={opt.code}>
+                          {opt.description}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  {relationTypeLoading && (
+                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
+                      <CircularProgress size={14} />
+                      <Typography variant="caption" color="text.secondary">
+                        Loading relationship types from Nedbank...
+                      </Typography>
+                    </Stack>
+                  )}
+                  {!relationTypeLoading && relationTypeError && (
+                    <Typography variant="caption" color="error.main" sx={{ mt: 0.5, display: 'block' }}>
+                      {relationTypeError}
+                    </Typography>
+                  )}
+                  {!relationTypeLoading && !relationTypeError && watchedCategory && watchedDob && watchedGender && relationTypeOptions.length === 0 && (
+                    <Typography variant="caption" color="warning.main" sx={{ mt: 0.5, display: 'block' }}>
+                      No relationship types available for this combination.
+                    </Typography>
+                  )}
+                </Box>
+              )}
+
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                 <Button 
                   type="button" 
@@ -1079,6 +1239,14 @@ function RepeaterEditor({
                   onClick={() => {
                     const draft = getValues(`${sectionKey}Editor`) || {};
                     const coerced = coerceRow(draft);
+
+                    // Include relationship fields set by the dynamic dropdown (not in schema fields)
+                    if (onFetchRelationTypes) {
+                      const code = draft.relationship_code || '';
+                      const desc = draft.relationship_description || '';
+                      if (code) coerced.relationship_code = code;
+                      if (desc) coerced.relationship_description = desc;
+                    }
                     
                     // Check if user has entered ANYTHING at all
                     const hasAny = Object.keys(coerced).some(key => {
@@ -1114,6 +1282,12 @@ function RepeaterEditor({
                     });
                     if (ageViolations.length > 0) {
                       setSaveError(`${ageViolations.map(f => f.label).join(', ')}: age must not exceed ${ageViolations[0]!.maxAge} years`);
+                      return;
+                    }
+
+                    // Relationship type required when funeral dropdown has loaded options
+                    if (onFetchRelationTypes && relationTypeOptions.length > 0 && !coerced.relationship_code) {
+                      setSaveError('Please select a relationship type');
                       return;
                     }
 
@@ -1409,6 +1583,27 @@ function RepeaterEditor({
           </Box>
           );
         })()}
+
+        {/* Funeral category counters */}
+        {funeralCategoryLimits && Object.keys(funeralCategoryLimits).length > 0 && (
+          <Box sx={{ mt: 1 }}>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {Object.entries(funeralCategoryLimits).map(([category, maxAllowed]) => {
+                const count = savedRows.filter((r) => toNedbankCategory(r.relationship_to_you ?? '') === category).length;
+                const atMax = count >= maxAllowed;
+                return (
+                  <Chip
+                    key={category}
+                    size="small"
+                    label={`${category}: ${count} of ${maxAllowed} added`}
+                    color={atMax ? 'error' : 'default'}
+                    variant={atMax ? 'filled' : 'outlined'}
+                  />
+                );
+              })}
+            </Stack>
+          </Box>
+        )}
       </Stack>
     </FormProvider>
   );
@@ -1815,7 +2010,7 @@ export function UnifiedApplicationFormPage() {
           const loadedAnswers = { ...app.answers };
           
           for (const section of formSchema.sections) {
-            if (section.type !== 'repeater' && Array.isArray(section.fields)) {
+            if (section.type !== 'repeater' && section.type !== 'family_packages' && Array.isArray(section.fields)) {
               for (const field of section.fields) {
                 const fieldPath = `${section.key}.${field.key}`;
                 
@@ -2738,6 +2933,10 @@ export function UnifiedApplicationFormPage() {
     return true;
   }, [activeStep, editMode, isAgentMode, formSchema, visibleSections, currentSectionIndex, fieldVisibility, formData]);
 
+  // Stable ref so useFuneralApi can call handleFieldChange even though it is
+  // declared later in the component body (hooks must stay in the same order).
+  const handleFieldChangeRef = useRef<((key: string, value: any) => void) | null>(null);
+
   // ── useFuneralApi hook — all Nedbank MyCover funeral-specific logic ──────────
   const {
     funeralEducation,
@@ -2748,9 +2947,22 @@ export function UnifiedApplicationFormPage() {
     funeralMaxDependentsLoading,
     funeralPolicySections,
     funeralDependentErrors,
+    funeralQuoteLoading,
+    funeralQuoteError,
+    consumerCoverCheckLoading,
+    consumerCoverCheckError,
+    consumerCoverConstraints,
+    retryConsumerCoverCheck,
+    funeralCategoryLimits,
     FUNERAL_EDUCATION_CONSENT_KEY,
     FUNERAL_EDUCATION_CONSENT_AT_KEY,
     validateDependantRow,
+    fetchDependantRelationTypes,
+    fetchFamilyPackageRelationTypes,
+    regularDependantsMaxItems,
+    familyPackageCoverRange,
+    familyPackageCoverRangeLoading,
+    familyPackageAvailableSlots,
     trackFuneralConsent,
     issueFuneralPolicy,
   } = useFuneralApi({
@@ -2762,8 +2974,43 @@ export function UnifiedApplicationFormPage() {
     selectedProduct,
     currentSectionIndex,
     visibleSections,
+    sectionDataMap,
     showError,
+    onFieldChange: (key: string, value: any) => handleFieldChangeRef.current?.(key, value),
   });
+
+  // True while the consumer cover check is blocking the BYO setup_plan section
+  const funeralCoverCheckGateActive =
+    (formSchema?.productKey ?? selectedProduct?.key) === 'funeral_cover_tcs' &&
+    (consumerCoverCheckLoading ||
+      !!consumerCoverCheckError ||
+      (consumerCoverConstraints !== null && consumerCoverConstraints.allowedAmount === 0));
+
+  // Auto-clear Family Supporter selections when main cover increases past the allowed headroom
+  useEffect(() => {
+    if ((formSchema?.productKey ?? selectedProduct?.key) !== 'funeral_cover_tcs') return;
+    if (!consumerCoverConstraints) return;
+
+    const cover   = Number(formData['setup_plan.self_cover_amount'] ?? 0);
+    const allowed = Number(formData['setup_plan.allowed_cover_amount'] ?? consumerCoverConstraints.allowedAmount);
+    if (!allowed || !cover) return;
+
+    const fsEnabled = formData['optional_benefits.main_family_supporter'];
+    if (!fsEnabled) return;
+
+    const monthly = Number(formData['optional_benefits.main_family_supporter_amount'] ?? 0);
+    const months  = Number(String(formData['optional_benefits.main_family_supporter_period'] ?? '').split('_')[0]);
+    if (monthly > 0 && months > 0 && cover + monthly * months > allowed) {
+      handleFieldChange('optional_benefits.main_family_supporter', false);
+      handleFieldChange('optional_benefits.main_family_supporter_amount', null);
+      handleFieldChange('optional_benefits.main_family_supporter_period', null);
+      showError(
+        'Family Supporter benefit removed',
+        'The Family Supporter benefit has been removed because your selected cover amount no longer allows it.',
+      );
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData['setup_plan.self_cover_amount']]);
 
   // Function to prefill form fields from agent profile data
   const prefillFromAgentProfile = useCallback(async (schema: any, existingData: Record<string, any>) => {
@@ -3013,9 +3260,12 @@ export function UnifiedApplicationFormPage() {
         await ApplicationsApi.patchAnswers(applicationId, processedAnswers);
       }
       
-      // 2. Save all repeater sections (including empty arrays so deletions are persisted)
+      // 2. Save visible repeater sections only — hidden sections were already cleaned
+      // up by the backend cleanup on the scalar-answer PUT above. Sending them here
+      // would re-insert orphaned data for sections that are currently hidden.
+      const visibleSectionKeys = new Set(visibleSections.map((s) => s.key));
       const sectionSavePromises = Object.entries(sectionDataMap)
-        .filter(([_, data]) => Array.isArray(data))
+        .filter(([sectionKey, data]) => Array.isArray(data) && visibleSectionKeys.has(sectionKey))
         .map(([sectionKey, data]) => 
           ApplicationsApi.updateSection(applicationId, sectionKey, data)
         );
@@ -3574,8 +3824,8 @@ export function UnifiedApplicationFormPage() {
       // Then, clear values for fields that become hidden due to this change
       if (formSchema?.sections) {
         for (const section of formSchema.sections) {
-          // Check scalar sections (type is undefined or explicitly 'scalar', but NOT 'repeater')
-          if (section.type !== 'repeater' && Array.isArray(section.fields)) {
+          // Check scalar sections (type is undefined or explicitly 'scalar', but NOT 'repeater' or 'family_packages')
+          if (section.type !== 'repeater' && section.type !== 'family_packages' && Array.isArray(section.fields)) {
             for (const field of section.fields) {
               // Skip the field that just changed
               const fieldPath = `${section.key}.${field.key}`;
@@ -3629,6 +3879,9 @@ export function UnifiedApplicationFormPage() {
     });
   };
 
+  // Keep the ref in sync so useFuneralApi can call this without a stale closure
+  handleFieldChangeRef.current = handleFieldChange;
+
   const isStepOptional = (_step: number) => {
     return false;
   };
@@ -3660,7 +3913,7 @@ export function UnifiedApplicationFormPage() {
       let field: any = null;
 
       if (section) {
-        if (section.type === 'repeater' || section.type === 'financial_summary' || section.type === 'multi_group') continue;
+        if (section.type === 'repeater' || section.type === 'financial_summary' || section.type === 'multi_group' || section.type === 'family_packages') continue;
         field = section.fields?.find((f: any) => f.key === fieldKey);
       } else {
         // Check if sectionKey matches a group inside a multi_group section
@@ -4214,17 +4467,80 @@ export function UnifiedApplicationFormPage() {
                   }
 
                   // Handle repeater sections
+                  if (currentSection.type === 'family_packages') {
+                    const pkgProductKey = formSchema?.productKey;
+                    const isFuneralTcsForPkg =
+                      pkgProductKey === 'funeral_cover_tcs' || pkgProductKey === 'funeral_fixed';
+
+                    if (isFuneralTcsForPkg && (funeralMaxDependentsLoading || familyPackageCoverRangeLoading)) {
+                      return (
+                        <Box>
+                          <Typography variant="h6" sx={{ mb: 3 }}>{currentSection.title}</Typography>
+                          {currentSection.description && (
+                            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                              {currentSection.description}
+                            </Typography>
+                          )}
+                          <Card>
+                            <CardContent>
+                              <Stack direction="row" spacing={2} alignItems="center">
+                                <CircularProgress size={20} />
+                                <Typography variant="body2">
+                                  Loading family package options from Nedbank…
+                                </Typography>
+                              </Stack>
+                            </CardContent>
+                          </Card>
+                        </Box>
+                      );
+                    }
+
+                    const existingPackages = (sectionDataMap[currentSection.key] ?? []) as any[];
+                    const mainCoverAmount = Number(formData?.['setup_plan.self_cover_amount'] || 0);
+                    const epcId = (() => {
+                      if (pkgProductKey === 'funeral_fixed') {
+                        const mc = mainCoverAmount;
+                        return mc >= 30000 ? '1380' : mc >= 10000 ? '1370' : '1390';
+                      }
+                      return '1390';
+                    })();
+
+                    return (
+                      <Box>
+                        <Typography variant="h6" sx={{ mb: 3 }}>{currentSection.title}</Typography>
+                        {currentSection.description && (
+                          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                            {currentSection.description}
+                          </Typography>
+                        )}
+                        <FamilyPackageEditor
+                          applicationId={applicationId!}
+                          sectionKey={currentSection.key}
+                          packages={existingPackages}
+                          availableSlots={familyPackageAvailableSlots}
+                          coverRange={familyPackageCoverRange}
+                          mainCoverAmount={mainCoverAmount}
+                          onDataChange={handleSectionDataChange}
+                          fetchFamilyPackageRelationTypes={fetchFamilyPackageRelationTypes}
+                          isLoading={false}
+                          epcProductId={epcId}
+                        />
+                      </Box>
+                    );
+                  }
+
                   if (currentSection.type === 'repeater') {
                     // Get section items from sectionDataMap - ensure we get latest data
                     const sectionItems = sectionDataMap[currentSection.key] || [];
 
                     const sectionProductKey = formSchema?.productKey;
+                    const isFuneralTcsProduct =
+                      sectionProductKey === 'funeral_cover_tcs' || sectionProductKey === 'funeral_fixed';
                     const isFuneralDepRepeater =
-                      (sectionProductKey === 'funeral_cover_tcs' || sectionProductKey === 'funeral_fixed') &&
+                      isFuneralTcsProduct &&
                       (currentSection.key === 'dependants' || currentSection.key === 'children');
 
-                    // Funeral dependants/children: pause the repeater until MaximumDependents
-                    // resolves so we never render with a hardcoded cap.
+                    // Funeral dependants/children: pause until MaximumDependents resolves
                     if (
                       isFuneralDepRepeater &&
                       (funeralMaxDependentsLoading || funeralMaxDependents == null)
@@ -4251,8 +4567,9 @@ export function UnifiedApplicationFormPage() {
                       );
                     }
 
-                    const computedMaxItems = isFuneralDepRepeater
-                      ? funeralMaxDependents ?? undefined
+                    // Compute maxItems respecting the shared dependant pool
+                    const computedMaxItems: number | undefined = isFuneralDepRepeater
+                      ? (regularDependantsMaxItems ?? undefined)
                       : (currentSection as any).maxItems;
 
                     return (
@@ -4277,6 +4594,8 @@ export function UnifiedApplicationFormPage() {
                           maxItems={computedMaxItems}
                           minItems={(currentSection as any).minItems}
                           onValidateDependant={isFuneralDepRepeater ? validateDependantRow : undefined}
+                          onFetchRelationTypes={isFuneralDepRepeater ? fetchDependantRelationTypes : undefined}
+                          funeralCategoryLimits={isFuneralDepRepeater ? funeralCategoryLimits : undefined}
                         />
                         {(currentSection.key === 'dependants' || currentSection.key === 'children') &&
                           funeralDependentErrors.length > 0 && (
@@ -4317,18 +4636,157 @@ export function UnifiedApplicationFormPage() {
                     );
                   }
 
+                  // ── BYO Setup Plan — consumer cover check banner + constrained fields ──
+                  if (currentSection.key === 'setup_plan' && formSchema?.productKey === 'funeral_cover_tcs') {
+                    const maxCoverReached =
+                      consumerCoverConstraints !== null &&
+                      consumerCoverConstraints.allowedAmount === 0;
+
+                    const fmt = (n: number) =>
+                      `N$${n.toLocaleString('en-ZA')}`;
+
+                    return (
+                      <Card>
+                        <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: { xs: 2, sm: 3 } }}>
+                            <Typography variant="h6" sx={{ fontSize: { xs: '1.125rem', sm: '1.25rem' } }}>
+                              {currentSection.title}
+                            </Typography>
+                            {consumerCoverCheckLoading && (
+                              <CircularProgress size={18} thickness={4} />
+                            )}
+                          </Box>
+
+                          {/* Loading banner */}
+                          {consumerCoverCheckLoading && (
+                            <Alert severity="info" sx={{ mb: 2 }}>
+                              Checking your existing Nedbank funeral cover...
+                            </Alert>
+                          )}
+
+                          {/* Error banner — blocks Next */}
+                          {!consumerCoverCheckLoading && consumerCoverCheckError && (
+                            <Alert
+                              severity="error"
+                              sx={{ mb: 2 }}
+                              action={
+                                <Button
+                                  color="inherit"
+                                  size="small"
+                                  onClick={retryConsumerCoverCheck}
+                                >
+                                  Retry
+                                </Button>
+                              }
+                            >
+                              Cover limit check failed: {consumerCoverCheckError}. Please retry to continue.
+                            </Alert>
+                          )}
+
+                          {/* Max cover reached — block application */}
+                          {!consumerCoverCheckLoading && maxCoverReached && (
+                            <Alert severity="warning" sx={{ mb: 2 }}>
+                              This client has reached the maximum allowable Nedbank funeral cover of{' '}
+                              {fmt(consumerCoverConstraints!.maxAmount)}. No additional cover can be added.
+                            </Alert>
+                          )}
+
+                          {/* Cover info card — show once loaded and cover is available */}
+                          {!consumerCoverCheckLoading && !consumerCoverCheckError && consumerCoverConstraints && !maxCoverReached && (
+                            <Alert severity="info" sx={{ mb: 2 }}>
+                              Existing Nedbank funeral cover:{' '}
+                              <strong>{fmt(consumerCoverConstraints.existingAmount)}</strong>
+                              {'. '}
+                              Additional cover available:{' '}
+                              <strong>
+                                {fmt(consumerCoverConstraints.minAmount)} – {fmt(consumerCoverConstraints.allowedAmount)}
+                              </strong>
+                              {' '}in multiples of N$1,000.
+                            </Alert>
+                          )}
+
+                          {/* Fields — hidden when max cover reached */}
+                          {!maxCoverReached && (
+                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: { xs: 2, sm: 2.5, md: 3 } }}>
+                              {(Array.isArray(currentSection.fields) ? currentSection.fields : []).map((field: any) => {
+                                const fieldPath = `${currentSection.key}.${field.key}`;
+                                const isVisible = fieldVisibility.get(fieldPath);
+                                if (isVisible === false) return null;
+
+                                const resolvedField = (isAgentMode && field.agentLabel)
+                                  ? { ...field, label: field.agentLabel }
+                                  : field;
+
+                                // Override min/max/step/helperText on self_cover_amount when constraints are loaded
+                                const finalField =
+                                  field.key === 'self_cover_amount' && consumerCoverConstraints
+                                    ? {
+                                        ...resolvedField,
+                                        min: consumerCoverConstraints.minAmount,
+                                        max: consumerCoverConstraints.allowedAmount,
+                                        step: 1000,
+                                        helperText: `${fmt(consumerCoverConstraints.minAmount)} – ${fmt(consumerCoverConstraints.allowedAmount)}, in multiples of N$1,000`,
+                                      }
+                                    : resolvedField;
+
+                                const isCoverAmountField = field.key === 'self_cover_amount';
+                                const fieldDisabled = isCoverAmountField && (consumerCoverCheckLoading || !!consumerCoverCheckError);
+
+                                return (
+                                  <Box key={fieldPath}>
+                                    {field.type === 'dropdown' && (field as any).dependsOn ? (
+                                      <DependentDropdownFieldWrapper
+                                        field={finalField}
+                                        fieldPath={fieldPath}
+                                        formData={formData}
+                                        onFieldChange={handleFieldChange}
+                                      />
+                                    ) : (
+                                      <PlainStateFieldRenderer
+                                        field={finalField}
+                                        fieldPath={fieldPath}
+                                        formData={formData}
+                                        onFieldChange={handleFieldChange}
+                                        disabled={fieldDisabled}
+                                      />
+                                    )}
+                                  </Box>
+                                );
+                              })}
+                            </Box>
+                          )}
+                        </CardContent>
+                      </Card>
+                    );
+                  }
+
+                  // ── Review Quote — custom summary component ───────────────
+                  if (currentSection.key === 'review_quote') {
+                    return (
+                      <ReviewQuoteSection
+                        formData={formData}
+                        sectionDataMap={sectionDataMap}
+                        funeralQuoteLoading={funeralQuoteLoading}
+                        funeralQuoteError={funeralQuoteError}
+                        onFieldChange={handleFieldChange}
+                      />
+                    );
+                  }
+
                   return (
                     <Card>
                       <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
-                        <Typography 
-                          variant="h6" 
-                          sx={{ 
-                            mb: { xs: 2, sm: 3 },
-                            fontSize: { xs: '1.125rem', sm: '1.25rem' }
-                          }}
-                        >
-                          {currentSection.title}
-                        </Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: { xs: 2, sm: 3 } }}>
+                          <Typography 
+                            variant="h6" 
+                            sx={{ fontSize: { xs: '1.125rem', sm: '1.25rem' } }}
+                          >
+                            {currentSection.title}
+                          </Typography>
+                          {currentSection.key === 'review_quote' && funeralQuoteLoading && (
+                            <CircularProgress size={18} thickness={4} />
+                          )}
+                        </Box>
                         
                         <Box 
                           sx={{ 
@@ -4349,20 +4807,51 @@ export function UnifiedApplicationFormPage() {
                             const resolvedField = (isAgentMode && field.agentLabel)
                               ? { ...field, label: field.agentLabel }
                               : field;
+
+                            // ── Family Supporter cover-cap overrides (funeral_cover_tcs only) ──
+                            let finalField: any = resolvedField;
+                            if (
+                              formSchema?.productKey === 'funeral_cover_tcs' &&
+                              currentSection.key === 'optional_benefits' &&
+                              consumerCoverConstraints &&
+                              (field.key === 'main_family_supporter' ||
+                               field.key === 'main_family_supporter_amount' ||
+                               field.key === 'main_family_supporter_period')
+                            ) {
+                              const cover    = Number(formData['setup_plan.self_cover_amount'] ?? 0);
+                              const allowed  = Number(formData['setup_plan.allowed_cover_amount'] ?? consumerCoverConstraints.allowedAmount);
+                              const headroom = allowed - cover;
+                              const fsOpts   = computeFamilySupporterOptions(headroom);
+
+                              if (field.key === 'main_family_supporter') {
+                                finalField = {
+                                  ...resolvedField,
+                                  disabled: fsOpts.disabled,
+                                  helperText: fsOpts.disabled
+                                    ? 'Not available at your selected cover amount'
+                                    : resolvedField.helperText,
+                                };
+                              } else if (field.key === 'main_family_supporter_amount') {
+                                finalField = { ...resolvedField, options: fsOpts.amounts };
+                              } else if (field.key === 'main_family_supporter_period') {
+                                const selectedAmt = String(formData['optional_benefits.main_family_supporter_amount'] ?? '');
+                                finalField = { ...resolvedField, options: fsOpts.periodsFor(selectedAmt) };
+                              }
+                            }
                             
                             return (
                               <Box key={fieldPath}>
                                 {/* Special handling for dependent dropdowns (Phase 3 will consolidate) */}
                                 {field.type === 'dropdown' && (field as any).dependsOn ? (
                                   <DependentDropdownFieldWrapper
-                                    field={resolvedField}
+                                    field={finalField}
                                     fieldPath={fieldPath}
                                     formData={formData}
                                     onFieldChange={handleFieldChange}
                                   />
                                 ) : (
                                   <PlainStateFieldRenderer
-                                    field={resolvedField}
+                                    field={finalField}
                                     fieldPath={fieldPath}
                                     formData={formData}
                                     onFieldChange={handleFieldChange}
@@ -4429,7 +4918,7 @@ export function UnifiedApplicationFormPage() {
                       // Scroll to top for better UX, especially on mobile
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    disabled={funeralConsentGateActive || funeralQuoteGateActive || currentSectionIndex >= visibleSections.length - 1}
+                    disabled={funeralConsentGateActive || funeralQuoteGateActive || funeralCoverCheckGateActive || currentSectionIndex >= visibleSections.length - 1}
                     sx={{ 
                       order: { xs: 2, sm: 2 },
                       minHeight: { xs: 44, sm: 36 }

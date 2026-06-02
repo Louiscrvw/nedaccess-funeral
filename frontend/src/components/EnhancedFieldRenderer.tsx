@@ -164,15 +164,15 @@ const DropdownFieldInternal = memo(function DropdownFieldInternal({
     enabled: !!field.optionsCategory,
   });
   
-  const sourceOptions = q.data || [];
-  
+  const sourceOptions: any[] = (field as any).options?.length ? (field as any).options : (q.data || []);
+
   // Map and deduplicate options
-  const rawOptions = sourceOptions.map((o: any) => ({ 
-    value: o.value ?? o.key ?? o.id ?? o.label, 
-    label: o.label ?? String(o.value ?? o.key ?? o.id) 
+  const rawOptions: Array<{ value: any; label: string }> = sourceOptions.map((o: any) => ({
+    value: o.value ?? o.key ?? o.id ?? o.label,
+    label: o.label ?? String(o.value ?? o.key ?? o.id)
   }));
   const seen = new Set<string | number>();
-  const options = rawOptions.filter((opt: any) => {
+  const options = rawOptions.filter((opt) => {
     const val = opt.value;
     if (seen.has(val)) return false;
     seen.add(val);
@@ -332,31 +332,25 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
   };
 
   const handleNumericBlur = (currentValue: any, updateFn: (value: any) => void) => {
-    const fieldWithConstraints = field as any;
-    
-    // Parse current value to number
+    const f = field as any;
+
     let numValue = typeof currentValue === 'string' ? parseFloat(currentValue) : currentValue;
-    
-    // If empty, null, undefined, or NaN, set to min or 0
+
     if (currentValue === '' || currentValue === null || currentValue === undefined || isNaN(numValue)) {
-      const defaultValue = fieldWithConstraints.min !== undefined ? fieldWithConstraints.min : '';
-      updateFn(defaultValue);
+      updateFn(f.min !== undefined ? f.min : '');
       return;
     }
-    
-    // Apply min constraint
-    if (fieldWithConstraints.min !== undefined && numValue < fieldWithConstraints.min) {
-      updateFn(fieldWithConstraints.min);
-      return;
+
+    if (f.min !== undefined && numValue < f.min) numValue = f.min;
+    if (f.max !== undefined && numValue > f.max) numValue = f.max;
+
+    // Snap to nearest step increment, then re-clamp to stay within min/max
+    if (f.step && f.step > 0) {
+      numValue = Math.round(numValue / f.step) * f.step;
+      if (f.min !== undefined) numValue = Math.max(numValue, f.min);
+      if (f.max !== undefined) numValue = Math.min(numValue, f.max);
     }
-    
-    // Apply max constraint
-    if (fieldWithConstraints.max !== undefined && numValue > fieldWithConstraints.max) {
-      updateFn(fieldWithConstraints.max);
-      return;
-    }
-    
-    // Valid number - keep it
+
     updateFn(numValue);
   };
 

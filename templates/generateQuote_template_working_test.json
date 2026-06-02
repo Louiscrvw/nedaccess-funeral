@@ -1,0 +1,150 @@
+{
+  "oLifE": [
+    {
+      "Holding": [
+        {
+          "Arrangement": [
+            {
+              "ArrType": {
+                "tc": 2,
+                "value": "NON-NEDBANK"
+              }
+            }
+          ],
+          "Policy": [
+            {
+              "CarrierAdminSystem": "TCS_BaNCS",
+              "ProductCode": "1390",
+              "PolNumber": "",
+              "ProductVersionCode": "1",
+              "PaymentMode": {
+                "tc": 1,
+                "value": "OLI_PAYMODE_MNTHLY"
+              },
+              "Life": {
+                "Coverage": [
+                  {
+                    "LifeCovTypeCode": {
+                      "tc": 28,
+                      "value": "OLI_COVTYPE_FUNEXP"
+                    },
+                    "BenefitIndex": 0,
+                    "BenefitPeriod": {
+                      "value": ""
+                    },
+                    "CurrentAmt": 50000,
+                    "LifeParticipant": [
+                      {
+                        "FaceAmt": 0,
+                        "id": "MAINMEMBER"
+                      }
+                    ],
+                    "id": "MAINMEMBER"
+                  }
+                ]
+              },
+              "RequirementInfo": [
+                {
+                  "FulfilledDate": "2026-05-27"
+                }
+              ],
+              "ApplicationInfo": {
+                "PrefLanguage": {
+                  "tc": 9,
+                  "value": "OLI_LANG_ENGLISH"
+                },
+                "DistributionChannelCode": "NEDNAM",
+                "UserCode": "NEDACCESS001"
+              }
+            }
+          ]
+        }
+      ],
+      "Party": [
+        {
+          "id": "MAINMEMBER",
+          "GovtID": "92051611112",
+          "GovtIDTC": {
+            "tc": 25,
+            "value": "OLI_GOVTID_IDNUM"
+          },
+          "IDReferenceNo": [],
+          "IDReferenceType": [],
+          "PrefComm": {
+            "tc": 3,
+            "value": "OLI_PREFCOMM_EMAIL"
+          },
+          "EMailAddress": [
+            {
+              "EMailType": {
+                "tc": 5,
+                "value": "OLI_EMAIL_PRIMARY"
+              },
+              "AddrLine": "test@example.com"
+            }
+          ],
+          "Phone": [
+            {
+              "PhoneTypeCode": {
+                "tc": 26,
+                "value": "OLI_PHONETYPE_PRIMARY"
+              },
+              "PhoneValue": "+264811234567"
+            }
+          ],
+          "Person": {
+            "FirstName": "Barend",
+            "LastName": "De Villiers",
+            "Initials": "B",
+            "Title": "Mr",
+            "Gender": {
+              "tc": 1,
+              "value": "OLI_GENDER_MALE"
+            },
+            "BirthDate": "1992-05-16",
+            "Age": 34,
+            "SmokerStat": {
+              "tc": 1,
+              "value": "OLI_TOBACCO_NEVER"
+            },
+            "HighestEducationLevel": {
+              "tc": 2,
+              "value": "OLI_EDULEVEL_MATRIC"
+            },
+            "MarStat": {
+              "tc": 0,
+              "value": "SINGLE"
+            },
+            "NetIncomeAmt": 0
+          }
+        }
+      ],
+      "Relation": [
+        {
+          "id": "MAINMEMBER",
+          "RelationDescription": {
+            "tc": 91,
+            "value": "OLI_RELDESC_SELF"
+          },
+          "RelationRoleCode": {
+            "tc": 8,
+            "value": "OLI_REL_OWNER"
+          }
+        }
+      ],
+      "FormInstance": [
+        {
+          "FormResponse": [
+            {
+              "QuestionNumber": "15",
+              "QuestionText": "WaitingPeriod",
+              "ResponseCode": 0,
+              "ResponseData": "2",
+              "ResponseText": "Yes"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

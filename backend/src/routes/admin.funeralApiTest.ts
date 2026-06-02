@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { funeralInsuranceService } from '../services/funeralInsuranceService';
+import { buildIssuePolicyPayload } from '../services/funeralIssuePolicyBuilder';
+import { buildGenerateQuotePayload } from '../services/funeralQuoteBuilder';
 import { handleNedbankError } from '../services/nedbankErrorHandler';
 import type { FuneralEndpointName } from '../types/nedbank/funeral.types';
 
@@ -82,5 +84,55 @@ async function dispatch(endpoint: FuneralEndpointName, p: Record<string, any>, a
       throw new Error(`Unknown endpoint: ${endpoint}`);
   }
 }
+
+/**
+ * POST /admin/funeral-api-test/preview-generate-quote
+ * Returns the OLifE payload that would be sent to Nedbank for a quote,
+ * without making the actual API call.
+ */
+router.post('/preview-generate-quote', wrap(async (req, res) => {
+  const { applicationId, productCode, environment = 'QA' } = req.body as {
+    applicationId: number;
+    productCode: string;
+    environment?: string;
+  };
+
+  if (!applicationId || !productCode) {
+    res.status(400).json({ error: 'applicationId and productCode are required' });
+    return;
+  }
+
+  await funeralInsuranceService.loadConfig(environment);
+
+  const payload = await buildGenerateQuotePayload({
+    applicationId,
+    productCode,
+    distributionChannelCode: funeralInsuranceService.getDistributionChannelCode(),
+  });
+  res.json({ payload });
+}));
+
+/**
+ * POST /admin/funeral-api-test/preview-issue-policy
+ * Returns the OLifE payload that would be sent to Nedbank for policy issuance,
+ * without making the actual API call.
+ */
+router.post('/preview-issue-policy', wrap(async (req, res) => {
+  const { applicationId, productCode, environment = 'QA' } = req.body as {
+    applicationId: number;
+    productCode: string;
+    environment?: string;
+  };
+
+  if (!applicationId || !productCode) {
+    res.status(400).json({ error: 'applicationId and productCode are required' });
+    return;
+  }
+
+  await funeralInsuranceService.loadConfig(environment);
+
+  const payload = await buildIssuePolicyPayload({ applicationId, productCode });
+  res.json({ payload });
+}));
 
 export default router;

@@ -86,16 +86,21 @@ export interface CoverAmountRangesResponse {
 
 export type CoverAmountDetailsRequest = string[];
 
+export interface AllowedCoverAmountDetails {
+  existingcoveramount: number;
+  allowedcoveramount: number;
+  maxallowedcoveramount: number;
+  minallowedcoveramount: number;
+}
+
 export interface CoverAmountDetailItem {
-  idNumber: string;
-  minimumCoverAmount: number;
-  maximumCoverAmount: number;
-  defaultCoverAmount?: number;
-  coverAmountIncrement?: number;
+  identification: string;
+  allowedcoveramountdetails: AllowedCoverAmountDetails;
 }
 
 export interface CoverAmountDetailsResponse {
-  coverAmountDetails: CoverAmountDetailItem[];
+  data: CoverAmountDetailItem[];
+  resultSet: { resultCode: string; resultDescription: string };
 }
 
 // ── 5.4  Policy Section Count ──
@@ -119,11 +124,11 @@ export interface PolicySectionCountResponse {
 // ── 5.5  Dependent List ──
 
 export interface DependentListRequest {
-  dependentAge: number;
-  genderCode: '1' | '2' | '3' | '4';
-  relationCategory: string;
+  age: number;
+  gender: '1' | '2' | '3' | '4';
+  category: string;
   productId: string;
-  isMMCovered: 'true' | 'false';
+  isMainMemberCovered: boolean;
   featureType?: string;
 }
 
@@ -210,6 +215,28 @@ export interface GenerateQuoteResponse {
   }[];
   resultCode?: string;
   resultDescription?: string;
+  // Raw Nedbank oLife response — present when the service forwards the full response
+  oLife?: any[];
+  resultSet?: { resultCode: string; resultDescription: string };
+}
+
+/**
+ * Parsed and normalised quote data returned to the frontend after
+ * the backend extracts key fields from the raw Nedbank oLife response.
+ */
+export interface ParsedQuoteData {
+  netPremium: number;        // paymentAmt — premium incl. admin fee less discounts
+  grossPremium: number;      // minPremiumInitialAmt — premium excl. admin and discounts
+  discountAmount: number;    // integrator[0].integratorAmt
+  discountPercentage: number;// integrator[0].integratorPct
+  adminFee: number;          // policyProduct[0].feeAmt
+  trackingId: string;        // applicationInfo.trackingID — required for issue policy call
+  resultCode: string;
+  resultDescription: string;
+  // Per-coverage breakdown — one entry per insured member (MAINMEMBER, DEPENDENT1…)
+  coverages: Array<{ id: string; currentAmt: number; modalPremAmt: number }>;
+  coverageCount: number;
+  feeType: string;           // policyProduct[0].feeType.value  e.g. "OLI_FEE_ADMINISTRATION"
 }
 
 // ── 5.7  Issue Policy ──
@@ -416,6 +443,76 @@ export interface ClientLookupResult {
     postal?: ClientLookupAddress;
   };
   employment?: ClientLookupEmployment;
+}
+
+// ── 5.7b  IssuePolicy OLifE payload (programmatic builder output) ──
+
+export interface IssuePolicyOLifEParty {
+  id: string;
+  GovtID: string;
+  GovtIDTC: { tc: number; value: string };
+  IDReferenceNo: string[];
+  IDReferenceType: Array<{ tc: number; value: string }> | [];
+  PrefComm?: { tc: number; value: string };
+  EMailAddress?: Array<{ EMailType: { tc: number; value: string }; AddrLine: string }>;
+  Address?: Array<{
+    AddressTypeCode: { tc: number; value: string };
+    Line1: string;
+    Line2: string;
+    Line3: string;
+    Line4: string;
+    AddressState: string;
+    Zip: string;
+  }>;
+  Person: {
+    FirstName?: string;
+    LastName?: string;
+    Initials?: string;
+    Title?: string;
+    Gender?: { tc: number; value: string };
+    BirthDate?: string;
+    Age?: number;
+    NetIncomeAmt: number;
+  };
+}
+
+export interface IssuePolicyOLifEPayload {
+  OLifE: Array<{
+    Holding: Array<{
+      Banking: {
+        BankBranchName: string;
+        BankName: string;
+        AccountNumber: string;
+        BankAcctType: string;
+        id: string;
+      };
+      Arrangement: Array<{ DayOfMonth: number }>;
+      Policy: Array<{
+        CarrierAdminSystem: string;
+        EffDate: string;
+        RequirementInfo: Array<{ FulfilledDate: string }>;
+        ApplicationInfo: {
+          TrackingID: string;
+          DistributionChannelCode: string;
+        };
+      }>;
+    }>;
+    Party: IssuePolicyOLifEParty[];
+    Relation: Array<{
+      id: string;
+      RelationDescription: { tc: number; value: string };
+      RelationRoleCode: { tc: number; value: string };
+    }>;
+    FormInstance: Array<{
+      FormResponse: Array<{
+        QuestionNumber: string;
+        QuestionText: string;
+        ResponseCode: number;
+        ResponseData: string;
+        ResponseText: string;
+      }>;
+    }>;
+  }>;
 }
 
 // ── NedAccess API Error shape ──

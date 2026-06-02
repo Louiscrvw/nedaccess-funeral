@@ -48,6 +48,47 @@ router.get('/sftp-exports', requireAuth, requireRole('admin'), async (req, res) 
 });
 
 /**
+ * Paginated batch run history across all schedules (or filtered to one).
+ * Must be declared BEFORE /sftp-exports/:id to avoid param collision.
+ * GET /admin/sftp-exports/batch-runs
+ */
+router.get('/sftp-exports/batch-runs', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const page = Math.max(1, Number(req.query.page || 1));
+    const size = Math.min(100, Math.max(1, Number(req.query.size || 20)));
+    const scheduleId = req.query.scheduleId ? String(req.query.scheduleId) : undefined;
+    const status = req.query.status ? String(req.query.status) : undefined;
+
+    const { items, total } = await QSchedules.listBatchExportRuns({ scheduleId, status, page, size });
+
+    const serialized = items.map((r: any) => ({
+      id: String(r.id),
+      scheduleId: String(r.schedule_id),
+      scheduleName: r.schedule_name,
+      status: r.status,
+      rowCount: r.row_count != null ? Number(r.row_count) : null,
+      csvFilename: r.csv_filename ?? null,
+      remoteCsvPath: r.remote_csv_path ?? null,
+      errorMessage: r.error_message ?? null,
+      createdAt: r.created_at,
+      exportedAt: r.exported_at ?? null,
+      lastAttemptAt: r.last_attempt_at ?? null,
+      attemptCount: Number(r.attempt_count ?? 0),
+    }));
+
+    return res.json({
+      items: serialized,
+      total,
+      page,
+      size,
+      hasNext: page * size < total,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Failed to fetch batch run logs', message: err?.message });
+  }
+});
+
+/**
  * Get single export details
  * GET /admin/sftp-exports/:id
  */
@@ -398,6 +439,7 @@ const scheduleBodySchema = z.object({
   exportFormat: z.enum(['STANDARD', 'NEDBANK_TCS']).default('STANDARD'),
   fileExtension: z.enum(['csv', 'txt']).default('csv'),
   fileNamePrefix: z.string().max(100).nullable().optional().default(null),
+  staticFilename: z.boolean().default(false),
 });
 
 function serializeSchedule(row: any) {
@@ -418,6 +460,7 @@ function serializeSchedule(row: any) {
     exportFormat: (row.export_format as string) || 'STANDARD',
     fileExtension: (row.file_extension as string) || 'csv',
     fileNamePrefix: (row.file_name_prefix as string | null) ?? null,
+    staticFilename: !!row.static_filename,
     lastRunAt: row.last_run_at,
     nextRunAt: row.next_run_at,
     lastExportedSubmittedAt: row.last_exported_submitted_at,
@@ -506,6 +549,7 @@ router.post('/sftp-schedules', requireAuth, requireRole('admin'), async (req, re
       exportFormat: body.exportFormat,
       fileExtension: body.fileExtension,
       fileNamePrefix: body.fileNamePrefix ?? null,
+      staticFilename: body.staticFilename,
       nextRunAt,
     });
     if (!result || !result[0]) {
@@ -582,6 +626,7 @@ router.put('/sftp-schedules/:id', requireAuth, requireRole('admin'), async (req,
       exportFormat: body.exportFormat,
       fileExtension: body.fileExtension,
       fileNamePrefix: body.fileNamePrefix ?? null,
+      staticFilename: body.staticFilename,
       nextRunAt,
     });
 

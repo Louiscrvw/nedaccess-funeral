@@ -72,8 +72,8 @@ function flattenGroupFields(fields: Field[], prefix: string, acc: Map<string, Fi
 export function flattenScalarFieldMap(form: FormJson): Map<string, Field> {
   const map = new Map<string, Field>();
   for (const section of form.sections as Section[]) {
-    if ((section as any).type === 'repeater') {
-      // skip repeater sections for scalar answers
+    if ((section as any).type === 'repeater' || (section as any).type === 'family_packages') {
+      // skip repeater and family_packages sections — data is managed as a JSON blob, not scalar answers
       continue;
     }
     // Skip sections without fields (e.g., TermsAndConditionsSection)

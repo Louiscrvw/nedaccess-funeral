@@ -61,6 +61,15 @@ function zodForField(field: Field): z.ZodTypeAny {
 }
 
 function zodForSection(section: any): z.ZodTypeAny {
+  // family_packages: array of { cover_amount, members[] } — passthrough, no strict field validation
+  if (section.type === 'family_packages') {
+    return z.array(
+      z.object({
+        cover_amount: z.number(),
+        members: z.array(z.record(z.string(), z.any())),
+      }).passthrough()
+    );
+  }
   // Base section (no type) treated as group
   if (section.type === 'repeater') {
     const itemShape: Record<string, z.ZodTypeAny> = {};
@@ -129,8 +138,13 @@ router.put('/:id/section/:sectionKey', requireAuth, verifyApplicationStatus(['DR
 
     if (!section) return res.status(404).json({ error: 'section_not_found' });
 
-    // Only group or repeater allowed
-    if ((section as any).type && (section as any).type !== 'repeater' && (section as any).type !== 'group') {
+    // Only group, repeater, or family_packages allowed
+    if (
+      (section as any).type &&
+      (section as any).type !== 'repeater' &&
+      (section as any).type !== 'group' &&
+      (section as any).type !== 'family_packages'
+    ) {
       return res.status(400).json({ error: 'section_not_group_or_repeater' });
     }
 

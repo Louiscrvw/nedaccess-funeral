@@ -1447,6 +1447,29 @@ export interface SftpExportsResponse {
   hasNext: boolean;
 }
 
+export interface SftpBatchRun {
+  id: string;
+  scheduleId: string;
+  scheduleName: string;
+  status: string;
+  rowCount: number | null;
+  csvFilename: string | null;
+  remoteCsvPath: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  exportedAt: string | null;
+  lastAttemptAt: string | null;
+  attemptCount: number;
+}
+
+export interface SftpBatchRunsResponse {
+  items: SftpBatchRun[];
+  total: number;
+  page: number;
+  size: number;
+  hasNext: boolean;
+}
+
 export interface SftpExportDetails {
   id: string;
   applicationId: string | null;
@@ -1559,6 +1582,7 @@ export interface SftpSchedule {
   exportFormat: SftpExportFormat;
   fileExtension: string;
   fileNamePrefix: string | null;
+  staticFilename: boolean;
   lastRunAt: string | null;
   nextRunAt: string | null;
   lastExportedSubmittedAt: string | null;
@@ -1583,6 +1607,7 @@ export interface SftpScheduleFormData {
   exportFormat: SftpExportFormat;
   fileExtension: string;
   fileNamePrefix: string | null;
+  staticFilename: boolean;
 }
 
 export interface SftpScheduleListResponse {
@@ -2114,6 +2139,8 @@ export const AdminApi = {
     api.get<SftpExportDetails>(`/admin/sftp-exports/${id}`),
   retrySftpExport: (id: string) =>
     api.post<{ success: boolean; message: string }>(`/admin/sftp-exports/${id}/retry`, {}),
+  listBatchExportRuns: (params?: { scheduleId?: string; status?: string; page?: number; size?: number }) =>
+    api.get<SftpBatchRunsResponse>('/admin/sftp-exports/batch-runs', { params }),
   manualExportApplication: (applicationId: string | number) =>
     api.post<{ success: boolean; message: string }>(`/admin/applications/${applicationId}/export-sftp`, {}),
   
@@ -2765,5 +2792,25 @@ export const FuneralApi = {
       epcProductIdFixed10k: string;
       epcProductIdFixed30k: string;
     }>('/funeral/product-config'),
+
+  consumerCoverCheck: (applicationId: number) =>
+    api.post<{
+      existingAmount: number;
+      allowedAmount: number;
+      maxAmount: number;
+      minAmount: number;
+      resultCode: string;
+      resultDescription: string;
+    }>('/funeral/consumer-cover-check', { applicationId }),
+
+  consumerCoverCheckById: (idNumber: string) =>
+    api.post<{
+      existingAmount: number;
+      allowedAmount: number;
+      maxAmount: number;
+      minAmount: number;
+      resultCode: string;
+      resultDescription: string;
+    }>('/funeral/consumer-cover-check', { idNumber }),
 };
 

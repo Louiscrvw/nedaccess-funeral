@@ -7,7 +7,7 @@
  * Source: Extracted from AgentApplicationWizardPage.tsx
  */
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useForm, useFieldArray, FormProvider, Controller } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -18,6 +18,7 @@ import {
   Card,
   CardContent,
   Alert,
+  Chip,
   Table,
   TableHead,
   TableBody,
@@ -32,6 +33,7 @@ import {
   Select,
   MenuItem,
   InputAdornment,
+  CircularProgress,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -239,6 +241,23 @@ export interface RepeaterEditorProps {
   dynamicOptions?: Record<number, Record<string, Array<{ value: string; label: string }>>>;
   /** Minimum number of rows that must remain; delete is disabled when at this limit. */
   minItems?: number;
+  /** Async validation called before committing a row (Add / Update).
+   *  Returns an error string to block the add, or null to allow it. */
+  onValidateDependant?: (
+    row: Record<string, any>,
+    savedRows: Record<string, any>[],
+    editIndex: number | null,
+  ) => Promise<string | null>;
+  /** For funeral products: fetch Nedbank relationship types when category + DOB + gender
+   *  are all filled. Returns array of { code, description } or null on failure. */
+  onFetchRelationTypes?: (params: {
+    category: string;
+    dob: string;
+    gender: string;
+  }) => Promise<Array<{ code: string; description: string }> | null>;
+  /** For funeral products: max allowed count per Nedbank category string (e.g. { Spouse: 1, Child: 7 }).
+   *  Used to show "Spouse: X of 1 added" counters beneath the saved rows table. */
+  funeralCategoryLimits?: Record<string, number>;
 }
 
 export function RepeaterEditor({ 
@@ -253,11 +272,15 @@ export function RepeaterEditor({
   onCellSaved,
   dynamicOptions,
   minItems,
+  onValidateDependant,
+  onFetchRelationTypes,
+  funeralCategoryLimits,
 }: RepeaterEditorProps) {
   const methods = useForm();
-  const { control, reset, getValues, setValue } = methods as any;
+  const { control, reset, getValues, setValue, watch } = methods as any;
   const { fields: items, append, replace, update } = useFieldArray({ control, name: `${sectionKey}Items` });
   const [saving, setSaving] = useState(false);
+  const [saveLoading, setSaveLoading] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveOk, setSaveOk] = useState<string | null>(null);
   const [savedRows, setSavedRows] = useState<any[]>(Array.isArray(initialItems) ? initialItems : []);
@@ -267,6 +290,70 @@ export function RepeaterEditor({
   const hasLocalEdits = useRef(false);
   const previousInitialItems = useRef<any[]>(Array.isArray(initialItems) ? initialItems : []);
   const isSyncingFromProps = useRef(false);
+
+  // ── Funeral relationship type state ────────────────────────────────────────
+  const [relationTypeOptions, setRelationTypeOptions] = useState<Array<{ code: string; description: string }>>([]);
+  const [relationTypeLoading, setRelationTypeLoading] = useState(false);
+
+  // ── Watch editor fields for funeral relationship type fetch ─────────────
+  const watchedCategory = onFetchRelationTypes ? watch(`${sectionKey}Editor.relationship_to_you`) : undefined;
+  const watchedDob = onFetchRelationTypes ? watch(`${sectionKey}Editor.date_of_birth`) : undefined;
+  const watchedGender = onFetchRelationTypes ? watch(`${sectionKey}Editor.gender`) : undefined;
+
+  // Stable ref so the effect below doesn't depend on the function reference identity
+  const onFetchRelationTypesRef = useRef(onFetchRelationTypes);
+  useEffect(() => { onFetchRelationTypesRef.current = onFetchRelationTypes; }, [onFetchRelationTypes]);
+
+  useEffect(() => {
+    if (!onFetchRelationTypes) return;
+
+    setRelationTypeOptions([]);
+
+    if (!watchedCategory || !watchedDob || !watchedGender) {
+      setValue(`${sectionKey}Editor.relationship_code`, '');
+      setValue(`${sectionKey}Editor.relationship_description`, '');
+      return;
+    }
+
+    // Preserve the current code so we can restore it if it's still valid after the new fetch
+    const existingCode = getValues(`${sectionKey}Editor.relationship_code`) || '';
+
+    // Clear while loading
+    setValue(`${sectionKey}Editor.relationship_code`, '');
+    setValue(`${sectionKey}Editor.relationship_description`, '');
+
+    let cancelled = false;
+    setRelationTypeLoading(true);
+    onFetchRelationTypesRef.current!({ category: watchedCategory, dob: watchedDob, gender: watchedGender })
+      .then((types) => {
+        if (cancelled) return;
+        const opts = types ?? [];
+        setRelationTypeOptions(opts);
+        // If editing a row that already has a valid relationship code, pre-select it
+        if (existingCode) {
+          const match = opts.find((o) => o.code === existingCode);
+          if (match) {
+            setValue(`${sectionKey}Editor.relationship_code`, match.code);
+            setValue(`${sectionKey}Editor.relationship_description`, match.description);
+          }
+        }
+      })
+      .catch(() => { if (!cancelled) setRelationTypeOptions([]); })
+      .finally(() => { if (!cancelled) setRelationTypeLoading(false); });
+
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchedCategory, watchedDob, watchedGender, sectionKey]);
+
+  // Helper to map category value (lowercase) to Nedbank display name for counters
+  const toNedbankCategory = useCallback((raw: string): string => {
+    const MAP: Record<string, string> = {
+      spouse: 'Spouse', child: 'Child', parent: 'Parent',
+      grandparent: 'Grandparent', relatives: 'Relatives',
+      sibling: 'Sibling', cousin: 'Cousin', domestic_worker: 'DomesticWorker',
+    };
+    return MAP[String(raw).toLowerCase()] ?? raw;
+  }, []);
 
   // Propagate savedRows changes back to parent - but NOT when syncing from props
   useEffect(() => {
@@ -858,6 +945,45 @@ export function RepeaterEditor({
                 );
               })}
               
+              {/* Dynamic relationship type dropdown — funeral products only */}
+              {onFetchRelationTypes && (
+                <Box>
+                  <FormControl fullWidth>
+                    <InputLabel>Relationship type *</InputLabel>
+                    <Select
+                      value={getValues(`${sectionKey}Editor.relationship_code`) || ''}
+                      label="Relationship type *"
+                      disabled={relationTypeLoading || relationTypeOptions.length === 0}
+                      onChange={(e) => {
+                        const code = e.target.value as string;
+                        const found = relationTypeOptions.find((o) => o.code === code);
+                        setValue(`${sectionKey}Editor.relationship_code`, code);
+                        setValue(`${sectionKey}Editor.relationship_description`, found?.description || '');
+                      }}
+                    >
+                      {relationTypeOptions.map((opt) => (
+                        <MenuItem key={opt.code} value={opt.code}>
+                          {opt.description}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  {relationTypeLoading && (
+                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
+                      <CircularProgress size={14} />
+                      <Typography variant="caption" color="text.secondary">
+                        Loading relationship types from Nedbank...
+                      </Typography>
+                    </Stack>
+                  )}
+                  {!relationTypeLoading && watchedCategory && watchedDob && watchedGender && relationTypeOptions.length === 0 && (
+                    <Typography variant="caption" color="warning.main" sx={{ mt: 0.5, display: 'block' }}>
+                      No relationship types available for this combination. Please check the category, date of birth, and gender.
+                    </Typography>
+                  )}
+                </Box>
+              )}
+
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                 <Button 
                   type="button" 
@@ -865,6 +991,14 @@ export function RepeaterEditor({
                   onClick={() => {
                     const draft = getValues(`${sectionKey}Editor`) || {};
                     const coerced = coerceRow(draft);
+
+                    // Include relationship_code and relationship_description (not in schema fields)
+                    if (onFetchRelationTypes) {
+                      const code = draft.relationship_code || '';
+                      const desc = draft.relationship_description || '';
+                      if (code) coerced.relationship_code = code;
+                      if (desc) coerced.relationship_description = desc;
+                    }
                     
                     // Check if user has entered ANYTHING at all
                     const hasAny = Object.keys(coerced).some(key => {
@@ -891,6 +1025,12 @@ export function RepeaterEditor({
                       return;
                     }
 
+                    // Relationship type required when options are available
+                    if (onFetchRelationTypes && relationTypeOptions.length > 0 && !coerced.relationship_code) {
+                      setSaveError('Please select a relationship type');
+                      return;
+                    }
+
                     // Age constraint check for date fields with maxAge
                     const ageViolations = visibleFields.filter((f) => {
                       if (f.type !== 'date' || !f.maxAge) return false;
@@ -905,37 +1045,62 @@ export function RepeaterEditor({
                     }
 
                     setSaveError(null);
-                    let savedRowIndex: number;
-                    if (editIndex !== null) {
-                      update(editIndex, coerced);
-                      const next = [...(savedRows || items.map((x: any) => x))];
-                      next[editIndex] = coerced;
-                      setSavedRows(next);
-                      hasLocalEdits.current = true;
-                      savedRowIndex = editIndex;
+
+                    const commitRow = () => {
+                      let savedRowIndex: number;
+                      if (editIndex !== null) {
+                        update(editIndex, coerced);
+                        const next = [...(savedRows || items.map((x: any) => x))];
+                        next[editIndex] = coerced;
+                        setSavedRows(next);
+                        hasLocalEdits.current = true;
+                        savedRowIndex = editIndex;
+                      } else {
+                        append(coerced);
+                        setSavedRows([...(savedRows || items.map((x: any) => x)), coerced]);
+                        hasLocalEdits.current = true;
+                        savedRowIndex = (savedRows?.length ?? items.length);
+                      }
+                      setValue(`${sectionKey}Editor`, {});
+                      setEditIndex(null);
+                      setRelationTypeOptions([]);
+                      if (onCellSaved) {
+                        Object.keys(coerced).forEach((fieldKey) => {
+                          try {
+                            onCellSaved({ rowIndex: savedRowIndex, fieldKey, row: coerced });
+                          } catch (e) {
+                            logger.warn('REPEATER_EDITOR', 'onCellSaved callback failed', { error: (e as Error).message });
+                          }
+                        });
+                      }
+                    };
+
+                    if (onValidateDependant) {
+                      setSaveLoading(true);
+                      onValidateDependant(coerced, savedRows, editIndex)
+                        .then((err) => {
+                          if (err) {
+                            setSaveError(err);
+                          } else {
+                            commitRow();
+                          }
+                        })
+                        .catch(() => {
+                          // API failure is non-blocking — still commit the row
+                          commitRow();
+                        })
+                        .finally(() => setSaveLoading(false));
                     } else {
-                      append(coerced);
-                      setSavedRows([...(savedRows || items.map((x: any) => x)), coerced]);
-                      hasLocalEdits.current = true;
-                      savedRowIndex = (savedRows?.length ?? items.length);
-                    }
-                    setValue(`${sectionKey}Editor`, {});
-                    setEditIndex(null);
-                    // Notify parent for each field on the row so funeral flows can fire
-                    // per-row Nedbank lookups now that the row is committed.
-                    if (onCellSaved) {
-                      Object.keys(coerced).forEach((fieldKey) => {
-                        try {
-                          onCellSaved({ rowIndex: savedRowIndex, fieldKey, row: coerced });
-                        } catch (e) {
-                          logger.warn('REPEATER_EDITOR', 'onCellSaved callback failed', { error: (e as Error).message });
-                        }
-                      });
+                      commitRow();
                     }
                   }}
-                  disabled={editIndex === null && !!maxItems && savedRows.length >= maxItems}
+                  disabled={(editIndex === null && !!maxItems && savedRows.length >= maxItems) || saveLoading}
                 >
-                  {editIndex === null ? `Add ${itemLabel || 'Row'}` : `Update ${itemLabel || 'Row'}`}
+                  {saveLoading
+                    ? 'Checking...'
+                    : editIndex === null
+                      ? `Add ${itemLabel || 'Row'}`
+                      : `Update ${itemLabel || 'Row'}`}
                 </Button>
                 <Button 
                   type="button" 
@@ -1121,6 +1286,27 @@ export function RepeaterEditor({
           </Box>
           );
         })()}
+
+        {/* Funeral category counters */}
+        {funeralCategoryLimits && Object.keys(funeralCategoryLimits).length > 0 && (
+          <Box sx={{ mt: 1 }}>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {Object.entries(funeralCategoryLimits).map(([category, maxAllowed]) => {
+                const count = savedRows.filter((r) => toNedbankCategory(r.relationship_to_you ?? '') === category).length;
+                const atMax = count >= maxAllowed;
+                return (
+                  <Chip
+                    key={category}
+                    size="small"
+                    label={`${category}: ${count} of ${maxAllowed} added`}
+                    color={atMax ? 'error' : 'default'}
+                    variant={atMax ? 'filled' : 'outlined'}
+                  />
+                );
+              })}
+            </Stack>
+          </Box>
+        )}
       </Stack>
     </FormProvider>
   );

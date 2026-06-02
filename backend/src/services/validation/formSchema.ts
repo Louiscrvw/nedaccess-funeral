@@ -112,7 +112,7 @@ export const sectionSchema = z.object({
   key: z.string().min(1),
   title: z.string().min(1),
   description: z.string().optional(),
-  type: z.enum(['repeater', 'multi_group', 'financial_summary']).optional(),
+  type: z.enum(['repeater', 'multi_group', 'financial_summary', 'family_packages']).optional(),
   summaryType: z.enum(['income_statement', 'balance_sheet']).optional(),
   itemLabel: z.string().optional(),
   maxItems: z.number().int().positive().optional(), // Max number of repeater items

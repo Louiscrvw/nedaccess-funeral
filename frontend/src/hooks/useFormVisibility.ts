@@ -70,14 +70,28 @@ export function useFormVisibility({
     
     // Evaluate each section
     for (const section of form.sections) {
-      // Safety check: ensure section has fields array
-      if (!section.fields || !Array.isArray(section.fields)) {
-        console.warn('[useFormVisibility] Section missing fields array:', section.key);
+      // Skip sections that are only shown at the review/preview step
+      if ((section as any).previewOnly) {
         continue;
       }
 
-      // Skip sections that are only shown at the review/preview step
-      if ((section as any).previewOnly) {
+      // Custom section types (family_packages, financial_summary, multi_group) manage
+      // their own data and have no top-level fields array — handle them separately.
+      const isFieldlessSection =
+        section.type === 'family_packages' ||
+        section.type === 'financial_summary' ||
+        section.type === 'multi_group';
+
+      if (isFieldlessSection) {
+        if (isSectionVisible(section, formData)) {
+          visibleSections.push(section);
+        }
+        continue;
+      }
+
+      // Safety check: ensure section has fields array
+      if (!section.fields || !Array.isArray(section.fields)) {
+        console.warn('[useFormVisibility] Section missing fields array:', section.key);
         continue;
       }
 
@@ -128,8 +142,7 @@ export function useFormVisibility({
         }
       }
       
-      // financial_summary and multi_group sections have no top-level fields but should still appear as wizard steps
-      if (hasVisibleField || section.type === 'financial_summary' || section.type === 'multi_group') {
+      if (hasVisibleField) {
         visibleSections.push(section);
       }
     }

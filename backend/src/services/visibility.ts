@@ -1,4 +1,6 @@
-import type { Condition, ConditionRule, ConditionOperator, Primitive as FormPrimitive } from '../types/form';
+import type { QueryRunner } from 'typeorm';
+import type { Condition, ConditionRule, ConditionOperator, Primitive as FormPrimitive, Field, GroupField } from '../types/form';
+import type { FormJson } from '../validation/formSchema';
 
 export type Primitive = string | number | boolean | null | undefined;
 
@@ -208,4 +210,143 @@ export function isSectionVisible(
   const roleAllowed = isSectionVisibleToRole(section, ctx.userRoles || []);
   
   return conditionMet && roleAllowed;
+}
+
+// ---------------------------------------------------------------------------
+// Hidden-field cleanup
+// ---------------------------------------------------------------------------
+
+const SCALAR_FIELD_TYPES = new Set([
+  'text', 'numeric', 'boolean', 'date', 'dropdown', 'radio', 'alphanumeric', 'signature',
+]);
+
+/**
+ * Collect all fully-qualified scalar field keys under a section/group prefix
+ * without evaluating visibility — used when the entire section is hidden.
+ */
+function collectScalarKeys(fields: Field[], prefix: string, acc: string[]): void {
+  for (const f of fields) {
+    if (f.type === 'group') {
+      collectScalarKeys((f as GroupField).fields, `${prefix}.${f.key}`, acc);
+    } else if (SCALAR_FIELD_TYPES.has(f.type)) {
+      acc.push(`${prefix}.${f.key}`);
+    }
+    // 'repeater' fields inside a section are skipped — their data is owned by
+    // the section-level repeater row, not individual scalar answer rows.
+  }
+}
+
+/**
+ * Recursively walk fields in a visible section and delete any that are hidden.
+ * Recurses into `group` fields.
+ */
+async function cleanupFieldsRecursive(
+  fields: Field[],
+  prefix: string,
+  ctx: { answers: Answers; userRoles?: string[] },
+  applicationId: number | string,
+  qr: QueryRunner,
+  removed: string[],
+): Promise<void> {
+  const { applications: QApplications } = await import('../queries');
+  for (const f of fields) {
+    if (f.type === 'group') {
+      const groupVisible = isVisible(f, ctx);
+      if (!groupVisible) {
+        // Collect and delete all scalars under this group
+        const keysToDelete: string[] = [];
+        collectScalarKeys((f as GroupField).fields, `${prefix}.${f.key}`, keysToDelete);
+        for (const key of keysToDelete) {
+          await QApplications.deleteScalarAnswer(applicationId, key, qr);
+        }
+        removed.push(...keysToDelete);
+      } else {
+        await cleanupFieldsRecursive(
+          (f as GroupField).fields,
+          `${prefix}.${f.key}`,
+          ctx,
+          applicationId,
+          qr,
+          removed,
+        );
+      }
+    } else if (SCALAR_FIELD_TYPES.has(f.type)) {
+      if (!isVisible(f, ctx)) {
+        const key = `${prefix}.${f.key}`;
+        await QApplications.deleteScalarAnswer(applicationId, key, qr);
+        removed.push(key);
+      }
+    }
+    // 'repeater' fields inside a section are left alone — they are managed
+    // as a unit via the section-level repeater row.
+  }
+}
+
+export type CleanupResult = {
+  scalarKeys: string[];
+  sectionKeys: string[];
+};
+
+/**
+ * After form updates are applied, evaluate visibility for the entire form and
+ * delete any scalar answers or repeater section rows that are now hidden.
+ *
+ * All deletes run inside the supplied QueryRunner so they share the
+ * surrounding transaction with the answer updates.
+ *
+ * @param form         - Parsed form definition for this product
+ * @param answers      - Final merged answer state (existing DB answers + in-request updates)
+ * @param applicationId
+ * @param qr           - Active QueryRunner (transaction in progress)
+ * @param userRoles    - Roles of the caller (affects agent-only field visibility)
+ */
+export async function cleanupHiddenFields(
+  form: FormJson,
+  answers: Answers,
+  applicationId: number | string,
+  qr: QueryRunner,
+  userRoles: string[],
+): Promise<CleanupResult> {
+  const { applicationSections: QSections } = await import('../queries');
+  const ctx = { answers, userRoles };
+  const removedScalars: string[] = [];
+  const removedSections: string[] = [];
+
+  for (const section of form.sections) {
+    const sectionVisible = isSectionVisible(section as any, ctx);
+
+    if (!sectionVisible) {
+      // Hidden repeater or family_packages section → delete the section row
+      if ((section as any).type === 'repeater' || (section as any).type === 'family_packages') {
+        await QSections.deleteSectionAnswer(applicationId, section.key, qr);
+        removedSections.push(section.key);
+      }
+      // Delete all scalar fields that belong to this section
+      if ('fields' in section) {
+        const keysToDelete: string[] = [];
+        collectScalarKeys((section as any).fields, section.key, keysToDelete);
+        const { applications: QApplications } = await import('../queries');
+        for (const key of keysToDelete) {
+          await QApplications.deleteScalarAnswer(applicationId, key, qr);
+        }
+        removedScalars.push(...keysToDelete);
+      }
+      continue;
+    }
+
+    // Section is visible — check individual fields (scalars only; repeaters are
+    // owned as a blob and skipped).
+    if ('fields' in section && (section as any).type !== 'repeater') {
+      await cleanupFieldsRecursive(
+        (section as any).fields,
+        section.key,
+        ctx,
+        applicationId,
+        qr,
+        removedScalars,
+      );
+    }
+  }
+
+  return { scalarKeys: removedScalars, sectionKeys: removedSections };
 }

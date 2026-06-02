@@ -2,6 +2,7 @@ import { ApplicationExportService } from '../services/applicationExportService';
 import { logger } from '../utils/logger';
 import { computeNextRun } from '../utils/cron';
 import { sftpExportSchedules as QSchedules } from '../queries';
+import { audit } from '../services/audit';
 
 /**
  * SFTP Schedule Worker
@@ -124,6 +125,22 @@ export class SftpScheduleWorker {
 				rowCount: result.rowCount,
 				nextRunAt,
 			});
+			audit({
+				actorId: 'system',
+				action: 'sftp.schedule.run.success',
+				resourceType: 'sftp_export_schedule',
+				resourceId: sched.id,
+				applicationId: null,
+				ip: null,
+				meta: {
+					scheduleName: sched.name,
+					exportId: result.exportId,
+					rowCount: result.rowCount,
+					remotePath: result.remoteCsvPath,
+				},
+			}).catch((e: any) =>
+				logger.warn('[SFTP Schedule Worker] Audit write failed (success)', { err: e?.message })
+			);
 		} catch (err: any) {
 			logger.error('[SFTP Schedule Worker] Schedule run failed', {
 				scheduleId: sched.id,
@@ -139,6 +156,20 @@ export class SftpScheduleWorker {
 				nextRunAt,
 				error: (err?.message || String(err)).slice(0, 4000),
 			});
+			audit({
+				actorId: 'system',
+				action: 'sftp.schedule.run.failure',
+				resourceType: 'sftp_export_schedule',
+				resourceId: sched.id,
+				applicationId: null,
+				ip: null,
+				meta: {
+					scheduleName: sched.name,
+					error: (err?.message || String(err)).slice(0, 500),
+				},
+			}).catch((e: any) =>
+				logger.warn('[SFTP Schedule Worker] Audit write failed (failure)', { err: e?.message })
+			);
 		}
 	}
 }

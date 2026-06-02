@@ -1,4 +1,5 @@
 ---
+description: 
 alwaysApply: true
 ---
 
@@ -6,45 +7,12 @@ alwaysApply: true
 
 ## Critical Rule: Production Deployment Requires Explicit Approval
 
-**NEVER deploy to production unless the user EXPLICITLY requests it.**
-
-### Staging Deployments
-- ✅ Deploy to staging freely when implementing features or fixes
-- ✅ Test changes on staging first
-- ✅ Use `backend/deploy-staging.ps1` and `frontend/deploy-staging.ps1`
-- ✅ Staging URL: `https://nedaccess.today-ww.net`
+**NEVER deploy to production or STAGGING unless the user EXPLICITLY requests it.**
 
 ### Production Deployments
 - ❌ **NEVER** run `deploy-production.ps1` without explicit user approval
-- ❌ **NEVER** SSH into production server to make changes without approval
+- ❌ **NEVER** run `deploy-staging.ps1` without explicit user approval
+- ❌ **NEVER** SSH into production or Staging server to make changes without approval
 - ❌ **NEVER** assume "deploy" means production
 
-### What Counts as Explicit Approval
-User must say something like:
-- "Deploy to production"
-- "Push this to prod"
-- "Deploy to the production server"
-- "Update production"
 
-### What Does NOT Count as Approval
-- "Deploy this" (defaults to staging)
-- "Deploy the changes" (defaults to staging)
-- "Ship it" (defaults to staging)
-- Any ambiguous deployment request
-
-### Deployment Workflow
-1. Make code changes
-2. Build and test locally
-3. Deploy to **staging**
-4. Verify on staging
-5. **Wait for explicit production approval**
-6. Only then deploy to production
-
-### Server Details
-| Environment | Server | Domain |
-|-------------|--------|--------|
-| Staging | `deployer@nedaccess.today-ww.net` | nedaccess.today-ww.net |
-| Production | `nedaccessprodww1@102.218.213.62` | nedaccess.today.com.na |
-
-### If Unsure
-Always ask: "Do you want me to deploy to staging or production?"

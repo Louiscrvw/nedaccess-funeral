@@ -1,0 +1,547 @@
+{
+    "oLifE": [
+        {
+            "Holding": [
+                {
+                    "Arrangement": [
+                        {
+                            "ArrType": {
+                                "value": "NEDBANK",
+                                "tc": 1
+                            }
+                        }
+                    ],
+                    "Policy": [
+                        {
+                            "CarrierAdminSystem": "TCS_BaNCS",
+                            "ProductCode": "1390",
+                            "PolNumber": "string",
+                            "ProductVersionCode": "1",
+                            "PaymentMode": {
+                                "value": "OLI_PAYMODE_MNTHLY",
+                                "tc": 1
+                            },
+                            "Life": {
+                                "Coverage": [
+                                    {
+                                        "LifeCovTypeCode": {
+                                            "value": "OLI_COVTYPE_FUNEXP",
+                                            "tc": 28
+                                        },
+                                        "BenefitIndex": 0,
+                                        "BenefitPeriod": {
+                                            "value": "string"
+                                        },
+                                        "CurrentAmt": 5000,
+                                        "LifeParticipant": [
+                                            {
+                                                "FaceAmt": 0,
+                                                "id": "XXXX"
+                                            }
+                                        ],
+                                        "id": "MAINMEMBER"
+                                    },
+                                    {
+                                        "LifeCovTypeCode": {
+                                            "value": "OLI_COVTYPE_FUNFAMSUP",
+                                            "tc": 501
+                                        },
+                                        "BenefitIndex": 0,
+                                        "BenefitPeriod": {
+                                            "value": "12"
+                                           },
+                                        "CurrentAmt": 5000,
+                                        "LifeParticipant": [
+                                            {
+                                                "FaceAmt": 0,
+                                                "id": "XXXX"
+                                            }
+                                        ],
+                                        "id": "MAINMEMBER"
+                                    },
+                                    {
+                                        "LifeCovTypeCode": {
+                                            "value": "OLI_COVTYPE_FAMCB",
+                                            "tc": 502
+                                        },
+                                        "BenefitIndex": 0,
+                                        "BenefitPeriod": {
+                                            "value": "3"
+                                        },
+                                        "CurrentAmt": 5000,
+                                        "LifeParticipant": [
+                                            {
+                                                "FaceAmt": 0,
+                                                "id": "XXXX"
+                                            }
+                                        ],
+                                        "id": "MAINMEMBER"
+                                    },
+                                    {
+                                        "LifeCovTypeCode": {
+                                            "value": "OLI_COVTYPE_FAMILYPCK",
+                                            "tc": 25
+                                        },
+                                        "BenefitIndex": 0,
+                                        "CurrentAmt": 5000,
+                                        "LifeParticipant": [
+                                            {
+                                                "FaceAmt": 0,
+                                                "id": "IMMPCKLIFE1"
+                                            },
+                                            {
+                                                "FaceAmt": 0,
+                                                "id": "IMMPCKLIFE2"
+                                            }
+                                        ],
+                                        "id": "FAMILYPACKAGE1"
+                                    },
+                                    {
+                                        "LifeCovTypeCode": {
+                                            "value": "OLI_COVTYPE_FAMILYPCK",
+                                            "tc": 25
+                                        },
+                                        "BenefitIndex": 0,
+                                        "CurrentAmt": 10000,
+                                        "LifeParticipant": [
+                                            {
+                                                "FaceAmt": 0,
+                                                "id": "IMMPCKLIFE3"
+                                            },
+                                            {
+                                                "FaceAmt": 0,
+                                                "id": "IMMPCKLIFE4"
+                                            }
+                                        ],
+                                        "id": "FAMILYPACKAGE2"
+                                    },
+                                    {
+                                        "LifeCovTypeCode": {
+                                            "value": "OLI_COVTYPE_WAIVERDEATH",
+                                            "tc": 40
+                                        },
+                                        "BenefitIndex": 0,
+                                        "BenefitPeriod": {
+                                            "value": "12"
+                                        },
+                                        "CurrentAmt": 5000,
+                                        "LifeParticipant": [
+                                            {
+                                                "FaceAmt": 0,
+                                                "id": "XXXX"
+                                            }
+                                        ],
+                                        "id": "MAINMEMBER"
+                                    },
+                                    {
+                                        "LifeCovTypeCode": {
+                                            "value": "OLI_COVTYPE_FUNEXP",
+                                            "tc": 28
+                                        },
+                                        "BenefitIndex": 0,
+                                        "BenefitPeriod": {
+                                            "value": "string"
+                                        },
+                                        "CurrentAmt": 2000,
+                                        "LifeParticipant": [
+                                            {
+                                                "FaceAmt": 0,
+                                                "id": "XXXX"
+                                            }
+                                        ],
+                                        "id": "DEPENDENT1"
+                                    },
+                                    {
+                                        "LifeCovTypeCode": {
+                                            "value": "OLI_COVTYPE_FUNEXP",
+                                            "tc": 28
+                                        },
+                                        "BenefitIndex": 0,
+                                        "BenefitPeriod": {
+                                            "value": "string"
+                                        },
+                                        "CurrentAmt": 2000,
+                                        "LifeParticipant": [
+                                            {
+                                                "FaceAmt": 0,
+                                                "id": "XXXX"
+                                            }
+                                        ],
+                                        "id": "DEPDOMESTICWORKER1"
+                                    }
+                                ]
+                            },
+                            "RequirementInfo": [
+                                {
+                                    "FulfilledDate": "2024-04-10"
+                                }
+                            ],
+                            "ApplicationInfo": {
+                                "PrefLanguage": {
+                                    "value": "OLI_LANG_ENGLISH",
+                                    "tc": 9
+                                },
+                                "DistributionChannelCode": "MONEYAPP",
+                                "UserCode": "01234567"
+                            }
+                        }
+                    ]
+                }
+            ],
+            "Party": [
+                {
+                    "GovtID": "7705195296089",
+                    "GovtIDTC": {
+                        "value": "OLI_GOVTID_IDNUM",
+                        "tc": 25
+                    },
+                    "IDReferenceNo": [
+                        "191698889500"
+                    ],
+                    "IDReferenceType": [
+                        {
+                            "value": "OLI_IDREFTYPE_CUSTNUM",
+                            "tc": 35
+                        }
+                    ],
+                    "PrefComm": {
+                        "tc": 3,
+                        "value": "OLI_PREFCOMM_EMAIL"
+                    },
+                    "EMailAddress": [
+                        {
+                            "EMailType": {
+                                "tc": 5,
+                                "value": "OLI_EMAIL_PRIMARY"
+                            },
+                            "AddrLine": "brij@yahoo.com"
+                        }
+                    ],
+                    "Person": {
+                        "FirstName": "Coenraad",
+                        "LastName": "Bezuidenhout",
+                        "Initials": "C",
+                        "Title": "Mr",
+                        "Gender": {
+                            "value": "OLI_GENDER_MALE",
+                            "tc": 1
+                        },
+                        "BirthDate": "1977-05-19",
+                        "Age": 44,
+                        "SmokerStat": {
+                            "value": "OLI_TOBACCO_NEVER",
+                            "tc": 1
+                        },
+                        "HighestEducationLevel": {
+                            "tc": 2,
+                            "value": "OLI_EDULEVEL_MATRIC"
+                        },
+                        "Occupation": "string",
+                        "MarStat": {
+                            "value": "string",
+                            "tc": 0
+                        },
+                        "NetIncomeAmt": 0
+                    },
+                    "Phone": [
+                        {
+                            "PhoneTypeCode": {
+                                "value": "OLI_PHONETYPE_PRIMARY",
+                                "tc": 26
+                            },
+                            "PhoneValue": "+27990843560"
+                        }
+                    ],
+                    "id": "MAINMEMBER"
+                },
+                {
+                    "GovtID": "7005195296089",
+                    "GovtIDTC": {
+                        "value": "OLI_GOVTID_IDNUM",
+                        "tc": 25
+                    },
+                    "IDReferenceNo": [],
+                    "IDReferenceType": [],
+                    "EMailAddress": [
+                        {
+                            "EMailType": {
+                                "tc": 5,
+                                "value": "OLI_EMAIL_PRIMARY"
+                            },
+                            "AddrLine": "brij@yahoo.com"
+                        }
+                    ],
+                    "Person": {
+                        "FirstName": "Joe",
+                        "LastName": "Smith",
+                        "Initials": "J",
+                        "Title": "Mr",
+                        "Gender": {
+                            "value": "OLI_GENDER_MALE",
+                            "tc": 1
+                        },
+                        "BirthDate": "1977-05-19",
+                        "Age": 44,
+                        "SmokerStat": {
+                            "value": "OLI_TOBACCO_NEVER",
+                            "tc": 1
+                        },
+                        "HighestEducationLevel": {
+                            "tc": 2,
+                            "value": "OLI_EDULEVEL_MATRIC"
+                        },
+                        "NetIncomeAmt": 0
+                    },
+                    "id": "DEPENDENT1"
+                },
+                {
+                    "GovtID": "7005195296089",
+                    "GovtIDTC": {
+                        "value": "OLI_GOVTID_IDNUM",
+                        "tc": 25
+                    },
+                    "IDReferenceNo": [],
+                    "IDReferenceType": [],
+                    "EMailAddress": [
+                        {
+                            "EMailType": {
+                                "tc": 5,
+                                "value": "OLI_EMAIL_PRIMARY"
+                            },
+                            "AddrLine": "brij@yahoo.com"
+                        }
+                    ],
+                    "Person": {
+                        "FirstName": "Domestic",
+                        "LastName": "Worker",
+                        "Initials": "D",
+                        "Title": "Mr",
+                        "Gender": {
+                            "value": "OLI_GENDER_MALE",
+                            "tc": 1
+                        },
+                        "BirthDate": "1977-05-19",
+                        "Age": 44,
+                        "SmokerStat": {
+                            "value": "OLI_TOBACCO_NEVER",
+                            "tc": 1
+                        },
+                        "HighestEducationLevel": {
+                            "tc": 2,
+                            "value": "OLI_EDULEVEL_MATRIC"
+                        },
+                        "NetIncomeAmt": 0
+                    },
+                    "id": "DEPDOMESTICWORKER1"
+                },
+                {
+                    "GovtID": "7105195296089",
+                    "GovtIDTC": {
+                        "value": "OLI_GOVTID_IDNUM",
+                        "tc": 25
+                    },
+                    "IDReferenceNo": [],
+                    "IDReferenceType": [],
+                    "EMailAddress": [
+                        {
+                            "EMailType": {
+                                "tc": 5,
+                                "value": "OLI_EMAIL_PRIMARY"
+                            },
+                            "AddrLine": "brij@yahoo.com"
+                        }
+                    ],
+                    "Person": {
+                        "FirstName": "Joe",
+                        "LastName": "Smith",
+                        "Initials": "J",
+                        "Title": "Mr",
+                        "Gender": {
+                            "value": "OLI_GENDER_MALE",
+                            "tc": 1
+                        },
+                        "BirthDate": "1977-05-19",
+                        "Age": 44,
+                        "SmokerStat": {
+                            "value": "OLI_TOBACCO_NEVER",
+                            "tc": 1
+                        },
+                        "HighestEducationLevel": {
+                            "tc": 2,
+                            "value": "OLI_EDULEVEL_MATRIC"
+                        },
+                        "NetIncomeAmt": 0
+                    },
+                    "id": "IMMPCKLIFE1"
+                },
+                {
+                    "GovtID": "7505195296085",
+                    "GovtIDTC": {
+                        "value": "OLI_GOVTID_IDNUM",
+                        "tc": 25
+                    },
+                    "IDReferenceNo": [],
+                    "IDReferenceType": [],
+                    "EMailAddress": [
+                        {
+                            "EMailType": {
+                                "tc": 5,
+                                "value": "OLI_EMAIL_PRIMARY"
+                            },
+                            "AddrLine": "brij@yahoo.com"
+                        }
+                    ],
+                    "Person": {
+                        "FirstName": "Joan",
+                        "LastName": "Smith",
+                        "Initials": "J",
+                        "Title": "Mr",
+                        "Gender": {
+                            "value": "OLI_GENDER_MALE",
+                            "tc": 1
+                        },
+                        "BirthDate": "1975-05-19",
+                        "Age": 44,
+                        "SmokerStat": {
+                            "value": "OLI_TOBACCO_NEVER",
+                            "tc": 1
+                        },
+                        "HighestEducationLevel": {
+                            "tc": 2,
+                            "value": "OLI_EDULEVEL_MATRIC"
+                        },
+                        "NetIncomeAmt": 0
+                    },
+                    "id": "IMMPCKLIFE2"
+                },
+                {
+                    "GovtID": "7605195296085",
+                    "GovtIDTC": {
+                        "value": "OLI_GOVTID_IDNUM",
+                        "tc": 25
+                    },
+                    "IDReferenceNo": [],
+                    "IDReferenceType": [],
+                    "EMailAddress": [
+                        {
+                            "EMailType": {
+                                "tc": 5,
+                                "value": "OLI_EMAIL_PRIMARY"
+                            },
+                            "AddrLine": "brij@yahoo.com"
+                        }
+                    ],
+                    "Person": {
+                        "FirstName": "Joan",
+                        "LastName": "Smith",
+                        "Initials": "J",
+                        "Title": "Miss",
+                        "Gender": {
+                            "value": "OLI_GENDER_MALE",
+                            "tc": 1
+                        },
+                        "BirthDate": "1976-05-19",
+                        "Age": 44,
+                        "SmokerStat": {
+                            "value": "OLI_TOBACCO_NEVER",
+                            "tc": 1
+                        },
+                        "HighestEducationLevel": {
+                            "tc": 2,
+                            "value": "OLI_EDULEVEL_MATRIC"
+                        },
+                        "NetIncomeAmt": 0
+                    },
+                    "id": "IMMPCKLIFE3"
+                }
+            ],
+            "Relation": [
+                {
+                    "id": "MAINMEMBER",
+                    "RelationDescription": {
+                        "tc": 91,
+                        "value": "OLI_RELDESC_SELF"
+                    },
+                    "RelationRoleCode": {
+                        "tc": 8,
+                        "value": "OLI_REL_OWNER"
+                    }
+                },
+                {
+                    "id": "DEPENDENT1",
+                    "RelationDescription": {
+                        "tc": 1000000006,
+                        "value": "COMMON-LAW PARTNER"
+                    },
+                    "RelationRoleCode": {
+                        "tc": 40,
+                        "value": "SPOUSE"
+                    }
+                },
+                {
+                    "id": "DEPENDENT1",
+                    "RelationDescription": {
+                        "tc": 1000000006,
+                        "value": "COMMON-LAW PARTNER"
+                    },
+                    "RelationRoleCode": {
+                        "tc": 40,
+                        "value": "SPOUSE"
+                    }
+                },
+                {
+                    "id": "DEPDOMESTICWORKER1",
+                    "RelationDescription": {
+                        "tc": 1234,
+                        "value": "DOMESTIC WORKER"
+                    },
+                    "RelationRoleCode": {
+                        "tc": 12,
+                        "value": "DOMESTICWORKER"
+                    }
+                },
+                {
+                    "id": "IMMPCKLIFE1",
+                    "RelationKey": {
+                        "value": "FAMILYPACKAGE1"
+                    },
+                    "RelationDescription": {
+                        "tc": 1000000006,
+                        "value": "COMMON-LAW PARTNER"
+                    },
+                    "RelationRoleCode": {
+                        "tc": 991,
+                        "value": "OLI_REL_DEPENDENTPACKAGE"
+                    }
+                },
+                {
+                    "id": "IMMPCKLIFE2",
+                    "RelationKey": {
+                        "value": "FAMILYPACKAGE1"
+                    },
+                    "RelationDescription": {
+                        "tc": 2,
+                        "value": "SON"
+                    },
+                    "RelationRoleCode": {
+                        "tc": 991,
+                        "value": "OLI_REL_DEPENDENTPACKAGE"
+                    }
+                }
+            ],
+            "FormInstance": [
+                {
+                    "FormResponse": [
+                        {
+                            "QuestionNumber": "15",
+                            "QuestionText": "WaitingPeriod",
+                            "ResponseCode": 0,
+                            "ResponseData": "2",
+                            "ResponseText": "Yes"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

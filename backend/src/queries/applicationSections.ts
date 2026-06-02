@@ -127,6 +127,22 @@ export async function insertSectionAnswer(applicationId: number, sectionKey: str
 }
 
 /**
+ * Delete a section answer row.
+ * Called by the hidden-field cleanup when a repeater section becomes hidden.
+ */
+export async function deleteSectionAnswer(
+	applicationId: number | string,
+	sectionKey: string,
+	runner: QueryRunner
+): Promise<void> {
+	await runQuery<any>(
+		'DELETE FROM application_section_answers WHERE application_id=@0 AND section_key=@1',
+		[applicationId, sectionKey],
+		runner
+	);
+}
+
+/**
  * Upsert section answer (update if exists, insert if not)
  * @param applicationId - Application ID
  * @param sectionKey - Section key

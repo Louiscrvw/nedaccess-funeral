@@ -5,8 +5,63 @@ import { handleNedbankError } from '../services/nedbankErrorHandler';
 import { mapIconClientToNedAccess } from '../services/iconClientMapper';
 import { persistIconData } from '../services/iconDataPersistence';
 import { logger } from '../utils/logger';
-import { applications as QApplications } from '../queries';
-import type { ClientLookupResult } from '../types/nedbank/funeral.types';
+import { applications as QApplications, identities as QIdentities } from '../queries';
+import { withTransaction } from '../queries/base';
+import type { ClientLookupResult, ParsedQuoteData } from '../types/nedbank/funeral.types';
+
+const NEDBANK_RESULT_DESCRIPTIONS: Record<string, string> = {
+  R01: 'Unable to match request reference data',
+  R12: 'Your existing cover, together with the cover amount of this quote, exceeds R100,000. Please complete a new quote.',
+  R13: 'Cover amount of this quote exceeds R100,000',
+  R14: 'Invalid value range received for family supporter rider',
+  R15: 'Invalid value range received for cover escalation rider',
+  R16: 'Invalid value range received for cash back rider',
+  R17: 'Invalid value range received for waiver of premium rider',
+  R18: 'Dependent not available for waiver of premium rider',
+  R19: 'Dependent not available for family supporter rider',
+  R20: 'Main member not available for the rider benefits',
+  R21: 'Invalid age of party for the rider benefits',
+  R22: 'Consumer not allowed for the rider benefits',
+  R23: 'Invalid age of minor party for the family package',
+  R24: 'Main member not available for the immediate family package',
+  R25: 'Consumer not allowed for the immediate family package',
+};
+
+/**
+ * Extract the key premium fields from the raw Nedbank oLife response structure.
+ * Returns safe defaults (0 / empty string) when a field is missing.
+ */
+function parseNedbankQuoteResponse(raw: any): ParsedQuoteData {
+  const resultCode: string = raw?.resultSet?.resultCode ?? '';
+  const resultDescription: string = raw?.resultSet?.resultDescription ?? '';
+
+  const oLifeEntry = raw?.oLife?.[0] ?? {};
+  const holding = oLifeEntry?.holding?.[0] ?? {};
+  const policy = holding?.policy?.[0] ?? {};
+  const integrator = holding?.integrator?.[0] ?? {};
+  const policyProduct = oLifeEntry?.policyProduct?.[0] ?? {};
+
+  const rawCoverages: any[] = policy?.life?.coverage ?? [];
+  const coverages = rawCoverages.map((c: any) => ({
+    id: c?.lifeParticipant?.[0]?.id ?? '',
+    currentAmt: Number(c?.currentAmt ?? 0),
+    modalPremAmt: Number(c?.modalPremAmt ?? 0),
+  }));
+
+  return {
+    netPremium: Number(policy?.paymentAmt ?? 0),
+    grossPremium: Number(policy?.minPremiumInitialAmt ?? 0),
+    discountAmount: Number(integrator?.integratorAmt ?? 0),
+    discountPercentage: Number(integrator?.integratorPct ?? 0),
+    adminFee: Number(policyProduct?.feeAmt ?? 0),
+    trackingId: String(policy?.applicationInfo?.trackingID ?? ''),
+    resultCode,
+    resultDescription,
+    coverages,
+    coverageCount: rawCoverages.length,
+    feeType: policyProduct?.feeType?.value ?? '',
+  };
+}
 
 const router = Router();
 
@@ -176,49 +231,104 @@ router.post('/generate-quote-for-application', wrap(async (req, res) => {
     return;
   }
 
+  // ── Family Supporter cover-cap pre-check ─────────────────────────────────
   try {
-    const answerRows = await QApplications.getApplicationAnswers(applicationId);
-    const answers: Record<string, any> = {};
-    for (const row of answerRows) {
-      answers[row.field_key] = row.field_value;
-    }
+    const [allowedRow, coverRow, fsEnabledRow, fsAmtRow, fsPeriodRow] = await Promise.all([
+      QApplications.getScalarAnswer(applicationId, 'setup_plan.allowed_cover_amount'),
+      QApplications.getScalarAnswer(applicationId, 'setup_plan.self_cover_amount'),
+      QApplications.getScalarAnswer(applicationId, 'optional_benefits.main_family_supporter'),
+      QApplications.getScalarAnswer(applicationId, 'optional_benefits.main_family_supporter_amount'),
+      QApplications.getScalarAnswer(applicationId, 'optional_benefits.main_family_supporter_period'),
+    ]);
 
-    const idNumber = answers['personal_details.id_number'] || answers['id_number'] || '';
-    const dob = answers['personal_details.date_of_birth'] || answers['date_of_birth'] || '';
-    const gender = answers['personal_details.sex'] || answers['sex'] || 'M';
-    const coverAmount = Number(
-      answers['plan_selection.individual_cover'] ||
-      answers['plan_selection.family_cover'] ||
-      answers['individual_cover'] || 0
+    const allowedAmount = Number(allowedRow?.[0]?.field_value ?? 0);
+    const mainCover     = Number(coverRow?.[0]?.field_value ?? 0);
+    let   fsEnabled     = false;
+    try { fsEnabled = JSON.parse(fsEnabledRow?.[0]?.field_value ?? 'false'); } catch { /* ignore */ }
+
+    if (allowedAmount > 0 && fsEnabled) {
+      let monthly = 0;
+      let months  = 0;
+      try { monthly = Number(JSON.parse(fsAmtRow?.[0]?.field_value ?? '0')); } catch { /* ignore */ }
+      try { months  = Number(String(JSON.parse(fsPeriodRow?.[0]?.field_value ?? '"0"')).split('_')[0]); } catch { /* ignore */ }
+
+      const fsTotal = monthly * months;
+      if (fsTotal > 0 && mainCover + fsTotal > allowedAmount) {
+        res.status(422).json({
+          error: 'fs_benefit_exceeds_cover_limit',
+          resultDescription: `Total policy value (N$${(mainCover + fsTotal).toLocaleString()}) exceeds your allowed cover of N$${allowedAmount.toLocaleString()}. Remove or reduce the Family Supporter benefit.`,
+        });
+        return;
+      }
+    }
+  } catch (fsCheckErr) {
+    logger.warn('[GenerateQuote] FS cover-cap pre-check failed, proceeding', {
+      applicationId,
+      error: (fsCheckErr as Error).message,
+    });
+  }
+
+  try {
+    // Use the programmatic payload builder for complete OLifE structure
+    const rawResponse = await funeralInsuranceService.generateQuoteForApplication(
+      applicationId,
+      productCode,
+      (req as any).user?.eclipse_code || (req as any).user?.agent_code
     );
 
-    const age = dob ? Math.floor(
-      (Date.now() - new Date(dob).getTime()) / (365.25 * 24 * 60 * 60 * 1000)
-    ) : 30;
+    // Parse key premium fields out of the raw Nedbank oLife structure
+    const parsed = parseNedbankQuoteResponse(rawResponse);
 
-    const payload: any = {
-      mainMember: {
-        idNumber,
-        dateOfBirth: dob,
-        age,
-        gender,
-        coverAmount,
-        title: answers['personal_details.title'] || answers['title'],
-        firstName: answers['personal_details.first_name'] || answers['first_name'],
-        lastName: answers['personal_details.last_name'] || answers['last_name'],
-      },
-    };
+    // Treat any non-R00 result as a business error — validation errors (IBRVAL),
+    // reference mismatches (R01), etc. should surface as 422, not as a silent
+    // zero-premium success response.
+    if (parsed.resultCode !== 'R00') {
+      logger.warn('[GenerateQuote] Nedbank returned non-success result', {
+        applicationId,
+        resultCode: parsed.resultCode,
+        resultDescription: parsed.resultDescription,
+      });
+      res.status(422).json({
+        error: 'quote_failed',
+        resultCode: parsed.resultCode,
+        resultDescription: NEDBANK_RESULT_DESCRIPTIONS[parsed.resultCode] ?? parsed.resultDescription,
+        details: (rawResponse as any)?.metadata?.validationErrors ?? [],
+      });
+      return;
+    }
 
-    const quoteResponse = await funeralInsuranceService.generateQuote(productCode, payload);
+    // Persist parsed values as application answers so the review_quote
+    // section is pre-filled when the form re-renders.
+    try {
+      await withTransaction(async (runner) => {
+        // Numeric fields are stored as raw numbers (e.g. "11.25") so JSON.parse loads
+        // them back as numbers — matching their "numeric" schema type.
+        // String fields must be wrapped with JSON.stringify (e.g. '"11"') so JSON.parse
+        // returns a string — matching their "text" schema type.
+        const answerPairs: Array<[string, string]> = [
+          ['review_quote.total_premium',       String(parsed.netPremium)],
+          ['review_quote.gross_premium',        String(parsed.grossPremium)],
+          ['review_quote.discount_amount',      String(parsed.discountAmount)],
+          ['review_quote.discount_percentage',  JSON.stringify(String(parsed.discountPercentage))],
+          ['review_quote.admin_fee',            String(parsed.adminFee)],
+          ['review_quote.tracking_id',          JSON.stringify(parsed.trackingId)],
+        ];
+        for (const [key, value] of answerPairs) {
+          await QApplications.upsertScalarAnswer(applicationId, key, value, runner);
+        }
+      });
+    } catch (e) {
+      logger.warn('[GenerateQuote] Failed to save review_quote answers', { error: (e as Error).message });
+    }
 
-    // Store quote ref in api_metadata (merge with existing, best-effort)
+    // Save trackingId + summary into api_metadata (used by issue-policy-for-application)
     try {
       const metaRows = await QApplications.getApplicationMetadata(applicationId);
       const existing = metaRows?.[0]?.api_metadata ? JSON.parse(metaRows[0].api_metadata) : {};
       await QApplications.updateApplicationMetadata(applicationId, {
         ...existing,
-        quoteReferenceNumber: quoteResponse.quoteReferenceNumber,
-        premiumAmount: quoteResponse.premiumAmount,
+        trackingID: parsed.trackingId,
+        netPremium: parsed.netPremium,
         quotedAt: new Date().toISOString(),
       }, false);
     } catch (e) {
@@ -227,11 +337,11 @@ router.post('/generate-quote-for-application', wrap(async (req, res) => {
 
     logger.info('[GenerateQuote] Quote generated', {
       applicationId,
-      quoteRef: quoteResponse.quoteReferenceNumber,
-      premium: quoteResponse.premiumAmount,
+      trackingId: parsed.trackingId,
+      netPremium: parsed.netPremium,
     });
 
-    res.json(quoteResponse);
+    res.json(parsed);
   } catch (err) {
     const apiErr = handleNedbankError(err);
     res.status(apiErr.statusCode).json(apiErr);
@@ -248,143 +358,54 @@ router.post('/issue-policy-for-application', wrap(async (req, res) => {
   }
 
   try {
-    const answerRows = await QApplications.getApplicationAnswers(applicationId);
-    const answers: Record<string, any> = {};
-    for (const row of answerRows) {
-      answers[row.field_key] = row.field_value;
-    }
+    const policyResponse = await funeralInsuranceService.issuePolicyProgrammatic(applicationId, productCode);
 
-    // Read quote ref from api_metadata
-    const metaRows = await QApplications.getApplicationMetadata(applicationId);
-    const metadata = metaRows?.[0]?.api_metadata ? JSON.parse(metaRows[0].api_metadata) : {};
-    const quoteRef = metadata.quoteReferenceNumber;
+    // Treat any non-R00 result as a business error — same pattern as generate-quote-for-application.
+    const resultCode: string =
+      (policyResponse as any)?.resultSet?.resultCode ??
+      (policyResponse as any)?.resultCode ??
+      '';
+    const resultDescription: string =
+      (policyResponse as any)?.resultSet?.resultDescription ??
+      (policyResponse as any)?.resultDescription ??
+      '';
 
-    if (!quoteRef) {
-      res.status(400).json({ error: 'No quote reference found. Generate a quote first.' });
+    if (resultCode && resultCode !== 'R00') {
+      logger.warn('[IssuePolicy] Nedbank returned non-success result', {
+        applicationId,
+        resultCode,
+        resultDescription,
+      });
+      res.status(422).json({
+        error: 'policy_issue_failed',
+        resultCode,
+        resultDescription: NEDBANK_RESULT_DESCRIPTIONS[resultCode] ?? resultDescription,
+        details: (policyResponse as any)?.metadata?.validationErrors ?? [],
+      });
       return;
     }
 
-    // ── Helper: compute age in whole years from a YYYY-MM-DD string ──
-    const computeAge = (dob: string | undefined): number => {
-      if (!dob) return 30;
-      const ms = Date.now() - new Date(dob).getTime();
-      return Math.max(0, Math.floor(ms / (365.25 * 24 * 60 * 60 * 1000)));
-    };
-
-    // ── Helper: first future date whose day-of-month matches debitDay ──
-    const nextOccurrenceOf = (day: number): string => {
-      const now = new Date();
-      const candidate = new Date(now.getFullYear(), now.getMonth(), day);
-      if (candidate <= now) candidate.setMonth(candidate.getMonth() + 1);
-      return candidate.toISOString().split('T')[0] as string;
-    };
-
-    // ── Main member ──────────────────────────────────────────────────────────
-    const idNumber = answers['personal_details.id_number'] || answers['id_number'] || '';
-    const dob = answers['personal_details.date_of_birth'] || answers['date_of_birth'] || '';
-    const gender = answers['personal_details.sex'] || answers['sex'] || 'M';
-    const coverAmount = Number(
-      answers['setup_plan.self_cover_amount'] ||
-      answers['plan_selection.individual_cover'] ||
-      answers['plan_selection.family_cover'] ||
-      answers['individual_cover'] || 0
-    );
-    const age = computeAge(dob);
-
-    const mainMember = {
-      idNumber,
-      dateOfBirth: dob,
-      age,
-      gender,
-      coverAmount,
-      title: answers['personal_details.title'] || answers['title'],
-      firstName: answers['personal_details.first_name'] || answers['first_name'],
-      lastName: answers['personal_details.last_name'] || answers['last_name'],
-    };
-
-    // ── Policy owner (same person as main member for this product) ──────────
-    const policyOwner = {
-      idNumber,
-      title: answers['personal_details.title'] || answers['title'],
-      firstName: answers['personal_details.first_name'] || answers['first_name'],
-      lastName: answers['personal_details.last_name'] || answers['last_name'],
-      dateOfBirth: dob,
-      gender,
-      contactNumber: answers['contact_details.cell_phone'] || answers['cell_phone'],
-      emailAddress: answers['email_confirmation.email_address'] || answers['email_address'],
-    };
-
-    // ── Dependants — read from saved section rows ────────────────────────────
-    const depRows =
-      (await QApplications.getApplicationSection(applicationId, 'dependants')) ||
-      (await QApplications.getApplicationSection(applicationId, 'children'));
-
-    const dependents = depRows.map((dep: any) => ({
-      idNumber: dep.id_number,
-      firstName: dep.first_name || dep.name,
-      lastName: dep.surname,
-      dateOfBirth: dep.date_of_birth,
-      age: computeAge(dep.date_of_birth),
-      gender: dep.gender,
-      relationshipType: dep.relationship_to_you || dep.relationship,
-      coverAmount: Number(dep.cover_amount || 0),
-    }));
-
-    // ── Bank details ─────────────────────────────────────────────────────────
-    const bankDetails = {
-      bankName:
-        answers['payment.bank'] ||
-        answers['debit_order.other_bank_name'] ||
-        answers['debit_order.bank'],
-      accountNumber:
-        answers['payment.account_number'] ||
-        answers['debit_order.other_bank_account_number'] ||
-        answers['debit_order.nedbank_account_number'],
-      accountType: answers['payment.account_type'] || 'Current',
-      branchCode: answers['payment.branch'] || '',
-    };
-
-    // ── Debit order ──────────────────────────────────────────────────────────
-    const debitDay = Number(
-      answers['payment.deduction_date'] ||
-      answers['debit_order.payment_date'] ||
-      1
-    );
-    const debitOrder = {
-      debitDay,
-      commencementDate: nextOccurrenceOf(debitDay),
-    };
-
-    const payload: any = {
-      quoteReferenceNumber: quoteRef,
-      consentTracked: true,
-      mainMember,
-      policyOwner,
-      ...(dependents.length > 0 ? { dependents } : {}),
-      bankDetails,
-      debitOrder,
-    };
-
-    const policyResponse = await funeralInsuranceService.issuePolicy(productCode, payload);
-
-    // Persist policy number in metadata (merge with existing)
+    // Persist policy details in metadata (merge with existing)
     try {
+      const metaRows = await QApplications.getApplicationMetadata(applicationId);
+      const metadata = metaRows?.[0]?.api_metadata ? JSON.parse(metaRows[0].api_metadata) : {};
       await QApplications.updateApplicationMetadata(applicationId, {
         ...metadata,
-        policyNumber: policyResponse.policyNumber,
-        policyStatus: policyResponse.status,
+        policyNumber: (policyResponse as any).policyNumber,
+        policyStatus: (policyResponse as any).status,
         issuedAt: new Date().toISOString(),
-        ...(policyResponse.rejectionReasonCode ? { rejectionReasonCode: policyResponse.rejectionReasonCode } : {}),
-        ...(policyResponse.rejectionReasonDescription ? { rejectionReasonDescription: policyResponse.rejectionReasonDescription } : {}),
+        resultCode,
+        resultDescription,
+        ...((policyResponse as any).rejectionReasonCode ? { rejectionReasonCode: (policyResponse as any).rejectionReasonCode } : {}),
+        ...((policyResponse as any).rejectionReasonDescription ? { rejectionReasonDescription: (policyResponse as any).rejectionReasonDescription } : {}),
       }, false);
     } catch (e) {
       logger.warn('[IssuePolicy] Failed to persist policy metadata', { error: (e as Error).message });
     }
 
-    logger.info('[IssuePolicy] Policy issued', {
+    logger.info('[IssuePolicy] Policy issued successfully', {
       applicationId,
-      policyNumber: policyResponse.policyNumber,
-      status: policyResponse.status,
+      resultCode,
     });
 
     res.json(policyResponse);
@@ -425,6 +446,76 @@ router.post('/client-lookup', wrap(async (req, res) => {
   } catch (err) {
     logger.warn('[ClientLookup] ICON API error — treating as new client', { error: (err as Error).message });
     res.json({ isExistingClient: false, error: 'ICON service unavailable' } as ClientLookupResult);
+  }
+}));
+
+// ── 16. Consumer Cover Check ──
+router.post('/consumer-cover-check', wrap(async (req, res) => {
+  const { applicationId, idNumber: directIdNumber } = req.body as {
+    applicationId?: number;
+    idNumber?: string;
+  };
+
+  let idNumber: string;
+
+  if (directIdNumber) {
+    idNumber = String(directIdNumber).trim();
+    if (!idNumber) {
+      res.status(400).json({ error: 'idNumber is required' });
+      return;
+    }
+  } else if (applicationId) {
+    try {
+      const appRows = await QApplications.getApplicationOwnership(applicationId);
+      const userId = appRows?.[0]?.user_id;
+      if (!userId) {
+        res.status(404).json({ error: 'Application not found' });
+        return;
+      }
+
+      const identityRows = await QIdentities.getIdentityDetailsByUserId(userId);
+      const resolvedId: string = identityRows?.[0]?.id_number;
+      if (!resolvedId) {
+        res.status(404).json({ error: 'Client identity not found for this application' });
+        return;
+      }
+      idNumber = resolvedId;
+    } catch (err) {
+      const apiErr = handleNedbankError(err);
+      res.status(apiErr.statusCode).json(apiErr);
+      return;
+    }
+  } else {
+    res.status(400).json({ error: 'applicationId or idNumber is required' });
+    return;
+  }
+
+  try {
+    const epcProductId = funeralInsuranceService.getProductConfig().epcProductIdTcs;
+    const raw = await funeralInsuranceService.getConsumerCoverAmountDetails(epcProductId, [idNumber]);
+
+    const resultCode: string = raw?.resultSet?.resultCode ?? '';
+    const resultDescription: string = raw?.resultSet?.resultDescription ?? '';
+
+    const item = raw?.data?.[0];
+    const details = item?.allowedcoveramountdetails;
+
+    if (!details) {
+      res.status(422).json({ error: 'cover_check_failed', resultCode, resultDescription });
+      return;
+    }
+
+    res.json({
+      existingAmount:  Number(details.existingcoveramount  ?? 0),
+      allowedAmount:   Number(details.allowedcoveramount   ?? 0),
+      maxAmount:       Number(details.maxallowedcoveramount ?? 0),
+      minAmount:       Number(details.minallowedcoveramount ?? 0),
+      resultCode,
+      resultDescription,
+    });
+  } catch (err) {
+    const apiErr = handleNedbankError(err);
+    res.status(apiErr.statusCode).json(apiErr);
   }
 }));
 

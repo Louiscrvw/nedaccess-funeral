@@ -722,6 +722,22 @@ export async function upsertScalarAnswer(
 }
 
 /**
+ * Delete a single scalar answer row.
+ * Called by the hidden-field cleanup after visibility re-evaluation.
+ */
+export async function deleteScalarAnswer(
+	applicationId: number | string,
+	fieldKey: string,
+	runner: QueryRunner
+): Promise<void> {
+	await runQuery<any>(
+		'DELETE FROM application_answers WHERE application_id=@0 AND field_key=@1',
+		[applicationId, fieldKey],
+		runner
+	);
+}
+
+/**
  * Get application by ID with status
  * @param applicationId - Application ID
  * @returns Application row with id and status
@@ -739,12 +755,14 @@ export async function getApplicationByIdWithStatus(applicationId: number | strin
 /**
  * Get application answers
  * @param applicationId - Application ID
+ * @param runner - Optional query runner (pass to read uncommitted in-transaction writes)
  * @returns Array of answer rows with field_key and field_value
  */
-export async function getApplicationAnswers(applicationId: number | string) {
+export async function getApplicationAnswers(applicationId: number | string, runner?: QueryRunner) {
 	return runQuery<any>(
 		'SELECT field_key, field_value FROM application_answers WHERE application_id = @0',
-		[applicationId]
+		[applicationId],
+		runner
 	);
 }
 

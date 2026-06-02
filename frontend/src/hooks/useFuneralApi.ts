@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FuneralApi } from '../lib/api';
+import { FuneralApi, LookupsApi } from '../lib/api';
 import logger from '../lib/logger';
 
 /** Returns true only for the two Nedbank MyCover funeral products. */
@@ -29,7 +29,16 @@ export interface UseFuneralApiOptions {
   selectedProduct: { key: string } | null;
   currentSectionIndex: number;
   visibleSections: any[];
+  sectionDataMap?: Record<string, any[]>;
   showError: (title: string, message: string) => void;
+  onFieldChange?: (key: string, value: any) => void;
+}
+
+export interface ConsumerCoverConstraints {
+  existingAmount: number;
+  minAmount: number;
+  maxAmount: number;
+  allowedAmount: number;
 }
 
 export interface UseFuneralApiReturn {
@@ -42,6 +51,17 @@ export interface UseFuneralApiReturn {
   funeralMaxDependentsLoading: boolean;
   funeralPolicySections: any[] | null;
   funeralDependentErrors: string[];
+  funeralQuoteLoading: boolean;
+  funeralQuoteError: string | null;
+
+  // Consumer cover check (BYO / funeral_cover_tcs only)
+  consumerCoverCheckLoading: boolean;
+  consumerCoverCheckError: string | null;
+  consumerCoverConstraints: ConsumerCoverConstraints | null;
+  retryConsumerCoverCheck: () => void;
+
+  // Per-category max allowed counts from Nedbank DependentList (e.g. { Spouse: 1, Child: 7 })
+  funeralCategoryLimits: Record<string, number>;
 
   // Consent field keys used in JSX onClick
   FUNERAL_EDUCATION_CONSENT_KEY: string;
@@ -54,11 +74,77 @@ export interface UseFuneralApiReturn {
     editIndex?: number | null,
   ) => Promise<string | null>;
 
+  // Fetches valid relationship types from Nedbank for a given category + DOB + gender.
+  // Called from the repeater when those three fields are all filled.
+  fetchDependantRelationTypes: (params: {
+    category: string;
+    dob: string;
+    gender: string;
+  }) => Promise<Array<{ code: string; description: string }> | { error: string } | null>;
+
+  // Returns hardcoded family package relationship types filtered by gender.
+  // Spouse (max 1) and Child (max 5) only — no API call needed.
+  fetchFamilyPackageRelationTypes: (params: {
+    category: string;
+    dob: string;
+    gender: string;
+  }) => Promise<Array<{ code: string; description: string }> | { error: string } | null>;
+
+  // Computed max items for the dependants repeater, accounting for the shared pool.
+  regularDependantsMaxItems: number | null;
+
+  // Family package cover amount range from Nedbank (FamilyPackage CategoryType).
+  familyPackageCoverRange: { min: number; max: number } | null;
+  familyPackageCoverRangeLoading: boolean;
+
+  // Available slots remaining across all dependants + family package members.
+  familyPackageAvailableSlots: number | null;
+
   // Called in handleFieldChange when a signature field is completed
   trackFuneralConsent: (idNumber: string) => void;
 
   // Called in confirmSubmit; returns true = proceed, false = block (rejected policy)
   issueFuneralPolicy: () => Promise<boolean>;
+}
+
+// ── Exported standalone utilities ────────────────────────────────────────────
+// These are pure functions extracted from the hook so they can be imported
+// directly by components that need them outside of hook context.
+
+/** Maps a form gender value ('M', 'F', 'MALE', 'FEMALE', etc.) to the
+ *  Nedbank DependentList genderCode (1=MALE, 2=FEMALE, 3=NOTSPECIFIED, 4=OTHER). */
+export function mapGenderToNedbankCode(g: any): '1' | '2' | '3' | '4' | null {
+  if (!g) return null;
+  const s = String(g).trim().toUpperCase();
+  if (s === 'M' || s === 'MALE') return '1';
+  if (s === 'F' || s === 'FEMALE') return '2';
+  return null;
+}
+
+/** Maps a dependent row's category/relationship_to_you field to the
+ *  capitalised Nedbank category string expected by the DependentList API. */
+export function mapCategoryToNedbank(raw: any): string | null {
+  if (!raw) return null;
+  const NEDBANK_CATEGORY_MAP: Record<string, string> = {
+    spouse: 'Spouse',
+    child: 'Child',
+    parent: 'Parent',
+    grandparent: 'Grandparent',
+    relatives: 'Relatives',
+    sibling: 'Sibling',
+    cousin: 'Cousin',
+    domestic_worker: 'DomesticWorker',
+  };
+  const key = String(raw).toLowerCase();
+  return NEDBANK_CATEGORY_MAP[key] ?? String(raw);
+}
+
+/** Calculates age in whole years from an ISO date-of-birth string. */
+export function calculateAgeFromDob(dob: string | undefined): number | null {
+  if (!dob) return null;
+  const d = new Date(dob);
+  if (Number.isNaN(d.getTime())) return null;
+  return Math.floor((Date.now() - d.getTime()) / (365.25 * 24 * 60 * 60 * 1000));
 }
 
 // ── Hook ─────────────────────────────────────────────────────────────────────
@@ -72,7 +158,9 @@ export function useFuneralApi({
   selectedProduct,
   currentSectionIndex,
   visibleSections,
+  sectionDataMap,
   showError,
+  onFieldChange,
 }: UseFuneralApiOptions): UseFuneralApiReturn {
   const pk = formSchema?.productKey || selectedProduct?.key || productKey;
   const active = isFuneralApiProduct(pk);
@@ -108,10 +196,30 @@ export function useFuneralApi({
   const [funeralEducation, setFuneralEducation] = useState<any | null>(null);
   const [funeralEducationLoading, setFuneralEducationLoading] = useState<boolean>(false);
   const [funeralDependentErrors, setFuneralDependentErrors] = useState<string[]>([]);
+  const [funeralCategoryLimits, setFuneralCategoryLimits] = useState<Record<string, number>>({});
+  const [funeralQuoteLoading, setFuneralQuoteLoading] = useState<boolean>(false);
+  const [funeralQuoteError, setFuneralQuoteError] = useState<string | null>(null);
+
+  const [consumerCoverConstraints, setConsumerCoverConstraints] = useState<{
+    existingAmount: number;
+    minAmount: number;
+    maxAmount: number;
+    allowedAmount: number;
+  } | null>(null);
+  const [consumerCoverCheckLoading, setConsumerCoverCheckLoading] = useState<boolean>(false);
+  const [consumerCoverCheckError, setConsumerCoverCheckError] = useState<string | null>(null);
+
+  const [familyPackageCoverRange, setFamilyPackageCoverRange] = useState<{ min: number; max: number } | null>(null);
+  const [familyPackageCoverRangeLoading, setFamilyPackageCoverRangeLoading] = useState<boolean>(false);
+
   // ── Refs (prevent duplicate fetches) ────────────────────────────────────
   const funeralEducationFetchedRef = useRef<boolean>(false);
   const funeralPolicySectionFetchedRef = useRef<string | null>(null);
   const funeralMaxDepsFetchKeyRef = useRef<string | null>(null);
+  // Tracks the applicationId for which a quote has already been fetched this session
+  const funeralQuoteFetchedRef = useRef<number | null>(null);
+  // Tracks the applicationId for which a consumer cover check has been fetched this session
+  const consumerCoverFetchedRef = useRef<number | null>(null);
 
   // ── Education consent keys ───────────────────────────────────────────────
   // TCS stores under setup_plan.*; Fixed (no setup_plan) stores under privacy_consent.*.
@@ -136,16 +244,16 @@ export function useFuneralApi({
   );
 
   // ── funeralQuoteGateActive ────────────────────────────────────────────────
-  // Blocks navigation away from review_quote when the agent has not confirmed
-  // that the client can afford the premiums (accept_tcs !== true).
+  // Blocks navigation away from review_quote while the quote is loading OR
+  // when the agent has not confirmed the client can afford the premiums.
   const funeralQuoteGateActive = useMemo(() => {
     if (!active) return false;
     const onReviewQuote = visibleSections[currentSectionIndex]?.key === 'review_quote';
     if (!onReviewQuote) return false;
-    return formData?.['review_quote.accept_tcs'] !== true;
-  }, [active, currentSectionIndex, visibleSections, formData]);
+    return funeralQuoteLoading || !!funeralQuoteError || formData?.['review_quote.accept_tcs'] !== true;
+  }, [active, currentSectionIndex, visibleSections, formData, funeralQuoteLoading, funeralQuoteError]);
 
-  // ── Utility callbacks ────────────────────────────────────────────────────
+  // ── Utility callbacks (delegate to module-level exported fns) ───────────
 
   const mapGenderFieldToNedbankCode = useCallback((g: any): 'M' | 'F' | null => {
     if (!g) return null;
@@ -156,10 +264,7 @@ export function useFuneralApi({
   }, []);
 
   const ageFromDob = useCallback((dob: string | undefined): number | null => {
-    if (!dob) return null;
-    const d = new Date(dob);
-    if (Number.isNaN(d.getTime())) return null;
-    return Math.floor((Date.now() - d.getTime()) / (365.25 * 24 * 60 * 60 * 1000));
+    return calculateAgeFromDob(dob);
   }, []);
 
   const mapRowCategoryToNedbank = useCallback((row: any): string | null => {
@@ -168,19 +273,7 @@ export function useFuneralApi({
       row?.category_restricted ||
       row?.category ||
       row?.relationship_to_you;
-    if (!raw) return null;
-    const NEDBANK_CATEGORY_MAP: Record<string, string> = {
-      spouse: 'Spouse',
-      child: 'Child',
-      parent: 'Parent',
-      grandparent: 'Grandparent',
-      relatives: 'Relatives',
-      sibling: 'Sibling',
-      cousin: 'Cousin',
-      domestic_worker: 'DomesticWorker',
-    };
-    const key = String(raw).toLowerCase();
-    return NEDBANK_CATEGORY_MAP[key] ?? String(raw);
+    return mapCategoryToNedbank(raw);
   }, []);
 
   // ── 3a. EducationContent — once when form step opens ────────────────────
@@ -222,8 +315,10 @@ export function useFuneralApi({
   }, [isOnFormStep, applicationId, active]);
 
   // ── 3b. PolicySectionCount — once when client ID number is available ────
+  // Not applicable to BYO (funeral_cover_tcs) — ID is looked up server-side for that product.
   useEffect(() => {
     if (!isOnFormStep || !applicationId || !active) return;
+    if (pk === 'funeral_cover_tcs') return;
 
     const idNumber = formData?.['personal_details.id_number'] || formData?.['id_number'];
     if (!idNumber) return;
@@ -249,30 +344,84 @@ export function useFuneralApi({
     isOnFormStep,
     applicationId,
     active,
+    pk,
     formData?.['personal_details.id_number'],
     formData?.['id_number'],
   ]);
 
+  // ── 3e. Consumer Cover Check — BYO only, fires once on form open ────────
+  // Fetches the client's existing Nedbank funeral cover and allowed additional
+  // cover range from the backend (which looks up the ID number server-side).
+  useEffect(() => {
+    if (!isOnFormStep || !applicationId || pk !== 'funeral_cover_tcs') return;
+    if (consumerCoverFetchedRef.current === applicationId) return;
+    consumerCoverFetchedRef.current = applicationId;
+
+    let cancelled = false;
+    setConsumerCoverCheckLoading(true);
+    setConsumerCoverCheckError(null);
+
+    FuneralApi.consumerCoverCheck(applicationId)
+      .then(({ data }) => {
+        if (!cancelled) {
+          setConsumerCoverConstraints({
+            existingAmount: data.existingAmount,
+            minAmount:      data.minAmount,
+            maxAmount:      data.maxAmount,
+            allowedAmount:  data.allowedAmount,
+          });
+          if (onFieldChange) {
+            onFieldChange('setup_plan.allowed_cover_amount', data.allowedAmount);
+          }
+          logger.info('FUNERAL_API', 'ConsumerCoverCheck loaded', {
+            existingAmount: data.existingAmount,
+            allowedAmount:  data.allowedAmount,
+          });
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          consumerCoverFetchedRef.current = null; // allow retry
+          const msg =
+            err?.response?.data?.error ||
+            err?.response?.data?.resultDescription ||
+            err?.message ||
+            'Cover limit check failed';
+          setConsumerCoverCheckError(msg);
+          logger.warn('FUNERAL_API', 'ConsumerCoverCheck failed', { error: msg });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setConsumerCoverCheckLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnFormStep, applicationId, pk]);
+
   // ── 3d. MaximumDependents — when navigating to dependants/children section ──
+  // ── 3b. Post-step-1 fetch: MaximumDependents + FamilyPackage CoverAmountRanges ──
+  // Fires as soon as cover_plan is set (after the user completes setup_plan).
+  // Both results are needed before the user reaches the dependants or family_packages sections.
   useEffect(() => {
     if (!isOnFormStep || !applicationId || !active) return;
-
-    const currentSection = visibleSections?.[currentSectionIndex];
-    const sectionKey = currentSection?.key;
-    if (sectionKey !== 'dependants' && sectionKey !== 'children') return;
 
     const coverPlan =
       formData?.['setup_plan.cover_plan'] || formData?.['package_selection.package_type'];
     if (!coverPlan) return;
 
+    const mainCoverAmount = Number(formData?.['setup_plan.self_cover_amount'] || 0);
     const isMMCovered = coverPlan !== 'dependants_only';
-    const fetchKey = `${pk}|${epcProductId}|${coverPlan}|${isMMCovered}`;
+    const fetchKey = `${pk}|${epcProductId}|${coverPlan}|${isMMCovered}|${mainCoverAmount}`;
     if (funeralMaxDepsFetchKeyRef.current === fetchKey) return;
     funeralMaxDepsFetchKeyRef.current = fetchKey;
 
     let cancelled = false;
     setFuneralMaxDependentsLoading(true);
-    FuneralApi.maximumDependents(epcProductId, isMMCovered)
+    setFamilyPackageCoverRangeLoading(true);
+
+    const maxDepsPromise = FuneralApi.maximumDependents(epcProductId, isMMCovered)
       .then(({ data }) => {
         if (cancelled) return;
         const max = data?.maximumDependents ?? data?.data ?? null;
@@ -282,9 +431,34 @@ export function useFuneralApi({
         }
       })
       .catch(() => { /* non-blocking */ })
-      .finally(() => {
-        setFuneralMaxDependentsLoading(false);
-      });
+      .finally(() => { if (!cancelled) setFuneralMaxDependentsLoading(false); });
+
+    // Only fetch FamilyPackage cover range when main member is covered and amount is known
+    const coverRangePromise = (isMMCovered && mainCoverAmount > 0)
+      ? FuneralApi.coverAmountRanges(epcProductId, {
+          CategoryType: ['FamilyPackage'],
+          mainMemberCoverAmount: mainCoverAmount,
+        })
+          .then(({ data }) => {
+            if (cancelled) return;
+            const ranges: any[] = data?.coverAmountRanges ?? data?.data ?? [];
+            const entry = ranges.find((r: any) =>
+              String(r.dependentType ?? r.categoryType ?? '').toLowerCase() === 'familypackage'
+            );
+            if (entry) {
+              setFamilyPackageCoverRange({
+                min: Number(entry.minCoverAmount ?? entry.minimumCoverAmount ?? 1000),
+                max: Number(entry.maxCoverAmount ?? entry.maximumCoverAmount ?? mainCoverAmount),
+              });
+              logger.info('FUNERAL_API', 'FamilyPackage cover range loaded', { entry });
+            }
+          })
+          .catch(() => { /* non-blocking */ })
+          .finally(() => { if (!cancelled) setFamilyPackageCoverRangeLoading(false); })
+      : Promise.resolve().then(() => { if (!cancelled) setFamilyPackageCoverRangeLoading(false); });
+
+    void maxDepsPromise;
+    void coverRangePromise;
 
     return () => {
       cancelled = true;
@@ -295,10 +469,9 @@ export function useFuneralApi({
     active,
     pk,
     epcProductId,
-    currentSectionIndex,
-    visibleSections,
     formData?.['setup_plan.cover_plan'],
     formData?.['package_selection.package_type'],
+    formData?.['setup_plan.self_cover_amount'],
   ]);
 
   // ── 3c. RejectionReasons — lazy, on demand ───────────────────────────────
@@ -315,6 +488,13 @@ export function useFuneralApi({
   }, [funeralRejectionReasons]);
 
 
+  // ── retryConsumerCoverCheck ──────────────────────────────────────────────
+  const retryConsumerCoverCheck = useCallback(() => {
+    consumerCoverFetchedRef.current = null;
+    setConsumerCoverCheckError(null);
+    setConsumerCoverConstraints(null);
+  }, []);
+
   // ── trackFuneralConsent ──────────────────────────────────────────────────
   const trackFuneralConsent = useCallback(
     (idNumber: string) => {
@@ -327,6 +507,139 @@ export function useFuneralApi({
     },
     [active, epcProductId]
   );
+
+  // ── fetchDependantRelationTypes ──────────────────────────────────────────
+  /**
+   * Calls Nedbank DependentList for the given category + DOB + gender.
+   * Returns the array of valid relationship types ({ code, description }), or null on failure.
+   * Also caches maxCountsAllowed per category in funeralCategoryLimits state.
+   */
+  const fetchDependantRelationTypes = useCallback(async ({
+    category,
+    dob,
+    gender,
+  }: {
+    category: string;
+    dob: string;
+    gender: string;
+  }): Promise<Array<{ code: string; description: string }> | { error: string } | null> => {
+    if (!active) return null;
+
+    const nedbankCategory = mapCategoryToNedbank(category);
+    const rawAge = calculateAgeFromDob(dob);
+    const genderCode = mapGenderToNedbankCode(gender);
+
+    if (!nedbankCategory || rawAge == null || !genderCode) return null;
+
+    // Domestic workers have no sub-relation types from the API — return the
+    // single hardcoded option and skip the network call entirely.
+    if (nedbankCategory === 'DomesticWorker') {
+      return [{ code: '4', description: 'Domestic Worker' }];
+    }
+
+    // Nedbank rejects age=0; clamp infants to 1
+    const age = Math.max(1, rawAge);
+
+    const coverPlan =
+      formData?.['setup_plan.cover_plan'] || formData?.['package_selection.package_type'];
+    const isMMCovered = coverPlan ? coverPlan !== 'dependants_only' : true;
+
+    try {
+      const { data } = await FuneralApi.dependentList({
+        productId: epcProductId,
+        age,
+        gender: genderCode,
+        category: nedbankCategory,
+        isMainMemberCovered: isMMCovered,
+      });
+
+      if (data?.resultSet?.resultCode !== 'R00') {
+        const msg = data?.resultSet?.resultDescription ?? 'No relationship types available.';
+        logger.warn('FUNERAL_API', 'fetchDependantRelationTypes non-R00', { resultSet: data?.resultSet });
+        return { error: msg };
+      }
+
+      const items: any[] = data?.data ?? [];
+
+      if (items.length === 0) {
+        const msg = data?.resultSet?.resultDescription ?? 'No dependents found for this combination.';
+        return { error: msg };
+      }
+
+      // Cache maxCountsAllowed for every category Nedbank returned
+      items.forEach((item: any) => {
+        if (item.relationCategory && item.maxCountsAllowed != null) {
+          setFuneralCategoryLimits((prev) => ({
+            ...prev,
+            [item.relationCategory]: item.maxCountsAllowed,
+          }));
+        }
+      });
+
+      // Collect all relation types from the response — Nedbank already filtered by category
+      const allRelationTypes = items.flatMap((item: any) => item.relationTypes ?? []);
+      if (allRelationTypes.length === 0) {
+        return { error: 'No relationship types available for this combination.' };
+      }
+      return allRelationTypes;
+    } catch (err: any) {
+      logger.warn('FUNERAL_API', 'fetchDependantRelationTypes failed', { error: err?.message });
+      return null;
+    }
+  }, [active, epcProductId, formData]);
+
+  // ── fetchFamilyPackageRelationTypes ─────────────────────────────────────
+  /**
+   * Returns hardcoded relationship types for family package members (Spouse and Child only).
+   * Gender-filtered — no Nedbank API call is made.
+   */
+  const FAMILY_PACKAGE_CATEGORY_LIMITS: Record<string, number> = {
+    Spouse: 1,
+    Child: 5,
+  };
+
+  const fetchFamilyPackageRelationTypes = useCallback(async ({
+    category,
+    gender,
+  }: {
+    category: string;
+    dob: string;
+    gender: string;
+  }): Promise<Array<{ code: string; description: string }> | { error: string } | null> => {
+    const categoryKey = (category ?? '').toLowerCase();
+    const genderCode = mapGenderToNedbankCode(gender);
+    if (!genderCode) return { error: 'Please select a gender first.' };
+    const genderLabel = genderCode === '1' ? 'male' : 'female';
+    const lookupCategory = `family_package_${categoryKey}_${genderLabel}`;
+    try {
+      const response = await LookupsApi.list(lookupCategory);
+      const rows: any[] = response.data ?? [];
+      if (!rows.length) return { error: 'No relationship types available for this combination.' };
+      return rows.map((r) => ({ code: String(r.value), description: r.label }));
+    } catch {
+      return { error: 'Failed to load relationship types. Please try again.' };
+    }
+  }, []);
+
+  // Shared dependant pool — family package members + regular dependants + main member (if covered)
+  // all count against the same Nedbank maximum.
+  const coverPlanForPool =
+    formData?.['setup_plan.cover_plan'] || formData?.['package_selection.package_type'];
+  const isMMCoveredForPool = coverPlanForPool ? coverPlanForPool !== 'dependants_only' : false;
+
+  const regularDependantsCount = (sectionDataMap?.['dependants'] ?? sectionDataMap?.['children'] ?? []).length;
+  const totalFamilyPackageMembersCount = (sectionDataMap?.['family_packages'] ?? [])
+    .flatMap((p: any) => p?.members ?? []).length;
+
+  const familyPackageAvailableSlots =
+    funeralMaxDependents != null
+      ? Math.max(0, funeralMaxDependents - (isMMCoveredForPool ? 1 : 0) - regularDependantsCount - totalFamilyPackageMembersCount)
+      : null;
+
+  const regularDependantsMaxItems =
+    funeralMaxDependents != null
+      ? Math.max(0, funeralMaxDependents - (isMMCoveredForPool ? 1 : 0) - totalFamilyPackageMembersCount)
+      : null;
 
   // ── validateDependantRow ─────────────────────────────────────────────────
   /**
@@ -342,10 +655,25 @@ export function useFuneralApi({
   ): Promise<string | null> => {
     if (!active) return null;
 
+    // Duplicate ID number check — runs before any API calls
+    const enteredId = String(row?.id_number ?? '').trim();
+    if (enteredId) {
+      const isDuplicate = existingRows.some((r, idx) => {
+        if (editIndex !== null && idx === editIndex) return false;
+        return String(r?.id_number ?? '').trim() === enteredId;
+      });
+      if (isDuplicate) {
+        return 'This ID number is already added as a dependant';
+      }
+    }
+
     const category = mapRowCategoryToNedbank(row);
-    const age = ageFromDob(row?.date_of_birth);
+    const rawAge = ageFromDob(row?.date_of_birth);
     const gender = mapGenderFieldToNedbankCode(row?.gender);
-    if (!category || age == null || !gender) return null;
+    if (!category || rawAge == null || !gender) return null;
+
+    // Nedbank rejects age=0; clamp infants to 1
+    const age = Math.max(1, rawAge);
 
     const coverPlan =
       formData?.['setup_plan.cover_plan'] || formData?.['package_selection.package_type'];
@@ -355,46 +683,89 @@ export function useFuneralApi({
     );
     const enteredCoverAmount = Number(row?.cover_amount ?? 0);
 
+    // ── Consumer cover check — BYO only, always blocking ────────────────────
+    // Runs before the other Nedbank calls so cover-limit errors take priority.
+    // Unlike the outer catch, failures here always block the add (never return null).
+    let consumerCoverData: { existingAmount: number; allowedAmount: number; maxAmount: number; minAmount: number } | null = null;
+    if (pk === 'funeral_cover_tcs') {
+      const dependantIdNumber = String(row?.id_number ?? '').trim();
+      if (dependantIdNumber) {
+        try {
+          const { data: coverData } = await FuneralApi.consumerCoverCheckById(dependantIdNumber);
+          consumerCoverData = coverData;
+          if (coverData.allowedAmount === 0) {
+            return `This dependant already has the maximum allowable Nedbank funeral cover of N$${coverData.maxAmount.toLocaleString()}. No additional cover can be added.`;
+          }
+          if (enteredCoverAmount > 0 && enteredCoverAmount > coverData.allowedAmount) {
+            return `This dependant already has N$${coverData.existingAmount.toLocaleString()} cover. Maximum additional cover allowed is N$${coverData.allowedAmount.toLocaleString()}.`;
+          }
+        } catch (err: any) {
+          const msg =
+            err?.response?.data?.error ||
+            err?.response?.data?.resultDescription ||
+            err?.message ||
+            'Cover limit check failed';
+          return `Unable to verify this dependant's existing cover: ${msg}. Please try again.`;
+        }
+      }
+    }
+
+    // Count existing dependants of the same category (excluding the row being edited).
+    // Used both for dependentsCount in the coverAmountRanges call and for max count validation.
+    const existingCount = existingRows.filter((r, idx) => {
+      if (editIndex !== null && idx === editIndex) return false;
+      return String(mapRowCategoryToNedbank(r) ?? '').toLowerCase() === category.toLowerCase();
+    }).length;
+
     try {
-      const [depListResp, rangesResp] = await Promise.all([
-        FuneralApi.dependentList({
-          productId: epcProductId,
-          categoryType: category,
-          age,
-          gender,
-          isMMCovered,
-        }),
-        FuneralApi.coverAmountRanges(epcProductId, {
-          categoryType: [category],
+      // DomesticWorker: DependentList API always returns R01 — skip it entirely.
+      // Only coverAmountRanges is needed for cover amount validation.
+      let rangesResp: any;
+
+      if (category === 'DomesticWorker') {
+        rangesResp = await FuneralApi.coverAmountRanges(epcProductId, {
+          CategoryType: [category],
           mainMemberCoverAmount: mmCoverAmount,
           dependentAge: age,
-          dependentsCount: 1,
-        }),
-      ]);
+          dependentsCount: existingCount,
+        });
+      } else {
+        const [depListResp, rangesRespParallel] = await Promise.all([
+          FuneralApi.dependentList({
+            productId: epcProductId,
+            age,
+            gender: mapGenderToNedbankCode(row?.gender) ?? '3',
+            category,
+            isMainMemberCovered: isMMCovered,
+          }),
+          FuneralApi.coverAmountRanges(epcProductId, {
+            CategoryType: [category],
+            mainMemberCoverAmount: mmCoverAmount,
+            dependentAge: age,
+            dependentsCount: existingCount,
+          }),
+        ]);
+        rangesResp = rangesRespParallel;
 
-      // ── dependentList: age range + max count ─────────────────────────────
-      const depResultCode = depListResp.data?.resultSet?.resultCode ?? 'R00';
-      const depResultDesc = depListResp.data?.resultSet?.resultDescription ?? '';
-      if (depResultCode !== 'R00') {
-        // Nedbank explicitly rejected this combination — surface the message
-        return depResultDesc || `${category} dependant is not valid for the entered age (${age})`;
-      }
-
-      const depItems: any[] = depListResp.data?.data ?? [];
-      const depEntry = depItems.find(
-        (e: any) => String(e.relationCategory ?? '').toLowerCase() === category.toLowerCase()
-      );
-
-      if (depEntry) {
-        if (age < depEntry.ageRangeMin || age > depEntry.ageRangeMax) {
-          return `${depEntry.relationCategory} dependant age must be between ${depEntry.ageRangeMin} and ${depEntry.ageRangeMax} years (calculated age: ${age})`;
+        // ── dependentList: age range + max count ───────────────────────────
+        const depResultCode = depListResp.data?.resultSet?.resultCode ?? 'R00';
+        const depResultDesc = depListResp.data?.resultSet?.resultDescription ?? '';
+        if (depResultCode !== 'R00') {
+          // Nedbank explicitly rejected this combination — surface the message
+          return depResultDesc || `${category} dependant is not valid for the entered age (${age})`;
         }
-        const existingCount = existingRows.filter((r, idx) => {
-          if (editIndex !== null && idx === editIndex) return false;
-          return String(mapRowCategoryToNedbank(r) ?? '').toLowerCase() === category.toLowerCase();
-        }).length;
-        if (existingCount >= depEntry.maxCountsAllowed) {
-          return `You can only add ${depEntry.maxCountsAllowed} ${depEntry.relationCategory} dependant(s)`;
+
+        // Nedbank already filtered by category — use the first returned entry
+        const depItems: any[] = depListResp.data?.data ?? [];
+        const depEntry = depItems[0];
+
+        if (depEntry) {
+          if (age < depEntry.ageRangeMin || age > depEntry.ageRangeMax) {
+            return `${depEntry.relationCategory} dependant age must be between ${depEntry.ageRangeMin} and ${depEntry.ageRangeMax} years (calculated age: ${age})`;
+          }
+          if (existingCount >= depEntry.maxCountsAllowed) {
+            return `You can only add ${depEntry.maxCountsAllowed} ${depEntry.relationCategory} dependant(s)`;
+          }
         }
       }
 
@@ -414,14 +785,21 @@ export function useFuneralApi({
         const minCover = Number(rangeEntry.minCoverAmount ?? rangeEntry.minimumCoverAmount ?? 0);
         const maxCover = Number(rangeEntry.maxCoverAmount ?? rangeEntry.maximumCoverAmount ?? Infinity);
         if (enteredCoverAmount < minCover) {
-          return `Minimum cover amount for ${category} is N$${minCover.toLocaleString()}`;
+          return `Minimum cover amount for a ${category} dependant is N$${minCover.toLocaleString()}`;
         }
         if (enteredCoverAmount > maxCover) {
-          return `Maximum cover amount for ${category} is N$${maxCover.toLocaleString()}`;
+          return `Maximum cover amount for a ${category} dependant is N$${maxCover.toLocaleString()}`;
         }
         if (enteredCoverAmount % 1000 !== 0) {
           return `Cover amount for ${category} must be in multiples of N$1,000 (e.g. N$${(Math.round(enteredCoverAmount / 1000) * 1000).toLocaleString()})`;
         }
+      }
+
+      // ── Cross-check: consumer cover allowedAmount vs range ───────────────
+      // If a consumer cover check was done, ensure cover amount doesn't exceed
+      // the remaining allowance even if it's within the product range.
+      if (consumerCoverData && enteredCoverAmount > 0 && enteredCoverAmount > consumerCoverData.allowedAmount) {
+        return `This dependant already has N$${consumerCoverData.existingAmount.toLocaleString()} cover. Maximum additional cover allowed is N$${consumerCoverData.allowedAmount.toLocaleString()}.`;
       }
 
       return null;
@@ -436,7 +814,7 @@ export function useFuneralApi({
       logger.warn('FUNERAL_API', 'validateDependantRow failed (non-blocking)', { error: err?.message });
       return null;
     }
-  }, [active, epcProductId, formData, mapRowCategoryToNedbank, ageFromDob, mapGenderFieldToNedbankCode]);
+  }, [active, pk, epcProductId, formData, mapRowCategoryToNedbank, ageFromDob, mapGenderFieldToNedbankCode]);
 
   // ── issueFuneralPolicy ───────────────────────────────────────────────────
   const issueFuneralPolicy = useCallback(async (): Promise<boolean> => {
@@ -467,13 +845,122 @@ export function useFuneralApi({
         return false;
       }
     } catch (err: any) {
-      // Non-blocking — log and allow internal submission to proceed
-      logger.warn('FUNERAL_API', 'IssuePolicy failed — proceeding with internal submission', {
+      const apiData = err?.response?.data;
+      const resultDesc: string =
+        apiData?.resultDescription ||
+        apiData?.upstream?.resultSet?.resultDescription ||
+        err?.message ||
+        'The policy could not be issued. Please try again.';
+      const ibrvalDetails: string[] = (apiData?.details ?? [])
+        .map((d: any) => [d.field, d.message].filter(Boolean).join(': '))
+        .filter(Boolean);
+      const fullMessage = ibrvalDetails.length
+        ? `${resultDesc}\n\n${ibrvalDetails.join('\n')}`
+        : resultDesc;
+      logger.warn('FUNERAL_API', 'IssuePolicy failed — blocking submission', {
         error: err?.message,
+        resultCode: apiData?.resultCode,
       });
+      showError('Policy Issue Failed', fullMessage);
+      return false;
     }
     return true;
   }, [active, applicationId, epcProductId, fetchRejectionReasonsIfNeeded, showError]);
+
+  // ── Reset quote state when leaving review_quote ──
+  // Ensures every re-entry triggers a fresh API call and clears any prior error.
+  useEffect(() => {
+    const isOnReviewQuote = visibleSections[currentSectionIndex]?.key === 'review_quote';
+    if (!isOnReviewQuote) {
+      if (funeralQuoteFetchedRef.current !== null) funeralQuoteFetchedRef.current = null;
+      if (funeralQuoteError) setFuneralQuoteError(null);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSectionIndex, visibleSections]);
+
+  // ── Quote generation — fires once when review_quote section becomes active ──
+  // Calls the backend to get Nedbank premiums, then writes the parsed values
+  // back into the form via onFieldChange so the fields pre-fill automatically.
+  useEffect(() => {
+    if (!active || !applicationId || !isOnFormStep) return;
+    if (visibleSections[currentSectionIndex]?.key !== 'review_quote') return;
+    if (funeralQuoteFetchedRef.current === applicationId) return;
+
+    funeralQuoteFetchedRef.current = applicationId;
+
+    // Immediately write fields derivable from existing formData — no API wait needed
+    if (onFieldChange) {
+      onFieldChange('review_quote.plan_label',            formData?.['setup_plan.cover_plan'] ?? '');
+      onFieldChange('review_quote.self_cover_amount_view', Number(formData?.['setup_plan.self_cover_amount'] ?? 0));
+      const depCount = sectionDataMap?.['dependants']?.length ?? 0;
+      const pkgMemberCount = (sectionDataMap?.['family_packages'] ?? [])
+        .flatMap((p: any) => p?.members ?? []).length;
+      onFieldChange('review_quote.dependants_count_view', String(depCount + pkgMemberCount));
+    }
+
+    // `stale` is set by the effect cleanup when deps change due to a re-render
+    // (e.g. onFieldChange above updating formData → visibleSections gets a new ref).
+    // We still want to reset loading when the API resolves — only skip stale
+    // *data writes* to avoid overwriting newer state.
+    let stale = false;
+    setFuneralQuoteLoading(true);
+
+    FuneralApi.generateQuoteForApplication(applicationId, epcProductId)
+      .then(({ data }) => {
+        setFuneralQuoteError(null);
+        if (onFieldChange) {
+          onFieldChange('review_quote.total_premium',        data.netPremium);
+          onFieldChange('review_quote.gross_premium',        data.grossPremium);
+          onFieldChange('review_quote.discount_amount',      data.discountAmount);
+          onFieldChange('review_quote.discount_percentage',  String(data.discountPercentage));
+          onFieldChange('review_quote.admin_fee',            data.adminFee);
+          onFieldChange('review_quote.tracking_id',          data.trackingId ?? '');
+        }
+        logger.info('FUNERAL_API', 'Quote prefilled', {
+          trackingId: data.trackingId,
+          netPremium: data.netPremium,
+        });
+      })
+      .catch((err: any) => {
+        // Do NOT check stale here — errors must always be handled regardless of
+        // re-renders caused by the pre-fill onFieldChange calls above.
+        const code = err?.response?.data?.resultCode ?? '';
+        const desc = err?.response?.data?.resultDescription ?? err?.message ?? 'Unknown error';
+        const msg = code ? `${code}: ${desc}` : desc;
+        logger.warn('FUNERAL_API', 'generateQuote failed', { error: msg });
+
+        setFuneralQuoteError(msg);
+
+        // Clear stale premium values so old data is not displayed or submitted
+        if (onFieldChange) {
+          const premiumFields = [
+            'review_quote.total_premium',
+            'review_quote.gross_premium',
+            'review_quote.discount_amount',
+            'review_quote.discount_percentage',
+            'review_quote.admin_fee',
+            'review_quote.tracking_id',
+            'review_quote.accept_tcs',
+          ];
+          premiumFields.forEach((key) => onFieldChange(key, null));
+        }
+
+        // Do NOT reset funeralQuoteFetchedRef here — the onFieldChange calls above
+        // change formData which re-triggers this effect; resetting the ref would
+        // cause an infinite retry loop. The leave-section effect resets the ref
+        // when the user navigates away, which is the correct retry trigger.
+      })
+      .finally(() => {
+        // Always reset loading — the component is still mounted even when deps
+        // cause cleanup to run.  Skipping this would leave the spinner forever.
+        setFuneralQuoteLoading(false);
+      });
+
+    return () => {
+      stale = true;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, applicationId, isOnFormStep, currentSectionIndex, visibleSections]);
 
   return {
     funeralEducation,
@@ -484,9 +971,22 @@ export function useFuneralApi({
     funeralMaxDependentsLoading,
     funeralPolicySections,
     funeralDependentErrors,
+    funeralQuoteLoading,
+    funeralQuoteError,
+    consumerCoverCheckLoading,
+    consumerCoverCheckError,
+    consumerCoverConstraints,
+    retryConsumerCoverCheck,
+    funeralCategoryLimits,
     FUNERAL_EDUCATION_CONSENT_KEY,
     FUNERAL_EDUCATION_CONSENT_AT_KEY,
     validateDependantRow,
+    fetchDependantRelationTypes,
+    fetchFamilyPackageRelationTypes,
+    regularDependantsMaxItems,
+    familyPackageCoverRange,
+    familyPackageCoverRangeLoading,
+    familyPackageAvailableSlots,
     trackFuneralConsent,
     issueFuneralPolicy,
   };

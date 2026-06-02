@@ -48,7 +48,9 @@ function zodForField(field: any): z.ZodTypeAny {
       if (typeof field.minLength === 'number') s = s.min(field.minLength);
       if (typeof field.maxLength === 'number') s = s.max(field.maxLength);
       if (typeof field.pattern === 'string') s = s.regex(new RegExp(field.pattern));
-      return s;
+      // Backend-prefilled fields (e.g. quote amounts) may arrive as numbers when
+      // the client re-sends existing answers — coerce to string before validating.
+      return z.preprocess((val) => (typeof val === 'number' ? String(val) : val), s);
     }
     case 'numeric': {
       let n = z.number();
@@ -255,6 +257,39 @@ router.put('/:id',
           for (const u of updates) {
             const val = u.value === null ? null : JSON.stringify(u.value);
             await QApplications.upsertScalarAnswer(applicationId, u.key, val, qr);
+          }
+
+          // Build the final merged answer state (existing DB answers + just-applied
+          // updates) so visibility can be evaluated against the committed picture.
+          // We pass the qr so the read sees the uncommitted writes above.
+          const existingAnswerRows = await QApplications.getApplicationAnswers(applicationId, qr);
+          const mergedAnswers: Record<string, unknown> = {};
+          for (const row of existingAnswerRows) {
+            try { mergedAnswers[row.field_key] = JSON.parse(row.field_value); }
+            catch { mergedAnswers[row.field_key] = row.field_value; }
+          }
+          for (const u of updates) {
+            if (u.value === null) delete mergedAnswers[u.key];
+            else mergedAnswers[u.key] = u.value;
+          }
+
+          // Delete any fields/sections that are now hidden due to the updates.
+          const { cleanupHiddenFields } = await import('../services/visibility');
+          const cleanup = await cleanupHiddenFields(form, mergedAnswers, applicationId, qr, roles);
+
+          if (cleanup.scalarKeys.length > 0 || cleanup.sectionKeys.length > 0) {
+            await audit({
+              actorId: req.user!.id,
+              action: 'application.fields_cleanup',
+              resourceType: 'application',
+              resourceId: String(applicationId),
+              applicationId: String(applicationId),
+              ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+              meta: {
+                removedScalarFields: cleanup.scalarKeys,
+                removedSections: cleanup.sectionKeys,
+              },
+            });
           }
 
           answersUpdated = updates.length;
