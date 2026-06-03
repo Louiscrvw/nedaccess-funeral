@@ -255,7 +255,7 @@ const NEDBANK_TCS_WIDTHS: Record<string, number> = {
   LAST_NAME:          20,
   COMPANY_NAME:       30,
   COUNTRY_OF_BIRTH:    2,
-  BIRTH_INCORP_DATE:   5,
+  BIRTH_INCORP_DATE:  10,
   TITLE:               5,
   MIDDLE_NAME:        20,
   GENDER:              1,
@@ -284,19 +284,17 @@ function padField(value: string, width: number): string {
 }
 
 /**
- * Convert a date value to an Excel serial number (days since Dec 30, 1899).
- * Excel's erroneous 1900 leap-year bug is replicated here so the numbers
- * match what Excel itself would display.
- *
- * Example: 1994-12-12 → 34680
+ * Format a date value as CCYY-MM-DD (ISO 8601 date).
+ * Example: 1994-12-12 input → "1994-12-12"
  */
-function toExcelSerial(date: unknown): string {
+function formatIsoDate(date: unknown): string {
   if (!date) return '';
   const d = date instanceof Date ? date : new Date(String(date));
   if (isNaN(d.getTime())) return '';
-  const excelEpoch = new Date(Date.UTC(1899, 11, 30)); // Dec 30, 1899
-  const serial = Math.round((d.getTime() - excelEpoch.getTime()) / 86_400_000);
-  return String(serial);
+  const y = d.getUTCFullYear().toString().padStart(4, '0');
+  const m = (d.getUTCMonth() + 1).toString().padStart(2, '0');
+  const day = d.getUTCDate().toString().padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 /** Extract first character uppercase (for single-char gender field). */
@@ -330,7 +328,7 @@ export function buildNedbankTcsRow(
     LAST_NAME:          padField(up(app['identity_last_name']),           NEDBANK_TCS_WIDTHS['LAST_NAME']!),
     COMPANY_NAME:       padField('',                                      NEDBANK_TCS_WIDTHS['COMPANY_NAME']!),
     COUNTRY_OF_BIRTH:   padField(str(app['identity_country_of_birth']),   NEDBANK_TCS_WIDTHS['COUNTRY_OF_BIRTH']!),
-    BIRTH_INCORP_DATE:  padField(toExcelSerial(app['identity_date_of_birth']), NEDBANK_TCS_WIDTHS['BIRTH_INCORP_DATE']!),
+    BIRTH_INCORP_DATE:  padField(formatIsoDate(app['identity_date_of_birth']), NEDBANK_TCS_WIDTHS['BIRTH_INCORP_DATE']!),
     TITLE:              padField(up(app['identity_title']),               NEDBANK_TCS_WIDTHS['TITLE']!),
     MIDDLE_NAME:        padField(up(app['identity_middle_name']),         NEDBANK_TCS_WIDTHS['MIDDLE_NAME']!),
     GENDER:             padField(firstCharUpper(app['identity_sex']),     NEDBANK_TCS_WIDTHS['GENDER']!),
