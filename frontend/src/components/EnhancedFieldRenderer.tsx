@@ -45,6 +45,22 @@ export interface OcrMetadata {
 }
 
 /**
+ * Resolve a relative date token (e.g. "today", "today+60") to an ISO date string.
+ * Falls through to the raw value for already-resolved ISO strings.
+ */
+function resolveRelativeDate(token: string | undefined): string | undefined {
+  if (!token) return undefined;
+  if (token === 'today') return new Date().toISOString().slice(0, 10);
+  const m = token.match(/^today\+(\d+)$/);
+  if (m) {
+    const d = new Date();
+    d.setDate(d.getDate() + parseInt(m[1], 10));
+    return d.toISOString().slice(0, 10);
+  }
+  return token;
+}
+
+/**
  * Resolve the field's user-facing guidance copy.
  * Canonical key is `helperText`; we also accept the legacy `helpText` and `help`
  * keys that exist in older product JSONs so the renderer keeps working until
@@ -272,7 +288,7 @@ const RadioFieldInternal = memo(function RadioFieldInternal({
             value={opt.value}
             control={<Radio size="small" />}
             label={opt.label}
-            disabled={disabled || readOnly}
+            disabled={disabled || readOnly || (opt as any).disabled === true}
           />
         ))}
       </RadioGroup>
@@ -459,6 +475,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
     // DATE field
     if (field.type === 'date') {
       const schemaHelper = resolveSchemaHelper(field);
+      const dateField = field as any;
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
@@ -479,6 +496,8 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               } : undefined}
               slotProps={{ inputLabel: { shrink: true } }}
               inputProps={{
+                min: resolveRelativeDate(dateField.minDate),
+                max: resolveRelativeDate(dateField.maxDate),
                 'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
               }}
             />
@@ -746,6 +765,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
     // DATE field
     if (field.type === 'date') {
       const schemaHelper = resolveSchemaHelper(field);
+      const dateField = field as any;
       return (
         <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
           <Box>
@@ -773,6 +793,8 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   } : undefined}
                   slotProps={{ inputLabel: { shrink: true } }}
                   inputProps={{
+                    min: resolveRelativeDate(dateField.minDate),
+                    max: resolveRelativeDate(dateField.maxDate),
                     'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
                   }}
                 />

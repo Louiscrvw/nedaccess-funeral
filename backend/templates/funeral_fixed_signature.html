@@ -244,19 +244,45 @@
     <h3>Selected Plan</h3>
     {{#applicant.plan_is_30k}}
     <div class="plan-card">
-      <h4>Individual Cover — R30 000</h4>
-      <div class="plan-meta">Monthly premium: R50 per month</div>
-      <div class="plan-meta">Funeral cover for yourself with free benefits and services. 1 month free cover if you pay 11 full premiums in a row.</div>
+      <h4>Individual Cover — N$30 000</h4>
+      <div class="plan-meta">Monthly premium: N$50 per month</div>
+      <div class="plan-meta">Funeral cover for yourself with free benefits and services. No medical tests required. 1 month free cover if you pay 11 full premiums in a row.</div>
     </div>
     {{/applicant.plan_is_30k}}
-    {{#applicant.plan_is_10k}}
+    {{#applicant.plan_is_family}}
     <div class="plan-card">
-      <h4>Individual Cover — R10 000</h4>
-      <div class="plan-meta">Monthly premium: R30 per month</div>
-      <div class="plan-meta">Funeral cover for yourself. Your benefits don't lapse if you can pay only part of your premiums. 30-day grace period. 1 month free cover if you pay 11 full premiums in a row.</div>
+      <h4>Family Package — N$30 000</h4>
+      <div class="plan-meta">Monthly premium: N$90 per month</div>
+      <div class="plan-meta">Funeral cover for you and up to 6 family members. Add up to 6 dependants (1 spouse and up to 5 children). 1 month free cover if you pay 11 full premiums in a row. Your policy will not lapse if you can pay only part of your premiums.</div>
     </div>
-    {{/applicant.plan_is_10k}}
+    {{/applicant.plan_is_family}}
   </div>
+
+  {{#applicant.has_fixed_family_members}}
+  <div class="section">
+    <h3>Family Members</h3>
+    <table style="width:100%;border-collapse:collapse;font-size:13px;">
+      <thead>
+        <tr style="background:#ecf0f1;">
+          <th style="padding:8px;border:1px solid #ccc;text-align:left;">Name</th>
+          <th style="padding:8px;border:1px solid #ccc;text-align:left;">ID Number</th>
+          <th style="padding:8px;border:1px solid #ccc;text-align:left;">Date of Birth</th>
+          <th style="padding:8px;border:1px solid #ccc;text-align:left;">Relationship</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#applicant.fixed_family_members}}
+        <tr>
+          <td style="padding:8px;border:1px solid #ccc;">{{first_name}} {{surname}}</td>
+          <td style="padding:8px;border:1px solid #ccc;">{{id_number}}</td>
+          <td style="padding:8px;border:1px solid #ccc;">{{date_of_birth}}</td>
+          <td style="padding:8px;border:1px solid #ccc;">{{relationship_description}}{{^relationship_description}}{{relationship}}{{/relationship_description}}</td>
+        </tr>
+        {{/applicant.fixed_family_members}}
+      </tbody>
+    </table>
+  </div>
+  {{/applicant.has_fixed_family_members}}
 
   <!-- PREVIOUS POLICY -->
   {{#applicant.has_previous_policy}}
@@ -449,16 +475,16 @@
       <tr>
         <td colspan="6">Which products were discussed with the client?<br>
           <strong>
-            {{#applicant.plan_is_30k}}MyCover Funeral — Individual R30 000 at R50/month{{/applicant.plan_is_30k}}
-            {{#applicant.plan_is_10k}}MyCover Funeral — Individual R10 000 at R30/month{{/applicant.plan_is_10k}}
+            {{#applicant.plan_is_30k}}MyCover Funeral — Individual N$30 000 at N$50/month{{/applicant.plan_is_30k}}
+            {{#applicant.plan_is_family}}MyCover Funeral — Family Package N$30 000 at N$90/month{{/applicant.plan_is_family}}
           </strong>
         </td>
       </tr>
       <tr>
         <td colspan="6">Which products were chosen by the client?<br>
           <strong>
-            {{#applicant.plan_is_30k}}MyCover Funeral — Individual R30 000 at R50/month{{/applicant.plan_is_30k}}
-            {{#applicant.plan_is_10k}}MyCover Funeral — Individual R10 000 at R30/month{{/applicant.plan_is_10k}}
+            {{#applicant.plan_is_30k}}MyCover Funeral — Individual N$30 000 at N$50/month{{/applicant.plan_is_30k}}
+            {{#applicant.plan_is_family}}MyCover Funeral — Family Package N$30 000 at N$90/month{{/applicant.plan_is_family}}
           </strong>
         </td>
       </tr>

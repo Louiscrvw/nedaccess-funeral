@@ -5,7 +5,7 @@
  * This is more maintainable than complex JSON templates with conditional logic.
  */
 
-import { applications as QApplications, agentProfiles as QAgentProfiles } from '../queries';
+import { applications as QApplications } from '../queries';
 import { getIdentityDetailsByUserId } from '../queries/identities';
 import { getContactDetailsForIntegration } from '../queries/contactDetails';
 import { buildDependentArrays, mergeDependentArraysIntoPayload } from './payloadTemplateResolver';
@@ -15,7 +15,7 @@ import { buildDependentArrays, mergeDependentArraysIntoPayload } from './payload
 interface CoverageBlock {
   LifeCovTypeCode: { tc: number; value: string };
   BenefitIndex: number;
-  BenefitPeriod: { value: string };
+  BenefitPeriod: { value?: string };
   CurrentAmt: number;
   LifeParticipant: Array<{ FaceAmt: number; id: string }>;
   id: string;
@@ -170,13 +170,13 @@ function getArrTypeFromBank(bankName: string | undefined | null): { tc: number; 
 
 // ── Builder Functions ──
 
-function buildMainMemberCoverage(coverAmount: number, escalation: number): CoverageBlock {
+function buildMainMemberCoverage(coverAmount: number, escalation: number, isFixed: boolean): CoverageBlock {
   return {
     LifeCovTypeCode: OLIF_ENUMS.LifeCovTypeCode.FUNEXP,
     BenefitIndex: escalation,
-    BenefitPeriod: { value: '' },
+    BenefitPeriod: isFixed ? {} : { value: '' },
     CurrentAmt: coverAmount,
-    LifeParticipant: [{ FaceAmt: 0, id: 'MAINMEMBER' }],
+    LifeParticipant: [],
     id: 'MAINMEMBER',
   };
 }
@@ -188,7 +188,7 @@ function buildFamilySupporterCoverage(monthlyPayout: number, months: number): Co
     BenefitIndex: 0,
     BenefitPeriod: { value: String(months) },
     CurrentAmt: monthlyPayout,
-    LifeParticipant: [{ FaceAmt: 0, id: 'MAINMEMBER' }],
+    LifeParticipant: [],
     id: 'MAINMEMBER',
   };
 }
@@ -199,7 +199,7 @@ function buildCashBackCoverage(coverAmount: number): CoverageBlock {
     BenefitIndex: 0,
     BenefitPeriod: { value: '3' },
     CurrentAmt: coverAmount,
-    LifeParticipant: [{ FaceAmt: 0, id: 'MAINMEMBER' }],
+    LifeParticipant: [],
     id: 'MAINMEMBER',
   };
 }
@@ -211,7 +211,7 @@ function buildWaiverCoverage(months: number, coverAmount: number): CoverageBlock
     BenefitIndex: 0,
     BenefitPeriod: { value: String(months) },
     CurrentAmt: coverAmount,
-    LifeParticipant: [{ FaceAmt: 0, id: 'MAINMEMBER' }],
+    LifeParticipant: [],
     id: 'MAINMEMBER',
   };
 }
@@ -231,6 +231,7 @@ interface FamilyPackageCoverageResult {
  */
 function buildAllFamilyPackages(
   packages: Array<{ cover_amount: number; members: any[] }>,
+  isFixed: boolean,
 ): FamilyPackageCoverageResult {
   if (!packages || packages.length === 0) {
     return { coverages: [], memberPackageMap: [] };
@@ -253,6 +254,7 @@ function buildAllFamilyPackages(
     coverages.push({
       LifeCovTypeCode: OLIF_ENUMS.LifeCovTypeCode.FAMILYPCK,
       BenefitIndex: 0,
+      BenefitPeriod: isFixed ? {} : { value: '' },
       CurrentAmt: pkg.cover_amount,
       LifeParticipant: participantIds,
       id: packageId,
@@ -320,7 +322,7 @@ function buildFamilyPackageMemberRelation(member: any, index: number, packageId:
 export async function buildGenerateQuotePayload(params: {
   applicationId: number;
   productCode: string;
-  adviserCode?: string;
+  agentUserCode: string;
   distributionChannelCode?: string;
 }): Promise<QuotePayload> {
   const { applicationId, productCode } = params;
@@ -343,18 +345,17 @@ export async function buildGenerateQuotePayload(params: {
   const apiMetadata = metaRows?.[0]?.api_metadata ? JSON.parse(metaRows[0].api_metadata) : {};
   const userId = metaRows?.[0]?.user_id;
 
-  // Fetch user data + agent TCS code in parallel
-  const [identityRows, contactRows, agentCodeRow] = userId
+  // Fetch user data in parallel
+  const [identityRows, contactRows] = userId
     ? await Promise.all([
         getIdentityDetailsByUserId(userId),
         getContactDetailsForIntegration(userId),
-        QAgentProfiles.getAgentProfileValue(Number(userId), 'tcs_agent_code'),
       ])
-    : [[], [], null];
+    : [[], []];
 
   const identity = (identityRows as any[])[0] ?? {};
   const contact = (contactRows as any[])[0] ?? {};
-  const userCode = (agentCodeRow as any)?.field_value || params.adviserCode || 'NEDACCESS001';
+  const userCode = params.agentUserCode;
 
   // Answers are stored as JSON.stringify(value) — parse them back before comparing.
   const parseAnswer = (val: any): any => {
@@ -365,13 +366,19 @@ export async function buildGenerateQuotePayload(params: {
   const parsePeriodMonths = (val: any): number =>
     parseInt(String(parseAnswer(val) ?? '0'), 10) || 0;
 
+  // ── Detect fixed-premium product ──
+  const isFixed = ['4229', '4232'].includes(productCode);
+  const isFixedFamily = productCode === '4229';
+
   // Main member cover amount and escalation
-  const mainCoverAmount = Number(
-    answers['setup_plan.self_cover_amount'] ||
-    answers['plan_selection.individual_cover'] ||
-    answers['plan_selection.family_cover'] || 0
-  );
-  const mainEscalation = Number(parseAnswer(answers['setup_plan.cover_escalation']) || 0);
+  const mainCoverAmount = isFixed
+    ? 30000
+    : Number(
+        answers['setup_plan.self_cover_amount'] ||
+        answers['plan_selection.individual_cover'] ||
+        answers['plan_selection.family_cover'] || 0
+      );
+  const mainEscalation = isFixed ? 0 : Number(parseAnswer(answers['setup_plan.cover_escalation']) || 0);
 
   // Contact info with fallbacks
   const email = contact?.email ||
@@ -379,54 +386,78 @@ export async function buildGenerateQuotePayload(params: {
     answers['email_confirmation.email_address'] ||
     answers['personal_details.email'] || '';
 
-  const phone = contact?.mobile_number ||
-    answers['contact_details.cell_phone'] ||
-    answers['personal_details.cell_phone'] ||
-    answers['contact_details.phone'] || '';
+  const phone = (contact?.mobile_country_code && contact?.mobile_number)
+    ? `${contact.mobile_country_code}${contact.mobile_number}`
+    : (contact?.mobile_number ||
+      answers['contact_details.cell_phone'] ||
+      answers['personal_details.cell_phone'] ||
+      answers['contact_details.phone'] || '');
 
-  // Bank type for arrangement
-  const bankName = answers['payment.bank'] || answers['debit_order.bank'] || '';
+  // Bank type for arrangement — fixed product is always Nedbank; TCS uses payment.*
+  const bankName = isFixed
+    ? 'Nedbank'
+    : (answers['payment.bank'] || answers['debit_order.bank'] || '');
   const arrType = getArrTypeFromBank(bankName);
+
+  // ── Family packages — computed before coverage blocks (needed for hasAnyFamilyMembers guard) ──
+  // familyPackagesRaw is stored as an array of { cover_amount, members[] } objects.
+  // getApplicationSection parses the JSON blob and returns it as an array.
+  // For family_packages the blob is Array<{ cover_amount, members[] }> — returned directly.
+  // For funeral_fixed (family_package): single fixed package at 30 000 with flat members.
+  let familyPackages: Array<{ cover_amount: number; members: any[] }> = [];
+  if (isFixedFamily) {
+    const rawMembers: any[] = (familyPackagesRaw ?? []).flatMap((p: any) =>
+      Array.isArray(p?.members) ? p.members : (Array.isArray(p) ? p : [p])
+    ).filter(Boolean);
+    if (rawMembers.length > 0) {
+      familyPackages = [{ cover_amount: 30000, members: rawMembers }];
+    }
+  } else {
+    familyPackages = (familyPackagesRaw ?? []).filter(
+      (p: any) => p && typeof p === 'object' && Number(p.cover_amount) > 0 && Array.isArray(p.members) && p.members.length > 0,
+    );
+  }
+
+  // Family Supporter and Waiver of Premium require at least one dependent or family package.
+  const hasAnyFamilyMembers = (depRows && depRows.length > 0) || familyPackages.length > 0;
 
   // ── Coverage blocks — enforced order per spec ──
   const coverages: any[] = [];
 
   // 1. Main member funeral expense (always required)
-  coverages.push(buildMainMemberCoverage(mainCoverAmount, mainEscalation));
+  coverages.push(buildMainMemberCoverage(mainCoverAmount, mainEscalation, isFixed));
 
-  // 2. Family supporter (optional)
-  const familySupporterEnabled = parseAnswer(answers['optional_benefits.main_family_supporter']) === true;
-  if (familySupporterEnabled) {
-    const monthlyAmount = Number(parseAnswer(answers['optional_benefits.main_family_supporter_amount']) || 0);
-    const months = parsePeriodMonths(answers['optional_benefits.main_family_supporter_period']);
-    const familySupporter = buildFamilySupporterCoverage(monthlyAmount, months);
-    if (familySupporter) coverages.push(familySupporter);
-  }
+  if (!isFixed) {
+    // 2. Family supporter (optional — TCS only)
+    // Requires at least one dependent or family package to be present.
+    const familySupporterEnabled = parseAnswer(answers['optional_benefits.main_family_supporter']) === true;
+    if (familySupporterEnabled && hasAnyFamilyMembers) {
+      const monthlyAmount = Number(parseAnswer(answers['optional_benefits.main_family_supporter_amount']) || 0);
+      const months = parsePeriodMonths(answers['optional_benefits.main_family_supporter_period']);
+      const familySupporter = buildFamilySupporterCoverage(monthlyAmount, months);
+      if (familySupporter) coverages.push(familySupporter);
+    }
 
-  // 3. Cash back (optional) — always 3-year term, CurrentAmt = 0
-  const cashBackEnabled = parseAnswer(answers['optional_benefits.main_cashback']) === true;
-  if (cashBackEnabled) {
-    coverages.push(buildCashBackCoverage(mainCoverAmount));
+    // 3. Cash back (optional — TCS only)
+    const cashBackEnabled = parseAnswer(answers['optional_benefits.main_cashback']) === true;
+    if (cashBackEnabled) {
+      coverages.push(buildCashBackCoverage(mainCoverAmount));
+    }
   }
 
   // 4. Family package coverages — one FAMILYPACKAGE block per package, each with its own cover amount
-  // familyPackagesRaw is stored as an array of { cover_amount, members[] } objects.
-  // getApplicationSection parses the JSON blob and returns it as an array.
-  // For family_packages the blob is Array<{ cover_amount, members[] }> — returned directly.
-  const familyPackages: Array<{ cover_amount: number; members: any[] }> =
-    (familyPackagesRaw ?? []).filter(
-      (p: any) => p && typeof p === 'object' && Number(p.cover_amount) > 0 && Array.isArray(p.members) && p.members.length > 0,
-    );
-
-  const { coverages: fpCoverages, memberPackageMap } = buildAllFamilyPackages(familyPackages);
+  const { coverages: fpCoverages, memberPackageMap } = buildAllFamilyPackages(familyPackages, isFixed);
   coverages.push(...fpCoverages);
 
-  // 5. Waiver of premium (optional) — CurrentAmt = main cover amount
-  const waiverEnabled = parseAnswer(answers['optional_benefits.main_premium_waiver']) === true;
-  if (waiverEnabled) {
-    const waiverMonths = parsePeriodMonths(answers['optional_benefits.main_premium_waiver_period']);
-    const waiver = buildWaiverCoverage(waiverMonths, mainCoverAmount);
-    if (waiver) coverages.push(waiver);
+  if (!isFixed) {
+    // 5. Waiver of premium (optional — TCS only) — CurrentAmt = main cover amount
+    // Requires at least one dependent or family package to be present.
+    const waiverEnabled = parseAnswer(answers['optional_benefits.main_premium_waiver']) === true;
+    if (waiverEnabled && hasAnyFamilyMembers) {
+      const waiverMonths = parsePeriodMonths(answers['optional_benefits.main_premium_waiver_period']);
+      const waiver = buildWaiverCoverage(waiverMonths, mainCoverAmount);
+      if (waiver) coverages.push(waiver);
+    }
   }
 
   // ── Main member party ──
@@ -503,8 +534,14 @@ export async function buildGenerateQuotePayload(params: {
                 ResponseCode: 0,
                 // ResponseData 2 = "Yes" (has cancelled previous policy — waiting period waived)
                 // ResponseData 1 = "No"  (no previous policy — full waiting period applies)
-                ResponseData: parseAnswer(answers['previous_policy.has_cancelled_previous_policy']) === true ? '2' : '1',
-                ResponseText: parseAnswer(answers['previous_policy.has_cancelled_previous_policy']) === true ? 'Yes' : 'No',
+                ResponseData: (
+                  parseAnswer(answers['previous_policy.has_cancelled_previous_policy']) === true ||
+                  parseAnswer(answers['previous_policy_check.cancelled_previous_policy']) === 'yes'
+                ) ? '2' : '1',
+                ResponseText: (
+                  parseAnswer(answers['previous_policy.has_cancelled_previous_policy']) === true ||
+                  parseAnswer(answers['previous_policy_check.cancelled_previous_policy']) === 'yes'
+                ) ? 'Yes' : 'No',
               },
             ],
           },

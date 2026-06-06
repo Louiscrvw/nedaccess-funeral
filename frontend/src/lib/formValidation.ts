@@ -126,6 +126,12 @@ function validateField(
   const fieldPath = `${sectionKey}.${field.key}`;
   const value = getFieldValue(formData, fieldPath) ?? getFieldValue(formData, field.key);
 
+  // Boolean toggle fields: undefined means the user never clicked the switch,
+  // which is semantically identical to false (off). Never block on this.
+  if (field.type === 'boolean' && (value === undefined || value === null)) {
+    return null;
+  }
+
   // Check if value is empty
   if (isFieldEmpty(value)) {
     return {
@@ -413,6 +419,12 @@ export class FormValidationEngine {
     // Check if field is required
     if (!isFieldRequired(field, formData)) {
       return null; // Not required = not validated
+    }
+
+    // Boolean toggle fields: undefined means the switch was never clicked (= off = false).
+    // Never block on this.
+    if (field.type === 'boolean' && (value === undefined || value === null)) {
+      return null;
     }
 
     // Check if value is empty

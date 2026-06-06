@@ -809,14 +809,6 @@
   },
   {
     "id": null,
-    "category": "account_type",
-    "value": "Transmission",
-    "label": "Transmission",
-    "is_active": 1,
-    "sort_order": 3
-  },
-  {
-    "id": null,
     "category": "preferred_debit_date",
     "value": "20",
     "label": "20",

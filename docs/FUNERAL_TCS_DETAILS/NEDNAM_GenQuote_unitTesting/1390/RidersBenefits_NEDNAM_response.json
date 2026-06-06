@@ -1,0 +1,108 @@
+{
+	"resultSet": {
+		"resultCode": "R00",
+		"resultDescription": "SUCCESS"
+	},
+	"oLife": [
+		{
+			"holding": [
+				{
+					"policy": [
+						{
+							"paymentAmt": 258.25,
+							"minPremiumInitialAmt": 251,
+							"life": {
+								"coverage": [
+									{
+										"paymentMode": {
+											"value": "OLI_PAYMODE_MNTHLY",
+											"tc": 4
+										},
+										"lifeCovTypeCode": {
+											"value": "OLI_COVTYPE_FUNEXP",
+											"tc": 28
+										},
+										"benefitIndex": 0,
+										"currentAmt": 6000,
+										"modalPremAmt": 15,
+										"lifeParticipant": [
+											{
+												"faceAmt": 0,
+												"totMonthlyPremAmt": 0,
+												"id": "XXXX"
+											}
+										],
+										"id": "MAINMEMBER"
+									},
+									{
+										"paymentMode": {
+											"value": "OLI_PAYMODE_MNTHLY",
+											"tc": 4
+										},
+										"lifeCovTypeCode": {
+											"value": "OLI_COVTYPE_FUNEXP",
+											"tc": 28
+										},
+										"benefitIndex": 0,
+										"currentAmt": 2000,
+										"modalPremAmt": 5,
+										"lifeParticipant": [
+											{
+												"faceAmt": 0,
+												"totMonthlyPremAmt": 0,
+												"id": "XXXX"
+											}
+										],
+										"id": "DEPENDENT1"
+									},
+									{
+										"paymentMode": {
+											"value": "OLI_PAYMODE_MNTHLY",
+											"tc": 4
+										},
+										"lifeCovTypeCode": {
+											"value": "OLI_COVTYPE_FUNEXP",
+											"tc": 28
+										},
+										"benefitIndex": 0,
+										"currentAmt": 2000,
+										"modalPremAmt": 5,
+										"lifeParticipant": [
+											{
+												"faceAmt": 0,
+												"totMonthlyPremAmt": 0,
+												"id": "XXXX"
+											}
+										],
+										"id": "DEPDOMESTICWORKER1"
+									}
+								]
+							},
+							"applicationInfo": {
+								"trackingID": "13901780617689825"
+							}
+						}
+					],
+					"integrator": [
+						{
+							"integratorType": {
+								"tc": 0
+							},
+							"integratorAmt": 13.59,
+							"integratorPct": 0
+						}
+					]
+				}
+			],
+			"policyProduct": [
+				{
+					"feeType": {
+						"value": "OLI_FEE_ADMINISTRATION",
+						"tc": 2
+					},
+					"feeAmt": 20
+				}
+			]
+		}
+	]
+}

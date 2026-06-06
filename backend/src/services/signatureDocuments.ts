@@ -15,7 +15,7 @@ interface TemplateData {
     productName: string;
     submittedAt: string;
     status: string;
-    policyNumber?: string;
+    trackingId?: string;
     application_date?: string;
     facility_letter?: string;
   };
@@ -773,9 +773,9 @@ export async function generateSignatureDocuments(
 
   console.log(`[SIGNATURE_DOCS] Found ${templates.length} active template(s)`);
 
-  // Get application details (including agent ID)
+  // Get application details (including agent ID and api_metadata for tracking ID)
   const appRows = await AppDataSource.query(
-    `SELECT a.id, wi.current_state as status, a.created_at, a.created_by_agent_id, p.name as product_name
+    `SELECT a.id, wi.current_state as status, a.created_at, a.created_by_agent_id, p.name as product_name, a.api_metadata
      FROM applications a
      JOIN products p ON p.id = a.product_id
      LEFT JOIN workflow_instances wi ON wi.application_id = a.id
@@ -909,8 +909,9 @@ export async function generateSignatureDocuments(
         agent_namfisa_license: agentProfile?.namfisa_license || '',
       };
 
-      // Generate unique policy number
-      const policyNumber = `NNLA-${applicationId}-${Date.now()}`;
+      // Extract EPC tracking ID from api_metadata or form answers
+      const apiMetadata = app.api_metadata ? (() => { try { return JSON.parse(app.api_metadata); } catch { return {}; } })() : {};
+      const trackingId: string = apiMetadata.trackingID || apiMetadata.quoteReferenceNumber || flattenedData.review_quote_tracking_id || '';
 
       const templateData: TemplateData = {
         application: {
@@ -918,7 +919,7 @@ export async function generateSignatureDocuments(
           productName: app.product_name || productKey,
           submittedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
           status: app.status || 'SUBMITTED',
-          policyNumber: policyNumber,
+          trackingId: trackingId || undefined,
           application_date: flattenedData.banker_info_application_date || '',
         },
         applicant: applicantData,
@@ -952,27 +953,85 @@ export async function generateSignatureDocuments(
             }));
           } catch { return []; }
         })();
+
+        const familyPackagesList = (() => {
+          try {
+            const packages = JSON.parse(flattenedData.family_packages_json || '[]');
+            return (packages as any[]).map((pkg: any, pkgIdx: number) => ({
+              package_number: pkgIdx + 1,
+              cover_amount: formatCurrency(pkg.cover_amount),
+              members: (pkg.members || []).map((m: any) => ({
+                title: m.title || '',
+                first_name: m.first_name || '',
+                surname: m.surname || '',
+                id_number: m.id_number || '',
+                date_of_birth: m.date_of_birth || '',
+                gender: m.gender || '',
+                relationship_to_you: m.relationship_to_you || '',
+              })),
+              has_members: (pkg.members || []).length > 0,
+            }));
+          } catch { return []; }
+        })();
+
+        const coverPlanLabels: Record<string, string> = {
+          myself: 'Myself only',
+          myself_and_dependants: 'Myself and my dependants',
+          dependants_only: 'Dependants only',
+        };
         const coverPlan = flattenedData.setup_plan_cover_plan || '';
         Object.assign(templateData.applicant, {
           dependants_list: tcsDependantsList,
           has_dependants: tcsDependantsList.length > 0,
+          family_packages_list: familyPackagesList,
+          has_family_packages: familyPackagesList.length > 0,
           tcs_cover_myself: coverPlan === 'myself' || coverPlan === 'myself_and_dependants',
+          setup_plan_cover_plan_label: coverPlanLabels[coverPlan] || coverPlan,
+          setup_plan_cover_escalation: flattenedData.setup_plan_cover_escalation || '0%',
           setup_plan_self_cover_amount_formatted: formatCurrency(flattenedData.setup_plan_self_cover_amount),
+          review_quote_gross_premium_formatted: formatCurrency(flattenedData.review_quote_gross_premium),
+          review_quote_discount_amount_formatted: formatCurrency(flattenedData.review_quote_discount_amount),
+          review_quote_discount_percentage: flattenedData.review_quote_discount_percentage || '',
+          review_quote_admin_fee_formatted: formatCurrency(flattenedData.review_quote_admin_fee),
           review_quote_total_premium_formatted: formatCurrency(flattenedData.review_quote_total_premium),
           has_beneficiary: !!flattenedData.beneficiary_beneficiary_first_name,
+          payment_deduction_date: (() => {
+            const raw = flattenedData.payment_deduction_date || '';
+            if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+              return new Date(raw).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+            }
+            return raw;
+          })(),
         });
       }
 
       // Inject funeral_fixed computed fields
       if (productKey === 'funeral_fixed') {
         const packageType = flattenedData.package_selection_package_type || '';
+        const fixedFamilyMembers = (() => {
+          try {
+            const packages = JSON.parse(flattenedData.family_packages_json || '[]');
+            return (packages as any[]).flatMap((pkg: any) =>
+              Array.isArray(pkg?.members) ? pkg.members : []
+            ).map((m: any) => ({
+              first_name: m.first_name || '',
+              surname: m.surname || '',
+              id_number: m.id_number || '',
+              date_of_birth: m.date_of_birth || '',
+              relationship: m.relationship_to_you || '',
+              relationship_description: m.relationship_description || '',
+            }));
+          } catch { return []; }
+        })();
         Object.assign(templateData.applicant, {
           plan_is_30k: packageType === 'individual_30k',
-          plan_is_10k: packageType === 'individual_10k',
+          plan_is_family: packageType === 'family_package',
           has_previous_policy: flattenedData.previous_policy_check_cancelled_previous_policy === 'yes',
-          debit_is_nedbank: flattenedData.debit_order_bank_type === 'nedbank',
-          debit_is_other: flattenedData.debit_order_bank_type === 'other',
-          has_beneficiary: !!flattenedData.beneficiary_beneficiary_name,
+          debit_is_nedbank: true,
+          debit_is_other: false,
+          has_beneficiary: !!(flattenedData.beneficiary_beneficiary_first_name || flattenedData.beneficiary_beneficiary_name),
+          fixed_family_members: fixedFamilyMembers,
+          has_fixed_family_members: fixedFamilyMembers.length > 0,
         });
       }
 
@@ -1039,10 +1098,10 @@ export async function previewSignatureDocument(
   // fields will not exist yet. required_fields are only enforced during final
   // document generation (generateSignatureDocuments).
 
-  // Get application details (including agent ID)
+  // Get application details (including agent ID and api_metadata for tracking ID)
   console.log(`[SIGNATURE_PREVIEW] Fetching application details... (elapsed: ${Date.now() - startTime}ms)`);
   const appRows = await AppDataSource.query(
-    `SELECT a.id, wi.current_state as status, a.created_at, a.created_by_agent_id, p.name as product_name
+    `SELECT a.id, wi.current_state as status, a.created_at, a.created_by_agent_id, p.name as product_name, a.api_metadata
      FROM applications a
      JOIN products p ON p.id = a.product_id
      LEFT JOIN workflow_instances wi ON wi.application_id = a.id
@@ -1172,8 +1231,9 @@ export async function previewSignatureDocument(
     agent_namfisa_license: agentProfile?.namfisa_license || '',
   };
 
-  // Generate unique policy number (preview version)
-  const policyNumber = `NNLA-PREVIEW-${applicationId}-${Date.now()}`;
+  // Extract EPC tracking ID from api_metadata or form answers
+  const apiMetadata = app.api_metadata ? (() => { try { return JSON.parse(app.api_metadata); } catch { return {}; } })() : {};
+  const trackingId: string = apiMetadata.trackingID || apiMetadata.quoteReferenceNumber || flattenedData.review_quote_tracking_id || '';
 
   const templateData: TemplateData = {
     application: {
@@ -1181,7 +1241,7 @@ export async function previewSignatureDocument(
       productName: app.product_name || productKey,
       submittedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
       status: app.status || 'DRAFT',
-      policyNumber: policyNumber,
+      trackingId: trackingId || undefined,
       application_date: flattenedData.banker_info_application_date || '',
     },
     applicant: applicantData,  // Merged client profile + form data
@@ -1214,12 +1274,46 @@ export async function previewSignatureDocument(
         }));
       } catch { return []; }
     })();
+
+    const familyPackagesList = (() => {
+      try {
+        const packages = JSON.parse(flattenedData.family_packages_json || '[]');
+        return (packages as any[]).map((pkg: any, pkgIdx: number) => ({
+          package_number: pkgIdx + 1,
+          cover_amount: formatCurrency(pkg.cover_amount),
+          members: (pkg.members || []).map((m: any) => ({
+            title: m.title || '',
+            first_name: m.first_name || '',
+            surname: m.surname || '',
+            id_number: m.id_number || '',
+            date_of_birth: m.date_of_birth || '',
+            gender: m.gender || '',
+            relationship_to_you: m.relationship_to_you || '',
+          })),
+          has_members: (pkg.members || []).length > 0,
+        }));
+      } catch { return []; }
+    })();
+
+    const coverPlanLabels: Record<string, string> = {
+      myself: 'Myself only',
+      myself_and_dependants: 'Myself and my dependants',
+      dependants_only: 'Dependants only',
+    };
     const coverPlan = flattenedData.setup_plan_cover_plan || '';
     Object.assign(templateData.applicant, {
       dependants_list: tcsDependantsList,
       has_dependants: tcsDependantsList.length > 0,
+      family_packages_list: familyPackagesList,
+      has_family_packages: familyPackagesList.length > 0,
       tcs_cover_myself: coverPlan === 'myself' || coverPlan === 'myself_and_dependants',
+      setup_plan_cover_plan_label: coverPlanLabels[coverPlan] || coverPlan,
+      setup_plan_cover_escalation: flattenedData.setup_plan_cover_escalation || '0%',
       setup_plan_self_cover_amount_formatted: formatCurrency(flattenedData.setup_plan_self_cover_amount),
+      review_quote_gross_premium_formatted: formatCurrency(flattenedData.review_quote_gross_premium),
+      review_quote_discount_amount_formatted: formatCurrency(flattenedData.review_quote_discount_amount),
+      review_quote_discount_percentage: flattenedData.review_quote_discount_percentage || '',
+      review_quote_admin_fee_formatted: formatCurrency(flattenedData.review_quote_admin_fee),
       review_quote_total_premium_formatted: formatCurrency(flattenedData.review_quote_total_premium),
       has_beneficiary: !!flattenedData.beneficiary_beneficiary_first_name,
     });
@@ -1228,13 +1322,30 @@ export async function previewSignatureDocument(
   // Inject funeral_fixed computed fields
   if (productKey === 'funeral_fixed') {
     const packageType = flattenedData.package_selection_package_type || '';
+    const fixedFamilyMembers = (() => {
+      try {
+        const packages = JSON.parse(flattenedData.family_packages_json || '[]');
+        return (packages as any[]).flatMap((pkg: any) =>
+          Array.isArray(pkg?.members) ? pkg.members : []
+        ).map((m: any) => ({
+          first_name: m.first_name || '',
+          surname: m.surname || '',
+          id_number: m.id_number || '',
+          date_of_birth: m.date_of_birth || '',
+          relationship: m.relationship_to_you || '',
+          relationship_description: m.relationship_description || '',
+        }));
+      } catch { return []; }
+    })();
     Object.assign(templateData.applicant, {
       plan_is_30k: packageType === 'individual_30k',
-      plan_is_10k: packageType === 'individual_10k',
+      plan_is_family: packageType === 'family_package',
       has_previous_policy: flattenedData.previous_policy_check_cancelled_previous_policy === 'yes',
-      debit_is_nedbank: flattenedData.debit_order_bank_type === 'nedbank',
-      debit_is_other: flattenedData.debit_order_bank_type === 'other',
-      has_beneficiary: !!flattenedData.beneficiary_beneficiary_name,
+      debit_is_nedbank: true,
+      debit_is_other: false,
+      has_beneficiary: !!(flattenedData.beneficiary_beneficiary_first_name || flattenedData.beneficiary_beneficiary_name),
+      fixed_family_members: fixedFamilyMembers,
+      has_fixed_family_members: fixedFamilyMembers.length > 0,
     });
   }
 

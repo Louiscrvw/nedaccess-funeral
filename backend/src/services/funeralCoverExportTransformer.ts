@@ -698,22 +698,27 @@ function formatAccountType(type: string): string {
 }
 
 /**
- * Compute the next calendar occurrence of a given debit day and return as YYYYMMDD.
- * dayStr: '1', '7', '15', '20', '26', or 'last' (last day of month).
- * If today's date is >= the candidate day, advance to next month.
+ * Format a debit date as YYYYMMDD for export.
+ * Accepts ISO date strings (new date-picker format, e.g. "2026-06-15") or
+ * legacy day-number strings (e.g. "15", "last") used by the old Funeral Cover form.
  */
 function formatDebitDate(dayStr: string): string {
   if (!dayStr) return '';
+
+  // ISO date from the new date-picker fields — simple reformat
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dayStr)) {
+    return dayStr.replace(/-/g, '');
+  }
+
+  // Legacy path: day-number string used by old Funeral Cover.json
   const now = new Date();
   let year = now.getFullYear();
   let month = now.getMonth(); // 0-based
 
   let day: number;
   if ((dayStr || '').trim().toLowerCase() === 'last') {
-    // Last day of current month
-    const candidate = new Date(year, month + 1, 0); // day 0 of next month = last of current
+    const candidate = new Date(year, month + 1, 0);
     if (candidate <= now) {
-      // Advance to next month's last day
       const next = new Date(year, month + 2, 0);
       const y = next.getFullYear();
       const m = String(next.getMonth() + 1).padStart(2, '0');
@@ -730,15 +735,12 @@ function formatDebitDate(dayStr: string): string {
   if (isNaN(day) || day < 1 || day > 31) return dayStr;
 
   let candidate = new Date(year, month, day);
-  // If day doesn't exist in this month (e.g. day 31 in April), Date rolls over — clamp to end of month
   if (candidate.getMonth() !== month) {
     candidate = new Date(year, month + 1, 0);
   }
-  // Advance by a month if we've already passed this day
   if (candidate <= now) {
     candidate = new Date(year, month + 1, day);
     if (candidate.getMonth() !== month + 1) {
-      // Clamp to end of next month
       candidate = new Date(year, month + 2, 0);
     }
   }

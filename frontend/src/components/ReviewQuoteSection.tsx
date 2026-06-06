@@ -23,12 +23,18 @@ interface ReviewQuoteSectionProps {
   funeralQuoteLoading: boolean;
   funeralQuoteError: string | null;
   onFieldChange: (key: string, value: any) => void;
+  productKey?: string;
 }
 
 const COVER_PLAN_LABELS: Record<string, string> = {
   myself: 'Myself only',
   myself_and_dependants: 'Myself & Dependants',
   dependants_only: 'Dependants only',
+};
+
+const FIXED_PACKAGE_LABELS: Record<string, string> = {
+  individual_30k: 'Individual — N$30 000 cover',
+  family_package: 'Family Package — N$30 000 cover',
 };
 
 const LOADING_MESSAGES = [
@@ -152,9 +158,16 @@ export default function ReviewQuoteSection({
   funeralQuoteLoading,
   funeralQuoteError,
   onFieldChange,
+  productKey,
 }: ReviewQuoteSectionProps) {
-  const coverPlan: string = formData['setup_plan.cover_plan'] ?? '';
-  const coverPlanLabel = COVER_PLAN_LABELS[coverPlan] ?? coverPlan;
+  const coverPlan: string =
+    formData['setup_plan.cover_plan'] ||
+    formData['package_selection.package_type'] ||
+    '';
+  const coverPlanLabel =
+    COVER_PLAN_LABELS[coverPlan] ??
+    FIXED_PACKAGE_LABELS[coverPlan] ??
+    coverPlan;
   const selfCoverAmount = formData['setup_plan.self_cover_amount'];
   const hasSelfCover = coverPlan === 'myself' || coverPlan === 'myself_and_dependants';
   const hasDependants = coverPlan === 'myself_and_dependants' || coverPlan === 'dependants_only';
@@ -163,6 +176,7 @@ export default function ReviewQuoteSection({
     (sectionDataMap?.['family_packages'] ?? []) as any[];
 
   const policyName = formData['review_quote.policy_name'] || 'Build your own (BYO)';
+  const trackingId = formData['review_quote.tracking_id'];
 
   // Premium fields — from formData after useFuneralApi populates them
   const grossPremium    = formData['review_quote.gross_premium'];
@@ -191,6 +205,9 @@ export default function ReviewQuoteSection({
 
           <Stack spacing={0.5}>
             <SummaryRow label="Policy name" value={policyName} />
+            {trackingId && (
+              <SummaryRow label="Quote reference" value={String(trackingId)} />
+            )}
             {coverPlanLabel && (
               <SummaryRow label="Cover plan" value={coverPlanLabel} />
             )}
@@ -273,7 +290,7 @@ export default function ReviewQuoteSection({
                   label="Gross premium"
                   value={formatCurrency(grossPremium)}
                 />
-                {Number(discountAmount) > 0 && (
+                {Number(discountAmount) > 0 && productKey !== 'funeral_fixed' && (
                   <SummaryRow
                     label={discountLabel}
                     value={formatCurrency(discountAmount)}

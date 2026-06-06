@@ -18,6 +18,7 @@ const OLIF_ENUMS = {
   GovtIDTC: { tc: 25, value: 'OLI_GOVTID_IDNUM' },
   IDRefType: { tc: 35, value: 'OLI_IDREFTYPE_CUSTNUM' },
   EMailType: { tc: 5, value: 'OLI_EMAIL_PRIMARY' },
+  PhoneType: { tc: 26, value: 'OLI_PHONETYPE_PRIMARY' },
   Gender: {
     MALE: { tc: 1, value: 'OLI_GENDER_MALE' },
     FEMALE: { tc: 2, value: 'OLI_GENDER_FEMALE' },
@@ -41,7 +42,7 @@ const OLIF_ENUMS = {
     DOMESTICWORKER_BEN:     { tc: 990, value: 'OLI_REL_DOMESTICWORKER' },
   },
   BankAcctType: {
-    current:      { tc: 2, value: 'OLI_BANKACCT_CHEQUE' },
+    current:      { tc: 2, value: 'OLI_BANKACCT_CHECKING' },
     savings:      { tc: 1, value: 'OLI_BANKACCT_SAVINGS' },
     transmission: { tc: 3, value: 'OLI_BANKACCT_TRANSMISSION' },
   },
@@ -84,42 +85,15 @@ function parseDate(dateStr: string | undefined | null): string {
 }
 
 /**
- * Returns the plain string enum value for a bank account type.
- * The Issue Policy API expects BankAcctType as a plain string, not a {tc, value} object.
+ * Returns the {tc, value} enum object for a bank account type.
+ * tc 1 = savings, tc 2 = current/cheque.
  * Defaults to current/cheque if the value is unrecognised.
  */
-function getBankAcctTypeString(accountType: string | undefined | null): string {
+function getBankAcctType(accountType: string | undefined | null): { tc: number; value: string } {
   const t = String(accountType ?? '').toLowerCase().trim();
-  if (t === 'savings') return OLIF_ENUMS.BankAcctType.savings.value;
-  if (t === 'transmission') return OLIF_ENUMS.BankAcctType.transmission.value;
-  return OLIF_ENUMS.BankAcctType.current.value;
-}
-
-/**
- * Calculates the next calendar date that falls on the given day-of-month.
- * - Pass 0 for "Last Day of Month" (DayOfMonth value sent to Nedbank is 0).
- * - For day 1-31: find the next occurrence from today (inclusive if today matches).
- */
-function nextEffectiveDate(deductionDay: number): string {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  // Last day of month — use 0 as DayOfMonth per Nedbank spec
-  if (deductionDay === 0) {
-    // Policy starts on the last day of the current month
-    const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-    if (lastDay >= today) return formatDate(lastDay);
-    // Already past — use last day of next month
-    return formatDate(new Date(today.getFullYear(), today.getMonth() + 2, 0));
-  }
-
-  // Try this month first
-  const thisMonth = new Date(today.getFullYear(), today.getMonth(), deductionDay);
-  if (thisMonth >= today) return formatDate(thisMonth);
-
-  // Move to next month
-  const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, deductionDay);
-  return formatDate(nextMonth);
+  if (t === 'savings') return OLIF_ENUMS.BankAcctType.savings;
+  if (t === 'transmission') return OLIF_ENUMS.BankAcctType.transmission;
+  return OLIF_ENUMS.BankAcctType.current;
 }
 
 /**
@@ -174,8 +148,12 @@ function isDomesticWorker(dep: any): boolean {
 export async function buildIssuePolicyPayload(params: {
   applicationId: number;
   productCode: string;
+  agentUserCode: string;
 }): Promise<IssuePolicyOLifEPayload> {
-  const { applicationId } = params;
+  const { applicationId, productCode } = params;
+
+  // ── Detect fixed-premium product ──
+  const isFixed = ['4229', '4232'].includes(productCode);
 
   // ── Step 1: Fetch flat answers + metadata ──
   const [answerRows, metaRows] = await Promise.all([
@@ -230,6 +208,13 @@ export async function buildIssuePolicyPayload(params: {
     answers['personal_details.email'] ||
     '';
 
+  const phone: string = (contact?.mobile_country_code && contact?.mobile_number)
+    ? `${contact.mobile_country_code}${contact.mobile_number}`
+    : (contact?.mobile_number ||
+      answers['contact_details.cell_phone'] ||
+      answers['personal_details.cell_phone'] ||
+      answers['contact_details.phone'] || '');
+
   // ── PrefComm + Address ──
   let prefComm = getPrefComm(email, contact?.allow_email);
   const addressRowsTyped = (addressRows as AddressRow[]);
@@ -254,6 +239,7 @@ export async function buildIssuePolicyPayload(params: {
     IDReferenceType: cisNumber ? [OLIF_ENUMS.IDRefType] : [],
     PrefComm: prefComm,
     ...(email ? { EMailAddress: [{ EMailType: OLIF_ENUMS.EMailType, AddrLine: email }] } : {}),
+    ...(phone ? { Phone: [{ PhoneTypeCode: OLIF_ENUMS.PhoneType, PhoneValue: phone }] } : {}),
     ...(prefComm.tc === OLIF_ENUMS.PrefComm.MAIL.tc && builtAddresses.length > 0
       ? { Address: builtAddresses as NonNullable<IssuePolicyOLifEParty['Address']> }
       : {}),
@@ -269,7 +255,7 @@ export async function buildIssuePolicyPayload(params: {
   const benGender = getGenderEnum(parseAnswer(answers['beneficiary.beneficiary_gender']));
 
   const beneficiaryMainMemberParty: IssuePolicyOLifEParty = {
-    id: 'BENEFICIARY',
+    id: 'BENEFICIARYMAINMEMBER',
     GovtID: benIdNumber,
     GovtIDTC: OLIF_ENUMS.GovtIDTC,
     IDReferenceNo: [],
@@ -349,22 +335,51 @@ export async function buildIssuePolicyPayload(params: {
     });
   }
 
-  // ── Banking ──
-  const bankName: string = parseAnswer(answers['payment.bank']) || '';
-  const accountNumber: string = parseAnswer(answers['payment.account_number']) || '';
-  const accountType: string = parseAnswer(answers['payment.account_type']) || 'current';
-  const branchCode: string = parseAnswer(answers['payment.branch']) || '';
+  // ── Banking — fixed product uses debit_order.* fields; TCS uses payment.* ──
+  const bankName: string = isFixed
+    ? (parseAnswer(answers['debit_order.bank']) || 'Nedbank')
+    : (parseAnswer(answers['payment.bank']) || '');
+  const accountNumber: string = isFixed
+    ? (parseAnswer(answers['debit_order.account_number']) || '')
+    : (parseAnswer(answers['payment.account_number']) || '');
+  const accountType: string = isFixed
+    ? (parseAnswer(answers['debit_order.account_type']) || 'current')
+    : (parseAnswer(answers['payment.account_type']) || 'current');
+  const branchCode: string = isFixed
+    ? (parseAnswer(answers['debit_order.branch']) || '')
+    : (parseAnswer(answers['payment.branch']) || '');
 
   // ── Debit order ──
-  const rawDeductionDay = parseAnswer(answers['payment.deduction_date']);
-  const deductionDay = rawDeductionDay === 'last' || rawDeductionDay === '0'
-    ? 0
-    : (parseInt(String(rawDeductionDay ?? '1'), 10) || 1);
+  const rawDeductionDate: string = String(
+    isFixed
+      ? (parseAnswer(answers['debit_order.deduction_date']) ?? '')
+      : (parseAnswer(answers['payment.deduction_date']) ?? '')
+  );
 
-  // EffDate must always be the first day of the next calendar month — not the deduction day.
+  const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   const now = new Date();
-  const effDate = formatDate(new Date(now.getFullYear(), now.getMonth() + 1, 1));
+  now.setHours(0, 0, 0, 0);
   const today = formatDate(now);
+
+  // Strict validation: deduction date must be a valid ISO date within today→today+60
+  if (!ISO_DATE_RE.test(rawDeductionDate)) {
+    const e: any = new Error('Debit order date is required and must be a valid date (YYYY-MM-DD)');
+    e.status = 400;
+    e.code = 'debit_order_date_required';
+    throw e;
+  }
+  const chosenDate = new Date(rawDeductionDate);
+  chosenDate.setHours(0, 0, 0, 0);
+  const maxAllowed = new Date(now);
+  maxAllowed.setDate(maxAllowed.getDate() + 60);
+  if (chosenDate < now || chosenDate > maxAllowed) {
+    const e: any = new Error('Debit order date must be between today and 60 days from now');
+    e.status = 400;
+    e.code = 'debit_order_date_out_of_range';
+    throw e;
+  }
+
+  const deductionDay = chosenDate.getDate();
 
   return {
     OLifE: [
@@ -375,18 +390,19 @@ export async function buildIssuePolicyPayload(params: {
               BankBranchName: branchCode,
               BankName: bankName,
               AccountNumber: accountNumber,
-              BankAcctType: getBankAcctTypeString(accountType),
+              BankAcctType: getBankAcctType(accountType),
               id: 'BANKINGDETAILS',
             },
             Arrangement: [{ DayOfMonth: deductionDay }],
             Policy: [
               {
                 CarrierAdminSystem: OLIF_ENUMS.CarrierAdminSystem,
-                EffDate: effDate,
+                EffDate: today,
                 RequirementInfo: [{ FulfilledDate: today }],
                 ApplicationInfo: {
                   TrackingID: trackingId,
                   DistributionChannelCode: OLIF_ENUMS.DistributionChannelCode,
+                  UserCode: params.agentUserCode,
                 },
               },
             ],
@@ -400,7 +416,7 @@ export async function buildIssuePolicyPayload(params: {
             RelationRoleCode: OLIF_ENUMS.RelRole.OWNER,
           },
           {
-            id: 'BENEFICIARY',
+            id: 'BENEFICIARYMAINMEMBER',
             RelationDescription: OLIF_ENUMS.RelDesc.BENEFICIARY,
             RelationRoleCode: OLIF_ENUMS.RelRole.BENEFICIARY,
           },
@@ -427,7 +443,15 @@ export async function buildIssuePolicyPayload(params: {
               { QuestionNumber: '12', QuestionText: 'HasBankAccount',                ResponseCode: 0, ResponseData: '0', ResponseText: 'NotAnswered' },
               { QuestionNumber: '13', QuestionText: 'InfoNedBankAccount',            ResponseCode: 0, ResponseData: '0', ResponseText: 'NotAnswered' },
               { QuestionNumber: '14', QuestionText: 'BankID',                        ResponseCode: 0, ResponseData: '0', ResponseText: 'NotAnswered' },
-              { QuestionNumber: '15', QuestionText: 'WaitingPeriod',                 ResponseCode: 0, ResponseData: '2', ResponseText: 'Yes' },
+              { QuestionNumber: '15', QuestionText: 'WaitingPeriod',                 ResponseCode: 0,
+                ResponseData: (
+                  parseAnswer(answers['previous_policy.has_cancelled_previous_policy']) === true ||
+                  parseAnswer(answers['previous_policy_check.cancelled_previous_policy']) === 'yes'
+                ) ? '2' : '1',
+                ResponseText: (
+                  parseAnswer(answers['previous_policy.has_cancelled_previous_policy']) === true ||
+                  parseAnswer(answers['previous_policy_check.cancelled_previous_policy']) === 'yes'
+                ) ? 'Yes' : 'No' },
             ],
           },
         ],

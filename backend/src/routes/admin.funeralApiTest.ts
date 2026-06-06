@@ -4,6 +4,7 @@ import { funeralInsuranceService } from '../services/funeralInsuranceService';
 import { buildIssuePolicyPayload } from '../services/funeralIssuePolicyBuilder';
 import { buildGenerateQuotePayload } from '../services/funeralQuoteBuilder';
 import { handleNedbankError } from '../services/nedbankErrorHandler';
+import { agentProfiles as QAgentProfiles } from '../queries';
 import type { FuneralEndpointName } from '../types/nedbank/funeral.types';
 
 const router = Router();
@@ -104,9 +105,11 @@ router.post('/preview-generate-quote', wrap(async (req, res) => {
 
   await funeralInsuranceService.loadConfig(environment);
 
+  const agentCodeRow = await QAgentProfiles.getAgentProfileValue(Number((req as any).user!.id), 'tcs_agent_code');
   const payload = await buildGenerateQuotePayload({
     applicationId,
     productCode,
+    agentUserCode: agentCodeRow?.field_value || 'PREVIEW',
     distributionChannelCode: funeralInsuranceService.getDistributionChannelCode(),
   });
   res.json({ payload });
@@ -131,7 +134,8 @@ router.post('/preview-issue-policy', wrap(async (req, res) => {
 
   await funeralInsuranceService.loadConfig(environment);
 
-  const payload = await buildIssuePolicyPayload({ applicationId, productCode });
+  const agentCodeRow = await QAgentProfiles.getAgentProfileValue(Number((req as any).user!.id), 'tcs_agent_code');
+  const payload = await buildIssuePolicyPayload({ applicationId, productCode, agentUserCode: agentCodeRow?.field_value || 'PREVIEW' });
   res.json({ payload });
 }));
 

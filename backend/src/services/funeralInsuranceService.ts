@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getServiceConfig } from '../queries/apiConfigurations';
 import { logger } from '../utils/logger';
 import { logExternalApiCall } from './externalApiCallLogger';
+import { getActorUserId } from '../utils/requestActorContext';
 import { getPayloadTemplateJson } from './funeralPayloadTemplateCache';
 import { buildTemplateContext, resolveTemplateJson } from './payloadTemplateResolver';
 import { buildGenerateQuotePayload } from './funeralQuoteBuilder';
@@ -69,17 +70,17 @@ class FuneralInsuranceService {
   }
 
   getProductConfig(): {
-    productCategoryId:    string;
-    epcProductIdTcs:      string;
-    epcProductIdFixed10k: string;
-    epcProductIdFixed30k: string;
+    productCategoryId:      string;
+    epcProductIdTcs:        string;
+    epcProductIdFixed30k:   string;
+    epcProductIdFixedFamily: string;
   } {
     this.ensureLoaded();
     return {
-      productCategoryId:    this.config['PRODUCT_CATEGORY_ID']      || 'FUN',
-      epcProductIdTcs:      this.config['EPC_PRODUCT_ID_TCS']       || '1390',
-      epcProductIdFixed10k: this.config['EPC_PRODUCT_ID_FIXED_10K'] || '4232',
-      epcProductIdFixed30k: this.config['EPC_PRODUCT_ID_FIXED_30K'] || '4229',
+      productCategoryId:       this.config['PRODUCT_CATEGORY_ID']           || 'FUN',
+      epcProductIdTcs:         this.config['EPC_PRODUCT_ID_TCS']            || '1390',
+      epcProductIdFixed30k:    this.config['EPC_PRODUCT_ID_FIXED_30K']      || '4232',
+      epcProductIdFixedFamily: this.config['EPC_PRODUCT_ID_FIXED_FAMILY']   || '4229',
     };
   }
 
@@ -128,6 +129,11 @@ class FuneralInsuranceService {
     };
   }): Promise<T> {
     const start = Date.now();
+    const logContext = {
+      applicationId: params.templateContext?.applicationId ?? null,
+      actorUserId: getActorUserId() ?? null,
+    };
+    let resolvedRequestBody: unknown = params.body; // tracks what was actually sent, for error logging
     try {
       const { operation, method, url, headers, query, body, templateContext } = params;
       let data: unknown;
@@ -141,6 +147,8 @@ class FuneralInsuranceService {
           method,
           url,
           correlationId: headers['x-ned-transaction-id'],
+          applicationId: logContext.applicationId,
+          actorUserId: logContext.actorUserId,
           query,
           requestHeaders: headers,
           statusCode: resp.status,
@@ -174,6 +182,7 @@ class FuneralInsuranceService {
           });
           requestBody = resolveTemplateJson(parsed, ctx);
         }
+        resolvedRequestBody = requestBody;
 
         const resp = await this.client.post(url, requestBody, { headers, params: query });
         data = resp.data;
@@ -184,6 +193,8 @@ class FuneralInsuranceService {
           method,
           url,
           correlationId: headers['x-ned-transaction-id'],
+          applicationId: logContext.applicationId,
+          actorUserId: logContext.actorUserId,
           query,
           requestHeaders: headers,
           requestBody: requestBody,
@@ -218,6 +229,7 @@ class FuneralInsuranceService {
         });
         requestBody = resolveTemplateJson(parsed, ctx);
       }
+      resolvedRequestBody = requestBody;
 
       const resp = await this.client.put(url, requestBody, { headers, params: query });
       data = resp.data;
@@ -228,6 +240,8 @@ class FuneralInsuranceService {
         method,
         url,
         correlationId: headers['x-ned-transaction-id'],
+        applicationId: logContext.applicationId,
+        actorUserId: logContext.actorUserId,
         query,
         requestHeaders: headers,
         requestBody: requestBody,
@@ -245,9 +259,11 @@ class FuneralInsuranceService {
         method: params.method,
         url: params.url,
         correlationId: params.headers['x-ned-transaction-id'],
+        applicationId: logContext.applicationId,
+        actorUserId: logContext.actorUserId,
         query: params.query,
         requestHeaders: params.headers,
-        requestBody: params.body,
+        requestBody: resolvedRequestBody,
         statusCode: err?.response?.status ?? null,
         durationMs: Date.now() - start,
         responseHeaders: err?.response?.headers,
@@ -334,7 +350,7 @@ class FuneralInsuranceService {
       url,
       headers,
       query: this.defaultQueryParams(),
-      templateContext: { applicationId, params: { productCategoryId, clientId }, body: { id: clientId } },
+      skipTemplate: true,
       body: { id: clientId },
     });
   }
@@ -376,7 +392,7 @@ class FuneralInsuranceService {
    * This builds the OLifE payload dynamically based on application data,
    * including only the coverages that were actually selected.
    */
-  async generateQuoteForApplication(applicationId: number, productCode: string, adviserCode?: string): Promise<GenerateQuoteResponse> {
+  async generateQuoteForApplication(applicationId: number, productCode: string, agentUserCode: string): Promise<GenerateQuoteResponse> {
     this.ensureLoaded();
     const url = `${this.issuePolicyBase}/quotes/funeral`;
     const headers = this.buildHeaders();
@@ -385,7 +401,7 @@ class FuneralInsuranceService {
     const payload = await buildGenerateQuotePayload({
       applicationId,
       productCode,
-      adviserCode: adviserCode || this.config['DEFAULT_ADVISER_CODE'] || 'NEDACCESS001',
+      agentUserCode,
       distributionChannelCode: this.getDistributionChannelCode(),
     });
 
@@ -419,12 +435,12 @@ class FuneralInsuranceService {
    * Issue policy using programmatic payload builder (recommended).
    * Bypasses template lookup by using a distinct operation name.
    */
-  async issuePolicyProgrammatic(applicationId: number, productCode: string): Promise<IssuePolicyResponse> {
+  async issuePolicyProgrammatic(applicationId: number, productCode: string, agentUserCode: string): Promise<IssuePolicyResponse> {
     this.ensureLoaded();
     const url = `${this.quoteAdminBase}/policies/funeral`;
     const headers = this.buildHeaders();
 
-    const payload: IssuePolicyOLifEPayload = await buildIssuePolicyPayload({ applicationId, productCode });
+    const payload: IssuePolicyOLifEPayload = await buildIssuePolicyPayload({ applicationId, productCode, agentUserCode });
     const body = payload;
 
     return await this.request<IssuePolicyResponse>({

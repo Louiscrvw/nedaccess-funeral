@@ -2749,6 +2749,9 @@ export const FuneralApi = {
   policySectionCount: (productCategoryId: string, clientId: string) =>
     api.post(`/funeral/products/${productCategoryId}/policysectioncounts`, { id: clientId }),
 
+  fixedSectionCheck: (params: { applicationId: number } | { clientId: number }) =>
+    api.post('/funeral/fixed-section-check', params),
+
   coverAmountRanges: (productId: string, payload: any) =>
     api.post(`/funeral/products/${productId}/coveramountranges`, payload),
 
@@ -2787,10 +2790,10 @@ export const FuneralApi = {
 
   getProductConfig: () =>
     api.get<{
-      productCategoryId:    string;
-      epcProductIdTcs:      string;
-      epcProductIdFixed10k: string;
-      epcProductIdFixed30k: string;
+      productCategoryId:       string;
+      epcProductIdTcs:         string;
+      epcProductIdFixed30k:    string;
+      epcProductIdFixedFamily: string;
     }>('/funeral/product-config'),
 
   consumerCoverCheck: (applicationId: number) =>
@@ -2812,5 +2815,11 @@ export const FuneralApi = {
       resultCode: string;
       resultDescription: string;
     }>('/funeral/consumer-cover-check', { idNumber }),
+
+  cisCheck: (params: { applicationId: number } | { clientId: number }) =>
+    api.post<{ hasCisNumber: boolean; cisNumber: string }>(
+      '/funeral/cis-check',
+      params
+    ),
 };
 

@@ -93,6 +93,12 @@ export interface FamilyPackageEditorProps {
   }) => Promise<Array<{ code: string; description: string }> | { error: string } | null>;
   isLoading?: boolean;
   epcProductId: string;
+  /**
+   * When true, the component is in "fixed single package" mode (funeral_fixed):
+   * - auto-initialises to one package with cover_amount = 30 000 if empty
+   * - hides add-package / remove-package / cover-amount controls
+   */
+  fixedSinglePackage?: boolean;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -435,6 +441,7 @@ interface PackageDialogProps {
   epcProductId: string;
   onSave: (pkg: FamilyPackage) => void;
   onClose: () => void;
+  hideCoverAmount?: boolean;
 }
 
 function PackageDialog({
@@ -447,6 +454,7 @@ function PackageDialog({
   epcProductId,
   onSave,
   onClose,
+  hideCoverAmount = false,
 }: PackageDialogProps) {
   const [coverAmount, setCoverAmount] = useState<string>(pkg.cover_amount > 0 ? String(pkg.cover_amount) : '');
   const [members, setMembers] = useState<FamilyPackageMember[]>(pkg.members);
@@ -466,27 +474,32 @@ function PackageDialog({
   };
 
   const handleSavePackage = () => {
-    const amount = Number(coverAmount);
-    if (!amount || isNaN(amount)) {
-      setCoverAmountError('Cover amount is required');
-      return;
-    }
-    if (amount % 1000 !== 0) {
-      setCoverAmountError('Cover amount must be in multiples of N$ 1,000');
-      return;
-    }
-    if (coverRange) {
-      if (amount < coverRange.min) {
-        setCoverAmountError(`Minimum cover amount is ${formatCurrency(coverRange.min)}`);
+    let amount = Number(coverAmount);
+    if (!hideCoverAmount) {
+      if (!amount || isNaN(amount)) {
+        setCoverAmountError('Cover amount is required');
         return;
       }
-      if (amount > coverRange.max) {
-        setCoverAmountError(`Maximum cover amount is ${formatCurrency(coverRange.max)}`);
+      if (amount % 1000 !== 0) {
+        setCoverAmountError('Cover amount must be in multiples of N$ 1,000');
         return;
       }
+      if (coverRange) {
+        if (amount < coverRange.min) {
+          setCoverAmountError(`Minimum cover amount is ${formatCurrency(coverRange.min)}`);
+          return;
+        }
+        if (amount > coverRange.max) {
+          setCoverAmountError(`Maximum cover amount is ${formatCurrency(coverRange.max)}`);
+          return;
+        }
+      }
+    } else {
+      // Fixed single package — cover amount is hardcoded
+      amount = pkg.cover_amount || 30000;
     }
     if (members.length === 0) {
-      setMemberError('At least one member is required per package');
+      setMemberError('At least one family member is required');
       return;
     }
     onSave({ cover_amount: amount, members });
@@ -538,31 +551,33 @@ function PackageDialog({
       </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={3}>
-          {/* Cover amount */}
-          <Box>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>Package Cover Amount</Typography>
-            <TextField
-              label="Cover amount (N$)"
-              value={coverAmount}
-              onChange={(e) => handleCoverAmountChange(e.target.value)}
-              type="number"
-              inputProps={{
-                min: coverRange?.min ?? 1000,
-                max: coverRange?.max,
-                step: 1000,
-              }}
-              error={!!coverAmountError}
-              helperText={
-                coverAmountError ||
-                (coverRange
-                  ? `${formatCurrency(coverRange.min)} – ${formatCurrency(coverRange.max)}, multiples of N$ 1,000`
-                  : 'Multiples of N$ 1,000')
-              }
-              fullWidth
-              size="small"
-              required
-            />
-          </Box>
+          {/* Cover amount — hidden in fixedSinglePackage mode */}
+          {!hideCoverAmount && (
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>Package Cover Amount</Typography>
+              <TextField
+                label="Cover amount (N$)"
+                value={coverAmount}
+                onChange={(e) => handleCoverAmountChange(e.target.value)}
+                type="number"
+                inputProps={{
+                  min: coverRange?.min ?? 1000,
+                  max: coverRange?.max,
+                  step: 1000,
+                }}
+                error={!!coverAmountError}
+                helperText={
+                  coverAmountError ||
+                  (coverRange
+                    ? `${formatCurrency(coverRange.min)} – ${formatCurrency(coverRange.max)}, multiples of N$ 1,000`
+                    : 'Multiples of N$ 1,000')
+                }
+                fullWidth
+                size="small"
+                required
+              />
+            </Box>
+          )}
 
           <Divider />
 
@@ -675,14 +690,30 @@ export function FamilyPackageEditor({
   fetchFamilyPackageRelationTypes,
   isLoading = false,
   epcProductId,
+  fixedSinglePackage = false,
 }: FamilyPackageEditorProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingPackage, setEditingPackage] = useState<FamilyPackage>({ cover_amount: 0, members: [] });
   const [editingPackageIndex, setEditingPackageIndex] = useState<number | null>(null);
 
+  // Auto-initialise a single fixed package (cover_amount = 30 000) when in fixed mode
+  useEffect(() => {
+    if (!fixedSinglePackage) return;
+    if (packages.length === 0) {
+      onDataChange(sectionKey, [{ cover_amount: 30000, members: [] }]);
+    }
+  }, [fixedSinglePackage, packages.length, sectionKey, onDataChange]);
+
   const handleAddPackage = () => {
-    setEditingPackage({ cover_amount: 0, members: [] });
-    setEditingPackageIndex(null);
+    if (fixedSinglePackage) {
+      // Fixed mode: directly open the single package for editing
+      const existing = packages[0] ?? { cover_amount: 30000, members: [] };
+      setEditingPackage({ ...existing, members: [...existing.members] });
+      setEditingPackageIndex(0);
+    } else {
+      setEditingPackage({ cover_amount: 0, members: [] });
+      setEditingPackageIndex(null);
+    }
     setDialogOpen(true);
   };
 
@@ -736,7 +767,9 @@ export function FamilyPackageEditor({
             <Stack alignItems="center" spacing={1} sx={{ py: 2 }}>
               <FamilyRestroomIcon color="action" sx={{ fontSize: 40 }} />
               <Typography variant="body2" color="text.secondary" textAlign="center">
-                No family packages added yet. Add a package to cover your spouse and/or children under a shared benefit amount.
+                {fixedSinglePackage
+                  ? 'Add the family members to be covered under this package.'
+                  : 'No family packages added yet. Add a package to cover your spouse and/or children under a shared benefit amount.'}
               </Typography>
             </Stack>
           </CardContent>
@@ -748,9 +781,15 @@ export function FamilyPackageEditor({
               <CardContent>
                 <Stack direction="row" alignItems="center" justifyContent="space-between">
                   <Box>
-                    <Typography variant="subtitle2">
-                      Package {i + 1} · {formatCurrency(pkg.cover_amount)}
-                    </Typography>
+                    {fixedSinglePackage ? (
+                      <Typography variant="subtitle2">
+                        Family Package · N$30 000 cover
+                      </Typography>
+                    ) : (
+                      <Typography variant="subtitle2">
+                        Package {i + 1} · {formatCurrency(pkg.cover_amount)}
+                      </Typography>
+                    )}
                     <Typography variant="body2" color="text.secondary">
                       {getMemberSummary(pkg.members)}
                     </Typography>
@@ -759,9 +798,11 @@ export function FamilyPackageEditor({
                     <IconButton size="small" onClick={() => handleEditPackage(i)} title="Edit package">
                       <EditIcon fontSize="small" />
                     </IconButton>
-                    <IconButton size="small" onClick={() => handleDeletePackage(i)} title="Remove package">
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
+                    {!fixedSinglePackage && (
+                      <IconButton size="small" onClick={() => handleDeletePackage(i)} title="Remove package">
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    )}
                   </Stack>
                 </Stack>
               </CardContent>
@@ -776,15 +817,17 @@ export function FamilyPackageEditor({
         </Typography>
       )}
 
-      <Button
-        startIcon={<AddIcon />}
-        onClick={handleAddPackage}
-        disabled={availableSlots === 0}
-        variant="outlined"
-        fullWidth
-      >
-        {availableSlots === 0 ? 'No available dependant slots' : 'Add Package'}
-      </Button>
+      {!fixedSinglePackage && (
+        <Button
+          startIcon={<AddIcon />}
+          onClick={handleAddPackage}
+          disabled={availableSlots === 0}
+          variant="outlined"
+          fullWidth
+        >
+          {availableSlots === 0 ? 'No available dependant slots' : 'Add Package'}
+        </Button>
+      )}
 
       {dialogOpen && (
         <PackageDialog
@@ -797,6 +840,7 @@ export function FamilyPackageEditor({
           epcProductId={epcProductId}
           onSave={handlePackageSaved}
           onClose={() => setDialogOpen(false)}
+          hideCoverAmount={fixedSinglePackage}
         />
       )}
     </Box>

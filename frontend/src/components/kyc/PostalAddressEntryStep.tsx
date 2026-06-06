@@ -119,10 +119,20 @@ export default function PostalAddressEntryStep({ data, onChange }: PostalAddress
               size="small"
               label={localData.postalType === 'PO_BOX' ? 'PO Box Number' : 'Private Bag Number'}
               value={localData.postalIdentifier || ''}
-              onChange={(e) => updateLocal('postalIdentifier', e.target.value)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                const filtered = localData.postalType === 'PO_BOX'
+                  ? raw.replace(/[^0-9]/g, '')
+                  : raw.replace(/[^a-zA-Z0-9]/g, '');
+                updateLocal('postalIdentifier', filtered);
+              }}
               onBlur={syncToParent}
               placeholder={localData.postalType === 'PO_BOX' ? 'e.g., 12345' : 'e.g., X123'}
-              helperText={localData.addressLine1 ? `Saves as: ${localData.addressLine1}` : ''}
+              helperText={localData.postalType === 'PO_BOX' ? 'Numbers only' : 'Letters and numbers only'}
+              inputProps={{
+                pattern: localData.postalType === 'PO_BOX' ? '[0-9]*' : '[a-zA-Z0-9]*',
+                inputMode: localData.postalType === 'PO_BOX' ? 'numeric' : 'text',
+              }}
             />
           )}
         </Stack>

@@ -32,6 +32,10 @@ export interface UseFuneralApiOptions {
   sectionDataMap?: Record<string, any[]>;
   showError: (title: string, message: string) => void;
   onFieldChange?: (key: string, value: any) => void;
+  /** Pre-fetched from the pre-creation eligibility gate — skips the in-form API call */
+  preFetchedCisCheck?: { passed: true } | null;
+  /** Pre-fetched from the pre-creation eligibility gate — skips the in-form API call */
+  preFetchedSectionEligibility?: FixedSectionEligibility | null;
 }
 
 export interface ConsumerCoverConstraints {
@@ -39,6 +43,11 @@ export interface ConsumerCoverConstraints {
   minAmount: number;
   maxAmount: number;
   allowedAmount: number;
+}
+
+export interface FixedSectionEligibility {
+  individual30k: { existingCount: number; maximumCount: number; allowed: boolean };
+  familyCover:   { existingCount: number; maximumCount: number; allowed: boolean };
 }
 
 export interface UseFuneralApiReturn {
@@ -53,6 +62,22 @@ export interface UseFuneralApiReturn {
   funeralDependentErrors: string[];
   funeralQuoteLoading: boolean;
   funeralQuoteError: string | null;
+
+  // CIS check (funeral_fixed only)
+  cisCheckLoading: boolean;
+  cisCheckPassed: boolean;
+  cisCheckError: string | null;
+
+  // Fixed section eligibility check (funeral_fixed only)
+  fixedSectionCheckLoading: boolean;
+  fixedSectionCheckError: string | null;
+  fixedSectionEligibility: FixedSectionEligibility | null;
+  retryFixedSectionCheck: () => void;
+
+  // The consent gate section index and current epcProductId are exposed so the
+  // page component can use them without re-deriving them.
+  consentGateSectionIndex: number;
+  epcProductId: string;
 
   // Consumer cover check (BYO / funeral_cover_tcs only)
   consumerCoverCheckLoading: boolean;
@@ -161,6 +186,8 @@ export function useFuneralApi({
   sectionDataMap,
   showError,
   onFieldChange,
+  preFetchedCisCheck,
+  preFetchedSectionEligibility,
 }: UseFuneralApiOptions): UseFuneralApiReturn {
   const pk = formSchema?.productKey || selectedProduct?.key || productKey;
   const active = isFuneralApiProduct(pk);
@@ -178,13 +205,24 @@ export function useFuneralApi({
   const packageType = formData?.['package_selection.package_type'] as string | undefined;
   const epcProductId = (() => {
     if (pk === 'funeral_fixed') {
-      if (packageType === 'individual_10k') return productConfig?.epcProductIdFixed10k ?? '4232';
+      if (packageType === 'family_package') return productConfig?.epcProductIdFixedFamily ?? '4229';
       // individual_30k is the default/first option in the package dropdown
-      return productConfig?.epcProductIdFixed30k ?? '4229';
+      return productConfig?.epcProductIdFixed30k ?? '4232';
     }
     return productConfig?.epcProductIdTcs ?? '1390'; // funeral_cover_tcs
   })();
   const productCategoryId = productConfig?.productCategoryId ?? 'FUN';
+
+  // ── Debounced cover amount ────────────────────────────────────────────────
+  // Prevents maximumDependents + coverAmountRanges from firing on every keystroke
+  // while the user is typing into the self_cover_amount field.
+  const rawCoverAmount = Number(formData?.['setup_plan.self_cover_amount'] || 0);
+  const [debouncedCoverAmount, setDebouncedCoverAmount] = useState<number>(rawCoverAmount);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedCoverAmount(rawCoverAmount), 500);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawCoverAmount]);
 
   // ── State ────────────────────────────────────────────────────────────────
   const [funeralPolicySections, setFuneralPolicySections] = useState<any[] | null>(null);
@@ -209,17 +247,34 @@ export function useFuneralApi({
   const [consumerCoverCheckLoading, setConsumerCoverCheckLoading] = useState<boolean>(false);
   const [consumerCoverCheckError, setConsumerCoverCheckError] = useState<string | null>(null);
 
+  // CIS check state (funeral_fixed only)
+  const [cisCheckLoading, setCisCheckLoading] = useState<boolean>(false);
+  const [cisCheckPassed, setCisCheckPassed] = useState<boolean>(false);
+  const [cisCheckError, setCisCheckError] = useState<string | null>(null);
+
+  // Fixed section eligibility state (funeral_fixed only)
+  const [fixedSectionCheckLoading, setFixedSectionCheckLoading] = useState<boolean>(false);
+  const [fixedSectionCheckError, setFixedSectionCheckError] = useState<string | null>(null);
+  const [fixedSectionEligibility, setFixedSectionEligibility] = useState<FixedSectionEligibility | null>(null);
+
   const [familyPackageCoverRange, setFamilyPackageCoverRange] = useState<{ min: number; max: number } | null>(null);
   const [familyPackageCoverRangeLoading, setFamilyPackageCoverRangeLoading] = useState<boolean>(false);
 
   // ── Refs (prevent duplicate fetches) ────────────────────────────────────
-  const funeralEducationFetchedRef = useRef<boolean>(false);
+  // funeralEducationFetchedRef tracks the last fetched key:
+  //   - 'TCS' for funeral_cover_tcs (fetched once)
+  //   - the packageType value for funeral_fixed (re-fetched when package changes)
+  const funeralEducationFetchedRef = useRef<string | null>(null);
   const funeralPolicySectionFetchedRef = useRef<string | null>(null);
   const funeralMaxDepsFetchKeyRef = useRef<string | null>(null);
   // Tracks the applicationId for which a quote has already been fetched this session
   const funeralQuoteFetchedRef = useRef<number | null>(null);
   // Tracks the applicationId for which a consumer cover check has been fetched this session
   const consumerCoverFetchedRef = useRef<number | null>(null);
+  // Tracks the applicationId for which a CIS check has been fetched this session
+  const cisCheckFetchedRef = useRef<number | null>(null);
+  // Tracks the applicationId for which a fixed section check has been fetched this session
+  const fixedSectionCheckFetchedRef = useRef<number | null>(null);
 
   // ── Education consent keys ───────────────────────────────────────────────
   // TCS stores under setup_plan.*; Fixed (no setup_plan) stores under privacy_consent.*.
@@ -237,10 +292,15 @@ export function useFuneralApi({
     formData?.[FUNERAL_EDUCATION_CONSENT_KEY] === true ||
     formData?.['funeral_education_consent'] === true; // legacy fallback
 
+  // ── Consent gate section index ───────────────────────────────────────────
+  // TCS: gate is at section 0 (before user sees the form)
+  // Fixed: gate is at section 1 (after package selection on section 0)
+  const consentGateSectionIndex = pk === 'funeral_fixed' ? 1 : 0;
+
   // ── funeralConsentGateActive ─────────────────────────────────────────────
   const funeralConsentGateActive = useMemo(
-    () => active && currentSectionIndex === 0 && !funeralEducationConsentGiven,
-    [active, currentSectionIndex, funeralEducationConsentGiven]
+    () => active && currentSectionIndex === consentGateSectionIndex && !funeralEducationConsentGiven,
+    [active, consentGateSectionIndex, currentSectionIndex, funeralEducationConsentGiven]
   );
 
   // ── funeralQuoteGateActive ────────────────────────────────────────────────
@@ -276,13 +336,28 @@ export function useFuneralApi({
     return mapCategoryToNedbank(raw);
   }, []);
 
-  // ── 3a. EducationContent — once when form step opens ────────────────────
+  // ── 3a. EducationContent — once when form step opens (TCS) or when package changes (Fixed) ──
   // NOTE: Nedbank type 'quote' = educational content shown during the quoting flow
   // (not a price quote). Other types are 'claim' and 'admin'.
   useEffect(() => {
     if (!isOnFormStep || !applicationId || !active) return;
-    if (funeralEducationFetchedRef.current) return;
-    funeralEducationFetchedRef.current = true;
+
+    // For funeral_fixed: wait until the user has selected a package, then fetch
+    // the product-specific education content. Re-fetch (and reset consent) if package changes.
+    const fetchKey = pk === 'funeral_fixed' ? (packageType ?? null) : 'TCS';
+    if (!fetchKey) return; // funeral_fixed waiting for package selection
+
+    if (funeralEducationFetchedRef.current === fetchKey) return;
+
+    const prev = funeralEducationFetchedRef.current;
+    funeralEducationFetchedRef.current = fetchKey;
+
+    // If the package changed (not the first load), reset the education consent
+    if (prev !== null) {
+      setFuneralEducation(null);
+      onFieldChange?.(FUNERAL_EDUCATION_CONSENT_KEY, false);
+      onFieldChange?.(FUNERAL_EDUCATION_CONSENT_AT_KEY, null);
+    }
 
     let cancelled = false;
     setFuneralEducationLoading(true);
@@ -312,13 +387,15 @@ export function useFuneralApi({
     return () => {
       cancelled = true;
     };
-  }, [isOnFormStep, applicationId, active]);
+  }, [isOnFormStep, applicationId, active, pk, packageType, epcProductId]);
 
   // ── 3b. PolicySectionCount — once when client ID number is available ────
-  // Not applicable to BYO (funeral_cover_tcs) — ID is looked up server-side for that product.
+  // Not applicable to BYO (funeral_cover_tcs) or funeral_fixed (uses dedicated
+  // fixed-section-check endpoint instead). Kept for any future non-TCS product
+  // that exposes personal_details.id_number in formData.
   useEffect(() => {
     if (!isOnFormStep || !applicationId || !active) return;
-    if (pk === 'funeral_cover_tcs') return;
+    if (pk === 'funeral_cover_tcs' || pk === 'funeral_fixed') return;
 
     const idNumber = formData?.['personal_details.id_number'] || formData?.['id_number'];
     if (!idNumber) return;
@@ -328,11 +405,12 @@ export function useFuneralApi({
     let cancelled = false;
     FuneralApi.policySectionCount(productCategoryId, idNumber)
       .then(({ data }) => {
-        if (!cancelled && data?.policySectionCounts) {
-          setFuneralPolicySections(data.policySectionCounts);
-          logger.info('FUNERAL_API', 'PolicySectionCount loaded', {
-            counts: data.policySectionCounts.length,
-          });
+        if (!cancelled) {
+          const sections = data?.data?.[0]?.policyType ?? [];
+          if (sections.length > 0) {
+            setFuneralPolicySections(sections);
+            logger.info('FUNERAL_API', 'PolicySectionCount loaded', { counts: sections.length });
+          }
         }
       })
       .catch(() => { /* non-blocking */ });
@@ -348,6 +426,95 @@ export function useFuneralApi({
     formData?.['personal_details.id_number'],
     formData?.['id_number'],
   ]);
+
+  // ── 3f. CIS Check — funeral_fixed only, fires once on form open ─────────
+  // Verifies the client has a Nedbank CIS number. Hard-blocks the form if not.
+  // Skipped if a pre-fetched result was provided (pre-creation eligibility gate).
+  useEffect(() => {
+    if (!isOnFormStep || !applicationId || pk !== 'funeral_fixed') return;
+    if (cisCheckFetchedRef.current === applicationId) return;
+    // Skip API call if the pre-creation gate already confirmed CIS
+    if (preFetchedCisCheck?.passed === true) {
+      cisCheckFetchedRef.current = applicationId;
+      setCisCheckPassed(true);
+      return;
+    }
+    cisCheckFetchedRef.current = applicationId;
+
+    let cancelled = false;
+    setCisCheckLoading(true);
+    setCisCheckError(null);
+
+    FuneralApi.cisCheck({ applicationId })
+      .then(() => {
+        if (!cancelled) setCisCheckPassed(true);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCisCheckError(
+            'The client could not be verified as a Nedbank client. This product is only available to existing Nedbank clients. Please speak to a consultant.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCisCheckLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnFormStep, applicationId, pk, preFetchedCisCheck]);
+
+  // ── 3g. Fixed Section Eligibility Check — funeral_fixed only, fires once on form open ──
+  // Resolves which packages (individual_30k / family_package) the client is still
+  // eligible to take. Result is used to disable ineligible options in the package
+  // selection radio field. Fail-closed: error blocks the form until retried.
+  // Skipped if a pre-fetched result was provided (pre-creation eligibility gate).
+  useEffect(() => {
+    if (!isOnFormStep || !applicationId || pk !== 'funeral_fixed') return;
+    if (fixedSectionCheckFetchedRef.current === applicationId) return;
+    // Skip API call if the pre-creation gate already has eligibility data
+    if (preFetchedSectionEligibility) {
+      fixedSectionCheckFetchedRef.current = applicationId;
+      setFixedSectionEligibility(preFetchedSectionEligibility);
+      return;
+    }
+    fixedSectionCheckFetchedRef.current = applicationId;
+
+    let cancelled = false;
+    setFixedSectionCheckLoading(true);
+    setFixedSectionCheckError(null);
+
+    FuneralApi.fixedSectionCheck({ applicationId })
+      .then(({ data }) => {
+        if (!cancelled) {
+          setFixedSectionEligibility(data);
+          logger.info('FUNERAL_API', 'FixedSectionCheck loaded', {
+            individual30kAllowed: data.individual30k?.allowed,
+            familyCoverAllowed:   data.familyCover?.allowed,
+          });
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          fixedSectionCheckFetchedRef.current = null; // allow retry
+          const msg =
+            err?.response?.data?.error ||
+            err?.response?.data?.resultDescription ||
+            err?.message ||
+            'Policy eligibility check failed';
+          setFixedSectionCheckError(msg);
+          logger.warn('FUNERAL_API', 'FixedSectionCheck failed', { error: msg });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setFixedSectionCheckLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnFormStep, applicationId, pk]);
 
   // ── 3e. Consumer Cover Check — BYO only, fires once on form open ────────
   // Fetches the client's existing Nedbank funeral cover and allowed additional
@@ -411,7 +578,7 @@ export function useFuneralApi({
       formData?.['setup_plan.cover_plan'] || formData?.['package_selection.package_type'];
     if (!coverPlan) return;
 
-    const mainCoverAmount = Number(formData?.['setup_plan.self_cover_amount'] || 0);
+    const mainCoverAmount = debouncedCoverAmount;
     const isMMCovered = coverPlan !== 'dependants_only';
     const fetchKey = `${pk}|${epcProductId}|${coverPlan}|${isMMCovered}|${mainCoverAmount}`;
     if (funeralMaxDepsFetchKeyRef.current === fetchKey) return;
@@ -471,7 +638,7 @@ export function useFuneralApi({
     epcProductId,
     formData?.['setup_plan.cover_plan'],
     formData?.['package_selection.package_type'],
-    formData?.['setup_plan.self_cover_amount'],
+    debouncedCoverAmount,
   ]);
 
   // ── 3c. RejectionReasons — lazy, on demand ───────────────────────────────
@@ -493,6 +660,13 @@ export function useFuneralApi({
     consumerCoverFetchedRef.current = null;
     setConsumerCoverCheckError(null);
     setConsumerCoverConstraints(null);
+  }, []);
+
+  // ── retryFixedSectionCheck ───────────────────────────────────────────────
+  const retryFixedSectionCheck = useCallback(() => {
+    fixedSectionCheckFetchedRef.current = null;
+    setFixedSectionCheckError(null);
+    setFixedSectionEligibility(null);
   }, []);
 
   // ── trackFuneralConsent ──────────────────────────────────────────────────
@@ -966,6 +1140,8 @@ export function useFuneralApi({
     funeralEducation,
     funeralEducationLoading,
     funeralConsentGateActive,
+    consentGateSectionIndex,
+    epcProductId,
     funeralQuoteGateActive,
     funeralMaxDependents,
     funeralMaxDependentsLoading,
@@ -973,6 +1149,13 @@ export function useFuneralApi({
     funeralDependentErrors,
     funeralQuoteLoading,
     funeralQuoteError,
+    cisCheckLoading,
+    cisCheckPassed,
+    cisCheckError,
+    fixedSectionCheckLoading,
+    fixedSectionCheckError,
+    fixedSectionEligibility,
+    retryFixedSectionCheck,
     consumerCoverCheckLoading,
     consumerCoverCheckError,
     consumerCoverConstraints,

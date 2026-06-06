@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { LogsDataSource } from '../config/typeorm.logs';
+import { users as QUsers } from '../queries';
 
 const router = Router();
 router.use(requireAuth, requireRole('admin'));
@@ -59,7 +60,19 @@ router.get('/external-api-logs', async (req, res) => {
     );
 
     const total = Number(countRows?.[0]?.total || 0);
-    res.json({ rows, total, limit, offset });
+
+    const actorUserIds = rows
+      .map((row: { actor_user_id?: string | null }) => row.actor_user_id)
+      .filter((id: string | null | undefined): id is string => Boolean(id));
+    const actorUsers = await QUsers.getUserEmailsByIds(actorUserIds);
+    const actorEmailById = new Map(actorUsers.map((u) => [String(u.id), u.email]));
+
+    const enrichedRows = rows.map((row: { actor_user_id?: string | null }) => ({
+      ...row,
+      actor_user_email: row.actor_user_id ? actorEmailById.get(String(row.actor_user_id)) ?? null : null,
+    }));
+
+    res.json({ rows: enrichedRows, total, limit, offset });
   } catch (err: any) {
     res.status(500).json({ error: 'external_api_logs_failed', message: err?.message || 'Failed to load logs' });
   }

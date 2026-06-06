@@ -48,7 +48,7 @@ export function parsePostalLine1(line1?: string | null): {
 } | null {
   if (!line1?.trim()) return null;
   const t = line1.trim();
-  const m = /^(PO Box|Private Bag)\s+(.+)$/i.exec(t);
+  const m = /^(PO Box|Private Bag)\s+(\S+)/i.exec(t);
   if (!m || !m[2]) return null;
   const isPrivate = /^private/i.test(m[1]);
   return {

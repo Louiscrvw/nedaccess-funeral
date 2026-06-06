@@ -5,9 +5,9 @@ import { handleNedbankError } from '../services/nedbankErrorHandler';
 import { mapIconClientToNedAccess } from '../services/iconClientMapper';
 import { persistIconData } from '../services/iconDataPersistence';
 import { logger } from '../utils/logger';
-import { applications as QApplications, identities as QIdentities } from '../queries';
+import { applications as QApplications, identities as QIdentities, agentProfiles as QAgentProfiles, users as QUsers } from '../queries';
 import { withTransaction } from '../queries/base';
-import type { ClientLookupResult, ParsedQuoteData } from '../types/nedbank/funeral.types';
+import type { ClientLookupResult, ParsedQuoteData, FixedSectionEligibility, PolicySectionItem } from '../types/nedbank/funeral.types';
 
 const NEDBANK_RESULT_DESCRIPTIONS: Record<string, string> = {
   R01: 'Unable to match request reference data',
@@ -269,11 +269,17 @@ router.post('/generate-quote-for-application', wrap(async (req, res) => {
   }
 
   try {
+    const agentCodeRow = await QAgentProfiles.getAgentProfileValue(Number((req as any).user!.id), 'tcs_agent_code');
+    if (!agentCodeRow?.field_value) {
+      res.status(400).json({ error: 'agent_code_missing', message: 'Your agent profile does not have a TCS agent code configured. Please contact your administrator.' });
+      return;
+    }
+
     // Use the programmatic payload builder for complete OLifE structure
     const rawResponse = await funeralInsuranceService.generateQuoteForApplication(
       applicationId,
       productCode,
-      (req as any).user?.eclipse_code || (req as any).user?.agent_code
+      agentCodeRow.field_value
     );
 
     // Parse key premium fields out of the raw Nedbank oLife structure
@@ -358,7 +364,13 @@ router.post('/issue-policy-for-application', wrap(async (req, res) => {
   }
 
   try {
-    const policyResponse = await funeralInsuranceService.issuePolicyProgrammatic(applicationId, productCode);
+    const agentCodeRow = await QAgentProfiles.getAgentProfileValue(Number((req as any).user!.id), 'tcs_agent_code');
+    if (!agentCodeRow?.field_value) {
+      res.status(400).json({ error: 'agent_code_missing', message: 'Your agent profile does not have a TCS agent code configured. Please contact your administrator.' });
+      return;
+    }
+
+    const policyResponse = await funeralInsuranceService.issuePolicyProgrammatic(applicationId, productCode, agentCodeRow.field_value);
 
     // Treat any non-R00 result as a business error — same pattern as generate-quote-for-application.
     const resultCode: string =
@@ -449,7 +461,166 @@ router.post('/client-lookup', wrap(async (req, res) => {
   }
 }));
 
-// ── 16. Consumer Cover Check ──
+// ── 16. CIS Check (funeral_fixed) ──
+// Verifies the client has a Nedbank CIS number.
+// Accepts either:
+//   { applicationId } — resume path: resolves userId from the application (agent must be the creator)
+//   { clientId }      — pre-creation path: resolves userId directly (agent must own the client)
+router.post('/cis-check', wrap(async (req, res) => {
+  const { applicationId, clientId } = req.body as { applicationId?: number; clientId?: number };
+
+  if (!applicationId && !clientId) {
+    res.status(400).json({ error: 'applicationId or clientId is required' });
+    return;
+  }
+
+  try {
+    let userId: number;
+    const logRef = applicationId ? { applicationId } : { clientId };
+
+    if (clientId) {
+      // Pre-creation path — authorize inline
+      const callerId = Number(req.user!.id);
+      const callerRoles: string[] = req.user!.roles || [];
+      const isAdminOrOps = callerRoles.includes('admin') || callerRoles.includes('ops');
+      const isSelf = callerId === Number(clientId);
+      if (!isAdminOrOps && !isSelf) {
+        const ownership = await QUsers.verifyClientBelongsToAgent(clientId, callerId);
+        if (!ownership?.length) {
+          res.status(403).json({ error: 'forbidden', message: 'You do not have access to this client.' });
+          return;
+        }
+      }
+      userId = Number(clientId);
+    } else {
+      const appRows = await QApplications.getApplicationOwnership(applicationId!);
+      userId = appRows?.[0]?.user_id;
+      if (!userId) {
+        res.status(404).json({ error: 'Application not found' });
+        return;
+      }
+    }
+
+    const identityRows = await QIdentities.getIdentityDetailsByUserId(userId);
+    const idNumber: string = identityRows?.[0]?.id_number;
+    if (!idNumber) {
+      res.status(404).json({ error: 'Client identity not found' });
+      return;
+    }
+
+    const response = await funeralInsuranceService.getClientDetails(idNumber, applicationId);
+
+    if (response.resultSet?.resultCode !== 'R00' || !response.data?.cisNumber) {
+      logger.info('[CisCheck] Client has no CIS number', logRef);
+      res.status(422).json({
+        error: 'no_cis_number',
+        message: 'The client could not be verified as a Nedbank client. This product is only available to existing Nedbank clients.',
+      });
+      return;
+    }
+
+    logger.info('[CisCheck] CIS number verified', logRef);
+    res.json({ hasCisNumber: true, cisNumber: response.data.cisNumber });
+  } catch (err) {
+    logger.warn('[CisCheck] ICON API error — treating as no CIS', { error: (err as Error).message });
+    res.status(422).json({
+      error: 'no_cis_number',
+      message: 'The client could not be verified as a Nedbank client. This product is only available to existing Nedbank clients.',
+    });
+  }
+}));
+
+// ── 17. Fixed Product Section Check ──
+// Resolves the client's ID server-side, calls Nedbank policysectioncounts,
+// and returns normalised eligibility for the two fixed-product packages.
+// Accepts either:
+//   { applicationId } — resume path: resolves userId from the application
+//   { clientId }      — pre-creation path: resolves userId directly (agent must own the client)
+// Fail-closed: 422 if identity or API call fails.
+router.post('/fixed-section-check', wrap(async (req, res) => {
+  const { applicationId, clientId } = req.body as { applicationId?: number; clientId?: number };
+
+  if (!applicationId && !clientId) {
+    res.status(400).json({ error: 'applicationId or clientId is required' });
+    return;
+  }
+
+  const SECTION_IDS = {
+    individual30k: 'FNDFUN',
+    familyCover: 'FUNFAMPL',
+  } as const;
+
+  try {
+    let userId: number;
+    const logRef = applicationId ? { applicationId } : { clientId };
+
+    if (clientId) {
+      // Pre-creation path — authorize inline
+      const callerId = Number(req.user!.id);
+      const callerRoles: string[] = req.user!.roles || [];
+      const isAdminOrOps = callerRoles.includes('admin') || callerRoles.includes('ops');
+      const isSelf = callerId === Number(clientId);
+      if (!isAdminOrOps && !isSelf) {
+        const ownership = await QUsers.verifyClientBelongsToAgent(clientId, callerId);
+        if (!ownership?.length) {
+          res.status(403).json({ error: 'forbidden', message: 'You do not have access to this client.' });
+          return;
+        }
+      }
+      userId = Number(clientId);
+    } else {
+      const appRows = await QApplications.getApplicationOwnership(applicationId!);
+      userId = appRows?.[0]?.user_id;
+      if (!userId) {
+        res.status(404).json({ error: 'Application not found' });
+        return;
+      }
+    }
+
+    const identityRows = await QIdentities.getIdentityDetailsByUserId(userId);
+    const idNumber: string = identityRows?.[0]?.id_number;
+    if (!idNumber) {
+      res.status(404).json({ error: 'Client identity not found' });
+      return;
+    }
+
+    const productConfig = funeralInsuranceService.getProductConfig();
+    const response = await funeralInsuranceService.getPolicySectionCount(productConfig.productCategoryId, idNumber, applicationId);
+
+    const sections: PolicySectionItem[] = response?.data?.[0]?.policyType ?? [];
+
+    const findSection = (sectionId: string) => sections.find((s) => s.sectionId === sectionId);
+
+    const build = (sectionId: string) => {
+      const s = findSection(sectionId);
+      const existingCount = s?.existingCount ?? 0;
+      const maximumCount = s?.maximumCount ?? 1;
+      return { existingCount, maximumCount, allowed: existingCount < maximumCount };
+    };
+
+    const result: FixedSectionEligibility = {
+      individual30k: build(SECTION_IDS.individual30k),
+      familyCover:   build(SECTION_IDS.familyCover),
+    };
+
+    logger.info('[FixedSectionCheck] Eligibility resolved', {
+      ...logRef,
+      individual30kAllowed: result.individual30k.allowed,
+      familyCoverAllowed:   result.familyCover.allowed,
+    });
+
+    res.json(result);
+  } catch (err) {
+    logger.warn('[FixedSectionCheck] Failed to resolve eligibility', {
+      ...(applicationId ? { applicationId } : { clientId }),
+      error: (err as Error).message,
+    });
+    const apiErr = handleNedbankError(err);
+    res.status(apiErr.statusCode).json(apiErr);
+  }
+}));
+
+// ── 18. Consumer Cover Check ──
 router.post('/consumer-cover-check', wrap(async (req, res) => {
   const { applicationId, idNumber: directIdNumber } = req.body as {
     applicationId?: number;

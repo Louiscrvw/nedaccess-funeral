@@ -1,0 +1,66 @@
+{
+	"resultSet": {
+		"resultCode": "R00",
+		"resultDescription": "SUCCESS"
+	},
+	"oLife": [
+		{
+			"holding": [
+				{
+					"policy": [
+						{
+							"paymentAmt": 90,
+							"minPremiumInitialAmt": 90,
+							"life": {
+								"coverage": [
+									{
+										"paymentMode": {
+											"value": "OLI_PAYMODE_MNTHLY",
+											"tc": 4
+										},
+										"lifeCovTypeCode": {
+											"value": "OLI_COVTYPE_FUNEXP",
+											"tc": 28
+										},
+										"benefitIndex": 0,
+										"currentAmt": 30000,
+										"modalPremAmt": 90,
+										"lifeParticipant": [
+											{
+												"faceAmt": 0,
+												"totMonthlyPremAmt": 0,
+												"id": "MAINMEMBER"
+											}
+										],
+										"id": "MAINMEMBER"
+									}
+								]
+							},
+							"applicationInfo": {
+								"trackingID": "42291780617434394"
+							}
+						}
+					],
+					"integrator": [
+						{
+							"integratorType": {
+								"tc": 0
+							},
+							"integratorAmt": 5.5,
+							"integratorPct": 0
+						}
+					]
+				}
+			],
+			"policyProduct": [
+				{
+					"feeType": {
+						"value": "OLI_FEE_ADMINISTRATION",
+						"tc": 2
+					},
+					"feeAmt": 20
+				}
+			]
+		}
+	]
+}

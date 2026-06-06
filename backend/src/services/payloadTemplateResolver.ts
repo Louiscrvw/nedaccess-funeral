@@ -164,13 +164,12 @@ function buildDependentParty(dependent: any, id: string, mainEmail?: string): De
 }
 
 function buildDependentCoverage(dependent: any, id: string): DependentCoverage {
-  const escalation = Number(dependent.cover_escalation || 0);
   return {
     LifeCovTypeCode: { tc: 28, value: 'OLI_COVTYPE_FUNEXP' },
-    BenefitIndex: escalation,
+    BenefitIndex: 0,
     BenefitPeriod: { value: '' },
     CurrentAmt: Number(dependent.cover_amount || dependent.coverAmount || 0),
-    LifeParticipant: [{ FaceAmt: 0, id }],
+    LifeParticipant: [],
     id,
   };
 }
@@ -398,10 +397,12 @@ export async function buildFuneralTemplateContext(applicationId: number, overrid
     answers['email_confirmation.email_address'] ||
     answers['personal_details.email'] || '';
 
-  const cellPhone = contact.mobile_number ||
-    answers['contact_details.cell_phone'] ||
-    answers['personal_details.cell_phone'] ||
-    answers['contact_details.phone'] || '';
+  const cellPhone = (contact.mobile_country_code && contact.mobile_number)
+    ? `${contact.mobile_country_code}${contact.mobile_number}`
+    : (contact.mobile_number ||
+      answers['contact_details.cell_phone'] ||
+      answers['personal_details.cell_phone'] ||
+      answers['contact_details.phone'] || '');
 
   const identityParams: Record<string, any> = {
     idNumber: identity.id_number ?? '',

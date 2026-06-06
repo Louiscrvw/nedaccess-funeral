@@ -2,9 +2,9 @@
   "version": 1,
   "productKey": "funeral_fixed",
   "icon": "FamilyRestroom",
-  "title": "Individual",
-  "description": "Individual fixed-premium funeral cover packages with free benefits and services.",
-  "shortDescription": "Fixed-premium funeral cover from R30 a month",
+  "title": "Fixed Premiums",
+  "description": "Fixed-premium funeral cover packages with free benefits and services.",
+  "shortDescription": "Fixed-premium funeral cover from N$50 a month",
   "targetAudience": "user",
   "visibility": {
     "user": true,
@@ -58,7 +58,32 @@
           "type": "radio",
           "required": true,
           "userside": true,
-          "optionsCategory": "funeral_fixed_package"
+          "options": [
+            { "value": "family_package",  "label": "Family Package — N$30 000 cover at N$90/month" },
+            { "value": "individual_30k",  "label": "Individual — N$30 000 cover at N$50/month" }
+          ]
+        }
+      ]
+    },
+
+    {
+      "key": "privacy_consent",
+      "title": "Before We Continue",
+      "fields": [
+        {
+          "key": "education_consent",
+          "label": "Customer consent (Nedbank EducationContent)",
+          "type": "boolean",
+          "required": true,
+          "userside": false,
+          "helperText": "Captured automatically when the customer accepts the product information consent on opening the form."
+        },
+        {
+          "key": "education_consent_at",
+          "label": "Education consent timestamp",
+          "type": "text",
+          "required": false,
+          "userside": false
         }
       ]
     },
@@ -80,108 +105,80 @@
     },
 
     {
-      "key": "privacy_consent",
-      "title": "Before We Continue",
-      "fields": [
-        {
-          "key": "information_sharing_consent",
-          "label": "I am willing to share my personal information with Nedbank Insurance and understand that the information collected from me or from third parties are processed, transferred and stored in a secure manner.",
-          "agentLabel": "I confirm that I have asked the client whether they are willing to share their personal information with Nedbank Insurance, and the client confirms they understand that information collected from them or from third parties is processed, transferred and stored in a secure manner.",
-          "type": "boolean",
-          "required": true,
-          "userside": true,
-          "defaultValue": false
-        },
-        {
-          "key": "education_consent",
-          "label": "Customer consent (Nedbank EducationContent)",
-          "type": "boolean",
-          "required": true,
-          "userside": false,
-          "helperText": "Captured automatically when the customer accepts the product information consent on opening the form."
-        },
-        {
-          "key": "education_consent_at",
-          "label": "Education consent timestamp",
-          "type": "text",
-          "required": false,
-          "userside": false
-        }
-      ]
+      "key": "family_packages",
+      "title": "Family Members",
+      "description": "Cover a spouse and/or up to 5 children under this package. Each member counts towards your total of 6 dependants.",
+      "type": "family_packages",
+      "visibleWhen": {
+        "all": [
+          { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family_package" }
+        ]
+      }
     },
 
     {
       "key": "debit_order",
       "title": "Debit Order Details",
-      "description": "Please select the bank account you'd like us to debit for your funeral cover.",
+      "description": "Banking details for debit order",
       "fields": [
         {
-          "key": "bank_type",
-          "label": "Bank Account Type",
-          "type": "dropdown",
-          "required": true,
-          "userside": true,
-          "optionsCategory": "funeral_fixed_bank_type",
-          "defaultValue": "nedbank"
-        },
-        {
-          "key": "nedbank_account_number",
-          "label": "Nedbank Account Number",
-          "type": "text",
-          "required": true,
-          "userside": true,
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "nedbank" }
-            ]
-          }
-        },
-        {
-          "key": "other_bank_name",
-          "label": "Bank Name",
-          "type": "dropdown",
-          "required": true,
-          "userside": true,
-          "optionsCategory": "bank_name",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "other" }
-            ]
-          }
-        },
-        {
-          "key": "other_bank_account_number",
-          "label": "Account Number",
-          "type": "alphanumeric",
-          "required": true,
-          "userside": true,
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "other" }
-            ]
-          }
-        },
-        {
-          "key": "other_bank_account_name",
+          "key": "account_holder",
           "label": "Account Holder Name",
           "type": "text",
           "required": true,
-          "userside": true,
-          "maxLength": 100,
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "debit_order.bank_type", "operator": "eq", "value": "other" }
-            ]
-          }
+          "userside": true
         },
         {
-          "key": "payment_date",
-          "label": "Payment Date",
-          "type": "dropdown",
+          "key": "source_of_funds",
+          "label": "Source of Funds/Income",
+          "type": "text",
           "required": true,
           "userside": true,
-          "optionsCategory": "funeral_fixed_payment_dates",
-          "helpText": "Select the date on which money is normally paid into your account to avoid missed premiums."
+          "prefillFromKyc": "employment.source_of_funds"
+        },
+        {
+          "key": "bank",
+          "label": "Bank Name",
+          "type": "dropdown",
+          "options": [{ "value": "Nedbank", "label": "Nedbank Namibia" }],
+          "readonly": true,
+          "required": true,
+          "userside": true
+        },
+        {
+          "key": "branch",
+          "label": "Branch Name",
+          "type": "dropdown",
+          "optionsCategory": "bank_branch",
+          "dependsOn": "debit_order.bank",
+          "required": true,
+          "userside": true,
+          "helperText": "Select your bank first to see available branches"
+        },
+        {
+          "key": "account_number",
+          "label": "Account Number",
+          "type": "text",
+          "required": true,
+          "userside": true
+        },
+        {
+          "key": "account_type",
+          "label": "Account Type",
+          "type": "dropdown",
+          "optionsCategory": "account_types",
+          "required": true,
+          "userside": true
+        },
+        {
+          "key": "deduction_date",
+          "label": "Preferred Deduction Date",
+          "type": "date",
+          "minDate": "today",
+          "maxDate": "today+60",
+          "required": true,
+          "userside": true,
+          "helperText": "Select the date you want your first debit to be collected (within the next 60 days)."
         }
       ]
     },
@@ -195,7 +192,7 @@
           "key": "product_name",
           "label": "Product Name",
           "type": "info",
-          "content": "Individual",
+          "content": "Fixed Premiums",
           "readonly": true,
           "userside": true
         },
@@ -203,7 +200,7 @@
           "key": "plan_type_individual_30k",
           "label": "Funeral Plan",
           "type": "info",
-          "content": "Individual cover — R30 000 at R50 per month",
+          "content": "Individual cover — N$30 000 at N$50 per month",
           "readonly": true,
           "userside": true,
           "visibleWhen": {
@@ -213,15 +210,15 @@
           }
         },
         {
-          "key": "plan_type_individual_10k",
+          "key": "plan_type_family_package",
           "label": "Funeral Plan",
           "type": "info",
-          "content": "Individual cover — R10 000 at R30 per month",
+          "content": "Family package cover — N$30 000 at N$90 per month",
           "readonly": true,
           "userside": true,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "individual_10k" }
+              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family_package" }
             ]
           }
         },
@@ -239,17 +236,24 @@
           }
         },
         {
-          "key": "key_benefits_individual_10k",
+          "key": "key_benefits_family_package",
           "label": "Key Benefits",
           "type": "info",
-          "content": "Funeral cover for yourself with free benefits and services for peace of mind. Your benefits don't lapse if you can pay only part of your premiums. You have a 30 day grace period to pay your premium. 1 month free cover if you pay 11 full premiums in a row.",
+          "content": "Funeral cover for you and up to 6 family members with free benefits and services. Add up to 6 dependants (1 spouse and up to 5 children). 1 month free cover if you pay 11 full premiums in a row. Your policy will not lapse if you can pay only part of your premiums.",
           "readonly": true,
           "userside": true,
           "visibleWhen": {
             "all": [
-              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "individual_10k" }
+              { "fieldKey": "package_selection.package_type", "operator": "eq", "value": "family_package" }
             ]
           }
+        },
+        {
+          "key": "tracking_id",
+          "label": "Tracking ID",
+          "type": "text",
+          "readonly": true,
+          "hidden": true
         },
         {
           "key": "policy_name",
@@ -257,7 +261,7 @@
           "type": "text",
           "required": false,
           "userside": true,
-          "defaultValue": "Individual"
+          "defaultValue": "Fixed Premiums"
         },
         {
           "key": "accept_tcs",
@@ -274,46 +278,70 @@
       "key": "beneficiary",
       "title": "Nominate Your Beneficiary",
       "description": "In the event of your death, we'll pay out your funeral cover to your nominated beneficiary. Beneficiaries must be 18 years or older.",
+      "visibleWhen": {
+        "all": [
+          { "fieldKey": "review_quote.accept_tcs", "operator": "eq", "value": true }
+        ]
+      },
       "fields": [
+        {
+          "key": "beneficiary_title",
+          "label": "Beneficiary Title",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "title"
+        },
+        {
+          "key": "beneficiary_first_name",
+          "label": "Beneficiary First Name",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "maxLength": 50
+        },
+        {
+          "key": "beneficiary_last_name",
+          "label": "Beneficiary Surname",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "maxLength": 50
+        },
+        {
+          "key": "beneficiary_gender",
+          "label": "Beneficiary Gender",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "gender_funeral"
+        },
+        {
+          "key": "beneficiary_date_of_birth",
+          "label": "Beneficiary Date of Birth",
+          "type": "date",
+          "required": true,
+          "userside": true,
+          "helperText": "Beneficiaries must be 18 years and older."
+        },
         {
           "key": "beneficiary_id_number",
           "label": "Namibian ID Number",
           "type": "text",
-          "required": false,
-          "userside": true
-        },
-        {
-          "key": "beneficiary_name",
-          "label": "Beneficiary Name",
-          "type": "text",
-          "required": false,
-          "userside": true,
-          "maxLength": 50
-        },
-        {
-          "key": "beneficiary_surname",
-          "label": "Beneficiary Surname",
-          "type": "text",
-          "required": false,
-          "userside": true,
-          "maxLength": 50
-        }
-      ]
-    },
-
-    {
-      "key": "email_confirmation",
-      "title": "Almost Done",
-      "description": "Please enter your email address below.",
-      "fields": [
-        {
-          "key": "email_address",
-          "label": "Email Address",
-          "type": "text",
           "required": true,
           "userside": true,
-          "maxLength": 50,
-          "placeholder": "Enter email address"
+          "validation": {
+            "pattern": "^[0-9]{11}$",
+            "message": "ID number must be exactly 11 digits"
+          }
+        },
+        {
+          "key": "beneficiary_relationship",
+          "label": "Relationship to Beneficiary",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "dependant_category_restricted"
         }
       ]
     },
@@ -404,24 +432,26 @@
 
   "optionsCategories": {
     "funeral_fixed_package": [
-      { "value": "individual_30k", "label": "Individual — R30 000 cover at R50/month" },
-      { "value": "individual_10k", "label": "Individual — R10 000 cover at R30/month" }
+      { "value": "family_package",  "label": "Family Package — N$30 000 cover at N$90/month" },
+      { "value": "individual_30k",  "label": "Individual — N$30 000 cover at N$50/month" }
     ],
-    "funeral_fixed_bank_type": [
-      { "value": "nedbank", "label": "Nedbank account" },
-      { "value": "other", "label": "Other bank" }
-    ],
-    "funeral_fixed_payment_dates": [
-      { "value": "1", "label": "1st of the month" },
-      { "value": "7", "label": "7th of the month" },
-      { "value": "15", "label": "15th of the month" },
-      { "value": "20", "label": "20th of the month" },
-      { "value": "25", "label": "25th of the month" },
-      { "value": "last", "label": "Last day of the month" }
+    "dependant_category_restricted": [
+      { "value": "spouse",          "label": "Spouse" },
+      { "value": "child",           "label": "Child" },
+      { "value": "parent",          "label": "Parent" },
+      { "value": "grandparent",     "label": "Grandparent" },
+      { "value": "relatives",       "label": "Relatives" },
+      { "value": "sibling",         "label": "Sibling" },
+      { "value": "cousin",          "label": "Cousin" },
+      { "value": "domestic_worker", "label": "Domestic Worker" }
     ],
     "yes_no": [
       { "value": "yes", "label": "Yes" },
-      { "value": "no", "label": "No" }
+      { "value": "no",  "label": "No" }
+    ],
+    "account_types": [
+      { "value": "current", "label": "Current" },
+      { "value": "savings", "label": "Savings" }
     ]
   },
 

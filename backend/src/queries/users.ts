@@ -328,6 +328,17 @@ export async function getUserEmailById(userId: string | number) {
 	);
 }
 
+export async function getUserEmailsByIds(userIds: Array<string | number>): Promise<Array<{ id: string; email: string }>> {
+	const uniqueIds = [...new Set(userIds.map((id) => String(id)).filter(Boolean))];
+	if (uniqueIds.length === 0) return [];
+
+	const placeholders = uniqueIds.map((_, i) => `@${i}`).join(', ');
+	return runQuery<Array<{ id: string; email: string }>>(
+		`SELECT id, email FROM users WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+		uniqueIds
+	);
+}
+
 /**
  * Get user KYC status
  * @param userId - User ID

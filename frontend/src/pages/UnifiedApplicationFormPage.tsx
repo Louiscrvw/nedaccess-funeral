@@ -58,7 +58,7 @@ import {
   AccountBalanceWallet as AccountBalanceWalletIcon,
   Assessment as AssessmentIcon
 } from '@mui/icons-material';
-import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, ApplicationsApi, AgentProfileApi } from '../lib/api';
+import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, ApplicationsApi, AgentProfileApi, FuneralApi } from '../lib/api';
 import logger from '../lib/logger';
 import SignatureField from '../components/SignatureField';
 import { DependentDropdownField } from '../components/DependentDropdownField';
@@ -70,7 +70,7 @@ import { useFormVisibility } from '../hooks/useFormVisibility';
 import { useNetSalaryCalculation } from '../hooks/useNetSalaryCalculation';
 import { useVafFinanceCalculations } from '../hooks/useVafFinanceCalculations';
 import { useFeatureFlag } from '../hooks/useFeatureFlags';
-import { useFuneralApi } from '../hooks/useFuneralApi';
+import { useFuneralApi, type FixedSectionEligibility } from '../hooks/useFuneralApi';
 import { validateAnswerKeys, validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
 import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
 import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
@@ -1886,6 +1886,13 @@ export function UnifiedApplicationFormPage() {
   
   // Prefill state
   const [isPrefilling, setIsPrefilling] = useState(false);
+
+  // ── Pre-creation eligibility state (funeral_fixed only) ──────────────────
+  // CIS and section checks run at step 1 before the application is created.
+  const [preCreationChecking, setPreCreationChecking] = useState(false);
+  const [preCreationError, setPreCreationError] = useState<string | null>(null);
+  const [preFetchedCisCheck, setPreFetchedCisCheck] = useState<{ passed: true } | null>(null);
+  const [preFetchedSectionEligibility, setPreFetchedSectionEligibility] = useState<FixedSectionEligibility | null>(null);
   const [prefillError, setPrefillError] = useState<string | null>(null);
   const [prefilledFields, setPrefilledFields] = useState<string[]>([]);
   
@@ -2860,6 +2867,27 @@ export function UnifiedApplicationFormPage() {
     }
   }, [visibleSections.length, currentSectionIndex]);
 
+  // funeral_fixed: auto-populate debit_order.bank = "Nedbank" so the branch
+  // cascade can load without user interaction on the locked readonly field.
+  // When the product changes away from funeral_fixed (create mode only), clean up
+  // any debit_order.* keys that were set while funeral_fixed was selected.
+  useEffect(() => {
+    if (productKey === 'funeral_fixed') {
+      if (!formData['debit_order.bank']) {
+        setFormData(prev => ({ ...prev, 'debit_order.bank': 'Nedbank' }));
+      }
+    } else if (!editMode) {
+      const orphanedKeys = Object.keys(formData).filter(k => k.startsWith('debit_order.'));
+      if (orphanedKeys.length > 0) {
+        setFormData(prev => {
+          const cleaned = { ...prev };
+          orphanedKeys.forEach(k => delete cleaned[k]);
+          return cleaned;
+        });
+      }
+    }
+  }, [productKey]);
+
   // ── isOnFormStep: true when the wizard is on the "Fill Application Form" step ──
   // Used as the primary guard for all funeral API effects so nothing fires
   // during the Select Client / Select Product steps.
@@ -2942,6 +2970,8 @@ export function UnifiedApplicationFormPage() {
     funeralEducation,
     funeralEducationLoading,
     funeralConsentGateActive,
+    consentGateSectionIndex,
+    epcProductId,
     funeralQuoteGateActive,
     funeralMaxDependents,
     funeralMaxDependentsLoading,
@@ -2949,6 +2979,13 @@ export function UnifiedApplicationFormPage() {
     funeralDependentErrors,
     funeralQuoteLoading,
     funeralQuoteError,
+    cisCheckLoading,
+    cisCheckPassed,
+    cisCheckError,
+    fixedSectionCheckLoading,
+    fixedSectionCheckError,
+    fixedSectionEligibility,
+    retryFixedSectionCheck,
     consumerCoverCheckLoading,
     consumerCoverCheckError,
     consumerCoverConstraints,
@@ -2977,6 +3014,8 @@ export function UnifiedApplicationFormPage() {
     sectionDataMap,
     showError,
     onFieldChange: (key: string, value: any) => handleFieldChangeRef.current?.(key, value),
+    preFetchedCisCheck,
+    preFetchedSectionEligibility,
   });
 
   // True while the consumer cover check is blocking the BYO setup_plan section
@@ -3011,6 +3050,28 @@ export function UnifiedApplicationFormPage() {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData['setup_plan.self_cover_amount']]);
+
+  // Auto-clear Family Supporter and Waiver of Premium when no dependants or family packages remain
+  useEffect(() => {
+    if ((formSchema?.productKey ?? selectedProduct?.key) !== 'funeral_cover_tcs') return;
+
+    const dependants = sectionDataMap['dependants'] ?? [];
+    const familyPackages = (sectionDataMap['family_packages'] ?? []).filter(
+      (p: any) => Array.isArray(p?.members) && p.members.length > 0,
+    );
+    if (dependants.length > 0 || familyPackages.length > 0) return;
+
+    if (formData['optional_benefits.main_family_supporter']) {
+      handleFieldChange('optional_benefits.main_family_supporter', false);
+      handleFieldChange('optional_benefits.main_family_supporter_amount', null);
+      handleFieldChange('optional_benefits.main_family_supporter_period', null);
+    }
+    if (formData['optional_benefits.main_premium_waiver']) {
+      handleFieldChange('optional_benefits.main_premium_waiver', false);
+      handleFieldChange('optional_benefits.main_premium_waiver_period', null);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sectionDataMap['dependants'], sectionDataMap['family_packages']]);
 
   // Function to prefill form fields from agent profile data
   const prefillFromAgentProfile = useCallback(async (schema: any, existingData: Record<string, any>) => {
@@ -3253,6 +3314,21 @@ export function UnifiedApplicationFormPage() {
         }
       }
       
+      // Coerce boolean fields: a switch that was never clicked is semantically false.
+      // Without this, the key is absent from formData and the backend receives nothing.
+      if (formSchema?.sections) {
+        for (const section of formSchema.sections as any[]) {
+          for (const field of section.fields || []) {
+            if (field.type === 'boolean') {
+              const path = `${section.key}.${field.key}`;
+              if (!(path in processedAnswers)) {
+                processedAnswers[path] = false;
+              }
+            }
+          }
+        }
+      }
+
       // Use correct API based on mode
       if (isAgentMode) {
         await AgentApi.updateApplication(String(applicationId), { answers: processedAnswers });
@@ -3423,6 +3499,48 @@ export function UnifiedApplicationFormPage() {
         return;
       }
       if (activeStep === 1 && selectedClient && selectedProduct) {
+        const isFixedProduct = selectedProduct.key === 'funeral_fixed';
+
+        if (isFixedProduct) {
+          // ── Pre-creation eligibility gate (funeral_fixed) ─────────────────
+          // Run CIS check first, then section check sequentially.
+          // Only create the application if both pass.
+          setPreCreationError(null);
+          setPreCreationChecking(true);
+          try {
+            await FuneralApi.cisCheck({ clientId: selectedClient.id });
+          } catch {
+            setPreCreationChecking(false);
+            setPreCreationError(
+              'The client could not be verified as a Nedbank client. This product is only available to existing Nedbank clients.'
+            );
+            return;
+          }
+
+          let sectionResult: FixedSectionEligibility;
+          try {
+            const { data } = await FuneralApi.fixedSectionCheck({ clientId: selectedClient.id });
+            sectionResult = data;
+          } catch {
+            setPreCreationChecking(false);
+            setPreCreationError('Could not verify policy eligibility. Please try again.');
+            return;
+          }
+
+          if (!sectionResult.individual30k.allowed && !sectionResult.familyCover.allowed) {
+            setPreCreationChecking(false);
+            setPreCreationError(
+              'This client already holds the maximum number of funeral fixed policies and is not eligible for a new application.'
+            );
+            return;
+          }
+
+          // Both checks passed — seed results so useFuneralApi skips the re-calls
+          setPreFetchedCisCheck({ passed: true });
+          setPreFetchedSectionEligibility(sectionResult);
+          setPreCreationChecking(false);
+        }
+
         // Create draft when moving to form step
         createDraftMutation.mutate({
           clientId: selectedClient.id
@@ -4167,7 +4285,7 @@ export function UnifiedApplicationFormPage() {
                         transform: 'translateY(-4px)',
                       },
                     }}
-                    onClick={() => setSelectedProduct(product)}
+                    onClick={() => { setSelectedProduct(product); setPreCreationError(null); }}
                   >
                     <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
                       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
@@ -4218,6 +4336,17 @@ export function UnifiedApplicationFormPage() {
                 );
               })}
             </Box>
+
+            {/* Pre-creation eligibility error */}
+            {preCreationError && (
+              <Alert
+                severity="error"
+                onClose={() => setPreCreationError(null)}
+                sx={{ mt: 2 }}
+              >
+                {preCreationError}
+              </Alert>
+            )}
           </Box>
         );
 
@@ -4354,7 +4483,7 @@ export function UnifiedApplicationFormPage() {
                   <Tabs
                     value={currentSectionIndex}
                     onChange={(_, newValue) => {
-                      if (funeralConsentGateActive && newValue > 0) return;
+                      if (funeralConsentGateActive && newValue > consentGateSectionIndex) return;
                       const reviewQuoteIndex = visibleSections.findIndex((s: any) => s.key === 'review_quote');
                       if (funeralQuoteGateActive && reviewQuoteIndex !== -1 && newValue > reviewQuoteIndex) return;
                       setCurrentSectionIndex(newValue);
@@ -4384,7 +4513,72 @@ export function UnifiedApplicationFormPage() {
                   
                   if (!currentSection) return null;
 
-                  // Funeral TCS/Fixed: gate section 0 behind EducationContent + consent.
+                  // funeral_fixed: CIS gate — hard-block section 0 while checking or if check failed
+                  if (productKey === 'funeral_fixed' && currentSectionIndex === 0 && (cisCheckLoading || !cisCheckPassed)) {
+                    if (cisCheckLoading) {
+                      return (
+                        <Card>
+                          <CardContent>
+                            <Stack direction="row" spacing={2} alignItems="center">
+                              <CircularProgress size={20} />
+                              <Typography variant="body2">
+                                Verifying client Nedbank account...
+                              </Typography>
+                            </Stack>
+                          </CardContent>
+                        </Card>
+                      );
+                    }
+                    return (
+                      <Card>
+                        <CardContent>
+                          <Alert severity="error" sx={{ mb: 0 }}>
+                            <strong>Client verification failed</strong>
+                            <br />
+                            {cisCheckError || 'The client could not be verified as a Nedbank client. This product is only available to existing Nedbank clients. Please speak to a consultant.'}
+                          </Alert>
+                        </CardContent>
+                      </Card>
+                    );
+                  }
+
+                  // funeral_fixed: Fixed section eligibility gate — hard-block while loading or on error
+                  if (productKey === 'funeral_fixed' && currentSectionIndex === 0 && (fixedSectionCheckLoading || (fixedSectionCheckError && !fixedSectionEligibility))) {
+                    if (fixedSectionCheckLoading) {
+                      return (
+                        <Card>
+                          <CardContent>
+                            <Stack direction="row" spacing={2} alignItems="center">
+                              <CircularProgress size={20} />
+                              <Typography variant="body2">
+                                Checking policy eligibility...
+                              </Typography>
+                            </Stack>
+                          </CardContent>
+                        </Card>
+                      );
+                    }
+                    return (
+                      <Card>
+                        <CardContent>
+                          <Alert
+                            severity="error"
+                            action={
+                              <Button size="small" color="inherit" onClick={retryFixedSectionCheck}>
+                                Retry
+                              </Button>
+                            }
+                          >
+                            <strong>Policy eligibility check failed</strong>
+                            <br />
+                            {fixedSectionCheckError || 'We could not verify your policy eligibility. Please try again.'}
+                          </Alert>
+                        </CardContent>
+                      </Card>
+                    );
+                  }
+
+                  // Funeral TCS/Fixed: gate the consent-gate section behind EducationContent + consent.
                   if (funeralConsentGateActive) {
                     if (funeralEducationLoading && !funeralEducation) {
                       return (
@@ -4497,13 +4691,8 @@ export function UnifiedApplicationFormPage() {
 
                     const existingPackages = (sectionDataMap[currentSection.key] ?? []) as any[];
                     const mainCoverAmount = Number(formData?.['setup_plan.self_cover_amount'] || 0);
-                    const epcId = (() => {
-                      if (pkgProductKey === 'funeral_fixed') {
-                        const mc = mainCoverAmount;
-                        return mc >= 30000 ? '1380' : mc >= 10000 ? '1370' : '1390';
-                      }
-                      return '1390';
-                    })();
+                    // Use the hook-provided epcProductId (already package-aware for funeral_fixed)
+                    const epcId = epcProductId || '1390';
 
                     return (
                       <Box>
@@ -4524,6 +4713,7 @@ export function UnifiedApplicationFormPage() {
                           fetchFamilyPackageRelationTypes={fetchFamilyPackageRelationTypes}
                           isLoading={false}
                           epcProductId={epcId}
+                          fixedSinglePackage={pkgProductKey === 'funeral_fixed'}
                         />
                       </Box>
                     );
@@ -4769,6 +4959,7 @@ export function UnifiedApplicationFormPage() {
                         funeralQuoteLoading={funeralQuoteLoading}
                         funeralQuoteError={funeralQuoteError}
                         onFieldChange={handleFieldChange}
+                        productKey={productKey}
                       />
                     );
                   }
@@ -4808,8 +4999,31 @@ export function UnifiedApplicationFormPage() {
                               ? { ...field, label: field.agentLabel }
                               : field;
 
-                            // ── Family Supporter cover-cap overrides (funeral_cover_tcs only) ──
+                            // ── Package eligibility overrides (funeral_fixed only) ──
                             let finalField: any = resolvedField;
+                            if (
+                              formSchema?.productKey === 'funeral_fixed' &&
+                              currentSection.key === 'package_selection' &&
+                              field.key === 'package_type' &&
+                              fixedSectionEligibility
+                            ) {
+                              const eligibilityMap: Record<string, boolean> = {
+                                individual_30k: fixedSectionEligibility.individual30k.allowed,
+                                family_package: fixedSectionEligibility.familyCover.allowed,
+                              };
+                              finalField = {
+                                ...resolvedField,
+                                options: (resolvedField.options ?? []).map((opt: any) => ({
+                                  ...opt,
+                                  label: eligibilityMap[opt.value] === false
+                                    ? `${opt.label} — You already have this cover`
+                                    : opt.label,
+                                  disabled: eligibilityMap[opt.value] === false,
+                                })),
+                              };
+                            }
+
+                            // ── Family Supporter cover-cap overrides (funeral_cover_tcs only) ──
                             if (
                               formSchema?.productKey === 'funeral_cover_tcs' &&
                               currentSection.key === 'optional_benefits' &&
@@ -4838,6 +5052,27 @@ export function UnifiedApplicationFormPage() {
                                 finalField = { ...resolvedField, options: fsOpts.periodsFor(selectedAmt) };
                               }
                             }
+
+                            // ── No-dependants/family-packages guard (funeral_cover_tcs only) ──
+                            // Family Supporter and Waiver of Premium require at least one dependent
+                            // or family package — disable them when none have been added.
+                            if (
+                              formSchema?.productKey === 'funeral_cover_tcs' &&
+                              currentSection.key === 'optional_benefits' &&
+                              (field.key === 'main_family_supporter' || field.key === 'main_premium_waiver')
+                            ) {
+                              const hasDependants = (sectionDataMap['dependants'] ?? []).length > 0;
+                              const hasFamilyPackages = (sectionDataMap['family_packages'] ?? []).some(
+                                (p: any) => Array.isArray(p?.members) && p.members.length > 0,
+                              );
+                              if (!hasDependants && !hasFamilyPackages) {
+                                finalField = {
+                                  ...finalField,
+                                  disabled: true,
+                                  helperText: 'This benefit requires at least one dependent or family package to be added first.',
+                                };
+                              }
+                            }
                             
                             return (
                               <Box key={fieldPath}>
@@ -4855,6 +5090,7 @@ export function UnifiedApplicationFormPage() {
                                     fieldPath={fieldPath}
                                     formData={formData}
                                     onFieldChange={handleFieldChange}
+                                    disabled={(finalField as any).disabled}
                                   />
                                 )}
                               </Box>
@@ -5385,6 +5621,7 @@ export function UnifiedApplicationFormPage() {
                       (activeStep === 1 && !selectedProduct) ||
                       !isCurrentSectionComplete ||
                       createDraftMutation.isPending ||
+                      preCreationChecking ||
                       isDraftSaving ||
                       saveDraftMutation.isPending
                     }
@@ -5393,7 +5630,7 @@ export function UnifiedApplicationFormPage() {
                       minHeight: { xs: 44, sm: 36 }
                     }}
                   >
-                    {createDraftMutation.isPending ? 'Creating...' : isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Next'}
+                    {preCreationChecking ? 'Checking eligibility...' : createDraftMutation.isPending ? 'Creating...' : isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Next'}
                   </Button>
                 );
               })()}

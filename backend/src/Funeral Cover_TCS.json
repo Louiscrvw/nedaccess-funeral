@@ -164,104 +164,6 @@
     },
 
     {
-      "key": "optional_benefits",
-      "title": "Rider Benefits - Optional to the client",
-      "description": "Choose optional benefits to add to your policy",
-      "fields": [
-        {
-          "key": "main_member_benefits_header",
-          "type": "info",
-          "label": "Your optional benefits",
-          "content": "Select which optional benefits you would like for yourself:",
-          "visibleWhen": {
-            "any": [
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
-            ]
-          }
-        },
-        {
-          "key": "main_family_supporter",
-          "label": "Family supporter benefit",
-          "type": "boolean",
-          "required": false,
-          "helperText": "Gives your family a monthly income for a fixed period after you have died to help with everyday expenses. The benefit and premium end when: the policy ends, a valid claim is paid, or you turn 66.",
-          "visibleWhen": {
-            "any": [
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
-            ]
-          }
-        },
-        {
-          "key": "main_family_supporter_amount",
-          "label": "Monthly support amount",
-          "type": "dropdown",
-          "required": true,
-          "optionsCategory": "family_supporter_amounts",
-          "helperText": "Choose the monthly income your family will receive",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "optional_benefits.main_family_supporter", "operator": "eq", "value": true }
-            ]
-          }
-        },
-        {
-          "key": "main_family_supporter_period",
-          "label": "Support period",
-          "type": "dropdown",
-          "required": true,
-          "optionsCategory": "family_supporter_period_options",
-          "helperText": "Choose how long your family will receive monthly support",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "optional_benefits.main_family_supporter", "operator": "eq", "value": true }
-            ]
-          }
-        },
-        {
-          "key": "main_premium_waiver",
-          "label": "Waiver of Premium Benefit (WoP)",
-          "type": "boolean",
-          "required": false,
-          "helperText": "Pays the premiums of this policy after you have died to give your family continuous cover. The benefit and premium end when: the policy ends, a valid claim is paid, or you turn 66. While this benefit is active, the policy cannot be changed.",
-          "visibleWhen": {
-            "any": [
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
-            ]
-          }
-        },
-        {
-          "key": "main_premium_waiver_period",
-          "label": "Premium waiver period",
-          "type": "dropdown",
-          "required": true,
-          "optionsCategory": "waiver_period_options",
-          "helperText": "Choose how long the premiums will be paid after your death",
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
-            ]
-          }
-        },
-        {
-          "key": "main_cashback",
-          "label": "Cashback benefit",
-          "type": "boolean",
-          "required": false,
-          "helperText": "Get back 20% of your paid premiums every three years if all premiums are up to date. You can cancel and restart this benefit with 30 days written notice. The benefit and premium end when: the policy ends or a funeral benefit is paid for you.",
-          "visibleWhen": {
-            "any": [
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
-              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
-            ]
-          }
-        }
-      ]
-    },
-
-    {
       "key": "dependants",
       "title": "Your Dependants",
       "description": "Add dependants you would like to cover",
@@ -324,14 +226,6 @@
           "step": 1000,
           "required": true,
           "helperText": "Must be in multiples of N$1,000"
-        },
-        {
-          "key": "cover_escalation",
-          "label": "Annual cover escalation",
-          "type": "dropdown",
-          "required": false,
-          "optionsCategory": "cover_escalation_options",
-          "helperText": "Choose an annual increase for this dependant's cover (0%, 5%, or 10%)"
         },
         {
           "key": "beneficiary_title",
@@ -454,6 +348,104 @@
     },
 
     {
+      "key": "optional_benefits",
+      "title": "Rider Benefits - Optional to the client",
+      "description": "Choose optional benefits to add to your policy",
+      "fields": [
+        {
+          "key": "main_member_benefits_header",
+          "type": "info",
+          "label": "Your optional benefits",
+          "content": "Select which optional benefits you would like for yourself:",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          }
+        },
+        {
+          "key": "main_family_supporter",
+          "label": "Family supporter benefit",
+          "type": "boolean",
+          "required": false,
+          "helperText": "Gives your family a monthly income for a fixed period after you have died to help with everyday expenses. The benefit and premium end when: the policy ends, a valid claim is paid, or you turn 66.",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          }
+        },
+        {
+          "key": "main_family_supporter_amount",
+          "label": "Monthly support amount",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "family_supporter_amounts",
+          "helperText": "Choose the monthly income your family will receive",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "optional_benefits.main_family_supporter", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "main_family_supporter_period",
+          "label": "Support period",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "family_supporter_period_options",
+          "helperText": "Choose how long your family will receive monthly support",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "optional_benefits.main_family_supporter", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "main_premium_waiver",
+          "label": "Waiver of Premium Benefit (WoP)",
+          "type": "boolean",
+          "required": false,
+          "helperText": "Pays the premiums of this policy after you have died to give your family continuous cover. The benefit and premium end when: the policy ends, a valid claim is paid, or you turn 66. While this benefit is active, the policy cannot be changed.",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          }
+        },
+        {
+          "key": "main_premium_waiver_period",
+          "label": "Premium waiver period",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "waiver_period_options",
+          "helperText": "Choose how long the premiums will be paid after your death",
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "optional_benefits.main_premium_waiver", "operator": "eq", "value": true }
+            ]
+          }
+        },
+        {
+          "key": "main_cashback",
+          "label": "Cashback benefit",
+          "type": "boolean",
+          "required": false,
+          "helperText": "Get back 20% of your paid premiums every three years if all premiums are up to date. You can cancel and restart this benefit with 30 days written notice. The benefit and premium end when: the policy ends or a funeral benefit is paid for you.",
+          "visibleWhen": {
+            "any": [
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself" },
+              { "fieldKey": "setup_plan.cover_plan", "operator": "eq", "value": "myself_and_dependants" }
+            ]
+          }
+        }
+      ]
+    },
+
+    {
       "key": "payment",
       "title": "Debit order details",
       "description": "Banking details for debit order",
@@ -503,9 +495,11 @@
         {
           "key": "deduction_date",
           "label": "Preferred Deduction Date",
-          "type": "dropdown",
-          "optionsCategory": "deduction_dates",
-          "required": true
+          "type": "date",
+          "minDate": "today",
+          "maxDate": "today+60",
+          "required": true,
+          "helperText": "Select the date you want your first debit to be collected (within the next 60 days)."
         }
       ]
     },
@@ -630,7 +624,7 @@
           "label": "Relationship to beneficiary",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "beneficiary_relationships"
+          "optionsCategory": "dependant_category_restricted"
         }
       ]
     },
@@ -785,38 +779,9 @@
       { "value": "child", "label": "Child" },
       { "value": "other", "label": "Other" }
     ],
-    "deduction_dates": [
-      { "value": "1", "label": "1" },
-      { "value": "2", "label": "2" },
-      { "value": "3", "label": "3" },
-      { "value": "4", "label": "4" },
-      { "value": "5", "label": "5" },
-      { "value": "6", "label": "6" },
-      { "value": "7", "label": "7" },
-      { "value": "8", "label": "8" },
-      { "value": "9", "label": "9" },
-      { "value": "10", "label": "10" },
-      { "value": "11", "label": "11" },
-      { "value": "12", "label": "12" },
-      { "value": "13", "label": "13" },
-      { "value": "14", "label": "14" },
-      { "value": "15", "label": "15" },
-      { "value": "16", "label": "16" },
-      { "value": "17", "label": "17" },
-      { "value": "18", "label": "18" },
-      { "value": "19", "label": "19" },
-      { "value": "20", "label": "20" },
-      { "value": "21", "label": "21" },
-      { "value": "22", "label": "22" },
-      { "value": "23", "label": "23" },
-      { "value": "24", "label": "24" },
-      { "value": "25", "label": "25" },
-      { "value": "26", "label": "26" },
-      { "value": "27", "label": "27" },
-      { "value": "28", "label": "28" },
-      { "value": "29", "label": "29" },
-      { "value": "30", "label": "30" },
-      { "value": "31", "label": "31" }
+    "account_types": [
+      { "value": "current", "label": "Current" },
+      { "value": "savings", "label": "Savings" }
     ]
   },
 

@@ -6,6 +6,7 @@ import { verifyAccessToken, verifyWithFallback } from '../services/jwt';
 import { logger } from '../utils/logger';
 import { isTokenRevoked } from '../services/tokenRevocation';
 import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
+import { runWithActorContext } from '../utils/requestActorContext';
 
 const MOBILE_JWT_AUDIENCE = 'mobile_kyc';
 
@@ -17,7 +18,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       const claims = verifyWithFallback(mobileKycCookie, { audience: MOBILE_JWT_AUDIENCE }) as any;
       req.user = { id: String(claims.sub), roles: ['user'] };
       (req as any).mobileKycSessionId = claims.kycSessionId;
-      return next();
+      return runWithActorContext(String(claims.sub), () => next());
     } catch {
       // Invalid mobile token — fall through to normal auth
     }
@@ -133,7 +134,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
         }
       }
       
-      return next();
+      return runWithActorContext(String(claims.sub), () => next());
     }
   }
   
@@ -173,7 +174,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
   // Normalize legacy roles: map 'applicant' to 'user'
   const normalized = roles.includes('applicant') ? Array.from(new Set([...roles.filter(r => r !== 'applicant'), 'user'])) : roles;
   req.user = { id: userId, roles: normalized };
-  return next();
+  return runWithActorContext(userId, () => next());
 };
 
 export function requireOwnerOrRole(role?: string) {

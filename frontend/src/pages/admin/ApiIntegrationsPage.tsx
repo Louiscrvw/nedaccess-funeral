@@ -885,6 +885,7 @@ type ExternalApiLogRow = {
   correlation_id?: string | null;
   application_id?: number | null;
   actor_user_id?: string | null;
+  actor_user_email?: string | null;
   status_code?: number | null;
   duration_ms?: number | null;
   query_json?: string | null;
@@ -896,6 +897,12 @@ type ExternalApiLogRow = {
 };
 
 const LOGS_PAGE_SIZE = 25;
+
+function formatActorUser(row: Pick<ExternalApiLogRow, 'actor_user_id' | 'actor_user_email'>): string {
+  if (row.actor_user_email) return row.actor_user_email;
+  if (row.actor_user_id) return `User #${row.actor_user_id}`;
+  return '-';
+}
 
 function LogsTab() {
   const qc = useQueryClient();
@@ -980,6 +987,7 @@ function LogsTab() {
                   <TableCell>Status</TableCell>
                   <TableCell>Duration</TableCell>
                   <TableCell>App</TableCell>
+                  <TableCell>User</TableCell>
                   <TableCell sx={{ maxWidth: 420 }}>URL</TableCell>
                   <TableCell align="right">Details</TableCell>
                 </TableRow>
@@ -997,6 +1005,7 @@ function LogsTab() {
                     </TableCell>
                     <TableCell>{r.duration_ms != null ? `${r.duration_ms}ms` : '-'}</TableCell>
                     <TableCell>{r.application_id ?? '-'}</TableCell>
+                    <TableCell sx={{ maxWidth: 220, wordBreak: 'break-word' }}>{formatActorUser(r)}</TableCell>
                     <TableCell sx={{ maxWidth: 420, wordBreak: 'break-all' }}>{r.url}</TableCell>
                     <TableCell align="right">
                       <IconButton size="small" onClick={() => setSelectedRow(r)}>
@@ -1007,7 +1016,7 @@ function LogsTab() {
                 ))}
                 {logsQuery.data.rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={8}>
+                    <TableCell colSpan={9}>
                       <Typography variant="body2" color="text.secondary">No logs found.</Typography>
                     </TableCell>
                   </TableRow>
@@ -1051,6 +1060,14 @@ function LogsTab() {
                 )}
                 {selectedRow.application_id != null && (
                   <Typography variant="body2"><strong>App ID:</strong> {selectedRow.application_id}</Typography>
+                )}
+                {(selectedRow.actor_user_id || selectedRow.actor_user_email) && (
+                  <Typography variant="body2">
+                    <strong>User:</strong> {formatActorUser(selectedRow)}
+                    {selectedRow.actor_user_email && selectedRow.actor_user_id && (
+                      <> (ID: {selectedRow.actor_user_id})</>
+                    )}
+                  </Typography>
                 )}
                 {selectedRow.correlation_id && (
                   <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>

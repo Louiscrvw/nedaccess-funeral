@@ -1746,10 +1746,6 @@
       {
         "value": "savings",
         "label": "Savings"
-      },
-      {
-        "value": "transmission",
-        "label": "Transmission"
       }
     ],
     "deduction_dates": [

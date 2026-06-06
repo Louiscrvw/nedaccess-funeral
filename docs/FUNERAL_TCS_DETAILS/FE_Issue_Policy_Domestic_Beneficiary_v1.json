@@ -29,7 +29,8 @@
 							],
 							"ApplicationInfo": {
 								"TrackingID": "", --TRACKING ID
-								"DistributionChannelCode": "MONEYAPP" --CHANNELID (OPTIONS ARE MONEYAPP, ONLINEB)
+								"DistributionChannelCode": "MONEYAPP", --CHANNELID (OPTIONS ARE MONEYAPP, ONLINEB)
+								"UserCode": "string"  --ADVISER CODE (ECLIPSE)
 							}
 						}
 					]

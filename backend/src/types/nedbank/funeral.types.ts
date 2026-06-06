@@ -109,16 +109,27 @@ export interface PolicySectionCountRequest {
   id: string;
 }
 
-export interface PolicySectionCountItem {
-  productCode: string;
-  productDescription: string;
-  policyCount: number;
-  maximumPoliciesAllowed: number;
-  maximumPoliciesReached: boolean;
+export interface PolicySectionItem {
+  section: string;
+  sectionId: string;
+  existingCount: number;
+  maximumCount: number;
+}
+
+export interface PolicySectionAccountData {
+  accountType: string;
+  policyType: PolicySectionItem[];
 }
 
 export interface PolicySectionCountResponse {
-  policySectionCounts: PolicySectionCountItem[];
+  resultSet: { resultCode: string; resultDescription: string };
+  data: PolicySectionAccountData[];
+}
+
+/** Normalised eligibility result returned by POST /funeral/fixed-section-check */
+export interface FixedSectionEligibility {
+  individual30k: { existingCount: number; maximumCount: number; allowed: boolean };
+  familyCover:   { existingCount: number; maximumCount: number; allowed: boolean };
 }
 
 // ── 5.5  Dependent List ──
@@ -455,6 +466,7 @@ export interface IssuePolicyOLifEParty {
   IDReferenceType: Array<{ tc: number; value: string }> | [];
   PrefComm?: { tc: number; value: string };
   EMailAddress?: Array<{ EMailType: { tc: number; value: string }; AddrLine: string }>;
+  Phone?: Array<{ PhoneTypeCode: { tc: number; value: string }; PhoneValue: string }>;
   Address?: Array<{
     AddressTypeCode: { tc: number; value: string };
     Line1: string;
@@ -483,7 +495,7 @@ export interface IssuePolicyOLifEPayload {
         BankBranchName: string;
         BankName: string;
         AccountNumber: string;
-        BankAcctType: string;
+        BankAcctType: { tc: number; value: string };
         id: string;
       };
       Arrangement: Array<{ DayOfMonth: number }>;
@@ -494,6 +506,7 @@ export interface IssuePolicyOLifEPayload {
         ApplicationInfo: {
           TrackingID: string;
           DistributionChannelCode: string;
+          UserCode: string;
         };
       }>;
     }>;
