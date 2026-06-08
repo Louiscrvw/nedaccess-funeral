@@ -77,7 +77,7 @@ import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
 import { extractSchemaDefaults, mergeDefaultsWithAnswers } from '../lib/formSchemaUtils';
 import type { FormJson, DocumentDefinition } from '../types/form';
 import { useAuthStore } from '../app/auth';
-import { extractDOBFromNamibianID, validateDOBMatchesID } from '../lib/idNumberUtils';
+import { extractDOBFromNamibianID, validateDOBMatchesID, isValidNamibianID } from '../lib/idNumberUtils';
 import { formatDateDMY } from '../lib/date';
 import FinancialSummaryGrid from '../components/FinancialSummaryGrid';
 import ReviewQuoteSection from '../components/ReviewQuoteSection';
@@ -756,12 +756,13 @@ function RepeaterEditor({
     const isEditing = editingCell?.rowIndex === rowIndex && editingCell?.fieldKey === field.key;
     const cellValue = value ?? '';
 
-    if (!isEditing || field.readonly === true) {
+    const isDobLockedByNamibianId = field.key === 'date_of_birth' && isValidNamibianID(savedRows[rowIndex]?.id_number || '');
+    if (!isEditing || field.readonly === true || isDobLockedByNamibianId) {
       return (
         <TableCell 
           key={field.key}
-          onClick={field.readonly === true ? undefined : () => setEditingCell({ rowIndex, fieldKey: field.key })}
-          sx={field.readonly === true
+          onClick={field.readonly === true || isDobLockedByNamibianId ? undefined : () => setEditingCell({ rowIndex, fieldKey: field.key })}
+          sx={field.readonly === true || isDobLockedByNamibianId
             ? { color: 'text.secondary' }
             : { cursor: 'pointer', '&:hover': { backgroundColor: 'action.hover' } }
           }
@@ -793,11 +794,11 @@ function RepeaterEditor({
                 updatedRows[rowIndex] = {};
               }
               updatedRows[rowIndex] = { ...updatedRows[rowIndex], [field.key]: e.target.value };
-              // Auto-populate date_of_birth when id_number is edited inline
-              if (field.key === 'id_number' && e.target.value.length >= 6) {
+              // When a valid Namibian ID is entered, derive DOB from it and lock the field.
+              // Alphanumeric IDs (passport / birth certificate) leave DOB freely editable.
+              if (field.key === 'id_number' && isValidNamibianID(e.target.value)) {
                 const dobField = fields.find((f: any) => f.key === 'date_of_birth');
-                const currentDob = updatedRows[rowIndex]['date_of_birth'];
-                if (dobField && (!currentDob || dobField.readonly === true)) {
+                if (dobField) {
                   const extracted = extractDOBFromNamibianID(e.target.value);
                   if (extracted) updatedRows[rowIndex]['date_of_birth'] = extracted;
                 }
@@ -996,11 +997,11 @@ function RepeaterEditor({
                             } : undefined}
                             onChange={(e) => {
                               controllerField.onChange(e);
-                              // Auto-populate date_of_birth when id_number is entered
-                              if (field.key === 'id_number' && e.target.value.length >= 6) {
+                              // When a valid Namibian ID is entered, derive DOB from it and lock the field.
+                              // Alphanumeric IDs (passport / birth certificate) leave DOB freely editable.
+                              if (field.key === 'id_number' && isValidNamibianID(e.target.value)) {
                                 const dobField = fields.find((f: any) => f.key === 'date_of_birth');
-                                const currentDob = getValues(`${sectionKey}Editor.date_of_birth`);
-                                if (dobField && (!currentDob || dobField.readonly === true)) {
+                                if (dobField) {
                                   const extracted = extractDOBFromNamibianID(e.target.value);
                                   if (extracted) setValue(`${sectionKey}Editor.date_of_birth`, extracted);
                                 }
@@ -1044,37 +1045,42 @@ function RepeaterEditor({
                         name={fieldPath}
                         control={control}
                         defaultValue=""
-                        render={({ field: controllerField }) => (
-                          <TextField
-                            {...controllerField}
-                            fullWidth
-                            type="date"
-                            label={field.label}
-                            required={field.required}
-                            helperText={(field as any).helperText}
-                            sx={field.readonly ? { 
-                              bgcolor: 'grey.200',
-                              '& .MuiInputBase-input': { cursor: 'not-allowed', pointerEvents: 'none' }
-                            } : undefined}
-                            slotProps={{
-                              inputLabel: { shrink: true },
-                              htmlInput: {
-                                ...(field.maxAge !== undefined ? { max: new Date().toISOString().split('T')[0] } : {}),
-                                ...(field.readonly === true ? { readOnly: true } : {}),
-                              },
-                            }}
-                            onChange={(e) => {
-                              controllerField.onChange(e);
-                              if (onCellSaved) {
-                                const rowIndex = editIndex !== null ? editIndex : savedRows.length;
-                                const currentData = getValues(`${sectionKey}Editor`) || {};
-                                try {
-                                  onCellSaved({ rowIndex, fieldKey: field.key, row: { ...currentData, [field.key]: e.target.value } });
-                                } catch (e) {}
-                              }
-                            }}
-                          />
-                        )}
+                        render={({ field: controllerField }) => {
+                          const isDobLockedInEditor = field.key === 'date_of_birth' && isValidNamibianID(editorData.id_number || '');
+                          const isLocked = field.readonly === true || isDobLockedInEditor;
+                          return (
+                            <TextField
+                              {...controllerField}
+                              fullWidth
+                              type="date"
+                              label={field.label}
+                              required={field.required}
+                              disabled={isDobLockedInEditor}
+                              helperText={isDobLockedInEditor ? 'Locked — derived from Namibian ID' : (field as any).helperText}
+                              sx={isLocked ? {
+                                bgcolor: 'grey.100',
+                                '& .MuiInputBase-input': { cursor: 'not-allowed', pointerEvents: 'none' }
+                              } : undefined}
+                              slotProps={{
+                                inputLabel: { shrink: true },
+                                htmlInput: {
+                                  ...(field.maxAge !== undefined ? { max: new Date().toISOString().split('T')[0] } : {}),
+                                  ...(isLocked ? { readOnly: true } : {}),
+                                },
+                              }}
+                              onChange={(e) => {
+                                controllerField.onChange(e);
+                                if (onCellSaved) {
+                                  const rowIndex = editIndex !== null ? editIndex : savedRows.length;
+                                  const currentData = getValues(`${sectionKey}Editor`) || {};
+                                  try {
+                                    onCellSaved({ rowIndex, fieldKey: field.key, row: { ...currentData, [field.key]: e.target.value } });
+                                  } catch (e) {}
+                                }
+                              }}
+                            />
+                          );
+                        }}
                       />
                     )}
                     {field.type === 'boolean' && (
@@ -1289,6 +1295,22 @@ function RepeaterEditor({
                     if (onFetchRelationTypes && relationTypeOptions.length > 0 && !coerced.relationship_code) {
                       setSaveError('Please select a relationship type');
                       return;
+                    }
+
+                    // ID number minimum length (applies to all sections that have an id_number field)
+                    const idNumValue: string = String(coerced.id_number || '').trim();
+                    if (idNumValue && idNumValue.length < 5) {
+                      setSaveError('ID / Passport / Birth Certificate number must be at least 5 characters');
+                      return;
+                    }
+
+                    // DOB must match the Namibian ID when a valid one is present
+                    if (isValidNamibianID(idNumValue)) {
+                      const expectedDob = extractDOBFromNamibianID(idNumValue);
+                      if (expectedDob && coerced.date_of_birth !== expectedDob) {
+                        setSaveError('Date of birth does not match the Namibian ID number');
+                        return;
+                      }
                     }
 
                     const commitRow = () => {
@@ -3002,6 +3024,7 @@ export function UnifiedApplicationFormPage() {
     familyPackageAvailableSlots,
     trackFuneralConsent,
     issueFuneralPolicy,
+    isPolicyIssuing,
   } = useFuneralApi({
     productKey,
     applicationId,
@@ -3483,7 +3506,7 @@ export function UnifiedApplicationFormPage() {
 
   const handleNext = async () => {
     // Prevent multiple clicks during save operations
-    if (isDraftSaving || saveDraftMutation.isPending || submitMutation.isPending || createDraftMutation.isPending) {
+    if (isDraftSaving || saveDraftMutation.isPending || submitMutation.isPending || isPolicyIssuing || createDraftMutation.isPending) {
       logger.warn('FORM_NAVIGATION', 'Ignoring Next click - save operation in progress');
       return;
     }
@@ -3572,7 +3595,7 @@ export function UnifiedApplicationFormPage() {
 
   const handleBack = async () => {
     // Prevent multiple clicks during save operations
-    if (isDraftSaving || saveDraftMutation.isPending || submitMutation.isPending || createDraftMutation.isPending) {
+    if (isDraftSaving || saveDraftMutation.isPending || submitMutation.isPending || isPolicyIssuing || createDraftMutation.isPending) {
       logger.warn('FORM_NAVIGATION', 'Ignoring Back click - save operation in progress');
       return;
     }
@@ -3652,7 +3675,7 @@ export function UnifiedApplicationFormPage() {
 
   const handleSubmit = () => {
     // Prevent opening dialog during save operations
-    if (isDraftSaving || saveDraftMutation.isPending || submitMutation.isPending || createDraftMutation.isPending) {
+    if (isDraftSaving || saveDraftMutation.isPending || submitMutation.isPending || isPolicyIssuing || createDraftMutation.isPending) {
       logger.warn('FORM_SUBMIT', 'Ignoring Submit click - operation in progress');
       return;
     }
@@ -4830,7 +4853,7 @@ export function UnifiedApplicationFormPage() {
                   if (currentSection.key === 'setup_plan' && formSchema?.productKey === 'funeral_cover_tcs') {
                     const maxCoverReached =
                       consumerCoverConstraints !== null &&
-                      consumerCoverConstraints.allowedAmount === 0;
+                      consumerCoverConstraints.allowedAmount <= 0;
 
                     const fmt = (n: number) =>
                       `N$${n.toLocaleString('en-ZA')}`;
@@ -4876,8 +4899,9 @@ export function UnifiedApplicationFormPage() {
                           {/* Max cover reached — block application */}
                           {!consumerCoverCheckLoading && maxCoverReached && (
                             <Alert severity="warning" sx={{ mb: 2 }}>
-                              This client has reached the maximum allowable Nedbank funeral cover of{' '}
-                              {fmt(consumerCoverConstraints!.maxAmount)}. No additional cover can be added.
+                              This client already has{' '}
+                              <strong>{fmt(consumerCoverConstraints!.existingAmount)}</strong>
+                              {' '}of Nedbank funeral cover, which meets or exceeds the maximum allowed. No additional cover can be added.
                             </Alert>
                           )}
 
@@ -5432,6 +5456,14 @@ export function UnifiedApplicationFormPage() {
           size="medium"
           showBackdrop={true}
         />
+        {/* Policy Issuing Screen — shown while Nedbank IssuePolicy call is in flight */}
+        <NedAccessLoadingScreen
+          open={isPolicyIssuing}
+          message="Issuing policy with Nedbank, please wait..."
+          variant="fullscreen"
+          size="medium"
+          showBackdrop={true}
+        />
 
         {/* Header */}
         <Box sx={{ mb: 4 }}>
@@ -5587,6 +5619,7 @@ export function UnifiedApplicationFormPage() {
                   onClick={handleSubmit}
                   disabled={
                     submitMutation.isPending ||
+                    isPolicyIssuing ||
                     isDraftSaving ||
                     saveDraftMutation.isPending ||
                     createDraftMutation.isPending
@@ -5598,7 +5631,7 @@ export function UnifiedApplicationFormPage() {
                     minHeight: { xs: 44, sm: 36 }
                   }}
                 >
-                  {submitMutation.isPending ? 'Submitting...' : isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Submit Application'}
+                  {submitMutation.isPending ? 'Submitting...' : isPolicyIssuing ? 'Issuing Policy...' : isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Submit Application'}
                 </Button>
               ) : (() => {
                 // Determine if we're on the Fill Application Form step
@@ -5682,16 +5715,16 @@ export function UnifiedApplicationFormPage() {
           <DialogActions>
             <Button 
               onClick={() => setSubmitDialogOpen(false)}
-              disabled={submitMutation.isPending || isDraftSaving || saveDraftMutation.isPending}
+              disabled={submitMutation.isPending || isPolicyIssuing || isDraftSaving || saveDraftMutation.isPending}
             >
               Cancel
             </Button>
             <Button 
               onClick={confirmSubmit} 
               variant="contained"
-              disabled={submitMutation.isPending || isDraftSaving || saveDraftMutation.isPending}
+              disabled={submitMutation.isPending || isPolicyIssuing || isDraftSaving || saveDraftMutation.isPending}
             >
-              {submitMutation.isPending ? 'Submitting...' : 'Submit'}
+              {submitMutation.isPending ? 'Submitting...' : isPolicyIssuing ? 'Issuing Policy...' : 'Submit'}
             </Button>
           </DialogActions>
         </Dialog>

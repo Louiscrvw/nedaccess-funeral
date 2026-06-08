@@ -167,6 +167,13 @@ export interface AccountLockoutData {
   footerText?: string;
 }
 
+export interface AccountUnlockedData {
+  email: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
 export interface OtpVerificationData {
   email: string;
   otp: string;
@@ -395,6 +402,29 @@ Security Tip: If this wasn't you, someone may be trying to access your account. 
 
   return {
     subject: '⚠️ Account Temporarily Locked - Security Alert',
+    html,
+    text,
+  };
+}
+
+export async function renderAccountUnlocked(data: AccountUnlockedData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('account-unlocked-content');
+  const html = template({
+    emailType: data.emailType || 'SECURITY NOTIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+  });
+
+  const text = `
+Account Unlocked
+
+Your account has been unlocked by an administrator. You can now log in again.
+
+If you did not request this unlock and did not initiate the failed login attempts, someone may have been trying to access your account. We recommend changing your password immediately.
+  `.trim();
+
+  return {
+    subject: '✅ Account Unlocked',
     html,
     text,
   };

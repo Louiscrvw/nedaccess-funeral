@@ -151,6 +151,7 @@ router.get('/reports/users', requireAuth, requireRole('admin'), async (req, res)
       kycStatus: rawQuery.kycStatus || undefined,
       role: rawQuery.role || undefined,
       q: rawQuery.q || undefined,
+      locked: rawQuery.locked || undefined,
       offset: rawQuery.offset || undefined,
       limit: rawQuery.limit || undefined,
     };
@@ -159,11 +160,13 @@ router.get('/reports/users', requireAuth, requireRole('admin'), async (req, res)
       kycStatus: z.enum(['ACTIVE','EXPIRED','FAILED','NONE']).optional(),
       role: z.string().optional(),
       q: z.string().optional(),
+      locked: z.enum(['true','false']).optional(),
       offset: z.coerce.number().int().nonnegative().optional(),
       limit: z.coerce.number().int().positive().max(10000).optional(),
     }).safeParse(cleanQuery);
     
-    const { kycStatus, role, q } = qs.success ? qs.data : ({} as any);
+    const { kycStatus, role, q, locked } = qs.success ? qs.data : ({} as any);
+    const lockedBool = locked === 'true';
     const offset = qs.success && qs.data.offset !== undefined ? qs.data.offset : 0;
     const limit = qs.success && qs.data.limit !== undefined ? qs.data.limit : 25;
 
@@ -182,13 +185,15 @@ router.get('/reports/users', requireAuth, requireRole('admin'), async (req, res)
       kycStatus,
       role,
       searchQuery: q,
+      locked: lockedBool,
       offset,
       limit
     });
     const totalRows = await QReports.countUsersForReport({
       kycStatus,
       role,
-      searchQuery: q
+      searchQuery: q,
+      locked: lockedBool,
     });
 
     await audit({

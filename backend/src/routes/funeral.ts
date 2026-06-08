@@ -63,6 +63,20 @@ function parseNedbankQuoteResponse(raw: any): ParsedQuoteData {
   };
 }
 
+const FUNERAL_AGE_MIN = 18;
+const FUNERAL_AGE_MAX = 75;
+
+/** Computes completed years of age from a date-of-birth string. */
+function computeMainMemberAge(dob: string): number {
+  const birth = new Date(dob);
+  if (Number.isNaN(birth.getTime())) return 0;
+  const today = new Date();
+  let age = today.getFullYear() - birth.getFullYear();
+  const m = today.getMonth() - birth.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
+  return Math.max(0, age);
+}
+
 const router = Router();
 
 const wrap = (fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) =>
@@ -370,6 +384,41 @@ router.post('/issue-policy-for-application', wrap(async (req, res) => {
       return;
     }
 
+    // ── Cover-limit guard for BYO (funeral_cover_tcs) ──
+    // Re-check the consumer's remaining cover capacity before issuing. A negative
+    // allowedAmount means the client already meets or exceeds the Nedbank ceiling.
+    if (productCode === 'funeral_cover_tcs') {
+      const appRows = await QApplications.getApplicationOwnership(applicationId);
+      const userId = appRows?.[0]?.user_id;
+      if (userId) {
+        const identityRows = await QIdentities.getIdentityDetailsByUserId(userId);
+        const idNumber: string = identityRows?.[0]?.id_number;
+        if (idNumber) {
+          const epcProductId = funeralInsuranceService.getProductConfig().epcProductIdTcs;
+          const coverRaw = await funeralInsuranceService.getConsumerCoverAmountDetails(epcProductId, [idNumber]);
+          const details = coverRaw?.data?.[0]?.allowedcoveramountdetails;
+          if (details) {
+            const allowedAmount = Number(details.allowedcoveramount ?? 0);
+            if (allowedAmount <= 0) {
+              const existingAmount = Number(details.existingcoveramount ?? 0);
+              logger.warn('[IssuePolicy] Blocked: client has reached or exceeded maximum funeral cover', {
+                applicationId,
+                allowedAmount,
+                existingAmount,
+              });
+              res.status(422).json({
+                error: 'cover_limit_exceeded',
+                message: `This client already has N$${existingAmount.toLocaleString('en-ZA')} of Nedbank funeral cover, which meets or exceeds the maximum allowed. No additional cover can be issued.`,
+                allowedAmount,
+                existingAmount,
+              });
+              return;
+            }
+          }
+        }
+      }
+    }
+
     const policyResponse = await funeralInsuranceService.issuePolicyProgrammatic(applicationId, productCode, agentCodeRow.field_value);
 
     // Treat any non-R00 result as a business error — same pattern as generate-quote-for-application.
@@ -620,7 +669,54 @@ router.post('/fixed-section-check', wrap(async (req, res) => {
   }
 }));
 
-// ── 18. Consumer Cover Check ──
+// ── 18. Age Check ──
+// Pre-creation gate: verifies the client's age is 18–75 (inclusive).
+// Accepts { clientId } only — age is immutable, so no applicationId path is needed.
+// Fail-closed: 422 if identity or DOB is missing.
+router.post('/age-check', wrap(async (req, res) => {
+  const { clientId } = req.body as { clientId?: number };
+
+  if (!clientId) {
+    res.status(400).json({ error: 'clientId is required' });
+    return;
+  }
+
+  // Authorize: caller must be admin/ops, the client themselves, or the owning agent
+  const callerId = Number(req.user!.id);
+  const callerRoles: string[] = (req.user as any)?.roles || [];
+  const isAdminOrOps = callerRoles.includes('admin') || callerRoles.includes('ops');
+  const isSelf = callerId === Number(clientId);
+  if (!isAdminOrOps && !isSelf) {
+    const ownership = await QUsers.verifyClientBelongsToAgent(clientId, callerId);
+    if (!ownership?.length) {
+      res.status(403).json({ error: 'forbidden', message: 'You do not have access to this client.' });
+      return;
+    }
+  }
+
+  const identityRows = await QIdentities.getIdentityDetailsByUserId(Number(clientId));
+  const dob: string | undefined = identityRows?.[0]?.date_of_birth;
+  if (!dob) {
+    res.status(422).json({ error: 'identity_not_found', message: 'Client identity or date of birth not found.' });
+    return;
+  }
+
+  const age = computeMainMemberAge(dob);
+
+  if (age < FUNERAL_AGE_MIN) {
+    res.status(422).json({ error: 'main_member_too_young', age, minAge: FUNERAL_AGE_MIN, maxAge: FUNERAL_AGE_MAX, message: `The main member must be at least ${FUNERAL_AGE_MIN} years old to apply for this product.` });
+    return;
+  }
+  if (age > FUNERAL_AGE_MAX) {
+    res.status(422).json({ error: 'main_member_too_old', age, minAge: FUNERAL_AGE_MIN, maxAge: FUNERAL_AGE_MAX, message: `The main member must be ${FUNERAL_AGE_MAX} years old or younger to apply for this product.` });
+    return;
+  }
+
+  logger.info('[AgeCheck] Main member age verified', { clientId, age });
+  res.json({ eligible: true, age });
+}));
+
+// ── 19. Consumer Cover Check ──
 router.post('/consumer-cover-check', wrap(async (req, res) => {
   const { applicationId, idNumber: directIdNumber } = req.body as {
     applicationId?: number;

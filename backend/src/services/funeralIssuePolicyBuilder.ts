@@ -122,14 +122,19 @@ function getPrefComm(email: string, allowEmail: number | boolean | null | undefi
  * Build a single OLI Address block from a DB AddressRow.
  */
 function buildAddressBlock(row: AddressRow, type: 'POSTAL' | 'RESIDENTIAL') {
-  const line1 = row.address_line_1 || [row.street_number, row.street_name].filter(Boolean).join(' ');
-  const line2 = row.address_line_2 || row.unit_number || row.building_name || '';
+  const addressBase = row.address_line_1 || row.street_name || '';
+  const line1 = [row.street_number, addressBase].filter(Boolean).join(' ');
+  const line2 = [
+    row.unit_number ? `Unit ${row.unit_number}` : null,
+    row.building_name,
+    row.address_line_2,
+  ].filter(Boolean).join(', ');
   return {
     AddressTypeCode: type === 'POSTAL' ? OLIF_ENUMS.AddrType.MAILING : OLIF_ENUMS.AddrType.HOME,
     Line1: line1,
     Line2: line2,
     Line3: '',
-    Line4: row.suburb || '',
+    Line4: row.suburb || row.city || '',
     AddressState: row.region,
     Zip: row.postal_code || '',
   };
@@ -240,7 +245,7 @@ export async function buildIssuePolicyPayload(params: {
     PrefComm: prefComm,
     ...(email ? { EMailAddress: [{ EMailType: OLIF_ENUMS.EMailType, AddrLine: email }] } : {}),
     ...(phone ? { Phone: [{ PhoneTypeCode: OLIF_ENUMS.PhoneType, PhoneValue: phone }] } : {}),
-    ...(prefComm.tc === OLIF_ENUMS.PrefComm.MAIL.tc && builtAddresses.length > 0
+    ...(builtAddresses.length > 0
       ? { Address: builtAddresses as NonNullable<IssuePolicyOLifEParty['Address']> }
       : {}),
     Person: { NetIncomeAmt: 0 },

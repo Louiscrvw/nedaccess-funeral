@@ -130,6 +130,7 @@ export interface UseFuneralApiReturn {
 
   // Called in confirmSubmit; returns true = proceed, false = block (rejected policy)
   issueFuneralPolicy: () => Promise<boolean>;
+  isPolicyIssuing: boolean;
 }
 
 // ── Exported standalone utilities ────────────────────────────────────────────
@@ -259,6 +260,7 @@ export function useFuneralApi({
 
   const [familyPackageCoverRange, setFamilyPackageCoverRange] = useState<{ min: number; max: number } | null>(null);
   const [familyPackageCoverRangeLoading, setFamilyPackageCoverRangeLoading] = useState<boolean>(false);
+  const [isPolicyIssuing, setIsPolicyIssuing] = useState<boolean>(false);
 
   // ── Refs (prevent duplicate fetches) ────────────────────────────────────
   // funeralEducationFetchedRef tracks the last fetched key:
@@ -994,6 +996,7 @@ export function useFuneralApi({
   const issueFuneralPolicy = useCallback(async (): Promise<boolean> => {
     if (!active || !applicationId) return true; // not a funeral product — pass through
 
+    setIsPolicyIssuing(true);
     try {
       const { data: policyData } = await FuneralApi.issuePolicyForApplication(
         applicationId,
@@ -1037,6 +1040,8 @@ export function useFuneralApi({
       });
       showError('Policy Issue Failed', fullMessage);
       return false;
+    } finally {
+      setIsPolicyIssuing(false);
     }
     return true;
   }, [active, applicationId, epcProductId, fetchRejectionReasonsIfNeeded, showError]);
@@ -1089,6 +1094,7 @@ export function useFuneralApi({
           onFieldChange('review_quote.discount_percentage',  String(data.discountPercentage));
           onFieldChange('review_quote.admin_fee',            data.adminFee);
           onFieldChange('review_quote.tracking_id',          data.trackingId ?? '');
+          onFieldChange('review_quote.coverages',            data.coverages ?? []);
         }
         logger.info('FUNERAL_API', 'Quote prefilled', {
           trackingId: data.trackingId,
@@ -1115,6 +1121,7 @@ export function useFuneralApi({
             'review_quote.admin_fee',
             'review_quote.tracking_id',
             'review_quote.accept_tcs',
+            'review_quote.coverages',
           ];
           premiumFields.forEach((key) => onFieldChange(key, null));
         }
@@ -1172,5 +1179,6 @@ export function useFuneralApi({
     familyPackageAvailableSlots,
     trackFuneralConsent,
     issueFuneralPolicy,
+    isPolicyIssuing,
   };
 }

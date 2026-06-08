@@ -13,7 +13,8 @@ import {
 	users as QUsers,
 	applicationAnswers as QApplicationAnswers,
 	applicationSections as QApplicationSections,
-	dashboard as QDashboard
+	dashboard as QDashboard,
+	identities as QIdentities,
 } from '../queries';
 
 const router = Router();
@@ -183,6 +184,38 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
     
     const formDefinitionId = formDef[0].id;
 
+    // Resolve product key early (needed for product-specific gates below)
+    let pkey = productKey as string | undefined;
+    if (!pkey) {
+      const prodKeyRows = await QApplications.getProductKeyById(pid);
+      pkey = prodKeyRows[0]?.key_slug;
+    }
+
+    // Age gate: main member must be 18–75 for funeral products
+    const FUNERAL_PRODUCTS = ['funeral_cover_tcs', 'funeral_fixed'];
+    if (pkey && FUNERAL_PRODUCTS.includes(pkey)) {
+      const identityRows = await QIdentities.getIdentityDetailsByUserId(clientUserId);
+      const dob: string | undefined = identityRows?.[0]?.date_of_birth;
+      if (dob) {
+        const birth = new Date(dob);
+        const today = new Date();
+        let age = today.getFullYear() - birth.getFullYear();
+        const m = today.getMonth() - birth.getMonth();
+        if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
+        if (age < 18 || age > 75) {
+          return res.status(422).json({
+            error: age < 18 ? 'main_member_too_young' : 'main_member_too_old',
+            age,
+            minAge: 18,
+            maxAge: 75,
+            message: age < 18
+              ? 'The main member must be at least 18 years old to apply for this product.'
+              : 'The main member must be 75 years old or younger to apply for this product.',
+          });
+        }
+      }
+    }
+
     // Check for existing draft in unified applications table
     const existing = await QApplications.getExistingDraftApplication(agentId, clientUserId, pid);
     if (existing.length) {
@@ -204,13 +237,6 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
       agentId
     });
     const newId = Number(result[0]?.id);
-
-    // Get product key if not provided (needed for workflow initialization)
-    let pkey = productKey;
-    if (!pkey) {
-      const prodRows = await QApplications.getProductKeyById(pid);
-      pkey = prodRows[0]?.key_slug;
-    }
 
     // Initialize workflow instance immediately to ensure status is never NULL
     if (pkey) {

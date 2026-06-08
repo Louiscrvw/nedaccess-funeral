@@ -18,7 +18,7 @@ export class CancelStaleFuneralFixedDrafts20260606000001 implements MigrationInt
       FROM workflow_instances wi
       JOIN applications a ON a.id = wi.application_id
       JOIN products p ON p.id = a.product_id
-      WHERE p.key = 'funeral_fixed'
+      WHERE p.key_slug = 'funeral_fixed'
         AND wi.current_state = 'APPLICATION'
         AND a.created_at < DATEADD(day, -30, GETUTCDATE())
         AND NOT EXISTS (

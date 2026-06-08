@@ -5,6 +5,7 @@ import {
   renderPasswordReset,
   renderAccountExists,
   renderAccountLockout,
+  renderAccountUnlocked,
   renderOtpVerification,
   renderProfilePasswordChanged,
   renderProfileEmailChangeInitiated,
@@ -212,6 +213,13 @@ export async function sendAccountLockout(opts: {
     lockoutExpiresAt: opts.lockoutExpiresAt,
     ipAddress: opts.ipAddress,
   });
+  await sendRendered({ to: opts.email }, rendered);
+}
+
+export async function sendAccountUnlocked(opts: {
+  email: string;
+}): Promise<void> {
+  const rendered = await renderAccountUnlocked({ email: opts.email });
   await sendRendered({ to: opts.email }, rendered);
 }
 

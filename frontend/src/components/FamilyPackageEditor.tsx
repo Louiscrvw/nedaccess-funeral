@@ -37,7 +37,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import FamilyRestroomIcon from '@mui/icons-material/FamilyRestroom';
 import { FuneralApi } from '../lib/api';
-import { extractDOBFromNamibianID } from '../lib/idNumberUtils';
+import { extractDOBFromNamibianID, isValidNamibianID } from '../lib/idNumberUtils';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -194,8 +194,9 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
       updated.relationship_code = '';
       updated.relationship_description = '';
     }
-    // Auto-populate date_of_birth from Namibian ID number (first 6 digits = YYMMDD)
-    if (field === 'id_number' && value.length >= 6 && !member.date_of_birth) {
+    // When a valid Namibian ID is entered, always derive DOB from it and lock the field.
+    // For alphanumeric IDs (passport / birth certificate) DOB remains freely editable.
+    if (field === 'id_number' && isValidNamibianID(value)) {
       const extracted = extractDOBFromNamibianID(value);
       if (extracted) updated.date_of_birth = extracted;
     }
@@ -234,6 +235,21 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
     for (const f of required) {
       if (!member[f]) {
         onError(`Please fill in all required fields (missing: ${f.replace(/_/g, ' ')})`);
+        return;
+      }
+    }
+
+    // ID number minimum length
+    if (member.id_number.trim().length < 5) {
+      onError('ID / Passport / Birth Certificate number must be at least 5 characters');
+      return;
+    }
+
+    // When a Namibian ID is entered the DOB is derived from it — guard against tampering
+    if (isValidNamibianID(member.id_number)) {
+      const expectedDob = extractDOBFromNamibianID(member.id_number);
+      if (expectedDob && member.date_of_birth !== expectedDob) {
+        onError('Date of birth does not match the Namibian ID number');
         return;
       }
     }
@@ -320,11 +336,12 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
     <Stack spacing={2} sx={{ pt: 1 }}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
         <TextField
-          label="Namibian ID number"
+          label="ID / Passport / Birth Certificate number"
           value={member.id_number}
           onChange={(e) => update('id_number', e.target.value)}
           required
           size="small"
+          helperText={isValidNamibianID(member.id_number) ? 'Namibian ID — date of birth auto-filled' : 'Namibian ID, passport or birth certificate'}
           sx={{ flex: 2 }}
         />
         <FormControl size="small" sx={{ flex: 1 }} required>
@@ -372,8 +389,15 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
           required
           size="small"
           InputLabelProps={{ shrink: true }}
-          helperText="Spouse: 18–75 years. Child: 0–18 years."
-          sx={{ flex: 1 }}
+          helperText={isValidNamibianID(member.id_number) ? 'Locked — derived from Namibian ID' : 'Spouse: 18–75 years. Child: 0–18 years.'}
+          disabled={isValidNamibianID(member.id_number)}
+          sx={{
+            flex: 1,
+            ...(isValidNamibianID(member.id_number) ? {
+              bgcolor: 'grey.100',
+              '& .MuiInputBase-input': { cursor: 'not-allowed' },
+            } : {}),
+          }}
         />
         <FormControl size="small" sx={{ flex: 1 }} required>
           <InputLabel>Gender</InputLabel>

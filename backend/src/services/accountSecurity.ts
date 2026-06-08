@@ -1,4 +1,4 @@
-import { sendAccountLockoutEmail } from './email';
+import { sendAccountLockoutEmail, sendAccountUnlockedEmail } from './email';
 
 /**
  * Account Security Service
@@ -160,34 +160,28 @@ export async function isAccountLocked(email: string): Promise<LockoutInfo> {
 }
 
 /**
- * Admin function: Manually unlock a user account
+ * Admin function: Manually unlock a user account by user ID
  */
-export async function unlockAccount(email: string, adminUserId: string): Promise<boolean> {
+export async function unlockAccountById(userId: number | string): Promise<{ success: boolean; email?: string }> {
   try {
     const { securityEvents: QSecurity } = await import('../queries');
 
-    const emailLower = email.toLowerCase();
-    await QSecurity.unlockUserAccount(emailLower);
+    await QSecurity.unlockUserAccountById(userId);
 
-    // Log the unlock action for audit
-    const [user] = await QSecurity.getUserIdByEmail(emailLower);
-    if (user) {
-      const { audit } = await import('./audit');
-      await audit({
-        actorId: adminUserId,
-        action: 'user.account_unlocked',
-        resourceType: 'user',
-        resourceId: String(user.id),
-        applicationId: null,
-        ip: null,
-        meta: { unlockedBy: adminUserId },
-      });
+    // Fetch email for notification
+    const [user] = await QSecurity.getUserEmailById(userId);
+    const email = user?.email as string | undefined;
+
+    if (email) {
+      sendAccountUnlockedEmail({ email }).catch(err =>
+        console.error('[UNLOCK_EMAIL_ERROR]', err)
+      );
     }
 
-    return true;
+    return { success: true, email };
   } catch (err) {
     console.error('[UNLOCK_ACCOUNT_ERROR]', err);
-    return false;
+    return { success: false };
   }
 }
 

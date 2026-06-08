@@ -10,6 +10,11 @@ import {
   Fade,
   FormControlLabel,
   Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
   Typography,
 } from '@mui/material';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
@@ -108,13 +113,21 @@ function QuoteLoadingOverlay() {
 
 function formatCurrency(value: any): string {
   const n = Number(value);
-  if (!n && n !== 0) return '—';
-  return new Intl.NumberFormat('en-NA', {
-    style: 'currency',
-    currency: 'NAD',
-    currencyDisplay: 'narrowSymbol',
+  if (isNaN(n)) return '—';
+  const abs = Math.abs(n);
+  const formatted = abs.toLocaleString('en-NA', {
     minimumFractionDigits: 2,
-  }).format(n);
+    maximumFractionDigits: 2,
+  });
+  return n < 0 ? `(N$ ${formatted})` : `N$ ${formatted}`;
+}
+
+function formatCoverageId(id: string): string {
+  if (!id) return 'Unknown';
+  if (id.toUpperCase() === 'MAINMEMBER') return 'Main Member';
+  const match = id.match(/^DEPENDENT(\d+)$/i);
+  if (match) return `Dependent ${match[1]}`;
+  return id;
 }
 
 interface SummaryRowProps {
@@ -186,6 +199,9 @@ export default function ReviewQuoteSection({
   const totalPremium    = formData['review_quote.total_premium'];
 
   const discountLabel = discountPct ? `Discount (${discountPct}%)` : 'Discount';
+
+  const coverages: Array<{ id: string; currentAmt: number; modalPremAmt: number }> =
+    Array.isArray(formData['review_quote.coverages']) ? formData['review_quote.coverages'] : [];
 
   const acceptTcs: boolean = formData['review_quote.accept_tcs'] === true;
 
@@ -285,6 +301,44 @@ export default function ReviewQuoteSection({
             </Box>
           ) : (
             <>
+              {coverages.length > 0 && (
+                <>
+                  <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                    Cover per member
+                  </Typography>
+                  <Table size="small" sx={{ mb: 1.5 }}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={{ py: 0.5, pl: 0, fontWeight: 700, fontSize: '0.75rem', color: 'text.secondary', borderBottom: '1px solid', borderColor: 'divider' }}>
+                          Member
+                        </TableCell>
+                        <TableCell align="right" sx={{ py: 0.5, fontWeight: 700, fontSize: '0.75rem', color: 'text.secondary', borderBottom: '1px solid', borderColor: 'divider' }}>
+                          Cover amount
+                        </TableCell>
+                        <TableCell align="right" sx={{ py: 0.5, pr: 0, fontWeight: 700, fontSize: '0.75rem', color: 'text.secondary', borderBottom: '1px solid', borderColor: 'divider' }}>
+                          Monthly premium
+                        </TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {coverages.map((cov) => (
+                        <TableRow key={cov.id}>
+                          <TableCell sx={{ py: 0.5, pl: 0, fontSize: '0.8125rem', borderBottom: 'none' }}>
+                            {formatCoverageId(cov.id)}
+                          </TableCell>
+                          <TableCell align="right" sx={{ py: 0.5, fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums', borderBottom: 'none' }}>
+                            {formatCurrency(cov.currentAmt)}
+                          </TableCell>
+                          <TableCell align="right" sx={{ py: 0.5, pr: 0, fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums', borderBottom: 'none' }}>
+                            {formatCurrency(cov.modalPremAmt)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <Divider sx={{ mb: 1.5 }} />
+                </>
+              )}
               <Stack spacing={0.5}>
                 <SummaryRow
                   label="Gross premium"

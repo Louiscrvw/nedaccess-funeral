@@ -165,6 +165,22 @@ export async function unlockUserAccount(email: string) {
 }
 
 /**
+ * Unlock user account by user ID (admin action)
+ * @param userId - User ID
+ * @returns Update result
+ */
+export async function unlockUserAccountById(userId: number | string) {
+	return runQuery<any>(
+		`UPDATE users
+		 SET account_locked_until=NULL,
+		     failed_login_attempts=0,
+		     failed_login_window_start=NULL
+		 WHERE id=@0`,
+		[userId]
+	);
+}
+
+/**
  * Get user ID by email for audit logging
  * @param email - User email (case-insensitive)
  * @returns User row with id
@@ -173,5 +189,17 @@ export async function getUserIdByEmail(email: string) {
 	return runQuery<any>(
 		'SELECT TOP 1 id FROM users WHERE email=@0',
 		[email.toLowerCase()]
+	);
+}
+
+/**
+ * Get user email by ID for notifications
+ * @param userId - User ID
+ * @returns User row with email
+ */
+export async function getUserEmailById(userId: number | string) {
+	return runQuery<any>(
+		'SELECT TOP 1 email FROM users WHERE id=@0',
+		[userId]
 	);
 }

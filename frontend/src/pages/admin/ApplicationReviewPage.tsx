@@ -1005,6 +1005,55 @@ export function ApplicationReviewPage() {
                                               {Object.entries(item).map(([key, value]) => {
                                                 const fieldDef = fieldDefs.find((f: any) => f.key === key);
                                                 const label = fieldDef?.label || key?.replace(/_/g, ' ') || 'N/A';
+
+                                                const isNestedObjectArray =
+                                                  Array.isArray(value) &&
+                                                  value.length > 0 &&
+                                                  typeof value[0] === 'object' &&
+                                                  value[0] !== null;
+
+                                                if (isNestedObjectArray) {
+                                                  return (
+                                                    <TableRow key={key}>
+                                                      <TableCell colSpan={2} sx={{ pt: 1.5, pb: 0.5, verticalAlign: 'top' }}>
+                                                        <Typography variant="caption" sx={{ fontWeight: 600, textTransform: 'capitalize', color: 'text.secondary', display: 'block', mb: 1 }}>
+                                                          {label}
+                                                        </Typography>
+                                                        <Stack spacing={1} sx={{ mb: 1 }}>
+                                                          {(value as any[]).map((nestedItem: any, nestedIdx: number) => (
+                                                            <Card key={nestedIdx} variant="outlined" sx={{ backgroundColor: 'background.paper' }}>
+                                                              <CardContent sx={{ py: 1, px: 1.5, '&:last-child': { pb: 1 } }}>
+                                                                <Typography variant="caption" sx={{ fontWeight: 700, color: 'primary.main', display: 'block', mb: 0.5, textTransform: 'capitalize' }}>
+                                                                  {label} {nestedIdx + 1}
+                                                                </Typography>
+                                                                <Table size="small">
+                                                                  <TableBody>
+                                                                    {Object.entries(nestedItem).map(([nKey, nVal]) => {
+                                                                      const nLabel = nKey.replace(/_/g, ' ');
+                                                                      const nFormatted =
+                                                                        typeof nVal === 'number' && (nKey.includes('amount') || nKey.includes('value'))
+                                                                          ? `N$ ${(nVal as number).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                                                          : String(nVal ?? 'N/A');
+                                                                      return (
+                                                                        <TableRow key={nKey}>
+                                                                          <TableCell sx={{ fontWeight: 500, width: '40%', textTransform: 'capitalize', borderBottom: 'none', py: 0.25, pl: 0 }}>
+                                                                            {nLabel}
+                                                                          </TableCell>
+                                                                          <TableCell sx={{ borderBottom: 'none', py: 0.25 }}>{nFormatted}</TableCell>
+                                                                        </TableRow>
+                                                                      );
+                                                                    })}
+                                                                  </TableBody>
+                                                                </Table>
+                                                              </CardContent>
+                                                            </Card>
+                                                          ))}
+                                                        </Stack>
+                                                      </TableCell>
+                                                    </TableRow>
+                                                  );
+                                                }
+
                                                 const formatted = fieldDef
                                                   ? formatValueForDisplay(value, fieldDef)
                                                   : typeof value === 'number' && (key.includes('amount') || key.includes('value') || key.includes('installment') || key.includes('outstanding') || key.includes('balance'))

@@ -136,6 +136,10 @@ export async function sendAccountLockoutEmail(data: { email: string; lockoutMinu
   await notifications.sendAccountLockout({ email: data.email, lockoutMinutes: data.lockoutMinutes, lockoutExpiresAt: data.lockoutExpiresAt, ipAddress: data.ipAddress });
 }
 
+export async function sendAccountUnlockedEmail(data: { email: string; [key: string]: any }): Promise<void> {
+  await notifications.sendAccountUnlocked({ email: data.email });
+}
+
 export async function sendAccountExistsEmail(data: { email: string; loginUrl: string; resetPasswordUrl: string; [key: string]: any }): Promise<void> {
   await notifications.sendAccountExists({ email: data.email, loginUrl: data.loginUrl, resetPasswordUrl: data.resetPasswordUrl });
 }

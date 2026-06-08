@@ -309,22 +309,6 @@
           "maxLength": 50
         },
         {
-          "key": "beneficiary_gender",
-          "label": "Beneficiary Gender",
-          "type": "dropdown",
-          "required": true,
-          "userside": true,
-          "optionsCategory": "gender_funeral"
-        },
-        {
-          "key": "beneficiary_date_of_birth",
-          "label": "Beneficiary Date of Birth",
-          "type": "date",
-          "required": true,
-          "userside": true,
-          "helperText": "Beneficiaries must be 18 years and older."
-        },
-        {
           "key": "beneficiary_id_number",
           "label": "Namibian ID Number",
           "type": "text",
@@ -334,6 +318,23 @@
             "pattern": "^[0-9]{11}$",
             "message": "ID number must be exactly 11 digits"
           }
+        },
+        {
+          "key": "beneficiary_date_of_birth",
+          "label": "Beneficiary Date of Birth",
+          "type": "date",
+          "required": true,
+          "userside": true,
+          "helperText": "Beneficiaries must be 18 years and older."
+        },
+        
+        {
+          "key": "beneficiary_gender",
+          "label": "Beneficiary Gender",
+          "type": "dropdown",
+          "required": true,
+          "userside": true,
+          "optionsCategory": "gender_funeral"
         },
         {
           "key": "beneficiary_relationship",

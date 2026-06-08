@@ -180,6 +180,7 @@ export async function listUsersForReport(params: {
 	kycStatus?: string;
 	role?: string;
 	searchQuery?: string;
+	locked?: boolean;
 	offset: number;
 	limit: number;
 }): Promise<any[]> {
@@ -193,6 +194,9 @@ export async function listUsersForReport(params: {
 	if (params.searchQuery) {
 		where.push(`(u.email LIKE @${queryParams.length} OR u.cell_phone LIKE @${queryParams.length + 1})`);
 		queryParams.push(`%${params.searchQuery}%`, `%${params.searchQuery}%`);
+	}
+	if (params.locked) {
+		where.push(`(u.account_locked_until IS NOT NULL AND u.account_locked_until > GETUTCDATE())`);
 	}
 	
 	const kycStatusExpr = `CASE 
@@ -243,6 +247,7 @@ export async function countUsersForReport(params: {
 	kycStatus?: string;
 	role?: string;
 	searchQuery?: string;
+	locked?: boolean;
 }): Promise<{ total: number }[]> {
 	const queryParams: SqlParams = [];
 	const where: string[] = [];
@@ -254,6 +259,9 @@ export async function countUsersForReport(params: {
 	if (params.searchQuery) {
 		where.push(`(u.email LIKE @${queryParams.length} OR u.cell_phone LIKE @${queryParams.length + 1})`);
 		queryParams.push(`%${params.searchQuery}%`, `%${params.searchQuery}%`);
+	}
+	if (params.locked) {
+		where.push(`(u.account_locked_until IS NOT NULL AND u.account_locked_until > GETUTCDATE())`);
 	}
 	
 	const kycStatusExpr = `CASE 

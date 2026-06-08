@@ -2040,7 +2040,7 @@ export const AdminApi = {
   deleteUser: (userId: number | string) => api.delete(`/admin/users/${userId}`),
   resetUserPassword: (userId: number | string, body?: { sendEmail?: boolean; temporaryPassword?: string }) =>
     api.post(`/admin/users/${userId}/reset-password`, body || {}),
-  unlockUser: (email: string) => api.post(`/admin/users/${encodeURIComponent(email)}/unlock`, {}),
+  unlockUser: (userId: number) => api.post(`/admin/users/${userId}/unlock`, {}),
   disableUser: (userId: number | string) => api.post(`/admin/users/${userId}/disable`, {}),
   enableUser: (userId: number | string) => api.post(`/admin/users/${userId}/enable`, {}),
 
@@ -2055,7 +2055,7 @@ export const AdminApi = {
   getApplicationStats: (params?: { date_from?: string; date_to?: string }) => api.get('/admin/reports/applications', { params }),
   getKycStats: (params?: { date_from?: string; date_to?: string }) => api.get('/admin/reports/kyc', { params }),
   listApplicationsReport: (params?: { status?: string; q?: string; offset?: number; limit?: number; from?: string; to?: string }) => api.get('/admin/reports/applications', { params }),
-  listUsersReport: (params?: { kycStatus?: string; role?: string; q?: string; offset?: number; limit?: number }) => api.get('/admin/reports/users', { params }),
+  listUsersReport: (params?: { kycStatus?: string; role?: string; q?: string; locked?: string; offset?: number; limit?: number }) => api.get('/admin/reports/users', { params }),
   listKycSessionsReport: (params?: { status?: string; from?: string; to?: string; offset?: number; limit?: number }) => api.get('/admin/reports/kyc/sessions', { params }),
   listAuditRecent: (params?: { action?: string; userId?: string|number; limit?: number }) => api.get('/admin/audit/recent', { params }),
 

@@ -12,7 +12,7 @@ import { sendKycPassed } from '../services/email';
 import bcrypt from 'bcryptjs';
 import { renderPasswordReset } from '../services/emailTemplates';
 import { sendCustomEmail } from '../services/notificationsService';
-import { unlockAccount } from '../services/accountSecurity';
+import { unlockAccountById } from '../services/accountSecurity';
 import { cleanupUnverifiedUsers, getUnverifiedUserStats } from '../services/unverifiedUserCleanup';
 import { fetchAllApplicationsForExport, applicationsToCSV, getExtensionFromMimeType } from '../services/csvExport';
 import { audit } from '../services/audit';
@@ -550,35 +550,38 @@ router.get('/products/:productId/users', requireAuth, requireRole('admin'), asyn
   }
 });
 
-// POST /admin/users/:email/unlock - Manually unlock a locked user account
-router.post('/users/:email/unlock', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
+// POST /admin/users/:userId/unlock - Manually unlock a locked user account
+router.post('/users/:userId/unlock', requireAuth, requireRole('admin'), idempotency(), async (req, res) => {
   try {
-    const email = req.params.email;
+    const userId = Number(req.params.userId);
     const adminUserId = String(req.user!.id);
-    
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return res.status(400).json({ error: 'invalid_email' });
+
+    if (!userId || isNaN(userId)) {
+      return res.status(400).json({ error: 'invalid_user_id' });
     }
-    
-    const success = await unlockAccount(email, adminUserId);
-    
-    if (!success) {
+
+    const result = await unlockAccountById(userId);
+
+    if (!result.success) {
       return res.status(500).json({ error: 'unlock_failed' });
     }
-    
+
     await audit({
       actorId: adminUserId,
       action: 'user.unlock',
       resourceType: 'user',
-      resourceId: email,
+      resourceId: String(userId),
       applicationId: null,
       ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
-      meta: { requestId: req.id, email },
+      meta: { requestId: req.id, userId },
     });
-    return res.json({ 
-      ok: true, 
-      message: `Account for ${email} has been unlocked`,
-      unlockedBy: adminUserId 
+
+    return res.json({
+      ok: true,
+      message: result.email
+        ? `Account for ${result.email} has been unlocked`
+        : `Account has been unlocked`,
+      unlockedBy: adminUserId,
     });
   } catch (err) {
     logger.error('Unlock account failed', { err, userId: req.user?.id, path: req.path });
@@ -712,8 +715,7 @@ router.post('/users/:userId/reset-password', requireAuth, requireRole('admin'), 
     await QUsers.setPasswordResetRequired(user.id, true);
 
     // Unlock account in case it was locked due to failed login attempts
-    const { unlockAccount } = await import('../services/accountSecurity');
-    await unlockAccount(user.email, String(req.user!.id));
+    await unlockAccountById(user.id);
 
     // Audit log
     await audit({ 

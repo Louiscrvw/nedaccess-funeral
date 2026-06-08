@@ -22,6 +22,7 @@ export default function UsersPage() {
   const [debouncedQ, setDebouncedQ] = useState('');
   const [kycStatus, setKycStatus] = useState('');
   const [role, setRole] = useState('');
+  const [lockedOnly, setLockedOnly] = useState(false);
   const [page, setPage] = useState(1);
   const limit = 10;
   const [createOpen, setCreateOpen] = useState(false);
@@ -81,11 +82,11 @@ export default function UsersPage() {
   // Reset page to 1 when filters change
   useEffect(() => {
     setPage(1);
-  }, [debouncedQ, kycStatus, role]);
+  }, [debouncedQ, kycStatus, role, lockedOnly]);
 
   const query = useQuery({
-    queryKey: ['adminUsers', { q: debouncedQ, kycStatus, role, page, limit }],
-    queryFn: async () => (await AdminApi.listUsersReport({ q: debouncedQ, kycStatus, role, offset: (page - 1) * limit, limit })).data as any,
+    queryKey: ['adminUsers', { q: debouncedQ, kycStatus, role, lockedOnly, page, limit }],
+    queryFn: async () => (await AdminApi.listUsersReport({ q: debouncedQ, kycStatus, role, locked: lockedOnly ? 'true' : undefined, offset: (page - 1) * limit, limit })).data as any,
   });
 
   // Generate a random temporary password
@@ -158,11 +159,15 @@ export default function UsersPage() {
   });
 
   const unlockUser = useMutation({
-    mutationFn: async (email: string) => {
-      return AdminApi.unlockUser(email);
-    },
-    onSuccess: () => {
+    mutationFn: async (userId: number) => AdminApi.unlockUser(userId),
+    onSuccess: (response) => {
+      setSuccess((response.data as any)?.message || 'Account has been unlocked.');
+      setError(null);
       query.refetch();
+    },
+    onError: () => {
+      setError('Failed to unlock account.');
+      setSuccess(null);
     },
   });
 
@@ -413,6 +418,11 @@ export default function UsersPage() {
               <MenuItem value="ops">ops</MenuItem>
               <MenuItem value="admin">admin</MenuItem>
             </TextField>
+            <FormControlLabel
+              control={<Checkbox checked={lockedOnly} onChange={(e) => setLockedOnly(e.target.checked)} size="small" />}
+              label="Locked only"
+              sx={{ whiteSpace: 'nowrap', ml: 1 }}
+            />
           </Stack>
         </Paper>
         <Paper>
@@ -457,7 +467,9 @@ export default function UsersPage() {
                     {u.disabled_at ? (
                       <Chip size="small" label="Disabled" color="default" />
                     ) : u.account_locked_until && new Date(u.account_locked_until) > new Date() ? (
-                      <Chip size="small" label="Locked" color="error" />
+                      <Tooltip title={`Locked until ${new Date(u.account_locked_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}>
+                        <Chip size="small" label="Locked" color="error" />
+                      </Tooltip>
                     ) : (
                       <Chip size="small" label="Active" color="success" />
                     )}
@@ -760,7 +772,7 @@ export default function UsersPage() {
             <MenuItem
               onClick={() => {
                 if (!actionMenu) return;
-                unlockUser.mutate(actionMenu.user.email);
+                unlockUser.mutate(actionMenu.user.id);
                 setActionMenu(null);
               }}
             >

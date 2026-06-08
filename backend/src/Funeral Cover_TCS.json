@@ -594,13 +594,6 @@
           "optionsCategory": "title"
         },
         {
-          "key": "beneficiary_gender",
-          "label": "Beneficiary gender",
-          "type": "dropdown",
-          "required": true,
-          "optionsCategory": "gender_funeral"
-        },
-        {
           "key": "beneficiary_first_name",
           "label": "Beneficiary first name",
           "type": "text",
@@ -618,6 +611,13 @@
           "type": "date",
           "required": true,
           "helperText": "Beneficiaries must be 18 years and older."
+        },
+        {
+          "key": "beneficiary_gender",
+          "label": "Beneficiary gender",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "gender_funeral"
         },
         {
           "key": "beneficiary_relationship",

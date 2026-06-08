@@ -40,14 +40,15 @@ import {
   BarChart as BarChartIcon,
   People as PeopleIcon,
   Description as DescriptionIcon,
-  HourglassEmpty as PendingIcon
+  HourglassEmpty as PendingIcon,
+  AccountCircle as AccountCircleIcon,
 } from '@mui/icons-material';
 import { BarChart, LineChart, PieChart } from '@mui/x-charts';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import dayjs from 'dayjs';
 import { useAuthStore, isAgent } from '../app/auth';
-import { AgentApi, ProductsApi, WorkflowApi } from '../lib/api';
+import { AgentApi, ProductsApi, WorkflowApi, AgentProfileApi } from '../lib/api';
 import logger from '../lib/logger';
 import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
 import { formatDateDMY } from '../lib/date';
@@ -329,6 +330,17 @@ export function AgentDashboardPage() {
     staleTime: 5 * 60 * 1000,
   });
 
+  // ── Agent profile completeness ──
+  const { data: profileData } = useQuery({
+    queryKey: ['agent-profile'],
+    queryFn: async () => (await AgentProfileApi.getProfile()).data,
+    staleTime: 2 * 60 * 1000,
+  });
+
+  const missingRequiredFields = (profileData?.definitions ?? [])
+    .filter(d => d.required && !profileData?.values?.[d.field_key])
+    .map(d => d.field_label);
+
   // ── Auth gate ──
   if (!user || !isAgent(user)) {
     return (
@@ -468,6 +480,32 @@ export function AgentDashboardPage() {
           <StatCard icon={<PendingIcon />} value={applications.filter(a => !['COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED', 'DISBURSEMENT'].includes(a.status)).length} label="In Progress" color="warning" />
         </Stack>
       </Box>
+
+      {/* Incomplete profile banner */}
+      {missingRequiredFields.length > 0 && (
+        <Alert
+          severity="warning"
+          icon={<AccountCircleIcon />}
+          sx={{ mb: 3 }}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              variant="outlined"
+              onClick={() => navigate('/agent/profile')}
+            >
+              Complete Profile
+            </Button>
+          }
+        >
+          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+            Your agent profile is incomplete
+          </Typography>
+          <Typography variant="body2">
+            The following required fields are missing: <strong>{missingRequiredFields.join(', ')}</strong>. Some features may not work until your profile is complete.
+          </Typography>
+        </Alert>
+      )}
 
       {/* Tabs */}
       <Card>
