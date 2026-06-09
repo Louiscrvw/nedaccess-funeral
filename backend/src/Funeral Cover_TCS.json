@@ -228,121 +228,24 @@
           "helperText": "Must be in multiples of N$1,000"
         },
         {
-          "key": "beneficiary_title",
-          "label": "Domestic Worker's Beneficiary title",
-          "type": "dropdown",
+          "key": "beneficiary",
+          "type": "modal_group",
+          "label": "Beneficiary",
+          "triggerLabel": "Nominate Beneficiary",
+          "modalTitle": "Domestic Worker Beneficiary",
           "required": false,
-          "optionsCategory": "title",
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          },
           "visibleWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          }
-        },
-        {
-          "key": "beneficiary_gender",
-          "label": "Domestic Worker's Beneficiary gender",
-          "type": "dropdown",
-          "required": false,
-          "optionsCategory": "gender_funeral",
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
+            "all": [{ "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }]
           },
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          }
-        },
-        {
-          "key": "beneficiary_first_name",
-          "label": "Domestic Worker's Beneficiary first name",
-          "type": "text",
-          "required": false,
-          "helperText": "Provide beneficiary details for this domestic worker. The payout will go to the nominated beneficiary.",
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          },
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          }
-        },
-        {
-          "key": "beneficiary_last_name",
-          "label": "Domestic Worker's Beneficiary surname",
-          "type": "text",
-          "required": false,
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          },
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          }
-        },
-        {
-          "key": "beneficiary_date_of_birth",
-          "label": "Domestic Worker's Beneficiary date of birth",
-          "type": "date",
-          "required": false,
-          "helperText": "Beneficiary must be 18 years or older",
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          },
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          }
-        },
-        {
-          "key": "beneficiary_relationship",
-          "label": "Beneficiary Relationship to Domestic Worker",
-          "type": "dropdown",
-          "required": false,
-          "optionsCategory": "beneficiary_relationships",
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          },
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          }
-        },
-        {
-          "key": "beneficiary_id_number",
-          "label": "Domestic Worker's Beneficiary Namibian ID number",
-          "type": "text",
-          "required": false,
-          "requiredWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          },
-          "visibleWhen": {
-            "all": [
-              { "fieldKey": "relationship_to_you", "operator": "eq", "value": "domestic_worker" }
-            ]
-          }
+          "fields": [
+            { "key": "beneficiary_title",         "label": "Title",                              "type": "dropdown", "required": true, "optionsCategory": "title" },
+            { "key": "beneficiary_gender",        "label": "Gender",                             "type": "dropdown", "required": true, "optionsCategory": "gender_funeral" },
+            { "key": "beneficiary_first_name",    "label": "First name",                         "type": "text",     "required": true },
+            { "key": "beneficiary_last_name",     "label": "Surname",                            "type": "text",     "required": true },
+            { "key": "beneficiary_date_of_birth", "label": "Date of birth",                      "type": "date",     "required": true, "helperText": "Beneficiary must be 18 years or older" },
+            { "key": "beneficiary_relationship",  "label": "Relationship to domestic worker",    "type": "dropdown", "required": true, "optionsCategory": "beneficiary_relationships" },
+            { "key": "beneficiary_id_number",     "label": "Namibian ID number",                 "type": "text",     "required": true }
+          ]
         }
       ]
     },
@@ -735,14 +638,13 @@
       { "value": "domestic_worker", "label": "Domestic Worker" }
     ],
     "dependant_category_restricted": [
-      { "value": "spouse",          "label": "Spouse" },
-      { "value": "child",           "label": "Child" },
-      { "value": "parent",          "label": "Parent" },
-      { "value": "grandparent",     "label": "Grandparent" },
-      { "value": "relatives",       "label": "Relatives" },
-      { "value": "sibling",         "label": "Sibling" },
-      { "value": "cousin",          "label": "Cousin" },
-      { "value": "domestic_worker", "label": "Domestic Worker" }
+      { "value": "spouse",      "label": "Spouse" },
+      { "value": "child",       "label": "Child" },
+      { "value": "parent",      "label": "Parent" },
+      { "value": "grandparent", "label": "Grandparent" },
+      { "value": "relatives",   "label": "Relatives" },
+      { "value": "sibling",     "label": "Sibling" },
+      { "value": "cousin",      "label": "Cousin" }
     ],
     "waiver_period_options": [
       { "value": "12_months", "label": "12 months" },

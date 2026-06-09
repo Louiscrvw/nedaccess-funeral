@@ -39,8 +39,10 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { ApplicationsApi, LookupsApi } from '../lib/api';
 import { DependentDropdownField } from './DependentDropdownField';
+import { ModalGroupField } from './ModalGroupField';
 import { isFieldVisible } from '../lib/formConditions';
 import { extractDOBFromNamibianID } from '../lib/idNumberUtils';
+import type { FieldBase } from '../types/form';
 import logger from '../lib/logger';
 
 // ============================================================================
@@ -258,6 +260,8 @@ export interface RepeaterEditorProps {
   /** For funeral products: max allowed count per Nedbank category string (e.g. { Spouse: 1, Child: 7 }).
    *  Used to show "Spouse: X of 1 added" counters beneath the saved rows table. */
   funeralCategoryLimits?: Record<string, number>;
+  /** Main member's ID number — passed to ModalGroupField for beneficiary ID uniqueness check. */
+  mainMemberIdNumber?: string;
 }
 
 export function RepeaterEditor({ 
@@ -275,6 +279,7 @@ export function RepeaterEditor({
   onValidateDependant,
   onFetchRelationTypes,
   funeralCategoryLimits,
+  mainMemberIdNumber,
 }: RepeaterEditorProps) {
   const methods = useForm();
   const { control, reset, getValues, setValue, watch } = methods as any;
@@ -290,6 +295,8 @@ export function RepeaterEditor({
   const hasLocalEdits = useRef(false);
   const previousInitialItems = useRef<any[]>(Array.isArray(initialItems) ? initialItems : []);
   const isSyncingFromProps = useRef(false);
+  /** Tracks which modal_group field keys the user has explicitly saved in the current editor session */
+  const completedModalKeys = useRef<Set<string>>(new Set());
 
   // ── Funeral relationship type state ────────────────────────────────────────
   const [relationTypeOptions, setRelationTypeOptions] = useState<Array<{ code: string; description: string }>>([]);
@@ -411,6 +418,15 @@ export function RepeaterEditor({
   function coerceRow(row: any): any {
     const out: any = {};
     for (const f of fields) {
+      // modal_group child values are stored as flat keys — pass them through directly
+      if (f.type === 'modal_group') {
+        const childFields: FieldBase[] = (f as any).fields ?? [];
+        for (const cf of childFields) {
+          const cv = row?.[cf.key];
+          if (cv !== undefined) out[cf.key] = cv;
+        }
+        continue;
+      }
       const v = row?.[f.key];
       if (v === undefined) continue;
       if (f.type === 'numeric') {
@@ -941,6 +957,19 @@ export function RepeaterEditor({
                         )}
                       />
                     )}
+                    {field.type === 'modal_group' && (
+                      <ModalGroupField
+                        fieldDef={field}
+                        rowValues={getValues(`${sectionKey}Editor`) || {}}
+                        mainMemberIdNumber={mainMemberIdNumber}
+                        onSave={(partial) => {
+                          completedModalKeys.current.add(field.key);
+                          Object.entries(partial).forEach(([k, v]) => {
+                            setValue(`${sectionKey}Editor.${k}`, v);
+                          });
+                        }}
+                      />
+                    )}
                   </Box>
                 );
               })}
@@ -1031,6 +1060,25 @@ export function RepeaterEditor({
                       return;
                     }
 
+                    // modal_group completeness check.
+                    // Primary: if the user explicitly saved the modal this session, trust the ref.
+                    // Fallback: check coerced (which now includes modal_group child keys via coerceRow).
+                    const incompleteModal = visibleFields.find((f) => {
+                      if (f.type !== 'modal_group') return false;
+                      if (completedModalKeys.current.has(f.key)) return false;
+                      const childFields: any[] = f.fields ?? [];
+                      return childFields
+                        .filter((c: any) => c.required)
+                        .some((c: any) => {
+                          const v = coerced?.[c.key] ?? draft?.[c.key];
+                          return v === undefined || v === null || String(v).trim() === '';
+                        });
+                    });
+                    if (incompleteModal) {
+                      setSaveError(`Please complete the "${incompleteModal.label}" section by clicking the Nominate Beneficiary button`);
+                      return;
+                    }
+
                     // Age constraint check for date fields with maxAge
                     const ageViolations = visibleFields.filter((f) => {
                       if (f.type !== 'date' || !f.maxAge) return false;
@@ -1062,6 +1110,7 @@ export function RepeaterEditor({
                         savedRowIndex = (savedRows?.length ?? items.length);
                       }
                       setValue(`${sectionKey}Editor`, {});
+                      completedModalKeys.current.clear();
                       setEditIndex(null);
                       setRelationTypeOptions([]);
                       if (onCellSaved) {
@@ -1111,6 +1160,7 @@ export function RepeaterEditor({
                       [`${sectionKey}Items`]: getValues(`${sectionKey}Items`),
                       [`${sectionKey}Editor`]: {},
                     });
+                    completedModalKeys.current.clear();
                     setEditIndex(null); 
                   }}
                 >
@@ -1122,21 +1172,28 @@ export function RepeaterEditor({
         </Card>
 
         {savedRows.length > 0 && (() => {
-          // Helper: Get summary fields for repeater table display
+          // Helper: Get summary fields for repeater table display (excludes modal_group)
           const getSummaryFields = (fieldList: any[], maxFields: number = 3) => {
-            // Take first N fields, prioritizing shorter field types
+            // Take first N fields, prioritizing shorter field types; skip modal_group entries
             const priorityOrder = ['dropdown', 'text', 'alphanumeric', 'date', 'numeric'];
             
-            const sortedFields = [...fieldList].sort((a, b) => {
-              const aIndex = priorityOrder.indexOf(a.type);
-              const bIndex = priorityOrder.indexOf(b.type);
-              if (aIndex !== -1 && bIndex === -1) return -1;
-              if (aIndex === -1 && bIndex !== -1) return 1;
-              return 0;
-            });
+            const sortedFields = [...fieldList]
+              .filter((f) => f.type !== 'modal_group')
+              .sort((a, b) => {
+                const aIndex = priorityOrder.indexOf(a.type);
+                const bIndex = priorityOrder.indexOf(b.type);
+                if (aIndex !== -1 && bIndex === -1) return -1;
+                if (aIndex === -1 && bIndex !== -1) return 1;
+                return 0;
+              });
             
             return sortedFields.slice(0, maxFields);
           };
+
+          // True if any saved row is a domestic worker (beneficiary chip column needed)
+          const hasDomesticWorkers = savedRows.some(
+            (r) => String(r?.relationship_to_you ?? '').toLowerCase() === 'domestic_worker'
+          );
 
           // Helper: Truncate text for display
           const truncateText = (text: any, maxLength: number = 30) => {
@@ -1185,6 +1242,17 @@ export function RepeaterEditor({
                           </Box>
                         );
                       })}
+                      {String(row?.relationship_to_you ?? '').toLowerCase() === 'domestic_worker' && (
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, p: 0.5 }}>
+                          <Typography component="span" variant="caption" color="text.secondary">
+                            Beneficiary
+                          </Typography>
+                          {row?.beneficiary_first_name
+                            ? <Chip size="small" color="success" variant="outlined" label={`${row.beneficiary_first_name} ${row.beneficiary_last_name ?? ''}`.trim()} />
+                            : <Chip size="small" color="warning" variant="outlined" label="No beneficiary" />
+                          }
+                        </Box>
+                      )}
                       <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
                         <Button 
                           size="small" 
@@ -1234,6 +1302,7 @@ export function RepeaterEditor({
                         <TableCell key={f.key}>{f.label}</TableCell>
                       ));
                     })()}
+                    {hasDomesticWorkers && <TableCell>Beneficiary</TableCell>}
                     <TableCell align="right">Actions</TableCell>
                   </TableRow>
                 </TableHead>
@@ -1252,6 +1321,23 @@ export function RepeaterEditor({
                           </TableCell>
                         ));
                       })()}
+                      {hasDomesticWorkers && (
+                        <TableCell>
+                          {String(row?.relationship_to_you ?? '').toLowerCase() === 'domestic_worker' && row?.beneficiary_first_name
+                            ? (
+                              <Chip
+                                size="small"
+                                color="success"
+                                variant="outlined"
+                                label={`${row.beneficiary_first_name} ${row.beneficiary_last_name ?? ''}`.trim()}
+                              />
+                            )
+                            : String(row?.relationship_to_you ?? '').toLowerCase() === 'domestic_worker'
+                            ? <Chip size="small" color="warning" variant="outlined" label="No beneficiary" />
+                            : null
+                          }
+                        </TableCell>
+                      )}
                       <TableCell align="right">
                         <IconButton
                           size="small"

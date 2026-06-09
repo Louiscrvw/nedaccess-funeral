@@ -11,6 +11,7 @@ import { getContactDetailsForIntegration } from '../queries/contactDetails';
 import { getAddressesByUserId } from '../queries/addresses';
 import type { AddressRow } from '../queries/addresses';
 import type { IssuePolicyOLifEPayload, IssuePolicyOLifEParty } from '../types/nedbank/funeral.types';
+import { isDomesticWorker } from './payloadTemplateResolver';
 
 // ── Enums ──
 
@@ -140,13 +141,6 @@ function buildAddressBlock(row: AddressRow, type: 'POSTAL' | 'RESIDENTIAL') {
   };
 }
 
-/**
- * Returns true if a dependant row is a domestic worker.
- */
-function isDomesticWorker(dep: any): boolean {
-  const rel = String(dep?.relationship_to_you || dep?.relationship || '').toLowerCase();
-  return rel === 'domestic_worker' || rel === 'employee';
-}
 
 // ── Main Builder ──
 
@@ -297,47 +291,55 @@ export async function buildIssuePolicyPayload(params: {
   };
 
   // ── BENEFICIARYDOMESTICWORKER{N} Parties — one per domestic worker dependant ──
+  // RelationKey links each beneficiary back to the corresponding DEPDOMESTICWORKER{N}
+  // from the GenQuote payload, using the same index N.
+  // Domestic workers are not valid for Fixed products — skip the loop entirely for isFixed.
   const dwBenParties: IssuePolicyOLifEParty[] = [];
   const dwBenRelations: Array<{
     id: string;
+    RelationKey: { value: string };
     RelationDescription: { tc: number; value: string };
     RelationRoleCode: { tc: number; value: string };
   }> = [];
 
-  let dwBenIndex = 1;
-  for (const dep of (depRows as any[])) {
-    if (!isDomesticWorker(dep)) continue;
-    const id = `BENEFICIARYDOMESTICWORKER${dwBenIndex++}`;
-    const dwBenFirstName: string = dep.beneficiary_first_name || '';
-    const dwBenLastName: string = dep.beneficiary_last_name || '';
-    const dwBenDob: string = parseDate(dep.beneficiary_date_of_birth);
-    const dwBenIdNumber: string = dep.beneficiary_id_number || '';
-    const dwBenTitle: string = dep.beneficiary_title || 'Mr';
-    const dwBenGender = getGenderEnum(dep.beneficiary_gender ?? null);
+  if (!isFixed) {
+    let dwBenIndex = 1;
+    for (const dep of (depRows as Record<string, unknown>[])) {
+      if (!isDomesticWorker(dep)) continue;
+      const dwNum = dwBenIndex++;
+      const id = `BENEFICIARYDOMESTICWORKER${dwNum}`;
+      const dwBenFirstName: string = String(dep.beneficiary_first_name || '');
+      const dwBenLastName: string = String(dep.beneficiary_last_name || '');
+      const dwBenDob: string = parseDate(String(dep.beneficiary_date_of_birth || ''));
+      const dwBenIdNumber: string = String(dep.beneficiary_id_number || '');
+      const dwBenTitle: string = String(dep.beneficiary_title || 'Mr');
+      const dwBenGender = getGenderEnum(dep.beneficiary_gender != null ? String(dep.beneficiary_gender) : null);
 
-    dwBenParties.push({
-      id,
-      GovtID: dwBenIdNumber,
-      GovtIDTC: OLIF_ENUMS.GovtIDTC,
-      IDReferenceNo: [],
-      IDReferenceType: [],
-      Person: {
-        FirstName: dwBenFirstName,
-        LastName: dwBenLastName,
-        Initials: getInitials(dwBenFirstName),
-        Title: dwBenTitle,
-        Gender: dwBenGender,
-        BirthDate: dwBenDob,
-        Age: computeAge(dwBenDob),
-        NetIncomeAmt: 0,
-      },
-    });
+      dwBenParties.push({
+        id,
+        GovtID: dwBenIdNumber,
+        GovtIDTC: OLIF_ENUMS.GovtIDTC,
+        IDReferenceNo: [],
+        IDReferenceType: [],
+        Person: {
+          FirstName: dwBenFirstName,
+          LastName: dwBenLastName,
+          Initials: getInitials(dwBenFirstName),
+          Title: dwBenTitle,
+          Gender: dwBenGender,
+          BirthDate: dwBenDob,
+          Age: computeAge(dwBenDob),
+          NetIncomeAmt: 0,
+        },
+      });
 
-    dwBenRelations.push({
-      id,
-      RelationDescription: OLIF_ENUMS.RelDesc.BENEFICIARY,
-      RelationRoleCode: OLIF_ENUMS.RelRole.DOMESTICWORKER_BEN,
-    });
+      dwBenRelations.push({
+        id,
+        RelationKey: { value: `DEPDOMESTICWORKER${dwNum}` },
+        RelationDescription: OLIF_ENUMS.RelDesc.BENEFICIARY,
+        RelationRoleCode: OLIF_ENUMS.RelRole.DOMESTICWORKER_BEN,
+      });
+    }
   }
 
   // ── Banking — fixed product uses debit_order.* fields; TCS uses payment.* ──

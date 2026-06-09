@@ -1,14 +1,17 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import {
   Box, Tabs, Tab, Typography, Paper, Table, TableHead, TableRow, TableCell,
   TableBody, TableContainer, TablePagination, Button, TextField, Select, MenuItem, FormControl,
   InputLabel, IconButton, Dialog, DialogTitle, DialogContent, DialogActions,
   Chip, Alert, CircularProgress, Stack, ToggleButton, ToggleButtonGroup, Divider,
   Accordion, AccordionSummary, AccordionDetails, Radio, RadioGroup, FormControlLabel,
+  LinearProgress,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
+import StopIcon from '@mui/icons-material/Stop';
+import DownloadIcon from '@mui/icons-material/Download';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -855,9 +858,200 @@ function ApiTestingTab() {
             </AccordionDetails>
           </Accordion>
         )}
+
+        {/* Batch check — only for getClientDetails */}
+        {selected === 'getClientDetails' && (
+          <ClientDetailsBatchSection testEnv={testEnv} />
+        )}
       </Box>
       </Box>
     </Box>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
+// Client Details Batch Check
+// ────────────────────────────────────────────────────────────
+
+type BatchRow = {
+  idNumber: string;
+  status: 'ok' | 'error';
+  fullName: string;
+  cisNumber: string;
+  resultCode: string;
+  resultDescription: string;
+  durationMs: number;
+};
+
+function ClientDetailsBatchSection({ testEnv }: { testEnv: 'QA' | 'PRODUCTION' }) {
+  const [idListText, setIdListText] = useState('');
+  const [rows, setRows] = useState<BatchRow[]>([]);
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState({ current: 0, total: 0 });
+  const abortRef = useRef(false);
+
+  const parseIds = (text: string): string[] =>
+    text.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+
+  const handleRun = async () => {
+    const ids = parseIds(idListText);
+    if (!ids.length) return;
+    abortRef.current = false;
+    setRunning(true);
+    setRows([]);
+    setProgress({ current: 0, total: ids.length });
+
+    for (let i = 0; i < ids.length; i++) {
+      if (abortRef.current) break;
+      const id = ids[i];
+      setProgress({ current: i + 1, total: ids.length });
+      try {
+        const { data } = await FuneralApiTestApi.runTest('getClientDetails', { idNumber: id }, testEnv);
+        const result = data as TestResult;
+        const rd = result.data as any;
+        const resultCode: string = rd?.resultSet?.resultCode ?? '';
+        const resultDescription: string = rd?.resultSet?.resultDescription ?? '';
+        const d = rd?.data ?? {};
+        const fullName = [d.firstName, d.middleName, d.surname].filter(Boolean).join(' ');
+        setRows((prev) => [...prev, {
+          idNumber: id,
+          status: result.success && resultCode === 'R00' ? 'ok' : 'error',
+          fullName,
+          cisNumber: d.cisNumber ?? '',
+          resultCode,
+          resultDescription,
+          durationMs: result.durationMs,
+        }]);
+      } catch (err: any) {
+        setRows((prev) => [...prev, {
+          idNumber: id,
+          status: 'error',
+          fullName: '',
+          cisNumber: '',
+          resultCode: 'ERR',
+          resultDescription: err?.message ?? 'Request failed',
+          durationMs: 0,
+        }]);
+      }
+    }
+    setRunning(false);
+  };
+
+  const handleStop = () => { abortRef.current = true; };
+
+  const handleDownloadCsv = () => {
+    const header = ['ID Number', 'Status', 'Full Name', 'CIS Number', 'Result Code', 'Description', 'Duration (ms)'];
+    const csvRows = rows.map((r) =>
+      [r.idNumber, r.status === 'ok' ? 'SUCCESS' : 'FAILED', r.fullName, r.cisNumber, r.resultCode, r.resultDescription, String(r.durationMs)]
+        .map((v) => `"${v.replace(/"/g, '""')}"`)
+        .join(',')
+    );
+    const csv = [header.join(','), ...csvRows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `client-details-batch-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const ids = parseIds(idListText);
+  const successCount = rows.filter((r) => r.status === 'ok').length;
+  const failCount = rows.filter((r) => r.status === 'error').length;
+  const stoppedEarly = !running && rows.length > 0 && rows.length < progress.total;
+
+  return (
+    <Paper sx={{ p: 2, mt: 2 }}>
+      <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+        Batch Check
+      </Typography>
+      <Divider sx={{ mb: 2 }} />
+
+      <TextField
+        label="ID Numbers (newline or comma-separated)"
+        multiline
+        minRows={4}
+        maxRows={10}
+        fullWidth
+        value={idListText}
+        onChange={(e) => setIdListText(e.target.value)}
+        placeholder={'00123456789\n98765432100\n12345678901'}
+        disabled={running}
+        sx={{ mb: 2, '& textarea': { fontFamily: 'monospace' } }}
+        helperText={ids.length > 0 ? `${ids.length} ID${ids.length !== 1 ? 's' : ''} detected` : 'Paste IDs above'}
+      />
+
+      <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
+        <Button
+          variant="contained"
+          startIcon={running ? <CircularProgress size={16} color="inherit" /> : <PlayArrowIcon />}
+          disabled={running || ids.length === 0}
+          onClick={handleRun}
+        >
+          {running ? `Running… (${progress.current}/${progress.total})` : `Run Batch (${ids.length})`}
+        </Button>
+        {running && (
+          <Button variant="outlined" color="error" startIcon={<StopIcon />} onClick={handleStop}>
+            Stop
+          </Button>
+        )}
+        {rows.length > 0 && !running && (
+          <Button variant="outlined" startIcon={<DownloadIcon />} onClick={handleDownloadCsv}>
+            Download CSV
+          </Button>
+        )}
+      </Stack>
+
+      {running && (
+        <Box sx={{ mb: 2 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ mb: 0.5, display: 'block' }}>
+            Checking {progress.current} / {progress.total}…
+          </Typography>
+          <LinearProgress variant="determinate" value={progress.total > 0 ? (progress.current / progress.total) * 100 : 0} />
+        </Box>
+      )}
+
+      {rows.length > 0 && (
+        <>
+          <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} alignItems="center">
+            <Chip label={`${successCount} passed`} color="success" size="small" />
+            <Chip label={`${failCount} failed`} color={failCount > 0 ? 'error' : 'default'} size="small" />
+            {stoppedEarly && <Chip label="Stopped early" color="warning" size="small" />}
+          </Stack>
+          <TableContainer sx={{ maxHeight: 420 }}>
+            <Table size="small" stickyHeader>
+              <TableHead>
+                <TableRow>
+                  <TableCell>ID Number</TableCell>
+                  <TableCell>Status</TableCell>
+                  <TableCell>Full Name</TableCell>
+                  <TableCell>CIS Number</TableCell>
+                  <TableCell>Result Code</TableCell>
+                  <TableCell>Description</TableCell>
+                  <TableCell align="right">Duration</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {rows.map((r, i) => (
+                  <TableRow key={i}>
+                    <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>{r.idNumber}</TableCell>
+                    <TableCell>
+                      <Chip label={r.status === 'ok' ? '✓' : '✗'} color={r.status === 'ok' ? 'success' : 'error'} size="small" />
+                    </TableCell>
+                    <TableCell>{r.fullName || '-'}</TableCell>
+                    <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>{r.cisNumber || '-'}</TableCell>
+                    <TableCell><code>{r.resultCode}</code></TableCell>
+                    <TableCell>{r.resultDescription}</TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{r.durationMs}ms</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </>
+      )}
+    </Paper>
   );
 }
 

@@ -707,12 +707,6 @@ export function useFuneralApi({
 
     if (!nedbankCategory || rawAge == null || !genderCode) return null;
 
-    // Domestic workers have no sub-relation types from the API — return the
-    // single hardcoded option and skip the network call entirely.
-    if (nedbankCategory === 'DomesticWorker') {
-      return [{ code: '4', description: 'Domestic Worker' }];
-    }
-
     // Nedbank rejects age=0; clamp infants to 1
     const age = Math.max(1, rawAge);
 
@@ -724,7 +718,7 @@ export function useFuneralApi({
       const { data } = await FuneralApi.dependentList({
         productId: epcProductId,
         age,
-        gender: genderCode,
+        gender: nedbankCategory === 'DomesticWorker' ? '0' : genderCode,
         category: nedbankCategory,
         isMainMemberCovered: isMMCovered,
       });
@@ -894,54 +888,49 @@ export function useFuneralApi({
     }).length;
 
     try {
-      // DomesticWorker: DependentList API always returns R01 — skip it entirely.
-      // Only coverAmountRanges is needed for cover amount validation.
-      let rangesResp: any;
+      type RangesResponse = { data?: { resultSet?: { resultCode?: string; resultDescription?: string }; coverAmountRanges?: unknown[]; data?: unknown[] } };
+      let rangesResp: RangesResponse;
 
-      if (category === 'DomesticWorker') {
-        rangesResp = await FuneralApi.coverAmountRanges(epcProductId, {
+      const [depListResp, rangesRespParallel] = await Promise.all([
+        FuneralApi.dependentList({
+          productId: epcProductId,
+          age,
+          gender: category === 'DomesticWorker' ? '0' : mapGenderToNedbankCode(row?.gender) ?? '3',
+          category,
+          isMainMemberCovered: isMMCovered,
+        }),
+        FuneralApi.coverAmountRanges(epcProductId, {
           CategoryType: [category],
           mainMemberCoverAmount: mmCoverAmount,
           dependentAge: age,
           dependentsCount: existingCount,
-        });
-      } else {
-        const [depListResp, rangesRespParallel] = await Promise.all([
-          FuneralApi.dependentList({
-            productId: epcProductId,
-            age,
-            gender: mapGenderToNedbankCode(row?.gender) ?? '3',
-            category,
-            isMainMemberCovered: isMMCovered,
-          }),
-          FuneralApi.coverAmountRanges(epcProductId, {
-            CategoryType: [category],
-            mainMemberCoverAmount: mmCoverAmount,
-            dependentAge: age,
-            dependentsCount: existingCount,
-          }),
-        ]);
-        rangesResp = rangesRespParallel;
+        }),
+      ]);
+      rangesResp = rangesRespParallel as RangesResponse;
 
-        // ── dependentList: age range + max count ───────────────────────────
-        const depResultCode = depListResp.data?.resultSet?.resultCode ?? 'R00';
-        const depResultDesc = depListResp.data?.resultSet?.resultDescription ?? '';
-        if (depResultCode !== 'R00') {
-          // Nedbank explicitly rejected this combination — surface the message
-          return depResultDesc || `${category} dependant is not valid for the entered age (${age})`;
+      // ── dependentList: age range + max count ───────────────────────────
+      const depListData = (depListResp as { data?: { resultSet?: { resultCode?: string; resultDescription?: string }; data?: unknown[] } }).data;
+      const depResultCode = depListData?.resultSet?.resultCode ?? 'R00';
+      const depResultDesc = depListData?.resultSet?.resultDescription ?? '';
+      if (depResultCode !== 'R00') {
+        // Nedbank explicitly rejected this combination — surface the message
+        return depResultDesc || `${category} dependant is not valid for the entered age (${age})`;
+      }
+
+      // Nedbank already filtered by category — use the first returned entry
+      const depItems: Record<string, unknown>[] = (depListData?.data ?? []) as Record<string, unknown>[];
+      const depEntry = depItems[0];
+
+      if (depEntry) {
+        const ageRangeMin = Number(depEntry.ageRangeMin ?? 0);
+        const ageRangeMax = Number(depEntry.ageRangeMax ?? 999);
+        const maxCountsAllowed = Number(depEntry.maxCountsAllowed ?? 999);
+        const relationCategory = String(depEntry.relationCategory ?? category);
+        if (age < ageRangeMin || age > ageRangeMax) {
+          return `${relationCategory} dependant age must be between ${ageRangeMin} and ${ageRangeMax} years (calculated age: ${age})`;
         }
-
-        // Nedbank already filtered by category — use the first returned entry
-        const depItems: any[] = depListResp.data?.data ?? [];
-        const depEntry = depItems[0];
-
-        if (depEntry) {
-          if (age < depEntry.ageRangeMin || age > depEntry.ageRangeMax) {
-            return `${depEntry.relationCategory} dependant age must be between ${depEntry.ageRangeMin} and ${depEntry.ageRangeMax} years (calculated age: ${age})`;
-          }
-          if (existingCount >= depEntry.maxCountsAllowed) {
-            return `You can only add ${depEntry.maxCountsAllowed} ${depEntry.relationCategory} dependant(s)`;
-          }
+        if (existingCount >= maxCountsAllowed) {
+          return `You can only add ${maxCountsAllowed} ${relationCategory} dependant(s)`;
         }
       }
 

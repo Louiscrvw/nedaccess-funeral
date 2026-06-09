@@ -88,8 +88,8 @@ const RELATIONSHIP_TO_TC: Record<string, number> = {
   relative: 1000000011,
   relatives: 1000000011,
   cousin: 1000000012,
-  domestic_worker: 1000000013,
-  employee: 1000000013,         // form stores domestic workers as "employee"
+  domestic_worker: 116,   // Nedbank DependentList API returns code=116, description=Housekeeper
+  employee: 116,          // form stores domestic workers as "employee" (legacy key)
 };
 
 interface DependentParty {
@@ -129,7 +129,7 @@ interface DependentRelation {
   RelationKey?: { value: string };
 }
 
-function isDomesticWorker(dependent: any): boolean {
+export function isDomesticWorker(dependent: Record<string, unknown>): boolean {
   const cat = String(dependent.relationship_to_you || dependent.relationship || dependent.category || '').toLowerCase();
   return cat === 'domestic_worker' || cat === 'employee';
 }
@@ -177,11 +177,18 @@ function buildDependentCoverage(dependent: any, id: string): DependentCoverage {
 function buildDependentRelation(dependent: any, id: string): DependentRelation {
   const category = String(dependent.relationship_to_you || dependent.relationship || 'child').toLowerCase();
 
-  // Domestic workers have a fixed relation — no API-sourced code, fixed tc/value
+  // Domestic workers use RelationRoleCode tc=12/DOMESTICWORKER (differs from regular dependants tc=40).
+  // RelationDescription tc comes from the stored relationship_code (set by the DependentList API response).
+  // tc=4 was a legacy wrong hardcoded value — remap it to the correct Nedbank code 116 (HOUSEKEEPER).
   if (isDomesticWorker(dependent)) {
+    const rawCode = dependent.relationship_code ? Number(dependent.relationship_code) : 116;
+    const tc = rawCode === 4 ? 116 : rawCode;
+    const value = tc === 116
+      ? 'HOUSEKEEPER'
+      : String(dependent.relationship_description ?? 'HOUSEKEEPER').toUpperCase();
     return {
       id,
-      RelationDescription: { tc: 4, value: 'DOMESTIC WORKER' },
+      RelationDescription: { tc, value },
       RelationRoleCode: { tc: 12, value: 'DOMESTICWORKER' },
     };
   }

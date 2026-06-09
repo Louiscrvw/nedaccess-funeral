@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../middleware/auth';
+import { documentViewSecurityHeaders } from '../middleware/documentSecurityHeaders';
 import { AgentKycService, KycDocument } from '../services/agentKycService';
 import { audit } from '../services/audit';
 import { logger } from '../utils/logger';
@@ -565,6 +566,9 @@ router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin'), as
       });
     }
     
+    // Remove any prior temp uploads for this user+role so the replacement is the only one
+    await QAgentKyc.deleteTempUploadsByUserAndRole(clientUserId, role);
+
     // Store file content directly in database as blob
     // Use temp_upload as doc_key - will be updated when KYC is run
     // Store role in capture_metadata for retrieval
@@ -938,7 +942,7 @@ router.post('/agents/kyc/verify-existing', requireAuth, requireRole('agent', 'ad
 });
 
 // GET /agents/kyc/temp-uploads/:tempId/view - View temp upload by tempId
-router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
+router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requireRole('agent', 'admin'), documentViewSecurityHeaders, async (req, res) => {
   const { tempId } = req.params;
   
   try {
@@ -995,9 +999,12 @@ router.get('/agents/kyc/temp-uploads/:tempId/view', requireAuth, requireRole('ag
       return res.status(404).json({ error: 'file_content_not_found' });
     }
     
+    const ext = tempUpload.mimeType === 'application/pdf' ? 'pdf'
+      : tempUpload.mimeType === 'image/png' ? 'png'
+      : 'jpg';
     res.setHeader('Content-Type', tempUpload.mimeType);
-    res.setHeader('Content-Disposition', `inline; filename="temp_${tempId}.jpg"`);
-    res.setHeader('Cache-Control', 'private, max-age=3600'); // Cache for 1 hour
+    res.setHeader('Content-Disposition', `inline; filename="temp_${tempId}.${ext}"`);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
     return res.send(fileContent);
   } catch (error) {
     logger.error('Error fetching temp upload for viewing', { err: error, userId: req.user?.id, path: req.path });

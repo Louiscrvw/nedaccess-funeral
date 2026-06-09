@@ -140,6 +140,19 @@ export async function verifyTempUploadBelongsToClient(tempId: number, userId: nu
 }
 
 /**
+ * Delete all temp uploads for a client+role so a replacement becomes the sole entry
+ */
+export async function deleteTempUploadsByUserAndRole(userId: number | string, role: string): Promise<void> {
+	await runQuery<any>(
+		`DELETE FROM kyc_documents
+		WHERE user_id = @0
+			AND doc_key = 'temp_upload'
+			AND JSON_VALUE(capture_metadata, '$.role') = @1`,
+		[userId, role]
+	);
+}
+
+/**
  * Get temp uploads for client (last 24 hours)
  */
 export async function getTempUploadsByClientUserId(userId: number | string): Promise<any[]> {

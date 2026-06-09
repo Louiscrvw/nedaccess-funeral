@@ -670,7 +670,7 @@ router.post('/fixed-section-check', wrap(async (req, res) => {
 }));
 
 // ── 18. Age Check ──
-// Pre-creation gate: verifies the client's age is 18–75 (inclusive).
+// Pre-creation gate: verifies the client's age is 18–74 (must not yet have turned 75).
 // Accepts { clientId } only — age is immutable, so no applicationId path is needed.
 // Fail-closed: 422 if identity or DOB is missing.
 router.post('/age-check', wrap(async (req, res) => {
@@ -707,8 +707,8 @@ router.post('/age-check', wrap(async (req, res) => {
     res.status(422).json({ error: 'main_member_too_young', age, minAge: FUNERAL_AGE_MIN, maxAge: FUNERAL_AGE_MAX, message: `The main member must be at least ${FUNERAL_AGE_MIN} years old to apply for this product.` });
     return;
   }
-  if (age > FUNERAL_AGE_MAX) {
-    res.status(422).json({ error: 'main_member_too_old', age, minAge: FUNERAL_AGE_MIN, maxAge: FUNERAL_AGE_MAX, message: `The main member must be ${FUNERAL_AGE_MAX} years old or younger to apply for this product.` });
+  if (age >= FUNERAL_AGE_MAX) {
+    res.status(422).json({ error: 'main_member_too_old', age, minAge: FUNERAL_AGE_MIN, maxAge: FUNERAL_AGE_MAX, message: `The main member must not yet have turned ${FUNERAL_AGE_MAX} to apply for this product.` });
     return;
   }
 

@@ -191,7 +191,7 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
       pkey = prodKeyRows[0]?.key_slug;
     }
 
-    // Age gate: main member must be 18–75 for funeral products
+    // Age gate: main member must be 18–74 (must not yet have turned 75) for funeral products
     const FUNERAL_PRODUCTS = ['funeral_cover_tcs', 'funeral_fixed'];
     if (pkey && FUNERAL_PRODUCTS.includes(pkey)) {
       const identityRows = await QIdentities.getIdentityDetailsByUserId(clientUserId);
@@ -202,7 +202,7 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
         let age = today.getFullYear() - birth.getFullYear();
         const m = today.getMonth() - birth.getMonth();
         if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
-        if (age < 18 || age > 75) {
+        if (age < 18 || age >= 75) {
           return res.status(422).json({
             error: age < 18 ? 'main_member_too_young' : 'main_member_too_old',
             age,
@@ -210,7 +210,7 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
             maxAge: 75,
             message: age < 18
               ? 'The main member must be at least 18 years old to apply for this product.'
-              : 'The main member must be 75 years old or younger to apply for this product.',
+              : 'The main member must not yet have turned 75 to apply for this product.',
           });
         }
       }

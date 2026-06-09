@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, type ReactNode } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../app/auth';
@@ -147,7 +147,7 @@ export function ApplicationReviewPage() {
     notes: '',
     offer_expires_at: defaultExpiryDate(),
   });
-  const [approveNotes, setApproveNotes] = useState('');
+  const [, setApproveNotes] = useState('');
   const [declineReason, setDeclineReason] = useState('');
   const [declineNotes, setDeclineNotes] = useState('');
   const [transitionDialogOpen, setTransitionDialogOpen] = useState(false);
@@ -194,7 +194,7 @@ export function ApplicationReviewPage() {
   const { data: formSchema } = useQuery<FormJson>({
     queryKey: ['formSchema', data?.application?.product_key],
     queryFn: async () => {
-      const response = await FormsApi.byProductKey(data?.application?.product_key!);
+      const response = await FormsApi.byProductKey(data?.application?.product_key ?? '');
       return response.data as FormJson;
     },
     enabled: !!data?.application?.product_key,
@@ -211,7 +211,7 @@ export function ApplicationReviewPage() {
   });
 
   // Fetch workflow actions - what transitions are available for this application
-  const { data: workflowActions, refetch: refetchWorkflow } = useQuery<WorkflowActionsResponse>({
+  const { data: workflowActions } = useQuery<WorkflowActionsResponse>({
     queryKey: ['workflowActions', applicationId],
     queryFn: async () => {
       const response = await AdminApi.getWorkflowActions(applicationId!);
@@ -285,9 +285,10 @@ export function ApplicationReviewPage() {
       setDeclineReason('');
       setDeclineNotes('');
     },
-    onError: (error: any) => {
+    onError: (rawError: unknown) => {
+      const error = rawError as { response?: { data?: { message?: string; error?: string } }; message?: string };
       logger.error('ADMIN', 'Failed to transition application', { applicationId, error });
-      showError('Action Failed', error?.response?.data?.message || error.message);
+      showError('Action Failed', error?.response?.data?.message || error.message || 'Action failed');
     },
   });
 
@@ -320,9 +321,10 @@ export function ApplicationReviewPage() {
         offer_expires_at: defaultExpiryDate(),
       });
     },
-    onError: (error: any) => {
+    onError: (rawError: unknown) => {
+      const error = rawError as { response?: { data?: { message?: string; error?: string } }; message?: string };
       logger.error('ADMIN', 'Failed to approve application', { applicationId, error });
-      showError('Approval Failed', error?.response?.data?.message || error.message);
+      showError('Approval Failed', error?.response?.data?.message || error.message || 'Approval failed');
     },
   });
 
@@ -345,13 +347,15 @@ export function ApplicationReviewPage() {
       setApprovalData({ approved_amount: '', interest_rate: '', loan_term_months: '', monthly_payment: '', notes: '', offer_expires_at: defaultExpiryDate() });
       showSuccess('Offer Created', 'Loan offer sent to agent/client');
     },
-    onError: (error: any) => {
+    onError: (rawError: unknown) => {
+      const error = rawError as { response?: { data?: { message?: string; error?: string } }; message?: string };
       logger.error('ADMIN', 'Failed to create offer', { applicationId, error });
-      showError('Create Offer Failed', error?.response?.data?.message || error.message);
+      showError('Create Offer Failed', error?.response?.data?.message || error.message || 'Create offer failed');
     },
   });
 
-  // Decline mutation
+  // Decline mutation (kept for future use)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const declineMutation = useMutation({
     mutationFn: async ({ reason, notes }: { reason: string; notes: string }) => {
       await AdminApi.rejectApplication(applicationId!, { reason, notes });
@@ -367,9 +371,10 @@ export function ApplicationReviewPage() {
       setDeclineReason('');
       setDeclineNotes('');
     },
-    onError: (error: any) => {
+    onError: (rawError: unknown) => {
+      const error = rawError as { response?: { data?: { message?: string; error?: string } }; message?: string };
       logger.error('ADMIN', 'Failed to decline application', { applicationId, error });
-      showError('Decline Failed', error?.response?.data?.message || error.message);
+      showError('Decline Failed', error?.response?.data?.message || error.message || 'Decline failed');
     },
   });
 
@@ -382,9 +387,10 @@ export function ApplicationReviewPage() {
       logger.info('ADMIN', 'OCR retry queued', { applicationId });
       refetchOcr();
     },
-    onError: (error: any) => {
+    onError: (rawError: unknown) => {
+      const error = rawError as { response?: { data?: { message?: string; error?: string } }; message?: string };
       logger.error('ADMIN', 'Failed to retry OCR', { applicationId, error });
-      showError('OCR Retry Failed', error?.response?.data?.message || error.message);
+      showError('OCR Retry Failed', error?.response?.data?.message || error.message || 'Operation failed');
     },
   });
 
@@ -400,9 +406,10 @@ export function ApplicationReviewPage() {
       refetchOcr();
       queryClient.invalidateQueries({ queryKey: ['incomeVerification', applicationId] });
     },
-    onError: (error: any) => {
+    onError: (rawError: unknown) => {
+      const error = rawError as { response?: { data?: { message?: string; error?: string } }; message?: string };
       logger.error('ADMIN', 'Failed to retry all OCR', { applicationId, error });
-      showError('OCR Retry Failed', error?.response?.data?.message || error.message);
+      showError('OCR Retry Failed', error?.response?.data?.message || error.message || 'Operation failed');
     },
   });
 
@@ -525,6 +532,7 @@ export function ApplicationReviewPage() {
   const canComplete = availableTransitions.some(t => t.action === 'complete' || t.to === 'COMPLETED' || t.to === 'ONBOARDED');
   
   // Fallback: if no workflow, show approve/decline for SUBMITTED/UNDER_REVIEW
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const canApproveDecline = hasWorkflow 
     ? (canApprove || canDecline)
     : (status === 'SUBMITTED' || status === 'UNDER_REVIEW');
@@ -1000,10 +1008,28 @@ export function ApplicationReviewPage() {
                                               ? `Asset ${itemIndex + 1}`
                                               : `Item ${itemIndex + 1}`}
                                           </Typography>
-                                          <Table size="small">
-                                            <TableBody>
-                                              {Object.entries(item).map(([key, value]) => {
-                                                const fieldDef = fieldDefs.find((f: any) => f.key === key);
+                                          {(() => {
+                                            const isDomesticWorker = String(item?.relationship_to_you ?? '').toLowerCase() === 'domestic_worker';
+                                            const allEntries = Object.entries(item);
+                                            const mainEntries = isDomesticWorker
+                                              ? allEntries.filter(([k]) => !k.startsWith('beneficiary_'))
+                                              : allEntries;
+                                            const beneficiaryEntries = isDomesticWorker
+                                              ? allEntries.filter(([k]) => k.startsWith('beneficiary_'))
+                                              : [];
+
+                                            const renderRows = (entries: [string, unknown][]) =>
+                                              entries.map(([key, value]) => {
+                                                // Look up fieldDef in top-level fields and inside modal_group children
+                                                let fieldDef = fieldDefs.find((f: any) => f.key === key);
+                                                if (!fieldDef) {
+                                                  for (const f of fieldDefs) {
+                                                    if (f.type === 'modal_group' && Array.isArray(f.fields)) {
+                                                      const child = (f.fields as any[]).find((c: any) => c.key === key);
+                                                      if (child) { fieldDef = child; break; }
+                                                    }
+                                                  }
+                                                }
                                                 const label = fieldDef?.label || key?.replace(/_/g, ' ') || 'N/A';
 
                                                 const isNestedObjectArray =
@@ -1067,9 +1093,30 @@ export function ApplicationReviewPage() {
                                                     <TableCell>{formatted}</TableCell>
                                                   </TableRow>
                                                 );
-                                              })}
-                                            </TableBody>
-                                          </Table>
+                                              });
+
+                                            return (
+                                              <>
+                                                <Table size="small">
+                                                  <TableBody>
+                                                    {renderRows(mainEntries)}
+                                                  </TableBody>
+                                                </Table>
+                                                {beneficiaryEntries.length > 0 && (
+                                                  <Box sx={{ mt: 1.5, borderTop: '1px solid', borderColor: 'divider', pt: 1 }}>
+                                                    <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'primary.main', mb: 0.5, px: 0.5 }}>
+                                                      Beneficiary
+                                                    </Typography>
+                                                    <Table size="small">
+                                                      <TableBody>
+                                                        {renderRows(beneficiaryEntries)}
+                                                      </TableBody>
+                                                    </Table>
+                                                  </Box>
+                                                )}
+                                              </>
+                                            );
+                                          })()}
                                         </CardContent>
                                       </Card>
                                     ))}

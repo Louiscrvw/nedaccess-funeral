@@ -1,0 +1,328 @@
+{
+	"oLifE": [
+		{
+			"Holding": [
+				{
+					"Banking": {
+						"BankBranchName": "198765", --BRANCH CODE
+						"BankName": "NEDBANK", --BANK NAME
+						"AccountNumber": "2010260538", --ACCOUNT NUMBER
+						"BankAcctType": {
+							"tc": 1, --ENUM CODE FOR ACCOUNT TYPE
+							"value": "OLI_BANKACCT_SAVINGS" --ENUM VALUE FOR ACCOUNT TYPE
+						},
+						"id": "BANKINGDETAILS" --STATIC
+					},
+					"Arrangement": [
+						{
+							"DayOfMonth": 0 --DEBIT DATE OF THE MONTH
+						}
+					],
+					"Policy": [
+						{
+							"CarrierAdminSystem": "TCS_BaNCS", --SERVICE PROVIDER (MATCH CASING)
+							"EffDate": "2024-05-01", --START DATE OF POLICY (DATE CAPTURED ON THE PAYMENT SCREEN)
+							"RequirementInfo": [
+								{
+									"FulfilledDate": "2024-04-10"  --APPLICATION DATE (CURRENT DATE)
+								}
+							],
+							"ApplicationInfo": {
+								"TrackingID": "", --TRACKING ID
+								"DistributionChannelCode": "MONEYAPP" --CHANNELID (OPTIONS ARE MONEYAPP, ONLINEB, NEDNAM)
+							}
+						}
+					]
+				}
+			],
+			"Party": [
+				{
+					"GovtID": "7705195296089", --RSA ID NUMBER OF MAIN MEMBER
+					"GovtIDTC": {
+						"value": "OLI_GOVTID_IDNUM", --HARDCODE ENUM VALUE FOR ID NUMBER (DEFAULT TO 25 OLI_GOVTID_IDNUM)
+						"tc": 25 --HARDCODE ENUM CODE FOR ID NUMBER
+					},
+					"IDReferenceNo": [
+						"191698889500" --CIS NUMBER OF MAIN MEMBER
+					],
+					"IDReferenceType": [						{
+							"value": "OLI_IDREFTYPE_CUSTNUM", --HARDCODE ENUM VALUE FOR CIS NUMBER (DEFAULT TO 35 OLI_IDREFTYPE_CUSTNUM)
+							"tc": 35 --HARDCODE ENUM CODE FOR CIS NUMBER
+						}
+					],
+					"PrefComm": {
+						"tc": 4,
+						"value": "OLI_PREFCOMM_MAIL"   --PREFFERED COMMUNICATION (3=OLI_PREFCOMM_EMAIL OR 4=OLI_PREFCOMM_MAIL)
+					},
+					"EMailAddress": [
+						{
+							"EMailType": {
+								"tc": 5, --HARDCODE ENUM CODE FOR EMAIL ADDRESS
+								"value": "OLI_EMAIL_PRIMARY" --HARDCODE ENUM VALUE FOR EMAIL ADDRESS
+							},
+							"AddrLine": "brij@yahoo.com" --EMAIL ADDRESS
+						}
+					],
+					"Address": [ --IF 4=OLI_PREFCOMM_MAIL THEN ADDRESS OBJECT WILL PASSED
+						{
+							"AddressTypeCode": {
+								"tc": 17,
+								"value": "OLI_ADTYPE_MAILING" --POSTAL ADDRESS
+							},
+							"Line1": "PO BOX 1234",
+							"Line2": "",
+							"Line3": "",
+							"Line4": "Sandton", --SUBURB
+							"AddressState": "Gauteng", --PROVINCE
+							"Zip": "2190" --POSTAL CODE
+						},
+						{
+							"AddressTypeCode": {
+								"tc": 1,
+								"value": "OLI_ADTYPE_HOME" --RESIDENTIAL ADDRESS
+							},
+							"Line1": "26 longmead complex",
+							"Line2": "strathavon",
+							"Line3": "",
+							"Line4": "Sandton", --SUBURB
+							"AddressState": "Gauteng", --PROVINCE
+							"Zip": "2194" --POSTAL CODE
+						}
+					],
+					"Person": {},
+					"id": "MAINMEMBER" --ID MUST MATCH COVERAGE AND RELATION ID
+				},
+				{
+					"GovtID": "8705195296089", --RSA ID NUMBER OF DEPENDENT
+					"GovtIDTC": {
+						"value": "OLI_GOVTID_IDNUM", --HARDCODE ENUM VALUE FOR ID NUMBER (DEFAULT TO 25 OLI_GOVTID_IDNUM)
+						"tc": 25 --HARDCODE ENUM CODE FOR ID NUMBER
+					},
+					"IDReferenceNo": [],
+					"IDReferenceType": [],
+					"Person": {
+						"FirstName": "Corn",
+						"LastName": "Bread",
+						"Initials": "C",
+						"Title": "Mr",
+						"Gender": {
+							"value": "OLI_GENDER_MALE", --ENUM VALUE FOR GENDER (2 OLI_GENDER_FEMALE, 1 OLI_GENDER_MALE)
+							"tc": 1 --ENUM CODE FOR GENDER
+						},
+						"BirthDate": "1977-05-19",
+						"Age": 37,
+						"NetIncomeAmt": 0
+					},
+					"id": "BENEFICIARYMAINMEMBER" --ID MUST MATCH COVERAGE AND RELATION ID
+				},
+				{
+					"GovtID": "8705195296089", --RSA ID NUMBER OF DEPENDENT
+					"GovtIDTC": {
+						"value": "OLI_GOVTID_IDNUM", --HARDCODE ENUM VALUE FOR ID NUMBER (DEFAULT TO 25 OLI_GOVTID_IDNUM)
+						"tc": 25 --HARDCODE ENUM CODE FOR ID NUMBER
+					},
+					"IDReferenceNo": [],
+					"IDReferenceType": [],
+					"Person": {
+						"FirstName": "Corn",
+						"LastName": "Bread",
+						"Initials": "C",
+						"Title": "Mr",
+						"Gender": {
+							"value": "OLI_GENDER_MALE", --ENUM VALUE FOR GENDER (2 OLI_GENDER_FEMALE, 1 OLI_GENDER_MALE)
+							"tc": 1 --ENUM CODE FOR GENDER
+						},
+						"BirthDate": "1977-05-19",
+						"Age": 37,
+						"NetIncomeAmt": 0
+					},
+					"id": "BENEFICIARYDOMESTICWORKER1" --ID MUST MATCH COVERAGE AND RELATION ID
+				},
+				{
+					"GovtID": "7705195296089", --RSA ID NUMBER OF MAIN MEMBER
+					"GovtIDTC": {
+						"value": "OLI_GOVTID_IDNUM", --HARDCODE ENUM VALUE FOR ID NUMBER (DEFAULT TO 25 OLI_GOVTID_IDNUM)
+						"tc": 25 --HARDCODE ENUM CODE FOR ID NUMBER
+					},
+					"IDReferenceNo": [],
+					"IDReferenceType": [],
+					"Person": {
+						"FirstName": "Coenraad",
+						"LastName": "Bezuidenhout",
+						"Initials": "C",
+						"Title": "Mr",
+						"Gender": {
+							"value": "OLI_GENDER_MALE", --ENUM VALUE FOR GENDER (2 OLI_GENDER_FEMALE, 1 OLI_GENDER_MALE)
+							"tc": 1 --ENUM CODE FOR GENDER
+						},
+						"BirthDate": "1977-05-19",
+						"Age": 44,
+						"NetIncomeAmt": 0
+					},
+					"id": "ACCOUNTHOLDER"
+				}
+			],
+			"Relation": [
+				{
+					"id": "MAINMEMBER", --ID VALUE MUST MATCH THE ID VALUE OF THE PARTY AND COVERAGE OBJECT (API WILL FAIL IF IT DOES NOT MATCH)
+					"RelationDescription": {
+						"tc": 91, --HARDCODE ENUM CODE TO INDICATE MAIN MEMBER
+						"value": "OLI_RELDESC_SELF" --HARDCODE ENUM VALUE TO INDICATE MAIN MEMBER (DEFAULT TO 91 OLI_RELDESC_SELF)
+					},
+					"RelationRoleCode": {
+						"tc": 8, --HARDCODE ENUM CODE TO INDICATE OWNER ROLE
+						"value": "OLI_REL_OWNER" --HARDCODE ENUM VALUE TO INDICATE OWNER ROLE (DEFAULT TO 8 OLI_REL_OWNER)
+					}
+				},
+				{
+					"id": "BENEFICIARYMAINMEMBER", --ID VALUE MUST MATCH THE ID VALUE OF THE PARTY OBJECT (API WILL FAIL IF IT DOES NOT MATCH)
+					"RelationDescription": {
+						"tc": 4,
+						"value": "" 
+					},
+					"RelationRoleCode": {
+						"tc": 34, --HARDCODE ENUM CODE TO INDICATE BENEFICIARY ROLE
+						"value": "OLI_REL_BENEFICIARY" --HARDCODE ENUM VALUE TO INDICATE BENEFICIARY ROLE
+					}
+				},
+                {
+                    "id": "BENEFICIARYDOMESTICWORKER1", --DOMESTIC WORKER BENEFICARY IDENTIFER
+                    "RelationRoleCode": {
+                        "tc": 990, --ROLE CODE FOR THE DOMESTIC WORKER BENEFICARY (AS PER THE DEPENDENT LIST API)
+                        "value": "OLI_REL_DOMESTICWORKER"
+                    },
+                    "RelationKey": {
+                        "value": "DEPDOMESTICWORKER1" --IDENTIFER TO THE DOMESTIC WORKER DEPENDENT AS PER THE IDENTIFER IN THE GENERATE QUOTE
+                    },
+                    "RelationDescription": { 
+                        "tc": 4, --ENUM CODE TO INDICATE RELATIONSHIP TO DOMESTIC WORKER BENEFICARY
+                        "value": "" --ENUM CODE TO INDICATE RELATIONSHIP TO DOMESTIC WORKER BENEFICARY
+                    }
+                },
+				{
+					"id": "ACCOUNTHOLDER", --ID VALUE MUST MATCH THE ID VALUE OF THE PARTY OBJECT (API WILL FAIL IF IT DOES NOT MATCH)
+					"RelationDescription": {
+						"tc": 91, --HARDCODE ENUM CODE TO INDICATE MAIN MEMBER
+						"value": "OLI_RELDESC_SELF" --HARDCODE ENUM VALUE TO INDICATE MAIN MEMBER (DEFAULT TO 91 OLI_RELDESC_SELF)
+					},
+					"RelationRoleCode": {
+						"tc": 31, --HARDCODE ENUM CODE TO INDICATE PREMIUM PAYER ROLE
+						"value": "OLI_REL_PAYER" --HARDCODE ENUM VALUE TO INDICATE PREMIUM PAYER ROLE
+					}
+				}
+			],
+			"FormInstance": [
+				{
+					"formResponse": [
+						{
+							"QuestionNumber": "15",
+							"QuestionText": "WaitingPeriod",
+							"ResponseCode": 0,
+							"ResponseData": "2", --1=NO | 2=YES
+							"ResponseText": "Yes"
+						}
+						{
+							"questionText": "FnaIdentityDisclosure",
+							"responseCode": "0",
+							"responseData": "2",
+							"responseText": "Yes",
+							"questionNumber": "1"
+						},
+						{
+							"questionText": "OtherPolicy",
+							"responseCode": "0",
+							"responseData": "2",
+							"responseText": "Yes",
+							"questionNumber": "2"
+						},
+						{
+							"questionText": "Cancelled",
+							"responseCode": "0",
+							"responseData": "2",
+							"responseText": "Yes",
+							"questionNumber": "3"
+						},
+						{
+							"questionText": "TermUnderstood",
+							"responseCode": "0",
+							"responseData": "2",
+							"responseText": "Yes",
+							"questionNumber": "4"
+						},
+						{
+							"questionText": "ProductUnderstood",
+							"responseCode": "0",
+							"responseData": "2",
+							"responseText": "Yes",
+							"questionNumber": "5"
+						},
+						{
+							"questionText": "DependantsNeedAssistance",
+							"responseCode": "0",
+							"responseData": "2",
+							"responseText": "Yes",
+							"questionNumber": "6"
+						},
+						{
+							"questionText": "InformInternalOffers",
+							"responseCode": "0",
+							"responseData": "0",
+							"responseText": "NotAnswered",
+							"questionNumber": "7"
+						},
+						{
+							"questionText": "InformExternalOffers",
+							"responseCode": "0",
+							"responseData": "0",
+							"responseText": "NotAnswered",
+							"questionNumber": "8"
+						},
+						{
+							"questionText": "ContactbyResearchers",
+							"responseCode": "0",
+							"responseData": "0",
+							"responseText": "NotAnswered",
+							"questionNumber": "9"
+						},
+						{
+							"questionText": "PreferredCommunicationMethodId",
+							"responseCode": "0",
+							"responseData": "0",
+							"responseText": "NotAnswered",
+							"questionNumber": "10"
+						},
+						{
+							"questionText": "OtherCommunicationMethod",
+							"responseCode": "0",
+							"responseData": "string",
+							"responseText": "NotAnswered",
+							"questionNumber": "11"
+						},
+						{
+							"questionText": "HasBankAccount",
+							"responseCode": "0",
+							"responseData": "0",
+							"responseText": "NotAnswered",
+							"questionNumber": "12"
+						},
+						{
+							"questionText": "InfoNedBankAccount",
+							"responseCode": "0",
+							"responseData": "0",
+							"responseText": "NotAnswered",
+							"questionNumber": "13"
+						},
+						{
+							"questionText": "BankID",
+							"responseCode": "0",
+							"responseData": "0",
+							"responseText": "0",
+							"questionNumber": "14"
+						}
+					]
+				}
+				
+			]
+		}
+	]
+}

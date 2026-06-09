@@ -62,6 +62,7 @@ import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, 
 import logger from '../lib/logger';
 import SignatureField from '../components/SignatureField';
 import { DependentDropdownField } from '../components/DependentDropdownField';
+import { ModalGroupField } from '../components/ModalGroupField';
 import PlainStateFieldRenderer from '../adapters/FieldRenderingAdapter';
 import MultiGroupSection from '../components/MultiGroupSection';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
@@ -472,6 +473,7 @@ function RepeaterEditor({
   onValidateDependant,
   onFetchRelationTypes,
   funeralCategoryLimits,
+  mainMemberIdNumber,
 }: { 
   applicationId: string | number; 
   sectionKey: string; 
@@ -493,6 +495,8 @@ function RepeaterEditor({
   onFetchRelationTypes?: (params: { category: string; dob: string; gender: string }) => Promise<Array<{ code: string; description: string }> | { error: string } | null>;
   /** Funeral: max allowed count per Nedbank category (e.g. { Spouse: 1, Child: 7 }). */
   funeralCategoryLimits?: Record<string, number>;
+  /** Main member's ID number — passed to ModalGroupField for beneficiary ID uniqueness check. */
+  mainMemberIdNumber?: string;
 }) {
   const methods = useForm();
   const { control, reset, getValues, setValue, watch } = methods as any;
@@ -630,6 +634,15 @@ function RepeaterEditor({
   function coerceRow(row: any): any {
     const out: any = {};
     for (const f of fields) {
+      // modal_group child values are stored as flat keys — pass them through directly
+      if (f.type === 'modal_group') {
+        const childFields: any[] = (f as any).fields ?? [];
+        for (const cf of childFields) {
+          const cv = row?.[cf.key];
+          if (cv !== undefined) out[cf.key] = cv;
+        }
+        continue;
+      }
       const v = row?.[f.key];
       if (v === undefined) continue;
       if (f.type === 'numeric') {
@@ -1190,6 +1203,18 @@ function RepeaterEditor({
                         )}
                       />
                     )}
+                    {field.type === 'modal_group' && (
+                      <ModalGroupField
+                        fieldDef={field}
+                        rowValues={getValues(`${sectionKey}Editor`) || {}}
+                        mainMemberIdNumber={mainMemberIdNumber}
+                        onSave={(partial) => {
+                          Object.entries(partial).forEach(([k, v]) => {
+                            setValue(`${sectionKey}Editor.${k}`, v);
+                          });
+                        }}
+                      />
+                    )}
                   </Box>
                 );
               })}
@@ -1294,6 +1319,22 @@ function RepeaterEditor({
                     // Relationship type required when funeral dropdown has loaded options
                     if (onFetchRelationTypes && relationTypeOptions.length > 0 && !coerced.relationship_code) {
                       setSaveError('Please select a relationship type');
+                      return;
+                    }
+
+                    // modal_group completeness check — all required child fields must be present
+                    const incompleteModal = visibleFields.find((f) => {
+                      if (f.type !== 'modal_group') return false;
+                      const childFields: any[] = (f as any).fields ?? [];
+                      return childFields
+                        .filter((c: any) => c.required)
+                        .some((c: any) => {
+                          const v = coerced?.[c.key];
+                          return v === undefined || v === null || String(v).trim() === '';
+                        });
+                    });
+                    if (incompleteModal) {
+                      setSaveError(`Please complete the "${incompleteModal.label}" section by clicking the Nominate Beneficiary button`);
                       return;
                     }
 
@@ -1441,18 +1482,20 @@ function RepeaterEditor({
         </Card>
 
         {savedRows.length > 0 && (() => {
-          // Helper: Get summary fields for repeater table display
+          // Helper: Get summary fields for repeater table display (excludes modal_group)
           const getSummaryFields = (fieldList: any[], maxFields: number = 3) => {
-            // Take first N fields, prioritizing shorter field types
+            // Take first N fields, prioritizing shorter field types; skip modal_group entries
             const priorityOrder = ['dropdown', 'text', 'alphanumeric', 'date', 'numeric'];
             
-            const sortedFields = [...fieldList].sort((a, b) => {
-              const aIndex = priorityOrder.indexOf(a.type);
-              const bIndex = priorityOrder.indexOf(b.type);
-              if (aIndex !== -1 && bIndex === -1) return -1;
-              if (aIndex === -1 && bIndex !== -1) return 1;
-              return 0;
-            });
+            const sortedFields = [...fieldList]
+              .filter((f) => f.type !== 'modal_group')
+              .sort((a, b) => {
+                const aIndex = priorityOrder.indexOf(a.type);
+                const bIndex = priorityOrder.indexOf(b.type);
+                if (aIndex !== -1 && bIndex === -1) return -1;
+                if (aIndex === -1 && bIndex !== -1) return 1;
+                return 0;
+              });
             
             return sortedFields.slice(0, maxFields);
           };
@@ -1463,6 +1506,11 @@ function RepeaterEditor({
             if (str.length <= maxLength) return str;
             return str.substring(0, maxLength) + '...';
           };
+
+          // True if any saved row is a domestic worker (beneficiary chip column needed)
+          const hasDomesticWorkers = savedRows.some(
+            (r) => String(r?.relationship_to_you ?? '').toLowerCase() === 'domestic_worker'
+          );
 
           return (
           <Box sx={{ mt: 2 }}>
@@ -1504,6 +1552,17 @@ function RepeaterEditor({
                           </Box>
                         );
                       })}
+                      {String(row?.relationship_to_you ?? '').toLowerCase() === 'domestic_worker' && (
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, p: 0.5 }}>
+                          <Typography component="span" variant="caption" color="text.secondary">
+                            Beneficiary
+                          </Typography>
+                          {row?.beneficiary_first_name
+                            ? <Chip size="small" color="success" variant="outlined" label={`${row.beneficiary_first_name} ${row.beneficiary_last_name ?? ''}`.trim()} />
+                            : <Chip size="small" color="warning" variant="outlined" label="No beneficiary" />
+                          }
+                        </Box>
+                      )}
                       <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
                         <Button 
                           size="small" 
@@ -1553,6 +1612,7 @@ function RepeaterEditor({
                         <TableCell key={f.key}>{f.label}</TableCell>
                       ));
                     })()}
+                    {hasDomesticWorkers && <TableCell>Beneficiary</TableCell>}
                     <TableCell align="right">Actions</TableCell>
                   </TableRow>
                 </TableHead>
@@ -1571,6 +1631,23 @@ function RepeaterEditor({
                           </TableCell>
                         ));
                       })()}
+                      {hasDomesticWorkers && (
+                        <TableCell>
+                          {String(row?.relationship_to_you ?? '').toLowerCase() === 'domestic_worker' && row?.beneficiary_first_name
+                            ? (
+                              <Chip
+                                size="small"
+                                color="success"
+                                variant="outlined"
+                                label={`${row.beneficiary_first_name} ${row.beneficiary_last_name ?? ''}`.trim()}
+                              />
+                            )
+                            : String(row?.relationship_to_you ?? '').toLowerCase() === 'domestic_worker'
+                            ? <Chip size="small" color="warning" variant="outlined" label="No beneficiary" />
+                            : null
+                          }
+                        </TableCell>
+                      )}
                       <TableCell align="right">
                         <IconButton
                           size="small"
@@ -4809,6 +4886,13 @@ export function UnifiedApplicationFormPage() {
                           onValidateDependant={isFuneralDepRepeater ? validateDependantRow : undefined}
                           onFetchRelationTypes={isFuneralDepRepeater ? fetchDependantRelationTypes : undefined}
                           funeralCategoryLimits={isFuneralDepRepeater ? funeralCategoryLimits : undefined}
+                          mainMemberIdNumber={
+                            isFuneralDepRepeater
+                              ? (formData['personal_details.id_number'] as string | undefined) ||
+                                ((existingApp as any)?.identity?.idNumber as string | undefined) ||
+                                undefined
+                              : undefined
+                          }
                         />
                         {(currentSection.key === 'dependants' || currentSection.key === 'children') &&
                           funeralDependentErrors.length > 0 && (

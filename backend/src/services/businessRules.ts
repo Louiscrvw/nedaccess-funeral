@@ -218,12 +218,16 @@ function calculateAge(dateOfBirth: unknown): number {
   if (!dateOfBirth) {
     return 0;
   }
-  
+
   const dob = new Date(String(dateOfBirth));
-  const ageMs = Date.now() - dob.getTime();
-  const age = Math.floor(ageMs / (365.25 * 24 * 60 * 60 * 1000));
-  
-  return age;
+  if (Number.isNaN(dob.getTime())) return 0;
+
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const m = today.getMonth() - dob.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) age--;
+
+  return Math.max(0, age);
 }
 
 /**
@@ -307,7 +311,7 @@ function validateFuneralCoverTcsRules(data: CollectedData): ValidationFailure[] 
       const depAge = calculateAge(depDob);
       const category = dep.category_all || dep.category_restricted;
       
-      // Grandparents: 35-75 years
+      // Grandparents: 35–74 years (must not yet have turned 75)
       if (category === 'grandparent') {
         if (depAge < 35) {
           failures.push({
@@ -315,10 +319,20 @@ function validateFuneralCoverTcsRules(data: CollectedData): ValidationFailure[] 
             message: 'grandparent_must_be_35_or_older'
           });
         }
-        if (depAge > 75) {
+        if (depAge >= 75) {
           failures.push({
             path: `dependants[${index}].date_of_birth`,
-            message: 'grandparent_must_be_75_or_younger'
+            message: 'grandparent_must_be_under_75'
+          });
+        }
+      }
+
+      // Parents: must not yet have turned 75
+      if (category === 'parent') {
+        if (depAge >= 75) {
+          failures.push({
+            path: `dependants[${index}].date_of_birth`,
+            message: 'parent_must_be_under_75'
           });
         }
       }
@@ -414,6 +428,16 @@ function validateFuneralCoverTcsRules(data: CollectedData): ValidationFailure[] 
             path: `dependants[${index}].beneficiary_id_number`,
             message: 'beneficiary_id_number_required_for_domestic_worker'
           });
+        } else {
+          // Beneficiary must not be the main member themselves
+          const mainMemberId = String(data.scalars['identity_id_number'] ?? '').trim();
+          const benId = String(dep.beneficiary_id_number).trim();
+          if (mainMemberId && benId === mainMemberId) {
+            failures.push({
+              path: `dependants[${index}].beneficiary_id_number`,
+              message: 'beneficiary_id_cannot_match_main_member_id'
+            });
+          }
         }
       }
     });

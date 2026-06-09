@@ -8,7 +8,7 @@
 import { applications as QApplications } from '../queries';
 import { getIdentityDetailsByUserId } from '../queries/identities';
 import { getContactDetailsForIntegration } from '../queries/contactDetails';
-import { buildDependentArrays, mergeDependentArraysIntoPayload } from './payloadTemplateResolver';
+import { buildDependentArrays, mergeDependentArraysIntoPayload, isDomesticWorker } from './payloadTemplateResolver';
 
 // ── Types ──
 
@@ -551,8 +551,12 @@ export async function buildGenerateQuotePayload(params: {
   };
 
   // ── 6. Dependent Coverage, Party, Relation blocks (DEPENDENT* / DEPDOMESTICWORKER*) ──
-  if (depRows && depRows.length > 0) {
-    const deps = buildDependentArrays(depRows, email || undefined);
+  // Domestic workers are not valid for Fixed products — filter them out defensively.
+  const eligibleDeps = isFixed
+    ? (depRows ?? []).filter((d: Record<string, unknown>) => !isDomesticWorker(d))
+    : (depRows ?? []);
+  if (eligibleDeps.length > 0) {
+    const deps = buildDependentArrays(eligibleDeps, email || undefined);
     mergeDependentArraysIntoPayload(payload, deps);
   }
 

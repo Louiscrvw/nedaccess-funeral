@@ -76,6 +76,7 @@ export const sectionApiConfigSchema = z.object({
 const baseField = z.object({
   key: z.string().min(1),
   label: z.string().min(1),
+  agentLabel: z.string().optional(),
   helpText: z.string().optional(),
   placeholder: z.string().optional(),
   required: z.boolean().optional(),
@@ -149,6 +150,7 @@ export const radioFieldSchema = baseField.extend({
   type: z.literal('radio'),
   options: z.array(dropdownOptionSchema).min(1).optional(),
   optionsCategory: z.string().min(1).optional(),
+  agentOptionsCategory: z.string().min(1).optional(),
   dependsOn: z.string().optional(),
   autoFillTarget: z.string().optional(),
   helperText: z.string().optional(),
@@ -187,6 +189,15 @@ export const repeaterFieldSchema: z.ZodType<any> = baseField.extend({
   fields: z.lazy(() => z.array(fieldSchema).min(1)),
 });
 
+// A field that renders as a modal dialog containing a sub-group of fields.
+// Used for optional nested data (e.g. domestic-worker beneficiary details).
+export const modalGroupFieldSchema: z.ZodType<any> = baseField.extend({
+  type: z.literal('modal_group'),
+  triggerLabel: z.string().optional(),
+  modalTitle: z.string().optional(),
+  fields: z.lazy(() => z.array(fieldSchema).min(1)),
+});
+
 export const fieldSchema = z.discriminatedUnion('type', [
   textFieldSchema,
   numericFieldSchema,
@@ -199,6 +210,7 @@ export const fieldSchema = z.discriminatedUnion('type', [
   infoFieldSchema,
   groupFieldSchema as any,
   repeaterFieldSchema as any,
+  modalGroupFieldSchema as any,
 ]);
 
 export const sectionSchema = z.object({

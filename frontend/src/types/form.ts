@@ -131,7 +131,7 @@ export interface FieldBase {
   key: string;                                    // Unique field identifier within section
   label: string;                                  // Display label (shown to regular users)
   agentLabel?: string;                            // Alternative label shown to agents/admins instead of label
-  type: 'text' | 'alphanumeric' | 'numeric' | 'boolean' | 'dropdown' | 'date' | 'signature' | 'radio';
+  type: 'text' | 'alphanumeric' | 'numeric' | 'boolean' | 'dropdown' | 'date' | 'signature' | 'radio' | 'modal_group';
   required?: boolean;                             // Explicitly required
   visibleWhen?: VisibilityCondition;              // Condition for field visibility
   requiredWhen?: VisibilityCondition;             // Condition for field being required
@@ -141,7 +141,11 @@ export interface FieldBase {
   signatureWidth?: number;                        // For signature fields
   signatureHeight?: number;                       // For signature fields
   userside?: boolean;                             // If false, only visible to agents/admins
-  fields?: FieldBase[];                           // For group fields (nested fields)
+  fields?: FieldBase[];                           // For group fields and modal_group (nested fields)
+  /** For modal_group: label on the trigger button when no data is set yet */
+  triggerLabel?: string;
+  /** For modal_group: title shown in the Dialog header */
+  modalTitle?: string;
   format?: FieldFormat;                           // Display/input format specification
   formatOptions?: FormatOptions;                  // Configuration for the specified format
   apiConfig?: FieldApiConfig;                     // API orchestration configuration

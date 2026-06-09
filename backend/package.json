@@ -20,6 +20,8 @@
     "run:kyc:local": "ts-node src/scripts/run-kyc-local.ts",
     "seed:lookups": "ts-node src/scripts/seed-lookups.ts",
     "lookups:import": "ts-node src/scripts/importLookups.ts",
+    "titles:update": "ts-node src/scripts/updateTitleDropdowns.ts",
+    "titles:correct": "ts-node src/scripts/correctTitleRenames.ts",
     "seed:superadmin": "ts-node src/scripts/seedSuperadmin.ts",
     "load:all": "ts-node src/scripts/loadAllProductsAndDropdowns.ts",
     "sync:form-dropdowns": "ts-node src/scripts/syncFormDropdowns.ts",

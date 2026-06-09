@@ -420,16 +420,15 @@ export default function AgentKycWizardPage() {
           ID_BACK: null
         };
         
+        // Results are ordered newest-first; only take the first match per role
         for (const doc of docs) {
           const role = doc.role as 'ID_FRONT' | 'ID_BACK';
-          if (role === 'ID_FRONT' || role === 'ID_BACK') {
-            // Construct preview URL from the temp upload view endpoint
+          if ((role === 'ID_FRONT' || role === 'ID_BACK') && !photoState[role]) {
             const previewUrl = `/api/agents/kyc/temp-uploads/${doc.tempId}/view`;
-            
             photoState[role] = {
               role: role,
-              file: null as any, // We don't have the actual file, just metadata
-              preview: previewUrl, // Use temp upload view endpoint as preview URL
+              file: null as any,
+              preview: previewUrl,
               tempId: doc.tempId,
               mimeType: doc.mimeType,
               sizeBytes: doc.sizeBytes,
