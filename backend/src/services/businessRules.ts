@@ -1,5 +1,10 @@
 import { CollectedData, ValidationFailure } from './validation';
 import { env } from '../config/env';
+import {
+  extractDOBFromNamibianID,
+  isValidNamibianID,
+  validateDOBMatchesID,
+} from '../utils/namibiaIdUtils';
 
 /**
  * Business Rules Validation Layer
@@ -48,6 +53,8 @@ export function validateBusinessRules(
     failures.push(...validateFuneralCoverRules(data));
   } else if (productKey === 'funeral_cover_tcs') {
     failures.push(...validateFuneralCoverTcsRules(data));
+  } else if (productKey === 'funeral_fixed') {
+    failures.push(...validateFuneralFixedRules(data));
   } else if (productKey === 'casa_account') {
     failures.push(...validateCasaAccountRules(data));
   } else if (productKey === 'outgoing_payment_order') {
@@ -230,6 +237,171 @@ function calculateAge(dateOfBirth: unknown): number {
   return Math.max(0, age);
 }
 
+// ─── Shared ID-validation helpers ────────────────────────────────────────────
+
+interface IdEntry {
+  id: string;
+  path: string;
+  dob?: string | undefined; // YYYY-MM-DD, for DOB-vs-ID cross-check
+}
+
+/**
+ * Collect every non-empty ID string submitted across a funeral application into
+ * a flat list of { id, path, dob? } entries, covering:
+ *   - main member (identity scalar)
+ *   - standalone dependants
+ *   - family package members
+ *   - main beneficiary
+ *   - domestic worker beneficiaries
+ */
+function collectAllIdNumbers(data: CollectedData): IdEntry[] {
+  const entries: IdEntry[] = [];
+
+  // Main member
+  const mainId = String(data.scalars['identity_id_number'] ?? '').trim();
+  if (mainId) {
+    entries.push({ id: mainId, path: 'identity_id_number' });
+  }
+
+  // Standalone dependants
+  const dependants = data.sections['dependants'];
+  if (Array.isArray(dependants)) {
+    dependants.forEach((dep: any, i: number) => {
+      const id = String(dep?.id_number ?? '').trim();
+      if (id) {
+        entries.push({ id, path: `dependants[${i}].id_number`, dob: dep?.date_of_birth });
+      }
+      // Domestic worker beneficiary
+      const benId = String(dep?.beneficiary_id_number ?? '').trim();
+      if (benId) {
+        entries.push({
+          id: benId,
+          path: `dependants[${i}].beneficiary_id_number`,
+          dob: dep?.beneficiary_date_of_birth,
+        });
+      }
+    });
+  }
+
+  // Family package members (array of packages, each with a members array)
+  const familyPackages = data.sections['family_packages'];
+  if (Array.isArray(familyPackages)) {
+    familyPackages.forEach((pkg: any, pkgIdx: number) => {
+      const members: any[] = Array.isArray(pkg?.members) ? pkg.members : [];
+      members.forEach((m: any, mIdx: number) => {
+        const id = String(m?.id_number ?? '').trim();
+        if (id) {
+          entries.push({
+            id,
+            path: `family_packages[${pkgIdx}].members[${mIdx}].id_number`,
+            dob: m?.date_of_birth,
+          });
+        }
+      });
+    });
+  }
+
+  // Main beneficiary
+  const benId = String(data.scalars['beneficiary.beneficiary_id_number'] ?? '').trim();
+  if (benId) {
+    entries.push({
+      id: benId,
+      path: 'beneficiary.beneficiary_id_number',
+      dob: String(data.scalars['beneficiary.beneficiary_date_of_birth'] ?? '').trim() || undefined,
+    });
+  }
+
+  return entries;
+}
+
+/**
+ * Validate each ID entry for length and, when the ID is in Namibian format,
+ * check that it matches the associated date of birth.
+ */
+function validateIdFields(entries: IdEntry[]): ValidationFailure[] {
+  const failures: ValidationFailure[] = [];
+
+  for (const entry of entries) {
+    if (!entry.id) continue;
+
+    if (entry.id.length > 11) {
+      failures.push({ path: entry.path, message: 'id_number_exceeds_11_digits' });
+      continue;
+    }
+
+    if (entry.id.length < 5) {
+      failures.push({ path: entry.path, message: 'id_number_too_short' });
+      continue;
+    }
+
+    // DOB cross-check — only when the value is a valid Namibian ID and a DOB was supplied
+    if (isValidNamibianID(entry.id) && entry.dob) {
+      const normalised = String(entry.dob).trim().substring(0, 10); // take YYYY-MM-DD portion
+      if (!validateDOBMatchesID(entry.id, normalised)) {
+        failures.push({ path: entry.path, message: 'id_dob_mismatch' });
+      }
+    }
+  }
+
+  return failures;
+}
+
+/**
+ * Flag any two entries that share the same non-empty ID string as a duplicate.
+ * Both paths are reported so the UI can highlight each offending field.
+ */
+function validateNoDuplicateIds(entries: IdEntry[]): ValidationFailure[] {
+  const failures: ValidationFailure[] = [];
+  const seen = new Map<string, string>(); // id → first path
+
+  for (const entry of entries) {
+    if (!entry.id) continue;
+    const existing = seen.get(entry.id);
+    if (existing) {
+      failures.push({ path: entry.path, message: 'duplicate_id_number' });
+      // Also flag the first occurrence if not already flagged
+      if (!failures.some(f => f.path === existing && f.message === 'duplicate_id_number')) {
+        failures.push({ path: existing, message: 'duplicate_id_number' });
+      }
+    } else {
+      seen.set(entry.id, entry.path);
+    }
+  }
+
+  return failures;
+}
+
+/**
+ * Validate age ranges for family package members (spouse 18–75, child 0–18).
+ * Shared between TCS and Fixed product rules.
+ */
+function validateFamilyPackageMemberAges(data: CollectedData): ValidationFailure[] {
+  const failures: ValidationFailure[] = [];
+  const familyPackages = data.sections['family_packages'];
+  if (!Array.isArray(familyPackages)) return failures;
+
+  familyPackages.forEach((pkg: any, pkgIdx: number) => {
+    const members: any[] = Array.isArray(pkg?.members) ? pkg.members : [];
+    members.forEach((m: any, mIdx: number) => {
+      if (!m?.date_of_birth) return;
+      const age = calculateAge(m.date_of_birth);
+      const rel = String(m?.relationship_to_you ?? m?.relationship ?? '').toLowerCase();
+      const path = `family_packages[${pkgIdx}].members[${mIdx}].date_of_birth`;
+
+      if (rel === 'spouse' || rel === 'life_partner') {
+        if (age < 18) failures.push({ path, message: 'spouse_must_be_18_or_older' });
+        if (age > 75) failures.push({ path, message: 'spouse_must_be_75_or_younger' });
+      } else if (rel === 'child' || rel === 'stepchild') {
+        if (age > 18) failures.push({ path, message: 'child_must_be_18_or_younger' });
+      }
+    });
+  });
+
+  return failures;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
 /**
  * Funeral Cover TCS Business Rules
  */
@@ -257,6 +429,14 @@ function validateFuneralCoverTcsRules(data: CollectedData): ValidationFailure[] 
     failures.push({
       path: 'setup_plan.date_of_birth',
       message: 'main_member_must_be_18_or_older'
+    });
+  }
+
+  // Validate main member age does not exceed 75
+  if (mainDob && mainAge > 75) {
+    failures.push({
+      path: 'setup_plan.date_of_birth',
+      message: 'main_member_must_be_75_or_younger'
     });
   }
   
@@ -442,6 +622,79 @@ function validateFuneralCoverTcsRules(data: CollectedData): ValidationFailure[] 
       }
     });
   }
+
+  // Beneficiary age ≥ 18 (main beneficiary section)
+  const benDob = data.scalars['beneficiary.beneficiary_date_of_birth'];
+  if (benDob) {
+    const benAge = calculateAge(benDob);
+    if (benAge < 18) {
+      failures.push({
+        path: 'beneficiary.beneficiary_date_of_birth',
+        message: 'beneficiary_must_be_18_or_older',
+      });
+    }
+  }
+
+  // Family package member age ranges (spouse 18–75, child 0–18)
+  failures.push(...validateFamilyPackageMemberAges(data));
+
+  // ID field format + DOB cross-check
+  failures.push(...validateIdFields(collectAllIdNumbers(data)));
+
+  // Duplicate ID check across all member pools
+  failures.push(...validateNoDuplicateIds(collectAllIdNumbers(data)));
+
+  return failures;
+}
+
+/**
+ * Funeral Fixed Business Rules
+ */
+function validateFuneralFixedRules(data: CollectedData): ValidationFailure[] {
+  const failures: ValidationFailure[] = [];
+
+  // Main member age 18–75 — derived from Namibian ID number (first 6 digits = YYMMDD).
+  // Skipped when the identity is not in Namibian format (e.g. passport holder).
+  const mainIdentityId = String(data.scalars['identity_id_number'] ?? '').trim();
+  if (isValidNamibianID(mainIdentityId)) {
+    const mainDob = extractDOBFromNamibianID(mainIdentityId);
+    if (mainDob) {
+      const mainAge = calculateAge(mainDob);
+      if (mainAge < 18) {
+        failures.push({
+          path: 'identity_id_number',
+          message: 'main_member_must_be_18_or_older',
+        });
+      }
+      if (mainAge > 55) {
+        failures.push({
+          path: 'identity_id_number',
+          message: 'main_member_must_be_55_or_younger',
+        });
+      }
+    }
+  }
+
+  // Beneficiary age ≥ 18
+  const benDob = data.scalars['beneficiary.beneficiary_date_of_birth'];
+  if (benDob) {
+    const benAge = calculateAge(benDob);
+    if (benAge < 18) {
+      failures.push({
+        path: 'beneficiary.beneficiary_date_of_birth',
+        message: 'beneficiary_must_be_18_or_older',
+      });
+    }
+  }
+
+  // Family package member age ranges (spouse 18–75, child 0–18)
+  failures.push(...validateFamilyPackageMemberAges(data));
+
+  // ID field format + DOB cross-check
+  failures.push(...validateIdFields(collectAllIdNumbers(data)));
+
+  // Duplicate ID check across all member pools
+  failures.push(...validateNoDuplicateIds(collectAllIdNumbers(data)));
 
   return failures;
 }

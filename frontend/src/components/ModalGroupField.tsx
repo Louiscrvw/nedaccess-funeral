@@ -200,16 +200,22 @@ export function ModalGroupField({
       return;
     }
 
-    // Beneficiary ID: must be valid 11-digit Namibian format
+    // Beneficiary ID: accept Namibian ID, passport, or birth certificate (5–11 characters)
     const benIdRaw = String(localValues['beneficiary_id_number'] ?? '').trim();
-    if (benIdRaw && !isValidNamibianID(benIdRaw)) {
-      setError('Beneficiary ID number must be a valid 11-digit Namibian ID');
-      return;
+    if (benIdRaw) {
+      if (benIdRaw.length < 5) {
+        setError('ID / Passport number must be at least 5 characters');
+        return;
+      }
+      if (benIdRaw.length > 11) {
+        setError('ID / Passport number must not exceed 11 characters');
+        return;
+      }
     }
 
-    // Beneficiary DOB must match what is encoded in the ID number
+    // Beneficiary DOB must match what is encoded in the ID number (only for Namibian format IDs)
     const benDobRaw = String(localValues['beneficiary_date_of_birth'] ?? '').trim();
-    if (benIdRaw && benDobRaw && !validateDOBMatchesID(benIdRaw, benDobRaw)) {
+    if (benIdRaw && benDobRaw && isValidNamibianID(benIdRaw) && !validateDOBMatchesID(benIdRaw, benDobRaw)) {
       setError('Beneficiary date of birth does not match the ID number');
       return;
     }
@@ -321,7 +327,10 @@ export function ModalGroupField({
                   value={val}
                   onChange={(e) => handleFieldChange(field.key, e.target.value)}
                   helperText={field.helperText}
-                  inputProps={field.type === 'alphanumeric' ? { pattern: '[a-zA-Z0-9 ]*' } : undefined}
+                  inputProps={{
+                    ...(field.type === 'alphanumeric' ? { pattern: '[a-zA-Z0-9 ]*' } : {}),
+                    maxLength: (field as any).maxLength ?? (field.key === 'beneficiary_id_number' ? 11 : undefined),
+                  }}
                 />
               );
             })}

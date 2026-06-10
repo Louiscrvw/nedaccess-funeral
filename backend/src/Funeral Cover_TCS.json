@@ -178,21 +178,13 @@
       },
       "fields": [
         {
-          "key": "id_number",
-          "label": "Namibian ID number",
-          "type": "text",
-          "required": true
-        },
-        {
-          "key": "title",
-          "label": "Title",
+          "key": "relationship_to_you",
+          "label": "Relationship to you",
+          "agentLabel": "Relationship to client",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "title"
+          "optionsCategory": "dependant_category_full"
         },
-        { "key": "initials", "label": "Initials", "type": "text", "required": true, "maxLength": 5 },
-        { "key": "first_name", "label": "First Name", "type": "text", "required": true },
-        { "key": "surname", "label": "Surname", "type": "text", "required": true },
         {
           "key": "date_of_birth",
           "label": "Date of birth",
@@ -209,13 +201,23 @@
           "helperText": "Required for Nedbank dependant validation (used to populate the relationship list)."
         },
         {
-          "key": "relationship_to_you",
-          "label": "Relationship to you",
-          "agentLabel": "Relationship to client",
+          "key": "id_number",
+          "label": "ID / Passport / Birth Certificate number",
+          "type": "text",
+          "required": true,
+          "minLength": 5,
+          "maxLength": 11
+        },
+        {
+          "key": "title",
+          "label": "Title",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "dependant_category_full"
+          "optionsCategory": "title"
         },
+        { "key": "initials", "label": "Initials", "type": "text", "required": true, "maxLength": 5 },
+        { "key": "first_name", "label": "First Name", "type": "text", "required": true },
+        { "key": "surname", "label": "Surname", "type": "text", "required": true },
         {
           "key": "cover_amount",
           "label": "Dependant cover (N$)",
@@ -244,7 +246,7 @@
             { "key": "beneficiary_last_name",     "label": "Surname",                            "type": "text",     "required": true },
             { "key": "beneficiary_date_of_birth", "label": "Date of birth",                      "type": "date",     "required": true, "helperText": "Beneficiary must be 18 years or older" },
             { "key": "beneficiary_relationship",  "label": "Relationship to domestic worker",    "type": "dropdown", "required": true, "optionsCategory": "beneficiary_relationships" },
-            { "key": "beneficiary_id_number",     "label": "Namibian ID number",                 "type": "text",     "required": true }
+            { "key": "beneficiary_id_number",     "label": "ID / Passport / Birth Certificate number", "type": "text", "required": true, "minLength": 5, "maxLength": 11 }
           ]
         }
       ]
@@ -481,13 +483,11 @@
       "fields": [
         {
           "key": "beneficiary_id_number",
-          "label": "Beneficiary Namibian ID number",
+          "label": "Beneficiary ID / Passport number",
           "type": "text",
           "required": true,
-          "validation": {
-            "pattern": "^[0-9]{11}$",
-            "message": "ID number must be exactly 11 digits"
-          }
+          "minLength": 5,
+          "maxLength": 11
         },
         {
           "key": "beneficiary_title",

@@ -71,7 +71,7 @@ import { useFormVisibility } from '../hooks/useFormVisibility';
 import { useNetSalaryCalculation } from '../hooks/useNetSalaryCalculation';
 import { useVafFinanceCalculations } from '../hooks/useVafFinanceCalculations';
 import { useFeatureFlag } from '../hooks/useFeatureFlags';
-import { useFuneralApi, type FixedSectionEligibility } from '../hooks/useFuneralApi';
+import { useFuneralApi, mapCategoryToNedbank, type FixedSectionEligibility } from '../hooks/useFuneralApi';
 import { validateAnswerKeys, validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
 import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
 import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
@@ -457,6 +457,15 @@ function arraysEqual(a: any[], b: any[]): boolean {
   });
 }
 
+// Static fallback for ageRangeMin per category — used before the Nedbank API cache is populated
+const CATEGORY_AGE_RANGE_MIN_FALLBACK_PAGE: Record<string, number> = {
+  Sibling: 0,
+  Cousin: 0,
+  Relatives: 0,
+  DomesticWorker: 15,
+  Child: 0,
+};
+
 // Repeater Editor component for adding multiple rows
 function RepeaterEditor({ 
   applicationId, 
@@ -473,6 +482,7 @@ function RepeaterEditor({
   onValidateDependant,
   onFetchRelationTypes,
   funeralCategoryLimits,
+  funeralCategoryAgeRangeMin,
   mainMemberIdNumber,
 }: { 
   applicationId: string | number; 
@@ -495,6 +505,8 @@ function RepeaterEditor({
   onFetchRelationTypes?: (params: { category: string; dob: string; gender: string }) => Promise<Array<{ code: string; description: string }> | { error: string } | null>;
   /** Funeral: max allowed count per Nedbank category (e.g. { Spouse: 1, Child: 7 }). */
   funeralCategoryLimits?: Record<string, number>;
+  /** Funeral: minimum age per Nedbank category — used to make id_number optional for minors. */
+  funeralCategoryAgeRangeMin?: Record<string, number>;
   /** Main member's ID number — passed to ModalGroupField for beneficiary ID uniqueness check. */
   mainMemberIdNumber?: string;
 }) {
@@ -820,6 +832,7 @@ function RepeaterEditor({
               hasLocalEdits.current = true;
             }}
             slotProps={{ htmlInput: field.type === 'alphanumeric' ? { pattern: '[a-zA-Z0-9]*' } : {} }}
+            inputProps={{ maxLength: field.maxLength }}
             sx={{ '& .MuiInputBase-input': { py: 1 } }}
           />
         </TableCell>
@@ -989,7 +1002,7 @@ function RepeaterEditor({
                 const visible = isFieldVisible(field, editorData, []);
                 
                 if (!visible) return null;
-                
+
                 return (
                   <Box key={field.key}>
                     {field.type === 'text' && (
@@ -1008,6 +1021,8 @@ function RepeaterEditor({
                               bgcolor: 'grey.200',
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
+                            inputProps={{ maxLength: field.maxLength }}
+                            helperText={(field as any).helperText}
                             onChange={(e) => {
                               controllerField.onChange(e);
                               // When a valid Namibian ID is entered, derive DOB from it and lock the field.
@@ -1292,6 +1307,7 @@ function RepeaterEditor({
                     
                     // Validate ALL required fields that are currently visible in the editor
                     const visibleFields = (fields || []).filter((f) => isFieldVisible(f as any, coerced, undefined));
+
                     const missingRequired = visibleFields.filter((f) => {
                       if (!f.required) return false;
                       const v = coerced?.[f.key];
@@ -2968,11 +2984,14 @@ export function UnifiedApplicationFormPage() {
 
   // funeral_fixed: auto-populate debit_order.bank = "Nedbank" so the branch
   // cascade can load without user interaction on the locked readonly field.
+  // Depends on the current bank value so it re-fires when saved answers load
+  // asynchronously and overwrite formData without the key (e.g. legacy drafts).
   // When the product changes away from funeral_fixed (create mode only), clean up
   // any debit_order.* keys that were set while funeral_fixed was selected.
+  const debitOrderBank = formData['debit_order.bank'];
   useEffect(() => {
     if (productKey === 'funeral_fixed') {
-      if (!formData['debit_order.bank']) {
+      if (!debitOrderBank) {
         setFormData(prev => ({ ...prev, 'debit_order.bank': 'Nedbank' }));
       }
     } else if (!editMode) {
@@ -2985,7 +3004,7 @@ export function UnifiedApplicationFormPage() {
         });
       }
     }
-  }, [productKey]);
+  }, [productKey, debitOrderBank]);
 
   // ── isOnFormStep: true when the wizard is on the "Fill Application Form" step ──
   // Used as the primary guard for all funeral API effects so nothing fires
@@ -3078,6 +3097,8 @@ export function UnifiedApplicationFormPage() {
     funeralDependentErrors,
     funeralQuoteLoading,
     funeralQuoteError,
+    funeralQuoteIsTimeout,
+    retryQuote,
     cisCheckLoading,
     cisCheckPassed,
     cisCheckError,
@@ -3090,6 +3111,7 @@ export function UnifiedApplicationFormPage() {
     consumerCoverConstraints,
     retryConsumerCoverCheck,
     funeralCategoryLimits,
+    funeralCategoryAgeRangeMin,
     FUNERAL_EDUCATION_CONSENT_KEY,
     FUNERAL_EDUCATION_CONSENT_AT_KEY,
     validateDependantRow,
@@ -3700,6 +3722,46 @@ export function UnifiedApplicationFormPage() {
     }
     
     setActiveStep((prevStep) => prevStep - 1);
+  };
+
+  /**
+   * Pre-flight check before navigating to the review_quote section for BYO (funeral_cover_tcs).
+   * Returns true if navigation should proceed, false if it should be blocked.
+   */
+  const validateBeforeReviewQuote = (): boolean => {
+    if (productKey !== 'funeral_cover_tcs') return true;
+
+    const coverPlan = formData?.['setup_plan.cover_plan'] as string | undefined;
+    const selfCoverAmount = Number(formData?.['setup_plan.self_cover_amount'] ?? 0);
+
+    const dependantsCount = sectionDataMap?.['dependants']?.length ?? 0;
+    const familyPackageMembersCount = (sectionDataMap?.['family_packages'] ?? [])
+      .flatMap((p: any) => p?.members ?? []).length;
+    const hasDependants = dependantsCount > 0 || familyPackageMembersCount > 0;
+
+    if (coverPlan === 'dependants_only' || coverPlan === 'myself_and_dependants') {
+      if (!hasDependants) {
+        showWarning(
+          'No Dependants Added',
+          coverPlan === 'dependants_only'
+            ? 'Please add at least one dependant before generating a quote.'
+            : 'Please add at least one dependant or family package member before generating a quote.',
+        );
+        return false;
+      }
+    }
+
+    if (coverPlan === 'myself' || coverPlan === 'myself_and_dependants') {
+      if (!selfCoverAmount) {
+        showWarning(
+          'Main Member Cover Required',
+          'Please enter a cover amount for the main member before generating a quote.',
+        );
+        return false;
+      }
+    }
+
+    return true;
   };
 
   const handleSaveDraft = async () => {
@@ -4886,6 +4948,7 @@ export function UnifiedApplicationFormPage() {
                           onValidateDependant={isFuneralDepRepeater ? validateDependantRow : undefined}
                           onFetchRelationTypes={isFuneralDepRepeater ? fetchDependantRelationTypes : undefined}
                           funeralCategoryLimits={isFuneralDepRepeater ? funeralCategoryLimits : undefined}
+                          funeralCategoryAgeRangeMin={isFuneralDepRepeater ? funeralCategoryAgeRangeMin : undefined}
                           mainMemberIdNumber={
                             isFuneralDepRepeater
                               ? (formData['personal_details.id_number'] as string | undefined) ||
@@ -5066,7 +5129,9 @@ export function UnifiedApplicationFormPage() {
                         sectionDataMap={sectionDataMap}
                         funeralQuoteLoading={funeralQuoteLoading}
                         funeralQuoteError={funeralQuoteError}
+                        funeralQuoteIsTimeout={funeralQuoteIsTimeout}
                         onFieldChange={handleFieldChange}
+                        onRetryQuote={retryQuote}
                         productKey={productKey}
                       />
                     );
@@ -5249,16 +5314,20 @@ export function UnifiedApplicationFormPage() {
                   <Button
                     variant="outlined"
                     onClick={async () => {
+                      const nextIndex = Math.min(visibleSections.length - 1, currentSectionIndex + 1);
+                      const nextSectionKey = visibleSections[nextIndex]?.key;
+
+                      if (nextSectionKey === 'review_quote' && !validateBeforeReviewQuote()) {
+                        return;
+                      }
+
                       // Auto-save on section advance
                       if (applicationId) {
                         try {
                           await saveDraftMutation.mutateAsync();
                         } catch {}
                       }
-                      setCurrentSectionIndex(Math.min(
-                        visibleSections.length - 1,
-                        currentSectionIndex + 1
-                      ));
+                      setCurrentSectionIndex(nextIndex);
                       // Scroll to top for better UX, especially on mobile
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}

@@ -87,12 +87,14 @@ interface Client {
 
 interface CapturedPhoto {
   role: 'ID_FRONT' | 'ID_BACK';
-  file: File;
+  file: File | null;
   preview: string;
   tempId: number | null;
   mimeType: string;
   sizeBytes: number;
   uploading: boolean;
+  uploadProgress: number;
+  uploadFailed: boolean;
 }
 
 interface IdentityData {
@@ -1178,12 +1180,12 @@ export default function AgentKycWizardPage() {
   // Step 1: Handle file upload or capture
   const handleFileSelect = async (file: File, role: 'ID_FRONT' | 'ID_BACK') => {
     if (!selectedClient) return;
-    
-    // Convert file to base64 for both upload and preview (more reliable than blob URLs)
+
+    // Generate a data-URL preview (kept for display; not sent over the wire anymore)
     const base64 = await fileToBase64(file);
     const preview = `data:${file.type};base64,${base64}`;
-    
-    // Update state with preview immediately
+
+    // Show preview immediately and mark as uploading
     setPhotos(prev => ({
       ...prev,
       [role]: {
@@ -1193,24 +1195,32 @@ export default function AgentKycWizardPage() {
         tempId: null,
         mimeType: file.type,
         sizeBytes: file.size,
-        uploading: true
+        uploading: true,
+        uploadProgress: 0,
+        uploadFailed: false,
       }
     }));
-    
+
     try {
-      const response = await AgentApi.uploadKycDocument({
-        clientUserId: selectedClient.userId,
-        role,
-        fileData: base64,
-        fileName: file.name,
-        mimeType: file.type
-      });
-      
+      const response = await AgentApi.uploadKycDocument(
+        {
+          clientUserId: selectedClient.userId,
+          role,
+          file,
+          fileName: file.name,
+        },
+        (percent) => {
+          setPhotos(prev => ({
+            ...prev,
+            [role]: prev[role] ? { ...prev[role]!, uploadProgress: percent } : prev[role],
+          }));
+        }
+      );
+
       const data = response.data;
-      
-      // Update with tempId
-    setPhotos(prev => ({
-      ...prev,
+
+      setPhotos(prev => ({
+        ...prev,
         [role]: {
           role,
           file,
@@ -1218,24 +1228,32 @@ export default function AgentKycWizardPage() {
           tempId: data.tempId,
           mimeType: data.mimeType,
           sizeBytes: data.sizeBytes,
-          uploading: false
+          uploading: false,
+          uploadProgress: 100,
+          uploadFailed: false,
         }
       }));
-      
+
       showSuccess('Upload Complete', `${role === 'ID_FRONT' ? 'ID Front' : 'ID Back'} uploaded successfully`);
-      
-      logger.info('AGENT_KYC_WIZARD', 'Document uploaded successfully', { 
-        role, 
-        tempId: data.tempId 
-      });
+      logger.info('AGENT_KYC_WIZARD', 'Document uploaded successfully', { role, tempId: data.tempId });
     } catch (err: any) {
       logger.error('AGENT_KYC_WIZARD', 'Document upload failed', { error: err, role });
-    setPhotos(prev => ({
-      ...prev,
-      [role]: null
-    }));
-      showError('Upload Failed', err?.response?.data?.message || 'Failed to upload document');
+      // Keep the preview and file in state so the agent can retry without re-selecting
+      setPhotos(prev => ({
+        ...prev,
+        [role]: prev[role]
+          ? { ...prev[role]!, tempId: null, uploading: false, uploadProgress: 0, uploadFailed: true }
+          : null,
+      }));
+      showError('Upload Failed', err?.response?.data?.message || 'Failed to upload document. Please retry.');
     }
+  };
+
+  // Step 1: Retry a failed upload using the file already in state
+  const handleRetryUpload = (role: 'ID_FRONT' | 'ID_BACK') => {
+    const photo = photos[role];
+    if (!photo?.file) return;
+    handleFileSelect(photo.file, role);
   };
 
   // Step 1: Open camera for capture
@@ -1494,6 +1512,33 @@ export default function AgentKycWizardPage() {
         setError('Please upload both ID front and back photos');
         return;
       }
+      // Pre-flight: confirm both tempIds still exist on the server before advancing
+      setLoading(true);
+      try {
+        const { data } = await AgentApi.verifyTempUploads([
+          photos.ID_FRONT.tempId,
+          photos.ID_BACK.tempId,
+        ]);
+        if (!data.valid) {
+          setPhotos(prev => {
+            const next = { ...prev };
+            for (const role of ['ID_FRONT', 'ID_BACK'] as const) {
+              if (prev[role]?.tempId && data.missing.includes(prev[role]!.tempId!)) {
+                next[role] = { ...prev[role]!, tempId: null, uploadFailed: true };
+              }
+            }
+            return next;
+          });
+          setError('One or more uploads have expired. Please re-upload the highlighted documents.');
+          setLoading(false);
+          return;
+        }
+      } catch {
+        setError('Could not verify uploads. Please check your connection and try again.');
+        setLoading(false);
+        return;
+      }
+      setLoading(false);
       setActiveStep(2);
     } else if (activeStep === 2) {
       // Validate identity form - check each required field and provide specific error
@@ -1921,47 +1966,65 @@ export default function AgentKycWizardPage() {
           <Divider />
           
           {/* ID Front */}
-                          <Box>
+          <Box>
             <Typography variant="subtitle1" gutterBottom fontWeight={600}>
               ID Front Photo {photos.ID_FRONT?.tempId && <Chip label="Uploaded" color="success" size="small" />}
             </Typography>
-            
-            <Paper 
+
+            <Paper
               elevation={2}
-              sx={{ 
-                p: 2, 
+              sx={{
+                p: 2,
                 borderRadius: 2,
                 border: '2px dashed',
-                borderColor: photos.ID_FRONT?.tempId ? 'success.main' : 'divider',
+                borderColor: photos.ID_FRONT?.uploadFailed ? 'error.main' : photos.ID_FRONT?.tempId ? 'success.main' : 'divider',
                 mb: 2
               }}
             >
-            {photos.ID_FRONT?.preview && (
-              <DocumentPreview
-                preview={photos.ID_FRONT.preview}
-                mimeType={photos.ID_FRONT.mimeType}
-                alt="ID Front"
-                maxHeight={300}
-              />
-            )}
-            {photos.ID_FRONT && photos.ID_FRONT.tempId && !photos.ID_FRONT.file && (
-              <Alert severity="info" sx={{ mb: 2 }}>
-                Previously uploaded document found. You can continue with this or upload a new one.
-              </Alert>
-            )}
+              {photos.ID_FRONT?.preview && (
+                <DocumentPreview
+                  preview={photos.ID_FRONT.preview}
+                  mimeType={photos.ID_FRONT.mimeType}
+                  alt="ID Front"
+                  maxHeight={300}
+                />
+              )}
+              {photos.ID_FRONT?.uploading && (
+                <Box sx={{ mt: 1 }}>
+                  <LinearProgress variant="determinate" value={photos.ID_FRONT.uploadProgress} />
+                  <Typography variant="caption" color="text.secondary">
+                    Uploading… {photos.ID_FRONT.uploadProgress}%
+                  </Typography>
+                </Box>
+              )}
+              {photos.ID_FRONT?.uploadFailed && (
+                <Alert severity="error" sx={{ mt: 1 }}
+                  action={
+                    photos.ID_FRONT.file
+                      ? <Button color="inherit" size="small" onClick={() => handleRetryUpload('ID_FRONT')}>Retry</Button>
+                      : undefined
+                  }
+                >
+                  Upload failed — please retry or use a different photo.
+                </Alert>
+              )}
+              {photos.ID_FRONT?.tempId && !photos.ID_FRONT.file && (
+                <Alert severity="info" sx={{ mt: 1 }}>
+                  Previously uploaded document found. You can continue with this or upload a new one.
+                </Alert>
+              )}
             </Paper>
-            
+
             <Stack direction="row" spacing={2}>
-                              <Button
-                                variant="outlined"
+              <Button
+                variant="outlined"
                 startIcon={<CameraAlt />}
                 onClick={() => handleOpenCamera('ID_FRONT')}
                 disabled={photos.ID_FRONT?.uploading}
                 sx={{ borderRadius: 2, textTransform: 'none', px: 3, py: 1.5 }}
-                              >
+              >
                 Capture
-                              </Button>
-              
+              </Button>
               <Button
                 variant="outlined"
                 component="label"
@@ -1977,55 +2040,71 @@ export default function AgentKycWizardPage() {
                   onChange={(e) => handleFileInputChange(e, 'ID_FRONT')}
                 />
               </Button>
-              
-              {photos.ID_FRONT?.uploading && <CircularProgress size={24} />}
-                            </Stack>
-                          </Box>
+            </Stack>
+          </Box>
           
           <Divider />
           
           {/* ID Back */}
-                          <Box>
+          <Box>
             <Typography variant="subtitle1" gutterBottom fontWeight={600}>
               ID Back Photo {photos.ID_BACK?.tempId && <Chip label="Uploaded" color="success" size="small" />}
             </Typography>
-            
-            <Paper 
+
+            <Paper
               elevation={2}
-              sx={{ 
-                p: 2, 
+              sx={{
+                p: 2,
                 borderRadius: 2,
                 border: '2px dashed',
-                borderColor: photos.ID_BACK?.tempId ? 'success.main' : 'divider',
+                borderColor: photos.ID_BACK?.uploadFailed ? 'error.main' : photos.ID_BACK?.tempId ? 'success.main' : 'divider',
                 mb: 2
               }}
             >
-            {photos.ID_BACK?.preview && (
-              <DocumentPreview
-                preview={photos.ID_BACK.preview}
-                mimeType={photos.ID_BACK.mimeType}
-                alt="ID Back"
-                maxHeight={300}
-              />
-            )}
-            {photos.ID_BACK && photos.ID_BACK.tempId && !photos.ID_BACK.file && (
-              <Alert severity="info" sx={{ mb: 2 }}>
-                Previously uploaded document found. You can continue with this or upload a new one.
-              </Alert>
-            )}
+              {photos.ID_BACK?.preview && (
+                <DocumentPreview
+                  preview={photos.ID_BACK.preview}
+                  mimeType={photos.ID_BACK.mimeType}
+                  alt="ID Back"
+                  maxHeight={300}
+                />
+              )}
+              {photos.ID_BACK?.uploading && (
+                <Box sx={{ mt: 1 }}>
+                  <LinearProgress variant="determinate" value={photos.ID_BACK.uploadProgress} />
+                  <Typography variant="caption" color="text.secondary">
+                    Uploading… {photos.ID_BACK.uploadProgress}%
+                  </Typography>
+                </Box>
+              )}
+              {photos.ID_BACK?.uploadFailed && (
+                <Alert severity="error" sx={{ mt: 1 }}
+                  action={
+                    photos.ID_BACK.file
+                      ? <Button color="inherit" size="small" onClick={() => handleRetryUpload('ID_BACK')}>Retry</Button>
+                      : undefined
+                  }
+                >
+                  Upload failed — please retry or use a different photo.
+                </Alert>
+              )}
+              {photos.ID_BACK?.tempId && !photos.ID_BACK.file && (
+                <Alert severity="info" sx={{ mt: 1 }}>
+                  Previously uploaded document found. You can continue with this or upload a new one.
+                </Alert>
+              )}
             </Paper>
-            
+
             <Stack direction="row" spacing={2}>
-                            <Button
+              <Button
                 variant="outlined"
-                              startIcon={<CameraAlt />}
+                startIcon={<CameraAlt />}
                 onClick={() => handleOpenCamera('ID_BACK')}
                 disabled={photos.ID_BACK?.uploading}
                 sx={{ borderRadius: 2, textTransform: 'none', px: 3, py: 1.5 }}
               >
                 Capture
-                            </Button>
-              
+              </Button>
               <Button
                 variant="outlined"
                 component="label"
@@ -2041,8 +2120,6 @@ export default function AgentKycWizardPage() {
                   onChange={(e) => handleFileInputChange(e, 'ID_BACK')}
                 />
               </Button>
-              
-              {photos.ID_BACK?.uploading && <CircularProgress size={24} />}
             </Stack>
           </Box>
               </Stack>

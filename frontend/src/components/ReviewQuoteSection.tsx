@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Alert,
   Box,
+  Button,
   Card,
   CardContent,
   Checkbox,
@@ -21,13 +22,16 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined';
+import RefreshIcon from '@mui/icons-material/Refresh';
 
 interface ReviewQuoteSectionProps {
   formData: Record<string, any>;
   sectionDataMap: Record<string, any[]>;
   funeralQuoteLoading: boolean;
   funeralQuoteError: string | null;
+  funeralQuoteIsTimeout?: boolean;
   onFieldChange: (key: string, value: any) => void;
+  onRetryQuote?: () => void;
   productKey?: string;
 }
 
@@ -170,7 +174,9 @@ export default function ReviewQuoteSection({
   sectionDataMap,
   funeralQuoteLoading,
   funeralQuoteError,
+  funeralQuoteIsTimeout,
   onFieldChange,
+  onRetryQuote,
   productKey,
 }: ReviewQuoteSectionProps) {
   const coverPlan: string =
@@ -198,7 +204,7 @@ export default function ReviewQuoteSection({
   const adminFee        = formData['review_quote.admin_fee'];
   const totalPremium    = formData['review_quote.total_premium'];
 
-  const discountLabel = discountPct ? `Discount (${discountPct}%)` : 'Discount';
+  const discountLabel = 'Discount';
 
   const coverages: Array<{ id: string; currentAmt: number; modalPremAmt: number }> =
     Array.isArray(formData['review_quote.coverages']) ? formData['review_quote.coverages'] : [];
@@ -295,9 +301,21 @@ export default function ReviewQuoteSection({
                   {funeralQuoteError}
                 </Typography>
               </Alert>
-              <Typography variant="caption" color="text.secondary">
-                Go back and check your details, then return here to try again.
-              </Typography>
+              {funeralQuoteIsTimeout && onRetryQuote ? (
+                <Button
+                  variant="outlined"
+                  size="small"
+                  startIcon={<RefreshIcon />}
+                  onClick={onRetryQuote}
+                  sx={{ mt: 1 }}
+                >
+                  Try again
+                </Button>
+              ) : (
+                <Typography variant="caption" color="text.secondary">
+                  Go back and check your details, then return here to try again.
+                </Typography>
+              )}
             </Box>
           ) : (
             <>

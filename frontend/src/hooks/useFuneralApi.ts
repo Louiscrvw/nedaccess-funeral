@@ -12,6 +12,11 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FuneralApi, LookupsApi } from '../lib/api';
 import logger from '../lib/logger';
+import { useNotificationHelpers } from '../contexts/NotificationContext';
+
+function isTimeoutError(err: any): boolean {
+  return err?.code === 'ECONNABORTED' || String(err?.message ?? '').toLowerCase().includes('timeout');
+}
 
 /** Returns true only for the two Nedbank MyCover funeral products. */
 function isFuneralApiProduct(pk?: string): boolean {
@@ -62,6 +67,8 @@ export interface UseFuneralApiReturn {
   funeralDependentErrors: string[];
   funeralQuoteLoading: boolean;
   funeralQuoteError: string | null;
+  funeralQuoteIsTimeout: boolean;
+  retryQuote: () => void;
 
   // CIS check (funeral_fixed only)
   cisCheckLoading: boolean;
@@ -87,6 +94,9 @@ export interface UseFuneralApiReturn {
 
   // Per-category max allowed counts from Nedbank DependentList (e.g. { Spouse: 1, Child: 7 })
   funeralCategoryLimits: Record<string, number>;
+
+  // Per-category minimum age from Nedbank DependentList (e.g. { Sibling: 0, DomesticWorker: 15 })
+  funeralCategoryAgeRangeMin: Record<string, number>;
 
   // Consent field keys used in JSX onClick
   FUNERAL_EDUCATION_CONSENT_KEY: string;
@@ -236,8 +246,11 @@ export function useFuneralApi({
   const [funeralEducationLoading, setFuneralEducationLoading] = useState<boolean>(false);
   const [funeralDependentErrors, setFuneralDependentErrors] = useState<string[]>([]);
   const [funeralCategoryLimits, setFuneralCategoryLimits] = useState<Record<string, number>>({});
+  const [funeralCategoryAgeRangeMin, setFuneralCategoryAgeRangeMin] = useState<Record<string, number>>({});
   const [funeralQuoteLoading, setFuneralQuoteLoading] = useState<boolean>(false);
   const [funeralQuoteError, setFuneralQuoteError] = useState<string | null>(null);
+  const [funeralQuoteIsTimeout, setFuneralQuoteIsTimeout] = useState<boolean>(false);
+  const [funeralQuoteRetryCounter, setFuneralQuoteRetryCounter] = useState<number>(0);
 
   const [consumerCoverConstraints, setConsumerCoverConstraints] = useState<{
     existingAmount: number;
@@ -261,6 +274,8 @@ export function useFuneralApi({
   const [familyPackageCoverRange, setFamilyPackageCoverRange] = useState<{ min: number; max: number } | null>(null);
   const [familyPackageCoverRangeLoading, setFamilyPackageCoverRangeLoading] = useState<boolean>(false);
   const [isPolicyIssuing, setIsPolicyIssuing] = useState<boolean>(false);
+
+  const { showError: showToastError } = useNotificationHelpers();
 
   // ── Refs (prevent duplicate fetches) ────────────────────────────────────
   // funeralEducationFetchedRef tracks the last fetched key:
@@ -671,6 +686,14 @@ export function useFuneralApi({
     setFixedSectionEligibility(null);
   }, []);
 
+  // ── retryQuote ───────────────────────────────────────────────────────────
+  const retryQuote = useCallback(() => {
+    funeralQuoteFetchedRef.current = null;
+    setFuneralQuoteError(null);
+    setFuneralQuoteIsTimeout(false);
+    setFuneralQuoteRetryCounter((c) => c + 1);
+  }, []);
+
   // ── trackFuneralConsent ──────────────────────────────────────────────────
   const trackFuneralConsent = useCallback(
     (idNumber: string) => {
@@ -736,13 +759,21 @@ export function useFuneralApi({
         return { error: msg };
       }
 
-      // Cache maxCountsAllowed for every category Nedbank returned
+      // Cache maxCountsAllowed and ageRangeMin for every category Nedbank returned
       items.forEach((item: any) => {
-        if (item.relationCategory && item.maxCountsAllowed != null) {
-          setFuneralCategoryLimits((prev) => ({
-            ...prev,
-            [item.relationCategory]: item.maxCountsAllowed,
-          }));
+        if (item.relationCategory) {
+          if (item.maxCountsAllowed != null) {
+            setFuneralCategoryLimits((prev) => ({
+              ...prev,
+              [item.relationCategory]: item.maxCountsAllowed,
+            }));
+          }
+          if (item.ageRangeMin != null) {
+            setFuneralCategoryAgeRangeMin((prev) => ({
+              ...prev,
+              [item.relationCategory]: item.ageRangeMin,
+            }));
+          }
         }
       });
 
@@ -793,22 +824,18 @@ export function useFuneralApi({
 
   // Shared dependant pool — family package members + regular dependants + main member (if covered)
   // all count against the same Nedbank maximum.
-  const coverPlanForPool =
-    formData?.['setup_plan.cover_plan'] || formData?.['package_selection.package_type'];
-  const isMMCoveredForPool = coverPlanForPool ? coverPlanForPool !== 'dependants_only' : false;
-
   const regularDependantsCount = (sectionDataMap?.['dependants'] ?? sectionDataMap?.['children'] ?? []).length;
   const totalFamilyPackageMembersCount = (sectionDataMap?.['family_packages'] ?? [])
     .flatMap((p: any) => p?.members ?? []).length;
 
   const familyPackageAvailableSlots =
     funeralMaxDependents != null
-      ? Math.max(0, funeralMaxDependents - (isMMCoveredForPool ? 1 : 0) - regularDependantsCount - totalFamilyPackageMembersCount)
+      ? Math.max(0, funeralMaxDependents - regularDependantsCount - totalFamilyPackageMembersCount)
       : null;
 
   const regularDependantsMaxItems =
     funeralMaxDependents != null
-      ? Math.max(0, funeralMaxDependents - (isMMCoveredForPool ? 1 : 0) - totalFamilyPackageMembersCount)
+      ? Math.max(0, funeralMaxDependents - totalFamilyPackageMembersCount)
       : null;
 
   // ── validateDependantRow ─────────────────────────────────────────────────
@@ -1011,6 +1038,14 @@ export function useFuneralApi({
         return false;
       }
     } catch (err: any) {
+      if (isTimeoutError(err)) {
+        logger.warn('FUNERAL_API', 'IssuePolicy timed out', { error: err?.message });
+        showError(
+          'Connection timed out',
+          'The Nedbank server took too long to respond. Please use the Submit button to try again.'
+        );
+        return false;
+      }
       const apiData = err?.response?.data;
       const resultDesc: string =
         apiData?.resultDescription ||
@@ -1042,6 +1077,7 @@ export function useFuneralApi({
     if (!isOnReviewQuote) {
       if (funeralQuoteFetchedRef.current !== null) funeralQuoteFetchedRef.current = null;
       if (funeralQuoteError) setFuneralQuoteError(null);
+      if (funeralQuoteIsTimeout) setFuneralQuoteIsTimeout(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSectionIndex, visibleSections]);
@@ -1072,10 +1108,12 @@ export function useFuneralApi({
     // *data writes* to avoid overwriting newer state.
     let stale = false;
     setFuneralQuoteLoading(true);
+    setFuneralQuoteIsTimeout(false);
 
     FuneralApi.generateQuoteForApplication(applicationId, epcProductId)
       .then(({ data }) => {
         setFuneralQuoteError(null);
+        setFuneralQuoteIsTimeout(false);
         if (onFieldChange) {
           onFieldChange('review_quote.total_premium',        data.netPremium);
           onFieldChange('review_quote.gross_premium',        data.grossPremium);
@@ -1093,12 +1131,23 @@ export function useFuneralApi({
       .catch((err: any) => {
         // Do NOT check stale here — errors must always be handled regardless of
         // re-renders caused by the pre-fill onFieldChange calls above.
+        const timeout = isTimeoutError(err);
         const code = err?.response?.data?.resultCode ?? '';
         const desc = err?.response?.data?.resultDescription ?? err?.message ?? 'Unknown error';
-        const msg = code ? `${code}: ${desc}` : desc;
-        logger.warn('FUNERAL_API', 'generateQuote failed', { error: msg });
+        const msg = timeout
+          ? 'The Nedbank server took too long to respond. Please try again.'
+          : code ? `${code}: ${desc}` : desc;
+        logger.warn('FUNERAL_API', 'generateQuote failed', { error: msg, timeout });
 
+        setFuneralQuoteIsTimeout(timeout);
         setFuneralQuoteError(msg);
+
+        if (timeout) {
+          showToastError(
+            'Connection timed out',
+            'The Nedbank server took too long to respond. Please use the "Try again" button to retry the quote.'
+          );
+        }
 
         // Clear stale premium values so old data is not displayed or submitted
         if (onFieldChange) {
@@ -1130,7 +1179,7 @@ export function useFuneralApi({
       stale = true;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, applicationId, isOnFormStep, currentSectionIndex, visibleSections]);
+  }, [active, applicationId, isOnFormStep, currentSectionIndex, visibleSections, funeralQuoteRetryCounter]);
 
   return {
     funeralEducation,
@@ -1145,6 +1194,8 @@ export function useFuneralApi({
     funeralDependentErrors,
     funeralQuoteLoading,
     funeralQuoteError,
+    funeralQuoteIsTimeout,
+    retryQuote,
     cisCheckLoading,
     cisCheckPassed,
     cisCheckError,
@@ -1157,6 +1208,7 @@ export function useFuneralApi({
     consumerCoverConstraints,
     retryConsumerCoverCheck,
     funeralCategoryLimits,
+    funeralCategoryAgeRangeMin,
     FUNERAL_EDUCATION_CONSENT_KEY,
     FUNERAL_EDUCATION_CONSENT_AT_KEY,
     validateDependantRow,

@@ -238,6 +238,7 @@
           "label": "ID Number",
           "type": "text",
           "required": true,
+          "maxLength": 11,
           "helperText": "11-digit Namibian ID number"
         },
         {
@@ -1123,6 +1124,7 @@
           "label": "Beneficiary ID Number",
           "type": "text",
           "required": true,
+          "maxLength": 11,
           "validation": {
             "pattern": "^[0-9]{11}$",
             "message": "ID number must be exactly 11 digits"

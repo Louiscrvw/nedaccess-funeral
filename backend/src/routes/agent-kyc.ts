@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import multer from 'multer';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { documentViewSecurityHeaders } from '../middleware/documentSecurityHeaders';
 import { AgentKycService, KycDocument } from '../services/agentKycService';
@@ -12,6 +13,11 @@ import { scanFileContent } from '../utils/contentScanner';
 import { users as QUsers, agentKyc as QAgentKyc, identities as QIdentities, kycDocuments as QKycDocuments, kycSessions as QKycSessions, employmentDetails as QEmploymentDetails, contactDetails as QContactDetails, systemSettings as QSystemSettings } from '../queries';
 
 const router = Router();
+
+const kycUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
 
 // Helper function to mask email addresses
 function maskEmail(email: string): string {
@@ -317,22 +323,25 @@ router.get('/agents/kyc/status/:userId', requireAuth, requireRole('agent', 'admi
   }
 });
 
-// POST /agents/kyc/upload - Upload document for KYC (blob storage)
+// POST /agents/kyc/upload - Upload document for KYC (multipart/form-data)
 // Agent KYC only needs ID_FRONT and ID_BACK
-const uploadDocumentSchema = z.object({
+const uploadFieldsSchema = z.object({
   clientUserId: z.string().min(1),
   role: z.enum(['ID_FRONT', 'ID_BACK']),
-  fileData: z.string(), // Base64 encoded file data
-  fileName: z.string(),
-  mimeType: z.string()
+  fileName: z.string().min(1),
 });
 
-router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
-  const parse = uploadDocumentSchema.safeParse(req.body);
+router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin'), kycUpload.single('file'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'file_required', message: 'No file was included in the upload.' });
+
+  const parse = uploadFieldsSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
-  
-  const { clientUserId, role, fileData, fileName, mimeType } = parse.data;
-  
+
+  const { clientUserId, role, fileName } = parse.data;
+  const fileBuffer: Buffer = req.file.buffer;
+  const mimeType = req.file.mimetype;
+  const sizeBytes = fileBuffer.length;
+
   // Validate mime type - allow only Textract-supported formats
   const allowedMimeTypes = [
     'image/jpeg',
@@ -340,38 +349,25 @@ router.post('/agents/kyc/upload', requireAuth, requireRole('agent', 'admin'), as
     'image/png',
     'application/pdf'
   ];
-  
+
   if (!allowedMimeTypes.includes(mimeType.toLowerCase())) {
-    return res.status(400).json({ 
-      error: 'invalid_file_type', 
+    return res.status(400).json({
+      error: 'invalid_file_type',
       message: 'Only JPEG, PNG, and PDF files are supported. iPhone users: please convert HEIC images to JPEG before uploading.',
       allowedTypes: allowedMimeTypes
     });
   }
-  
+
   try {
     const agentId = req.user?.id;
-    
+
     if (!agentId) {
       return res.status(401).json({ error: 'unauthorized' });
     }
-    
+
     logger.debug('AGENT_KYC_UPLOAD: starting upload', { agentId, clientUserId, mimeType, role });
-    
-    // Decode base64 file data to buffer
-    let fileBuffer: Buffer;
-    try {
-      fileBuffer = Buffer.from(fileData, 'base64');
-    } catch (err) {
-      return res.status(400).json({
-        error: 'invalid_base64',
-        message: 'File data is not valid base64',
-      });
-    }
-    
-    const sizeBytes = fileBuffer.length;
-    
-    // Validate file size (10MB max)
+
+    // Validate file size (enforced by multer limits above, but double-check)
     const maxBytes = 10 * 1024 * 1024; // 10MB
     if (sizeBytes > maxBytes) {
       return res.status(400).json({
@@ -937,6 +933,27 @@ router.post('/agents/kyc/verify-existing', requireAuth, requireRole('agent', 'ad
     });
   } catch (error) {
     logger.error('Error verifying existing client', { err: error, userId: req.user?.id, path: req.path });
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// GET /agents/kyc/temp-uploads/verify?tempIds=123,456 - Verify temp uploads still exist
+// Must be registered BEFORE /:tempId/view so Express doesn't match "verify" as a tempId param
+router.get('/agents/kyc/temp-uploads/verify', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
+  const raw = String(req.query.tempIds || '');
+  const tempIds = raw.split(',').map(Number).filter(n => Number.isInteger(n) && n > 0);
+
+  if (tempIds.length === 0) {
+    return res.status(400).json({ error: 'tempIds_required', message: 'Provide at least one tempId as a comma-separated query param.' });
+  }
+
+  try {
+    const found = await QAgentKyc.verifyTempUploadsByIds(tempIds);
+    const foundIds = new Set(found.map((r: any) => r.id));
+    const missing = tempIds.filter(id => !foundIds.has(id));
+    return res.json({ valid: missing.length === 0, missing });
+  } catch (err) {
+    logger.error('AGENT_KYC: error verifying temp uploads', { err });
     return res.status(500).json({ error: 'internal_error' });
   }
 });

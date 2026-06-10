@@ -36,6 +36,8 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import FamilyRestroomIcon from '@mui/icons-material/FamilyRestroom';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Switch from '@mui/material/Switch';
 import { FuneralApi } from '../lib/api';
 import { extractDOBFromNamibianID, isValidNamibianID } from '../lib/idNumberUtils';
 
@@ -62,6 +64,7 @@ const GENDER_OPTIONS = [
 
 export interface FamilyPackageMember {
   id_number: string;
+  no_id_available: boolean;
   title: string;
   initials: string;
   first_name: string;
@@ -129,6 +132,7 @@ function ageFromDob(dob: string): number | null {
 
 const emptyMember = (): FamilyPackageMember => ({
   id_number: '',
+  no_id_available: false,
   title: '',
   initials: '',
   first_name: '',
@@ -188,7 +192,7 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
   useImperativeHandle(ref, () => ({ save: handleSave }));
 
   const update = (field: keyof FamilyPackageMember, value: string) => {
-    const updated = { ...member, [field]: value };
+    const updated: FamilyPackageMember = { ...member, [field]: value };
     // Reset relation fields when category or gender changes
     if (field === 'relationship_to_you' || field === 'gender') {
       updated.relationship_code = '';
@@ -202,7 +206,7 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
     }
     onChange(updated);
     // Auto-fetch relation types when category + gender are both set
-    if ((field === 'relationship_to_you' || field === 'gender')) {
+    if (field === 'relationship_to_you' || field === 'gender') {
       const cat = field === 'relationship_to_you' ? value : member.relationship_to_you;
       const gen = field === 'gender' ? value : member.gender;
       if (cat && gen) {
@@ -230,38 +234,45 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
   }, [fetchFamilyPackageRelationTypes]);
 
   const handleSave = async () => {
-    // Basic required field check
-    const required: (keyof FamilyPackageMember)[] = ['id_number', 'title', 'initials', 'first_name', 'surname', 'date_of_birth', 'gender', 'relationship_to_you', 'relationship_code'];
-    for (const f of required) {
+    // Basic required field check — id_number skipped when no_id_available
+    const requiredFields: (keyof FamilyPackageMember)[] = member.no_id_available
+      ? ['title', 'initials', 'first_name', 'surname', 'date_of_birth', 'gender', 'relationship_to_you', 'relationship_code']
+      : ['id_number', 'title', 'initials', 'first_name', 'surname', 'date_of_birth', 'gender', 'relationship_to_you', 'relationship_code'];
+    for (const f of requiredFields) {
       if (!member[f]) {
         onError(`Please fill in all required fields (missing: ${f.replace(/_/g, ' ')})`);
         return;
       }
     }
 
-    // ID number minimum length
-    if (member.id_number.trim().length < 5) {
-      onError('ID / Passport / Birth Certificate number must be at least 5 characters');
-      return;
-    }
-
-    // When a Namibian ID is entered the DOB is derived from it — guard against tampering
-    if (isValidNamibianID(member.id_number)) {
-      const expectedDob = extractDOBFromNamibianID(member.id_number);
-      if (expectedDob && member.date_of_birth !== expectedDob) {
-        onError('Date of birth does not match the Namibian ID number');
+    if (!member.no_id_available) {
+      // ID number minimum length
+      if (member.id_number.trim().length < 5) {
+        onError('ID / Passport / Birth Certificate number must be at least 5 characters');
         return;
       }
-    }
 
-    // Duplicate ID check
-    const isDuplicate = existingMembers.some((m, i) => {
-      if (editIndex !== null && i === editIndex) return false;
-      return m.id_number.trim() === member.id_number.trim();
-    });
-    if (isDuplicate) {
-      onError('This ID number is already added as a member in this package');
-      return;
+      // When a Namibian ID is entered the DOB is derived from it — guard against tampering
+      if (isValidNamibianID(member.id_number)) {
+        const expectedDob = extractDOBFromNamibianID(member.id_number);
+        if (expectedDob && member.date_of_birth !== expectedDob) {
+          onError('Date of birth does not match the Namibian ID number');
+          return;
+        }
+      }
+
+      // Duplicate ID check — only when an ID is provided
+      const idTrimmed = member.id_number.trim();
+      if (idTrimmed) {
+        const isDuplicate = existingMembers.some((m, i) => {
+          if (editIndex !== null && i === editIndex) return false;
+          return m.id_number.trim() === idTrimmed;
+        });
+        if (isDuplicate) {
+          onError('This ID number is already added as a member in this package');
+          return;
+        }
+      }
     }
 
     // Per-package category limit check
@@ -306,6 +317,12 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
           return;
         }
       }
+
+      // Family package children are capped at 18 regardless of what the API returns
+      if (category === 'Child' && age > 18) {
+        onError(`Child age must be 18 years or younger for family package cover (calculated age: ${age})`);
+        return;
+      }
     } catch {
       // Non-blocking — proceed if API call fails
     } finally {
@@ -316,6 +333,9 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
   };
 
   const catLowercase = member.relationship_to_you?.toLowerCase();
+  const isChild = catLowercase === 'child';
+  const dobLockedByID = !member.no_id_available && isValidNamibianID(member.id_number);
+
   const spouseCount = existingMembers.filter((m, i) => {
     if (editIndex !== null && i === editIndex) return false;
     return m.relationship_to_you?.toLowerCase() === 'spouse';
@@ -325,7 +345,11 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
     return m.relationship_to_you?.toLowerCase() === 'child';
   }).length;
 
+  // When no_id_available is ON, only Child is allowed — lock the options list to Child only.
   const categoryDisabledOptions = RELATIONSHIP_CATEGORIES.map((opt) => {
+    if (member.no_id_available && opt.value !== 'child') {
+      return { ...opt, disabled: true };
+    }
     const nedbank = opt.value === 'spouse' ? 'Spouse' : 'Child';
     const limit = FAMILY_PACKAGE_CATEGORY_LIMITS[nedbank] ?? Infinity;
     const count = opt.value === 'spouse' ? spouseCount : childCount;
@@ -334,7 +358,48 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
 
   return (
     <Stack spacing={2} sx={{ pt: 1 }}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+      {/* ── Category — always first ── */}
+      <FormControl size="small" required>
+        <InputLabel>Category</InputLabel>
+        <Select
+          value={member.relationship_to_you}
+          label="Category"
+          onChange={(e) => update('relationship_to_you', e.target.value)}
+        >
+          {categoryDisabledOptions.map((opt) => (
+            <MenuItem key={opt.value} value={opt.value} disabled={opt.disabled}>
+              {opt.label}
+              {!member.no_id_available && opt.disabled && ` (max ${FAMILY_PACKAGE_CATEGORY_LIMITS[opt.value === 'spouse' ? 'Spouse' : 'Child']} reached)`}
+            </MenuItem>
+          ))}
+        </Select>
+        <FormHelperText>Max 1 Spouse and 5 Children per package</FormHelperText>
+      </FormControl>
+
+      {/* ── No ID toggle — only for Child ── */}
+      {isChild && (
+        <FormControlLabel
+          control={
+            <Switch
+              checked={member.no_id_available}
+              onChange={(e) => {
+                const next = { ...member, no_id_available: e.target.checked };
+                if (e.target.checked) {
+                  // Switching ON: lock to child, clear ID
+                  next.id_number = '';
+                  next.relationship_to_you = 'child';
+                }
+                onChange(next);
+              }}
+              size="small"
+            />
+          }
+          label="No ID available (child without ID)"
+        />
+      )}
+
+      {/* ── ID field — hidden when no_id_available ── */}
+      {!member.no_id_available && (
         <TextField
           label="ID / Passport / Birth Certificate number"
           value={member.id_number}
@@ -342,8 +407,12 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
           required
           size="small"
           helperText={isValidNamibianID(member.id_number) ? 'Namibian ID — date of birth auto-filled' : 'Namibian ID, passport or birth certificate'}
-          sx={{ flex: 2 }}
+          inputProps={{ maxLength: 11 }}
         />
+      )}
+
+      {/* ── Title / Initials ── */}
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
         <FormControl size="small" sx={{ flex: 1 }} required>
           <InputLabel>Title</InputLabel>
           <Select value={member.title} label="Title" onChange={(e) => update('title', e.target.value)}>
@@ -361,6 +430,7 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
         />
       </Stack>
 
+      {/* ── First Name / Surname ── */}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
         <TextField
           label="First Name"
@@ -380,6 +450,7 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
         />
       </Stack>
 
+      {/* ── DOB / Gender ── */}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
         <TextField
           label="Date of birth"
@@ -389,11 +460,17 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
           required
           size="small"
           InputLabelProps={{ shrink: true }}
-          helperText={isValidNamibianID(member.id_number) ? 'Locked — derived from Namibian ID' : 'Spouse: 18–75 years. Child: 0–18 years.'}
-          disabled={isValidNamibianID(member.id_number)}
+          helperText={
+            dobLockedByID
+              ? 'Locked — derived from Namibian ID'
+              : member.no_id_available
+              ? 'Date of birth required when no ID is available'
+              : 'Spouse: 18–75 years. Child: 0–18 years.'
+          }
+          disabled={dobLockedByID}
           sx={{
             flex: 1,
-            ...(isValidNamibianID(member.id_number) ? {
+            ...(dobLockedByID ? {
               bgcolor: 'grey.100',
               '& .MuiInputBase-input': { cursor: 'not-allowed' },
             } : {}),
@@ -407,23 +484,7 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
         </FormControl>
       </Stack>
 
-      <FormControl size="small" required>
-        <InputLabel>Category</InputLabel>
-        <Select
-          value={member.relationship_to_you}
-          label="Category"
-          onChange={(e) => update('relationship_to_you', e.target.value)}
-        >
-          {categoryDisabledOptions.map((opt) => (
-            <MenuItem key={opt.value} value={opt.value} disabled={opt.disabled}>
-              {opt.label}
-              {opt.disabled && ` (max ${FAMILY_PACKAGE_CATEGORY_LIMITS[opt.value === 'spouse' ? 'Spouse' : 'Child']} reached)`}
-            </MenuItem>
-          ))}
-        </Select>
-        <FormHelperText>Max 1 Spouse and 5 Children per package</FormHelperText>
-      </FormControl>
-
+      {/* ── Relationship type — shown once category + gender are set ── */}
       {catLowercase && member.gender && (
         <FormControl size="small" required>
           <InputLabel>Relationship type</InputLabel>

@@ -421,6 +421,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                 '& .MuiInputBase-input': { cursor: 'not-allowed' }
               } : undefined}
               inputProps={{
+                maxLength: field.maxLength,
                 'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
               }}
             />
@@ -697,6 +698,7 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
                   } : undefined}
                   inputProps={{
+                    maxLength: field.maxLength,
                     'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
                   }}
                 />

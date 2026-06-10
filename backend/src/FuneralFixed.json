@@ -310,14 +310,12 @@
         },
         {
           "key": "beneficiary_id_number",
-          "label": "Namibian ID Number",
+          "label": "Beneficiary ID / Passport number",
           "type": "text",
           "required": true,
           "userside": true,
-          "validation": {
-            "pattern": "^[0-9]{11}$",
-            "message": "ID number must be exactly 11 digits"
-          }
+          "minLength": 5,
+          "maxLength": 11
         },
         {
           "key": "beneficiary_date_of_birth",

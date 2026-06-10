@@ -42,6 +42,7 @@ import { DependentDropdownField } from './DependentDropdownField';
 import { ModalGroupField } from './ModalGroupField';
 import { isFieldVisible } from '../lib/formConditions';
 import { extractDOBFromNamibianID } from '../lib/idNumberUtils';
+import { mapCategoryToNedbank } from '../hooks/useFuneralApi';
 import type { FieldBase } from '../types/form';
 import logger from '../lib/logger';
 
@@ -260,9 +261,22 @@ export interface RepeaterEditorProps {
   /** For funeral products: max allowed count per Nedbank category string (e.g. { Spouse: 1, Child: 7 }).
    *  Used to show "Spouse: X of 1 added" counters beneath the saved rows table. */
   funeralCategoryLimits?: Record<string, number>;
+  /** For funeral products: minimum age per Nedbank category string (e.g. { Sibling: 0, DomesticWorker: 15 }).
+   *  When a category has ageRangeMin < 18 and the entered DOB shows the person is under 18,
+   *  the id_number field becomes optional. */
+  funeralCategoryAgeRangeMin?: Record<string, number>;
   /** Main member's ID number — passed to ModalGroupField for beneficiary ID uniqueness check. */
   mainMemberIdNumber?: string;
 }
+
+// Static fallback for ageRangeMin per category — used before the Nedbank API cache is populated
+const CATEGORY_AGE_RANGE_MIN_FALLBACK: Record<string, number> = {
+  Sibling: 0,
+  Cousin: 0,
+  Relatives: 0,
+  DomesticWorker: 15,
+  Child: 0,
+};
 
 export function RepeaterEditor({ 
   applicationId, 
@@ -279,6 +293,7 @@ export function RepeaterEditor({
   onValidateDependant,
   onFetchRelationTypes,
   funeralCategoryLimits,
+  funeralCategoryAgeRangeMin,
   mainMemberIdNumber,
 }: RepeaterEditorProps) {
   const methods = useForm();
@@ -595,7 +610,10 @@ export function RepeaterEditor({
               setSavedRows(updatedRows);
               hasLocalEdits.current = true;
             }}
-            inputProps={field.type === 'alphanumeric' ? { pattern: '[a-zA-Z0-9]*' } : undefined}
+            inputProps={{
+              ...(field.type === 'alphanumeric' ? { pattern: '[a-zA-Z0-9]*' } : {}),
+              maxLength: (field as any).maxLength,
+            }}
             sx={{ '& .MuiInputBase-input': { py: 1 } }}
           />
         </TableCell>
@@ -727,6 +745,7 @@ export function RepeaterEditor({
             setSavedRows(updatedRows);
             hasLocalEdits.current = true;
           }}
+          inputProps={{ maxLength: (field as any).maxLength }}
           sx={{ '& .MuiInputBase-input': { py: 1 } }}
         />
       </TableCell>
@@ -763,7 +782,7 @@ export function RepeaterEditor({
                 const visible = isFieldVisible(field, { ...formData, ...editorData }, []);
                 
                 if (!visible) return null;
-                
+
                 return (
                   <Box key={field.key}>
                     {field.type === 'text' && (
@@ -782,6 +801,8 @@ export function RepeaterEditor({
                               bgcolor: 'grey.200',
                               '& .MuiInputBase-input': { cursor: 'not-allowed' }
                             } : undefined}
+                            inputProps={{ maxLength: (field as any).maxLength }}
+                            helperText={(field as any).helperText}
                             onChange={(e) => {
                               controllerField.onChange(e);
                               // Auto-populate date_of_birth when id_number is entered
@@ -1043,8 +1064,25 @@ export function RepeaterEditor({
                     // Validate ALL required fields that are currently visible in the editor.
                     // Merge parent formData so cross-section visibleWhen references resolve correctly.
                     const visibleFields = (fields || []).filter((f) => isFieldVisible(f as any, { ...formData, ...coerced }, undefined));
+
+                    // Determine if id_number is optional because the dependant is a minor
+                    // in a category that allows under-18 members.
+                    let idIsOptionalForMinor = false;
+                    if (funeralCategoryAgeRangeMin !== undefined) {
+                      const rawCat = String(coerced['relationship_to_you'] ?? '');
+                      const nedbankCat = mapCategoryToNedbank(rawCat) ?? rawCat;
+                      const ageRangeMap = { ...CATEGORY_AGE_RANGE_MIN_FALLBACK, ...funeralCategoryAgeRangeMin };
+                      const catMin = nedbankCat ? (ageRangeMap[nedbankCat] ?? 99) : 99;
+                      const dobVal = String(coerced['date_of_birth'] ?? '');
+                      if (catMin < 18 && dobVal) {
+                        const diffMs = Date.now() - new Date(dobVal).getTime();
+                        idIsOptionalForMinor = diffMs / (365.25 * 24 * 60 * 60 * 1000) < 18;
+                      }
+                    }
+
                     const missingRequired = visibleFields.filter((f) => {
                       if (!f.required) return false;
+                      if (f.key === 'id_number' && idIsOptionalForMinor) return false;
                       const v = coerced?.[f.key];
                       return v === undefined || v === null || String(v).trim() === '';
                     });

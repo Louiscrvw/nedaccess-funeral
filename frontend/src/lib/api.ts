@@ -1699,8 +1699,29 @@ export const AgentApi = {
     api.post<{ ok: true }>(`/agents/clients/${userId}/cis-number`, { cisNumber }),
 
   // Agent KYC Orchestration
-  uploadKycDocument: (body: { clientUserId: string; role: string; fileData: string; fileName: string; mimeType: string }) =>
-    api.post('/agents/kyc/upload', body),
+  uploadKycDocument: (
+    params: { clientUserId: string; role: string; file: File; fileName: string },
+    onUploadProgress?: (percent: number) => void
+  ) => {
+    const formData = new FormData();
+    formData.append('file', params.file, params.fileName);
+    formData.append('clientUserId', params.clientUserId);
+    formData.append('role', params.role);
+    formData.append('fileName', params.fileName);
+    return api.post('/agents/kyc/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => {
+        if (onUploadProgress && e.total) {
+          onUploadProgress(Math.round((e.loaded / e.total) * 100));
+        }
+      },
+    });
+  },
+
+  verifyTempUploads: (tempIds: number[]) =>
+    api.get<{ valid: boolean; missing: number[] }>(
+      `/agents/kyc/temp-uploads/verify?tempIds=${tempIds.join(',')}`
+    ),
   runKyc: (body: { 
     clientUserId: string; 
     documentType: 'ID_CARD'|'DRIVER_LICENCE'|'PASSPORT'; 

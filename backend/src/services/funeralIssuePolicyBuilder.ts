@@ -343,18 +343,46 @@ export async function buildIssuePolicyPayload(params: {
   }
 
   // ── Banking — fixed product uses debit_order.* fields; TCS uses payment.* ──
-  const bankName: string = isFixed
-    ? (parseAnswer(answers['debit_order.bank']) || 'Nedbank')
-    : (parseAnswer(answers['payment.bank']) || '');
-  const accountNumber: string = isFixed
-    ? (parseAnswer(answers['debit_order.account_number']) || '')
-    : (parseAnswer(answers['payment.account_number']) || '');
-  const accountType: string = isFixed
-    ? (parseAnswer(answers['debit_order.account_type']) || 'current')
-    : (parseAnswer(answers['payment.account_type']) || 'current');
-  const branchCode: string = isFixed
-    ? (parseAnswer(answers['debit_order.branch']) || '')
-    : (parseAnswer(answers['payment.branch']) || '');
+  const rawBankName = isFixed
+    ? parseAnswer(answers['debit_order.bank'])
+    : parseAnswer(answers['payment.bank']);
+  if (isFixed && !rawBankName) {
+    const e: any = new Error('debit_order.bank is required for fixed funeral cover');
+    e.status = 400;
+    e.code = 'debit_order_bank_required';
+    throw e;
+  }
+  const bankName: string = rawBankName || '';
+  const rawAccountNumber = isFixed
+    ? parseAnswer(answers['debit_order.account_number'])
+    : parseAnswer(answers['payment.account_number']);
+  if (isFixed && !rawAccountNumber) {
+    const e: any = new Error('debit_order.account_number is required for fixed funeral cover');
+    e.status = 400;
+    e.code = 'debit_order_account_number_required';
+    throw e;
+  }
+  const accountNumber: string = rawAccountNumber || '';
+  const rawAccountType = isFixed
+    ? parseAnswer(answers['debit_order.account_type'])
+    : parseAnswer(answers['payment.account_type']);
+  if (isFixed && !rawAccountType) {
+    const e: any = new Error('debit_order.account_type is required for fixed funeral cover');
+    e.status = 400;
+    e.code = 'debit_order_account_type_required';
+    throw e;
+  }
+  const accountType: string = rawAccountType || 'current';
+  const rawBranchCode = isFixed
+    ? parseAnswer(answers['debit_order.branch'])
+    : parseAnswer(answers['payment.branch']);
+  if (isFixed && !rawBranchCode) {
+    const e: any = new Error('debit_order.branch is required for fixed funeral cover');
+    e.status = 400;
+    e.code = 'debit_order_branch_required';
+    throw e;
+  }
+  const branchCode: string = rawBranchCode || '';
 
   // ── Debit order ──
   const rawDeductionDate: string = String(

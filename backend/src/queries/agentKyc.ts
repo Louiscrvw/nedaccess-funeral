@@ -140,6 +140,18 @@ export async function verifyTempUploadBelongsToClient(tempId: number, userId: nu
 }
 
 /**
+ * Verify multiple temp uploads exist (for pre-flight check before advancing wizard step)
+ */
+export async function verifyTempUploadsByIds(tempIds: number[]): Promise<{ id: number }[]> {
+	if (tempIds.length === 0) return [];
+	const placeholders = tempIds.map((_, i) => `@${i}`).join(', ');
+	return runQuery<any>(
+		`SELECT id FROM kyc_documents WHERE id IN (${placeholders}) AND doc_key = 'temp_upload'`,
+		tempIds
+	);
+}
+
+/**
  * Delete all temp uploads for a client+role so a replacement becomes the sole entry
  */
 export async function deleteTempUploadsByUserAndRole(userId: number | string, role: string): Promise<void> {
