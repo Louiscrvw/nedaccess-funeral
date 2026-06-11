@@ -193,6 +193,24 @@
   },
   {
     "id": null,
+    "category": "bank_name",
+    "value": "Letshego",
+    "label": "Letshego",
+    "is_active": 1,
+    "sort_order": 6
+  },
+  {
+    "id": null,
+    "category": "bank_branch",
+    "value": "881001",
+    "label": "Letshego Universal (881001)",
+    "is_active": 1,
+    "sort_order": 1,
+    "parent_category": "bank_name",
+    "parent_value": "Letshego"
+  },
+  {
+    "id": null,
     "category": "debt_type",
     "value": "CREDIT_CARD",
     "label": "Credit Card",
