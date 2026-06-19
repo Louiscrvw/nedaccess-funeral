@@ -307,12 +307,17 @@ export async function getClientKycDocuments(clientUserId: number | string): Prom
 	return runQuery<any>(
 		`SELECT 
 			id,
-			doc_key as docKey,
+			CASE doc_key
+				WHEN 'kyc_id_front' THEN 'id_front'
+				WHEN 'kyc_id_back'  THEN 'id_back'
+				ELSE doc_key
+			END as docKey,
 			mime_type as mimeType,
 			size_bytes as sizeBytes,
 			created_at as createdAt
 		FROM kyc_documents
-		WHERE user_id = @0 AND doc_key IN ('id_front', 'id_back')
+		WHERE user_id = @0
+		  AND doc_key IN ('id_front', 'id_back', 'kyc_id_front', 'kyc_id_back')
 		ORDER BY created_at DESC`,
 		[clientUserId]
 	);
@@ -323,13 +328,15 @@ export async function getClientKycDocuments(clientUserId: number | string): Prom
  */
 export async function getClientKycDocumentContent(clientUserId: number | string, docKey: string): Promise<any[]> {
 	return runQuery<any>(
-		`SELECT 
+		`SELECT TOP 1
 			id,
 			doc_key as docKey,
 			file_content as fileContent,
 			mime_type as mimeType
 		FROM kyc_documents
-		WHERE user_id = @0 AND doc_key = @1`,
+		WHERE user_id = @0
+		  AND doc_key IN (@1, 'kyc_' + @1)
+		ORDER BY created_at DESC`,
 		[clientUserId, docKey]
 	);
 }

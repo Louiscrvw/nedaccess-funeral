@@ -12,11 +12,12 @@ import {
   Select, MenuItem, FormControl, InputLabel, CircularProgress, Alert,
   Avatar, Checkbox, FormControlLabel, Stack, Card, CardContent,
   CardHeader, IconButton, Tooltip, FormGroup, Switch,
+  LinearProgress, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions,
 } from '@mui/material';
 import {
   Edit as EditIcon, Save as SaveIcon, Cancel as CancelIcon,
   ArrowBack as ArrowBackIcon, CheckCircle, HourglassEmpty,
-  ReportProblem as ReportProblemIcon,
+  ReportProblem as ReportProblemIcon, CloudUpload as CloudUploadIcon,
 } from '@mui/icons-material';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -25,6 +26,7 @@ import { formatDateDMY } from '../lib/date';
 import AddressEntryStep, { type AddressData as ResidentialAddressFormData } from '../components/kyc/AddressEntryStep';
 import PostalAddressEntryStep, { type PostalAddressData } from '../components/kyc/PostalAddressEntryStep';
 import EmploymentEntryStep, { INCOME_SOURCE_OPTIONS, type EmploymentData as EmploymentFormData } from '../components/kyc/EmploymentEntryStep';
+import { DocumentPreview } from '../components/DocumentPreview';
 
 // ─── types ────────────────────────────────────────────────────────────────────
 interface ContactData {
@@ -270,6 +272,16 @@ export default function AgentClientKycDetailPage() {
     complianceDetails: string;
   }>({ hasMultipleCitizenships: false, isUsCitizen: false, hasForeignTaxObligations: false, complianceDetails: '' });
 
+  type DocSlot = 'id_front' | 'id_back';
+  const [docUploadState, setDocUploadState] = useState<Record<DocSlot, { uploading: boolean; progress: number; error: string | null }>>({
+    id_front: { uploading: false, progress: 0, error: null },
+    id_back:  { uploading: false, progress: 0, error: null },
+  });
+  const [docConfirmSlot, setDocConfirmSlot] = useState<DocSlot | null>(null);
+  const [pendingDocFile, setPendingDocFile] = useState<{ slot: DocSlot; file: File } | null>(null);
+  const idFrontInputRef = useRef<HTMLInputElement>(null);
+  const idBackInputRef = useRef<HTMLInputElement>(null);
+
   const { data: designationLookups = [] } = useQuery({
     queryKey: ['lookups', 'designation', 'agent-kyc-detail'],
     queryFn: async () => (await LookupsApi.list('designation')).data as Array<{ value: string; label: string }>,
@@ -367,6 +379,41 @@ export default function AgentClientKycDetailPage() {
   function cancelEdit() {
     setEditingSection(null);
     setSaveError(null);
+  }
+
+  function handleDocFileSelected(slot: DocSlot, file: File) {
+    const existingDoc = data?.documents.find(d => d.docKey === slot);
+    if (existingDoc) {
+      setPendingDocFile({ slot, file });
+      setDocConfirmSlot(slot);
+    } else {
+      void uploadDoc(slot, file);
+    }
+  }
+
+  async function uploadDoc(slot: DocSlot, file: File) {
+    if (!clientId || !data) return;
+    const role = slot === 'id_front' ? 'ID_FRONT' : 'ID_BACK';
+    setDocUploadState(prev => ({ ...prev, [slot]: { uploading: true, progress: 0, error: null } }));
+    try {
+      await AgentApi.replaceKycDocument(
+        { clientUserId: String(data.client.id), role: role as 'ID_FRONT' | 'ID_BACK', file, fileName: file.name },
+        (pct) => setDocUploadState(prev => ({ ...prev, [slot]: { ...prev[slot], progress: pct } }))
+      );
+      setDocUploadState(prev => ({ ...prev, [slot]: { uploading: false, progress: 100, error: null } }));
+      await load();
+    } catch (e: any) {
+      const msg = e?.response?.data?.message || 'Upload failed. Please try again.';
+      setDocUploadState(prev => ({ ...prev, [slot]: { uploading: false, progress: 0, error: msg } }));
+    }
+  }
+
+  function confirmDocReplace() {
+    if (!pendingDocFile) return;
+    const { slot, file } = pendingDocFile;
+    setDocConfirmSlot(null);
+    setPendingDocFile(null);
+    void uploadDoc(slot, file);
   }
 
   async function saveSection(section: string) {
@@ -706,41 +753,116 @@ export default function AgentClientKycDetailPage() {
 
         <Grid size={{ xs: 12, md: 6 }}>
 
-          <SectionCard title="ID Documents" icon={<span style={{ fontSize: 20 }}>📄</span>}>
-            {documents.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">No documents uploaded</Typography>
-            ) : (
-              <Stack spacing={2}>
-                {(['id_front', 'id_back'] as const).map(docKey => {
-                  const doc = documents.find(d => d.docKey === docKey);
-                  if (!doc) return null;
-                  return (
-                    <Box key={docKey}>
-                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
-                        {docKey === 'id_front' ? 'ID Front' : 'ID Back'} · {formatDateDMY(doc.capturedAt)}
+          <SectionCard
+            title="ID Documents"
+            icon={<span style={{ fontSize: 20 }}>📄</span>}
+            onEdit={() => startEdit('documents')}
+            editing={editingSection === 'documents'}
+            onSave={async () => setEditingSection(null)}
+            onCancel={cancelEdit}
+            saving={false}
+          >
+            {/* Hidden file inputs */}
+            <input
+              ref={idFrontInputRef}
+              type="file"
+              accept="image/jpeg,image/jpg,image/png,application/pdf"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleDocFileSelected('id_front', file);
+                e.target.value = '';
+              }}
+            />
+            <input
+              ref={idBackInputRef}
+              type="file"
+              accept="image/jpeg,image/jpg,image/png,application/pdf"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleDocFileSelected('id_back', file);
+                e.target.value = '';
+              }}
+            />
+
+            <Stack spacing={2}>
+              {(['id_front', 'id_back'] as const).map(docKey => {
+                const doc = documents.find(d => d.docKey === docKey);
+                const label = docKey === 'id_front' ? 'ID Front' : 'ID Back';
+                const inputRef = docKey === 'id_front' ? idFrontInputRef : idBackInputRef;
+                const uploadSt = docUploadState[docKey];
+
+                return (
+                  <Box key={docKey}>
+                    <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 0.5 }}>
+                      <Typography variant="caption" color="text.secondary">
+                        {label}{doc ? ` · ${formatDateDMY(doc.capturedAt)}` : ' · Not uploaded'}
                       </Typography>
-                      <Box
-                        component="img"
-                        src={docImageUrl(docKey)}
+                      {editingSection === 'documents' && (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          startIcon={<CloudUploadIcon fontSize="small" />}
+                          onClick={() => inputRef.current?.click()}
+                          disabled={uploadSt.uploading}
+                          sx={{ ml: 1, flexShrink: 0 }}
+                        >
+                          {doc ? 'Replace' : 'Upload'}
+                        </Button>
+                      )}
+                    </Stack>
+
+                    {uploadSt.uploading && (
+                      <LinearProgress variant="determinate" value={uploadSt.progress} sx={{ mb: 1, borderRadius: 1 }} />
+                    )}
+                    {uploadSt.error && (
+                      <Alert severity="error" sx={{ mb: 1 }} onClose={() => setDocUploadState(prev => ({ ...prev, [docKey]: { ...prev[docKey], error: null } }))}>
+                        {uploadSt.error}
+                      </Alert>
+                    )}
+
+                    {doc ? (
+                      <DocumentPreview
+                        preview={docImageUrl(docKey)}
+                        mimeType={doc.mimeType}
                         alt={docKey}
+                        maxHeight={200}
+                      />
+                    ) : (
+                      <Box
                         sx={{
                           width: '100%',
-                          maxHeight: 200,
-                          objectFit: 'contain',
+                          height: 80,
                           borderRadius: 1,
-                          border: '1px solid',
+                          border: '1px dashed',
                           borderColor: 'divider',
-                          bgcolor: 'grey.50',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
                         }}
-                        onError={(e: React.SyntheticEvent<HTMLImageElement>) => {
-                          e.currentTarget.style.display = 'none';
-                        }}
-                      />
-                    </Box>
-                  );
-                })}
-              </Stack>
-            )}
+                      >
+                        <Typography variant="caption" color="text.secondary">No document</Typography>
+                      </Box>
+                    )}
+                  </Box>
+                );
+              })}
+            </Stack>
+
+            {/* Replace document confirmation dialog */}
+            <Dialog open={docConfirmSlot !== null} onClose={() => { setDocConfirmSlot(null); setPendingDocFile(null); }} maxWidth="xs" fullWidth>
+              <DialogTitle>Replace {docConfirmSlot === 'id_front' ? 'ID Front' : 'ID Back'}?</DialogTitle>
+              <DialogContent>
+                <DialogContentText>
+                  This will permanently replace the existing document. The KYC status will remain unchanged.
+                </DialogContentText>
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={() => { setDocConfirmSlot(null); setPendingDocFile(null); }}>Cancel</Button>
+                <Button onClick={confirmDocReplace} variant="contained" color="primary">Replace</Button>
+              </DialogActions>
+            </Dialog>
           </SectionCard>
 
           <SectionCard

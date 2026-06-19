@@ -949,7 +949,7 @@ router.get('/agents/kyc/temp-uploads/verify', requireAuth, requireRole('agent', 
 
   try {
     const found = await QAgentKyc.verifyTempUploadsByIds(tempIds);
-    const foundIds = new Set(found.map((r: any) => r.id));
+    const foundIds = new Set(found.map((r: any) => Number(r.id)));
     const missing = tempIds.filter(id => !foundIds.has(id));
     return res.json({ valid: missing.length === 0, missing });
   } catch (err) {
@@ -1258,11 +1258,132 @@ router.get('/agents/kyc/documents/:clientUserId/:docKey/view', requireAuth, requ
       return res.status(404).json({ error: 'document_content_not_found' });
     }
     
+    const ext = doc.mimeType === 'application/pdf' ? 'pdf'
+      : doc.mimeType === 'image/png' ? 'png'
+      : 'jpg';
     res.setHeader('Content-Type', doc.mimeType);
-    res.setHeader('Content-Disposition', `inline; filename="${docKey}.jpg"`);
+    res.setHeader('Content-Disposition', `inline; filename="${docKey}.${ext}"`);
     return res.send(fileContent);
   } catch (error) {
     logger.error('Error fetching document for viewing', { err: error, userId: req.user?.id, path: req.path });
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// POST /agents/kyc/replace-document - Replace a finalized id_front or id_back document on a PASSED/PENDING_REVIEW KYC
+// Unlike /agents/kyc/upload (which stores a temp blob for the wizard flow), this endpoint directly
+// replaces the persisted document attached to an existing KYC session without changing KYC status.
+const replaceDocumentFieldsSchema = z.object({
+  clientUserId: z.string().min(1),
+  role: z.enum(['ID_FRONT', 'ID_BACK']),
+  fileName: z.string().min(1),
+});
+
+router.post('/agents/kyc/replace-document', requireAuth, requireRole('agent', 'admin'), kycUpload.single('file'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'file_required', message: 'No file was included in the upload.' });
+
+  const parse = replaceDocumentFieldsSchema.safeParse(req.body);
+  if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
+
+  const { clientUserId, role, fileName } = parse.data;
+  const fileBuffer: Buffer = req.file.buffer;
+  const mimeType = req.file.mimetype;
+  const sizeBytes = fileBuffer.length;
+
+  const allowedMimeTypes = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+  if (!allowedMimeTypes.includes(mimeType.toLowerCase())) {
+    return res.status(400).json({ error: 'invalid_file_type', message: 'Only JPEG, PNG, and PDF files are supported.' });
+  }
+
+  try {
+    const agentId = req.user?.id;
+    if (!agentId) return res.status(401).json({ error: 'unauthorized' });
+
+    const maxBytes = 10 * 1024 * 1024;
+    if (sizeBytes > maxBytes) {
+      return res.status(400).json({ error: 'file_too_large', message: 'File size exceeds 10MB limit' });
+    }
+
+    const sanitizedName = sanitizeFilename(fileName);
+
+    const fileTypeValidation = await validateFileType(fileBuffer, mimeType, sanitizedName);
+    if (!fileTypeValidation.isValid) {
+      return res.status(400).json({ error: 'invalid_file_type', message: 'File type validation failed', details: fileTypeValidation.errors });
+    }
+
+    const { validateFileFormatForTextract } = await import('../utils/fileFormatValidator');
+    const textractValidation = validateFileFormatForTextract(fileBuffer, fileTypeValidation.detectedMime!);
+    if (!textractValidation.isValid) {
+      return res.status(400).json({ error: textractValidation.error || 'unsupported_format', message: textractValidation.suggestion || 'This file format is not supported.' });
+    }
+
+    const contentScan = scanFileContent(fileBuffer, fileTypeValidation.detectedMime!);
+    if (contentScan.isDangerous) {
+      return res.status(400).json({ error: 'dangerous_content', message: 'File contains potentially dangerous content.' });
+    }
+
+    // Verify client belongs to this agent
+    const clientCheckRows = await QUsers.getUserById(Number(clientUserId));
+    if (!clientCheckRows.length) return res.status(404).json({ error: 'client_not_found' });
+
+    const clientRow = clientCheckRows[0];
+    if (clientRow.onboarded_by_agent_id !== null && String(clientRow.onboarded_by_agent_id) !== String(agentId)) {
+      return res.status(403).json({ error: 'client_belongs_to_another_agent' });
+    }
+
+    // Require an existing PASSED KYC session (with document FK columns)
+    const passedSessionRows = await QKycSessions.getLatestPassedKycSession(clientUserId);
+    if (!passedSessionRows || !passedSessionRows.length) {
+      return res.status(409).json({ error: 'no_passed_kyc_session', message: 'Client does not have a passed KYC session. Use the KYC wizard to run KYC first.' });
+    }
+    const passedSessionId = passedSessionRows[0].id;
+    const sessionWithDocsRows = await QKycSessions.getKycSessionWithDocuments(passedSessionId);
+    if (!sessionWithDocsRows || !sessionWithDocsRows.length) {
+      return res.status(500).json({ error: 'internal_error' });
+    }
+    const session = sessionWithDocsRows[0];
+    const docKeyFromRole = role === 'ID_FRONT' ? 'id_front' : 'id_back';
+    const sessionFkColumn = role === 'ID_FRONT' ? 'id_front_doc_id' : 'id_back_doc_id';
+
+    const trustedMimeType = fileTypeValidation.detectedMime!;
+
+    // NULL out the session FK and delete the existing document for this slot
+    const existingDocId = session[sessionFkColumn] ? Number(session[sessionFkColumn]) : null;
+    if (existingDocId) {
+      await QKycSessions.clearKycSessionDocumentReference(passedSessionId, sessionFkColumn as any, existingDocId);
+      await QKycDocuments.deleteKycDocumentsByIds([existingDocId]);
+    }
+
+    // Insert the replacement document with the correct finalized doc_key
+    const insertResult = await QKycDocuments.insertKycDocumentWithContent({
+      userId: clientUserId,
+      docKey: docKeyFromRole,
+      filePath: '',
+      fileContent: fileBuffer,
+      mimeType: trustedMimeType,
+      sizeBytes,
+      captureMetadata: JSON.stringify({ role, replacedAt: new Date().toISOString() }),
+    });
+    const newDocId = insertResult[0]?.id;
+
+    // Update the session FK to point to the new document
+    await QKycSessions.updateKycSessionAttachDocument(session.id, sessionFkColumn, newDocId);
+
+    await audit({
+      actorId: String(agentId),
+      action: 'agent.kyc.document.replaced',
+      resourceType: 'kyc_document',
+      resourceId: String(newDocId),
+      applicationId: null,
+      ip: req.ip || null,
+      meta: { clientUserId, role, docKey: docKeyFromRole, newDocumentId: newDocId, sessionId: session.id },
+    });
+
+    logger.debug('AGENT_KYC_REPLACE_DOCUMENT: document replaced', { agentId, clientUserId, role, newDocId });
+
+    return res.json({ success: true, documentId: newDocId });
+  } catch (error) {
+    logger.error('Error replacing KYC document', { err: error, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'internal_error' });
   }
 });
