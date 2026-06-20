@@ -70,6 +70,15 @@ export interface UseFuneralApiReturn {
   funeralQuoteIsTimeout: boolean;
   retryQuote: () => void;
 
+  // Stale dependants cover gate (funeral_cover_tcs only)
+  dependantsCoverStale: boolean;
+  revalidateDependants: () => Promise<void>;
+  revalidateDependantsLoading: boolean;
+  // Cover amount at which dependants were last validated (the "old" amount before the change)
+  dependantsCoverSnapshot: number | null;
+  // Per-row errors from the last revalidateDependants() call — shown inside the stale banner
+  revalidationErrors: string[];
+
   // CIS check (funeral_fixed only)
   cisCheckLoading: boolean;
   cisCheckPassed: boolean;
@@ -102,11 +111,14 @@ export interface UseFuneralApiReturn {
   FUNERAL_EDUCATION_CONSENT_KEY: string;
   FUNERAL_EDUCATION_CONSENT_AT_KEY: string;
 
-  // Async validation called on "Add Dependant" press before committing the row
+  // Async validation called on "Add Dependant" press before committing the row.
+  // Pass skipSnapshot=true when calling in a batch (revalidateDependants) to
+  // prevent the snapshot from updating mid-loop and prematurely clearing the stale flag.
   validateDependantRow: (
     row: Record<string, any>,
     existingRows: Record<string, any>[],
     editIndex?: number | null,
+    skipSnapshot?: boolean,
   ) => Promise<string | null>;
 
   // Fetches valid relationship types from Nedbank for a given category + DOB + gender.
@@ -239,9 +251,6 @@ export function useFuneralApi({
   const [funeralPolicySections, setFuneralPolicySections] = useState<any[] | null>(null);
   const [funeralMaxDependents, setFuneralMaxDependents] = useState<number | null>(null);
   const [funeralMaxDependentsLoading, setFuneralMaxDependentsLoading] = useState<boolean>(false);
-  const [funeralRejectionReasons, setFuneralRejectionReasons] = useState<
-    Array<{ code: string; description: string }> | null
-  >(null);
   const [funeralEducation, setFuneralEducation] = useState<any | null>(null);
   const [funeralEducationLoading, setFuneralEducationLoading] = useState<boolean>(false);
   const [funeralDependentErrors, setFuneralDependentErrors] = useState<string[]>([]);
@@ -274,6 +283,12 @@ export function useFuneralApi({
   const [familyPackageCoverRange, setFamilyPackageCoverRange] = useState<{ min: number; max: number } | null>(null);
   const [familyPackageCoverRangeLoading, setFamilyPackageCoverRangeLoading] = useState<boolean>(false);
   const [isPolicyIssuing, setIsPolicyIssuing] = useState<boolean>(false);
+
+  // Stale dependants cover gate
+  const coverAmountSnapshotRef = useRef<number | null>(null);
+  const [dependantsCoverStale, setDependantsCoverStale] = useState<boolean>(false);
+  const [revalidateDependantsLoading, setRevalidateDependantsLoading] = useState<boolean>(false);
+  const [revalidationErrors, setRevalidationErrors] = useState<string[]>([]);
 
   const { showError: showToastError } = useNotificationHelpers();
 
@@ -658,26 +673,42 @@ export function useFuneralApi({
     debouncedCoverAmount,
   ]);
 
-  // ── 3c. RejectionReasons — lazy, on demand ───────────────────────────────
-  const fetchRejectionReasonsIfNeeded = useCallback(async () => {
-    if (funeralRejectionReasons) return funeralRejectionReasons;
-    try {
-      const { data } = await FuneralApi.rejectionReasons('1');
-      if (data?.rejectionReasons) {
-        setFuneralRejectionReasons(data.rejectionReasons);
-        return data.rejectionReasons as Array<{ code: string; description: string }>;
-      }
-    } catch { /* non-blocking */ }
-    return null;
-  }, [funeralRejectionReasons]);
-
-
   // ── retryConsumerCoverCheck ──────────────────────────────────────────────
   const retryConsumerCoverCheck = useCallback(() => {
     consumerCoverFetchedRef.current = null;
     setConsumerCoverCheckError(null);
     setConsumerCoverConstraints(null);
   }, []);
+
+  // ── Stale dependants cover detection (funeral_cover_tcs only) ───────────
+  // Fires whenever the debounced cover amount changes or the dependants list
+  // changes. If dependants exist and the current cover amount no longer matches
+  // the amount at which they were last validated, raise the stale flag.
+  useEffect(() => {
+    if (!active || pk !== 'funeral_cover_tcs') return;
+    const coverPlan = formData?.['setup_plan.cover_plan'] as string | undefined;
+    if (coverPlan === 'dependants_only') return;
+
+    const regularRows = sectionDataMap?.['dependants'] ?? sectionDataMap?.['children'] ?? [];
+    const familyMembers = (sectionDataMap?.['family_packages'] ?? []).flatMap((p: any) => p?.members ?? []);
+    const totalDeps = regularRows.length + familyMembers.length;
+
+    if (totalDeps === 0) {
+      setDependantsCoverStale(false);
+      coverAmountSnapshotRef.current = null;
+      return;
+    }
+
+    if (coverAmountSnapshotRef.current === null) return; // no validated snapshot yet
+
+    setDependantsCoverStale(debouncedCoverAmount !== coverAmountSnapshotRef.current);
+  }, [
+    debouncedCoverAmount,
+    sectionDataMap,
+    active,
+    pk,
+    formData?.['setup_plan.cover_plan'],
+  ]);
 
   // ── retryFixedSectionCheck ───────────────────────────────────────────────
   const retryFixedSectionCheck = useCallback(() => {
@@ -849,6 +880,7 @@ export function useFuneralApi({
     row: Record<string, any>,
     existingRows: Record<string, any>[],
     editIndex: number | null = null,
+    skipSnapshot: boolean = false,
   ): Promise<string | null> => {
     if (!active) return null;
 
@@ -994,6 +1026,13 @@ export function useFuneralApi({
         return `This dependant already has N$${consumerCoverData.existingAmount.toLocaleString()} cover. Maximum additional cover allowed is N$${consumerCoverData.allowedAmount.toLocaleString()}.`;
       }
 
+      // Snapshot the current main cover amount so the stale-detection effect
+      // knows the cover amount at which this row was last validated.
+      // Skipped when called in batch from revalidateDependants (caller updates snapshot after all pass).
+      if (!skipSnapshot) {
+        coverAmountSnapshotRef.current = mmCoverAmount;
+      }
+
       return null;
     } catch (err: any) {
       // Surface Nedbank upstream errors so the add is blocked with a meaningful message
@@ -1007,6 +1046,56 @@ export function useFuneralApi({
       return null;
     }
   }, [active, pk, epcProductId, formData, mapRowCategoryToNedbank, ageFromDob, mapGenderFieldToNedbankCode]);
+
+  // ── revalidateDependants ─────────────────────────────────────────────────
+  // Called by the "Re-validate Dependants" button in the stale-cover banner.
+  // Re-runs validateDependantRow for every existing regular dependant and family
+  // package member against the current main cover amount. If all pass, the
+  // snapshot is updated and the stale flag is cleared. If any fail, per-row
+  // errors are written to funeralDependentErrors for display.
+  const revalidateDependants = useCallback(async (): Promise<void> => {
+    setRevalidateDependantsLoading(true);
+    setRevalidationErrors([]);
+
+    const regularRows: Record<string, any>[] =
+      sectionDataMap?.['dependants'] ?? sectionDataMap?.['children'] ?? [];
+    const familyRows: Record<string, any>[] =
+      (sectionDataMap?.['family_packages'] ?? []).flatMap((p: any) => p?.members ?? []);
+    const allRows = [...regularRows, ...familyRows];
+
+    const buildErrorEntry = (row: Record<string, any>, err: string): string => {
+      const name = [row?.first_name, row?.last_name].filter(Boolean).join(' ') || 'Dependant';
+      const currentCover = Number(row?.cover_amount ?? 0);
+      const coverNote = currentCover > 0
+        ? ` (current cover: N$${currentCover.toLocaleString()})`
+        : '';
+      return `${name}${coverNote} — ${err}`;
+    };
+
+    const errors: string[] = [];
+    // Regular rows: pass editIndex=i so the duplicate-ID check skips the row itself
+    for (let i = 0; i < regularRows.length; i++) {
+      const row = regularRows[i];
+      const err = await validateDependantRow(row, regularRows, i, true);
+      if (err) errors.push(buildErrorEntry(row, err));
+    }
+    // Family package members: not part of the regular duplicate pool, editIndex=null is fine
+    for (const row of familyRows) {
+      const err = await validateDependantRow(row, regularRows, null, true);
+      if (err) errors.push(buildErrorEntry(row, err));
+    }
+
+    if (errors.length === 0) {
+      // All rows valid — update snapshot to current cover and clear stale flag
+      coverAmountSnapshotRef.current = debouncedCoverAmount;
+      setDependantsCoverStale(false);
+      setRevalidationErrors([]);
+    } else {
+      setRevalidationErrors(errors);
+    }
+
+    setRevalidateDependantsLoading(false);
+  }, [sectionDataMap, validateDependantRow, debouncedCoverAmount]);
 
   // ── issueFuneralPolicy ───────────────────────────────────────────────────
   const issueFuneralPolicy = useCallback(async (): Promise<boolean> => {
@@ -1027,11 +1116,7 @@ export function useFuneralApi({
       }
 
       if (policyData?.status === 'REJECTED') {
-        const reasonCode = policyData.rejectionReasonCode;
-        const reasons = await fetchRejectionReasonsIfNeeded();
-        const matchedReason = reasons?.find((r: any) => r.code === reasonCode);
         const reasonText =
-          matchedReason?.description ||
           policyData.rejectionReasonDescription ||
           'The policy could not be issued. Please review the application details.';
         showError('Policy Rejected', reasonText);
@@ -1068,7 +1153,7 @@ export function useFuneralApi({
       setIsPolicyIssuing(false);
     }
     return true;
-  }, [active, applicationId, epcProductId, fetchRejectionReasonsIfNeeded, showError]);
+  }, [active, applicationId, epcProductId, showError]);
 
   // ── Reset quote state when leaving review_quote ──
   // Ensures every re-entry triggers a fresh API call and clears any prior error.
@@ -1221,5 +1306,10 @@ export function useFuneralApi({
     trackFuneralConsent,
     issueFuneralPolicy,
     isPolicyIssuing,
+    dependantsCoverStale,
+    revalidateDependants,
+    revalidateDependantsLoading,
+    dependantsCoverSnapshot: coverAmountSnapshotRef.current,
+    revalidationErrors,
   };
 }

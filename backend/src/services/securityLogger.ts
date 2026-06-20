@@ -44,6 +44,9 @@ export enum SecurityEventType {
   // Rate Limiting Events
   RATE_LIMIT_EXCEEDED = 'rate_limit.exceeded',
   
+  // Admin Audit Events
+  ADMIN_CLIENT_VIEW = 'admin.client.view',
+
   // Suspicious Activity Events
   MULTIPLE_FAILED_LOGINS = 'suspicious.multiple_failed_logins',
   UNUSUAL_ACCESS_PATTERN = 'suspicious.unusual_access',

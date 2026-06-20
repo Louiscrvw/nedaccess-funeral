@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
-import { 
+import {
 	users as QUsers,
 	userProfiles as QUserProfiles,
 	identities as QIdentities,
@@ -9,6 +9,8 @@ import {
 	addresses as QAddresses,
 	employmentDetails as QEmploymentDetails,
 	userProductAccess as QUserProductAccess,
+	agentGroups as QAgentGroups,
+	adminCapabilities as QAdminCapabilities,
 } from '../queries';
 import { createOrUpdateIdentity } from '../services/identityService';
 import { upsertContactDetails } from '../services/contactService';
@@ -59,6 +61,28 @@ router.get('/profile', requireAuth, async (req, res) => {
       authorizedProductKeys = products.map((p) => p.key_slug);
     }
 
+    // For agents: resolve group claims so the frontend can gate product UI.
+    let agentGroupId: string | null = null;
+    let agentGroupActive: boolean | null = null;
+    let allowedProductSlugs: string[] | null = null;
+    if (roles.includes('agent')) {
+      const groupRows = await QAgentGroups.getGroupClaimsForUser(uid);
+      if (groupRows.length > 0 && groupRows[0]) {
+        agentGroupId = String(groupRows[0].group_id);
+        agentGroupActive = Boolean(groupRows[0].is_active);
+        allowedProductSlugs = [...new Set(groupRows.map((r) => r.key_slug))];
+      } else {
+        agentGroupActive = false;
+        allowedProductSlugs = [];
+      }
+    }
+
+    // For admins (non-super_admin): expose granted capability slugs.
+    let adminCapabilities: string[] | null = null;
+    if (roles.includes('admin') && !roles.includes('super_admin')) {
+      adminCapabilities = await QAdminCapabilities.getCapabilitiesForUser(uid);
+    }
+
     await audit({
       actorId: String(req.user!.id),
       action: 'profile.view',
@@ -74,6 +98,10 @@ router.get('/profile', requireAuth, async (req, res) => {
       cellPhone: u?.cell_phone || null,
       roles, // Include roles so user maintains their role after hard refresh
       authorizedProductKeys,
+      agentGroupId,
+      agentGroupActive,
+      allowedProductSlugs,
+      adminCapabilities,
       profile: p || null,
       passwordResetRequired,
     });

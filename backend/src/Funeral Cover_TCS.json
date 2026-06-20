@@ -183,7 +183,16 @@
           "agentLabel": "Relationship to client",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "dependant_category_full"
+          "optionsCategory": "dependant_category_full",
+          "restrictedOptionsCategory": "dependant_category_restricted"
+        },
+        {
+          "key": "id_number",
+          "label": "ID / Passport / Birth Certificate number",
+          "type": "text",
+          "required": true,
+          "minLength": 5,
+          "maxLength": 11
         },
         {
           "key": "date_of_birth",
@@ -199,14 +208,6 @@
           "required": true,
           "optionsCategory": "gender_funeral",
           "helperText": "Required for Nedbank dependant validation (used to populate the relationship list)."
-        },
-        {
-          "key": "id_number",
-          "label": "ID / Passport / Birth Certificate number",
-          "type": "text",
-          "required": true,
-          "minLength": 5,
-          "maxLength": 11
         },
         {
           "key": "title",
@@ -477,7 +478,8 @@
       "description": "The payout will go to your nominated beneficiary on death. Beneficiaries must be 18 years and older.",
       "visibleWhen": {
         "all": [
-          { "fieldKey": "review_quote.accept_tcs", "operator": "eq", "value": true }
+          { "fieldKey": "review_quote.accept_tcs", "operator": "eq", "value": true },
+          { "fieldKey": "setup_plan.cover_plan", "operator": "in", "value": ["myself", "myself_and_dependants"] }
         ]
       },
       "fields": [
@@ -527,7 +529,7 @@
           "label": "Relationship to beneficiary",
           "type": "dropdown",
           "required": true,
-          "optionsCategory": "dependant_category_restricted"
+          "optionsCategory": "dependant_category_full"
         }
       ]
     },

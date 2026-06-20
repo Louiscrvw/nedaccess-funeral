@@ -11,6 +11,7 @@ import CloudUploadIcon from '@mui/icons-material/CloudUpload';
 import DownloadIcon from '@mui/icons-material/Download';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import ManageAccountsIcon from '@mui/icons-material/ManageAccounts';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import LockResetIcon from '@mui/icons-material/LockReset';
 import LockOpenIcon from '@mui/icons-material/LockOpen';
 import BlockIcon from '@mui/icons-material/Block';
@@ -730,6 +731,19 @@ export default function UsersPage() {
           transformOrigin={{ horizontal: 'right', vertical: 'top' }}
           anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
         >
+          <MenuItem
+            onClick={() => {
+              if (!actionMenu) return;
+              navigate(`/admin/users/${actionMenu.user.id}`);
+              setActionMenu(null);
+            }}
+          >
+            <ListItemIcon><OpenInNewIcon fontSize="small" /></ListItemIcon>
+            <ListItemText>View Details</ListItemText>
+          </MenuItem>
+
+          <Divider />
+
           <MenuItem
             onClick={async () => {
               if (!actionMenu) return;

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { audit } from '../services/audit';
-import { users as QUsers, applications as QApplications } from '../queries';
+import { users as QUsers, applications as QApplications, kycSessions as QKycSessions } from '../queries';
 
 const router = Router();
 
@@ -255,6 +255,53 @@ router.delete('/agent-clients/:id', requireAuth, requireRole('agent', 'admin'), 
     return res.json({ success: true, message: 'Client unlinked from agent' });
   } catch (error) {
     console.error('Error unlinking agent client:', error);
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// POST /agent-clients/:id/reset-kyc - Reset all KYC data for a client so the agent can restart the wizard
+router.post('/agent-clients/:id/reset-kyc', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
+  const clientId = req.params.id;
+
+  try {
+    const agentId = req.user!.id;
+
+    // Verify client belongs to this agent
+    const existing = await QUsers.verifyClientBelongsToAgent(String(clientId), String(agentId));
+    if (!existing || existing.length === 0) {
+      return res.status(404).json({ error: 'client_not_found' });
+    }
+
+    // Block if client has any active (non-terminal) applications
+    const allApps = await QApplications.getApplicationsByClientId(String(agentId), String(clientId));
+    const terminalStates = ['COMPLETED', 'CANCELLED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'DISBURSEMENT', 'ONBOARDED'];
+    const activeApps = allApps.filter((app: any) => {
+      const state = app.current_state || app.status;
+      return state && !terminalStates.includes(state);
+    });
+
+    if (activeApps.length > 0) {
+      return res.status(409).json({
+        error: 'client_has_active_applications',
+        message: 'Cannot reset KYC — client has active applications that must be cancelled first',
+      });
+    }
+
+    await QKycSessions.resetKycForUser(String(clientId));
+
+    await audit({
+      actorId: String(agentId),
+      action: 'agent.client.kyc.reset',
+      resourceType: 'user',
+      resourceId: String(clientId),
+      applicationId: null,
+      ip: req.ip || null,
+      meta: {},
+    });
+
+    return res.json({ success: true });
+  } catch (error) {
+    console.error('Error resetting client KYC:', error);
     return res.status(500).json({ error: 'internal_error' });
   }
 });

@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo, useRef, type ChangeEvent, type ReactNode } from 'react';
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef, type ChangeEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, useFieldArray, FormProvider, Controller } from 'react-hook-form';
@@ -1004,7 +1005,8 @@ function RepeaterEditor({
                 if (!visible) return null;
 
                 return (
-                  <Box key={field.key}>
+                  <Fragment key={field.key}>
+                  <Box>
                     {field.type === 'text' && (
                       <Controller
                         name={fieldPath}
@@ -1231,52 +1233,52 @@ function RepeaterEditor({
                       />
                     )}
                   </Box>
+                  {/* Dynamic relationship type dropdown — rendered immediately after gender */}
+                  {field.key === 'gender' && onFetchRelationTypes && (
+                    <Box>
+                      <FormControl fullWidth>
+                        <InputLabel>Relationship type *</InputLabel>
+                        <Select
+                          value={watch(`${sectionKey}Editor.relationship_code`) || ''}
+                          label="Relationship type *"
+                          disabled={relationTypeLoading || relationTypeOptions.length === 0}
+                          onChange={(e) => {
+                            const code = e.target.value as string;
+                            const found = relationTypeOptions.find((o) => o.code === code);
+                            setValue(`${sectionKey}Editor.relationship_code`, code);
+                            setValue(`${sectionKey}Editor.relationship_description`, found?.description || '');
+                          }}
+                        >
+                          {relationTypeOptions.map((opt) => (
+                            <MenuItem key={opt.code} value={opt.code}>
+                              {opt.description}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                      {relationTypeLoading && (
+                        <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
+                          <CircularProgress size={14} />
+                          <Typography variant="caption" color="text.secondary">
+                            Loading relationship types from Nedbank...
+                          </Typography>
+                        </Stack>
+                      )}
+                      {!relationTypeLoading && relationTypeError && (
+                        <Typography variant="caption" color="error.main" sx={{ mt: 0.5, display: 'block' }}>
+                          {relationTypeError}
+                        </Typography>
+                      )}
+                      {!relationTypeLoading && !relationTypeError && watchedCategory && watchedDob && watchedGender && relationTypeOptions.length === 0 && (
+                        <Typography variant="caption" color="warning.main" sx={{ mt: 0.5, display: 'block' }}>
+                          No relationship types available for this combination.
+                        </Typography>
+                      )}
+                    </Box>
+                  )}
+                  </Fragment>
                 );
               })}
-              
-              {/* Dynamic relationship type dropdown — funeral products only */}
-              {onFetchRelationTypes && (
-                <Box>
-                  <FormControl fullWidth>
-                    <InputLabel>Relationship type *</InputLabel>
-                    <Select
-                      value={watch(`${sectionKey}Editor.relationship_code`) || ''}
-                      label="Relationship type *"
-                      disabled={relationTypeLoading || relationTypeOptions.length === 0}
-                      onChange={(e) => {
-                        const code = e.target.value as string;
-                        const found = relationTypeOptions.find((o) => o.code === code);
-                        setValue(`${sectionKey}Editor.relationship_code`, code);
-                        setValue(`${sectionKey}Editor.relationship_description`, found?.description || '');
-                      }}
-                    >
-                      {relationTypeOptions.map((opt) => (
-                        <MenuItem key={opt.code} value={opt.code}>
-                          {opt.description}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                  {relationTypeLoading && (
-                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
-                      <CircularProgress size={14} />
-                      <Typography variant="caption" color="text.secondary">
-                        Loading relationship types from Nedbank...
-                      </Typography>
-                    </Stack>
-                  )}
-                  {!relationTypeLoading && relationTypeError && (
-                    <Typography variant="caption" color="error.main" sx={{ mt: 0.5, display: 'block' }}>
-                      {relationTypeError}
-                    </Typography>
-                  )}
-                  {!relationTypeLoading && !relationTypeError && watchedCategory && watchedDob && watchedGender && relationTypeOptions.length === 0 && (
-                    <Typography variant="caption" color="warning.main" sx={{ mt: 0.5, display: 'block' }}>
-                      No relationship types available for this combination.
-                    </Typography>
-                  )}
-                </Box>
-              )}
 
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                 <Button 
@@ -2013,6 +2015,8 @@ export function UnifiedApplicationFormPage() {
   
   // Track manually edited DOB fields to prevent overwriting user changes
   const [manuallyEditedFields, setManuallyEditedFields] = useState<Set<string>>(new Set());
+  const [justSaved, setJustSaved] = useState(false);
+  const justSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 
   // Format a readable label for client options
@@ -2910,21 +2914,26 @@ export function UnifiedApplicationFormPage() {
 
   // When in agent mode, swap any field's optionsCategory with its agentOptionsCategory
   // so agents see labels appropriate for their context (e.g. "Main member only" vs "Myself").
+  // When cover_plan is dependants_only, swap any field's optionsCategory with its
+  // restrictedOptionsCategory to limit relationship types to the permitted set.
+  const isDependantsOnly = formData?.['setup_plan.cover_plan'] === 'dependants_only';
+
   const resolvedFormSchema = useMemo(() => {
-    if (!formSchema || !isAgentMode) return formSchema;
+    if (!formSchema || (!isAgentMode && !isDependantsOnly)) return formSchema;
     const swapOptions = (node: any): any => {
       if (Array.isArray(node)) return node.map(swapOptions);
       if (node && typeof node === 'object') {
         const out: Record<string, any> = {};
         for (const k of Object.keys(node)) out[k] = swapOptions(node[k]);
-        if (out.agentOptionsCategory) out.optionsCategory = out.agentOptionsCategory;
-        if (out.agentLabel) out.label = out.agentLabel;
+        if (isAgentMode && out.agentOptionsCategory) out.optionsCategory = out.agentOptionsCategory;
+        if (isAgentMode && out.agentLabel) out.label = out.agentLabel;
+        if (isDependantsOnly && out.restrictedOptionsCategory) out.optionsCategory = out.restrictedOptionsCategory;
         return out;
       }
       return node;
     };
     return swapOptions(formSchema);
-  }, [formSchema, isAgentMode]);
+  }, [formSchema, isAgentMode, isDependantsOnly]);
 
   // Conditional visibility logic
   const { visibleSections, fieldVisibility, fieldsToClear } = useFormVisibility({
@@ -3124,6 +3133,11 @@ export function UnifiedApplicationFormPage() {
     trackFuneralConsent,
     issueFuneralPolicy,
     isPolicyIssuing,
+    dependantsCoverStale,
+    revalidateDependants,
+    revalidateDependantsLoading,
+    dependantsCoverSnapshot,
+    revalidationErrors,
   } = useFuneralApi({
     productKey,
     applicationId,
@@ -3493,6 +3507,9 @@ export function UnifiedApplicationFormPage() {
       });
       
       showSuccess('Draft Saved', message);
+      setJustSaved(true);
+      if (justSavedTimerRef.current) clearTimeout(justSavedTimerRef.current);
+      justSavedTimerRef.current = setTimeout(() => setJustSaved(false), 2500);
     },
     onError: (error: any) => {
       logger.error('AGENT_WIZARD', 'Failed to save draft', { error });
@@ -3625,10 +3642,18 @@ export function UnifiedApplicationFormPage() {
 
         if (isFixedProduct) {
           // ── Pre-creation eligibility gate (funeral_fixed) ─────────────────
-          // Run CIS check first, then section check sequentially.
-          // Only create the application if both pass.
+          // Run age check, CIS check, then section check sequentially.
+          // Only create the application if all three pass.
           setPreCreationError(null);
           setPreCreationChecking(true);
+          try {
+            await FuneralApi.ageCheck({ clientId: selectedClient.id, productKey: 'funeral_fixed' });
+          } catch (err: any) {
+            setPreCreationChecking(false);
+            const msg = err?.response?.data?.message || 'This client does not meet the age requirement (18–55 years) for this product.';
+            setPreCreationError(msg);
+            return;
+          }
           try {
             await FuneralApi.cisCheck({ clientId: selectedClient.id });
           } catch {
@@ -3761,6 +3786,14 @@ export function UnifiedApplicationFormPage() {
       }
     }
 
+    if (dependantsCoverStale) {
+      showWarning(
+        'Dependants Outdated',
+        'The main cover amount changed after dependants were added. Please go to the Dependants section and re-validate before generating a quote.',
+      );
+      return false;
+    }
+
     return true;
   };
 
@@ -3810,6 +3843,17 @@ export function UnifiedApplicationFormPage() {
     } finally {
       setIsDraftSaving(false);
     }
+  };
+
+  const handleSectionForward = async () => {
+    const nextIndex = Math.min(visibleSections.length - 1, currentSectionIndex + 1);
+    const nextSectionKey = visibleSections[nextIndex]?.key;
+    if (nextSectionKey === 'review_quote' && !validateBeforeReviewQuote()) return;
+    if (applicationId) {
+      try { await saveDraftMutation.mutateAsync(); } catch {}
+    }
+    setCurrentSectionIndex(nextIndex);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSubmit = () => {
@@ -4648,6 +4692,7 @@ export function UnifiedApplicationFormPage() {
                       if (funeralConsentGateActive && newValue > consentGateSectionIndex) return;
                       const reviewQuoteIndex = visibleSections.findIndex((s: any) => s.key === 'review_quote');
                       if (funeralQuoteGateActive && reviewQuoteIndex !== -1 && newValue > reviewQuoteIndex) return;
+                      if (dependantsCoverStale && reviewQuoteIndex !== -1 && newValue >= reviewQuoteIndex) return;
                       setCurrentSectionIndex(newValue);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
@@ -4864,6 +4909,45 @@ export function UnifiedApplicationFormPage() {
                             {currentSection.description}
                           </Typography>
                         )}
+                        {dependantsCoverStale && (existingPackages.flatMap((p: any) => p?.members ?? []).length > 0) && (() => {
+                          const newCover = Number(formData?.['setup_plan.self_cover_amount'] ?? 0);
+                          const oldCover = dependantsCoverSnapshot;
+                          const hasErrors = revalidationErrors.length > 0;
+                          return (
+                            <Alert
+                              severity={hasErrors ? 'error' : 'warning'}
+                              sx={{ mb: 2 }}
+                              action={
+                                <Button
+                                  size="small"
+                                  onClick={revalidateDependants}
+                                  disabled={revalidateDependantsLoading}
+                                  startIcon={revalidateDependantsLoading ? <CircularProgress size={14} /> : undefined}
+                                >
+                                  {revalidateDependantsLoading ? 'Checking…' : 'Re-validate'}
+                                </Button>
+                              }
+                            >
+                              {hasErrors ? (
+                                <>
+                                  <strong>{revalidationErrors.length} dependant{revalidationErrors.length !== 1 ? 's' : ''} {revalidationErrors.length !== 1 ? 'have' : 'has'} invalid cover</strong>
+                                  {newCover > 0 && <> for the new main cover of <strong>N${newCover.toLocaleString()}</strong></>}.
+                                  Edit each dependant listed below to correct their cover amount, then click <strong>Re-validate</strong>.
+                                  <Box sx={{ mt: 1 }}>
+                                    {revalidationErrors.map((err, i) => (
+                                      <Typography key={i} variant="body2" sx={{ fontWeight: 500 }}>• {err}</Typography>
+                                    ))}
+                                  </Box>
+                                </>
+                              ) : (
+                                <>
+                                  Main cover changed{oldCover ? <> from <strong>N${oldCover.toLocaleString()}</strong></> : ''}{newCover > 0 ? <> to <strong>N${newCover.toLocaleString()}</strong></> : ''}.
+                                  {' '}Dependant cover limits may have changed — click <strong>Re-validate</strong> to confirm all amounts are still valid.
+                                </>
+                              )}
+                            </Alert>
+                          );
+                        })()}
                         <FamilyPackageEditor
                           applicationId={applicationId!}
                           sectionKey={currentSection.key}
@@ -4934,6 +5018,45 @@ export function UnifiedApplicationFormPage() {
                             {currentSection.description}
                           </Typography>
                         )}
+                        {isFuneralDepRepeater && dependantsCoverStale && (() => {
+                          const newCover = Number(formData?.['setup_plan.self_cover_amount'] ?? 0);
+                          const oldCover = dependantsCoverSnapshot;
+                          const hasErrors = revalidationErrors.length > 0;
+                          return (
+                            <Alert
+                              severity={hasErrors ? 'error' : 'warning'}
+                              sx={{ mb: 2 }}
+                              action={
+                                <Button
+                                  size="small"
+                                  onClick={revalidateDependants}
+                                  disabled={revalidateDependantsLoading}
+                                  startIcon={revalidateDependantsLoading ? <CircularProgress size={14} /> : undefined}
+                                >
+                                  {revalidateDependantsLoading ? 'Checking…' : 'Re-validate'}
+                                </Button>
+                              }
+                            >
+                              {hasErrors ? (
+                                <>
+                                  <strong>{revalidationErrors.length} dependant{revalidationErrors.length !== 1 ? 's' : ''} {revalidationErrors.length !== 1 ? 'have' : 'has'} invalid cover</strong>
+                                  {newCover > 0 && <> for the new main cover of <strong>N${newCover.toLocaleString()}</strong></>}.
+                                  Edit each dependant listed below to correct their cover amount, then click <strong>Re-validate</strong>.
+                                  <Box sx={{ mt: 1 }}>
+                                    {revalidationErrors.map((err, i) => (
+                                      <Typography key={i} variant="body2" sx={{ fontWeight: 500 }}>• {err}</Typography>
+                                    ))}
+                                  </Box>
+                                </>
+                              ) : (
+                                <>
+                                  Main cover changed{oldCover ? <> from <strong>N${oldCover.toLocaleString()}</strong></> : ''}{newCover > 0 ? <> to <strong>N${newCover.toLocaleString()}</strong></> : ''}.
+                                  {' '}Dependant cover limits may have changed — click <strong>Re-validate</strong> to confirm all amounts are still valid.
+                                </>
+                              )}
+                            </Alert>
+                          );
+                        })()}
                         <RepeaterEditor
                           key={`${currentSection.key}-${JSON.stringify(sectionItems)}`}
                           applicationId={applicationId!}
@@ -5275,71 +5398,6 @@ export function UnifiedApplicationFormPage() {
                   );
                 })()}
 
-                {/* Section Navigation */}
-                <Stack 
-                  direction={{ xs: 'column', sm: 'row' }}
-                  justifyContent="space-between"
-                  alignItems={{ xs: 'stretch', sm: 'center' }}
-                  spacing={{ xs: 1.5, sm: 2 }}
-                  sx={{ mt: 3 }}
-                >
-                  <Button
-                    variant="outlined"
-                    onClick={() => {
-                      setCurrentSectionIndex(Math.max(0, currentSectionIndex - 1));
-                      // Scroll to top for better UX, especially on mobile
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    disabled={currentSectionIndex === 0}
-                    sx={{ 
-                      order: { xs: 1, sm: 0 },
-                      minHeight: { xs: 44, sm: 36 }
-                    }}
-                  >
-                    Previous Section
-                  </Button>
-                  
-                  <Typography 
-                    variant="body2" 
-                    color="text.secondary" 
-                    sx={{ 
-                      order: { xs: 0, sm: 1 },
-                      textAlign: 'center',
-                      py: { xs: 0.5, sm: 0 }
-                    }}
-                  >
-                    Section {currentSectionIndex + 1} of {visibleSections.length}
-                  </Typography>
-                  
-                  <Button
-                    variant="outlined"
-                    onClick={async () => {
-                      const nextIndex = Math.min(visibleSections.length - 1, currentSectionIndex + 1);
-                      const nextSectionKey = visibleSections[nextIndex]?.key;
-
-                      if (nextSectionKey === 'review_quote' && !validateBeforeReviewQuote()) {
-                        return;
-                      }
-
-                      // Auto-save on section advance
-                      if (applicationId) {
-                        try {
-                          await saveDraftMutation.mutateAsync();
-                        } catch {}
-                      }
-                      setCurrentSectionIndex(nextIndex);
-                      // Scroll to top for better UX, especially on mobile
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    disabled={funeralConsentGateActive || funeralQuoteGateActive || funeralCoverCheckGateActive || currentSectionIndex >= visibleSections.length - 1}
-                    sx={{ 
-                      order: { xs: 2, sm: 2 },
-                      minHeight: { xs: 44, sm: 36 }
-                    }}
-                  >
-                    Next Section
-                  </Button>
-                </Stack>
 
                 {/* Document Upload Section */}
                 {formSchema?.documents && formSchema.documents.length > 0 && (
@@ -5596,7 +5654,7 @@ export function UnifiedApplicationFormPage() {
     : ['Fill Application Form', 'Review & Submit']; // User mode: Always 2 steps
 
   return (
-    <Box sx={{ maxWidth: { xs: '100%', sm: 900, md: 1000 }, mx: 'auto', py: 3, px: { xs: 1, sm: 2, md: 3 } }}>
+    <Box sx={{ maxWidth: { xs: '100%', sm: 900, md: 1000 }, mx: 'auto', pt: 3, pb: 'calc(80px + env(safe-area-inset-bottom, 0px))', px: { xs: 1, sm: 2, md: 3 } }}>
         {/* Critical Data Loading Screen */}
         <NedAccessLoadingScreen
           open={isCriticalDataLoading}
@@ -5722,107 +5780,159 @@ export function UnifiedApplicationFormPage() {
           {getStepContent(activeStep)}
         </Paper>
 
-        {/* Navigation */}
-        <Paper sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
-          <Stack 
-            direction={{ xs: 'column', sm: 'row' }} 
-            justifyContent="space-between" 
-            alignItems={{ xs: 'stretch', sm: 'center' }}
-            spacing={{ xs: 1.5, sm: 0 }}
-          >
-            <Button
-              disabled={
-                (editMode ? activeStep <= 2 : activeStep === 0) ||
-                isDraftSaving ||
-                saveDraftMutation.isPending ||
-                createDraftMutation.isPending
-              }
-              onClick={handleBack}
-              variant="outlined"
-              sx={{ 
-                order: { xs: 1, sm: 0 },
-                minHeight: { xs: 44, sm: 36 }
+        {/* Sticky Navigation Bar — rendered via portal so it escapes ProtectedLayout stacking context */}
+        {createPortal((() => {
+          const isOnFormStep = activeStep === 2;
+          const isOnReviewStep = activeStep === 3;
+          const isLastStep = (editMode ? activeStep - 2 : activeStep) === steps.length - 1;
+          const isLastSection = currentSectionIndex >= visibleSections.length - 1;
+          const isSavingOrBusy = isDraftSaving || saveDraftMutation.isPending || createDraftMutation.isPending;
+          const currentSectionTitle = visibleSections[currentSectionIndex]?.title;
+
+          return (
+            <Paper
+              elevation={8}
+              sx={{
+                position: 'fixed',
+                bottom: 0,
+                left: 0,
+                right: 0,
+                zIndex: (t) => t.zIndex.modal - 1,
+                borderRadius: 0,
+                borderTop: '1px solid',
+                borderColor: 'divider',
+                bgcolor: 'background.paper',
+                px: { xs: 2, sm: 3 },
+                pt: { xs: 1, sm: 1.25 },
+                pb: 'max(env(safe-area-inset-bottom, 0px), 8px)',
               }}
             >
-              {isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Back'}
-            </Button>
-            
-            <Stack 
-              direction={{ xs: 'column', sm: 'row' }} 
-              spacing={{ xs: 1.5, sm: 2 }}
-              sx={{ width: { xs: '100%', sm: 'auto' } }}
-            >
-              {activeStep >= 2 && (
+              <Stack
+                direction="row"
+                alignItems="center"
+                justifyContent="space-between"
+                spacing={2}
+                sx={{ maxWidth: { xs: '100%', sm: 900, md: 1000 }, mx: 'auto' }}
+              >
+                {/* Back */}
                 <Button
-                  onClick={handleSaveDraft}
-                  disabled={isDraftSaving || saveDraftMutation.isPending}
-                  startIcon={<SaveIcon />}
-                  variant="outlined"
-                  sx={{ 
-                    order: { xs: 2, sm: 0 },
-                    minHeight: { xs: 44, sm: 36 }
-                  }}
-                >
-                  {isDraftSaving ? 'Saving...' : 'Save Draft'}
-                </Button>
-              )}
-              
-              {(editMode ? activeStep - 2 : activeStep) === steps.length - 1 ? (
-                <Button
-                  onClick={handleSubmit}
                   disabled={
-                    submitMutation.isPending ||
-                    isPolicyIssuing ||
-                    isDraftSaving ||
-                    saveDraftMutation.isPending ||
-                    createDraftMutation.isPending
+                    ((editMode ? activeStep <= 2 : activeStep === 0) && currentSectionIndex === 0) ||
+                    isSavingOrBusy
                   }
-                  variant="contained"
-                  startIcon={<SendIcon />}
-                  sx={{ 
-                    order: { xs: 3, sm: 0 },
-                    minHeight: { xs: 44, sm: 36 }
-                  }}
-                >
-                  {submitMutation.isPending ? 'Submitting...' : isPolicyIssuing ? 'Issuing Policy...' : isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Submit Application'}
-                </Button>
-              ) : (() => {
-                // Determine if we're on the Fill Application Form step
-                const formStepIndex = steps.indexOf('Fill Application Form');
-                const adjustedStep = editMode ? activeStep - 2 : activeStep;
-                const isOnFormStep = adjustedStep === formStepIndex;
-                
-                // On form step: only show Next button when on last section
-                const isLastSection = currentSectionIndex >= visibleSections.length - 1;
-                const shouldShowNext = !isOnFormStep || isLastSection;
-                
-                if (!shouldShowNext) return null;
-                
-                return (
-                  <Button
-                    onClick={handleNext}
-                    variant="contained"
-                    disabled={
-                      (activeStep === 0 && !selectedClient) ||
-                      (activeStep === 1 && !selectedProduct) ||
-                      !isCurrentSectionComplete ||
-                      createDraftMutation.isPending ||
-                      preCreationChecking ||
-                      isDraftSaving ||
-                      saveDraftMutation.isPending
+                  onClick={() => {
+                    if (isOnFormStep && currentSectionIndex > 0) {
+                      setCurrentSectionIndex(currentSectionIndex - 1);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    } else {
+                      handleBack();
                     }
-                    sx={{ 
-                      order: { xs: 3, sm: 0 },
-                      minHeight: { xs: 44, sm: 36 }
-                    }}
+                  }}
+                  variant="outlined"
+                  sx={{ minHeight: { xs: 44, sm: 40 }, minWidth: { xs: 72, sm: 80 }, flexShrink: 0 }}
+                >
+                  Back
+                </Button>
+
+                {/* Center: section progress + save status (form step only) */}
+                {isOnFormStep && visibleSections.length > 0 && (
+                  <Stack
+                    alignItems="center"
+                    sx={{ flex: 1, overflow: 'hidden', minWidth: 0 }}
                   >
-                    {preCreationChecking ? 'Checking eligibility...' : createDraftMutation.isPending ? 'Creating...' : isDraftSaving || saveDraftMutation.isPending ? 'Saving...' : 'Next'}
-                  </Button>
-                );
-              })()}
-            </Stack>
-          </Stack>
-        </Paper>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      noWrap
+                      sx={{ fontWeight: 500, lineHeight: 1.3 }}
+                    >
+                      {currentSectionIndex + 1}/{visibleSections.length}
+                      {currentSectionTitle ? ` — ${currentSectionTitle}` : ''}
+                    </Typography>
+                    <Box sx={{ height: 16, display: 'flex', alignItems: 'center' }}>
+                      {(isDraftSaving || saveDraftMutation.isPending) && (
+                        <Stack direction="row" alignItems="center" spacing={0.5}>
+                          <CircularProgress size={10} />
+                          <Typography variant="caption" color="text.secondary">Saving…</Typography>
+                        </Stack>
+                      )}
+                      {justSaved && !isDraftSaving && !saveDraftMutation.isPending && (
+                        <Typography variant="caption" color="success.main" sx={{ fontWeight: 500 }}>✓ Saved</Typography>
+                      )}
+                    </Box>
+                  </Stack>
+                )}
+
+                {/* Right: Save Draft (review step) + forward action */}
+                <Stack direction="row" spacing={{ xs: 1, sm: 1.5 }} sx={{ flexShrink: 0 }}>
+                  {isOnReviewStep && (
+                    <Button
+                      onClick={handleSaveDraft}
+                      disabled={isSavingOrBusy}
+                      startIcon={<SaveIcon />}
+                      variant="outlined"
+                      sx={{ minHeight: { xs: 44, sm: 40 } }}
+                    >
+                      {isDraftSaving ? 'Saving…' : 'Save Draft'}
+                    </Button>
+                  )}
+
+                  {isLastStep ? (
+                    <Button
+                      onClick={handleSubmit}
+                      disabled={submitMutation.isPending || isPolicyIssuing || isSavingOrBusy}
+                      variant="contained"
+                      startIcon={<SendIcon />}
+                      sx={{ minHeight: { xs: 44, sm: 40 } }}
+                    >
+                      {submitMutation.isPending ? 'Submitting…' : isPolicyIssuing ? 'Issuing Policy…' : 'Submit'}
+                    </Button>
+                  ) : isOnFormStep && !isLastSection ? (
+                    <Button
+                      onClick={handleSectionForward}
+                      disabled={
+                        funeralConsentGateActive ||
+                        funeralQuoteGateActive ||
+                        funeralCoverCheckGateActive ||
+                        (dependantsCoverStale && (() => {
+                          const secKey = visibleSections[currentSectionIndex]?.key ?? '';
+                          if (secKey === 'dependants' || secKey === 'children') {
+                            return (sectionDataMap['dependants'] ?? sectionDataMap['children'] ?? []).length > 0;
+                          }
+                          if (secKey === 'family_packages') {
+                            return (sectionDataMap['family_packages'] ?? []).flatMap((p: any) => p?.members ?? []).length > 0;
+                          }
+                          return false;
+                        })()) ||
+                        isSavingOrBusy
+                      }
+                      variant="contained"
+                      sx={{ minHeight: { xs: 44, sm: 40 } }}
+                    >
+                      {isSavingOrBusy ? 'Saving…' : 'Next Section'}
+                    </Button>
+                  ) : (
+                    <Button
+                      onClick={handleNext}
+                      variant="contained"
+                      disabled={
+                        (activeStep === 0 && !selectedClient) ||
+                        (activeStep === 1 && !selectedProduct) ||
+                        !isCurrentSectionComplete ||
+                        createDraftMutation.isPending ||
+                        preCreationChecking ||
+                        isSavingOrBusy
+                      }
+                      sx={{ minHeight: { xs: 44, sm: 40 } }}
+                    >
+                      {preCreationChecking ? 'Checking…' : createDraftMutation.isPending ? 'Creating…' : isSavingOrBusy ? 'Saving…' : 'Next'}
+                    </Button>
+                  )}
+                </Stack>
+              </Stack>
+            </Paper>
+          );
+        })(), document.body)}
 
         {/* Corrections-limit blocking dialog */}
         <Dialog

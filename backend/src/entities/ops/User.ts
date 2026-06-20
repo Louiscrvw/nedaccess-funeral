@@ -56,6 +56,9 @@ export class User {
   @Column({ name: 'disabled_at', type: 'datetime2', nullable: true })
   disabledAt!: Date | null;
 
+  @Column({ name: 'group_id', type: 'bigint', nullable: true })
+  groupId!: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'datetime2', default: () => 'GETUTCDATE()' })
   createdAt!: Date;
 

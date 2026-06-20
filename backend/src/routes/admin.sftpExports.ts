@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
+import { requireCapability } from '../middleware/adminCapability';
+import { ADMIN_CAPABILITIES } from '../constants/adminCapabilities';
 import { ApplicationExportService } from '../services/applicationExportService';
 import { SftpService } from '../services/sftpService';
 import { z } from 'zod';
@@ -8,6 +10,8 @@ import { audit } from '../services/audit';
 import { computeNextRun, previewNextRuns, validateCron } from '../utils/cron';
 
 const router = Router();
+
+router.use(requireCapability(ADMIN_CAPABILITIES.SYSTEM_SETTINGS));
 
 /**
  * List all SFTP exports with optional filters

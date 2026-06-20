@@ -44,6 +44,9 @@ export * as systemSettings from './systemSettings';
 export * as mobileHandoff from './mobileHandoff';
 export * as apiConfigurations from './apiConfigurations';
 export * as apiPayloadTemplates from './apiPayloadTemplates';
+export * as agentGroups from './agentGroups';
+export * as adminCapabilities from './adminCapabilities';
+export * as adminClients from './adminClients';
 // export * as profileKyc from './profileKyc'; // Removed - KYC uses normalized tables now
 
 

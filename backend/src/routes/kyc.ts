@@ -1164,35 +1164,12 @@ router.post('/kyc/sessions/:id/certificate', requireAuth, requireKycSessionOwner
     const sessData = sess[0];
     if (sessData.status !== 'PASSED') return res.status(409).json({ error: 'kyc_not_passed' });
 
-    const docIds: Array<{ role: string; id: number | null }> = [
-      { role: 'selfie', id: sessData.selfie_doc_id },
-      { role: 'id_front', id: sessData.id_front_doc_id },
-      { role: 'id_back', id: sessData.id_back_doc_id },
-      { role: 'id_hold', id: sessData.id_hold_doc_id },
-    ];
-    const files: Record<string, string | undefined> = {};
-    for (const d of docIds) {
-      if (!d.id) continue;
-      const rowsResult: unknown = await QKycDocuments.getKycDocumentFilePath(d.id);
-      const rows: any[] = Array.isArray(rowsResult) ? rowsResult : [];
-      if (rows.length && rows[0]) files[d.role] = rows[0].file_path as string;
-    }
-
     const identResult: unknown = await QIdentities.getIdentityBySessionId(params.data.id);
     const ident: any[] = Array.isArray(identResult) ? identResult : [];
     const details = ident.length && ident[0] ? ident[0] : {};
 
-    let documentType: 'NATIONAL_ID' | 'PASSPORT' | 'DRIVERS' = 'NATIONAL_ID';
-    if (files['passport']) documentType = 'PASSPORT';
-    else if (files['id_front'] && !files['id_back']) documentType = 'DRIVERS';
-
     const out = await generateCertificate({
       kycSessionId: params.data.id,
-      documentType,
-      selfiePath: files['selfie'] || undefined,
-      idFrontPath: files['id_front'] || undefined,
-      idBackPath: files['id_back'] || undefined,
-      passportPath: files['passport'] || undefined,
       details,
     });
 

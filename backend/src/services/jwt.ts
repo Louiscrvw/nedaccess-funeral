@@ -1,10 +1,18 @@
 import jwt, { SignOptions, Secret, VerifyOptions } from 'jsonwebtoken';
 import { env } from '../config/env';
 
-export type SessionClaims = { 
-  sub: string; 
+export type SessionClaims = {
+  sub: string;
   roles?: string[];
   sessionCreatedAt?: number; // Unix timestamp when session was first created
+  /** Agent-only: product key slugs the agent is allowed to sell (from their group). */
+  allowedProductSlugs?: string[];
+  /** Agent-only: the agent's group ID. */
+  agentGroupId?: string;
+  /** Agent-only: whether the agent's group is currently active. */
+  agentGroupActive?: boolean;
+  /** Admin-only (non-super_admin): capability slugs granted to this admin. */
+  adminCapabilities?: string[];
 };
 
 /**

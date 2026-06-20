@@ -270,16 +270,6 @@ export interface IssuePolicyResponse {
 
 // ── 5.8  Rejection Reasons ──
 
-export interface RejectionReason {
-  rejectionCode: string;
-  rejectionDescription: string;
-  rejectionType?: string;
-}
-
-export interface RejectionReasonsResponse {
-  rejectionReasons: RejectionReason[];
-}
-
 // ── 5.9  Get Banks ──
 
 export interface BankItem {
@@ -548,7 +538,6 @@ export type FuneralEndpointName =
   | 'getDependentList'
   | 'generateQuote'
   | 'issuePolicy'
-  | 'getRejectionReasons'
   | 'getBanks'
   | 'getEducationContent'
   | 'trackConsent'

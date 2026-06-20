@@ -41,6 +41,7 @@ import {
 import { ProfileApi, LookupsApi, type CompleteProfileResponse } from '../lib/api';
 import { EmailChangeDialog } from '../components/profile/EmailChangeDialog';
 import { useAuthStore } from '../app/auth';
+import { useCookieConsentContext } from '../contexts/CookieConsentContext';
 import { PhoneInput } from '../components/form/PhoneInput';
 import { validatePhone } from '../lib/validators';
 import { useQuery } from '@tanstack/react-query';
@@ -102,6 +103,7 @@ export default function ProfileSettingsPage() {
   const user = useAuthStore((s) => s.user);
   const location = useLocation();
   const navigate = useNavigate();
+  const { openPreferences } = useCookieConsentContext();
   
   // Check if user is a regular user (not admin/agent/ops)
   const userRoles = (user?.roles || ['user']) as string[];
@@ -1685,7 +1687,7 @@ export default function ProfileSettingsPage() {
                       </Button>
                       <Button 
                         variant="outlined" 
-                        onClick={() => navigate('/cookie-policy')}
+                        onClick={openPreferences}
                         startIcon={<CookieIcon />}
                       >
                         Cookie Settings

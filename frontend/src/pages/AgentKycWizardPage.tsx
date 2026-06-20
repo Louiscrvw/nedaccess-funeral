@@ -429,12 +429,14 @@ export default function AgentKycWizardPage() {
             const previewUrl = `/api/agents/kyc/temp-uploads/${doc.tempId}/view`;
             photoState[role] = {
               role: role,
-              file: null as any,
+              file: null,
               preview: previewUrl,
               tempId: doc.tempId,
               mimeType: doc.mimeType,
               sizeBytes: doc.sizeBytes,
-              uploading: false
+              uploading: false,
+              uploadProgress: 0,
+              uploadFailed: false,
             };
           }
         }
@@ -1516,14 +1518,15 @@ export default function AgentKycWizardPage() {
       setLoading(true);
       try {
         const { data } = await AgentApi.verifyTempUploads([
-          photos.ID_FRONT.tempId,
-          photos.ID_BACK.tempId,
+          Number(photos.ID_FRONT.tempId),
+          Number(photos.ID_BACK.tempId),
         ]);
         if (!data.valid) {
+          const missingSet = new Set(data.missing.map(Number));
           setPhotos(prev => {
             const next = { ...prev };
             for (const role of ['ID_FRONT', 'ID_BACK'] as const) {
-              if (prev[role]?.tempId && data.missing.includes(prev[role]!.tempId!)) {
+              if (prev[role]?.tempId && missingSet.has(Number(prev[role]!.tempId))) {
                 next[role] = { ...prev[role]!, tempId: null, uploadFailed: true };
               }
             }
@@ -1695,7 +1698,7 @@ export default function AgentKycWizardPage() {
         borderRadius: 3
       }}
     >
-      <CardContent sx={{ p: 4 }}>
+      <CardContent sx={{ p: { xs: 2, sm: 4 } }}>
         <Stack spacing={3}>
           <Typography variant="h6">Find or Create Client</Typography>
           
@@ -1713,7 +1716,7 @@ export default function AgentKycWizardPage() {
             </Alert>
           ) : (
             <>
-              <Stack direction="row" spacing={2}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                 <Button
                   variant={searchMode === 'search' ? 'contained' : 'outlined'}
                   onClick={() => setSearchMode('search')}
@@ -1947,7 +1950,7 @@ export default function AgentKycWizardPage() {
         borderRadius: 3
       }}
     >
-      <CardContent sx={{ p: 4 }}>
+      <CardContent sx={{ p: { xs: 2, sm: 4 } }}>
               <Stack spacing={3}>
           <Typography variant="h6">Upload ID Documents</Typography>
           
@@ -2015,7 +2018,7 @@ export default function AgentKycWizardPage() {
               )}
             </Paper>
 
-            <Stack direction="row" spacing={2}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <Button
                 variant="outlined"
                 startIcon={<CameraAlt />}
@@ -2095,7 +2098,7 @@ export default function AgentKycWizardPage() {
               )}
             </Paper>
 
-            <Stack direction="row" spacing={2}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <Button
                 variant="outlined"
                 startIcon={<CameraAlt />}
@@ -2137,7 +2140,7 @@ export default function AgentKycWizardPage() {
         borderRadius: 3
       }}
     >
-      <CardContent sx={{ p: 4 }}>
+      <CardContent sx={{ p: { xs: 2, sm: 4 } }}>
         <Stack spacing={3}>
           <Typography variant="h6">Enter Identity Details</Typography>
           
@@ -2663,7 +2666,7 @@ export default function AgentKycWizardPage() {
 
     return (
       <Card variant="outlined" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 3 }}>
-        <CardContent sx={{ p: 4 }}>
+        <CardContent sx={{ p: { xs: 2, sm: 4 } }}>
           <Typography variant="h6" sx={{ mb: 3 }}>Residential Address</Typography>
           <AddressEntryStep 
             data={residentialAddress} 
@@ -2678,7 +2681,7 @@ export default function AgentKycWizardPage() {
   const renderPostalAddressForm = () => {
     return (
       <Card variant="outlined" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 3 }}>
-        <CardContent sx={{ p: 4 }}>
+        <CardContent sx={{ p: { xs: 2, sm: 4 } }}>
           <Typography variant="h6" sx={{ mb: 3 }}>Postal Address</Typography>
           <PostalAddressEntryStep 
             data={postalAddress} 
@@ -2702,7 +2705,7 @@ export default function AgentKycWizardPage() {
             borderRadius: 4
           }}
         >
-          <CardContent sx={{ p: 5 }}>
+          <CardContent sx={{ p: { xs: 2, sm: 5 } }}>
             <Stack spacing={4} alignItems="center">
               <Box 
                 sx={{ 
@@ -2797,7 +2800,7 @@ export default function AgentKycWizardPage() {
           borderRadius: 3
         }}
       >
-        <CardContent sx={{ p: 4 }}>
+        <CardContent sx={{ p: { xs: 2, sm: 4 } }}>
           <Stack spacing={3}>
             <Typography variant="h6">Review & Submit</Typography>
             
@@ -2866,24 +2869,24 @@ export default function AgentKycWizardPage() {
             <Divider />
             
             <Typography variant="subtitle1" fontWeight={600}>Documents</Typography>
-          <Stack direction="row" spacing={2}>
+          <Stack direction="row" spacing={2} flexWrap="wrap">
               {photos.ID_FRONT?.preview && (
-                <Box>
+                <Box sx={{ minWidth: 0 }}>
                   <Typography variant="caption" display="block" gutterBottom>ID Front</Typography>
                   <img
                     src={photos.ID_FRONT.preview}
                     alt="ID Front"
-                    style={{ width: 150, height: 100, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd' }}
+                    style={{ width: 150, height: 100, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd', maxWidth: '100%' }}
                   />
                 </Box>
               )}
               {photos.ID_BACK?.preview && (
-                <Box>
+                <Box sx={{ minWidth: 0 }}>
                   <Typography variant="caption" display="block" gutterBottom>ID Back</Typography>
                   <img
                     src={photos.ID_BACK.preview}
                     alt="ID Back"
-                    style={{ width: 150, height: 100, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd' }}
+                    style={{ width: 150, height: 100, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd', maxWidth: '100%' }}
                   />
                 </Box>
               )}
@@ -2944,7 +2947,7 @@ export default function AgentKycWizardPage() {
               </Stack>
             </Paper>
             
-            <Stack direction="row" spacing={2}>
+            <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={2}>
               <Button
                 variant="outlined"
                 size="large"
@@ -3087,7 +3090,7 @@ export default function AgentKycWizardPage() {
       {activeStep < 6 && !(activeStep === 1 && showVerificationStep) && (
                 <Box 
                   sx={{ 
-                    p: 4, 
+                    p: { xs: 2, sm: 4 }, 
                     borderTop: '1px solid', 
                     borderColor: 'divider',
                     position: 'sticky',
@@ -3097,12 +3100,12 @@ export default function AgentKycWizardPage() {
                     boxShadow: '0 -4px 12px rgba(0,0,0,0.1)'
                   }}
                 >
-        <Stack direction="row" spacing={2} justifyContent="space-between">
+        <Stack direction="row" spacing={2} justifyContent="space-between" alignItems="center">
         <Button
           onClick={handleBack}
             disabled={activeStep === 0 || loading}
           startIcon={<ArrowBack />}
-                      sx={{ borderRadius: 2, textTransform: 'none', px: 3, py: 1.5 }}
+                      sx={{ borderRadius: 2, textTransform: 'none', px: { xs: 2, sm: 3 }, py: 1.5 }}
         >
           Back
         </Button>

@@ -1,6 +1,20 @@
 /**
- * Centralized permission helpers for role-based access control
+ * Centralized permission helpers for role-based access control.
+ *
+ * Capability slugs mirror backend/src/constants/adminCapabilities.ts.
+ * super_admin role bypasses all capability checks.
  */
+
+export const ADMIN_CAPABILITIES = [
+  'user_management',
+  'system_settings',
+  'form_management',
+  'reports',
+  'agent_group_management',
+  'client_maintenance',
+] as const;
+
+export type AdminCapability = (typeof ADMIN_CAPABILITIES)[number];
 
 /**
  * Product key slugs that use income verification.
@@ -21,132 +35,119 @@ type User = {
   roles?: string[];
   /** Product key slugs the user is authorized for. OPS only; admins get undefined (= all). */
   authorizedProductKeys?: string[];
+  /** Admin-only (non-super_admin): capability slugs granted to this admin. */
+  adminCapabilities?: string[] | null;
+  /** Agent-only: whether the agent's group is currently active. */
+  agentGroupActive?: boolean | null;
+  /** Agent-only: product key slugs the agent is allowed to sell. */
+  allowedProductSlugs?: string[] | null;
 } | null;
 
-/**
- * Check if user has a specific role
- */
+// ─── Role helpers ─────────────────────────────────────────────────────────────
+
+/** Check if user has a specific role. */
 export function hasRole(user: User, role: string): boolean {
   const roles = user?.roles || [];
   return roles.includes(role);
 }
 
-/**
- * Check if user is an ops user
- */
 export function isOps(user: User): boolean {
   return hasRole(user, 'ops');
 }
 
-/**
- * Check if user is an admin
- */
 export function isAdmin(user: User): boolean {
-  return hasRole(user, 'admin');
+  return hasRole(user, 'admin') || hasRole(user, 'super_admin');
+}
+
+export function isSuperAdmin(user: User): boolean {
+  return hasRole(user, 'super_admin');
 }
 
 /**
  * Check if user is an agent.
- * OPS users are NOT agents - they're backoffice only and cannot create or
+ * OPS users are NOT agents — they're backoffice only and cannot create or
  * onboard clients.
  */
 export function isAgent(user: User): boolean {
   return hasRole(user, 'agent');
 }
 
+// ─── Capability helpers ───────────────────────────────────────────────────────
+
 /**
- * Check if user can access the agent portal.
- * Allowed: agent, admin (admins can use it for support).
- * OPS is intentionally excluded - they're backoffice only.
+ * Check if an admin user has a specific capability.
+ * super_admin always returns true.
  */
+export function hasCapability(user: User, cap: AdminCapability): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user)) return true;
+  return (user.adminCapabilities ?? []).includes(cap);
+}
+
+// ─── Portal access ────────────────────────────────────────────────────────────
+
 export function canAccessAgentPortal(user: User): boolean {
-  return hasRole(user, 'agent') || hasRole(user, 'admin');
+  return hasRole(user, 'agent') || isAdmin(user);
 }
 
-/**
- * Check if user can access the admin panel
- * Allowed: admin, ops
- */
 export function canAccessAdminPanel(user: User): boolean {
-  return hasRole(user, 'admin') || hasRole(user, 'ops');
+  return isAdmin(user) || hasRole(user, 'ops');
 }
 
-/**
- * Check if user can manage AWS configuration
- * Allowed: admin only
- */
+// ─── Admin panel sections ─────────────────────────────────────────────────────
+
 export function canManageAWS(user: User): boolean {
-  return hasRole(user, 'admin');
+  return isSuperAdmin(user) || hasCapability(user, 'system_settings');
 }
 
-/**
- * Check if user can manage API keys
- * Allowed: admin only
- */
 export function canManageAPIKeys(user: User): boolean {
-  return hasRole(user, 'admin');
+  return isSuperAdmin(user) || hasCapability(user, 'system_settings');
 }
 
-/**
- * Check if user can manage forms
- * Allowed: admin only
- */
 export function canManageForms(user: User): boolean {
-  return hasRole(user, 'admin');
+  return isSuperAdmin(user) || hasCapability(user, 'form_management');
 }
 
-/**
- * Check if user can view applications
- * Allowed: admin, ops
- */
 export function canViewApplications(user: User): boolean {
-  return hasRole(user, 'admin') || hasRole(user, 'ops');
+  return isAdmin(user) || hasRole(user, 'ops');
 }
 
-/**
- * Check if user can manage users
- * Allowed: admin only
- */
 export function canManageUsers(user: User): boolean {
-  return hasRole(user, 'admin');
+  return isSuperAdmin(user) || hasCapability(user, 'user_management');
 }
 
-/**
- * Check if user can view reports
- * Allowed: admin only
- */
 export function canViewReports(user: User): boolean {
-  return hasRole(user, 'admin');
+  return isSuperAdmin(user) || hasCapability(user, 'reports') || hasRole(user, 'ops');
 }
 
-/**
- * Check if user can view SFTP exports
- * Allowed: admin only
- */
 export function canViewSftpExports(user: User): boolean {
-  return hasRole(user, 'admin');
+  return isSuperAdmin(user) || hasCapability(user, 'system_settings');
 }
 
-/**
- * Check if user can view OCR reviews
- * Allowed: admin, ops, agent
- */
 export function canViewOcr(user: User): boolean {
-  return hasRole(user, 'admin') || hasRole(user, 'ops') || hasRole(user, 'agent');
+  return isAdmin(user) || hasRole(user, 'ops') || hasRole(user, 'agent');
 }
 
 /**
  * Check if user can view the Income Verification tab.
  *
- * - Admin: always.
+ * - super_admin / admin: always.
  * - OPS: only when at least one of their granted products is in
  *   INCOME_VERIFICATION_PRODUCT_KEYS.
  * - Anyone else: never.
  */
 export function canViewIncomeVerifications(user: User): boolean {
   if (!user) return false;
-  if (hasRole(user, 'admin')) return true;
+  if (isAdmin(user)) return true;
   if (!hasRole(user, 'ops')) return false;
   const keys = user.authorizedProductKeys ?? [];
   return INCOME_VERIFICATION_PRODUCT_KEYS.some((k) => keys.includes(k));
+}
+
+export function canManageAgentGroups(user: User): boolean {
+  return isSuperAdmin(user) || hasCapability(user, 'agent_group_management');
+}
+
+export function canViewClientMaintenance(user: User): boolean {
+  return isSuperAdmin(user) || hasCapability(user, 'client_maintenance');
 }

@@ -27,7 +27,8 @@ export type KycCertificatePayload = {
     status: 'PASSED';
     faceMatch: { similarity: number | string; threshold: number | string };
     selfieQuality?: { brightness?: number; sharpness?: number; eyesOpen?: boolean };
-    docs: Array<{ key: string; label: string; mimeType: string; img?: string }>;
+    docs: Array<{ key: string; label: string; mimeType: string; img?: string; isPdf?: boolean }>;
+    hasPdfDocs?: boolean;
     notes?: string;
   };
   verifyUrl: string;
@@ -56,7 +57,7 @@ export async function buildCertificatePayload(params: {
   const signature = crypto.createHmac('sha256', params.secret).update(`${certificateId}.${params.kyc.id}.${params.userId}`).digest('hex');
   const verifyUrl = `${params.publicVerifyBaseUrl.replace(/\/$/, '')}/cert/${certificateId}?sig=${signature}`;
   const qrText = verifyUrl; // QR code and verification URL are now identical
-  const qrPngDataUrl = await QRCode.toDataURL(qrText, { margin: 1, scale: 4 });
+  const qrPngDataUrl = await QRCode.toDataURL(qrText, { margin: 3, scale: 6 });
   const issuedAtISO = new Date().toISOString();
   const issuedAtPretty = format(new Date(), 'dd MMM yyyy, HH:mm');
   const threshold = env.FACE_MATCH_THRESHOLD;
@@ -69,11 +70,13 @@ export async function buildCertificatePayload(params: {
   if (params.identity.dob) applicantBase.dateOfBirth = params.identity.dob;
   if (params.identity.country) applicantBase.nationality = params.identity.country;
 
+  const docs = params.kyc.docs || [];
   const kycBase: any = {
     sessionId: params.kyc.id,
     status: 'PASSED',
     faceMatch: { similarity, threshold },
-    docs: params.kyc.docs || [],
+    docs,
+    hasPdfDocs: docs.some((d: any) => d.isPdf) || undefined,
   };
   if (params.kyc.selfieQuality) kycBase.selfieQuality = params.kyc.selfieQuality;
   if (params.kyc.notes) kycBase.notes = params.kyc.notes;

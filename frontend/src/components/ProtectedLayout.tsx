@@ -4,7 +4,9 @@ import { Container, Box } from '@mui/material';
 import { AppFooter } from './AppFooter';
 // import { AwsHealthBanner } from './AwsHealthBanner'; // DISABLED: Endpoint restricted to admin/ops only
 
-export function ProtectedLayout({ children }: PropsWithChildren) {
+type ProtectedLayoutProps = PropsWithChildren<{ hideFooter?: boolean }>;
+
+export function ProtectedLayout({ children, hideFooter = false }: ProtectedLayoutProps) {
   return (
     <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <AppHeader />
@@ -13,7 +15,7 @@ export function ProtectedLayout({ children }: PropsWithChildren) {
       <Container maxWidth="xl" sx={{ py: 3, flexGrow: 1, display: 'flex', flexDirection: 'column', position: 'relative', zIndex: 1 }}>
         {children}
       </Container>
-      <AppFooter />
+      {!hideFooter && <AppFooter />}
     </Box>
   );
 }

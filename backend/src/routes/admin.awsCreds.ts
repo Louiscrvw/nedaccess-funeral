@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
+import { requireCapability } from '../middleware/adminCapability';
+import { ADMIN_CAPABILITIES } from '../constants/adminCapabilities';
 import { z } from 'zod';
 import { sealSecret, openSecret } from '../services/secrets';
 import { STSClient, GetCallerIdentityCommand } from '@aws-sdk/client-sts';
@@ -9,6 +11,8 @@ import { audit } from '../services/audit';
 import { awsConfig as QAwsConfig } from '../queries';
 
 const router = Router();
+
+router.use(requireCapability(ADMIN_CAPABILITIES.SYSTEM_SETTINGS));
 
 // POST /admin/aws/credentials — create or update
 const writeLimiter = rateLimit({ windowMs: 60_000, max: 10, standardHeaders: true, legacyHeaders: false });

@@ -115,14 +115,18 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       
       const userRolesForPerms = claims.roles || [];
       const derivedPermissions: string[] = [];
-      if (userRolesForPerms.includes('admin') || userRolesForPerms.includes('ops')) {
+      if (userRolesForPerms.includes('admin') || userRolesForPerms.includes('super_admin') || userRolesForPerms.includes('ops')) {
         derivedPermissions.push('users.manage', 'documents.view_all');
       }
 
-      req.user = { 
-        id: claims.sub, 
+      req.user = {
+        id: claims.sub,
         roles: userRolesForPerms,
         permissions: derivedPermissions,
+        ...(claims.allowedProductSlugs !== undefined ? { allowedProductSlugs: claims.allowedProductSlugs } : {}),
+        ...(claims.agentGroupId !== undefined ? { agentGroupId: claims.agentGroupId } : {}),
+        ...(claims.agentGroupActive !== undefined ? { agentGroupActive: claims.agentGroupActive } : {}),
+        ...(claims.adminCapabilities !== undefined ? { adminCapabilities: claims.adminCapabilities } : {}),
       };
       
       // Hint to frontend to refresh if token expires soon (< 10 minutes)
@@ -343,11 +347,37 @@ export function requireIntegrationScope(scope: string) {
   };
 }
 
+/**
+ * Block access when an agent's group is suspended (is_active = false) or missing.
+ * Admins and super_admins always bypass this check.
+ * Apply to all agent-facing router-level middleware.
+ */
+export function requireGroupActive(req: Request, res: Response, next: NextFunction) {
+  if (!req.user) return res.status(401).json({ error: 'unauthorized' });
+  const userRoles = req.user.roles || [];
+
+  // Admins/super_admins are not subject to group restrictions
+  if (userRoles.includes('admin') || userRoles.includes('super_admin')) return next();
+
+  if (userRoles.includes('agent')) {
+    if (req.user.agentGroupActive === false) {
+      return res.status(403).json({
+        error: 'group_suspended',
+        message:
+          'Your agent group has been suspended. Please contact support for assistance.',
+      });
+    }
+  }
+  return next();
+}
+
 // Role check for JWT/user headers (admin/ops, etc.)
 export function requireRole(...roles: string[]) {
   return async (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) return res.status(401).json({ error: 'unauthorized' });
     const userRoles = req.user.roles || [];
+    // super_admin always passes any role check
+    if (userRoles.includes('super_admin')) return next();
     // Harden: admin allowlist grants implicit admin role
     if (roles.includes('admin') && env.AUTH_ADMIN_USER_IDS && req.user.id) {
       const admins = env.AUTH_ADMIN_USER_IDS.split(',').map((s) => s.trim()).filter(Boolean);

@@ -1,6 +1,7 @@
 import { Box, Container, Typography, Link, Stack } from '@mui/material';
 import { EmailOutlined, PhoneOutlined, LocationOnOutlined } from '@mui/icons-material';
 import branding from '../branding';
+import { useCookieConsentContext } from '../contexts/CookieConsentContext';
 
 function ContactItem({
   icon,
@@ -41,6 +42,8 @@ function ContactItem({
 }
 
 export function AppFooter() {
+  const { openPreferences } = useCookieConsentContext();
+
   return (
     <Box
       component="footer"
@@ -154,6 +157,24 @@ export function AppFooter() {
                 {label}
               </Link>
             ))}
+            <Link
+              component="button"
+              onClick={openPreferences}
+              sx={{
+                color: 'rgba(255,255,255,0.5)',
+                fontSize: '0.78rem',
+                textDecoration: 'none',
+                letterSpacing: 0.2,
+                transition: 'color 0.18s',
+                background: 'none',
+                border: 'none',
+                cursor: 'pointer',
+                p: 0,
+                '&:hover': { color: '#fff' },
+              }}
+            >
+              Cookie Preferences
+            </Link>
           </Stack>
         </Box>
       </Container>

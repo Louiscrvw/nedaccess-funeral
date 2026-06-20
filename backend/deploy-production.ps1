@@ -45,6 +45,7 @@ tar -czf build.tgz `
   package.json yarn.lock `
   dist `
   src/*.json `
+  templates `
   .env
 
 # Clean up the temporary copy
@@ -129,9 +130,17 @@ echo "[REMOTE] Syncing form dropdown values"
 node dist/scripts/loadAllProductsAndDropdowns.js || {
   echo "[REMOTE] Dropdown sync failed (non-fatal)"
 }
+echo "[REMOTE] Seeding all signature templates (Funeral Cover, Personal Loan, VAF)"
+node dist/scripts/seedSignatureTemplates.js || {
+  echo "[REMOTE] Signature template seeding failed (non-fatal)"
+}
 echo "[REMOTE] Seeding funeral TCS & Fixed signature templates"
 node dist/scripts/seedFuneralCoverSignatureTemplates.js || {
   echo "[REMOTE] Funeral TCS/Fixed template seeding failed (non-fatal)"
+}
+echo "[REMOTE] Seeding dependant categories"
+node dist/scripts/seedDependantCategories.js || {
+  echo "[REMOTE] Dependant category seeding failed (non-fatal)"
 }
 echo "[REMOTE] Restarting PM2 apps (production)"
 pm2 delete backend-production >/dev/null 2>&1 || true

@@ -25,25 +25,33 @@ router.get('/', requireAuth, async (req, res) => {
     const isAdmin = userRoles.includes('admin');
     const isOps = userRoles.includes('ops');
     
-    // Filter products based on target_audience (consolidated filtering - no form fetching needed!)
-    const filteredProducts = rows.filter((product: any) => {
+    // Filter products based on target_audience
+    const audienceFiltered = rows.filter((product: { target_audience?: string }) => {
       const audience = product.target_audience || 'both';
-      
       switch (audience) {
         case 'user':
-          // User-only products visible to everyone
           return true;
         case 'agent':
-          // Agent-only products visible to agents/admins/ops
           return isAgent || isAdmin || isOps;
         case 'both':
-          // Available to everyone
           return true;
         default:
           return true;
       }
     });
-    
+
+    // For agents: further restrict to only the products their group allows.
+    // Admins and super_admins see all products.
+    const allowedSlugs = req.user?.allowedProductSlugs;
+    const isSuperAdmin = (req.user?.roles ?? []).includes('super_admin');
+    const filteredProducts =
+      isAgent && !isAdmin && !isSuperAdmin && allowedSlugs !== undefined
+        ? audienceFiltered.filter((p: { key_slug?: string; product_key?: string }) => {
+            const slug = p.key_slug ?? p.product_key ?? '';
+            return allowedSlugs.includes(slug);
+          })
+        : audienceFiltered;
+
     res.json({ products: filteredProducts });
   } catch (err) {
     // eslint-disable-next-line no-console

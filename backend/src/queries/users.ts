@@ -425,6 +425,24 @@ export async function updateUserKycStatusFailed(
 }
 
 /**
+ * Reset user KYC status to NONE, clearing all KYC-related fields.
+ * Used during agent-initiated KYC reset.
+ */
+export async function resetUserKycStatus(userId: string | number, runner?: QueryRunner): Promise<void> {
+	await runQuery(
+		`UPDATE users
+		 SET kyc_status = 'NONE',
+		     kyc_passed_at = NULL,
+		     kyc_valid_until = NULL,
+		     last_kyc_session_id = NULL,
+		     updated_at = GETUTCDATE()
+		 WHERE id = @0`,
+		[userId],
+		runner
+	);
+}
+
+/**
  * Set password reset required flag for a user
  * @param userId - User ID
  * @param required - Whether password reset is required
@@ -555,6 +573,23 @@ export async function getUserById(userId: string | number) {
 		FROM users 
 		WHERE id=@0`,
 		[userId]
+	);
+}
+
+/**
+ * Get full user detail for admin user detail page.
+ * Joins agent_groups to surface group name and active status in one query.
+ */
+export async function getAdminUserDetail(userId: string | number) {
+	return runQuery<any>(
+		`SELECT TOP 1
+			u.id, u.email, u.username, u.roles, u.kyc_status,
+			u.created_at, u.disabled_at, u.agent_number, u.group_id,
+			ag.name AS group_name, ag.is_active AS group_is_active
+		FROM users u
+		LEFT JOIN agent_groups ag ON ag.id = u.group_id
+		WHERE u.id = @0`,
+		[userId],
 	);
 }
 

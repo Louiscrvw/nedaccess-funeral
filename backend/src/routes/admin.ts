@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { requireProductAccess, requireApplicationAccess } from '../middleware/productAccess';
+import { requireCapability } from '../middleware/adminCapability';
+import { ADMIN_CAPABILITIES } from '../constants/adminCapabilities';
 import { idempotency } from '../middleware/idempotency';
 import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
@@ -34,11 +36,47 @@ import {
 	addresses as QAddresses,
 	employmentDetails as QEmploymentDetails,
 	userProductAccess as QUserProductAccess,
-	agentProfiles as QAgentProfiles
+	agentProfiles as QAgentProfiles,
+	adminCapabilities as QAdminCapabilities
 } from '../queries';
 import { runQuery, withTransaction } from '../queries/base';
 
 const router = Router();
+
+/**
+ * Capability-based access control for admin routes.
+ *
+ * Applies capability checks based on path prefix so individual route handlers
+ * don't need to be modified. super_admin bypasses all checks (handled inside
+ * requireCapability). Routes not listed here require no capability beyond the
+ * existing requireRole('admin') check on each handler.
+ */
+router.use((req, res, next) => {
+  // If req.user is not set, auth hasn't run yet — let each route's requireAuth handle it.
+  if (!req.user) return next();
+
+  const path = req.path;
+  const userRoles = req.user.roles ?? [];
+  // super_admin bypasses everything
+  if (userRoles.includes('super_admin')) return next();
+
+  // User management routes
+  if (
+    path.startsWith('/users') ||
+    path.startsWith('/deleted-users') ||
+    path.startsWith('/bulk-upload') ||
+    path.startsWith('/agent-profile-fields')
+  ) {
+    return requireCapability(ADMIN_CAPABILITIES.USER_MANAGEMENT)(req, res, next);
+  }
+
+  // Product / form configuration routes
+  if (path.startsWith('/products') || path.startsWith('/form-definitions')) {
+    return requireCapability(ADMIN_CAPABILITIES.FORM_MANAGEMENT)(req, res, next);
+  }
+
+  return next();
+});
 
 /**
  * Convert flat dot-notation keys to nested object structure
@@ -1861,6 +1899,22 @@ function generateUsername(email: string, existingUsernames: Set<string>): string
   existingUsernames.add(username);
   return username;
 }
+
+// GET /admin/users/:userId/detail — full user detail for admin user detail page
+router.get('/users/:userId/detail', requireAuth, requireRole('admin', 'super_admin'), async (req, res) => {
+  const userId = String(req.params.userId);
+  try {
+    const [userRows, capabilities] = await Promise.all([
+      QUsers.getAdminUserDetail(userId),
+      QAdminCapabilities.getCapabilityDetails(userId),
+    ]);
+    if (!userRows.length) return res.status(404).json({ error: 'user_not_found' });
+    return res.json({ user: userRows[0], capabilities });
+  } catch (err) {
+    console.error('[admin] getUserDetail failed:', err);
+    return res.status(500).json({ error: 'user_fetch_failed' });
+  }
+});
 
 // GET /admin/users/bulk-upload/template — downloadable CSV template with dynamic agent profile columns
 router.get('/users/bulk-upload/template', requireAuth, requireRole('admin'), async (req, res) => {

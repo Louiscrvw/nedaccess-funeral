@@ -1698,6 +1698,9 @@ export const AgentApi = {
   setClientCisNumberIfMissing: (userId: string, cisNumber: string) =>
     api.post<{ ok: true }>(`/agents/clients/${userId}/cis-number`, { cisNumber }),
 
+  resetClientKyc: (clientId: string) =>
+    api.post(`/agent-clients/${clientId}/reset-kyc`),
+
   // Agent KYC Orchestration
   uploadKycDocument: (
     params: { clientUserId: string; role: string; file: File; fileName: string },
@@ -1709,6 +1712,25 @@ export const AgentApi = {
     formData.append('role', params.role);
     formData.append('fileName', params.fileName);
     return api.post('/agents/kyc/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => {
+        if (onUploadProgress && e.total) {
+          onUploadProgress(Math.round((e.loaded / e.total) * 100));
+        }
+      },
+    });
+  },
+
+  replaceKycDocument: (
+    params: { clientUserId: string; role: 'ID_FRONT' | 'ID_BACK'; file: File; fileName: string },
+    onUploadProgress?: (percent: number) => void
+  ) => {
+    const formData = new FormData();
+    formData.append('file', params.file, params.fileName);
+    formData.append('clientUserId', params.clientUserId);
+    formData.append('role', params.role);
+    formData.append('fileName', params.fileName);
+    return api.post('/agents/kyc/replace-document', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: (e) => {
         if (onUploadProgress && e.total) {
@@ -2054,6 +2076,8 @@ export const AdminApi = {
   // User Management
   listUsers: (params?: { role?: string; kyc_status?: string; onboarded_by_agent_id?: number; email_search?: string; page?: number; limit?: number }) =>
     api.get('/admin/users', { params }),
+  getUserDetail: (userId: string | number) =>
+    api.get(`/admin/users/${userId}/detail`),
   updateUser: (userId: number | string, body: { roles?: string[]; kyc_status?: string; notes?: string }) => 
     api.put(`/admin/users/${userId}`, body),
   updateUserRoles: (userId: number | string, roles: string[]) => 
@@ -2064,6 +2088,14 @@ export const AdminApi = {
   unlockUser: (userId: number) => api.post(`/admin/users/${userId}/unlock`, {}),
   disableUser: (userId: number | string) => api.post(`/admin/users/${userId}/disable`, {}),
   enableUser: (userId: number | string) => api.post(`/admin/users/${userId}/enable`, {}),
+
+  // Client Maintenance
+  searchClients: (params: { q?: string; page?: number; limit?: number }) =>
+    api.get('/admin/clients', { params }),
+  getClientDetail: (userId: string | number) =>
+    api.get(`/admin/clients/${userId}`),
+  getClientKycDocuments: (userId: string | number, sessionId: string | number) =>
+    api.get(`/admin/clients/${userId}/kyc-sessions/${sessionId}/documents`),
 
   // Risk
   createRiskEvent: (body: any) => api.post('/admin/risk/events', body),
@@ -2079,6 +2111,73 @@ export const AdminApi = {
   listUsersReport: (params?: { kycStatus?: string; role?: string; q?: string; locked?: string; offset?: number; limit?: number }) => api.get('/admin/reports/users', { params }),
   listKycSessionsReport: (params?: { status?: string; from?: string; to?: string; offset?: number; limit?: number }) => api.get('/admin/reports/kyc/sessions', { params }),
   listAuditRecent: (params?: { action?: string; userId?: string|number; limit?: number }) => api.get('/admin/audit/recent', { params }),
+
+  getAgentDormantClients: (params?: {
+    mode?: 'summary' | 'detail';
+    fromDate?: string; toDate?: string;
+    agentId?: string; kycStatus?: string; productId?: string;
+    offset?: number; limit?: number;
+  }) => api.get('/admin/reports/agent-dormant-clients', { params }),
+
+  exportAgentDormantClientsCSV: (params?: {
+    fromDate?: string; toDate?: string;
+    agentId?: string; kycStatus?: string; productId?: string;
+  }) => api.get('/admin/reports/agent-dormant-clients/export', {
+    params,
+    responseType: 'text' as const,
+    headers: { Accept: 'text/csv' },
+  }),
+
+  getDraftApplicationsPerAgent: (params?: {
+    mode?: 'summary' | 'detail';
+    fromDate?: string; toDate?: string;
+    productId?: string; agentId?: string;
+    offset?: number; limit?: number;
+  }) => api.get('/admin/reports/draft-applications', { params }),
+
+  exportDraftApplicationsPerAgentCSV: (params?: {
+    fromDate?: string; toDate?: string;
+    productId?: string; agentId?: string;
+  }) => api.get('/admin/reports/draft-applications/export', {
+    params,
+    responseType: 'text' as const,
+    headers: { Accept: 'text/csv' },
+  }),
+
+  searchAgents: (q: string) =>
+    api.get<{ items: Array<{ id: number; name: string; email: string }> }>('/admin/agents/search', { params: { q } }),
+
+  getStuckApplications: (params?: {
+    states?: string;
+    productId?: string; agentId?: string;
+    offset?: number; limit?: number;
+  }) => api.get('/admin/reports/stuck-applications', { params }),
+
+  exportStuckApplicationsCSV: (params?: {
+    states?: string;
+    productId?: string; agentId?: string;
+  }) => api.get('/admin/reports/stuck-applications/export', {
+    params,
+    responseType: 'text' as const,
+    headers: { Accept: 'text/csv' },
+  }),
+
+  getAgentActivity: (params?: {
+    mode?: 'summary' | 'detail';
+    fromDate?: string; toDate?: string;
+    productId?: string; agentId?: string;
+    offset?: number; limit?: number;
+  }) => api.get('/admin/reports/agent-activity', { params }),
+
+  exportAgentActivityCSV: (params?: {
+    mode?: 'summary' | 'detail';
+    fromDate?: string; toDate?: string;
+    productId?: string; agentId?: string;
+  }) => api.get('/admin/reports/agent-activity/export', {
+    params,
+    responseType: 'text' as const,
+    headers: { Accept: 'text/csv' },
+  }),
 
   // ── Dashboard endpoints ────────────────────────────────────────────────────
   getDashboardOverview: (params?: { from?: string; to?: string; productKey?: string; source?: string; status?: string; agentId?: number }) =>
@@ -2803,9 +2902,6 @@ export const FuneralApi = {
   trackConsent: (productId: string, type: string, payload: any) =>
     api.put(`/funeral/products/${productId}/consents/${type}`, payload),
 
-  rejectionReasons: (featureType: string = '1') =>
-    api.get(`/funeral/rejectionreasons`, { params: { featureType } }),
-
   educationContent: (productId: string, type: string) =>
     api.get(`/funeral/products/${productId}/education/${type}`),
 
@@ -2842,5 +2938,81 @@ export const FuneralApi = {
       '/funeral/cis-check',
       params
     ),
+
+  ageCheck: (params: { clientId: number; productKey: string }) =>
+    api.post<{ eligible: true; age: number }>('/funeral/age-check', params),
+};
+
+// ─── Agent Groups API ─────────────────────────────────────────────────────────
+
+export interface AgentGroupSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  product_count: number;
+  member_count: number;
+}
+
+export interface AgentGroupDetail extends Omit<AgentGroupSummary, 'product_count' | 'member_count'> {
+  products: Array<{ group_id: string; product_id: string; product_key: string; product_name: string }>;
+  memberCount: number;
+}
+
+export interface AgentGroupMember {
+  id: string;
+  email: string;
+  username: string | null;
+  agent_number: string | null;
+  kyc_status: string;
+  created_at: string;
+}
+
+export interface AdminCapabilityDetail {
+  id: string;
+  user_id: string;
+  capability_slug: string;
+  granted_by: string | null;
+  granted_at: string;
+}
+
+export const AgentGroupsApi = {
+  list: () =>
+    api.get<{ groups: AgentGroupSummary[] }>('/admin/groups'),
+
+  create: (body: { name: string; description?: string | null }) =>
+    api.post<{ group: AgentGroupSummary }>('/admin/groups', body),
+
+  getById: (id: string) =>
+    api.get<{ group: AgentGroupDetail }>(`/admin/groups/${id}`),
+
+  update: (id: string, body: { name?: string; description?: string | null; isActive?: boolean }) =>
+    api.patch<{ group: AgentGroupSummary }>(`/admin/groups/${id}`, body),
+
+  setProducts: (id: string, productIds: number[]) =>
+    api.put<{ products: AgentGroupDetail['products'] }>(`/admin/groups/${id}/products`, { productIds }),
+
+  getMembers: (id: string, page = 1, size = 25) =>
+    api.get<{ members: AgentGroupMember[]; total: number; page: number; size: number }>(
+      `/admin/groups/${id}/members`,
+      { params: { page, size } },
+    ),
+
+  listAllProducts: () =>
+    api.get<{ products: Array<{ id: string; key_slug: string; name: string }> }>('/admin/groups/products/all'),
+
+  assignUserGroup: (userId: string, groupId: number | null) =>
+    api.patch<{ success: boolean; userId: string; groupId: number | null }>(
+      `/admin/users/${userId}/group`,
+      { groupId },
+    ),
+
+  getCapabilities: (userId: string) =>
+    api.get<{ capabilities: AdminCapabilityDetail[] }>(`/admin/users/${userId}/capabilities`),
+
+  setCapabilities: (userId: string, capabilities: string[]) =>
+    api.put<{ capabilities: AdminCapabilityDetail[] }>(`/admin/users/${userId}/capabilities`, { capabilities }),
 };
 

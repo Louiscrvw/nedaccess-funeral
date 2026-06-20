@@ -109,3 +109,21 @@ export function clearConsent(): void {
 export function getConsentVersion(): string {
   return '2025-01-29'; // Match privacy policy version
 }
+
+/**
+ * Check whether the stored consent version matches the current policy version.
+ * If it doesn't, the banner must be re-shown.
+ */
+export function isConsentVersionCurrent(): boolean {
+  try {
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
+      return true;
+    }
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (!stored) return false;
+    const prefs: CookiePreferences = JSON.parse(stored);
+    return prefs.version === getConsentVersion();
+  } catch {
+    return false;
+  }
+}

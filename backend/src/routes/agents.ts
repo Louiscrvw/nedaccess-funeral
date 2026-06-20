@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../middleware/auth';
+import { requireAuth, requireRole, requireGroupActive } from '../middleware/auth';
 import { audit } from '../services/audit';
 import { idempotency } from '../middleware/idempotency';
 import { getOrInitWorkflowInstance } from '../services/workflow';
@@ -19,19 +19,36 @@ import {
 
 const router = Router();
 
+// Apply auth + group-active check to ALL agent routes.
+// requireAuth must run first so req.user is populated before requireGroupActive checks it.
+router.use(requireAuth, requireGroupActive);
+
 // GET /agents/forms - List available product forms for agents
 router.get('/forms', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
   try {
-    const { products: QProducts } = await import('../queries');
     const products = await QProducts.listProducts({ active: true });
-    
-    const forms = products.map((p: any) => ({
+
+    const userRoles = req.user?.roles ?? [];
+    const isSuperAdmin = userRoles.includes('super_admin');
+    const isAdmin = userRoles.includes('admin');
+    const allowedSlugs = req.user?.allowedProductSlugs;
+
+    // Filter to agent's allowed products unless admin/super_admin
+    const filteredProducts =
+      !isAdmin && !isSuperAdmin && allowedSlugs !== undefined
+        ? products.filter((p: { key_slug?: string; product_key?: string }) => {
+            const slug = p.key_slug ?? p.product_key ?? '';
+            return allowedSlugs.includes(slug);
+          })
+        : products;
+
+    const forms = filteredProducts.map((p: { id: string; product_key?: string; key_slug?: string; name: string; short_description?: string | null }) => ({
       id: p.id,
-      productKey: p.product_key,
+      productKey: p.product_key ?? p.key_slug,
       title: p.name,
-      description: p.short_description || null
+      description: p.short_description ?? null,
     }));
-    
+
     return res.json({ forms });
   } catch (err) {
     console.error('Error fetching forms:', err);
@@ -175,6 +192,27 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
     }
     if (!pid) return res.status(400).json({ error: 'product_required' });
 
+    // Resolve product key early so we can check agent product access
+    let pkey = productKey as string | undefined;
+    if (!pkey) {
+      const prodKeyRows = await QApplications.getProductKeyById(pid);
+      pkey = prodKeyRows[0]?.key_slug;
+    }
+
+    // Enforce agent product access: agent must have this product in their group
+    const userRoles = req.user?.roles ?? [];
+    const isSuperAdmin = userRoles.includes('super_admin');
+    const isAdminRole = userRoles.includes('admin');
+    if (!isSuperAdmin && !isAdminRole && pkey) {
+      const allowedSlugs = req.user?.allowedProductSlugs ?? [];
+      if (!allowedSlugs.includes(pkey)) {
+        return res.status(403).json({
+          error: 'product_not_allowed',
+          message: `Your agent group does not have access to the product '${pkey}'.`,
+        });
+      }
+    }
+
     // Get active form definition for product
     const formDef = await QForms.getActiveFormByProductId(pid);
     
@@ -184,14 +222,7 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
     
     const formDefinitionId = formDef[0].id;
 
-    // Resolve product key early (needed for product-specific gates below)
-    let pkey = productKey as string | undefined;
-    if (!pkey) {
-      const prodKeyRows = await QApplications.getProductKeyById(pid);
-      pkey = prodKeyRows[0]?.key_slug;
-    }
-
-    // Age gate: main member must be 18–74 (must not yet have turned 75) for funeral products
+    // Age gate: main member must be 18–55 for funeral_fixed, 18–74 for funeral_cover_tcs
     const FUNERAL_PRODUCTS = ['funeral_cover_tcs', 'funeral_fixed'];
     if (pkey && FUNERAL_PRODUCTS.includes(pkey)) {
       const identityRows = await QIdentities.getIdentityDetailsByUserId(clientUserId);
@@ -202,15 +233,20 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
         let age = today.getFullYear() - birth.getFullYear();
         const m = today.getMonth() - birth.getMonth();
         if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
-        if (age < 18 || age >= 75) {
+        const isFixed = pkey === 'funeral_fixed';
+        const maxAge = isFixed ? 55 : 74;
+        const tooOld = isFixed ? age > maxAge : age > maxAge;
+        if (age < 18 || tooOld) {
           return res.status(422).json({
             error: age < 18 ? 'main_member_too_young' : 'main_member_too_old',
             age,
             minAge: 18,
-            maxAge: 75,
+            maxAge,
             message: age < 18
               ? 'The main member must be at least 18 years old to apply for this product.'
-              : 'The main member must not yet have turned 75 to apply for this product.',
+              : isFixed
+                ? `The main member must be ${maxAge} years or younger to apply for this product.`
+                : `The main member must not yet have turned ${maxAge + 1} to apply for this product.`,
           });
         }
       }
@@ -234,7 +270,8 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
       userId: clientUserId,
       productId: pid,
       formDefinitionId,
-      agentId
+      agentId,
+      groupId: req.user?.agentGroupId ?? null,
     });
     const newId = Number(result[0]?.id);
 

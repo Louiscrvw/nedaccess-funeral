@@ -472,6 +472,224 @@ export async function getTimeOnTaskReport(params: {
 	return { forms, kyc };
 }
 
+// ─── Agent Dormant Clients (onboarded, KYC passed, no applications) ───────────
+
+interface DormantClientsParams {
+	fromDate?: Date;
+	toDate?: Date;
+	agentId?: string;
+	kycStatus?: string;
+	productId?: string;
+	authorizedProductIds?: string[];
+}
+
+function buildDormantClientsWhere(params: DormantClientsParams): { whereSql: string; queryParams: SqlParams } {
+	const queryParams: SqlParams = [];
+	const where: string[] = [
+		'u.onboarded_by_agent_id IS NOT NULL',
+		`NOT EXISTS (SELECT 1 FROM applications a WHERE CAST(u.id AS VARCHAR(64)) = a.user_id)`,
+	];
+
+	if (params.fromDate) {
+		where.push(`u.created_at >= @${queryParams.length}`);
+		queryParams.push(params.fromDate);
+	}
+	if (params.toDate) {
+		where.push(`u.created_at < @${queryParams.length}`);
+		queryParams.push(params.toDate);
+	}
+	if (params.kycStatus) {
+		where.push(`u.kyc_status = @${queryParams.length}`);
+		queryParams.push(params.kycStatus);
+	}
+	if (params.agentId) {
+		where.push(`agent.id = @${queryParams.length}`);
+		queryParams.push(params.agentId);
+	}
+	if (params.productId) {
+		where.push(`agent.id IN (SELECT user_id FROM user_product_access WHERE product_id = @${queryParams.length})`);
+		queryParams.push(params.productId);
+	} else if (params.authorizedProductIds && params.authorizedProductIds.length > 0) {
+		const placeholders = params.authorizedProductIds.map((_, i) => `@${queryParams.length + i}`).join(', ');
+		where.push(`agent.id IN (SELECT user_id FROM user_product_access WHERE product_id IN (${placeholders}))`);
+		queryParams.push(...params.authorizedProductIds);
+	}
+
+	return { whereSql: 'WHERE ' + where.join(' AND '), queryParams };
+}
+
+const DORMANT_CLIENTS_FROM = `
+	FROM users u
+	JOIN users agent ON agent.id = u.onboarded_by_agent_id
+`;
+
+/**
+ * List agent-onboarded clients with no applications (detail rows, paginated)
+ */
+export async function listAgentDormantClients(params: DormantClientsParams & { offset: number; limit: number }): Promise<any[]> {
+	const { whereSql, queryParams } = buildDormantClientsWhere(params);
+	const offsetIdx = queryParams.length;
+	const limitIdx = queryParams.length + 1;
+	queryParams.push(params.offset, params.limit);
+
+	const sql = `
+		SELECT
+			u.id AS client_id,
+			u.first_name + ' ' + u.last_name AS client_name,
+			u.email AS client_email,
+			u.id_number,
+			u.kyc_status,
+			u.kyc_passed_at,
+			u.created_at AS onboarded_at,
+			agent.id AS agent_id,
+			agent.first_name + ' ' + agent.last_name AS agent_name,
+			agent.email AS agent_email
+		${DORMANT_CLIENTS_FROM}
+		${whereSql}
+		ORDER BY u.created_at DESC
+		OFFSET @${offsetIdx} ROWS FETCH NEXT @${limitIdx} ROWS ONLY
+	`;
+	return runQuery<any[]>(sql, queryParams);
+}
+
+/**
+ * Count agent-onboarded clients with no applications
+ */
+export async function countAgentDormantClients(params: DormantClientsParams): Promise<{ total: number }[]> {
+	const { whereSql, queryParams } = buildDormantClientsWhere(params);
+	const sql = `SELECT COUNT(*) AS total ${DORMANT_CLIENTS_FROM} ${whereSql}`;
+	return runQuery<{ total: number }[]>(sql, queryParams);
+}
+
+/**
+ * Summarize dormant clients grouped by agent
+ */
+export async function summarizeAgentDormantClients(params: DormantClientsParams): Promise<any[]> {
+	const { whereSql, queryParams } = buildDormantClientsWhere(params);
+	const sql = `
+		SELECT
+			agent.id AS agent_id,
+			agent.first_name + ' ' + agent.last_name AS agent_name,
+			agent.email AS agent_email,
+			COUNT(*) AS dormant_clients
+		${DORMANT_CLIENTS_FROM}
+		${whereSql}
+		GROUP BY agent.id, agent.first_name, agent.last_name, agent.email
+		ORDER BY dormant_clients DESC
+	`;
+	return runQuery<any[]>(sql, queryParams);
+}
+
+// ─── Draft Applications Per Agent ─────────────────────────────────────────────
+
+interface DraftAppsParams {
+	fromDate?: Date;
+	toDate?: Date;
+	productId?: string;
+	agentId?: string;
+	authorizedProductIds?: string[];
+}
+
+function buildDraftAppsWhere(params: DraftAppsParams): { whereSql: string; queryParams: SqlParams } {
+	const queryParams: SqlParams = [];
+	const where: string[] = [
+		`wi.current_state = 'APPLICATION'`,
+		`a.created_by_agent_id IS NOT NULL`,
+	];
+
+	if (params.fromDate) {
+		where.push(`a.created_at >= @${queryParams.length}`);
+		queryParams.push(params.fromDate);
+	}
+	if (params.toDate) {
+		where.push(`a.created_at < @${queryParams.length}`);
+		queryParams.push(params.toDate);
+	}
+	if (params.productId) {
+		where.push(`a.product_id = @${queryParams.length}`);
+		queryParams.push(params.productId);
+	} else if (params.authorizedProductIds && params.authorizedProductIds.length > 0) {
+		const placeholders = params.authorizedProductIds.map((_, i) => `@${queryParams.length + i}`).join(', ');
+		where.push(`a.product_id IN (${placeholders})`);
+		queryParams.push(...params.authorizedProductIds);
+	}
+	if (params.agentId) {
+		where.push(`a.created_by_agent_id = @${queryParams.length}`);
+		queryParams.push(params.agentId);
+	}
+
+	return { whereSql: 'WHERE ' + where.join(' AND '), queryParams };
+}
+
+const DRAFT_APPS_FROM = `
+	FROM applications a
+	JOIN products p ON p.id = a.product_id
+	JOIN workflow_instances wi ON wi.application_id = a.id
+	JOIN users agent ON agent.id = a.created_by_agent_id
+	JOIN users client ON CAST(client.id AS VARCHAR(64)) = a.user_id
+`;
+
+/**
+ * List in-progress (APPLICATION state) applications created by agents (detail rows, paginated)
+ */
+export async function listDraftApplicationsPerAgent(params: DraftAppsParams & { offset: number; limit: number }): Promise<any[]> {
+	const { whereSql, queryParams } = buildDraftAppsWhere(params);
+	const offsetIdx = queryParams.length;
+	const limitIdx = queryParams.length + 1;
+	queryParams.push(params.offset, params.limit);
+
+	const sql = `
+		SELECT
+			a.id AS application_id,
+			a.created_at,
+			p.name AS product_name,
+			p.key_slug AS product_key,
+			wi.current_state AS status,
+			agent.id AS agent_id,
+			agent.first_name + ' ' + agent.last_name AS agent_name,
+			agent.email AS agent_email,
+			client.first_name + ' ' + client.last_name AS client_name,
+			client.email AS client_email
+		${DRAFT_APPS_FROM}
+		${whereSql}
+		ORDER BY a.created_at DESC
+		OFFSET @${offsetIdx} ROWS FETCH NEXT @${limitIdx} ROWS ONLY
+	`;
+	return runQuery<any[]>(sql, queryParams);
+}
+
+/**
+ * Count in-progress agent applications
+ */
+export async function countDraftApplicationsPerAgent(params: DraftAppsParams): Promise<{ total: number }[]> {
+	const { whereSql, queryParams } = buildDraftAppsWhere(params);
+	const sql = `SELECT COUNT(*) AS total ${DRAFT_APPS_FROM} ${whereSql}`;
+	return runQuery<{ total: number }[]>(sql, queryParams);
+}
+
+/**
+ * Summarize draft agent applications grouped by agent and product
+ */
+export async function summarizeDraftApplicationsPerAgent(params: DraftAppsParams): Promise<any[]> {
+	const { whereSql, queryParams } = buildDraftAppsWhere(params);
+	const sql = `
+		SELECT
+			agent.id AS agent_id,
+			agent.first_name + ' ' + agent.last_name AS agent_name,
+			agent.email AS agent_email,
+			p.key_slug AS product_key,
+			p.name AS product_name,
+			COUNT(*) AS draft_count
+		${DRAFT_APPS_FROM}
+		${whereSql}
+		GROUP BY agent.id, agent.first_name, agent.last_name, agent.email, p.id, p.key_slug, p.name
+		ORDER BY draft_count DESC
+	`;
+	return runQuery<any[]>(sql, queryParams);
+}
+
+// ─── Existing audit log function ──────────────────────────────────────────────
+
 /**
  * Get recent audit log entries (LogsDataSource)
  * Note: This uses LogsDataSource, not AppDataSource
@@ -506,4 +724,292 @@ export async function getRecentAuditLogs(params: {
 	`;
 	
 	return (LogsDataSource.query as any)(sql, queryParams);
+}
+
+// ─── Agent Search (autocomplete) ─────────────────────────────────────────────
+
+/**
+ * Search agents by name or email for autocomplete fields.
+ * Returns up to 20 results.
+ */
+export async function searchAgents(q: string): Promise<Array<{ id: number; name: string; email: string }>> {
+	const like = `%${q}%`;
+	const sql = `
+		SELECT TOP 20
+			id,
+			first_name + ' ' + last_name AS name,
+			email
+		FROM users
+		WHERE roles LIKE '%"agent"%'
+		  AND (
+			first_name + ' ' + last_name LIKE @0
+			OR email LIKE @1
+		  )
+		ORDER BY first_name, last_name
+	`;
+	return runQuery<Array<{ id: number; name: string; email: string }>>(sql, [like, like]);
+}
+
+// ─── Stuck Applications ───────────────────────────────────────────────────────
+
+const ACTIVE_STATES = [
+	'APPLICATION', 'SUBMITTED', 'PENDING_CORRECTION', 'UNDER_REVIEW',
+	'PENDING_CREDIT_APPROVAL', 'OFFERED', 'ACCEPTED', 'FULFILLMENT',
+];
+
+interface StuckAppsParams {
+	states?: string[];
+	productId?: string;
+	agentId?: string;
+	authorizedProductIds?: string[];
+}
+
+function buildStuckAppsWhere(params: StuckAppsParams): { whereSql: string; queryParams: SqlParams } {
+	const queryParams: SqlParams = [];
+	const activeStates = (params.states && params.states.length > 0) ? params.states : ACTIVE_STATES;
+	const statePlaceholders = activeStates.map((_, i) => `@${queryParams.length + i}`).join(', ');
+	queryParams.push(...activeStates);
+	const where: string[] = [`wi.current_state IN (${statePlaceholders})`];
+
+	if (params.productId) {
+		where.push(`a.product_id = @${queryParams.length}`);
+		queryParams.push(params.productId);
+	} else if (params.authorizedProductIds && params.authorizedProductIds.length > 0) {
+		const placeholders = params.authorizedProductIds.map((_, i) => `@${queryParams.length + i}`).join(', ');
+		where.push(`a.product_id IN (${placeholders})`);
+		queryParams.push(...params.authorizedProductIds);
+	}
+	if (params.agentId) {
+		where.push(`a.created_by_agent_id = @${queryParams.length}`);
+		queryParams.push(params.agentId);
+	}
+
+	return { whereSql: 'WHERE ' + where.join(' AND '), queryParams };
+}
+
+const STUCK_APPS_FROM = `
+	FROM applications a
+	JOIN products p ON p.id = a.product_id
+	JOIN workflow_instances wi ON wi.application_id = a.id
+	JOIN users client ON CAST(client.id AS VARCHAR(64)) = a.user_id
+	LEFT JOIN users agent ON agent.id = a.created_by_agent_id
+`;
+
+/**
+ * List active-state applications ordered by time in current state (longest first).
+ */
+export async function listStuckApplications(params: StuckAppsParams & { offset: number; limit: number }): Promise<any[]> {
+	const { whereSql, queryParams } = buildStuckAppsWhere(params);
+	const offsetIdx = queryParams.length;
+	const limitIdx = queryParams.length + 1;
+	queryParams.push(params.offset, params.limit);
+
+	const sql = `
+		SELECT
+			a.id AS application_id,
+			a.created_at,
+			wi.current_state AS status,
+			wi.updated_at AS state_entered_at,
+			DATEDIFF(DAY, wi.updated_at, GETUTCDATE()) AS days_in_state,
+			p.name AS product_name,
+			p.key_slug AS product_key,
+			client.first_name + ' ' + client.last_name AS client_name,
+			client.email AS client_email,
+			agent.id AS agent_id,
+			agent.first_name + ' ' + agent.last_name AS agent_name,
+			agent.email AS agent_email
+		${STUCK_APPS_FROM}
+		${whereSql}
+		ORDER BY days_in_state DESC
+		OFFSET @${offsetIdx} ROWS FETCH NEXT @${limitIdx} ROWS ONLY
+	`;
+	return runQuery<any[]>(sql, queryParams);
+}
+
+/**
+ * Count active-state applications.
+ */
+export async function countStuckApplications(params: StuckAppsParams): Promise<{ total: number }[]> {
+	const { whereSql, queryParams } = buildStuckAppsWhere(params);
+	const sql = `SELECT COUNT(*) AS total ${STUCK_APPS_FROM} ${whereSql}`;
+	return runQuery<{ total: number }[]>(sql, queryParams);
+}
+
+// ─── Agent Activity Summary ───────────────────────────────────────────────────
+
+interface AgentActivityParams {
+	fromDate?: Date;
+	toDate?: Date;
+	productId?: string;
+	agentId?: string;
+	authorizedProductIds?: string[];
+}
+
+/**
+ * Summarize agent activity: one row per agent with aggregate metrics.
+ */
+export async function summarizeAgentActivity(params: AgentActivityParams): Promise<any[]> {
+	const queryParams: SqlParams = [];
+	const appWhere: string[] = [];
+	const clientWhere: string[] = [`agent.roles LIKE '%"agent"%'`];
+
+	if (params.fromDate) {
+		appWhere.push(`a.created_at >= @${queryParams.length}`);
+		queryParams.push(params.fromDate);
+	}
+	if (params.toDate) {
+		appWhere.push(`a.created_at < @${queryParams.length}`);
+		queryParams.push(params.toDate);
+	}
+	if (params.productId) {
+		appWhere.push(`a.product_id = @${queryParams.length}`);
+		queryParams.push(params.productId);
+	} else if (params.authorizedProductIds && params.authorizedProductIds.length > 0) {
+		const placeholders = params.authorizedProductIds.map((_, i) => `@${queryParams.length + i}`).join(', ');
+		appWhere.push(`a.product_id IN (${placeholders})`);
+		queryParams.push(...params.authorizedProductIds);
+	}
+	if (params.agentId) {
+		clientWhere.push(`agent.id = @${queryParams.length}`);
+		queryParams.push(params.agentId);
+	}
+
+	const appWhereSql = appWhere.length ? 'AND ' + appWhere.join(' AND ') : '';
+	const clientWhereSql = 'WHERE ' + clientWhere.join(' AND ');
+
+	// SQL Server error 130: cannot use AVG(subquery). Pre-compute per-application
+	// decision time in a CTE, then aggregate with AVG over the pre-computed column.
+	const sql = `
+		WITH app_times AS (
+			SELECT
+				a.id AS application_id,
+				DATEDIFF(MINUTE,
+					(SELECT TOP 1 we_sub.created_at FROM workflow_events we_sub
+					 JOIN workflow_instances wi_sub ON wi_sub.id = we_sub.workflow_instance_id
+					 WHERE wi_sub.application_id = a.id AND we_sub.to_state = 'SUBMITTED'
+					 ORDER BY we_sub.id ASC),
+					(SELECT TOP 1 we_dec.created_at FROM workflow_events we_dec
+					 JOIN workflow_instances wi_dec ON wi_dec.id = we_dec.workflow_instance_id
+					 WHERE wi_dec.application_id = a.id
+					   AND we_dec.to_state IN ('APPROVED','CREDIT_DECLINED','OFFER_REJECTED')
+					 ORDER BY we_dec.id ASC)
+				) AS minutes_to_decision
+			FROM applications a
+		)
+		SELECT
+			agent.id AS agent_id,
+			agent.first_name + ' ' + agent.last_name AS agent_name,
+			agent.email AS agent_email,
+			COUNT(DISTINCT client.id) AS clients_onboarded,
+			COUNT(DISTINCT a.id) AS apps_total,
+			SUM(CASE WHEN a.id IS NOT NULL AND wi.current_state NOT IN ('APPLICATION') THEN 1 ELSE 0 END) AS apps_submitted,
+			SUM(CASE WHEN wi.current_state IN ('APPROVED','OFFERED','ACCEPTED','FULFILLMENT','COMPLETED') THEN 1 ELSE 0 END) AS apps_approved,
+			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED','OFFER_REJECTED') THEN 1 ELSE 0 END) AS apps_rejected,
+			AVG(CAST(at2.minutes_to_decision AS FLOAT) / 60.0) AS avg_hours_to_decision
+		FROM users agent
+		JOIN users client ON client.onboarded_by_agent_id = agent.id
+		LEFT JOIN applications a ON CAST(client.id AS VARCHAR(64)) = a.user_id ${appWhereSql}
+		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		LEFT JOIN app_times at2 ON at2.application_id = a.id
+		${clientWhereSql}
+		GROUP BY agent.id, agent.first_name, agent.last_name, agent.email
+		ORDER BY clients_onboarded DESC
+	`;
+	return runQuery<any[]>(sql, queryParams);
+}
+
+/**
+ * List individual clients for a given agent (detail drill-down).
+ */
+export async function listAgentActivityDetail(params: AgentActivityParams & { offset: number; limit: number }): Promise<any[]> {
+	const queryParams: SqlParams = [];
+	const where: string[] = [`agent.roles LIKE '%"agent"%'`];
+
+	if (params.fromDate) {
+		where.push(`client.created_at >= @${queryParams.length}`);
+		queryParams.push(params.fromDate);
+	}
+	if (params.toDate) {
+		where.push(`client.created_at < @${queryParams.length}`);
+		queryParams.push(params.toDate);
+	}
+	if (params.agentId) {
+		where.push(`agent.id = @${queryParams.length}`);
+		queryParams.push(params.agentId);
+	}
+	if (params.productId) {
+		where.push(`agent.id IN (SELECT user_id FROM user_product_access WHERE product_id = @${queryParams.length})`);
+		queryParams.push(params.productId);
+	} else if (params.authorizedProductIds && params.authorizedProductIds.length > 0) {
+		const placeholders = params.authorizedProductIds.map((_, i) => `@${queryParams.length + i}`).join(', ');
+		where.push(`agent.id IN (SELECT user_id FROM user_product_access WHERE product_id IN (${placeholders}))`);
+		queryParams.push(...params.authorizedProductIds);
+	}
+
+	const whereSql = 'WHERE ' + where.join(' AND ');
+	const offsetIdx = queryParams.length;
+	const limitIdx = queryParams.length + 1;
+	queryParams.push(params.offset, params.limit);
+
+	const sql = `
+		SELECT
+			client.id AS client_id,
+			client.first_name + ' ' + client.last_name AS client_name,
+			client.email AS client_email,
+			client.kyc_status,
+			client.created_at AS onboarded_at,
+			agent.id AS agent_id,
+			agent.first_name + ' ' + agent.last_name AS agent_name,
+			agent.email AS agent_email,
+			(SELECT COUNT(*) FROM applications a2 WHERE CAST(client.id AS VARCHAR(64)) = a2.user_id) AS app_count,
+			(SELECT TOP 1 wi2.current_state
+			 FROM applications a2
+			 JOIN workflow_instances wi2 ON wi2.application_id = a2.id
+			 WHERE CAST(client.id AS VARCHAR(64)) = a2.user_id
+			 ORDER BY a2.created_at DESC) AS latest_app_status
+		FROM users client
+		JOIN users agent ON agent.id = client.onboarded_by_agent_id
+		${whereSql}
+		ORDER BY client.created_at DESC
+		OFFSET @${offsetIdx} ROWS FETCH NEXT @${limitIdx} ROWS ONLY
+	`;
+	return runQuery<any[]>(sql, queryParams);
+}
+
+/**
+ * Count individual clients for agent activity detail.
+ */
+export async function countAgentActivityDetail(params: AgentActivityParams): Promise<{ total: number }[]> {
+	const queryParams: SqlParams = [];
+	const where: string[] = [`agent.roles LIKE '%"agent"%'`];
+
+	if (params.fromDate) {
+		where.push(`client.created_at >= @${queryParams.length}`);
+		queryParams.push(params.fromDate);
+	}
+	if (params.toDate) {
+		where.push(`client.created_at < @${queryParams.length}`);
+		queryParams.push(params.toDate);
+	}
+	if (params.agentId) {
+		where.push(`agent.id = @${queryParams.length}`);
+		queryParams.push(params.agentId);
+	}
+	if (params.productId) {
+		where.push(`agent.id IN (SELECT user_id FROM user_product_access WHERE product_id = @${queryParams.length})`);
+		queryParams.push(params.productId);
+	} else if (params.authorizedProductIds && params.authorizedProductIds.length > 0) {
+		const placeholders = params.authorizedProductIds.map((_, i) => `@${queryParams.length + i}`).join(', ');
+		where.push(`agent.id IN (SELECT user_id FROM user_product_access WHERE product_id IN (${placeholders}))`);
+		queryParams.push(...params.authorizedProductIds);
+	}
+
+	const whereSql = 'WHERE ' + where.join(' AND ');
+	const sql = `
+		SELECT COUNT(*) AS total
+		FROM users client
+		JOIN users agent ON agent.id = client.onboarded_by_agent_id
+		${whereSql}
+	`;
+	return runQuery<{ total: number }[]>(sql, queryParams);
 }

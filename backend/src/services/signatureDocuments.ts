@@ -897,8 +897,7 @@ export async function generateSignatureDocuments(
           } catch { return false; }
         })(),
 
-        // Fix consultant date field (consultant.date -> consultant_date for template)
-        consultant_signature_date: flattenedData.consultant_date || '',
+        consultant_signature_date: flattenedData.consultant_signature_date || flattenedData.consultant_date || '',
         
         // Agent/Consultant profile fields
         agent_consultant_name: agentProfile?.consultant_name || '',
@@ -919,7 +918,7 @@ export async function generateSignatureDocuments(
           productName: app.product_name || productKey,
           submittedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
           status: app.status || 'SUBMITTED',
-          trackingId: trackingId || undefined,
+          ...(trackingId ? { trackingId } : {}),
           application_date: flattenedData.banker_info_application_date || '',
         },
         applicant: applicantData,
@@ -1219,8 +1218,7 @@ export async function previewSignatureDocument(
       } catch { return false; }
     })(),
 
-    // Fix consultant date field (consultant.date -> consultant_date for template)
-    consultant_signature_date: flattenedData.consultant_date || '',
+    consultant_signature_date: flattenedData.consultant_signature_date || flattenedData.consultant_date || '',
     
     // Agent/Consultant profile fields
     agent_consultant_name: agentProfile?.consultant_name || '',
@@ -1241,7 +1239,7 @@ export async function previewSignatureDocument(
       productName: app.product_name || productKey,
       submittedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
       status: app.status || 'DRAFT',
-      trackingId: trackingId || undefined,
+      ...(trackingId ? { trackingId } : {}),
       application_date: flattenedData.banker_info_application_date || '',
     },
     applicant: applicantData,  // Merged client profile + form data

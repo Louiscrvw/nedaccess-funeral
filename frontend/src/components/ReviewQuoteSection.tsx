@@ -14,6 +14,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   Typography,
@@ -126,12 +127,91 @@ function formatCurrency(value: any): string {
   return n < 0 ? `(N$ ${formatted})` : `N$ ${formatted}`;
 }
 
-function formatCoverageId(id: string): string {
-  if (!id) return 'Unknown';
+const RIDER_LABELS: Record<string, string> = {
+  OLI_COVTYPE_FUNFAMSUP:  'Rider — Family Supporter',
+  OLI_COVTYPE_FAMCB:      'Rider — Cash Back Benefit',
+  OLI_COVTYPE_WAIVERDEATH: 'Rider — Waiver of Premium',
+};
+
+const RIDER_COV_TYPES = new Set(Object.keys(RIDER_LABELS));
+
+const RELATIONSHIP_LABELS: Record<string, string> = {
+  spouse:          'Spouse',
+  child:           'Child',
+  parent:          'Parent',
+  grandparent:     'Grandparent',
+  sibling:         'Sibling',
+  cousin:          'Cousin',
+  domestic_worker: 'Domestic Worker',
+  relatives:       'Relative',
+};
+
+function buildDependantIndex(dependants: any[]): {
+  regular: any[];
+  domestic: any[];
+} {
+  const regular: any[] = [];
+  const domestic: any[] = [];
+  for (const dep of dependants ?? []) {
+    const rel = String(
+      dep?.relationship_to_you ?? dep?.category_all ?? dep?.category ?? ''
+    ).toLowerCase();
+    if (rel === 'domestic_worker') {
+      domestic.push(dep);
+    } else {
+      regular.push(dep);
+    }
+  }
+  return { regular, domestic };
+}
+
+function resolveCoverageLabel(
+  cov: { id: string; covType?: string },
+  depIndex: { regular: any[]; domestic: any[] },
+  familyPackages: Array<{ cover_amount: number; members: any[] }>,
+): string {
+  const id = cov.id ?? '';
+  const covType = cov.covType ?? '';
+
+  if (covType && RIDER_LABELS[covType]) return RIDER_LABELS[covType];
   if (id.toUpperCase() === 'MAINMEMBER') return 'Main Member';
-  const match = id.match(/^DEPENDENT(\d+)$/i);
-  if (match) return `Dependent ${match[1]}`;
-  return id;
+
+  const depMatch = id.match(/^DEPENDENT(\d+)$/i);
+  if (depMatch) {
+    const dep = depIndex.regular[Number(depMatch[1]) - 1];
+    if (dep?.first_name) {
+      const rel = RELATIONSHIP_LABELS[String(dep.relationship_to_you ?? '').toLowerCase()] ?? '';
+      return rel ? `${dep.first_name} — ${rel}` : dep.first_name;
+    }
+    return `Dependent ${depMatch[1]}`;
+  }
+
+  const dwMatch = id.match(/^DEPDOMESTICWORKER(\d+)$/i);
+  if (dwMatch) {
+    const dep = depIndex.domestic[Number(dwMatch[1]) - 1];
+    if (dep?.first_name) return `${dep.first_name} — Domestic Worker`;
+    return `Domestic Worker ${dwMatch[1]}`;
+  }
+
+  const fpMatch = id.match(/^FAMILYPACKAGE(\d+)$/i);
+  if (fpMatch) {
+    const pkg = familyPackages[Number(fpMatch[1]) - 1];
+    if (pkg) {
+      const spouseCount = (pkg.members ?? []).filter(
+        (m: any) => String(m.relationship_to_you ?? '').toLowerCase() === 'spouse',
+      ).length;
+      const childCount = (pkg.members ?? []).filter(
+        (m: any) => String(m.relationship_to_you ?? '').toLowerCase() === 'child',
+      ).length;
+      const parts: string[] = [];
+      if (spouseCount > 0) parts.push(`${spouseCount} Spouse`);
+      if (childCount > 0) parts.push(`${childCount} Child${childCount !== 1 ? 'ren' : ''}`);
+      return `Family Package ${fpMatch[1]}${parts.length > 0 ? ` — ${parts.join(', ')}` : ''}`;
+    }
+    return `Family Package ${fpMatch[1]}`;
+  }
+
+  return id || 'Unknown';
 }
 
 interface SummaryRowProps {
@@ -206,8 +286,10 @@ export default function ReviewQuoteSection({
 
   const discountLabel = 'Discount';
 
-  const coverages: Array<{ id: string; currentAmt: number; modalPremAmt: number }> =
+  const coverages: Array<{ id: string; currentAmt: number; modalPremAmt: number; covType?: string }> =
     Array.isArray(formData['review_quote.coverages']) ? formData['review_quote.coverages'] : [];
+
+  const depIndex = buildDependantIndex(sectionDataMap?.['dependants'] ?? []);
 
   const acceptTcs: boolean = formData['review_quote.accept_tcs'] === true;
 
@@ -324,6 +406,7 @@ export default function ReviewQuoteSection({
                   <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ textTransform: 'uppercase', letterSpacing: 0.5 }}>
                     Cover per member
                   </Typography>
+                  <TableContainer sx={{ overflowX: 'auto' }}>
                   <Table size="small" sx={{ mb: 1.5 }}>
                     <TableHead>
                       <TableRow>
@@ -339,21 +422,25 @@ export default function ReviewQuoteSection({
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {coverages.map((cov) => (
-                        <TableRow key={cov.id}>
-                          <TableCell sx={{ py: 0.5, pl: 0, fontSize: '0.8125rem', borderBottom: 'none' }}>
-                            {formatCoverageId(cov.id)}
-                          </TableCell>
-                          <TableCell align="right" sx={{ py: 0.5, fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums', borderBottom: 'none' }}>
-                            {formatCurrency(cov.currentAmt)}
-                          </TableCell>
-                          <TableCell align="right" sx={{ py: 0.5, pr: 0, fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums', borderBottom: 'none' }}>
-                            {formatCurrency(cov.modalPremAmt)}
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {coverages.map((cov, i) => {
+                        const isRider = RIDER_COV_TYPES.has(cov.covType ?? '');
+                        return (
+                          <TableRow key={`${cov.id}-${i}`}>
+                            <TableCell sx={{ py: 0.5, pl: 0, fontSize: '0.8125rem', borderBottom: 'none' }}>
+                              {resolveCoverageLabel(cov, depIndex, familyPackages)}
+                            </TableCell>
+                            <TableCell align="right" sx={{ py: 0.5, fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums', borderBottom: 'none' }}>
+                              {isRider ? '—' : formatCurrency(cov.currentAmt)}
+                            </TableCell>
+                            <TableCell align="right" sx={{ py: 0.5, pr: 0, fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums', borderBottom: 'none' }}>
+                              {formatCurrency(cov.modalPremAmt)}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
+                  </TableContainer>
                   <Divider sx={{ mb: 1.5 }} />
                 </>
               )}
@@ -370,7 +457,7 @@ export default function ReviewQuoteSection({
                   />
                 )}
                 <SummaryRow
-                  label="Administration fee"
+                  label="Policy fee"
                   value={formatCurrency(adminFee)}
                 />
               </Stack>

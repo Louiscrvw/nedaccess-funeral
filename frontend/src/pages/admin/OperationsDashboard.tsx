@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Box, Card, CardContent, CardHeader, Chip, Grid, Paper,
@@ -163,8 +164,8 @@ export default function OpsDashboard() {
   const [portfolioTab, setPortfolioTab] = useState(0);
 
   const filters = useMemo(() => ({
-    from: dateFrom?.toISOString() ?? '',
-    to: dateTo?.toISOString() ?? '',
+    from: dateFrom?.isValid() ? dateFrom.toISOString() : '',
+    to: dateTo?.isValid() ? dateTo.toISOString() : '',
     productKey: productKey === 'all' ? '' : productKey,
     source: source === 'all' ? '' : source,
   }), [dateFrom, dateTo, productKey, source]);
@@ -733,7 +734,7 @@ export default function OpsDashboard() {
                   <Box>
                     <Typography variant="subtitle1" fontWeight={600}>Agent Performance</Typography>
                     <Typography variant="caption" color="text.secondary">
-                      Aggregated stats per agent — agent ID only, no names or email addresses
+                      Aggregated stats per agent for the selected date range
                     </Typography>
                   </Box>
                 </Stack>
@@ -751,7 +752,7 @@ export default function OpsDashboard() {
                           height={Math.max(240, agentsData.length * 36)}
                           layout="horizontal"
                           series={[{ data: agentsData.map((a: any) => a.submitted), label: 'Submitted', color: theme.palette.primary.main }]}
-                          yAxis={[{ data: agentsData.map((a: any) => `Agent #${a.agent_id}`), scaleType: 'band', tickLabelStyle: { fontSize: 11 } }]}
+                          yAxis={[{ data: agentsData.map((a: any) => a.agent_name ?? `Agent #${a.agent_id}`), scaleType: 'band', tickLabelStyle: { fontSize: 11 } }]}
                           xAxis={[{ label: 'Applications' }]}
                           sx={{ '& .MuiBarElement-root': { rx: 4 } }}
                         />
@@ -762,7 +763,7 @@ export default function OpsDashboard() {
                           height={Math.max(240, agentsData.length * 36)}
                           layout="horizontal"
                           series={[{ data: agentsData.map((a: any) => a.approval_rate), label: 'Approval %', color: '#2e7d32' }]}
-                          yAxis={[{ data: agentsData.map((a: any) => `Agent #${a.agent_id}`), scaleType: 'band', tickLabelStyle: { fontSize: 11 } }]}
+                          yAxis={[{ data: agentsData.map((a: any) => a.agent_name ?? `Agent #${a.agent_id}`), scaleType: 'band', tickLabelStyle: { fontSize: 11 } }]}
                           xAxis={[{ label: 'Approval %', max: 100 }]}
                           sx={{ '& .MuiBarElement-root': { rx: 4 } }}
                         />
@@ -774,10 +775,55 @@ export default function OpsDashboard() {
                       height={Math.max(200, agentsData.length * 36)}
                       layout="horizontal"
                       series={[{ data: agentsData.map((a: any) => Number((a.avg_hours_to_decision ?? 0).toFixed(1))), label: 'Avg Hours', color: '#f57c00' }]}
-                      yAxis={[{ data: agentsData.map((a: any) => `Agent #${a.agent_id}`), scaleType: 'band', tickLabelStyle: { fontSize: 11 } }]}
+                      yAxis={[{ data: agentsData.map((a: any) => a.agent_name ?? `Agent #${a.agent_id}`), scaleType: 'band', tickLabelStyle: { fontSize: 11 } }]}
                       xAxis={[{ label: 'Hours' }]}
                       sx={{ '& .MuiBarElement-root': { rx: 4 } }}
                     />
+                    <Divider />
+                    <Stack direction="row" justifyContent="space-between" alignItems="center">
+                      <Typography variant="subtitle2" fontWeight={600}>Agent Details</Typography>
+                      <Button component={Link} to="/admin/reports?tab=0" size="small" variant="outlined">
+                        View Full Report →
+                      </Button>
+                    </Stack>
+                    <Box sx={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                        <thead>
+                          <tr style={{ backgroundColor: 'rgba(0,0,0,0.04)' }}>
+                            <th style={{ textAlign: 'left', padding: '6px 10px', fontWeight: 700 }}>Agent</th>
+                            <th style={{ textAlign: 'left', padding: '6px 10px', fontWeight: 700 }}>Email</th>
+                            <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 700 }}>Submitted</th>
+                            <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 700 }}>Approved</th>
+                            <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 700 }}>Rate %</th>
+                            <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 700 }}>Avg Hours</th>
+                            <th style={{ textAlign: 'center', padding: '6px 10px', fontWeight: 700 }}></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {agentsData.map((a: any, i: number) => (
+                            <tr key={a.agent_id} style={{ backgroundColor: i % 2 === 0 ? 'transparent' : 'rgba(0,0,0,0.02)', borderTop: '1px solid rgba(0,0,0,0.08)' }}>
+                              <td style={{ padding: '6px 10px', fontWeight: 600 }}>{a.agent_name ?? `Agent #${a.agent_id}`}</td>
+                              <td style={{ padding: '6px 10px', color: 'rgba(0,0,0,0.6)' }}>{a.agent_email ?? '—'}</td>
+                              <td style={{ padding: '6px 10px', textAlign: 'right' }}>{a.submitted}</td>
+                              <td style={{ padding: '6px 10px', textAlign: 'right' }}>{a.approved}</td>
+                              <td style={{ padding: '6px 10px', textAlign: 'right' }}>{a.approval_rate}%</td>
+                              <td style={{ padding: '6px 10px', textAlign: 'right' }}>{a.avg_hours_to_decision != null ? `${Number(a.avg_hours_to_decision).toFixed(1)}h` : '—'}</td>
+                              <td style={{ padding: '6px 10px', textAlign: 'center' }}>
+                                <Button
+                                  component={Link}
+                                  to={`/admin/reports?tab=0&agentId=${a.agent_id}`}
+                                  size="small"
+                                  variant="text"
+                                  sx={{ fontSize: 11, py: 0.25, px: 1 }}
+                                >
+                                  Details →
+                                </Button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </Box>
                   </Stack>
                 )}
               </AccordionDetails>

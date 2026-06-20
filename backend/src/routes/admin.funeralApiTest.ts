@@ -71,8 +71,6 @@ async function dispatch(endpoint: FuneralEndpointName, p: Record<string, any>, a
       return funeralInsuranceService.generateQuote(p.productCode, p.payload, applicationId);
     case 'issuePolicy':
       return funeralInsuranceService.issuePolicy(p.productCode, p.payload, applicationId);
-    case 'getRejectionReasons':
-      return funeralInsuranceService.getRejectionReasons(p.featureType ?? '1');
     case 'getBanks':
       return funeralInsuranceService.getBanks();
     case 'getEducationContent':

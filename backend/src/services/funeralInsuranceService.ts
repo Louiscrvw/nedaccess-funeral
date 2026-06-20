@@ -21,7 +21,6 @@ import type {
   GenerateQuoteResponse,
   IssuePolicyRequest,
   IssuePolicyResponse,
-  RejectionReasonsResponse,
   GetBanksResponse,
   EducationContentResponse,
   TrackConsentRequest,
@@ -450,21 +449,6 @@ class FuneralInsuranceService {
       headers,
       templateContext: { applicationId, params: { productCode }, body: payload },
       body: payload as any,
-    });
-  }
-
-  // ── 8. Rejection Reasons ──
-
-  async getRejectionReasons(featureType: string = '1'): Promise<RejectionReasonsResponse> {
-    this.ensureLoaded();
-    const url = `${this.refDataBase}/products/${featureType}/rejectionreasons`;
-    const headers = this.buildHeaders();
-    return await this.request<RejectionReasonsResponse>({
-      operation: 'getRejectionReasons',
-      method: 'GET',
-      url,
-      headers,
-      query: this.defaultQueryParams(),
     });
   }
 

@@ -7,7 +7,7 @@
  * Source: Extracted from AgentApplicationWizardPage.tsx
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { Fragment, useState, useEffect, useRef, useCallback } from 'react';
 import { useForm, useFieldArray, FormProvider, Controller } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -784,7 +784,8 @@ export function RepeaterEditor({
                 if (!visible) return null;
 
                 return (
-                  <Box key={field.key}>
+                  <Fragment key={field.key}>
+                  <Box>
                     {field.type === 'text' && (
                       <Controller
                         name={fieldPath}
@@ -992,47 +993,47 @@ export function RepeaterEditor({
                       />
                     )}
                   </Box>
+                  {/* Dynamic relationship type dropdown — rendered immediately after gender */}
+                  {field.key === 'gender' && onFetchRelationTypes && (
+                    <Box>
+                      <FormControl fullWidth>
+                        <InputLabel>Relationship type *</InputLabel>
+                        <Select
+                          value={getValues(`${sectionKey}Editor.relationship_code`) || ''}
+                          label="Relationship type *"
+                          disabled={relationTypeLoading || relationTypeOptions.length === 0}
+                          onChange={(e) => {
+                            const code = e.target.value as string;
+                            const found = relationTypeOptions.find((o) => o.code === code);
+                            setValue(`${sectionKey}Editor.relationship_code`, code);
+                            setValue(`${sectionKey}Editor.relationship_description`, found?.description || '');
+                          }}
+                        >
+                          {relationTypeOptions.map((opt) => (
+                            <MenuItem key={opt.code} value={opt.code}>
+                              {opt.description}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                      {relationTypeLoading && (
+                        <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
+                          <CircularProgress size={14} />
+                          <Typography variant="caption" color="text.secondary">
+                            Loading relationship types from Nedbank...
+                          </Typography>
+                        </Stack>
+                      )}
+                      {!relationTypeLoading && watchedCategory && watchedDob && watchedGender && relationTypeOptions.length === 0 && (
+                        <Typography variant="caption" color="warning.main" sx={{ mt: 0.5, display: 'block' }}>
+                          No relationship types available for this combination. Please check the category, date of birth, and gender.
+                        </Typography>
+                      )}
+                    </Box>
+                  )}
+                  </Fragment>
                 );
               })}
-              
-              {/* Dynamic relationship type dropdown — funeral products only */}
-              {onFetchRelationTypes && (
-                <Box>
-                  <FormControl fullWidth>
-                    <InputLabel>Relationship type *</InputLabel>
-                    <Select
-                      value={getValues(`${sectionKey}Editor.relationship_code`) || ''}
-                      label="Relationship type *"
-                      disabled={relationTypeLoading || relationTypeOptions.length === 0}
-                      onChange={(e) => {
-                        const code = e.target.value as string;
-                        const found = relationTypeOptions.find((o) => o.code === code);
-                        setValue(`${sectionKey}Editor.relationship_code`, code);
-                        setValue(`${sectionKey}Editor.relationship_description`, found?.description || '');
-                      }}
-                    >
-                      {relationTypeOptions.map((opt) => (
-                        <MenuItem key={opt.code} value={opt.code}>
-                          {opt.description}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                  {relationTypeLoading && (
-                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
-                      <CircularProgress size={14} />
-                      <Typography variant="caption" color="text.secondary">
-                        Loading relationship types from Nedbank...
-                      </Typography>
-                    </Stack>
-                  )}
-                  {!relationTypeLoading && watchedCategory && watchedDob && watchedGender && relationTypeOptions.length === 0 && (
-                    <Typography variant="caption" color="warning.main" sx={{ mt: 0.5, display: 'block' }}>
-                      No relationship types available for this combination. Please check the category, date of birth, and gender.
-                    </Typography>
-                  )}
-                </Box>
-              )}
 
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                 <Button 

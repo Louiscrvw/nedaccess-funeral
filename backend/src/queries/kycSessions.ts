@@ -284,7 +284,7 @@ export async function updateKycSessionDocumentType(
  */
 export async function getKycSessionForCertificate(sessionId: number | string) {
   return runQuery<any>(
-    'SELECT TOP 1 id, user_id, status, selfie_doc_id, id_front_doc_id, id_back_doc_id FROM kyc_sessions WHERE id=@0 ORDER BY id',
+    'SELECT TOP 1 id, user_id, status, document_type, selfie_doc_id, id_front_doc_id, id_back_doc_id, id_hold_doc_id FROM kyc_sessions WHERE id=@0 ORDER BY id',
     [sessionId]
   );
 }
@@ -784,4 +784,92 @@ export async function countExpiredKycSessionsForPreview() {
        AND expires_at IS NOT NULL
        AND expires_at <= GETUTCDATE()`
   );
+}
+
+/**
+ * Reset all KYC data for a user in a single transaction.
+ * Wipes the KYC session(s), all associated documents, identity record,
+ * certificate, and resets kyc_status to NONE on the users row.
+ * Contact, address, and employment data are preserved.
+ *
+ * Transaction order is important due to FK constraints:
+ * 1. NULL all doc FK refs on kyc_sessions (before deleting kyc_documents)
+ * 2. Delete kyc_documents (including kyc_certificate doc)
+ * 3. NULL kyc_session_id on identities, then delete identity rows
+ * 4. Delete certificate_registry rows
+ * 5. Delete selfie_comparisons, liveness_verifications, kyc_reviews (child rows)
+ * 6. Delete kyc_sessions rows
+ * 7. Reset users.kyc_status to NONE
+ */
+export async function resetKycForUser(userId: string | number): Promise<void> {
+  await withTransaction(async (runner) => {
+    // Step 1: NULL all document FK references on sessions for this user
+    await runner.query(
+      `UPDATE kyc_sessions
+       SET id_front_doc_id = NULL,
+           id_back_doc_id = NULL,
+           selfie_doc_id = NULL,
+           id_hold_doc_id = NULL
+       WHERE user_id = @0`,
+      [userId]
+    );
+
+    // Step 2: Delete all kyc_documents for user (id_front, id_back, selfie, kyc_certificate, temp_uploads)
+    await runner.query(
+      `DELETE FROM kyc_documents WHERE user_id = @0`,
+      [userId]
+    );
+
+    // Step 3: NULL identity kyc_session_id FK, then delete identity rows
+    await runner.query(
+      `UPDATE identities SET kyc_session_id = NULL WHERE user_id = @0`,
+      [userId]
+    );
+    await runner.query(
+      `DELETE FROM identities WHERE user_id = @0`,
+      [userId]
+    );
+
+    // Step 4: Delete certificate_registry rows
+    await runner.query(
+      `DELETE FROM certificate_registry
+       WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE user_id = @0)`,
+      [userId]
+    );
+
+    // Step 5: Delete child rows referencing sessions
+    await runner.query(
+      `DELETE FROM selfie_comparisons
+       WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE user_id = @0)`,
+      [userId]
+    );
+    await runner.query(
+      `DELETE FROM liveness_verifications
+       WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE user_id = @0)`,
+      [userId]
+    );
+    await runner.query(
+      `DELETE FROM kyc_reviews
+       WHERE kyc_session_id IN (SELECT id FROM kyc_sessions WHERE user_id = @0)`,
+      [userId]
+    );
+
+    // Step 6: Delete kyc_sessions
+    await runner.query(
+      `DELETE FROM kyc_sessions WHERE user_id = @0`,
+      [userId]
+    );
+
+    // Step 7: Reset user KYC status
+    await runner.query(
+      `UPDATE users
+       SET kyc_status = 'NONE',
+           kyc_passed_at = NULL,
+           kyc_valid_until = NULL,
+           last_kyc_session_id = NULL,
+           updated_at = GETUTCDATE()
+       WHERE id = @0`,
+      [userId]
+    );
+  });
 }

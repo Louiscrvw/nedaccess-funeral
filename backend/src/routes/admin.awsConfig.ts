@@ -1,11 +1,15 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
+import { requireCapability } from '../middleware/adminCapability';
+import { ADMIN_CAPABILITIES } from '../constants/adminCapabilities';
 import { getAllAwsConfig, setAwsConfig, refreshAwsConfigCache } from '../services/awsConfig';
 import { refreshAwsClients } from '../config/aws';
 import { audit } from '../services/audit';
 import { z } from 'zod';
 
 const router = Router();
+
+router.use(requireCapability(ADMIN_CAPABILITIES.SYSTEM_SETTINGS));
 
 // GET /admin/aws-config - List all AWS configuration
 router.get('/aws-config', requireAuth, requireRole('admin'), async (req, res) => {

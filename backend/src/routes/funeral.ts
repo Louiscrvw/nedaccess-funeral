@@ -46,6 +46,7 @@ function parseNedbankQuoteResponse(raw: any): ParsedQuoteData {
     id: c?.lifeParticipant?.[0]?.id ?? '',
     currentAmt: Number(c?.currentAmt ?? 0),
     modalPremAmt: Number(c?.modalPremAmt ?? 0),
+    covType: c?.lifeCovTypeCode?.value ?? '',
   }));
 
   return {
@@ -168,18 +169,6 @@ router.post('/issue/:productCode', wrap(async (req, res) => {
   try {
     const productCode = req.params.productCode!;
     const data = await funeralInsuranceService.issuePolicy(productCode, req.body);
-    res.json(data);
-  } catch (err) {
-    const apiErr = handleNedbankError(err);
-    res.status(apiErr.statusCode).json(apiErr);
-  }
-}));
-
-// ── 8. Rejection Reasons ──
-router.get('/rejectionreasons', wrap(async (req, res) => {
-  try {
-    const featureType = (req.query.featureType as string) ?? '1';
-    const data = await funeralInsuranceService.getRejectionReasons(featureType);
     res.json(data);
   } catch (err) {
     const apiErr = handleNedbankError(err);
@@ -674,7 +663,7 @@ router.post('/fixed-section-check', wrap(async (req, res) => {
 // Accepts { clientId } only — age is immutable, so no applicationId path is needed.
 // Fail-closed: 422 if identity or DOB is missing.
 router.post('/age-check', wrap(async (req, res) => {
-  const { clientId } = req.body as { clientId?: number };
+  const { clientId, productKey } = req.body as { clientId?: number; productKey?: string };
 
   if (!clientId) {
     res.status(400).json({ error: 'clientId is required' });
@@ -703,16 +692,20 @@ router.post('/age-check', wrap(async (req, res) => {
 
   const age = computeMainMemberAge(dob);
 
+  // Fixed products have a lower max entry age (55) than BYO (74)
+  const isFixed = productKey === 'funeral_fixed';
+  const effectiveMaxAge = isFixed ? 55 : FUNERAL_AGE_MAX;
+
   if (age < FUNERAL_AGE_MIN) {
-    res.status(422).json({ error: 'main_member_too_young', age, minAge: FUNERAL_AGE_MIN, maxAge: FUNERAL_AGE_MAX, message: `The main member must be at least ${FUNERAL_AGE_MIN} years old to apply for this product.` });
+    res.status(422).json({ error: 'main_member_too_young', age, minAge: FUNERAL_AGE_MIN, maxAge: effectiveMaxAge, message: `The main member must be at least ${FUNERAL_AGE_MIN} years old to apply for this product.` });
     return;
   }
-  if (age >= FUNERAL_AGE_MAX) {
-    res.status(422).json({ error: 'main_member_too_old', age, minAge: FUNERAL_AGE_MIN, maxAge: FUNERAL_AGE_MAX, message: `The main member must not yet have turned ${FUNERAL_AGE_MAX} to apply for this product.` });
+  if (isFixed ? age > effectiveMaxAge : age >= effectiveMaxAge) {
+    res.status(422).json({ error: 'main_member_too_old', age, minAge: FUNERAL_AGE_MIN, maxAge: effectiveMaxAge, message: isFixed ? `The main member must be ${effectiveMaxAge} years or younger to apply for this product.` : `The main member must not yet have turned ${effectiveMaxAge} to apply for this product.` });
     return;
   }
 
-  logger.info('[AgeCheck] Main member age verified', { clientId, age });
+  logger.info('[AgeCheck] Main member age verified', { clientId, age, productKey });
   res.json({ eligible: true, age });
 }));
 

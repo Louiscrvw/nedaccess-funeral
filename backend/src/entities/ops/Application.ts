@@ -44,6 +44,10 @@ export class Application {
   })
   applicationType!: 'USER' | 'AGENT';
 
+  /** Snapshot of the agent's group at submission time for historical reporting. */
+  @Column({ name: 'group_id', type: 'bigint', nullable: true })
+  groupId!: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'datetime2', default: () => 'GETUTCDATE()' })
   createdAt!: Date;
 

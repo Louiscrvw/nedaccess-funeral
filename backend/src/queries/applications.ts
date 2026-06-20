@@ -397,11 +397,15 @@ export async function createAgentApplication(params: {
 	productId: number;
 	formDefinitionId: number;
 	agentId: number | string;
-}): Promise<{ id: number }[]> {
+	/** Snapshot of the agent's group at creation time for historical reporting. */
+	groupId?: string | null;
+}): Promise<Array<{ id: number }>> {
 	// Note: status removed - workflow instance will be created with initial state
-	return runQuery<any>(
-		`INSERT INTO applications (user_id, product_id, form_definition_id, application_type, created_by_agent_id) OUTPUT INSERTED.id VALUES (@0,@1,@2,'AGENT',@3)`,
-		[params.userId, params.productId, params.formDefinitionId, params.agentId]
+	return runQuery<Array<{ id: number }>>(
+		`INSERT INTO applications (user_id, product_id, form_definition_id, application_type, created_by_agent_id, group_id)
+		 OUTPUT INSERTED.id
+		 VALUES (@0, @1, @2, 'AGENT', @3, @4)`,
+		[params.userId, params.productId, params.formDefinitionId, params.agentId, params.groupId ?? null],
 	);
 }
 

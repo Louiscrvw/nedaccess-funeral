@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import theme from '../theme';
-import { RequireAuth, RequireAdmin, RequireAdminOrOps, RequireAgent, RequireUser, RequireIncomeVerificationAccess } from './auth';
+import { RequireAuth, RequireAdmin, RequireAdminOrOps, RequireAgent, RequireUser, RequireIncomeVerificationAccess, RequireCapability } from './auth';
 import { LoadingProvider } from '../contexts/LoadingContext';
 import { NotificationProvider } from '../contexts/NotificationContext';
 import GlobalLoadingScreen from '../components/GlobalLoadingScreen';
@@ -48,6 +48,10 @@ import AgentProfileFieldsPage from '../pages/admin/AgentProfileFieldsPage.tsx';
 import IncomeVerificationsPage from '../pages/admin/IncomeVerificationsPage.tsx';
 import KycReviewsPage from '../pages/admin/KycReviewsPage.tsx';
 import ApiIntegrationsPage from '../pages/admin/ApiIntegrationsPage.tsx';
+import AgentGroupsPage from '../pages/admin/AgentGroupsPage.tsx';
+import AdminClientsPage from '../pages/admin/AdminClientsPage.tsx';
+import AdminClientDetailPage from '../pages/admin/AdminClientDetailPage.tsx';
+import AdminUserDetailPage from '../pages/admin/AdminUserDetailPage.tsx';
 import { AgentDashboardPage } from '../pages/AgentDashboardPage.tsx';
 import { AgentClientDetailPage } from '../pages/AgentClientDetailPage.tsx';
 import { AgentRedirect } from '../components/AgentRedirect.tsx';
@@ -67,6 +71,7 @@ import { PrivacyPolicyPage } from '../pages/PrivacyPolicyPage.tsx';
 import { CookiePolicyPage } from '../pages/CookiePolicyPage.tsx';
 import { CertificateVerificationPage } from '../pages/CertificateVerificationPage.tsx';
 import { CookieConsentBanner } from '../components/CookieConsentBanner.tsx';
+import { CookieConsentProvider } from '../contexts/CookieConsentContext';
 import { StagingBanner } from '../components/StagingBanner.tsx';
 import { UserPortalGuard } from '../components/UserPortalGuard.tsx';
 import DataExportPage from '../pages/DataExportPage.tsx';
@@ -90,18 +95,20 @@ function Providers({ children }: PropsWithChildren) {
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <StagingBanner />
-      <QueryClientProvider client={queryClient}>
-        <NotificationProvider>
-          <LoadingProvider>
-            <GlobalLoadingScreen />
-            <NotificationToast />
-            <DebugPanel />
-            <SessionWarning />
-            <CookieConsentBanner />
-            {children}
-          </LoadingProvider>
-        </NotificationProvider>
-      </QueryClientProvider>
+      <CookieConsentProvider>
+        <QueryClientProvider client={queryClient}>
+          <NotificationProvider>
+            <LoadingProvider>
+              <GlobalLoadingScreen />
+              <NotificationToast />
+              <DebugPanel />
+              <SessionWarning />
+              <CookieConsentBanner />
+              {children}
+            </LoadingProvider>
+          </NotificationProvider>
+        </QueryClientProvider>
+      </CookieConsentProvider>
     </ThemeProvider>
   );
 }
@@ -137,10 +144,10 @@ const router = createBrowserRouter([
   { path: '/mobile-kyc', element: <><RouteLogger /><MobileKycPage /></> },
   { path: '/dashboard', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><AgentRedirect /><UserPortalGuard><DashboardPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/products', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><ProductsPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/kyc-verify', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><KycVerifyPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
+  { path: '/kyc-verify', element: <RequireAuth><RequireUser><ProtectedLayout hideFooter><RouteLogger /><UserPortalGuard><KycVerifyPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth>, errorElement: <RouteError /> },
   { path: '/vault', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><VaultPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><SubmittedApplicationsPageUser /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
-  { path: '/applications/:id/form', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><UnifiedApplicationFormPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
+  { path: '/applications/:id/form', element: <RequireAuth><RequireUser><ProtectedLayout hideFooter><RouteLogger /><UserPortalGuard><UnifiedApplicationFormPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/:applicationId/submitted', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><SubmittedApplicationDetailPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
   { path: '/applications/:applicationId/:status', element: <RequireAuth><RequireUser><ProtectedLayout><RouteLogger /><UserPortalGuard><SubmittedApplicationDetailPage /></UserPortalGuard></ProtectedLayout></RequireUser></RequireAuth> },
   // Profile settings are available to every authenticated user (admin, ops,
@@ -154,9 +161,9 @@ const router = createBrowserRouter([
   { path: '/agent', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentDashboardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/clients/:clientId', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentClientDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/clients/:clientId/kyc', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentClientKycDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
-  { path: '/agent/applications/new', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireAgent></RequireAuth> },
-  { path: '/agent/kyc-wizard', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentKycWizardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
-  { path: '/agent/applications/:id/edit', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/applications/new', element: <RequireAuth><RequireAgent><ProtectedLayout hideFooter><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/kyc-wizard', element: <RequireAuth><RequireAgent><ProtectedLayout hideFooter><RouteLogger /><AgentKycWizardPage /></ProtectedLayout></RequireAgent></RequireAuth> },
+  { path: '/agent/applications/:id/edit', element: <RequireAuth><RequireAgent><ProtectedLayout hideFooter><RouteLogger /><UnifiedApplicationFormPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/applications/:id', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentApplicationDetailPage /></ProtectedLayout></RequireAgent></RequireAuth> },
   { path: '/agent/profile', element: <RequireAuth><RequireAgent><ProtectedLayout><RouteLogger /><AgentProfilePage /></ProtectedLayout></RequireAgent></RequireAuth> },
   // Admin dashboard (accessible by admin and ops)
@@ -166,7 +173,7 @@ const router = createBrowserRouter([
   { path: '/admin/applications/submitted', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><SubmittedApplicationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/applications/:applicationId/review', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ApplicationReviewPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/applications/:applicationId', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ApplicationReviewPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
-  { path: '/admin/reports', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ReportsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/reports', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><ReportsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/product-configuration', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ProductConfigurationPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/users', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><UsersPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/deleted-users', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><DeletedUsersPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
@@ -188,6 +195,10 @@ const router = createBrowserRouter([
   { path: '/admin/income-verifications', element: <RequireAuth><RequireAdminOrOps><RequireIncomeVerificationAccess><ProtectedLayout><RouteLogger /><IncomeVerificationsPage /></ProtectedLayout></RequireIncomeVerificationAccess></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/kyc-reviews', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><KycReviewsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/api-integrations', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ApiIntegrationsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/groups', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AgentGroupsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/users/:userId', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AdminUserDetailPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/clients', element: <RequireAuth><RequireAdmin><RequireCapability capability="client_maintenance"><ProtectedLayout><RouteLogger /><AdminClientsPage /></ProtectedLayout></RequireCapability></RequireAdmin></RequireAuth> },
+  { path: '/admin/clients/:userId', element: <RequireAuth><RequireAdmin><RequireCapability capability="client_maintenance"><ProtectedLayout><RouteLogger /><AdminClientDetailPage /></ProtectedLayout></RequireCapability></RequireAdmin></RequireAuth> },
 ]);
 
 export function AppRouter() {

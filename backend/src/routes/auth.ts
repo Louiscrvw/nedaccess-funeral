@@ -20,7 +20,45 @@ import { checkProfileCompleteness } from '../services/profileCompletenessService
 import { revokeToken } from '../services/tokenRevocation';
 import { isUserInactiveByEmail, generateAndStoreOtp, sendOtpEmail, verifyOtp, updateLastLogin, clearOtp } from '../services/otpService';
 import jwt, { Secret, SignOptions } from 'jsonwebtoken';
-import { users as QUsers, userConsents as QUserConsents } from '../queries';
+import {
+  users as QUsers,
+  userConsents as QUserConsents,
+  agentGroups as QAgentGroups,
+  adminCapabilities as QAdminCapabilities,
+} from '../queries';
+import type { SessionClaims } from '../services/jwt';
+
+/**
+ * Loads permission-related JWT claims for a user.
+ *
+ * - Agents: resolves group_id → is_active + allowed product key slugs.
+ * - Admins (non-super_admin): loads granted admin capability slugs.
+ * - super_admin: adminCapabilities omitted (role itself is the bypass signal).
+ */
+async function buildPermissionClaims(
+  userId: string,
+  roles: string[],
+): Promise<Pick<SessionClaims, 'allowedProductSlugs' | 'agentGroupId' | 'agentGroupActive' | 'adminCapabilities'>> {
+  const extra: Pick<SessionClaims, 'allowedProductSlugs' | 'agentGroupId' | 'agentGroupActive' | 'adminCapabilities'> = {};
+
+  if (roles.includes('agent')) {
+    const groupRows = await QAgentGroups.getGroupClaimsForUser(userId);
+    if (groupRows.length > 0 && groupRows[0]) {
+      extra.agentGroupId = String(groupRows[0].group_id);
+      extra.agentGroupActive = Boolean(groupRows[0].is_active);
+      extra.allowedProductSlugs = [...new Set(groupRows.map((r) => r.key_slug))];
+    } else {
+      extra.agentGroupActive = false;
+      extra.allowedProductSlugs = [];
+    }
+  }
+
+  if (roles.includes('admin') && !roles.includes('super_admin')) {
+    extra.adminCapabilities = await QAdminCapabilities.getCapabilitiesForUser(userId);
+  }
+
+  return extra;
+}
 
 const router: RouterType = Router();
 
@@ -896,11 +934,22 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
     }
 
     // Get roles from JSON column
-    const roles = user.roles ? JSON.parse(user.roles) : ['user'];
-    
-    const accessToken = signAccessToken({ sub: String(user.id), roles });
-    const refreshToken = signRefreshToken({ sub: String(user.id), roles });
-    
+    const roles: string[] = user.roles ? JSON.parse(user.roles) : ['user'];
+
+    const permissionClaims = await buildPermissionClaims(String(user.id), roles);
+
+    // Block agents with no group from logging in
+    if (roles.includes('agent') && !permissionClaims.agentGroupId) {
+      logger.warn('Login blocked: agent has no group assigned', { userId: user.id });
+      return res.status(403).json({
+        error: 'agent_no_group',
+        message: 'Your account has not been assigned to an agent group. Please contact your administrator.',
+      });
+    }
+
+    const accessToken = signAccessToken({ sub: String(user.id), roles, ...permissionClaims });
+    const refreshToken = signRefreshToken({ sub: String(user.id), roles, ...permissionClaims });
+
     // SECURITY: Parse JWT expiration times to set explicit cookie maxAge
     const accessTokenMaxAge = parseJwtExpirationToMs(env.JWT_ACCESS_EXPIRES_IN);
     const refreshTokenMaxAge = parseJwtExpirationToMs(env.JWT_REFRESH_EXPIRES_IN);
@@ -947,21 +996,25 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
     // Check if password reset is required
     const passwordResetRequired = await QUsers.isPasswordResetRequired(user.id);
     
-    return res.json({ 
-      success: true, 
+    return res.json({
+      success: true,
       token: accessToken, // For Bearer auth
       expiresIn: 3600, // 1 hour in seconds
-      user: { 
-        id: user.id, 
-        email: user.email, 
-        cellPhone: user.cell_phone, 
+      user: {
+        id: user.id,
+        email: user.email,
+        cellPhone: user.cell_phone,
         roles,
         kycStatus: user.kyc_status || 'NONE',
         profileComplete: profileCheck.isComplete,
         profileCompletionPercentage: profileCheck.completionPercentage,
         requiredSteps: profileCheck.requiredSteps,
-        passwordResetRequired
-      } 
+        passwordResetRequired,
+        agentGroupId: permissionClaims.agentGroupId ?? null,
+        agentGroupActive: permissionClaims.agentGroupActive ?? null,
+        allowedProductSlugs: permissionClaims.allowedProductSlugs ?? null,
+        adminCapabilities: permissionClaims.adminCapabilities ?? null,
+      },
     });
   } catch (err) {
     logger.error('Authentication failed', { err, path: req.path });
@@ -1086,12 +1139,15 @@ router.post('/auth/refresh', async (req, res) => {
     }
     
     // Get roles from JSON column
-    const roles = user.roles ? JSON.parse(user.roles) : ['user'];
-    
-    // Issue new access token - preserve sessionCreatedAt
-    const tokenClaims: { sub: string; roles: string[]; sessionCreatedAt?: number } = {
+    const roles: string[] = user.roles ? JSON.parse(user.roles) : ['user'];
+
+    const permissionClaims = await buildPermissionClaims(String(user.id), roles);
+
+    // Issue new access token - preserve sessionCreatedAt, refresh permission claims from DB
+    const tokenClaims: SessionClaims = {
       sub: claims.sub,
       roles,
+      ...permissionClaims,
     };
     if (claims.sessionCreatedAt !== undefined && claims.sessionCreatedAt !== null) {
       tokenClaims.sessionCreatedAt = claims.sessionCreatedAt;
@@ -1113,20 +1169,24 @@ router.post('/auth/refresh', async (req, res) => {
     // Check profile completeness
     const profileCheck = await checkProfileCompleteness(String(user.id));
     
-    return res.json({ 
-      success: true, 
+    return res.json({
+      success: true,
       token: accessToken,
       expiresIn: 3600, // 1 hour in seconds
-      user: { 
-        id: user.id, 
-        email: user.email, 
-        cellPhone: user.cell_phone, 
+      user: {
+        id: user.id,
+        email: user.email,
+        cellPhone: user.cell_phone,
         roles,
         kycStatus: user.kyc_status || 'NONE',
         profileComplete: profileCheck.isComplete,
         profileCompletionPercentage: profileCheck.completionPercentage,
-        requiredSteps: profileCheck.requiredSteps
-      } 
+        requiredSteps: profileCheck.requiredSteps,
+        agentGroupId: permissionClaims.agentGroupId ?? null,
+        agentGroupActive: permissionClaims.agentGroupActive ?? null,
+        allowedProductSlugs: permissionClaims.allowedProductSlugs ?? null,
+        adminCapabilities: permissionClaims.adminCapabilities ?? null,
+      },
     });
   } catch (err) {
     logger.error('Refresh token error', { err, path: req.path });

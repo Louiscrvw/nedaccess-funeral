@@ -1,4 +1,4 @@
-import { Router, type Request, type Router as ExpressRouter } from 'express';
+import { Router, type Request as ExpressRequest, type Router as ExpressRouter } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { audit } from '../services/audit';
@@ -13,15 +13,6 @@ import {
 	contactDetails as QContactDetails,
 	systemSettings as QSystemSettings
 } from '../queries';
-
-// Extend Request interface to include user property
-interface AuthenticatedRequest extends Request {
-  user?: {
-    id: string;
-    email?: string;
-    roles?: string[];
-  };
-}
 
 const router = Router() as ExpressRouter;
 
@@ -181,7 +172,7 @@ const createClientSchema = z.object({
   { message: 'Either email or useAliasEmail must be provided', path: ['email'] }
 );
 
-router.post('/agents/clients', requireAuth, requireRole('agent', 'admin'), async (req: AuthenticatedRequest, res) => {
+router.post('/agents/clients', requireAuth, requireRole('agent', 'admin'), async (req: ExpressRequest, res) => {
   const parse = createClientSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
@@ -375,7 +366,7 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin'), async
 
 // GET /agents/clients/search?email=xxx or ?phone=xxx or ?id_number=xxx&id_type=xxx - Check if user exists
 // IMPORTANT: This route MUST come BEFORE /agents/clients/:userId to avoid "search" being treated as :userId
-router.get('/agents/clients/search', requireAuth, requireRole('agent', 'admin'), async (req: AuthenticatedRequest, res) => {
+router.get('/agents/clients/search', requireAuth, requireRole('agent', 'admin'), async (req: ExpressRequest, res) => {
   try {
     const email = req.query.email as string | undefined;
     const phone = req.query.phone as string | undefined;
@@ -415,7 +406,7 @@ router.get('/agents/clients/search', requireAuth, requireRole('agent', 'admin'),
 });
 
 // GET /agents/clients - List agent's clients (with KYC status)
-router.get('/agents/clients', requireAuth, requireRole('agent', 'admin'), async (req: AuthenticatedRequest, res) => {
+router.get('/agents/clients', requireAuth, requireRole('agent', 'admin'), async (req: ExpressRequest, res) => {
   try {
     const agentId = req.user?.id;
     const searchQuery = req.query.search as string | undefined;
@@ -458,7 +449,7 @@ router.get('/agents/clients', requireAuth, requireRole('agent', 'admin'), async 
 // POST /agents/clients/:userId/cis-number — backfill identities.cis_number from ICON (only if empty)
 const cisNumberBodySchema = z.object({ cisNumber: z.string().min(1).max(50) });
 
-router.post('/agents/clients/:userId/cis-number', requireAuth, requireRole('agent', 'admin'), async (req: AuthenticatedRequest, res) => {
+router.post('/agents/clients/:userId/cis-number', requireAuth, requireRole('agent', 'admin'), async (req: ExpressRequest, res) => {
   const parsed = cisNumberBodySchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
@@ -481,7 +472,7 @@ router.post('/agents/clients/:userId/cis-number', requireAuth, requireRole('agen
 });
 
 // GET /agents/clients/:userId - Full client profile for agent (hydrate KYC wizard + detail header)
-router.get('/agents/clients/:userId', requireAuth, requireRole('agent', 'admin'), async (req: AuthenticatedRequest, res) => {
+router.get('/agents/clients/:userId', requireAuth, requireRole('agent', 'admin'), async (req: ExpressRequest, res) => {
   const userId = req.params.userId;
 
   try {
@@ -565,7 +556,7 @@ const identitySchema = z.object({
   compliance_details: z.string().max(1000).optional(),
 });
 
-router.put('/agents/clients/:userId/identity', requireAuth, requireRole('agent', 'admin'), async (req: AuthenticatedRequest, res) => {
+router.put('/agents/clients/:userId/identity', requireAuth, requireRole('agent', 'admin'), async (req: ExpressRequest, res) => {
   const userId = req.params.userId;
   const parsed = identitySchema.safeParse(req.body);
   

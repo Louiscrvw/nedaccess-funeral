@@ -142,6 +142,18 @@ export async function getIdentityForProfile(userId: number | string): Promise<an
 }
 
 /**
+ * Delete all identity rows for a user (used in KYC reset).
+ * Caller is responsible for NULLing kyc_session_id FK first.
+ */
+export async function deleteIdentityByUserId(userId: string | number, runner?: QueryRunner): Promise<void> {
+	await runQuery(
+		`DELETE FROM identities WHERE user_id = @0`,
+		[userId],
+		runner
+	);
+}
+
+/**
  * Backfill Nedbank CIS number on the user's latest identity row when not yet stored.
  * No-op when `cis_number` already has a value.
  */

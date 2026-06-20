@@ -67,6 +67,8 @@ import adminApiConfigurations from './admin.apiConfigurations';
 import adminFuneralApiTest from './admin.funeralApiTest';
 import adminExternalApiLogs from './admin.externalApiLogs';
 import adminFuneralPayloadTemplates from './admin.funeralPayloadTemplates';
+import adminAgentGroups from './admin.agentGroups';
+import adminClients from './admin.clients';
 
 const router = Router();
 
@@ -141,6 +143,8 @@ router.use('/admin', adminExternalApiLogs);
 router.use('/admin', adminFuneralPayloadTemplates);
 router.use('/admin', adminSecurityEvents);
 router.use('/admin/workflow', adminWorkflow);
+router.use('/admin', adminAgentGroups);
+router.use('/admin', adminClients);
 
 // Debug helper to list registered routes (temporary diagnostic)
 router.get('/__routes', (_req, res) => {

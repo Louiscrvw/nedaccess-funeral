@@ -6,7 +6,6 @@ export type FuneralOperation =
   | 'getDependentList'
   | 'generateQuote'
   | 'issuePolicy'
-  | 'getRejectionReasons'
   | 'getBanks'
   | 'getEducationContent'
   | 'trackConsent'
@@ -32,7 +31,6 @@ export const FUNERAL_ENDPOINTS: FuneralEndpointDef[] = [
   { operation: 'getDependentList', label: 'Dependent List', method: 'POST', jsonField: 'payload', templateBacked: true },
   { operation: 'generateQuote', label: 'Generate Quote', method: 'POST', fields: ['productCode'], jsonField: 'payload', templateBacked: true },
   { operation: 'issuePolicy', label: 'Issue Policy', method: 'POST', fields: ['productCode'], jsonField: 'payload', templateBacked: true },
-  { operation: 'getRejectionReasons', label: 'Rejection Reasons', method: 'GET', fields: ['featureType'] },
   { operation: 'getBanks', label: 'Get Banks', method: 'GET' },
   { operation: 'getEducationContent', label: 'Education Content', method: 'GET', fields: ['productId', 'type'] },
   { operation: 'trackConsent', label: 'Track Consent', method: 'PUT', fields: ['productId', 'type'], jsonField: 'payload', templateBacked: true },

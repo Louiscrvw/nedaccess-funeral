@@ -254,10 +254,6 @@ export class AgentKycService {
         const certificatePayload = {
           kycSessionId: sessionId,
           documentType: documentType as any,
-          selfiePath: undefined,
-          idFrontPath: undefined,
-          idBackPath: undefined,
-          passportPath: undefined,
           details: {
             firstName: identityData.firstName,
             lastName: identityData.lastName,
@@ -266,15 +262,10 @@ export class AgentKycService {
             sex: identityData.sex,
             nationality: identityData.nationality,
             idNumber: identityData.idNumber,
-            documentType,
-            verificationMethod: 'agent_manual',
-            verifiedByAgent: true,
-            agentId,
-            verifiedAt: new Date().toISOString()
-          }
+          },
         };
-        
-        await generateCertificate(certificatePayload as any);
+
+        await generateCertificate(certificatePayload);
         certificateGenerated = true;
         console.log(`[AGENT_KYC] Certificate generated successfully for session ${sessionId}`);
       } catch (certError) {

@@ -19,6 +19,11 @@ import {
   TableRow,
   FormControlLabel,
   Switch,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogContentText,
+  DialogActions,
 } from '@mui/material';
 import {
   ArrowBack,
@@ -29,7 +34,8 @@ import {
   HourglassEmpty,
   Email,
   Phone,
-  Edit
+  Edit,
+  RestartAlt,
 } from '@mui/icons-material';
 import { AgentApi } from '../lib/api';
 import logger from '../lib/logger';
@@ -73,6 +79,9 @@ export function AgentClientDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showCancelled, setShowCancelled] = useState(false);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   useEffect(() => {
     if (clientId) {
@@ -114,6 +123,26 @@ export function AgentClientDetailPage() {
       setError(err.response?.data?.message || 'Failed to load client details');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResetKyc = async () => {
+    if (!clientId) return;
+    setResetLoading(true);
+    setResetError(null);
+    try {
+      await AgentApi.resetClientKyc(clientId);
+      setResetDialogOpen(false);
+      await loadClientDetails(showCancelled);
+    } catch (err: any) {
+      const code = err.response?.data?.error;
+      if (code === 'client_has_active_applications') {
+        setResetError('Cannot reset KYC — client has active applications that must be cancelled first.');
+      } else {
+        setResetError(err.response?.data?.message || 'Failed to reset KYC. Please try again.');
+      }
+    } finally {
+      setResetLoading(false);
     }
   };
 
@@ -330,6 +359,17 @@ export function AgentClientDetailPage() {
                         {client.kyc_status === 'NONE' ? 'Start KYC Process' : 'Continue KYC Process'}
                       </Button>
                     )}
+                    {client.kyc_status !== 'NONE' && (
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        startIcon={<RestartAlt />}
+                        onClick={() => { setResetError(null); setResetDialogOpen(true); }}
+                        sx={{ width: '100%' }}
+                      >
+                        Reset KYC
+                      </Button>
+                    )}
                   </Box>
                   
                   {/* KYC Status Messages */}
@@ -398,6 +438,46 @@ export function AgentClientDetailPage() {
           </CardContent>
         </Card>
       </Stack>
+
+      {/* Reset KYC error alert */}
+      {resetError && (
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setResetError(null)}>
+          {resetError}
+        </Alert>
+      )}
+
+      {/* Reset KYC confirmation dialog */}
+      <Dialog open={resetDialogOpen} onClose={() => !resetLoading && setResetDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Reset KYC for {client.first_name || client.email}?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            This will permanently delete all KYC documents, identity data, and the KYC certificate for this client.
+            The client will need to restart the KYC process from scratch.
+          </DialogContentText>
+          <DialogContentText sx={{ mt: 1, fontWeight: 600 }}>
+            This action cannot be undone.
+          </DialogContentText>
+          {resetError && (
+            <Alert severity="error" sx={{ mt: 2 }}>
+              {resetError}
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setResetDialogOpen(false)} disabled={resetLoading}>
+            Cancel
+          </Button>
+          <Button
+            onClick={handleResetKyc}
+            color="error"
+            variant="contained"
+            disabled={resetLoading}
+            startIcon={resetLoading ? <CircularProgress size={16} color="inherit" /> : <RestartAlt />}
+          >
+            {resetLoading ? 'Resetting…' : 'Reset KYC'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Applications */}
       <Paper sx={{ p: 3 }}>

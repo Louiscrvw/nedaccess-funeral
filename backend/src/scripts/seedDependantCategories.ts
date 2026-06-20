@@ -1,8 +1,6 @@
 import { AppDataSource } from '../config/typeorm.ops';
 
-const CATEGORIES = ['dependant_category_full', 'dependant_category_restricted'];
-
-const ENTRIES: Array<{ value: string; label: string; sort: number }> = [
+const FULL_ENTRIES: Array<{ value: string; label: string; sort: number }> = [
   { value: 'spouse',          label: 'Spouse',          sort: 1 },
   { value: 'child',           label: 'Child',           sort: 2 },
   { value: 'parent',          label: 'Parent',          sort: 3 },
@@ -13,7 +11,25 @@ const ENTRIES: Array<{ value: string; label: string; sort: number }> = [
   { value: 'domestic_worker', label: 'Domestic Worker', sort: 8 },
 ];
 
-const DEACTIVATE = ['extended', 'other'];
+// Only the types allowed under a "Dependants Only" cover plan
+const RESTRICTED_ENTRIES: Array<{ value: string; label: string; sort: number }> = [
+  { value: 'spouse',          label: 'Spouse',          sort: 1 },
+  { value: 'parent',          label: 'Parent',          sort: 2 },
+  { value: 'grandparent',     label: 'Grandparent',     sort: 3 },
+  { value: 'domestic_worker', label: 'Domestic Worker', sort: 4 },
+];
+
+const FULL_DEACTIVATE = ['extended', 'other'];
+const RESTRICTED_DEACTIVATE = ['child', 'relatives', 'sibling', 'cousin', 'extended', 'other'];
+
+const CATEGORY_CONFIG: Array<{
+  category: string;
+  entries: typeof FULL_ENTRIES;
+  deactivate: string[];
+}> = [
+  { category: 'dependant_category_full',       entries: FULL_ENTRIES,       deactivate: FULL_DEACTIVATE },
+  { category: 'dependant_category_restricted', entries: RESTRICTED_ENTRIES, deactivate: RESTRICTED_DEACTIVATE },
+];
 
 async function main() {
   console.log('Connecting to OPS database...');
@@ -21,10 +37,10 @@ async function main() {
     await AppDataSource.initialize();
   }
 
-  for (const category of CATEGORIES) {
+  for (const { category, entries, deactivate } of CATEGORY_CONFIG) {
     console.log(`\nProcessing category: ${category}`);
 
-    for (const entry of ENTRIES) {
+    for (const entry of entries) {
       const existing = await AppDataSource.query(
         `SELECT id FROM dropdown_values WHERE category = @0 AND value = @1`,
         [category, entry.value]
@@ -45,8 +61,7 @@ async function main() {
       }
     }
 
-    // Deactivate removed entries
-    for (const value of DEACTIVATE) {
+    for (const value of deactivate) {
       await AppDataSource.query(
         `UPDATE dropdown_values SET is_active = 0 WHERE category = @0 AND value = @1`,
         [category, value]

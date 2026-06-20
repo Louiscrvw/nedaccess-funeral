@@ -5,7 +5,7 @@ import MenuIcon from '@mui/icons-material/Menu';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../app/auth';
 import { useIsMobile } from '../hooks/useResponsive';
-import { canManageAWS, canManageAPIKeys, canManageUsers, canViewReports, canViewSftpExports, canViewIncomeVerifications } from '../lib/permissions';
+import { canManageAWS, canManageAPIKeys, canManageUsers, canViewReports, canViewSftpExports, canViewIncomeVerifications, canViewClientMaintenance, isAdmin } from '../lib/permissions';
 
 export function AdminLayout({ children }: PropsWithChildren) {
   const navigate = useNavigate();
@@ -21,6 +21,8 @@ export function AdminLayout({ children }: PropsWithChildren) {
   const showReports = canViewReports(user);
   const showSftpExports = canViewSftpExports(user);
   const showIncomeVerifications = canViewIncomeVerifications(user);
+  const showGroups = isAdmin(user);
+  const showClients = canViewClientMaintenance(user);
 
   const adminNav = [
     { label: 'Dashboard', path: '/admin/dashboard' },
@@ -30,8 +32,10 @@ export function AdminLayout({ children }: PropsWithChildren) {
     ...(showReports ? [{ label: 'Reports', path: '/admin/reports' }] : []),
     ...(showUsers ? [{ label: 'Users', path: '/admin/users' }] : []),
     ...(showUsers ? [{ label: 'Deleted Users', path: '/admin/deleted-users' }] : []),
+    ...(showClients ? [{ label: 'Clients', path: '/admin/clients' }] : []),
     ...(showUsers ? [{ label: 'Agent Profile Fields', path: '/admin/agent-profile-fields' }] : []),
     ...(showUsers ? [{ label: 'Product Configuration', path: '/admin/product-configuration' }] : []),
+    ...(showGroups ? [{ label: 'Groups', path: '/admin/groups' }] : []),
     { label: 'Notifications', path: '/admin/notifications' },
     ...(showSftpExports ? [{ label: 'SFTP Exports', path: '/admin/sftp-exports' }] : []),
     ...(showAWSConfig ? [{ label: 'SFTP Config', path: '/admin/sftp-configurations' }] : []),

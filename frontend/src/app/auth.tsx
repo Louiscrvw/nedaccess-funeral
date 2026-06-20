@@ -11,14 +11,22 @@ import { canViewIncomeVerifications } from '../lib/permissions';
 import { queryClient } from './router';
 
 
-type User = { 
-  id: string; 
-  email: string; 
-  cellPhone?: string | null; 
-  roles?: string[]; 
+type User = {
+  id: string;
+  email: string;
+  cellPhone?: string | null;
+  roles?: string[];
   /** Product key slugs the user is authorized for. OPS only; admins get undefined (= all). */
   authorizedProductKeys?: string[];
-  kycStatus?: 'NOT_STARTED' | 'ATTACHED' | 'PASSED' | 'FAILED'; 
+  /** Agent-only: product key slugs the agent is allowed to sell (from their group). */
+  allowedProductSlugs?: string[] | null;
+  /** Agent-only: the agent's group ID. */
+  agentGroupId?: string | null;
+  /** Agent-only: whether the agent's group is currently active. */
+  agentGroupActive?: boolean | null;
+  /** Admin-only (non-super_admin): capability slugs granted to this admin. */
+  adminCapabilities?: string[] | null;
+  kycStatus?: 'NOT_STARTED' | 'ATTACHED' | 'PASSED' | 'FAILED';
   kycPassedAt?: string | null;
   passwordResetRequired?: boolean;
   profile?: {
@@ -26,7 +34,7 @@ type User = {
     created_at: string;
     updated_at: string;
     kyc_data?: string;
-    [key: string]: any;
+    [key: string]: unknown;
   };
   kyc?: {
     first_names?: string;
@@ -410,12 +418,13 @@ export function RequireAdmin({ children }: PropsWithChildren) {
   const navigate = useNavigate();
   useEffect(() => {
     const roles = user?.roles || [];
-    if (!user || !roles.includes('admin')) {
+    if (!user || (!roles.includes('admin') && !roles.includes('super_admin'))) {
       logger.auth('RequireAdmin: redirecting to home - user not admin', { userId: user?.id, roles: user?.roles });
       navigate('/');
     }
   }, [user, navigate]);
-  if (!user || !(user.roles || []).includes('admin')) {
+  const roles = user?.roles || [];
+  if (!user || (!roles.includes('admin') && !roles.includes('super_admin'))) {
     logger.debug('AUTH', 'RequireAdmin: not rendering children - not admin', { userId: user?.id, roles: user?.roles });
     return null;
   }
@@ -489,17 +498,17 @@ export function RequireUser({ children }: PropsWithChildren) {
   const navigate = useNavigate();
   useEffect(() => {
     const roles = user?.roles || [];
-    const isAdmin = roles.includes('admin');
+    const isAdmin = roles.includes('admin') || roles.includes('super_admin');
     const isOps = roles.includes('ops');
-    
+
     if (user && (isAdmin || isOps)) {
       logger.auth('RequireUser: redirecting admin/ops to admin dashboard', { userId: user?.id, roles: user?.roles });
       navigate('/admin/dashboard');
     }
   }, [user, navigate]);
-  
+
   const roles = user?.roles || [];
-  if (user && (roles.includes('admin') || roles.includes('ops'))) {
+  if (user && (roles.includes('admin') || roles.includes('super_admin') || roles.includes('ops'))) {
     logger.debug('AUTH', 'RequireUser: not rendering children - user is admin/ops', { userId: user?.id, roles: user?.roles });
     return null;
   }
@@ -571,10 +580,20 @@ export function RequireAgent({ children }: PropsWithChildren) {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]); // Only depend on user, not navigate
-  
+
   if (!user || !(user.roles || []).includes('agent')) {
     logger.debug('AUTH', 'RequireAgent: not rendering children - not agent', { userId: user?.id, roles: user?.roles });
     return null;
+  }
+
+  // Block agents whose group has been suspended
+  if (user.agentGroupActive === false) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '50vh', padding: '2rem', textAlign: 'center' }}>
+        <h2>Account Suspended</h2>
+        <p>Your agent group has been suspended. Please contact support for assistance.</p>
+      </div>
+    );
   }
   
   // Show error if CSRF token failed after retries
@@ -635,6 +654,42 @@ export function RequireAgent({ children }: PropsWithChildren) {
 export function isAgent(user: User): boolean {
   const roles = user?.roles || [];
   return roles.includes('agent');
+}
+
+/**
+ * Helper: check if a user has the super_admin role (full access, bypasses
+ * all capability checks).
+ */
+export function isSuperAdmin(user: User): boolean {
+  const roles = user?.roles || [];
+  return roles.includes('super_admin');
+}
+
+/**
+ * Route guard: allows access only if the user has the given admin capability
+ * OR has the super_admin role. Redirects to /admin/dashboard otherwise.
+ */
+export function RequireCapability({ capability, children }: PropsWithChildren<{ capability: string }>) {
+  const { user } = useAuthStore();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!user) {
+      navigate('/');
+      return;
+    }
+    const roles = user.roles || [];
+    if (roles.includes('super_admin')) return;
+    if (!(user.adminCapabilities ?? []).includes(capability)) {
+      navigate('/admin/dashboard');
+    }
+  }, [user, capability, navigate]);
+
+  if (!user) return null;
+  const roles = user.roles || [];
+  if (roles.includes('super_admin')) return children;
+  if (!(user.adminCapabilities ?? []).includes(capability)) return null;
+  return children;
 }
 
 

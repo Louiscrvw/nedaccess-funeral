@@ -309,6 +309,8 @@ export function LoginPage() {
               }
             }
             return 'PayToday authentication failed. Please check your credentials and try again.';
+          case 'agent_no_group':
+            return 'Your account has not been assigned to an agent group. Please contact your administrator.';
           case 'network_error':
             return 'Network connection error. Please check your internet connection and try again.';
           default:

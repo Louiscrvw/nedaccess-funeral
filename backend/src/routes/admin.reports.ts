@@ -1,10 +1,20 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth';
+import { requireProductAccess } from '../middleware/productAccess';
+import { requireCapability } from '../middleware/adminCapability';
+import { ADMIN_CAPABILITIES } from '../constants/adminCapabilities';
 import { z } from 'zod';
 import { reports as QReports } from '../queries';
 import { audit } from '../services/audit';
 
 const router = Router();
+
+router.use(requireCapability(ADMIN_CAPABILITIES.REPORTS));
+
+type Compacted<T> = { [K in keyof T as undefined extends T[K] ? never : K]: Exclude<T[K], undefined> };
+function compact<T extends object>(obj: T): Compacted<T> {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Compacted<T>;
+}
 
 // GET /admin/reports/perf?from=&to=&route=
 router.get('/reports/perf', requireAuth, requireRole('admin'), async (req, res) => {
@@ -275,6 +285,411 @@ router.get('/audit/recent', requireAuth, requireRole('admin'), async (req, res) 
     // eslint-disable-next-line no-console
     console.error(err);
     return res.status(500).json({ error: 'audit_recent_failed' });
+  }
+});
+
+// ─── Agent Dormant Clients report ─────────────────────────────────────────────
+
+const dormantQs = z.object({
+  mode: z.enum(['summary', 'detail']).optional().default('detail'),
+  fromDate: z.string().optional(),
+  toDate: z.string().optional(),
+  agentId: z.string().optional(),
+  kycStatus: z.enum(['NONE', 'PASSED', 'FAILED']).optional(),
+  productId: z.string().optional(),
+  offset: z.coerce.number().int().nonnegative().optional(),
+  limit: z.coerce.number().int().positive().max(100).optional(),
+});
+
+// GET /admin/reports/agent-dormant-clients
+router.get('/reports/agent-dormant-clients', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
+  try {
+    const qs = dormantQs.safeParse(req.query);
+    if (!qs.success) return res.status(400).json({ error: 'invalid_params' });
+    const { mode, fromDate, toDate, agentId, kycStatus, productId } = qs.data;
+    const offset = qs.data.offset ?? 0;
+    const limit = qs.data.limit ?? 25;
+
+    const baseParams = {
+      fromDate: fromDate ? new Date(fromDate) : undefined,
+      toDate: toDate ? new Date(toDate) : undefined,
+      agentId: agentId || undefined,
+      kycStatus: kycStatus || undefined,
+      productId: productId || undefined,
+      authorizedProductIds: req.authorizedProductIds,
+    };
+
+    if (mode === 'summary') {
+      const items = await QReports.summarizeAgentDormantClients(baseParams);
+      await audit({
+        actorId: String(req.user!.id), action: 'report.agent_dormant_clients.view',
+        resourceType: 'report', resourceId: 'agent-dormant-clients', applicationId: null,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        meta: { requestId: req.id, mode, count: items.length },
+      });
+      return res.json({ items });
+    }
+
+    const [items, totalRows] = await Promise.all([
+      QReports.listAgentDormantClients({ ...baseParams, offset, limit }),
+      QReports.countAgentDormantClients(baseParams),
+    ]);
+    await audit({
+      actorId: String(req.user!.id), action: 'report.agent_dormant_clients.view',
+      resourceType: 'report', resourceId: 'agent-dormant-clients', applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, mode, count: items.length },
+    });
+    return res.json({ items, total: Number(totalRows[0]?.total || 0), offset, limit });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    return res.status(500).json({ error: 'agent_dormant_clients_failed' });
+  }
+});
+
+// GET /admin/reports/agent-dormant-clients/export
+router.get('/reports/agent-dormant-clients/export', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
+  try {
+    const qs = z.object({
+      fromDate: z.string().optional(),
+      toDate: z.string().optional(),
+      agentId: z.string().optional(),
+      kycStatus: z.enum(['NONE', 'PASSED', 'FAILED']).optional(),
+      productId: z.string().optional(),
+    }).safeParse(req.query);
+    const { fromDate, toDate, agentId, kycStatus, productId } = qs.success ? qs.data : ({} as any);
+
+    const baseParams = {
+      fromDate: fromDate ? new Date(fromDate) : undefined,
+      toDate: toDate ? new Date(toDate) : undefined,
+      agentId: agentId || undefined,
+      kycStatus: kycStatus || undefined,
+      productId: productId || undefined,
+      authorizedProductIds: req.authorizedProductIds,
+    };
+
+    const items = await QReports.listAgentDormantClients({ ...baseParams, offset: 0, limit: 10000 });
+
+    const header = 'client_id,client_name,client_email,id_number,kyc_status,kyc_passed_at,onboarded_at,agent_id,agent_name,agent_email';
+    const rows = items.map((r: any) =>
+      [r.client_id, `"${(r.client_name || '').replace(/"/g, '""')}"`, r.client_email, r.id_number, r.kyc_status,
+        r.kyc_passed_at ?? '', r.onboarded_at, r.agent_id,
+        `"${(r.agent_name || '').replace(/"/g, '""')}"`, r.agent_email].join(',')
+    );
+    const csv = [header, ...rows].join('\n');
+
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="agent-dormant-clients-${Date.now()}.csv"`);
+    return res.send(csv);
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    return res.status(500).json({ error: 'agent_dormant_clients_export_failed' });
+  }
+});
+
+// ─── Draft Applications Per Agent report ──────────────────────────────────────
+
+const draftAppsQs = z.object({
+  mode: z.enum(['summary', 'detail']).optional().default('detail'),
+  fromDate: z.string().optional(),
+  toDate: z.string().optional(),
+  productId: z.string().optional(),
+  agentId: z.string().optional(),
+  offset: z.coerce.number().int().nonnegative().optional(),
+  limit: z.coerce.number().int().positive().max(100).optional(),
+});
+
+// GET /admin/reports/draft-applications
+router.get('/reports/draft-applications', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
+  try {
+    const qs = draftAppsQs.safeParse(req.query);
+    if (!qs.success) return res.status(400).json({ error: 'invalid_params' });
+    const { mode, fromDate, toDate, productId, agentId } = qs.data;
+    const offset = qs.data.offset ?? 0;
+    const limit = qs.data.limit ?? 25;
+
+    const baseParams = {
+      fromDate: fromDate ? new Date(fromDate) : undefined,
+      toDate: toDate ? new Date(toDate) : undefined,
+      productId: productId || undefined,
+      agentId: agentId || undefined,
+      authorizedProductIds: req.authorizedProductIds,
+    };
+
+    if (mode === 'summary') {
+      const items = await QReports.summarizeDraftApplicationsPerAgent(baseParams);
+      await audit({
+        actorId: String(req.user!.id), action: 'report.draft_applications.view',
+        resourceType: 'report', resourceId: 'draft-applications', applicationId: null,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        meta: { requestId: req.id, mode, count: items.length },
+      });
+      return res.json({ items });
+    }
+
+    const [items, totalRows] = await Promise.all([
+      QReports.listDraftApplicationsPerAgent({ ...baseParams, offset, limit }),
+      QReports.countDraftApplicationsPerAgent(baseParams),
+    ]);
+    await audit({
+      actorId: String(req.user!.id), action: 'report.draft_applications.view',
+      resourceType: 'report', resourceId: 'draft-applications', applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, mode, count: items.length },
+    });
+    return res.json({ items, total: Number(totalRows[0]?.total || 0), offset, limit });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    return res.status(500).json({ error: 'draft_applications_failed' });
+  }
+});
+
+// GET /admin/reports/draft-applications/export
+router.get('/reports/draft-applications/export', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
+  try {
+    const qs = z.object({
+      fromDate: z.string().optional(),
+      toDate: z.string().optional(),
+      productId: z.string().optional(),
+      agentId: z.string().optional(),
+    }).safeParse(req.query);
+    const { fromDate, toDate, productId, agentId } = qs.success ? qs.data : ({} as any);
+
+    const baseParams = {
+      fromDate: fromDate ? new Date(fromDate) : undefined,
+      toDate: toDate ? new Date(toDate) : undefined,
+      productId: productId || undefined,
+      agentId: agentId || undefined,
+      authorizedProductIds: req.authorizedProductIds,
+    };
+
+    const items = await QReports.listDraftApplicationsPerAgent({ ...baseParams, offset: 0, limit: 10000 });
+
+    const header = 'application_id,created_at,product_key,product_name,status,agent_id,agent_name,agent_email,client_name,client_email';
+    const rows = items.map((r: any) =>
+      [r.application_id, r.created_at, r.product_key,
+        `"${(r.product_name || '').replace(/"/g, '""')}"`, r.status, r.agent_id,
+        `"${(r.agent_name || '').replace(/"/g, '""')}"`, r.agent_email,
+        `"${(r.client_name || '').replace(/"/g, '""')}"`, r.client_email].join(',')
+    );
+    const csv = [header, ...rows].join('\n');
+
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="draft-applications-${Date.now()}.csv"`);
+    return res.send(csv);
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    return res.status(500).json({ error: 'draft_applications_export_failed' });
+  }
+});
+
+// ─── Agent Search (autocomplete) ──────────────────────────────────────────────
+
+// GET /admin/agents/search?q=
+router.get('/agents/search', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+  try {
+    const qs = z.object({ q: z.string().min(1).max(100) }).safeParse(req.query);
+    if (!qs.success) return res.status(400).json({ error: 'invalid_params', items: [] });
+    const items = await QReports.searchAgents(qs.data.q);
+    return res.json({ items });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'agent_search_failed' });
+  }
+});
+
+// ─── Stuck Applications report ────────────────────────────────────────────────
+
+const stuckAppsQs = z.object({
+  states: z.string().optional(),
+  productId: z.string().optional(),
+  agentId: z.string().optional(),
+  offset: z.coerce.number().int().nonnegative().optional(),
+  limit: z.coerce.number().int().positive().max(100).optional(),
+});
+
+// GET /admin/reports/stuck-applications
+router.get('/reports/stuck-applications', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
+  try {
+    const qs = stuckAppsQs.safeParse(req.query);
+    if (!qs.success) return res.status(400).json({ error: 'invalid_params' });
+    const { states, productId, agentId } = qs.data;
+    const offset = qs.data.offset ?? 0;
+    const limit = qs.data.limit ?? 25;
+
+    const baseParams = compact({
+      states: states ? states.split(',').map(s => s.trim()).filter(Boolean) : undefined,
+      productId: productId || undefined,
+      agentId: agentId || undefined,
+      authorizedProductIds: req.authorizedProductIds,
+    });
+
+    const [items, totalRows] = await Promise.all([
+      QReports.listStuckApplications({ ...baseParams, offset, limit }),
+      QReports.countStuckApplications(baseParams),
+    ]);
+    await audit({
+      actorId: String(req.user!.id), action: 'report.stuck_applications.view',
+      resourceType: 'report', resourceId: 'stuck-applications', applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, count: items.length },
+    });
+    return res.json({ items, total: Number(totalRows[0]?.total || 0), offset, limit });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'stuck_applications_failed' });
+  }
+});
+
+// GET /admin/reports/stuck-applications/export
+router.get('/reports/stuck-applications/export', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
+  try {
+    const qs = z.object({
+      states: z.string().optional(),
+      productId: z.string().optional(),
+      agentId: z.string().optional(),
+    }).safeParse(req.query);
+    const { states, productId, agentId } = qs.success ? qs.data : ({} as any);
+
+    const items = await QReports.listStuckApplications({
+      ...compact({
+        states: states ? states.split(',').map((s: string) => s.trim()).filter(Boolean) : undefined,
+        productId: productId || undefined,
+        agentId: agentId || undefined,
+        authorizedProductIds: req.authorizedProductIds,
+      }),
+      offset: 0,
+      limit: 10000,
+    });
+
+    const header = 'application_id,created_at,status,state_entered_at,days_in_state,product_key,product_name,client_name,client_email,agent_id,agent_name,agent_email';
+    const rows = items.map((r: any) =>
+      [r.application_id, r.created_at, r.status, r.state_entered_at, r.days_in_state,
+        r.product_key, `"${(r.product_name || '').replace(/"/g, '""')}"`,
+        `"${(r.client_name || '').replace(/"/g, '""')}"`, r.client_email,
+        r.agent_id ?? '', `"${(r.agent_name || '').replace(/"/g, '""')}"`, r.agent_email ?? ''].join(',')
+    );
+    const csv = [header, ...rows].join('\n');
+
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="stuck-applications-${Date.now()}.csv"`);
+    return res.send(csv);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'stuck_applications_export_failed' });
+  }
+});
+
+// ─── Agent Activity Summary report ────────────────────────────────────────────
+
+const agentActivityQs = z.object({
+  mode: z.enum(['summary', 'detail']).optional().default('summary'),
+  fromDate: z.string().optional(),
+  toDate: z.string().optional(),
+  productId: z.string().optional(),
+  agentId: z.string().optional(),
+  offset: z.coerce.number().int().nonnegative().optional(),
+  limit: z.coerce.number().int().positive().max(100).optional(),
+});
+
+// GET /admin/reports/agent-activity
+router.get('/reports/agent-activity', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
+  try {
+    const qs = agentActivityQs.safeParse(req.query);
+    if (!qs.success) return res.status(400).json({ error: 'invalid_params' });
+    const { mode, fromDate, toDate, productId, agentId } = qs.data;
+    const offset = qs.data.offset ?? 0;
+    const limit = qs.data.limit ?? 25;
+
+    const baseParams = compact({
+      fromDate: fromDate ? new Date(fromDate) : undefined,
+      toDate: toDate ? new Date(toDate) : undefined,
+      productId: productId || undefined,
+      agentId: agentId || undefined,
+      authorizedProductIds: req.authorizedProductIds,
+    });
+
+    if (mode === 'summary') {
+      const items = await QReports.summarizeAgentActivity(baseParams);
+      await audit({
+        actorId: String(req.user!.id), action: 'report.agent_activity.view',
+        resourceType: 'report', resourceId: 'agent-activity', applicationId: null,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        meta: { requestId: req.id, mode, count: items.length },
+      });
+      return res.json({ items });
+    }
+
+    const [items, totalRows] = await Promise.all([
+      QReports.listAgentActivityDetail({ ...baseParams, offset, limit }),
+      QReports.countAgentActivityDetail(baseParams),
+    ]);
+    await audit({
+      actorId: String(req.user!.id), action: 'report.agent_activity.view',
+      resourceType: 'report', resourceId: 'agent-activity', applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, mode, count: items.length },
+    });
+    return res.json({ items, total: Number(totalRows[0]?.total || 0), offset, limit });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'agent_activity_failed' });
+  }
+});
+
+// GET /admin/reports/agent-activity/export
+router.get('/reports/agent-activity/export', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
+  try {
+    const qs = z.object({
+      mode: z.enum(['summary', 'detail']).optional().default('summary'),
+      fromDate: z.string().optional(),
+      toDate: z.string().optional(),
+      productId: z.string().optional(),
+      agentId: z.string().optional(),
+    }).safeParse(req.query);
+    const { mode, fromDate, toDate, productId, agentId } = qs.success ? qs.data : { mode: 'summary' } as any;
+
+    const baseParams = compact({
+      fromDate: fromDate ? new Date(fromDate) : undefined,
+      toDate: toDate ? new Date(toDate) : undefined,
+      productId: productId || undefined,
+      agentId: agentId || undefined,
+      authorizedProductIds: req.authorizedProductIds,
+    });
+
+    let csv: string;
+    if (mode === 'detail') {
+      const items = await QReports.listAgentActivityDetail({ ...baseParams, offset: 0, limit: 10000 });
+      const header = 'client_id,client_name,client_email,kyc_status,onboarded_at,agent_id,agent_name,agent_email,app_count,latest_app_status';
+      const rows = items.map((r: any) =>
+        [r.client_id, `"${(r.client_name || '').replace(/"/g, '""')}"`, r.client_email,
+          r.kyc_status, r.onboarded_at, r.agent_id,
+          `"${(r.agent_name || '').replace(/"/g, '""')}"`, r.agent_email,
+          r.app_count, r.latest_app_status ?? ''].join(',')
+      );
+      csv = [header, ...rows].join('\n');
+    } else {
+      const items = await QReports.summarizeAgentActivity(baseParams);
+      const header = 'agent_id,agent_name,agent_email,clients_onboarded,apps_total,apps_submitted,apps_approved,apps_rejected,avg_hours_to_decision';
+      const rows = items.map((r: any) =>
+        [r.agent_id, `"${(r.agent_name || '').replace(/"/g, '""')}"`, r.agent_email,
+          r.clients_onboarded, r.apps_total, r.apps_submitted,
+          r.apps_approved, r.apps_rejected,
+          r.avg_hours_to_decision != null ? Number(r.avg_hours_to_decision).toFixed(1) : ''].join(',')
+      );
+      csv = [header, ...rows].join('\n');
+    }
+
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="agent-activity-${Date.now()}.csv"`);
+    return res.send(csv);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'agent_activity_export_failed' });
   }
 });
 

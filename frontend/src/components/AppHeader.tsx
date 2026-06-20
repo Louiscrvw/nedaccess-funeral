@@ -119,7 +119,7 @@ export function AppHeader() {
               flexDirection: 'column',
               alignItems: 'flex-end',
               lineHeight: 1,
-              px: { xs: 3, md: 4 },
+              px: { xs: 1, sm: 2, md: 4 },
               textDecoration: 'none',
               cursor: 'pointer',
               transition: 'opacity 200ms',

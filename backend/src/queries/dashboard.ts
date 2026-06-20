@@ -678,6 +678,8 @@ export async function getFuneralCoverStats(filters: DashboardFilters): Promise<{
  */
 export async function getAgentPerformanceStats(filters: DashboardFilters): Promise<Array<{
 	agent_id: number;
+	agent_name: string;
+	agent_email: string;
 	total: number;
 	submitted: number;
 	approved: number;
@@ -726,6 +728,8 @@ export async function getAgentPerformanceStats(filters: DashboardFilters): Promi
 		)
 		SELECT
 			a.created_by_agent_id AS agent_id,
+			agent_u.first_name + ' ' + agent_u.last_name AS agent_name,
+			agent_u.email AS agent_email,
 			COUNT(*) AS total,
 			SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION') THEN 1 ELSE 0 END) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
@@ -735,8 +739,9 @@ export async function getAgentPerformanceStats(filters: DashboardFilters): Promi
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id
 		LEFT JOIN app_times at2 ON at2.application_id = a.id
+		JOIN users agent_u ON agent_u.id = a.created_by_agent_id
 		${where}
-		GROUP BY a.created_by_agent_id
+		GROUP BY a.created_by_agent_id, agent_u.first_name, agent_u.last_name, agent_u.email
 		ORDER BY submitted DESC
 		OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY
 	`;
@@ -748,6 +753,8 @@ export async function getAgentPerformanceStats(filters: DashboardFilters): Promi
 		const decided = approved + Number(r.rejected || 0);
 		return {
 			agent_id: Number(r.agent_id),
+			agent_name: r.agent_name ?? null,
+			agent_email: r.agent_email ?? null,
 			total: Number(r.total || 0),
 			submitted,
 			approved,

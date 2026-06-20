@@ -18,10 +18,11 @@ import {
   DialogContent,
   DialogActions,
   TextField,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
+  Table,
+  TableBody,
+  TableRow,
+  TableCell,
+  Skeleton,
 } from '@mui/material';
 import {
   ArrowBack,
@@ -32,12 +33,14 @@ import {
   CheckCircle as CheckCircleIcon,
   ThumbDown as ThumbDownIcon,
 } from '@mui/icons-material';
-import { AgentApi, ApplicationsApi, FuneralApi } from '../lib/api';
+import { AgentApi, ApplicationsApi } from '../lib/api';
 import { formatDateDMY, formatDateTimeDMY } from '../lib/date';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import logger from '../lib/logger';
 import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
 import { RefreshButton } from '../components/RefreshButton';
+import { getFormDefinition } from '../lib/formFieldMapper';
+import { formatValueForDisplay, findFieldInForm, resolveSectionMeta } from '../lib/displayFormatters';
 
 interface ApplicationDetail {
   id: string;
@@ -56,6 +59,39 @@ interface ApplicationDetail {
   correctionCount?: number;
   /** Configured global maximum (system_settings.max_correction_cycles). */
   correctionsLimit?: number;
+}
+
+const SYSTEM_FIELD_PREFIXES = new Set([
+  'verification',
+  'admin_decision',
+  'offer_details',
+  'app',
+  'invoice_verification',
+]);
+
+function groupAnswersBySection(answersMap: Record<string, any>): Record<string, Record<string, any>> {
+  const grouped: Record<string, Record<string, any>> = {};
+  for (const [key, value] of Object.entries(answersMap)) {
+    const dotIndex = key.indexOf('.');
+    if (dotIndex > 0) {
+      const section = key.substring(0, dotIndex);
+      if (SYSTEM_FIELD_PREFIXES.has(section)) continue;
+      const fieldName = key.substring(dotIndex + 1);
+      if (!grouped[section]) grouped[section] = {};
+      grouped[section][fieldName] = value;
+    } else {
+      if (!grouped['general']) grouped['general'] = {};
+      grouped['general'][key] = value;
+    }
+  }
+  return grouped;
+}
+
+function formatSectionName(section: string): string {
+  return section
+    .split(/[._-]/)
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
 }
 
 /** Align with POST /applications/:id/cancel — OFFERED uses accept/decline offer only */
@@ -80,13 +116,8 @@ export default function AgentApplicationDetailPage() {
   const [cancelDialog, setCancelDialog] = useState<{
     open: boolean;
     reason: string;
-    /** Nedbank preset code when using funeral rejection list */
-    presetCode?: string;
   }>({ open: false, reason: '' });
   const [isCancelling, setIsCancelling] = useState(false);
-  const [funeralCancelReasons, setFuneralCancelReasons] = useState<Array<{ code: string; description: string }>>([]);
-  const [funeralCancelReasonsLoading, setFuneralCancelReasonsLoading] = useState(false);
-  const [funeralCancelOtherDetail, setFuneralCancelOtherDetail] = useState('');
   const [offerDialog, setOfferDialog] = useState<{ open: boolean; decision: 'ACCEPT' | 'REJECT' | null }>({ open: false, decision: null });
   const [isRespondingToOffer, setIsRespondingToOffer] = useState(false);
 
@@ -100,64 +131,31 @@ export default function AgentApplicationDetailPage() {
     enabled: !!id,
   });
 
-  useEffect(() => {
-    if (!cancelDialog.open) {
-      setFuneralCancelReasons([]);
-      setFuneralCancelOtherDetail('');
-      return;
-    }
-    const pk = appQuery.data?.productKey;
-    if (pk !== 'funeral_cover_tcs' && pk !== 'funeral_fixed') {
-      setFuneralCancelReasons([]);
-      setFuneralCancelReasonsLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setFuneralCancelReasonsLoading(true);
-    FuneralApi.rejectionReasons('1')
-      .then((res) => {
-        if (cancelled) return;
-        const raw = res.data as any;
-        let rows: Array<{ code: string; description: string }> = [];
-        if (Array.isArray(raw?.rejectionReasons)) {
-          rows = raw.rejectionReasons.map((r: any) => ({
-            code: String(r.code ?? r.reasonId ?? ''),
-            description: String(r.description ?? r.reasonMessage ?? ''),
-          }));
-        } else if (Array.isArray(raw?.data)) {
-          rows = raw.data.map((r: any) => ({
-            code: String(r.reasonId ?? r.code ?? ''),
-            description: String(r.reasonMessage ?? r.description ?? ''),
-          }));
-        }
-        setFuneralCancelReasons(rows.filter((r) => r.code && r.description));
-      })
-      .catch(() => {
-        if (!cancelled) setFuneralCancelReasons([]);
-      })
-      .finally(() => {
-        if (!cancelled) setFuneralCancelReasonsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [cancelDialog.open, appQuery.data?.productKey]);
+  const [formDef, setFormDef] = useState<any>(null);
 
-  // Fetch application answers to get verification flags
+  // Fetch application state (scalars + sections/repeaters)
   const answersQuery = useQuery({
     queryKey: ['agentApplicationAnswers', id],
     queryFn: async () => {
       try {
-        const { data } = await ApplicationsApi.getAnswers(id!);
-        // data.answers is a Record<string,unknown> map (already parsed values), not an array
-        return (data.answers || {}) as Record<string, any>;
+        const { data } = await ApplicationsApi.getState(id!);
+        return {
+          answers: (data.answers || {}) as Record<string, any>,
+          sections: (data.sections || {}) as Record<string, any>,
+        };
       } catch (err) {
-        logger.application('Failed to fetch application answers', { applicationId: id, error: err });
-        return {};
+        logger.application('Failed to fetch application state', { applicationId: id, error: err });
+        return { answers: {}, sections: {} };
       }
     },
     enabled: !!id,
   });
+
+  useEffect(() => {
+    if (appQuery.data?.productKey) {
+      getFormDefinition(appQuery.data.productKey).then(def => setFormDef(def));
+    }
+  }, [appQuery.data?.productKey]);
 
   // Fetch offer details only when application is in OFFERED state (offer data only exists after admin creates it)
   const offerQuery = useQuery({
@@ -177,10 +175,7 @@ export default function AgentApplicationDetailPage() {
 
   async function handleCancelApplication() {
     if (!id) return;
-    const isOtherPreset = cancelDialog.presetCode === '2147483647';
-    const finalReason = isOtherPreset
-      ? funeralCancelOtherDetail.trim()
-      : cancelDialog.reason.trim();
+    const finalReason = cancelDialog.reason.trim();
     if (finalReason.length < 10) {
       showError('Cancellation reason must be at least 10 characters', 'validation');
       return;
@@ -191,7 +186,6 @@ export default function AgentApplicationDetailPage() {
       await AgentApi.cancelApplication(id, { reason: finalReason });
       showSuccess('Application cancelled successfully', 'cancel');
       setCancelDialog({ open: false, reason: '' });
-      setFuneralCancelOtherDetail('');
       queryClient.invalidateQueries({ queryKey: ['agentApplication', id] });
       queryClient.invalidateQueries({ queryKey: ['agentApplications'] });
       queryClient.invalidateQueries({ queryKey: ['workflowHistory', id] });
@@ -253,7 +247,8 @@ export default function AgentApplicationDetailPage() {
 
   const app = appQuery.data;
 
-  const answers = answersQuery.data || {};
+  const answers = answersQuery.data?.answers || {};
+  const sections = answersQuery.data?.sections || {};
 
   const correctionCount = Number(app.correctionCount ?? 0);
   const correctionsLimit = Number(app.correctionsLimit ?? 0);
@@ -372,7 +367,7 @@ export default function AgentApplicationDetailPage() {
                 <Typography>Approved Amount</Typography>
               </Box>
               
-              <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
                 <Box>
                   <Typography variant="body2" sx={{ opacity: 0.9 }}>Interest Rate</Typography>
                   <Typography variant="h6" sx={{ fontWeight: 700 }}>
@@ -481,7 +476,7 @@ export default function AgentApplicationDetailPage() {
       <Card>
         <CardContent>
           {/* Header */}
-          <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', mb: 3 }}>
+          <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, mb: 3 }}>
             <Box>
               <Typography variant="h5" gutterBottom>
                 {app.productName}
@@ -490,7 +485,7 @@ export default function AgentApplicationDetailPage() {
             Application #{app.id}
           </Typography>
         </Box>
-          <Stack direction="row" spacing={1} alignItems="center">
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
             {correctionsLimit > 0 && correctionCount > 0 && (
               <Chip
                 label={`Corrections ${correctionCount}/${correctionsLimit}`}
@@ -511,30 +506,30 @@ export default function AgentApplicationDetailPage() {
 
           {/* Application Details */}
                 <Stack spacing={2}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-              <Typography variant="body2" color="text.secondary">Client Email</Typography>
-              <Typography variant="body2" fontWeight={500}>{app.clientEmail || 'N/A'}</Typography>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 0.5 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>Client Email</Typography>
+              <Typography variant="body2" fontWeight={500} sx={{ wordBreak: 'break-all', textAlign: 'right' }}>{app.clientEmail || 'N/A'}</Typography>
             </Box>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-              <Typography variant="body2" color="text.secondary">Client Phone</Typography>
-              <Typography variant="body2" fontWeight={500}>{app.clientPhone || 'N/A'}</Typography>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 0.5 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>Client Phone</Typography>
+              <Typography variant="body2" fontWeight={500} sx={{ textAlign: 'right' }}>{app.clientPhone || 'N/A'}</Typography>
                   </Box>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-              <Typography variant="body2" color="text.secondary">Created</Typography>
-              <Typography variant="body2" fontWeight={500}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 0.5 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>Created</Typography>
+              <Typography variant="body2" fontWeight={500} sx={{ textAlign: 'right' }}>
                       {formatDateTimeDMY(app.createdAt)}
                     </Typography>
                   </Box>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-              <Typography variant="body2" color="text.secondary">Last Updated</Typography>
-              <Typography variant="body2" fontWeight={500}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 0.5 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>Last Updated</Typography>
+              <Typography variant="body2" fontWeight={500} sx={{ textAlign: 'right' }}>
                 {formatDateTimeDMY(app.updatedAt)}
               </Typography>
             </Box>
                   {app.submittedAt && (
-              <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                <Typography variant="body2" color="text.secondary">Submitted</Typography>
-                <Typography variant="body2" fontWeight={500}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 0.5 }}>
+                <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>Submitted</Typography>
+                <Typography variant="body2" fontWeight={500} sx={{ textAlign: 'right' }}>
                         {formatDateTimeDMY(app.submittedAt)}
                       </Typography>
                     </Box>
@@ -576,7 +571,7 @@ export default function AgentApplicationDetailPage() {
                     size="large"
                     fullWidth
                     color="error"
-                    onClick={() => setCancelDialog({ open: true, reason: '', presetCode: undefined })}
+                    onClick={() => setCancelDialog({ open: true, reason: '' })}
                   >
                     Cancel Application
                   </Button>
@@ -602,7 +597,7 @@ export default function AgentApplicationDetailPage() {
                     size="large"
                     fullWidth
                     color="error"
-                    onClick={() => setCancelDialog({ open: true, reason: '', presetCode: undefined })}
+                    onClick={() => setCancelDialog({ open: true, reason: '' })}
                   >
                     Cancel Application
                   </Button>
@@ -693,6 +688,221 @@ export default function AgentApplicationDetailPage() {
         </DialogActions>
       </Dialog>
 
+      {/* Application Answers */}
+      <Box sx={{ mt: 3 }}>
+        <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
+          Application Details
+        </Typography>
+
+        {answersQuery.isLoading ? (
+          <Card variant="outlined">
+            <CardContent>
+              <Stack spacing={1}>
+                {[1, 2, 3, 4, 5].map(i => (
+                  <Skeleton key={i} variant="text" height={32} />
+                ))}
+              </Stack>
+            </CardContent>
+          </Card>
+        ) : Object.keys(groupAnswersBySection(answers)).length === 0 && Object.keys(sections).length === 0 ? (
+          <Card variant="outlined">
+            <CardContent>
+              <Typography color="text.secondary">No application answers recorded yet.</Typography>
+            </CardContent>
+          </Card>
+        ) : (
+          <>
+            {/* Scalar answers grouped by section */}
+            {Object.keys(groupAnswersBySection(answers)).length > 0 && (
+              <Card variant="outlined" sx={{ mb: 2 }}>
+                <CardContent>
+                  {Object.entries(groupAnswersBySection(answers)).map(([section, fields]) => (
+                    <Box key={section} sx={{ mb: 3, '&:last-child': { mb: 0 } }}>
+                      <Typography
+                        variant="subtitle1"
+                        sx={{
+                          fontWeight: 700,
+                          mb: 1.5,
+                          pb: 0.5,
+                          borderBottom: '2px solid',
+                          borderColor: 'primary.main',
+                          color: 'primary.main',
+                          textTransform: 'capitalize',
+                        }}
+                      >
+                        {formatSectionName(section)}
+                      </Typography>
+                      <Table size="small">
+                        <TableBody>
+                          {Object.entries(fields as Record<string, any>).map(([fieldName, value]) => {
+                            const fullKey = `${section}.${fieldName}`;
+                            const field = findFieldInForm(formDef, fullKey);
+                            const formattedValue = formatValueForDisplay(value, field);
+                            return (
+                              <TableRow key={fieldName}>
+                                <TableCell sx={{ fontWeight: 500, width: '40%', pl: 2, textTransform: 'capitalize' }}>
+                                  {field?.label || fieldName.replace(/_/g, ' ')}
+                                </TableCell>
+                                <TableCell>{formattedValue || 'N/A'}</TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </Box>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Sections / repeaters */}
+            {Object.keys(sections).length > 0 && (() => {
+              const entries = Object.entries(sections);
+              const grouped: Array<{ parentTitle?: string; items: Array<{ sectionKey: string; value: any; meta: ReturnType<typeof resolveSectionMeta> }> }> = [];
+              const parentMap = new Map<string, Array<{ sectionKey: string; value: any; meta: ReturnType<typeof resolveSectionMeta> }>>();
+
+              for (const [sectionKey, value] of entries) {
+                const meta = resolveSectionMeta(formDef, sectionKey);
+                const item = { sectionKey, value, meta };
+                if (meta?.parentTitle) {
+                  if (!parentMap.has(meta.parentTitle)) {
+                    parentMap.set(meta.parentTitle, []);
+                    grouped.push({ parentTitle: meta.parentTitle, items: parentMap.get(meta.parentTitle)! });
+                  }
+                  parentMap.get(meta.parentTitle)!.push(item);
+                } else {
+                  grouped.push({ items: [item] });
+                }
+              }
+
+              return (
+                <Card variant="outlined">
+                  <CardContent>
+                    <Typography variant="h6" sx={{ mb: 2 }}>Additional Information</Typography>
+                    {grouped.map((group, gIdx) => (
+                      <Box key={gIdx} sx={{ mb: 3, '&:last-child': { mb: 0 } }}>
+                        {group.parentTitle && (
+                          <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5, pb: 0.5, borderBottom: '2px solid', borderColor: 'primary.main', color: 'primary.main' }}>
+                            {group.parentTitle}
+                          </Typography>
+                        )}
+                        {group.items.map(({ sectionKey, value, meta }) => {
+                          const sectionTitle = meta?.title || formatSectionName(sectionKey);
+                          const itemLabel = meta?.itemLabel;
+                          const fieldDefs = meta?.fields || [];
+
+                          let sectionData: any[] = [];
+                          try {
+                            if (Array.isArray(value)) {
+                              sectionData = value;
+                            } else if (typeof value === 'string') {
+                              const parsed = JSON.parse(value);
+                              sectionData = Array.isArray(parsed) ? parsed : [parsed];
+                            } else {
+                              sectionData = [value];
+                            }
+                          } catch {
+                            sectionData = [];
+                          }
+
+                          return (
+                            <Box key={sectionKey} sx={{ mb: 2, ml: group.parentTitle ? 2 : 0 }}>
+                              <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1, textTransform: 'capitalize' }}>
+                                {sectionTitle}
+                              </Typography>
+                              {sectionData.length === 0 ? (
+                                <Typography variant="body2" color="text.secondary">No data</Typography>
+                              ) : (
+                                <Stack spacing={1.5}>
+                                  {sectionData.map((item: any, itemIndex: number) => (
+                                    <Card key={itemIndex} variant="outlined" sx={{ backgroundColor: 'grey.50' }}>
+                                      <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
+                                        <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1, color: 'primary.main' }}>
+                                          {itemLabel ? `${itemLabel} ${itemIndex + 1}` : `Item ${itemIndex + 1}`}
+                                        </Typography>
+                                        <Table size="small">
+                                          <TableBody>
+                                            {Object.entries(item).map(([key, val]) => {
+                                              const fieldDef = fieldDefs.find((f: any) => f.key === key);
+                                              const label = fieldDef?.label || key.replace(/_/g, ' ');
+                                              const isNestedObjectArray =
+                                                Array.isArray(val) && val.length > 0 && typeof (val as any[])[0] === 'object' && (val as any[])[0] !== null;
+
+                                              if (isNestedObjectArray) {
+                                                return (
+                                                  <TableRow key={key}>
+                                                    <TableCell colSpan={2} sx={{ pl: 2, pt: 1.5, pb: 0.5, verticalAlign: 'top' }}>
+                                                      <Typography variant="caption" sx={{ fontWeight: 600, textTransform: 'capitalize', color: 'text.secondary', display: 'block', mb: 1 }}>
+                                                        {label}
+                                                      </Typography>
+                                                      <Stack spacing={1} sx={{ mb: 1 }}>
+                                                        {(val as any[]).map((nestedItem: any, nestedIdx: number) => (
+                                                          <Card key={nestedIdx} variant="outlined" sx={{ backgroundColor: 'background.paper' }}>
+                                                            <CardContent sx={{ py: 1, px: 1.5, '&:last-child': { pb: 1 } }}>
+                                                              <Typography variant="caption" sx={{ fontWeight: 700, color: 'primary.main', display: 'block', mb: 0.5, textTransform: 'capitalize' }}>
+                                                                {label} {nestedIdx + 1}
+                                                              </Typography>
+                                                              <Table size="small">
+                                                                <TableBody>
+                                                                  {Object.entries(nestedItem).map(([nKey, nVal]) => {
+                                                                    const nLabel = nKey.replace(/_/g, ' ');
+                                                                    const nFormatted =
+                                                                      typeof nVal === 'number' && (nKey.includes('amount') || nKey.includes('value'))
+                                                                        ? `N$ ${(nVal as number).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                                                        : String(nVal ?? 'N/A');
+                                                                    return (
+                                                                      <TableRow key={nKey}>
+                                                                        <TableCell sx={{ fontWeight: 500, width: '40%', textTransform: 'capitalize', borderBottom: 'none', py: 0.25, pl: 0 }}>
+                                                                          {nLabel}
+                                                                        </TableCell>
+                                                                        <TableCell sx={{ borderBottom: 'none', py: 0.25 }}>{nFormatted}</TableCell>
+                                                                      </TableRow>
+                                                                    );
+                                                                  })}
+                                                                </TableBody>
+                                                              </Table>
+                                                            </CardContent>
+                                                          </Card>
+                                                        ))}
+                                                      </Stack>
+                                                    </TableCell>
+                                                  </TableRow>
+                                                );
+                                              }
+
+                                              const formatted = fieldDef
+                                                ? formatValueForDisplay(val, fieldDef)
+                                                : typeof val === 'number' && (key.includes('amount') || key.includes('value') || key.includes('installment') || key.includes('outstanding') || key.includes('payment') || key.includes('balance'))
+                                                  ? `N$ ${val.toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                                  : String(val ?? 'N/A');
+
+                                              return (
+                                                <TableRow key={key}>
+                                                  <TableCell sx={{ fontWeight: 600, width: '40%', pl: 2, textTransform: 'capitalize' }}>{label}</TableCell>
+                                                  <TableCell>{formatted}</TableCell>
+                                                </TableRow>
+                                              );
+                                            })}
+                                          </TableBody>
+                                        </Table>
+                                      </CardContent>
+                                    </Card>
+                                  ))}
+                                </Stack>
+                              )}
+                            </Box>
+                          );
+                        })}
+                      </Box>
+                    ))}
+                  </CardContent>
+                </Card>
+              );
+            })()}
+          </>
+        )}
+      </Box>
+
       {/* Cancel Dialog */}
       <Dialog
         open={cancelDialog.open}
@@ -708,79 +918,24 @@ export default function AgentApplicationDetailPage() {
           <Typography variant="body2" sx={{ mb: 2 }}>
             Are you sure you want to cancel this application? This action cannot be undone.
           </Typography>
-          {funeralCancelReasonsLoading && (
-            <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
-              <CircularProgress size={28} />
-            </Box>
-          )}
-          {!funeralCancelReasonsLoading && funeralCancelReasons.length > 0 ? (
-            <Stack spacing={2}>
-              <FormControl fullWidth required>
-                <InputLabel id="funeral-cancel-reason-label">Reason for cancellation</InputLabel>
-                <Select
-                  labelId="funeral-cancel-reason-label"
-                  label="Reason for cancellation"
-                  value={cancelDialog.presetCode ?? ''}
-                  onChange={(e) => {
-                    const code = String(e.target.value);
-                    const row = funeralCancelReasons.find((r) => r.code === code);
-                    const isOther = code === '2147483647';
-                    setCancelDialog({
-                      open: true,
-                      presetCode: code,
-                      reason: isOther ? '' : String(row?.description ?? ''),
-                    });
-                    if (!isOther) setFuneralCancelOtherDetail('');
-                  }}
-                  disabled={isCancelling}
-                >
-                  {funeralCancelReasons.map((r) => (
-                    <MenuItem key={r.code} value={r.code}>
-                      {r.description}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-              {cancelDialog.presetCode === '2147483647' && (
-                <TextField
-                  fullWidth
-                  required
-                  label="Please provide details"
-                  placeholder="At least 10 characters"
-                  value={funeralCancelOtherDetail}
-                  onChange={(e) => setFuneralCancelOtherDetail(e.target.value)}
-                  multiline
-                  rows={3}
-                  disabled={isCancelling}
-                  helperText="Minimum 10 characters required"
-                />
-              )}
-            </Stack>
-          ) : (
-            !funeralCancelReasonsLoading && (
-              <TextField
-                fullWidth
-                required
-                label="Reason for Cancellation"
-                placeholder="E.g., Client requested cancellation, duplicate application, etc."
-                value={cancelDialog.reason}
-                onChange={(e) =>
-                  setCancelDialog((prev) => ({ ...prev, reason: e.target.value, presetCode: undefined }))
-                }
-                multiline
-                rows={3}
-                disabled={isCancelling}
-                helperText="Minimum 10 characters required"
-              />
-            )
-          )}
+          <TextField
+            fullWidth
+            required
+            label="Reason for Cancellation"
+            placeholder="E.g., Client requested cancellation, duplicate application, etc."
+            value={cancelDialog.reason}
+            onChange={(e) =>
+              setCancelDialog((prev) => ({ ...prev, reason: e.target.value }))
+            }
+            multiline
+            rows={3}
+            disabled={isCancelling}
+            helperText="Minimum 10 characters required"
+          />
         </DialogContent>
         <DialogActions>
           <Button
-            onClick={() => {
-              setCancelDialog({ open: false, reason: '' });
-              setFuneralCancelOtherDetail('');
-            }}
+            onClick={() => setCancelDialog({ open: false, reason: '' })}
             disabled={isCancelling}
           >
             Keep Application
@@ -789,16 +944,7 @@ export default function AgentApplicationDetailPage() {
             onClick={handleCancelApplication}
             color="error"
             variant="contained"
-            disabled={(() => {
-              if (isCancelling) return true;
-              const isOtherPreset = cancelDialog.presetCode === '2147483647';
-              if (funeralCancelReasons.length > 0 && !funeralCancelReasonsLoading) {
-                if (!cancelDialog.presetCode) return true;
-                if (isOtherPreset) return funeralCancelOtherDetail.trim().length < 10;
-                return cancelDialog.reason.trim().length < 10;
-              }
-              return cancelDialog.reason.trim().length < 10;
-            })()}
+            disabled={isCancelling || cancelDialog.reason.trim().length < 10}
             startIcon={isCancelling ? <CircularProgress size={20} /> : <CancelIcon />}
           >
             {isCancelling ? 'Cancelling...' : 'Yes, Cancel Application'}

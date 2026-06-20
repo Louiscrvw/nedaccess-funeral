@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import { requireAuth } from '../middleware/auth';
+import { requireCapability } from '../middleware/adminCapability';
+import { ADMIN_CAPABILITIES } from '../constants/adminCapabilities';
 import { getApiKeyLogs, getApiKeyStats } from '../services/apiKeyLogger';
 import { apiKeys as QApiKeys } from '../queries';
 import { audit } from '../services/audit';
@@ -9,6 +11,8 @@ import { logger } from '../utils/logger';
 import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 
 const router = Router();
+
+router.use(requireCapability(ADMIN_CAPABILITIES.SYSTEM_SETTINGS));
 
 // Allowed API key scopes (security: prevent XSS/injection via scopes)
 const ALLOWED_SCOPES = [
