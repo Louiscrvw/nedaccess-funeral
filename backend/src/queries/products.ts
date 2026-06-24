@@ -9,7 +9,7 @@ export async function listProducts(filters?: {
   active?: boolean;
   listed?: boolean;
 }) {
-  let sql = 'SELECT id, key_slug as product_key, name, COALESCE(short_description, description) as short_description, is_active, show_in_listing, target_audience FROM products';
+  let sql = 'SELECT id, key_slug as product_key, name, COALESCE(short_description, description) as short_description, is_active, show_in_listing, target_audience, category FROM products';
   const where: string[] = [];
 
   // Only apply filters if explicitly set to true

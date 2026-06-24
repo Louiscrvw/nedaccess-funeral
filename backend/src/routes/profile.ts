@@ -664,6 +664,12 @@ router.put('/profile/identity', requireAuth, async (req, res) => {
       }
     );
 
+    // Mirror first_name / last_name back to the users table so the canonical
+    // name columns are always in sync with what the user entered.
+    if (identityData.firstName !== undefined || identityData.lastName !== undefined) {
+      await QUsers.updateUserName(userId, identityData.firstName, identityData.lastName);
+    }
+
     await audit({
       actorId: String(req.user!.id),
       action: 'profile.identity.update',

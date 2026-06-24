@@ -404,6 +404,18 @@ export function AgentDashboardPage() {
   const applications = appsQuery.data?.applications ?? [];
   const appTotal = appsQuery.data?.total ?? 0;
 
+  // ── Pending corrections count (separate query so it's not affected by active filters) ──
+  const pendingCorrectionQuery = useQuery({
+    queryKey: ['agentPendingCorrections'],
+    queryFn: async () => {
+      const response = await AgentApi.listApplications({ status: 'PENDING_CORRECTION', page: 1, size: 1 });
+      const data = response.data;
+      return data?.total ?? 0;
+    },
+    refetchInterval: 60_000,
+  });
+  const pendingCorrectionCount: number = pendingCorrectionQuery.data ?? 0;
+
   // ── Helpers ──
   const getKycStatusColor = (status: string) => {
     switch (status) {
@@ -503,6 +515,37 @@ export function AgentDashboardPage() {
           </Typography>
           <Typography variant="body2">
             The following required fields are missing: <strong>{missingRequiredFields.join(', ')}</strong>. Some features may not work until your profile is complete.
+          </Typography>
+        </Alert>
+      )}
+
+      {/* Pending corrections badge — non-dismissible, clears automatically */}
+      {pendingCorrectionCount > 0 && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 3 }}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              variant="outlined"
+              onClick={() => {
+                setActiveTab(1);
+                setAppFilters({ productKey: '', status: 'PENDING_CORRECTION', fromDate: '', toDate: '', clientName: '' });
+              }}
+            >
+              View {pendingCorrectionCount === 1 ? 'Application' : 'Applications'}
+            </Button>
+          }
+        >
+          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+            {pendingCorrectionCount === 1
+              ? '1 application requires corrections'
+              : `${pendingCorrectionCount} applications require corrections`}
+          </Typography>
+          <Typography variant="body2">
+            Please review the correction notes and resubmit the{' '}
+            {pendingCorrectionCount === 1 ? 'application' : 'applications'}.
           </Typography>
         </Alert>
       )}

@@ -1215,6 +1215,11 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
   }).safeParse(req.body);
   
   if (!params.success || !body.success) return res.status(400).json({ error: 'invalid_request' });
+
+  // Corrections note is mandatory — agent needs to know what to fix
+  if (body.data.action === 'flag_for_correction' && !body.data.notes?.trim()) {
+    return res.status(400).json({ error: 'correction_note_required', message: 'A correction note is required when flagging an application for corrections' });
+  }
   
   try {
     const { getApplicationForWorkflow } = await import('../queries/applications');
@@ -1290,6 +1295,20 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
       }
     }
 
+    // Clear stale quote data and signatures when flagging a funeral application for corrections
+    if (
+      transition.to === 'PENDING_CORRECTION' &&
+      ['funeral_cover_tcs', 'funeral_fixed'].includes(productKey)
+    ) {
+      try {
+        const { applications: QApps } = await import('../queries');
+        await QApps.clearFuneralQuoteAnswers(params.data.id);
+      } catch (clearErr) {
+        logger.warn('Could not clear funeral quote answers on PENDING_CORRECTION', { err: clearErr, applicationId: params.data.id });
+        // Non-fatal — transition already succeeded; admin can retry if needed
+      }
+    }
+
     // Persist decline reason when credit is declined
     if (transition.to === 'CREDIT_DECLINED' && body.data.notes) {
       try {
@@ -1338,6 +1357,9 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
     }
     if (err.message === 'invalid_transition') {
       return res.status(400).json({ error: 'invalid_transition', message: 'This action is not available for the current application state' });
+    }
+    if (err.message === 'corrections_limit_exceeded') {
+      return res.status(422).json({ error: 'corrections_limit_exceeded', message: 'This application has reached the maximum number of correction cycles allowed' });
     }
     if (err.message === 'precondition_failed') {
       // Check if it's because of missing offer
@@ -1922,10 +1944,12 @@ router.get('/users/bulk-upload/template', requireAuth, requireRole('admin'), asy
     const definitions = await QAgentProfiles.getFieldDefinitions(true);
     const profileKeys = definitions.map(d => d.field_key);
 
-    const headers = ['email', 'role', 'cellPhone', ...profileKeys];
+    const headers = ['email', 'role', 'firstName', 'lastName', 'cellPhone', ...profileKeys];
     const agentSample: Record<string, string> = {
       email: 'agent@nedbank.com.na',
       role: 'agent',
+      firstName: 'John',
+      lastName: 'Smith',
       cellPhone: '+264811234567',
     };
     for (const def of definitions) {
@@ -1951,6 +1975,8 @@ router.get('/users/bulk-upload/template', requireAuth, requireRole('admin'), asy
     const nonAgentSample: Record<string, string> = {
       email: 'user@example.com',
       role: 'user',
+      firstName: '',
+      lastName: '',
       cellPhone: '',
     };
     for (const key of profileKeys) {
@@ -1984,6 +2010,8 @@ router.get('/users/bulk-upload/template', requireAuth, requireRole('admin'), asy
 const bulkUploadUserSchema = z.object({
   email: z.string().email(),
   role: z.enum(['admin', 'agent', 'user', 'ops']),
+  firstName: z.string().max(100).optional().nullable(),
+  lastName: z.string().max(100).optional().nullable(),
   cellPhone: z.string().optional().nullable(),
   agentProfile: z.record(z.string(), z.string()).optional().nullable(),
 });
@@ -2048,6 +2076,8 @@ router.post('/users/bulk-upload', requireAuth, requireRole('admin'), async (req,
           emailVerifiedAt: now,
           requiresPasswordChange: true,
           createdByAdminId: adminId,
+          firstName: row.firstName || null,
+          lastName: row.lastName || null,
         });
 
         const userId = Number(userResult[0]?.id);

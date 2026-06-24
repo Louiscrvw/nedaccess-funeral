@@ -184,6 +184,15 @@ export async function sendApplicationSubmitted(data: { email: string; applicatio
   await notifications.sendApplicationSubmitted({ email: data.email, applicationId: data.applicationId, productName: data.productName || '' });
 }
 
+export async function sendApplicationFlaggedForCorrection(data: { email: string; applicationId: number; productName?: string; correctionNotes?: string; [key: string]: any }): Promise<void> {
+  await notifications.sendApplicationFlaggedForCorrection({
+    email: data.email,
+    applicationId: data.applicationId,
+    productName: data.productName || '',
+    ...(data.correctionNotes ? { correctionNotes: data.correctionNotes } : {}),
+  });
+}
+
 export async function sendApplicationUnderReview(data: { email: string; applicationId: number; productName?: string; [key: string]: any }): Promise<void> {
   await notifications.sendApplicationUnderReview({ email: data.email, applicationId: data.applicationId, productName: data.productName || '' });
 }

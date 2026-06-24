@@ -304,7 +304,7 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin'), async
       const atIdx = baseEmail.lastIndexOf('@');
       const localPart = baseEmail.substring(0, atIdx);
       const domain = baseEmail.substring(atIdx + 1);
-      finalEmail = `${localPart}+${userId}@${domain}`.toLowerCase();
+      finalEmail = `${localPart}.${userId}@${domain}`.toLowerCase();
       await QUsers.updateUserEmail(userId, finalEmail);
     }
 

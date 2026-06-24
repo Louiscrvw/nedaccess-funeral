@@ -76,3 +76,9 @@ storage/
 
 # Plan files (Cursor-specific)
 *.plan.md
+
+# SSH keys / secrets
+docs/admin/id_rsa
+*.pem
+id_rsa
+id_ed25519

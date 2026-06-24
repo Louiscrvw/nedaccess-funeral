@@ -192,8 +192,9 @@ export async function listUsersForReport(params: {
 		queryParams.push(`%"${params.role}"%`);
 	}
 	if (params.searchQuery) {
-		where.push(`(u.email LIKE @${queryParams.length} OR u.cell_phone LIKE @${queryParams.length + 1})`);
-		queryParams.push(`%${params.searchQuery}%`, `%${params.searchQuery}%`);
+		const idx = queryParams.length;
+		where.push(`(u.email LIKE @${idx} OR u.cell_phone LIKE @${idx} OR u.first_name LIKE @${idx} OR u.last_name LIKE @${idx} OR i.first_name LIKE @${idx} OR i.last_name LIKE @${idx})`);
+		queryParams.push(`%${params.searchQuery}%`);
 	}
 	if (params.locked) {
 		where.push(`(u.account_locked_until IS NOT NULL AND u.account_locked_until > GETUTCDATE())`);
@@ -223,14 +224,17 @@ export async function listUsersForReport(params: {
 				SELECT user_id, status, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY updated_at DESC) AS rn
 				FROM kyc_sessions
 			) s WHERE rn = 1
-		) ks ON ks.user_id = u.id`;
+		) ks ON ks.user_id = u.id
+		LEFT JOIN identities i ON i.user_id = u.id`;
 	
 	const sql = `
 		SELECT u.id, u.email, u.cell_phone, u.roles, u.created_at,
 			${kycStatusExpr} AS kyc_status,
 			u.kyc_valid_until,
 			u.account_locked_until,
-			u.disabled_at
+			u.disabled_at,
+			COALESCE(i.first_name, u.first_name) as first_name,
+			COALESCE(i.last_name, u.last_name) as last_name
 		${baseFrom}
 		${whereSql}
 		ORDER BY u.created_at DESC
@@ -257,8 +261,9 @@ export async function countUsersForReport(params: {
 		queryParams.push(`%"${params.role}"%`);
 	}
 	if (params.searchQuery) {
-		where.push(`(u.email LIKE @${queryParams.length} OR u.cell_phone LIKE @${queryParams.length + 1})`);
-		queryParams.push(`%${params.searchQuery}%`, `%${params.searchQuery}%`);
+		const idx = queryParams.length;
+		where.push(`(u.email LIKE @${idx} OR u.cell_phone LIKE @${idx} OR u.first_name LIKE @${idx} OR u.last_name LIKE @${idx} OR i.first_name LIKE @${idx} OR i.last_name LIKE @${idx})`);
+		queryParams.push(`%${params.searchQuery}%`);
 	}
 	if (params.locked) {
 		where.push(`(u.account_locked_until IS NOT NULL AND u.account_locked_until > GETUTCDATE())`);
@@ -285,7 +290,8 @@ export async function countUsersForReport(params: {
 				SELECT user_id, status, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY updated_at DESC) AS rn
 				FROM kyc_sessions
 			) s WHERE rn = 1
-		) ks ON ks.user_id = u.id`;
+		) ks ON ks.user_id = u.id
+		LEFT JOIN identities i ON i.user_id = u.id`;
 	
 	const sql = `
 		SELECT COUNT(*) AS total
@@ -535,14 +541,14 @@ export async function listAgentDormantClients(params: DormantClientsParams & { o
 	const sql = `
 		SELECT
 			u.id AS client_id,
-			u.first_name + ' ' + u.last_name AS client_name,
+			COALESCE(NULLIF(RTRIM(ISNULL(u.first_name, '') + ' ' + ISNULL(u.last_name, '')), ''), u.email) AS client_name,
 			u.email AS client_email,
 			u.id_number,
 			u.kyc_status,
 			u.kyc_passed_at,
 			u.created_at AS onboarded_at,
 			agent.id AS agent_id,
-			agent.first_name + ' ' + agent.last_name AS agent_name,
+			COALESCE(NULLIF(RTRIM(ISNULL(agent.first_name, '') + ' ' + ISNULL(agent.last_name, '')), ''), agent.email) AS agent_name,
 			agent.email AS agent_email
 		${DORMANT_CLIENTS_FROM}
 		${whereSql}
@@ -569,7 +575,7 @@ export async function summarizeAgentDormantClients(params: DormantClientsParams)
 	const sql = `
 		SELECT
 			agent.id AS agent_id,
-			agent.first_name + ' ' + agent.last_name AS agent_name,
+			COALESCE(NULLIF(RTRIM(ISNULL(agent.first_name, '') + ' ' + ISNULL(agent.last_name, '')), ''), agent.email) AS agent_name,
 			agent.email AS agent_email,
 			COUNT(*) AS dormant_clients
 		${DORMANT_CLIENTS_FROM}
@@ -646,9 +652,9 @@ export async function listDraftApplicationsPerAgent(params: DraftAppsParams & { 
 			p.key_slug AS product_key,
 			wi.current_state AS status,
 			agent.id AS agent_id,
-			agent.first_name + ' ' + agent.last_name AS agent_name,
+			COALESCE(NULLIF(RTRIM(ISNULL(agent.first_name, '') + ' ' + ISNULL(agent.last_name, '')), ''), agent.email) AS agent_name,
 			agent.email AS agent_email,
-			client.first_name + ' ' + client.last_name AS client_name,
+			COALESCE(NULLIF(RTRIM(ISNULL(client.first_name, '') + ' ' + ISNULL(client.last_name, '')), ''), client.email) AS client_name,
 			client.email AS client_email
 		${DRAFT_APPS_FROM}
 		${whereSql}
@@ -675,7 +681,7 @@ export async function summarizeDraftApplicationsPerAgent(params: DraftAppsParams
 	const sql = `
 		SELECT
 			agent.id AS agent_id,
-			agent.first_name + ' ' + agent.last_name AS agent_name,
+			COALESCE(NULLIF(RTRIM(ISNULL(agent.first_name, '') + ' ' + ISNULL(agent.last_name, '')), ''), agent.email) AS agent_name,
 			agent.email AS agent_email,
 			p.key_slug AS product_key,
 			p.name AS product_name,
@@ -737,12 +743,12 @@ export async function searchAgents(q: string): Promise<Array<{ id: number; name:
 	const sql = `
 		SELECT TOP 20
 			id,
-			first_name + ' ' + last_name AS name,
+			COALESCE(NULLIF(RTRIM(ISNULL(first_name, '') + ' ' + ISNULL(last_name, '')), ''), email) AS name,
 			email
 		FROM users
 		WHERE roles LIKE '%"agent"%'
 		  AND (
-			first_name + ' ' + last_name LIKE @0
+			ISNULL(first_name, '') + ' ' + ISNULL(last_name, '') LIKE @0
 			OR email LIKE @1
 		  )
 		ORDER BY first_name, last_name
@@ -813,10 +819,10 @@ export async function listStuckApplications(params: StuckAppsParams & { offset: 
 			DATEDIFF(DAY, wi.updated_at, GETUTCDATE()) AS days_in_state,
 			p.name AS product_name,
 			p.key_slug AS product_key,
-			client.first_name + ' ' + client.last_name AS client_name,
+			COALESCE(NULLIF(RTRIM(ISNULL(client.first_name, '') + ' ' + ISNULL(client.last_name, '')), ''), client.email) AS client_name,
 			client.email AS client_email,
 			agent.id AS agent_id,
-			agent.first_name + ' ' + agent.last_name AS agent_name,
+			COALESCE(NULLIF(RTRIM(ISNULL(agent.first_name, '') + ' ' + ISNULL(agent.last_name, '')), ''), agent.email) AS agent_name,
 			agent.email AS agent_email
 		${STUCK_APPS_FROM}
 		${whereSql}
@@ -898,7 +904,7 @@ export async function summarizeAgentActivity(params: AgentActivityParams): Promi
 		)
 		SELECT
 			agent.id AS agent_id,
-			agent.first_name + ' ' + agent.last_name AS agent_name,
+			COALESCE(NULLIF(RTRIM(ISNULL(agent.first_name, '') + ' ' + ISNULL(agent.last_name, '')), ''), agent.email) AS agent_name,
 			agent.email AS agent_email,
 			COUNT(DISTINCT client.id) AS clients_onboarded,
 			COUNT(DISTINCT a.id) AS apps_total,
@@ -954,12 +960,12 @@ export async function listAgentActivityDetail(params: AgentActivityParams & { of
 	const sql = `
 		SELECT
 			client.id AS client_id,
-			client.first_name + ' ' + client.last_name AS client_name,
+			COALESCE(NULLIF(RTRIM(ISNULL(client.first_name, '') + ' ' + ISNULL(client.last_name, '')), ''), client.email) AS client_name,
 			client.email AS client_email,
 			client.kyc_status,
 			client.created_at AS onboarded_at,
 			agent.id AS agent_id,
-			agent.first_name + ' ' + agent.last_name AS agent_name,
+			COALESCE(NULLIF(RTRIM(ISNULL(agent.first_name, '') + ' ' + ISNULL(agent.last_name, '')), ''), agent.email) AS agent_name,
 			agent.email AS agent_email,
 			(SELECT COUNT(*) FROM applications a2 WHERE CAST(client.id AS VARCHAR(64)) = a2.user_id) AS app_count,
 			(SELECT TOP 1 wi2.current_state

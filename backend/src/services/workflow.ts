@@ -744,6 +744,16 @@ async function sendWorkflowTransitionEmail(params: {
         console.log(`[WORKFLOW_EMAIL] Sent ACCEPTED notification to ${email} for app ${applicationId}`);
         break;
         
+      case 'PENDING_CORRECTION':
+        await emailModule.sendApplicationFlaggedForCorrection({
+          email,
+          applicationId,
+          productName: productName || productKey,
+          ...(notes ? { correctionNotes: notes } : {}),
+        });
+        console.log(`[WORKFLOW_EMAIL] Sent PENDING_CORRECTION notification to ${email} for app ${applicationId}`);
+        break;
+
       case 'OFFER_REJECTED':
         await emailModule.sendOfferDeclined({
           email,

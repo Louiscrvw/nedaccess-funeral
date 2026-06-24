@@ -41,6 +41,7 @@ import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
 import { RefreshButton } from '../components/RefreshButton';
 import { getFormDefinition } from '../lib/formFieldMapper';
 import { formatValueForDisplay, findFieldInForm, resolveSectionMeta } from '../lib/displayFormatters';
+import { useWorkflowHistory } from '../hooks/useWorkflowHistory';
 
 interface ApplicationDetail {
   id: string;
@@ -120,6 +121,10 @@ export default function AgentApplicationDetailPage() {
   const [isCancelling, setIsCancelling] = useState(false);
   const [offerDialog, setOfferDialog] = useState<{ open: boolean; decision: 'ACCEPT' | 'REJECT' | null }>({ open: false, decision: null });
   const [isRespondingToOffer, setIsRespondingToOffer] = useState(false);
+  const [isStartingCorrections, setIsStartingCorrections] = useState(false);
+
+  // Workflow history — used to surface the admin's correction note
+  const { events: workflowEvents } = useWorkflowHistory(id ?? '');
 
   // Fetch application details
   const appQuery = useQuery({
@@ -199,6 +204,26 @@ export default function AgentApplicationDetailPage() {
     }
   }
 
+  async function handleStartCorrections() {
+    if (!id) return;
+    setIsStartingCorrections(true);
+    try {
+      await ApplicationsApi.transitionWorkflow(id, { action: 'start_corrections' });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['agentApplication', id] }),
+        queryClient.invalidateQueries({ queryKey: ['workflowHistory', id] }),
+        queryClient.invalidateQueries({ queryKey: ['workflowActions', id] }),
+        queryClient.invalidateQueries({ queryKey: ['agentPendingCorrections'] }),
+      ]);
+      navigate(`/agent/applications/${id}/edit`);
+    } catch (error: any) {
+      showError(error?.response?.data?.message || 'Failed to start corrections', 'start_corrections');
+      logger.application('Failed to start corrections', { id, error: String(error) });
+    } finally {
+      setIsStartingCorrections(false);
+    }
+  }
+
   function handleOfferResponse(decision: 'ACCEPT' | 'REJECT') {
     setOfferDialog({ open: true, decision });
   }
@@ -255,6 +280,20 @@ export default function AgentApplicationDetailPage() {
   const correctionsLimitReached = correctionsLimit > 0 && correctionCount >= correctionsLimit;
   const correctionsLastChance = correctionsLimit > 0 && correctionCount === correctionsLimit - 1;
 
+  // Extract admin correction note from the most recent flag_for_correction workflow event
+  const latestCorrectionEvent = [...workflowEvents]
+    .reverse()
+    .find(e => e.action === 'flag_for_correction' && e.to_state === 'PENDING_CORRECTION');
+  const adminCorrectionNote: string | undefined = (() => {
+    try {
+      const snap = latestCorrectionEvent?.snapshot_json;
+      const parsed = typeof snap === 'string' ? JSON.parse(snap) : snap;
+      return parsed?.notes as string | undefined;
+    } catch {
+      return undefined;
+    }
+  })();
+
   return (
     <Box sx={{ maxWidth: 800, mx: 'auto', p: 2 }}>
       {/* Back Button + Refresh */}
@@ -291,14 +330,38 @@ export default function AgentApplicationDetailPage() {
           <AlertTitle sx={{ fontWeight: 700 }}>
             {correctionsLimitReached ? 'Corrections Limit Reached' : 'Corrections Required'}
           </AlertTitle>
+
+          {/* Admin correction note (admin-flagged path) */}
+          {adminCorrectionNote && !correctionsLimitReached && (
+            <Box
+              sx={{
+                mb: 2,
+                p: 1.5,
+                borderRadius: 1,
+                bgcolor: 'warning.light',
+                border: '1px solid',
+                borderColor: 'warning.main',
+              }}
+            >
+              <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                Reason from back office:
+              </Typography>
+              <Typography variant="body2">{adminCorrectionNote}</Typography>
+            </Box>
+          )}
+
           <Typography variant="body2" paragraph sx={{ mb: 2 }}>
             {correctionsLimitReached
-              ? `This application has been sent back for corrections ${correctionCount} times — the maximum allowed (${correctionsLimit}). Resubmissions are blocked. Please contact the back office to cancel or reset the application.`
-              : correctionsLastChance
-                ? `This application requires corrections based on income verification. This is the last allowed correction cycle — corrections used ${correctionCount} of ${correctionsLimit}.`
-                : `This application requires corrections based on income verification${correctionsLimit > 0 ? ` (corrections used ${correctionCount} of ${correctionsLimit})` : ''}:`}
+              ? `This application has been sent back for corrections ${correctionCount} time${correctionCount !== 1 ? 's' : ''} — the maximum allowed (${correctionsLimit}). Resubmissions are blocked. Please contact the back office to cancel or reset the application.`
+              : adminCorrectionNote
+                ? `Please review the correction reason above, update the application with your client, and generate a new quote before resubmitting.${correctionsLimit > 0 ? ` Corrections used: ${correctionCount} of ${correctionsLimit}.` : ''}`
+                : correctionsLastChance
+                  ? `This application requires corrections based on income verification. This is the last allowed correction cycle — corrections used ${correctionCount} of ${correctionsLimit}.`
+                  : `This application requires corrections based on income verification${correctionsLimit > 0 ? ` (corrections used ${correctionCount} of ${correctionsLimit})` : ''}:`}
           </Typography>
-          {(() => {
+
+          {/* Income verification flags (income-verification path — only show when no admin note) */}
+          {!adminCorrectionNote && (() => {
             try {
               const flagsAnswer = answers?.['verification.flags'];
               // collectCurrentAnswers already JSON.parses stored values, so flagsAnswer
@@ -325,19 +388,26 @@ export default function AgentApplicationDetailPage() {
             }
             return null;
           })()}
+
           <Typography variant="body2" sx={{ mb: 1, fontStyle: 'italic' }}>
             {correctionsLimitReached
               ? 'No further resubmissions are possible. The back office (admin) will need to cancel or override this application.'
-              : 'Please review the application with your client and update the bank statement or application information as needed.'}
+              : 'Please review the application with your client and update the required information before resubmitting.'}
           </Typography>
+
+          {/* Start Corrections button — transitions PENDING_CORRECTION → APPLICATION then opens edit */}
           <Button
             variant="contained"
             color={correctionsLimitReached ? 'inherit' : 'warning'}
-            onClick={() => navigate(`/agent/applications/${id}/edit`)}
-            disabled={correctionsLimitReached}
+            onClick={handleStartCorrections}
+            disabled={correctionsLimitReached || isStartingCorrections}
             sx={{ mt: 1 }}
           >
-            {correctionsLimitReached ? 'Edit Disabled' : 'Edit Application'}
+            {isStartingCorrections
+              ? 'Starting...'
+              : correctionsLimitReached
+                ? 'Edit Disabled'
+                : 'Start Corrections'}
           </Button>
         </Alert>
       )}

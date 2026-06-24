@@ -2293,7 +2293,7 @@ export function ApplicationReviewPage() {
           </DialogActions>
         </Dialog>
 
-        {/* Generic Transition Dialog (for workflow actions like Complete) */}
+        {/* Generic Transition Dialog (for workflow actions like Complete / Flag for Corrections) */}
         <Dialog 
           open={transitionDialogOpen} 
           onClose={() => {
@@ -2305,20 +2305,35 @@ export function ApplicationReviewPage() {
           fullWidth
         >
           <DialogTitle>
-            {selectedTransition?.label || selectedTransition?.action || `Transition to ${selectedTransition?.to}`}
+            {selectedTransition?.action === 'flag_for_correction'
+              ? 'Flag for Corrections'
+              : selectedTransition?.label || selectedTransition?.action || `Transition to ${selectedTransition?.to}`}
           </DialogTitle>
           <DialogContent>
             <Typography variant="body2" sx={{ mb: 2 }}>
-              Are you sure you want to {selectedTransition?.action || `move this application to ${selectedTransition?.to}`}?
+              {selectedTransition?.action === 'flag_for_correction'
+                ? 'The application will be sent back to the agent for corrections. The agent will be notified with the reason you provide below.'
+                : `Are you sure you want to ${selectedTransition?.action || `move this application to ${selectedTransition?.to}`}?`}
             </Typography>
             <TextField
               fullWidth
               multiline
               rows={4}
-              label="Notes (Optional)"
+              label={selectedTransition?.action === 'flag_for_correction' ? 'Correction reason (required)' : 'Notes (Optional)'}
+              required={selectedTransition?.action === 'flag_for_correction'}
               value={transitionNotes}
               onChange={(e) => setTransitionNotes(e.target.value)}
-              placeholder="Add any notes about this action..."
+              placeholder={
+                selectedTransition?.action === 'flag_for_correction'
+                  ? 'Describe what the agent must correct...'
+                  : 'Add any notes about this action...'
+              }
+              error={selectedTransition?.action === 'flag_for_correction' && transitionNotes.trim().length === 0}
+              helperText={
+                selectedTransition?.action === 'flag_for_correction' && transitionNotes.trim().length === 0
+                  ? 'A correction reason is required'
+                  : undefined
+              }
             />
           </DialogContent>
           <DialogActions>
@@ -2334,11 +2349,18 @@ export function ApplicationReviewPage() {
             </Button>
             <Button
               variant="contained"
-              color="primary"
+              color={selectedTransition?.action === 'flag_for_correction' ? 'warning' : 'primary'}
               onClick={handleTransition}
-              disabled={transitionMutation.isPending}
+              disabled={
+                transitionMutation.isPending ||
+                (selectedTransition?.action === 'flag_for_correction' && !transitionNotes.trim())
+              }
             >
-              {transitionMutation.isPending ? 'Processing...' : 'Confirm'}
+              {transitionMutation.isPending
+                ? 'Processing...'
+                : selectedTransition?.action === 'flag_for_correction'
+                  ? 'Flag for Corrections'
+                  : 'Confirm'}
             </Button>
           </DialogActions>
         </Dialog>

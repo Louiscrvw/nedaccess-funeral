@@ -43,7 +43,7 @@ router.post('/agents/kyc/generate-alias-email', requireAuth, requireRole('agent'
     const atIdx = baseEmail.lastIndexOf('@');
     const localPart = baseEmail.substring(0, atIdx);
     const domain = baseEmail.substring(atIdx + 1);
-    const aliasEmail = `${localPart}+${clientUserId}@${domain}`.toLowerCase();
+    const aliasEmail = `${localPart}.${clientUserId}@${domain}`.toLowerCase();
 
     // Make sure the alias is not already taken by a different user
     const conflict = await QUsers.checkEmailExistsExcludingUser(aliasEmail, clientUserId);

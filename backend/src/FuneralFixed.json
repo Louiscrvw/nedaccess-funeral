@@ -30,7 +30,16 @@
         "editableBy": ["admin", "ops"],
         "transitions": [
           { "to": "COMPLETED", "action": "complete" },
+          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" },
           { "to": "CANCELLED", "action": "cancel" }
+        ]
+      },
+      {
+        "key": "PENDING_CORRECTION",
+        "label": "Corrections Required",
+        "editableBy": ["user", "agent"],
+        "transitions": [
+          { "to": "APPLICATION", "action": "start_corrections" }
         ]
       },
       {

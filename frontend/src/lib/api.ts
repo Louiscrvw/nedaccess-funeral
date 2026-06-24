@@ -420,7 +420,7 @@ api.interceptors.response.use(
 );
 
 export type LoginBody = { email: string; password: string; authSource: 'local' | 'paytoday' };
-export type RegisterBody = { email: string; password: string; cellPhone: string; privacyPolicyAccepted: boolean; awsConsentAccepted: boolean; role?: string; adminToken?: string; createdByAdminId?: number };
+export type RegisterBody = { email: string; password: string; cellPhone: string; privacyPolicyAccepted: boolean; awsConsentAccepted: boolean; role?: string; adminToken?: string; createdByAdminId?: number; firstName?: string; lastName?: string };
 
 // Auth response types
 export interface RegisterResponse {
@@ -1096,17 +1096,32 @@ export const ApplicationsApi = {
 
 // Products
 export interface ProductSummary {
+  id?: string;
   key: string;
   name: string;
   description?: string;
+  category?: string | null;
 }
 
 export const ProductsApi = {
   list: async (): Promise<ProductSummary[]> => {
-    const { data } = await api.get<{ products: { product_key: string; name: string; short_description?: string }[] }>(
+    const { data } = await api.get<{ products: { id?: string; product_key: string; name: string; short_description?: string; category?: string | null }[] }>(
       '/products'
     );
-    return (data.products || []).map((p) => ({ key: p.product_key, name: p.name, description: p.short_description ?? '' }));
+    return (data.products || []).map((p) => ({ id: p.id, key: p.product_key, name: p.name, description: p.short_description ?? '', category: p.category ?? null }));
+  },
+  /** Fetch ALL products (including inactive/unlisted) for admin dashboard chips. */
+  listAll: async (): Promise<ProductSummary[]> => {
+    const { data } = await api.get<{ products: { id?: string; product_key: string; key_slug?: string; name: string; short_description?: string; category?: string | null }[] }>(
+      '/products', { params: { active: false, listed: false } }
+    );
+    return (data.products || []).map((p) => ({
+      id: p.id,
+      key: p.product_key ?? p.key_slug ?? '',
+      name: p.name,
+      description: p.short_description ?? '',
+      category: p.category ?? null,
+    }));
   },
   form: async (productKey: string) => api.get(`/forms/${productKey}`),
 };
@@ -3001,7 +3016,7 @@ export const AgentGroupsApi = {
     ),
 
   listAllProducts: () =>
-    api.get<{ products: Array<{ id: string; key_slug: string; name: string }> }>('/admin/groups/products/all'),
+    api.get<{ products: Array<{ id: string; product_key: string; name: string }> }>('/admin/groups/products/all'),
 
   assignUserGroup: (userId: string, groupId: number | null) =>
     api.patch<{ success: boolean; userId: string; groupId: number | null }>(

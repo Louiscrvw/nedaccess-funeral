@@ -28,6 +28,8 @@ export default function UsersPage() {
   const limit = 10;
   const [createOpen, setCreateOpen] = useState(false);
   const [email, setEmail] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [password, setPassword] = useState('');
   const [newRole, setNewRole] = useState('agent');
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +66,7 @@ export default function UsersPage() {
   const [bulkResult, setBulkResult] = useState<BulkUploadResponse | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const CORE_COLUMNS = ['email', 'role', 'cellPhone'];
+  const CORE_COLUMNS = ['email', 'role', 'firstName', 'lastName', 'cellPhone'];
   
   // Fetch products for visibility selection
   const productsQuery = useQuery({
@@ -102,6 +104,9 @@ export default function UsersPage() {
 
   const createUser = useMutation({
     mutationFn: async () => {
+      if (!firstName.trim() || !lastName.trim()) {
+        throw new Error('First name and last name are required');
+      }
       const adminToken = import.meta.env.VITE_ADMIN_REGISTRATION_TOKEN;
       const adminId = user?.id ? Number(user.id) : undefined;
       // Generate temp password if not provided
@@ -114,12 +119,14 @@ export default function UsersPage() {
         privacyPolicyAccepted: true, // Admin-created users implicitly accept
         awsConsentAccepted: true, // Admin-created users implicitly accept
         adminToken,
-        createdByAdminId: adminId
+        createdByAdminId: adminId,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
       });
       
       // If OPS role and products selected, grant access
       if (newRole === 'ops' && newUserProductIds.length > 0 && response.data.id) {
-        const userId = response.data.id; // ✅ FIX: Backend returns id directly, not user.id
+        const userId = response.data.id;
         for (const productId of newUserProductIds) {
           await AdminApi.grantProductAccess(userId, productId);
         }
@@ -132,13 +139,15 @@ export default function UsersPage() {
       setError(null);
       setCreateOpen(false);
       setEmail('');
+      setFirstName('');
+      setLastName('');
       setPassword('');
       setNewRole('agent');
       setNewUserProductIds([]);
       query.refetch();
     },
-    onError: () => {
-      setError('Failed to create user');
+    onError: (err: any) => {
+      setError(err?.message || 'Failed to create user');
       setSuccess(null);
     }
   });
@@ -433,6 +442,7 @@ export default function UsersPage() {
               <TableRow sx={{ '& th': { bgcolor: 'action.hover', fontWeight: 700 } }}>
                 <TableCell>ID</TableCell>
                 <TableCell>Email</TableCell>
+                <TableCell>Name</TableCell>
                 <TableCell>Roles</TableCell>
                 <TableCell>Created</TableCell>
                 <TableCell>Status</TableCell>
@@ -456,6 +466,7 @@ export default function UsersPage() {
                 <TableRow key={u.id} sx={{ '&:nth-of-type(odd)': { bgcolor: 'action.hover' } }}>
                   <TableCell>{u.id}</TableCell>
                   <TableCell>{u.email}</TableCell>
+                  <TableCell>{[u.first_name, u.last_name].filter(Boolean).join(' ') || '—'}</TableCell>
                   <TableCell>
                     {userRoles.map((r: string) => (
                       <Chip key={r} size="small" label={r} sx={{ mr: 0.5, mb: 0.5 }} 
@@ -503,6 +514,8 @@ export default function UsersPage() {
         <Dialog open={createOpen} onClose={() => {
           setCreateOpen(false);
           setEmail('');
+          setFirstName('');
+          setLastName('');
           setPassword('');
           setNewRole('agent');
           setNewUserProductIds([]);
@@ -513,6 +526,14 @@ export default function UsersPage() {
               {error && <Alert severity="error">{error}</Alert>}
               {success && <Alert severity="success">{success}</Alert>}
               <TextField label="Email" value={email} onChange={(e) => setEmail(e.target.value)} fullWidth required />
+              <TextField label="First Name" value={firstName} onChange={(e) => setFirstName(e.target.value)} fullWidth required inputProps={{ maxLength: 100 }} />
+              <TextField label="Last Name" value={lastName} onChange={(e) => setLastName(e.target.value)} fullWidth required inputProps={{ maxLength: 100 }} />
+              <TextField label="Role" value={newRole} onChange={(e) => setNewRole(e.target.value)} select fullWidth>
+                <MenuItem value="user">User</MenuItem>
+                <MenuItem value="agent">Agent</MenuItem>
+                <MenuItem value="ops">OPS</MenuItem>
+                <MenuItem value="admin">Admin</MenuItem>
+              </TextField>
               <TextField 
                 label="Temporary Password (optional)" 
                 type="password" 
@@ -521,12 +542,6 @@ export default function UsersPage() {
                 fullWidth 
                 helperText="Leave blank to auto-generate a secure password"
               />
-              <TextField label="Role" value={newRole} onChange={(e) => setNewRole(e.target.value)} select fullWidth>
-                <MenuItem value="user">User</MenuItem>
-                <MenuItem value="agent">Agent</MenuItem>
-                <MenuItem value="ops">OPS</MenuItem>
-                <MenuItem value="admin">Admin</MenuItem>
-              </TextField>
               
               {newRole === 'ops' && (
                 <FormControl fullWidth>
@@ -565,6 +580,8 @@ export default function UsersPage() {
             <Button onClick={() => {
               setCreateOpen(false);
               setEmail('');
+              setFirstName('');
+              setLastName('');
               setPassword('');
               setNewRole('agent');
               setNewUserProductIds([]);
@@ -572,7 +589,7 @@ export default function UsersPage() {
             <Button 
               variant="contained" 
               onClick={() => createUser.mutate()} 
-              disabled={!email || createUser.isPending || (newRole === 'ops' && newUserProductIds.length === 0)}
+              disabled={!email || !firstName.trim() || !lastName.trim() || createUser.isPending || (newRole === 'ops' && newUserProductIds.length === 0)}
             >
               {createUser.isPending ? 'Creating...' : 'Create User'}
             </Button>

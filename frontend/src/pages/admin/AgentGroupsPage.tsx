@@ -46,7 +46,7 @@ import {
 
 interface ProductOption {
   id: string;
-  key_slug: string;
+  product_key: string;
   name: string;
 }
 
@@ -298,7 +298,7 @@ function GroupDetailDrawer({
                         size="small"
                       />
                     }
-                    label={`${p.name} (${p.key_slug})`}
+                    label={`${p.name} (${p.product_key})`}
                   />
                 ))}
               </FormGroup>

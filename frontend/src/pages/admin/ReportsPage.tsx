@@ -176,7 +176,7 @@ function AgentActivityTab({ initialAgentId }: { initialAgentId?: string }) {
             <Select value={productId} onChange={e => { setProductId(e.target.value); setPage(0); }} label="Product">
               <MenuItem value="">All</MenuItem>
               {products.map((p: any) => (
-                <MenuItem key={p.id ?? p.key_slug} value={String(p.id ?? '')}>{p.name}</MenuItem>
+                <MenuItem key={p.id ?? p.key} value={String(p.id ?? p.key ?? '')}>{p.name}</MenuItem>
               ))}
             </Select>
           </FormControl>
@@ -341,7 +341,7 @@ function DormantClientsTab() {
             <Select value={productId} onChange={e => { setProductId(e.target.value); setPage(0); }} label="Product">
               <MenuItem value="">All</MenuItem>
               {products.map((p: any) => (
-                <MenuItem key={p.id ?? p.key_slug} value={String(p.id ?? '')}>{p.name}</MenuItem>
+                <MenuItem key={p.id ?? p.key} value={String(p.id ?? p.key ?? '')}>{p.name}</MenuItem>
               ))}
             </Select>
           </FormControl>
@@ -462,7 +462,7 @@ function DraftApplicationsTab() {
             <Select value={productId} onChange={e => { setProductId(e.target.value); setPage(0); }} label="Product">
               <MenuItem value="">All</MenuItem>
               {products.map((p: any) => (
-                <MenuItem key={p.id ?? p.key_slug} value={String(p.id ?? '')}>{p.name}</MenuItem>
+                <MenuItem key={p.id ?? p.key} value={String(p.id ?? p.key ?? '')}>{p.name}</MenuItem>
               ))}
             </Select>
           </FormControl>
@@ -594,7 +594,7 @@ function StuckApplicationsTab() {
             <Select value={productId} onChange={e => { setProductId(e.target.value); setPage(0); }} label="Product">
               <MenuItem value="">All</MenuItem>
               {products.map((p: any) => (
-                <MenuItem key={p.id ?? p.key_slug} value={String(p.id ?? '')}>{p.name}</MenuItem>
+                <MenuItem key={p.id ?? p.key} value={String(p.id ?? p.key ?? '')}>{p.name}</MenuItem>
               ))}
             </Select>
           </FormControl>

@@ -125,16 +125,6 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
     LookupsApi.list('income_frequency').then(res => setIncomeFrequencyOptions(res.data)).catch(() => {});
   }, []);
 
-  // Auto-match designation when occupation is pre-populated (e.g. from ICON prefill) and
-  // designation hasn't been set yet. Runs whenever occupation text or options list changes.
-  useEffect(() => {
-    if (data.occupation && !data.designation && designationOptions.length > 0) {
-      const matched = matchDesignation(data.occupation, designationOptions);
-      if (matched) onChange({ ...data, designation: matched, incomeSources: selectedSources });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.occupation, designationOptions]);
-
   const toggleSource = (value: string) => {
     const next = selectedSources.includes(value)
       ? selectedSources.filter(s => s !== value)
@@ -148,7 +138,7 @@ export default function EmploymentEntryStep({ data, onChange }: EmploymentEntryS
   };
 
   const handleOccupationBlur = () => {
-    if (data.occupation && !data.designation && designationOptions.length > 0) {
+    if (data.occupation && designationOptions.length > 0) {
       const matched = matchDesignation(data.occupation, designationOptions);
       if (matched) onChange({ ...data, designation: matched, incomeSources: selectedSources });
     }

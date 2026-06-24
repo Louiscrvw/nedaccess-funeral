@@ -96,7 +96,7 @@ export async function stampSubmittedAtIfNeeded(
 	if (toState !== 'SUBMITTED') return;
 	await runQuery<any>(
 		`UPDATE applications
-		 SET submitted_at = COALESCE(submitted_at, GETUTCDATE()),
+		 SET submitted_at = GETUTCDATE(),
 		     updated_at   = GETUTCDATE()
 		 WHERE id = @0`,
 		[applicationId],

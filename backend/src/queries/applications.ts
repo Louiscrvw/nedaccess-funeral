@@ -2704,3 +2704,49 @@ function parseAnswerValue(raw: string | null | undefined): unknown {
 	}
 	return raw;
 }
+
+/**
+ * Clear quote-derived answer fields and stored quote data when an application
+ * is flagged for corrections. Applies to Funeral TCS and Funeral Fixed products.
+ *
+ * Wiped fields:
+ *   - review_quote.tracking_id       (Nedbank quote reference number)
+ *   - review_quote.accept_tcs        (agent affordability attestation)
+ *   - review_quote.gross_premium / discount_amount / discount_percentage / admin_fee / total_premium
+ *   - declaration.signature / signature_date / confirm
+ *   - consultant.signature / signature_date
+ *   - applications.api_metadata      (raw Nedbank quote API response)
+ *   - applications.computed_snapshot (point-in-time form snapshot)
+ */
+export async function clearFuneralQuoteAnswers(
+	applicationId: number | string,
+	runner?: QueryRunner
+): Promise<void> {
+	await runQuery<any>(
+		`DELETE FROM application_answers
+		 WHERE application_id = @0
+		   AND field_key IN (
+		     'review_quote.tracking_id',
+		     'review_quote.accept_tcs',
+		     'review_quote.gross_premium',
+		     'review_quote.discount_amount',
+		     'review_quote.discount_percentage',
+		     'review_quote.admin_fee',
+		     'review_quote.total_premium',
+		     'declaration.signature',
+		     'declaration.signature_date',
+		     'declaration.confirm',
+		     'consultant.signature',
+		     'consultant.signature_date'
+		   )`,
+		[applicationId],
+		runner
+	);
+	await runQuery<any>(
+		`UPDATE applications
+		 SET api_metadata = NULL, computed_snapshot = NULL, updated_at = GETUTCDATE()
+		 WHERE id = @0`,
+		[applicationId],
+		runner
+	);
+}

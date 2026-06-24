@@ -297,9 +297,11 @@ export async function insertUserRegistration(params: {
 	emailVerifiedAt: Date | null;
 	requiresPasswordChange: boolean;
 	createdByAdminId?: number | null;
+	firstName?: string | null;
+	lastName?: string | null;
 }, runner?: QueryRunner) {
 	return runQuery<any>(
-		'INSERT INTO users (email, username, password_hash, roles, cell_phone, email_verification_token, email_verification_expires_at, email_verified_at, requires_password_change, created_by_admin_id) OUTPUT INSERTED.id VALUES (@0,@1,@2,@3,@4,@5,@6,@7,@8,@9)',
+		'INSERT INTO users (email, username, password_hash, roles, cell_phone, email_verification_token, email_verification_expires_at, email_verified_at, requires_password_change, created_by_admin_id, first_name, last_name) OUTPUT INSERTED.id VALUES (@0,@1,@2,@3,@4,@5,@6,@7,@8,@9,@10,@11)',
 		[
 			params.email.toLowerCase(),
 			params.username,
@@ -311,6 +313,8 @@ export async function insertUserRegistration(params: {
 			params.emailVerifiedAt,
 			params.requiresPasswordChange ? 1 : 0,
 			params.createdByAdminId ?? null,
+			params.firstName ?? null,
+			params.lastName ?? null,
 		],
 		runner
 	);
@@ -623,6 +627,29 @@ export async function getUserCompleteProfile(userId: string | number): Promise<a
 		FROM users WHERE id=@0`,
 		[userId]
 	);
+}
+
+/**
+ * Update user first_name and/or last_name
+ */
+export async function updateUserName(
+	userId: string | number,
+	firstName: string | null | undefined,
+	lastName: string | null | undefined,
+): Promise<void> {
+	const updates: string[] = ['updated_at = GETUTCDATE()'];
+	const params: any[] = [userId];
+	let idx = 1;
+	if (firstName !== undefined) {
+		updates.push(`first_name = @${idx++}`);
+		params.push(firstName ?? null);
+	}
+	if (lastName !== undefined) {
+		updates.push(`last_name = @${idx++}`);
+		params.push(lastName ?? null);
+	}
+	if (updates.length === 1) return; // nothing to update beyond timestamp
+	return runQuery<void>(`UPDATE users SET ${updates.join(', ')} WHERE id = @0`, params);
 }
 
 /**

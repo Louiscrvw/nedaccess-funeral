@@ -140,12 +140,14 @@ const registerSchema = z.object({
   role: z.enum(['admin','agent','user','ops']).default('user'),
   adminToken: z.string().optional(),
   createdByAdminId: z.number().optional(),
+  firstName: z.string().min(1).max(100).optional().nullable(),
+  lastName: z.string().min(1).max(100).optional().nullable(),
 });
 
 router.post('/auth/register', idempotency(), limiter, async (req, res) => {
   const parse = registerSchema.safeParse(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
-  const { email, username, password, cellPhone, privacyPolicyAccepted, awsConsentAccepted, role, adminToken, createdByAdminId } = parse.data;
+  const { email, username, password, cellPhone, privacyPolicyAccepted, awsConsentAccepted, role, adminToken, createdByAdminId, firstName, lastName } = parse.data;
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
@@ -333,6 +335,8 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
         emailVerifiedAt,
         requiresPasswordChange,
         createdByAdminId: createdByAdminId || null,
+        firstName: firstName || null,
+        lastName: lastName || null,
       }, qr);
       const userId = Number(ins[0]?.id);
       

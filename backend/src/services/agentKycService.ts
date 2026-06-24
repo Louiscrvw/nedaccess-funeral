@@ -1,5 +1,5 @@
 import { AppDataSource } from '../config/typeorm.ops';
-import { agentKyc as QAgentKyc } from '../queries';
+import { agentKyc as QAgentKyc, users as QUsers } from '../queries';
 import { withTransaction } from '../queries/base';
 import { audit } from './audit';
 import { env } from '../config/env';
@@ -407,6 +407,11 @@ export class AgentKycService {
       }
     );
       console.log('[AGENT_KYC] Identity record created/updated successfully for user', userId);
+
+      // Sync first_name / last_name back to users table
+      if (normalizedIdentityData.firstName !== undefined || normalizedIdentityData.lastName !== undefined) {
+        await QUsers.updateUserName(userId, normalizedIdentityData.firstName, normalizedIdentityData.lastName);
+      }
     } catch (identityError) {
       console.error('[AGENT_KYC] Failed to create identity record for user', userId, ':', identityError);
       throw identityError; // Re-throw to fail the KYC

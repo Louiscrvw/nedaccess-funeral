@@ -21,7 +21,15 @@ export async function getOverviewKpis(filters: DashboardFilters): Promise<{
 	byStatus: Array<{ status: string; count: number }>;
 	byProduct: Array<{ product_key: string; product_name: string; count: number }>;
 	bySource: Array<{ source: string; count: number }>;
-	totals: { total: number; submitted: number; approved: number; rejected: number; completed: number };
+	totals: {
+		total: number;
+		submitted: number;
+		approved: number;
+		rejected: number;
+		completed: number;
+		in_pipeline: number;
+		avg_days_to_close: number | null;
+	};
 }> {
 	const { where, params } = buildBaseWhere(filters);
 
@@ -55,13 +63,22 @@ export async function getOverviewKpis(filters: DashboardFilters): Promise<{
 		GROUP BY a.application_type
 	`;
 
+	// Terminal states: COMPLETED (positive), CREDIT_DECLINED / OFFER_REJECTED (credit negatives), CANCELLED (all)
+	// in_pipeline = non-terminal, non-APPLICATION states (actively being processed)
+	// avg_days_to_close = average days from created_at to reaching any terminal state (excl. CANCELLED per design)
 	const totalsSql = `
 		SELECT
 			COUNT(*) AS total,
 			SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION') THEN 1 ELSE 0 END) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
 			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected,
-			SUM(CASE WHEN wi.current_state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed
+			SUM(CASE WHEN wi.current_state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed,
+			SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION', 'COMPLETED', 'CREDIT_DECLINED', 'OFFER_REJECTED', 'CANCELLED') THEN 1 ELSE 0 END) AS in_pipeline,
+			AVG(CASE
+				WHEN wi.current_state IN ('COMPLETED', 'CREDIT_DECLINED', 'OFFER_REJECTED')
+				THEN CAST(DATEDIFF(MINUTE, a.created_at, wi.updated_at) AS FLOAT) / 1440.0
+				ELSE NULL
+			END) AS avg_days_to_close
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id
@@ -76,6 +93,7 @@ export async function getOverviewKpis(filters: DashboardFilters): Promise<{
 	]);
 
 	const totalsRow = totalsRows[0] || {};
+	const avgDays = totalsRow.avg_days_to_close != null ? Math.round(Number(totalsRow.avg_days_to_close) * 10) / 10 : null;
 	return {
 		byStatus: byStatus.map(r => ({ status: r.status || 'UNKNOWN', count: Number(r.count) })),
 		byProduct: byProduct.map(r => ({ product_key: r.product_key, product_name: r.product_name, count: Number(r.count) })),
@@ -86,6 +104,8 @@ export async function getOverviewKpis(filters: DashboardFilters): Promise<{
 			approved: Number(totalsRow.approved || 0),
 			rejected: Number(totalsRow.rejected || 0),
 			completed: Number(totalsRow.completed || 0),
+			in_pipeline: Number(totalsRow.in_pipeline || 0),
+			avg_days_to_close: avgDays,
 		},
 	};
 }

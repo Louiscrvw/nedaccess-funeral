@@ -53,6 +53,12 @@ export class User {
   @Column({ name: 'agent_number', type: 'varchar', length: 50, nullable: true })
   agentNumber!: string | null;
 
+  @Column({ name: 'first_name', type: 'nvarchar', length: 320, nullable: true })
+  firstName!: string | null;
+
+  @Column({ name: 'last_name', type: 'nvarchar', length: 320, nullable: true })
+  lastName!: string | null;
+
   @Column({ name: 'disabled_at', type: 'datetime2', nullable: true })
   disabledAt!: Date | null;
 

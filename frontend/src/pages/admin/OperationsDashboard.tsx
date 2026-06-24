@@ -19,7 +19,7 @@ import TimelineIcon from '@mui/icons-material/Timeline';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import GroupIcon from '@mui/icons-material/Group';
 import dayjs, { Dayjs } from 'dayjs';
-import { AdminApi } from '../../lib/api';
+import { AdminApi, ProductsApi, type ProductSummary } from '../../lib/api';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -163,6 +163,19 @@ export default function OpsDashboard() {
   const [trendPeriod, setTrendPeriod] = useState<'30' | '60' | '90'>('30');
   const [portfolioTab, setPortfolioTab] = useState(0);
 
+  // Fetch all products dynamically for filter chips
+  const { data: allProducts = [] } = useQuery<ProductSummary[]>({
+    queryKey: ['products', 'all'],
+    queryFn: () => ProductsApi.listAll(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  // Determine if selected product is credit-type (drives KPI set)
+  const selectedProduct = allProducts.find(p => p.key === productKey) ?? null;
+  const isCreditProduct = selectedProduct?.category === 'credit';
+  // When 'all' is selected show credit financial KPIs; when a specific non-credit product is selected hide them
+  const showCreditKpis = productKey === 'all' || isCreditProduct;
+
   const filters = useMemo(() => ({
     from: dateFrom?.isValid() ? dateFrom.toISOString() : '',
     to: dateTo?.isValid() ? dateTo.toISOString() : '',
@@ -235,13 +248,16 @@ export default function OpsDashboard() {
 
   const trendSparkData = trend.map((d: any) => d.submitted);
 
-  const totalDecided = overview ? (overview.totals.approved + overview.totals.rejected) : 0;
-  const approvalRate = totalDecided > 0 ? Math.round((overview!.totals.approved / totalDecided) * 100) : 0;
+  // Success rate: COMPLETED / (COMPLETED + credit declines). CANCELLED excluded per design.
+  const completionDecided = overview ? (overview.totals.completed + overview.totals.rejected) : 0;
+  const completionRate = completionDecided > 0 ? Math.round((overview!.totals.completed / completionDecided) * 100) : null;
+  // Label adapts: credit products say "Approval Rate", others say "Completion Rate"
+  const rateLabel = isCreditProduct ? 'Approval Rate' : 'Completion Rate';
 
   const approvalDonutData = overview ? [
-    { label: 'Approved', value: overview.totals.approved, color: '#2e7d32' },
-    { label: 'Rejected', value: overview.totals.rejected, color: '#c62828' },
-    { label: 'In Progress', value: Math.max(0, overview.totals.submitted - overview.totals.approved - overview.totals.rejected), color: '#1976d2' },
+    { label: 'Completed', value: overview.totals.completed, color: '#2e7d32' },
+    { label: 'Declined', value: overview.totals.rejected, color: '#c62828' },
+    { label: 'In Progress', value: overview.totals.in_pipeline ?? 0, color: '#1976d2' },
   ].filter(d => d.value > 0) : [];
 
   const statusBarData = overview?.byStatus ?? [];
@@ -303,15 +319,19 @@ export default function OpsDashboard() {
               slotProps={{ textField: { size: 'small', sx: { width: 150 } } }}
             />
             <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-              {[
-                { key: 'all', label: 'All Products' },
-                { key: 'personal_loan', label: 'Personal Loan' },
-                { key: 'vehicle_finance', label: 'Vehicle Finance' },
-                { key: 'funeral_cover', label: 'Funeral Cover' },
-              ].map(p => (
+              <Chip
+                key="all"
+                label="All Products"
+                size="small"
+                variant={productKey === 'all' ? 'filled' : 'outlined'}
+                color={productKey === 'all' ? 'primary' : 'default'}
+                onClick={() => setProductKey('all')}
+                sx={{ cursor: 'pointer' }}
+              />
+              {allProducts.map(p => (
                 <Chip
                   key={p.key}
-                  label={p.label}
+                  label={p.name}
                   size="small"
                   variant={productKey === p.key ? 'filled' : 'outlined'}
                   color={productKey === p.key ? 'primary' : 'default'}
@@ -353,36 +373,64 @@ export default function OpsDashboard() {
                   icon: <TimelineIcon fontSize="small" />,
                 },
                 {
-                  label: 'Approval Rate',
-                  value: overview ? `${approvalRate}%` : '—',
-                  sub: overview ? `${fmtInt.format(overview.totals.approved)} approved / ${fmtInt.format(overview.totals.rejected)} rejected` : undefined,
-                  trend: (approvalRate > 50 ? 'up' : 'down') as 'up' | 'down',
+                  label: rateLabel,
+                  value: overview
+                    ? (completionRate !== null ? `${completionRate}%` : '—')
+                    : '—',
+                  sub: overview && completionRate !== null
+                    ? `${fmtInt.format(overview.totals.completed)} completed / ${fmtInt.format(overview.totals.rejected)} declined`
+                    : undefined,
+                  trend: (completionRate !== null && completionRate > 50 ? 'up' : 'down') as 'up' | 'down',
                   loading: overviewQ.isLoading,
                   icon: <TrendingUpIcon fontSize="small" />,
                 },
                 {
-                  label: 'Completed',
-                  value: overview ? fmtInt.format(overview.totals.completed) : '—',
+                  label: 'In Pipeline',
+                  value: overview ? fmtInt.format(overview.totals.in_pipeline ?? 0) : '—',
+                  sub: overview ? `${fmtInt.format(overview.totals.completed)} completed` : undefined,
                   trend: 'neutral' as const,
                   loading: overviewQ.isLoading,
                   icon: <AssessmentIcon fontSize="small" />,
                 },
-                {
-                  label: 'Total Requested',
-                  value: portfolio ? formatNAD(portfolio.personalLoan.requested.total + portfolio.vehicleFinance.cashPrice.total) : '—',
-                  sub: 'Personal Loan + VF',
-                  trend: 'neutral' as const,
-                  loading: portfolioQ.isLoading,
-                  icon: <AccountBalanceWalletIcon fontSize="small" />,
-                },
-                {
-                  label: 'Total Approved Value',
-                  value: portfolio ? formatNAD(portfolio.personalLoan.approved.total) : '—',
-                  sub: 'Personal Loan approved amounts',
-                  trend: 'up' as const,
-                  loading: portfolioQ.isLoading,
-                  icon: <AccountBalanceWalletIcon fontSize="small" />,
-                },
+                ...(showCreditKpis ? [
+                  {
+                    label: 'Credit Requested',
+                    value: portfolio ? formatNAD(portfolio.personalLoan.requested.total + portfolio.vehicleFinance.cashPrice.total) : '—',
+                    sub: 'Personal Loan + Vehicle Finance',
+                    trend: 'neutral' as const,
+                    loading: portfolioQ.isLoading,
+                    icon: <AccountBalanceWalletIcon fontSize="small" />,
+                  },
+                  {
+                    label: 'Credit Approved Value',
+                    value: portfolio ? formatNAD(portfolio.personalLoan.approved.total) : '—',
+                    sub: 'Personal Loan approved amounts',
+                    trend: 'up' as const,
+                    loading: portfolioQ.isLoading,
+                    icon: <AccountBalanceWalletIcon fontSize="small" />,
+                  },
+                ] : [
+                  {
+                    label: 'Avg Days to Close',
+                    value: overview
+                      ? (overview.totals.avg_days_to_close !== null ? `${overview.totals.avg_days_to_close}d` : '—')
+                      : '—',
+                    sub: 'Application to terminal state',
+                    trend: 'neutral' as const,
+                    loading: overviewQ.isLoading,
+                    icon: <AccountBalanceWalletIcon fontSize="small" />,
+                  },
+                  {
+                    label: 'Cancelled',
+                    value: overview
+                      ? fmtInt.format(overview.byStatus?.find((s: any) => s.status === 'CANCELLED')?.count ?? 0)
+                      : '—',
+                    sub: 'Client-initiated cancellations',
+                    trend: 'neutral' as const,
+                    loading: overviewQ.isLoading,
+                    icon: <AssessmentIcon fontSize="small" />,
+                  },
+                ]),
               ].map(kpi => (
                 <Grid key={kpi.label} size={{ xs: 12, sm: 6, lg: 2.4 }}>
                   <KpiCard {...kpi} />
@@ -460,9 +508,9 @@ export default function OpsDashboard() {
                         series={[{ data: approvalDonutData, innerRadius: 55, outerRadius: 95, paddingAngle: 2, cornerRadius: 4 }]}
                       />
                     )}
-                    {!overviewQ.isLoading && overview && (
+                    {!overviewQ.isLoading && overview && completionRate !== null && (
                       <Typography variant="h5" textAlign="center" fontWeight={700} color="success.main" mt={1}>
-                        {approvalRate}% approval rate
+                        {completionRate}% {rateLabel.toLowerCase()}
                       </Typography>
                     )}
                   </CardContent>
