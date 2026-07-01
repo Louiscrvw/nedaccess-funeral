@@ -1,4 +1,4 @@
-import { AppDataSource } from '../config/typeorm.ops';
+import { documentOcr as QDocumentOcr } from '../queries';
 import { getFileSource } from '../storage';
 import type { FileRef } from '../storage/FileSource';
 import { detectText } from './textract';
@@ -19,64 +19,30 @@ export async function extractTextFromDocument(
   const t0 = Date.now();
   console.log(`[TEXT_EXTRACT] Starting text extraction for document ${applicationDocumentId}`);
 
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-  // Use the passed isAgentDocument flag to determine correct FK column
-  const fkColumn = isAgentDocument ? 'agent_application_document_id' : 'application_document_id';
-
   try {
-
-    // Check if OCR record already exists (idempotent)
-    const existing = await AppDataSource.query(
-      `SELECT id FROM document_ocr WHERE ${fkColumn}=@0`,
-      [applicationDocumentId]
-    );
+    const existing = await QDocumentOcr.checkDocumentOcrExists(applicationDocumentId, isAgentDocument);
 
     if (existing && existing.length > 0) {
       console.log(`[TEXT_EXTRACT] OCR record already exists for document ${applicationDocumentId}, skipping`);
       return;
     }
 
-    // Create PROCESSING record with correct FK column, doc_key, and application_id
-    const insertQuery = isAgentDocument
-      ? `INSERT INTO document_ocr 
-         (agent_application_document_id, textract_mode, status, doc_key, application_id, created_at, updated_at)
-         OUTPUT INSERTED.id
-         VALUES (@0, @1, @2, @3, @4, GETUTCDATE(), GETUTCDATE())`
-      : `INSERT INTO document_ocr 
-         (application_document_id, textract_mode, status, doc_key, application_id, created_at, updated_at)
-         OUTPUT INSERTED.id
-         VALUES (@0, @1, @2, @3, @4, GETUTCDATE(), GETUTCDATE())`;
-
-    const insertResult = await AppDataSource.query(insertQuery, [
+    const insertResult = await QDocumentOcr.insertDocumentOcrForTextExtraction(
       applicationDocumentId,
-      'DETECT_TEXT',
-      'PROCESSING',
+      isAgentDocument,
       docKey || null,
       applicationId || null
-    ]);
+    );
 
     const ocrId = insertResult[0]?.id;
 
-    // Extract text using AWS Textract DetectText (simplest, fastest, cheapest)
     const result = await detectText(fileRef);
 
-    // Store results
-    await AppDataSource.query(
-      `UPDATE document_ocr 
-       SET status=@0, 
-           page_count=@1, 
-           text=@2,
-           processed_at=GETUTCDATE(),
-           updated_at=GETUTCDATE()
-       WHERE id=@3`,
-      ['COMPLETED', result.pages ?? 1, result.text ?? '', ocrId]
-    );
+    await QDocumentOcr.updateDocumentOcrCompleted(ocrId, result.pages ?? 1, result.text ?? '');
 
     const dt = Date.now() - t0;
     console.log(`[TEXT_EXTRACT] Completed text extraction for document ${applicationDocumentId} in ${dt}ms`);
 
-    // Audit log
     await audit({
       actorId: actorId || 'system',
       action: 'document.text_extract.completed',
@@ -88,18 +54,8 @@ export async function extractTextFromDocument(
   } catch (error: any) {
     console.error(`[TEXT_EXTRACT] Failed extracting text from document ${applicationDocumentId}:`, error);
 
-    // Update status to FAILED (fkColumn already determined at function start)
-    await AppDataSource.query(
-      `UPDATE document_ocr 
-       SET status=@0, 
-           error_message=@1,
-           processed_at=GETUTCDATE(),
-           updated_at=GETUTCDATE()
-       WHERE ${fkColumn}=@2`,
-      ['FAILED', error.message || 'Unknown error', applicationDocumentId]
-    );
+    await QDocumentOcr.updateDocumentOcrFailedByFk(applicationDocumentId, isAgentDocument, error.message || 'Unknown error');
 
-    // Audit log
     await audit({
       actorId: actorId || 'system',
       action: 'document.text_extract.failed',
@@ -107,8 +63,6 @@ export async function extractTextFromDocument(
       resourceId: String(applicationDocumentId),
       meta: { error: error.message }
     });
-
-    // Don't throw - we don't want to block document upload if text extraction fails
   }
 }
 
@@ -131,4 +85,3 @@ export async function triggerTextExtraction(
     }
   });
 }
-

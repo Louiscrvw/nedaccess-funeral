@@ -4,7 +4,7 @@ import type { FileRef } from '../storage/FileSource';
 import { getFileSource } from '../storage';
 import { env } from '../config/env';
 import { config } from '../config/config';
-import { AppDataSource } from '../config/typeorm.ops';
+import { documentOcr as QDocumentOcr } from '../queries';
 import fs from 'fs';
 import path from 'path';
 
@@ -149,17 +149,12 @@ export async function saveDocumentOcr(
   result: OcrResult,
   features?: Record<string, unknown> | null,
 ) {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-  await AppDataSource.query(
-    `INSERT INTO document_ocr (application_document_id, textract_mode, page_count, text, kv_pairs, features)
-     VALUES (@0, @1, @2, @3, @4, @5)`,
-    [
-      applicationDocumentId,
-      mode,
-      result.pages ?? null,
-      result.text ?? null,
-      JSON.stringify(result.kv || {}),
-      JSON.stringify(features ?? null),
-    ]
-  );
+  await QDocumentOcr.insertDocumentOcrResult({
+    applicationDocumentId,
+    textractMode: mode,
+    pageCount: result.pages ?? null,
+    text: result.text ?? null,
+    kvPairs: JSON.stringify(result.kv || {}),
+    features: JSON.stringify(features ?? null),
+  });
 }

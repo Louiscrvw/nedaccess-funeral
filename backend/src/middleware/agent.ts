@@ -1,9 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
-import { AppDataSource } from '../config/typeorm.ops';
 import { AgentKycService } from '../services/agentKycService';
 import { hasAgentClientAccess } from '../services/agentClientService';
 import { logger } from '../utils/logger';
 import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
+import { applications as QApplications, users as QUsers, kycSessions as QKycSessions } from '../queries';
 
 /**
  * Middleware to allow agents to create/access applications on behalf of clients.
@@ -57,13 +57,9 @@ export function requireAgentOrOwner() {
     
     // For specific application, verify access
     try {
-      if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-      
       // Single table query - unified applications
-      const [app] = await AppDataSource.query(
-        'SELECT user_id, created_by_agent_id, application_type FROM applications WHERE id=@0',
-        [applicationId]
-      );
+      const rows = await QApplications.getApplicationOwnership(applicationId);
+      const [app] = rows;
       
       if (!app) {
         return res.status(404).json({ error: 'application_not_found' });
@@ -195,26 +191,16 @@ export function requireKycOrSkipForAgents() {
 
     // Regular users must have completed KYC
     try {
-      if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-      
       // First check the user's kyc_status column (authoritative status)
-      const userRows = await AppDataSource.query(
-        `SELECT kyc_status FROM users WHERE id=@0`,
-        [user.id]
-      );
-      
-      if (userRows.length && userRows[0].kyc_status === 'PASSED') {
+      const userRows = await QUsers.getUserKycStatusById(user.id);
+
+      if (userRows.length && userRows[0]?.kyc_status === 'PASSED') {
         return next();
       }
-      
+
       // Fallback: Check if user has ANY passed KYC session (not just the most recent)
       // This handles cases where a retry failed but an earlier session passed
-      const kycSession = await AppDataSource.query(
-        `SELECT TOP 1 status FROM kyc_sessions 
-         WHERE user_id=@0 AND status='PASSED'
-         ORDER BY created_at DESC`,
-        [user.id]
-      );
+      const kycSession = await QKycSessions.hasPassedKycSession(user.id);
 
       if (kycSession.length) {
         return next();

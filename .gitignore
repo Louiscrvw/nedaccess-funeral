@@ -80,5 +80,6 @@ storage/
 # SSH keys / secrets
 docs/admin/id_rsa
 *.pem
+*.key
 id_rsa
 id_ed25519

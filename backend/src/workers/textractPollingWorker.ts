@@ -7,9 +7,10 @@
  */
 
 import { AppDataSource } from '../config/typeorm.ops';
+import { documentOcr as QDocumentOcr } from '../queries';
 import { GetDocumentAnalysisCommand, GetDocumentTextDetectionCommand } from '@aws-sdk/client-textract';
 import { getTextract } from '../config/aws';
-import { extractQueryAnswers } from '../services/textractQueries';
+import { extractQueryAnswers, type QueryResultsV2 } from '../services/textractQueries';
 import { isOcrEnabled } from '../services/featureFlags';
 import { cleanupProcessedDocument, buildS3Reference } from '../services/s3Lifecycle';
 
@@ -46,15 +47,7 @@ async function initializeDatabase(): Promise<void> {
  * Fetch all jobs in PROCESSING status with a job_id
  */
 async function getProcessingJobs(): Promise<ProcessingJob[]> {
-  const result = await AppDataSource.query(`
-    SELECT id, application_document_id, job_id, textract_mode, queries, created_at, doc_key, application_id, s3_bucket, s3_key
-    FROM document_ocr
-    WHERE status = 'PROCESSING'
-      AND job_id IS NOT NULL
-      AND created_at > DATEADD(hour, -@0, GETUTCDATE())
-    ORDER BY created_at ASC
-  `, [MAX_JOB_AGE_HOURS]);
-  
+  const result = await QDocumentOcr.getProcessingDocumentOcrJobs(MAX_JOB_AGE_HOURS);
   return result as ProcessingJob[];
 }
 
@@ -193,31 +186,20 @@ function extractKeyValuePairs(blocks: any[]): Record<string, string> {
 async function updateJobCompleted(
   job: ProcessingJob, 
   blocks: any[],
-  queryResults?: Record<string, { text: string; confidence?: number }>
+  queryResults?: QueryResultsV2
 ): Promise<void> {
   const text = extractText(blocks);
   const kv = extractKeyValuePairs(blocks);
   const pageCount = new Set(blocks.filter(b => b.Page).map(b => b.Page)).size || 1;
   
-  await AppDataSource.query(`
-    UPDATE document_ocr
-    SET status = 'COMPLETED',
-        page_count = @0,
-        text = @1,
-        kv_pairs = @2,
-        query_results = @3,
-        features = @4,
-        processed_at = GETUTCDATE(),
-        updated_at = GETUTCDATE()
-    WHERE id = @5
-  `, [
+  await QDocumentOcr.updateDocumentOcrCompletedWithResults(
+    Number(job.id),
     pageCount,
     text,
     JSON.stringify(kv),
     queryResults ? JSON.stringify(queryResults) : null,
-    JSON.stringify({ blocks }), // Store raw blocks in features
-    job.id
-  ]);
+    JSON.stringify({ blocks })
+  );
   
   console.log(`[Textract Polling] ✅ Job ${job.job_id} completed for document ${job.application_document_id}`);
 }
@@ -226,14 +208,7 @@ async function updateJobCompleted(
  * Update document_ocr record with failed status
  */
 async function updateJobFailed(job: ProcessingJob, errorMessage: string): Promise<void> {
-  await AppDataSource.query(`
-    UPDATE document_ocr
-    SET status = 'FAILED',
-        error_message = @0,
-        processed_at = GETUTCDATE(),
-        updated_at = GETUTCDATE()
-    WHERE id = @1
-  `, [errorMessage, job.id]);
+  await QDocumentOcr.updateDocumentOcrJobFailed(Number(job.id), errorMessage);
   
   console.log(`[Textract Polling] ❌ Job ${job.job_id} failed for document ${job.application_document_id}: ${errorMessage}`);
 }
@@ -269,12 +244,12 @@ async function processJob(job: ProcessingJob): Promise<void> {
     const blocks = result.blocks || [];
     
     // Check if this is a QUERIES mode job
-    let queryResults: Record<string, { text: string; confidence?: number }> | undefined;
+    let queryResults: QueryResultsV2 | undefined;
     if (job.queries) {
       try {
         // Extract query answers from blocks
         queryResults = extractQueryAnswers(blocks);
-        console.log(`[Textract Polling] Extracted ${Object.keys(queryResults).length} query results`);
+        console.log(`[Textract Polling] Extracted ${Object.keys(queryResults!).length} query results`);
       } catch (err) {
         console.warn(`[Textract Polling] Failed to extract query results:`, err);
       }

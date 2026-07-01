@@ -67,13 +67,7 @@ export async function getOrInitWorkflowInstance(productKey: string, applicationI
   if (applicationId) {
     try {
       // Always use unified applications table (agent and user applications are now unified)
-      const statusRows = await AppDataSource.query(
-        `SELECT wi.current_state as status, a.user_id, a.application_type 
-         FROM applications a
-         LEFT JOIN workflow_instances wi ON wi.application_id = a.id
-         WHERE a.id=@0`,
-        [applicationId]
-      );
+      const statusRows = await QWorkflow.getApplicationStatusForWorkflowInit(applicationId);
       const appStatus = statusRows[0]?.status;
       
       // Extract user_id from application if not provided
@@ -126,16 +120,15 @@ async function evaluateSimpleWhen(cond: any, applicationId?: number): Promise<bo
   }
   
   // Resolve from applications answers if available
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
   if (applicationId) {
     // Prefer denormalized JSON if present; otherwise build from application_answers table
     let answers: any = {};
     try {
-      const ans = await AppDataSource.query('SELECT TOP 1 answers_json FROM applications WHERE id=@0', [applicationId]);
+      const ans = await QWorkflow.getApplicationAnswersJson(applicationId);
       if (ans.length && typeof ans[0]?.answers_json === 'string') {
         answers = JSON.parse(ans[0].answers_json || '{}');
       } else {
-        const rows = await AppDataSource.query('SELECT field_key, field_value FROM application_answers WHERE application_id=@0', [applicationId]);
+        const rows = await QWorkflow.getApplicationAnswerFields(applicationId);
         const map: Record<string, any> = {};
         for (const r of rows) {
           try { map[r.field_key] = JSON.parse(r.field_value); } catch { map[r.field_key] = r.field_value; }
@@ -143,7 +136,7 @@ async function evaluateSimpleWhen(cond: any, applicationId?: number): Promise<bo
         answers = map;
       }
     } catch {
-      const rows = await AppDataSource.query('SELECT field_key, field_value FROM application_answers WHERE application_id=@0', [applicationId]);
+      const rows = await QWorkflow.getApplicationAnswerFields(applicationId);
       const map: Record<string, any> = {};
       for (const r of rows) {
         try { map[r.field_key] = JSON.parse(r.field_value); } catch { map[r.field_key] = r.field_value; }
@@ -595,14 +588,7 @@ async function sendWorkflowTransitionEmail(params: {
     }
     
     // Get application and user details
-    const appRows = await AppDataSource.query(
-      `SELECT a.user_id, u.email, p.name as product_name 
-       FROM applications a 
-       JOIN users u ON u.id = a.user_id 
-       JOIN products p ON p.id = a.product_id 
-       WHERE a.id = @0`,
-      [applicationId]
-    );
+    const appRows = await QWorkflow.getApplicationUserEmailAndProduct(applicationId);
     
     if (!appRows.length || !appRows[0]?.email) {
       console.log(`[WORKFLOW_EMAIL] No user email found for application ${applicationId}`);
@@ -817,15 +803,9 @@ export async function ensureWorkflowInstanceInTransaction(
   const def = await getWorkflowDefinition(productKey);
   
   // Check application status to determine initial state
-  const app = await qr.query(
-    `SELECT wi.current_state as status 
-     FROM applications a
-     LEFT JOIN workflow_instances wi ON wi.application_id = a.id 
-     WHERE a.id = @0`,
-    [applicationId]
-  );
+  const app = await QWorkflow.getWorkflowCurrentStateByApplicationId(applicationId, qr);
   
-  const initialState = app[0]?.status === 'SUBMITTED' 
+  const initialState = app[0]?.current_state === 'SUBMITTED' 
     ? 'SUBMITTED' 
     : def.initial;
   

@@ -98,6 +98,40 @@ export async function deleteAwsConfig(configKey: string): Promise<any> {
 }
 
 /**
+ * Check if an aws_config key exists
+ */
+export async function checkAwsConfigExists(configKey: string): Promise<any[]> {
+	const sql = 'SELECT TOP 1 id FROM aws_config WHERE config_key=@0';
+	return runQuery<any[]>(sql, [configKey]);
+}
+
+/**
+ * Update an aws_config value with value_type
+ */
+export async function setAwsConfigValue(
+	configKey: string,
+	configValue: string,
+	valueType: string,
+	updatedBy: string
+): Promise<void> {
+	const sql = `UPDATE aws_config SET config_value=@0, value_type=@1, updated_by=@2, updated_at=GETUTCDATE() WHERE config_key=@3`;
+	return runQuery<void>(sql, [configValue, valueType, updatedBy, configKey]);
+}
+
+/**
+ * Insert a simple aws_config record (key/value/type)
+ */
+export async function insertSimpleAwsConfig(
+	configKey: string,
+	configValue: string,
+	valueType: string,
+	updatedBy: string
+): Promise<void> {
+	const sql = `INSERT INTO aws_config (config_key, config_value, value_type, updated_by, created_at, updated_at) VALUES (@0, @1, @2, @3, GETUTCDATE(), GETUTCDATE())`;
+	return runQuery<void>(sql, [configKey, configValue, valueType, updatedBy]);
+}
+
+/**
  * Count all AWS credentials
  */
 export async function countAwsCredentials(): Promise<{ count: number }[]> {
@@ -165,6 +199,15 @@ export async function insertAwsCredential(params: {
 export async function getAwsCredentialByName(name: string): Promise<any[]> {
 	const sql = 'SELECT TOP 1 access_key_id, secret_access_key, region FROM aws_credentials WHERE credential_name=@0';
 	return runQuery<any[]>(sql, [name]);
+}
+
+/**
+ * Get the active AWS credential for use in services
+ */
+export async function getActiveAwsCredential(): Promise<any[]> {
+	return runQuery<any[]>(
+		'SELECT TOP 1 access_key_id, secret_access_key, region FROM aws_credentials WHERE is_active=1 ORDER BY rotated_at DESC'
+	);
 }
 
 /**

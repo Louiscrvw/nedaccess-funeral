@@ -72,6 +72,7 @@ const EnvSchema = z.object({
   BYPASS_LIVELINESS: z.coerce.boolean().default(false),
   // KYC capture policy
   ALLOW_ID_UPLOADS: z.coerce.boolean().default(false),
+  ALLOW_KYC_RESET: z.coerce.boolean().default(false),
   // Integrations
   INTEGRATION_TOKENS: z.string().optional(), // JSON array: [{ token: string, scopes: string[] }]
   // Auth hardening
@@ -83,6 +84,7 @@ const EnvSchema = z.object({
   KEYCLOAK_REALM: z.string().optional(),
   KEYCLOAK_FRONTEND_CLIENT_ID: z.string().optional(),
   KEYCLOAK_FRONTEND_CLIENT_SECRET: z.string().optional(),
+  KEYCLOAK_SSO_APP_KEY: z.string().optional(),
   PAYTODAY_FORGOT_PASSWORD_URL: z.string().optional(),
   PAYTODAY_BUSINESS_API_URL: z.string().optional(),
   PAYTODAY_VI: z.string().optional(),

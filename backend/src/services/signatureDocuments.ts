@@ -3,7 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'path';
 import Mustache from 'mustache';
 import puppeteer from 'puppeteer';
-import { AppDataSource } from '../config/typeorm.ops';
+import { applications as QApplications, signatureTemplates as QSignatureTemplates, documents as QDocuments, users as QUsers, contactDetails as QContactDetails } from '../queries';
 import { env } from '../config/env';
 import { encryptPath, decryptPath } from './paths';
 import { escapeHtml } from '../utils/sanitize';
@@ -43,12 +43,8 @@ interface SignatureTemplate {
  * Mirrors the CSV export logic to get identity, contact, address, employment
  */
 async function fetchApplicantProfile(applicationId: number) {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-  const { applications: QApplications } = await import('../queries');
   const { addresses: QAddresses, employmentDetails: QEmployment } = await import('../queries');
   
-  // Fetch application with joined identity data
   const appRows = await QApplications.getApplicationFullWithIdentity(applicationId);
   
   if (!appRows || appRows.length === 0) {
@@ -58,12 +54,11 @@ async function fetchApplicantProfile(applicationId: number) {
   const appRow = appRows[0];
   const clientUserId = appRow.user_id;
   
-  // Fetch addresses, employment, and contact details (for mobile number fallback)
   const [addresses, employment, contactDetailsRows] = await Promise.all([
     clientUserId ? QAddresses.getAddressesByUserId(clientUserId) : Promise.resolve([]),
     clientUserId ? QEmployment.getEmploymentDetailsByUserId(Number(clientUserId)).then(r => r ? [r] : []) : Promise.resolve([]),
     clientUserId
-      ? AppDataSource.query('SELECT TOP 1 mobile_number FROM contact_details WHERE user_id = @0', [clientUserId])
+      ? QContactDetails.getContactDetailsForPrefill(clientUserId)
       : Promise.resolve([]),
   ]);
 
@@ -105,15 +100,8 @@ async function fetchAgentProfile(agentId: number | null) {
   const { agentProfiles: QAgentProfiles } = await import('../queries');
   
   try {
-    // Get agent profile values
     const profileValues = await QAgentProfiles.getAgentProfileForPrefill(agentId);
-    
-    // Get agent_number from users table
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const userRows = await AppDataSource.query(
-      'SELECT agent_number FROM users WHERE id = @0',
-      [agentId]
-    );
+    const userRows = await QUsers.getAgentNumber(agentId);
     
     return {
       consultant_name: profileValues['consultant_name'] || '',
@@ -133,12 +121,7 @@ async function fetchAgentProfile(agentId: number | null) {
  * Fetch all active templates for a product
  */
 export async function fetchActiveTemplates(productKey: string): Promise<SignatureTemplate[]> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-  const templates = await AppDataSource.query(
-    'SELECT id, product_key, template_key, doc_key, template_html, required_fields, is_active FROM signature_templates WHERE product_key=@0 AND is_active=1',
-    [productKey]
-  );
+  const templates = await QSignatureTemplates.getActiveSignatureTemplates(productKey);
 
   return templates.map((t: any) => ({
     id: String(t.id),
@@ -260,10 +243,11 @@ function extractSignatures(data: CollectedData): Record<string, string> {
     }
   }
 
-  console.log('[SIGNATURE_DEBUG] Final signatures object keys:', Object.keys(signatures));
-  console.log('[SIGNATURE_DEBUG] Expected keys: ["declaration_signature", "consultant_signature"]');
-  console.log('[SIGNATURE_DEBUG] Missing keys:', 
-    ['declaration_signature', 'consultant_signature'].filter(k => !signatures[k]));
+  const signatureKeys = Object.keys(signatures);
+  const candidateKeys = Object.keys(data.scalars).filter(k => k.includes('signature'));
+  const missingKeys = candidateKeys.map(k => k.replace(/\./g, '_')).filter(k => !signatures[k]);
+  console.log('[SIGNATURE_DEBUG] Final signatures object keys:', signatureKeys);
+  console.log('[SIGNATURE_DEBUG] Signature candidates with no data-URL value:', missingKeys);
   console.log('[SIGNATURE_DEBUG] ==========================================');
   
   return signatures;
@@ -329,8 +313,6 @@ async function saveToApplicationDocuments(
   docKey: string,
   pdfBuffer: Buffer
 ): Promise<void> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
   const storageRoot = env.STORAGE_ROOT;
   const docsDir = path.join(storageRoot, 'application_documents');
   fs.mkdirSync(docsDir, { recursive: true });
@@ -344,17 +326,9 @@ async function saveToApplicationDocuments(
   const mimeType = 'application/pdf';
   const encPath = encryptPath(filePath);
 
-  // Delete any existing records for this (application_id, doc_key) before inserting
-  const existing = await AppDataSource.query(
-    `SELECT id, file_path FROM application_documents WHERE application_id = @0 AND doc_key = @1`,
-    [applicationId, docKey]
-  );
+  const existing = await QDocuments.getApplicationDocumentsByDocKey(applicationId, docKey);
   if (existing.length > 0) {
-    await AppDataSource.query(
-      `DELETE FROM application_documents WHERE application_id = @0 AND doc_key = @1`,
-      [applicationId, docKey]
-    );
-    // Best-effort cleanup of old files on disk
+    await QDocuments.deleteApplicationDocumentsByDocKey(applicationId, docKey);
     for (const row of existing) {
       try {
         const oldFilePath = decryptPath(row.file_path);
@@ -366,12 +340,7 @@ async function saveToApplicationDocuments(
     console.log(`[SIGNATURE_DOCS] Replaced ${existing.length} existing record(s) for ${docKey}, application ${applicationId}`);
   }
 
-  // Insert fresh record
-  await AppDataSource.query(
-    `INSERT INTO application_documents (application_id, doc_key, file_path, size_bytes, mime_type, file_content)
-     VALUES (@0, @1, @2, @3, @4, @5)`,
-    [applicationId, docKey, encPath, sizeBytes, mimeType, pdfBuffer]
-  );
+  await QDocuments.insertApplicationDocumentPdf({ applicationId, docKey, filePath: encPath, sizeBytes, mimeType, fileContent: pdfBuffer });
 
   console.log(`[SIGNATURE_DOCS] Saved document: ${docKey} for application ${applicationId}`);
 }
@@ -388,11 +357,35 @@ function computeVafFinancialSummary(
   formatCurrency: (v: string | number | null | undefined) => string
 ): { income_summary: any; balance_summary: any } {
   const sections = (formData?.sections || {}) as Record<string, any>;
+  const scalars  = (formData?.scalars  || {}) as Record<string, any>;
 
   const toNumber = (v: any): number => {
     if (v == null || v === '') return 0;
     const n = typeof v === 'string' ? parseFloat(v) : Number(v);
     return Number.isFinite(n) ? n : 0;
+  };
+
+  /**
+   * Resolve a section's data.
+   * Repeater sections are stored in `sections` (via application_section_answers).
+   * Standard (non-repeater) sections are stored as individual scalars with
+   * dot-notation keys like `income.gross_monthly_salary`, so we reconstruct a
+   * plain object from them when `sections[key]` is absent or empty.
+   */
+  const getSection = (sectionKey: string): Record<string, any> => {
+    const fromSections = sections[sectionKey];
+    if (fromSections && typeof fromSections === 'object' && !Array.isArray(fromSections)) {
+      return fromSections as Record<string, any>;
+    }
+    // Reconstruct from scalars for standard (non-array) sections
+    const prefix = sectionKey + '.';
+    const reconstructed: Record<string, any> = {};
+    for (const [k, v] of Object.entries(scalars)) {
+      if (k.startsWith(prefix)) {
+        reconstructed[k.slice(prefix.length)] = v;
+      }
+    }
+    return reconstructed;
   };
 
   // ---------- Field-key -> human label maps (mirrors VehicleFinance.json) ----------
@@ -457,7 +450,7 @@ function computeVafFinancialSummary(
     labelMap: Record<string, string>,
     keys: string[]
   ): { rows: Array<{ label: string; amount: string }>; total: number } => {
-    const sec = (sections[sectionKey] || {}) as Record<string, any>;
+    const sec = getSection(sectionKey);
     const rows: Array<{ label: string; amount: string }> = [];
     let total = 0;
     for (const k of keys) {
@@ -505,7 +498,7 @@ function computeVafFinancialSummary(
     sectionKey: string,
     valueField: string
   ): { rows: Array<{ label: string; amount: string }>; total: number } => {
-    const arr = sections[sectionKey];
+    const arr = sections[sectionKey];  // repeater groups are always in sections (array)
     const rows: Array<{ label: string; amount: string }> = [];
     let total = 0;
     if (Array.isArray(arr)) {
@@ -657,7 +650,7 @@ function buildVafContext(
   const tradeValue = parseFloat(s.vehicle_details_trade_value || '0') || 0;
   const retailValue = parseFloat(s.vehicle_details_retail_value || '0') || 0;
 
-  const depositPct = cashPrice > 0 ? `${((deposit / cashPrice) * 100).toFixed(1)}%` : '0%';
+  const depositPct = totalCash > 0 ? `${((deposit / totalCash) * 100).toFixed(1)}%` : '0%';
   const balloonPctDisplay = balloonPct > 0 ? `${balloonPct}%` : '';
 
   const consultantName = agentProfile?.consultant_name || s.banker_info_banker_name_surname || '';
@@ -712,7 +705,7 @@ function buildVafContext(
       max_rv: '30%',
     },
     rv: {
-      total_cost: formatCurrency((cashPrice + extras) || null),
+      total_cost: formatCurrency(totalCash || null),
       rv_percent: balloonPctDisplay,
       rv_amount: formatCurrency(balloonAmt || null),
       rate: interestRate > 0 ? `${interestRate}%` : '',
@@ -761,9 +754,6 @@ export async function generateSignatureDocuments(
 ): Promise<void> {
   console.log(`[SIGNATURE_DOCS] Generating documents for application ${applicationId}, product ${productKey}`);
 
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-  // Fetch active templates for this product
   const templates = await fetchActiveTemplates(productKey);
 
   if (templates.length === 0) {
@@ -773,15 +763,7 @@ export async function generateSignatureDocuments(
 
   console.log(`[SIGNATURE_DOCS] Found ${templates.length} active template(s)`);
 
-  // Get application details (including agent ID and api_metadata for tracking ID)
-  const appRows = await AppDataSource.query(
-    `SELECT a.id, wi.current_state as status, a.created_at, a.created_by_agent_id, p.name as product_name, a.api_metadata
-     FROM applications a
-     JOIN products p ON p.id = a.product_id
-     LEFT JOIN workflow_instances wi ON wi.application_id = a.id
-     WHERE a.id = @0`,
-    [applicationId]
-  );
+  const appRows = await QApplications.getApplicationForSignatureDocuments(applicationId);
 
   if (appRows.length === 0) {
     throw new Error('application_not_found');
@@ -1073,9 +1055,6 @@ export async function previewSignatureDocument(
   const startTime = Date.now();
   console.log(`[SIGNATURE_PREVIEW] Starting preview for application ${applicationId}, product ${productKey}`);
 
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-  // Fetch active templates (same as generateSignatureDocuments)
   console.log(`[SIGNATURE_PREVIEW] Fetching templates...`);
   const templates = await fetchActiveTemplates(productKey);
   console.log(`[SIGNATURE_PREVIEW] Templates fetched (elapsed: ${Date.now() - startTime}ms)`);
@@ -1097,16 +1076,8 @@ export async function previewSignatureDocument(
   // fields will not exist yet. required_fields are only enforced during final
   // document generation (generateSignatureDocuments).
 
-  // Get application details (including agent ID and api_metadata for tracking ID)
   console.log(`[SIGNATURE_PREVIEW] Fetching application details... (elapsed: ${Date.now() - startTime}ms)`);
-  const appRows = await AppDataSource.query(
-    `SELECT a.id, wi.current_state as status, a.created_at, a.created_by_agent_id, p.name as product_name, a.api_metadata
-     FROM applications a
-     JOIN products p ON p.id = a.product_id
-     LEFT JOIN workflow_instances wi ON wi.application_id = a.id
-     WHERE a.id = @0`,
-    [applicationId]
-  );
+  const appRows = await QApplications.getApplicationForSignatureDocuments(applicationId);
 
   if (appRows.length === 0) {
     console.log(`[SIGNATURE_PREVIEW] Application not found`);

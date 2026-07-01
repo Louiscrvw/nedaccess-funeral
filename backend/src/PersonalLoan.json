@@ -284,7 +284,7 @@
             "label": "Loan Amount",
             "format": "currency"
           },
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "loan_term_in_months",
@@ -449,7 +449,7 @@
           "min": 1900,
           "required": true,
           "userside": true,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "employed_since_month",
@@ -459,7 +459,7 @@
           "max": 12,
           "required": true,
           "userside": true,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "occupation",
@@ -503,7 +503,7 @@
           "required": true,
           "userside": true,
           "placeholder": "812345678",
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "work_contact_email",
@@ -516,137 +516,9 @@
       ]
     },
     {
-      "key": "payslip",
-      "title": "Payslip Details",
-      "description": "Enter the deductions shown on your latest payslip. These will be used to calculate your net salary. If a line does not apply, leave it at 0.",
-      "fields": [
-        {
-          "key": "taxation",
-          "label": "Taxation",
-          "type": "numeric",
-          "min": 0,
-          "required": false,
-          "userside": true,
-          "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
-        },
-        {
-          "key": "union_fees",
-          "label": "Union Fees",
-          "type": "numeric",
-          "min": 0,
-          "required": false,
-          "userside": true,
-          "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
-        },
-        {
-          "key": "pension_provident",
-          "label": "Pension/Provident",
-          "type": "numeric",
-          "min": 0,
-          "required": false,
-          "userside": true,
-          "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
-        },
-        {
-          "key": "medical_aid",
-          "label": "Medical Aid",
-          "type": "numeric",
-          "min": 0,
-          "required": false,
-          "userside": true,
-          "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
-        },
-        {
-          "key": "assurance",
-          "label": "Assurance",
-          "type": "numeric",
-          "min": 0,
-          "required": false,
-          "userside": true,
-          "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
-        },
-        {
-          "key": "payslip_admin_orders",
-          "label": "Admin Orders",
-          "type": "numeric",
-          "min": 0,
-          "required": false,
-          "userside": true,
-          "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
-        },
-        {
-          "key": "garnishee_orders",
-          "label": "Garnishee Orders",
-          "type": "numeric",
-          "min": 0,
-          "required": false,
-          "userside": true,
-          "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
-        },
-        {
-          "key": "other_deductions",
-          "label": "Other Deductions",
-          "type": "numeric",
-          "min": 0,
-          "required": false,
-          "userside": true,
-          "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
-        },
-        {
-          "key": "housing_deductions",
-          "label": "Housing Deductions",
-          "type": "numeric",
-          "min": 0,
-          "required": false,
-          "userside": true,
-          "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
-        },
-        {
-          "key": "vehicle_deductions",
-          "label": "Vehicle Deductions",
-          "type": "numeric",
-          "min": 0,
-          "required": false,
-          "userside": true,
-          "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
-        },
-        {
-          "key": "non_current_month_deductions",
-          "label": "Non-current Month Deductions",
-          "type": "numeric",
-          "min": 0,
-          "required": false,
-          "userside": true,
-          "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
-        }
-      ]
-    },
-    {
       "key": "income",
       "title": "Income",
-      "description": "Provide your monthly income details. Your net salary will be automatically calculated based on your gross income, allowances, and payslip deductions entered in the previous section.",
+      "description": "Provide your monthly income details. Your net salary will be automatically calculated based on your gross income, allowances, and the payslip deductions you enter in the next section.",
       "fields": [
         {
           "key": "income_type",
@@ -694,7 +566,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "pension_or_retirement_annuities",
@@ -709,7 +581,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "thirteenth_cheque_bonus",
@@ -724,7 +596,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "disability_grant",
@@ -739,7 +611,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "overtime_and_non_recurring_income",
@@ -769,7 +641,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "maintenance",
@@ -784,7 +656,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "net_salary_info",
@@ -843,6 +715,134 @@
       ]
     },
     {
+      "key": "payslip",
+      "title": "Payslip Details",
+      "description": "Enter the deductions shown on your latest payslip. These will be used to calculate your net salary. If a line does not apply, leave it at 0.",
+      "fields": [
+        {
+          "key": "taxation",
+          "label": "Taxation",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only — no commas or currency symbols."
+        },
+        {
+          "key": "union_fees",
+          "label": "Union Fees",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only — no commas or currency symbols."
+        },
+        {
+          "key": "pension_provident",
+          "label": "Pension/Provident",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only — no commas or currency symbols."
+        },
+        {
+          "key": "medical_aid",
+          "label": "Medical Aid",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only — no commas or currency symbols."
+        },
+        {
+          "key": "assurance",
+          "label": "Assurance",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only — no commas or currency symbols."
+        },
+        {
+          "key": "payslip_admin_orders",
+          "label": "Admin Orders",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only — no commas or currency symbols."
+        },
+        {
+          "key": "garnishee_orders",
+          "label": "Garnishee Orders",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only — no commas or currency symbols."
+        },
+        {
+          "key": "other_deductions",
+          "label": "Other Deductions",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only — no commas or currency symbols."
+        },
+        {
+          "key": "housing_deductions",
+          "label": "Housing Deductions",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only — no commas or currency symbols."
+        },
+        {
+          "key": "vehicle_deductions",
+          "label": "Vehicle Deductions",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only — no commas or currency symbols."
+        },
+        {
+          "key": "non_current_month_deductions",
+          "label": "Non-current Month Deductions",
+          "type": "numeric",
+          "min": 0,
+          "required": false,
+          "userside": true,
+          "format": "currency",
+          "defaultValue": 0,
+          "helperText": "Numbers only — no commas or currency symbols."
+        }
+      ]
+    },
+    {
       "key": "household_expenses",
       "title": "Household Expenses",
       "description": "Your typical monthly household expenses. Enter 0 for any items that do not apply.",
@@ -860,7 +860,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "transport",
@@ -875,7 +875,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "food_groceries",
@@ -890,7 +890,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "education",
@@ -905,7 +905,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "medical_expenses",
@@ -980,7 +980,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "other_household_expenses",
@@ -1037,7 +1037,7 @@
           "type": "text",
           "required": false,
           "userside": true,
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "bank_balance",
@@ -1051,7 +1051,7 @@
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "debit_order_day",
@@ -1096,7 +1096,7 @@
               }
             ]
           },
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "outstanding_balance",
@@ -1130,7 +1130,7 @@
               }
             ]
           },
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "monthly_repayments",
@@ -1164,7 +1164,7 @@
               }
             ]
           },
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "total_value_credit",
@@ -1198,7 +1198,7 @@
               }
             ]
           },
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "property_transfer_date",
@@ -1232,7 +1232,7 @@
               }
             ]
           },
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "property_address",
@@ -1300,7 +1300,7 @@
               }
             ]
           },
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "investment_institution",
@@ -1317,7 +1317,7 @@
               }
             ]
           },
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "investment_type",
@@ -1334,7 +1334,7 @@
               }
             ]
           },
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "insurance_provider",
@@ -1351,7 +1351,7 @@
               }
             ]
           },
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "insurance_surrender_value",
@@ -1370,7 +1370,7 @@
               }
             ]
           },
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "other_loans_description",
@@ -1387,7 +1387,7 @@
               }
             ]
           },
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "bank_name",
@@ -1421,7 +1421,7 @@
               }
             ]
           },
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "vehicle_make",
@@ -1438,7 +1438,7 @@
               }
             ]
           },
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "vehicle_model",
@@ -1455,7 +1455,7 @@
               }
             ]
           },
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "vehicle_year",
@@ -1472,7 +1472,7 @@
               }
             ]
           },
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         }
       ]
     },
@@ -1494,7 +1494,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "overdraft_institution",
@@ -1502,7 +1502,7 @@
           "type": "text",
           "required": false,
           "userside": true,
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "overdraft_monthly_payment",
@@ -1517,7 +1517,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "personal_loan_value",
@@ -1532,7 +1532,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "personal_loan_institution",
@@ -1540,7 +1540,7 @@
           "type": "text",
           "required": false,
           "userside": true,
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "personal_loan_monthly_instalment",
@@ -1555,7 +1555,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "retail_credit_value",
@@ -1570,7 +1570,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         },
         {
           "key": "retail_credit_institution",
@@ -1578,7 +1578,7 @@
           "type": "text",
           "required": false,
           "userside": true,
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "helperText": "Plain text — keep it short and clear."
         },
         {
           "key": "retail_credit_monthly_payment",
@@ -1593,7 +1593,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Numbers only — no commas or currency symbols."
         }
       ]
     },
@@ -1789,23 +1789,6 @@
     }
   ],
   "documents": [
-    {
-      "key": "proof_of_address",
-      "label": "Proof of Address (≤ 3 months)",
-      "required": true,
-      "accept": [
-        "application/pdf",
-        "image/jpeg",
-        "image/png"
-      ],
-      "maxSizeMB": 10,
-      "ocr": {
-        "enabled": true,
-        "mode": "ANALYZE_DOCUMENT",
-        "triggerState": "SUBMITTED"
-      },
-      "helperText": "Upload a clear photo or scan in PDF, JPG or PNG."
-    },
     {
       "key": "payslip",
       "label": "Latest Payslip",

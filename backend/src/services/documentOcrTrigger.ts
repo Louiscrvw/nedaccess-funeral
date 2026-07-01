@@ -1,4 +1,3 @@
-import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
 import { processDocument, createPendingOcrRecord, type OcrConfig } from './documentOcrService';
 import { getOcrQueue, isOcrQueueAvailable } from '../config/queue';
@@ -37,10 +36,8 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
     }
     console.log(`[OCR_TRIGGER] Checking for OCR triggers for application ${applicationId} in state ${newState}`);
 
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // 1. Get application product
-    const { applications: QApps } = await import('../queries');
+    const { applications: QApps, products: QProducts, documents: QDocuments } = await import('../queries');
     const productId = await QApps.getApplicationProductIdOnly(applicationId);
 
     if (!productId) {
@@ -49,13 +46,7 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
     }
 
     // 2. Get product and form definition
-    const appRows = await AppDataSource.query(
-      `SELECT TOP 1 p.key_slug, fd.json_schema as form_definition
-       FROM products p 
-       LEFT JOIN form_definitions fd ON fd.product_id = p.id AND fd.is_active = 1
-       WHERE p.id=@0`,
-      [productId]
-    );
+    const appRows = await QProducts.getProductWithActiveFormDefinition(productId);
 
     if (!appRows || appRows.length === 0) {
       console.log(`[OCR_TRIGGER] Product/form definition not found for application ${applicationId}`);
@@ -105,14 +96,7 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
     // NOTE: After SQL migration, ALL documents are in unified 'application_documents' table
     // regardless of application_type (AGENT vs USER)
     const docKeys = documentsToProcess.map(d => d.key);
-    const placeholders = docKeys.map((_, i) => `@${i + 1}`).join(',');
-    
-    const uploadedDocs = await AppDataSource.query(
-      `SELECT id, doc_key 
-       FROM application_documents 
-       WHERE application_id=@0 AND doc_key IN (${placeholders})`,
-      [applicationId, ...docKeys]
-    );
+    const uploadedDocs = await QDocuments.getApplicationDocumentsByKeys(applicationId, docKeys);
 
     if (!uploadedDocs || uploadedDocs.length === 0) {
       console.log(`[OCR_TRIGGER] No uploaded documents found for application ${applicationId}`);
@@ -217,10 +201,8 @@ export async function getOcrEnabledDocuments(
   documents: Array<{ key: string; mode: string; triggerState: string }>;
   productKey: string;
 }> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
   // 1. Get application and product info
-  const { applications: QApps } = await import('../queries');
+  const { applications: QApps, products: QProducts } = await import('../queries');
   const productId = await QApps.getApplicationProductIdOnly(applicationId);
 
   if (!productId) {
@@ -228,13 +210,7 @@ export async function getOcrEnabledDocuments(
   }
 
   // 2. Get product and form definition
-  const appRows = await AppDataSource.query(
-    `SELECT TOP 1 p.key_slug, fd.json_schema as form_definition
-     FROM products p 
-     LEFT JOIN form_definitions fd ON fd.product_id = p.id AND fd.is_active = 1
-     WHERE p.id=@0`,
-    [productId]
-  );
+  const appRows = await QProducts.getProductWithActiveFormDefinition(productId);
 
   if (!appRows || appRows.length === 0) {
     return { hasOcrEnabled: false, documents: [], productKey: '' };

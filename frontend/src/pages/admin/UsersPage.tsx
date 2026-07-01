@@ -16,6 +16,7 @@ import LockResetIcon from '@mui/icons-material/LockReset';
 import LockOpenIcon from '@mui/icons-material/LockOpen';
 import BlockIcon from '@mui/icons-material/Block';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import RestartAltIcon from '@mui/icons-material/RestartAlt';
 
 export default function UsersPage() {
   const navigate = useNavigate();
@@ -56,6 +57,10 @@ export default function UsersPage() {
   // Disable/enable dialog state
   const [disableConfirmOpen, setDisableConfirmOpen] = useState(false);
   const [selectedUserForDisable, setSelectedUserForDisable] = useState<{ id: number; email: string; isDisabled: boolean } | null>(null);
+
+  // KYC reset dialog state
+  const [kycResetConfirmOpen, setKycResetConfirmOpen] = useState(false);
+  const [selectedUserForKycReset, setSelectedUserForKycReset] = useState<{ id: number; email: string } | null>(null);
 
   // Bulk upload state
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -207,6 +212,21 @@ export default function UsersPage() {
     },
     onError: () => {
       setError('Failed to enable user');
+      setSuccess(null);
+    },
+  });
+
+  const resetKyc = useMutation({
+    mutationFn: async (userId: number) => AdminApi.resetUserKyc(userId),
+    onSuccess: () => {
+      setSuccess('KYC has been reset for this user.');
+      setError(null);
+      setKycResetConfirmOpen(false);
+      setSelectedUserForKycReset(null);
+      query.refetch();
+    },
+    onError: () => {
+      setError('Failed to reset KYC');
       setSuccess(null);
     },
   });
@@ -839,6 +859,24 @@ export default function UsersPage() {
               <ListItemText sx={{ color: 'warning.main' }}>Disable User</ListItemText>
             </MenuItem>
           )}
+
+          {user?.roles?.includes('super_admin') &&
+            ['ACTIVE', 'EXPIRED', 'PENDING_REVIEW'].includes(actionMenu?.user?.kyc_status ?? '') && (
+            <>
+              <Divider />
+              <MenuItem
+                onClick={() => {
+                  if (!actionMenu) return;
+                  setSelectedUserForKycReset({ id: actionMenu.user.id, email: actionMenu.user.email });
+                  setKycResetConfirmOpen(true);
+                  setActionMenu(null);
+                }}
+              >
+                <ListItemIcon><RestartAltIcon fontSize="small" color="error" /></ListItemIcon>
+                <ListItemText sx={{ color: 'error.main' }}>Reset KYC</ListItemText>
+              </MenuItem>
+            </>
+          )}
         </Menu>
 
         {/* Disable / Enable Confirmation Dialog */}
@@ -876,6 +914,35 @@ export default function UsersPage() {
               }}
             >
               {selectedUserForDisable?.isDisabled ? 'Enable User' : 'Disable User'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* KYC Reset Confirmation Dialog */}
+        <Dialog open={kycResetConfirmOpen} onClose={() => { setKycResetConfirmOpen(false); setSelectedUserForKycReset(null); }} fullWidth maxWidth="xs">
+          <DialogTitle>Reset KYC</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              {error && <Alert severity="error">{error}</Alert>}
+              <Alert severity="error">
+                <Typography variant="body2">
+                  This will permanently clear all KYC data for <strong>{selectedUserForKycReset?.email}</strong>, including their identity, addresses, contact details, and employment details. KYC sessions will be expired. This action cannot be undone.
+                </Typography>
+              </Alert>
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => { setKycResetConfirmOpen(false); setSelectedUserForKycReset(null); }}>Cancel</Button>
+            <Button
+              variant="contained"
+              color="error"
+              disabled={resetKyc.isPending}
+              onClick={() => {
+                if (!selectedUserForKycReset) return;
+                resetKyc.mutate(selectedUserForKycReset.id);
+              }}
+            >
+              Reset KYC
             </Button>
           </DialogActions>
         </Dialog>

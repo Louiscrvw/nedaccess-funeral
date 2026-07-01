@@ -560,6 +560,57 @@ export async function checkApplicationDocumentExistsByKey(applicationId: number,
 }
 
 /**
+ * Get application documents with file_path by doc_key (for replace-before-insert)
+ */
+/**
+ * Get application documents for download package
+ */
+export async function getApplicationDocumentsForDownload(applicationId: number | string): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT doc_key, file_path, mime_type, size_bytes FROM application_documents WHERE application_id=@0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application documents with file_path by doc_key (for replace-before-insert)
+ */
+export async function getApplicationDocumentsByDocKey(applicationId: number, docKey: string): Promise<Array<{ id: number; file_path: string }>> {
+	return runQuery<any>(
+		`SELECT id, file_path FROM application_documents WHERE application_id=@0 AND doc_key=@1`,
+		[applicationId, docKey]
+	);
+}
+
+/**
+ * Delete application documents by application_id and doc_key
+ */
+export async function deleteApplicationDocumentsByDocKey(applicationId: number, docKey: string): Promise<void> {
+	await runQuery<void>(
+		`DELETE FROM application_documents WHERE application_id=@0 AND doc_key=@1`,
+		[applicationId, docKey]
+	);
+}
+
+/**
+ * Insert application document with file_content (for PDF documents)
+ */
+export async function insertApplicationDocumentPdf(params: {
+	applicationId: number;
+	docKey: string;
+	filePath: string;
+	sizeBytes: number;
+	mimeType: string;
+	fileContent: Buffer;
+}): Promise<void> {
+	await runQuery<void>(
+		`INSERT INTO application_documents (application_id, doc_key, file_path, size_bytes, mime_type, file_content)
+		 VALUES (@0, @1, @2, @3, @4, @5)`,
+		[params.applicationId, params.docKey, params.filePath, params.sizeBytes, params.mimeType, params.fileContent as any]
+	);
+}
+
+/**
  * Get document OCR by FK column (for deletion)
  */
 export async function getDocumentOcrByFkColumn(fkColumn: string, documentId: number): Promise<any[]> {
@@ -744,4 +795,33 @@ export async function getOcrStatsByApplication(
     ORDER BY ocr.created_at DESC`,
     [applicationId]
   );
+}
+
+/**
+ * Get uploaded application documents by application ID and doc keys
+ * Used for OCR triggering
+ */
+export async function getApplicationDocumentsByKeys(
+	applicationId: number,
+	docKeys: string[]
+): Promise<any[]> {
+	if (!docKeys.length) return [];
+	const placeholders = docKeys.map((_, i) => `@${i + 1}`).join(',');
+	return runQuery<any[]>(
+		`SELECT id, doc_key FROM application_documents WHERE application_id=@0 AND doc_key IN (${placeholders})`,
+		[applicationId, ...docKeys]
+	);
+}
+
+/**
+ * Get KYC-related application documents (selfie, id_front, id_back, id_hold)
+ * Used for certificate generation
+ */
+export async function getKycApplicationDocuments(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT doc_key as [key], doc_key as label, mime_type as mimeType
+		 FROM application_documents
+		 WHERE application_id=@0 AND doc_key IN ('selfie','id_front','id_back','id_hold')`,
+		[applicationId]
+	);
 }

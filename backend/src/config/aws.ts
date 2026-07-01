@@ -3,7 +3,7 @@ import { TextractClient } from '@aws-sdk/client-textract';
 import { S3Client } from '@aws-sdk/client-s3';
 import { STSClient, AssumeRoleCommand } from '@aws-sdk/client-sts';
 import { env } from './env';
-import { AppDataSource } from './typeorm.ops';
+import { awsConfig as QAwsConfig } from '../queries';
 import { openSecret } from '../services/secrets';
 
 // AWS SDK v3 retry configuration
@@ -33,14 +33,8 @@ async function loadAwsCredentials(): Promise<AwsCredentials | null> {
   }
 
   try {
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
-
     // Load active AWS credentials from database
-    const rows = await AppDataSource.query(
-      'SELECT TOP 1 access_key_id, secret_access_key, region FROM aws_credentials WHERE is_active=1 ORDER BY rotated_at DESC'
-    );
+    const rows = await QAwsConfig.getActiveAwsCredential();
 
     if (rows.length === 0) {
       console.warn('No active AWS credentials found in database, falling back to environment variables');

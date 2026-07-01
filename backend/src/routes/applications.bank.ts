@@ -46,7 +46,7 @@ router.post('/applications/:id/bank-statement/analyze', requireAuth, requireRece
         const result = await pollQueriesResult(jobId);
         if (result.status !== 'SUCCEEDED') throw new Error('textract_queries_failed');
         const answers = extractQueryAnswers(result.blocks);
-        const t = (k: string) => (answers[k]?.text || '').trim();
+        const t = (k: string) => (answers[k]?.winner?.text || '').trim();
         fields = {
           accountHolder: t('accountHolder') || undefined,
           accountNumber: t('accountNumber') || undefined,

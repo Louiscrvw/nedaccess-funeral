@@ -7,6 +7,21 @@ import { runQuery, SqlParams } from './base';
  * @param tableName - Table name (kyc_documents or agent_kyc_documents)
  * @returns Array of document rows with id, file_path, file_content, mime_type, doc_key
  */
+/**
+ * Update kyc_document doc_key and capture_metadata by id and user_id
+ */
+export async function updateKycDocumentDocKeyAndMetadata(
+	documentId: number | string,
+	userId: number | string,
+	docKey: string,
+	captureMetadata: string
+): Promise<void> {
+	await runQuery<any>(
+		'UPDATE kyc_documents SET doc_key=@0, capture_metadata=@1 WHERE id=@2 AND user_id=@3',
+		[docKey, captureMetadata, documentId, userId]
+	);
+}
+
 export async function getKycDocumentsByIds(documentIds: number[], tableName: string = 'kyc_documents') {
   if (!documentIds || documentIds.length === 0) return [];
   const placeholders = documentIds.map((_, i) => `@${i}`).join(', ');
@@ -491,5 +506,21 @@ export async function getReplaceableKycDocument(userId: string | number, docKey:
 		   )
 		 ORDER BY kd.created_at DESC`,
 		[userId, docKey]
+	);
+}
+
+/**
+ * Insert a KYC certificate document (PDF content) for a user — params-object variant
+ */
+export async function insertKycCertificateDocumentWithParams(params: {
+	userId: string | number;
+	content: Buffer;
+	mimeType: string;
+	sizeBytes: number;
+}): Promise<void> {
+	await runQuery<any>(
+		`INSERT INTO kyc_documents (user_id, doc_key, file_content, mime_type, size_bytes)
+		 VALUES (@0, @1, @2, @3, @4)`,
+		[params.userId, 'kyc_certificate', params.content as any, params.mimeType, params.sizeBytes]
 	);
 }

@@ -1,8 +1,10 @@
 import { AppDataSource } from '../config/typeorm.ops';
+import { dataDeletion as QDataDeletion, users as QUsers } from '../queries';
 import { logger } from '../utils/logger';
 import { audit } from './audit';
 import { S3Client, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { env } from '../config/env';
+import type { QueryRunner } from 'typeorm';
 
 /**
  * Soft delete a user account (GDPR Right to Erasure)
@@ -10,7 +12,7 @@ import { env } from '../config/env';
  */
 export async function softDeleteUser(params: {
   userId: string | number;
-  passwordHash: string; // For verification
+  passwordHash: string;
   ipAddress?: string | null;
 }): Promise<void> {
   const userId = String(params.userId);
@@ -24,129 +26,69 @@ export async function softDeleteUser(params: {
   await queryRunner.connect();
   await queryRunner.startTransaction();
 
+  let originalEmail = '';
+
   try {
     // 1. Check for active applications (block deletion if any)
-    const activeApps = await queryRunner.query(
-      `SELECT COUNT(*) as count FROM applications 
-       WHERE user_id = @0 AND status IN ('DRAFT', 'SUBMITTED', 'PENDING_CORRECTION', 'UNDER_REVIEW')`,
-      [userId]
-    );
+    const activeApps = await QDataDeletion.countActiveApplicationsByUserId(userId, queryRunner);
 
     if (activeApps[0]?.count > 0) {
       throw new Error('Cannot delete account with active applications. Please complete or cancel all applications first.');
     }
 
     // 1.5. Store deletion metadata for possible restoration
-    const originalUserData = await queryRunner.query(
-      'SELECT email, cell_phone FROM users WHERE id = @0',
-      [userId]
-    );
-    const originalEmail = originalUserData[0]?.email;
-    const originalCellPhone = originalUserData[0]?.cell_phone;
+    const originalUserData = await QDataDeletion.getUserEmailAndCellPhone(userId, queryRunner);
+    originalEmail = originalUserData[0]?.email ?? '';
+    const originalCellPhone = originalUserData[0]?.cell_phone ?? null;
 
-    await queryRunner.query(
-      `INSERT INTO user_deletion_history 
-       (deleted_user_id, original_email, original_cell_phone, deletion_reason, deleted_by_user_id, deleted_by_ip)
-       VALUES (@0, @1, @2, @3, @4, @5)`,
-      [userId, originalEmail, originalCellPhone, 'User requested account deletion', userId, params.ipAddress]
+    await QDataDeletion.insertUserDeletionHistory(
+      userId, originalEmail, originalCellPhone,
+      'User requested account deletion', userId, params.ipAddress || null,
+      queryRunner
     );
 
     // 2. Anonymize user record
     const anonymizedEmail = `deleted_user_${userId}@deleted.local`;
-    await queryRunner.query(
-      `UPDATE users 
-       SET email = @1,
-           cell_phone = NULL,
-           deleted_at = GETUTCDATE()
-       WHERE id = @0`,
-      [userId, anonymizedEmail]
-    );
+    await QDataDeletion.anonymizeUserById(userId, anonymizedEmail, queryRunner);
 
     // 3. Anonymize identity records
-    await queryRunner.query(
-      `UPDATE identities 
-       SET id_number = NULL,
-           first_name = 'DELETED',
-           last_name = 'USER',
-           middle_name = NULL
-       WHERE user_id = @0`,
-      [userId]
-    );
+    await QDataDeletion.anonymizeUserIdentity(userId, queryRunner);
 
     // 4. Delete contact details
-    await queryRunner.query('DELETE FROM contact_details WHERE user_id = @0', [userId]);
+    await QDataDeletion.deleteContactDetailsByUserId(userId, queryRunner);
 
-    // 5. Delete addresses (or anonymize - keeping for now as addresses may be needed for compliance)
-    // For GDPR, we can anonymize instead of delete
-    await queryRunner.query(
-      `UPDATE addresses 
-       SET address_line_1 = 'DELETED',
-           address_line_2 = NULL,
-           street_name = NULL,
-           street_number = NULL,
-           building_name = NULL,
-           unit_number = NULL
-       WHERE user_id = @0`,
-      [userId]
-    );
+    // 5. Anonymize addresses (keep for compliance)
+    await QDataDeletion.anonymizeAddressesByUserId(userId, queryRunner);
 
     // 6. Anonymize employment details
-    await queryRunner.query(
-      `UPDATE employment_details 
-       SET employer_name = NULL,
-           occupation = NULL,
-           total_monthly_income = NULL
-       WHERE user_id = @0`,
-      [userId]
-    );
+    await QDataDeletion.anonymizeEmploymentDetailsByUserId(userId, queryRunner);
 
     // 7. Delete KYC documents (file blobs from S3 and database)
     await deleteKycDocuments(userId, queryRunner);
 
     // 8. Anonymize KYC sessions (keep for audit, but remove PII)
-    await queryRunner.query(
-      `UPDATE kyc_sessions 
-       SET id_front_doc_id = NULL,
-           id_back_doc_id = NULL,
-           selfie_doc_id = NULL,
-           id_hold_doc_id = NULL,
-           notes = 'User account deleted'
-       WHERE user_id = @0`,
-      [userId]
-    );
+    await QDataDeletion.anonymizeKycSessionsByUserId(userId, queryRunner);
 
     // 9. Anonymize applications (keep for compliance, remove PII from answers)
-    const applications = await queryRunner.query('SELECT id FROM applications WHERE user_id = @0', [userId]);
+    const applications = await QDataDeletion.getApplicationIdsByUserId(userId, queryRunner);
     for (const app of applications) {
-      // Anonymize answers that contain PII
-      await queryRunner.query(
-        `UPDATE application_answers 
-         SET field_value = NULL 
-         WHERE application_id = @0 
-           AND (field_key LIKE '%email%' OR field_key LIKE '%phone%' OR field_key LIKE '%name%' OR field_key LIKE '%id_number%')`,
-        [app.id]
-      );
+      await QDataDeletion.anonymizePiiAnswersByApplicationId(app.id, queryRunner);
     }
 
     // 10. Delete user consents (no longer relevant)
-    await queryRunner.query('DELETE FROM user_consents WHERE user_id = @0', [userId]);
+    await QDataDeletion.deleteUserConsentsByUserId(userId, queryRunner);
 
     // 11. Revoke all user tokens to immediately invalidate sessions
     const { revokeAllUserTokens } = await import('./tokenRevocation');
     await revokeAllUserTokens(userId, {
       reason: 'account_deleted',
       revokedBy: userId,
-      ipAddress: params.ipAddress || undefined,
+      ...(params.ipAddress ? { ipAddress: params.ipAddress } : {}),
     });
 
-    // Commit transaction
     await queryRunner.commitTransaction();
-    
-    // Send confirmation email BEFORE anonymizing
-    const userEmail = await queryRunner.query('SELECT email FROM users WHERE id = @0', [userId]);
-    const emailAddress = userEmail[0]?.email;
 
-    // Log deletion in audit (separate from transaction)
+    // Audit log (outside transaction)
     await audit({
       actorId: userId,
       action: 'data_subject_rights.account_deleted',
@@ -156,16 +98,15 @@ export async function softDeleteUser(params: {
       ip: params.ipAddress || null,
       meta: { deletionType: 'soft_delete', anonymized: true },
     });
-    
-    // Send confirmation email
-    if (emailAddress && !emailAddress.includes('@deleted.local')) {
+
+    // Send confirmation email (before anonymization committed, use captured email)
+    if (originalEmail && !originalEmail.includes('@deleted.local')) {
       try {
         const { sendAccountDeleted } = await import('./notificationsService');
-        await sendAccountDeleted({ email: emailAddress });
-        logger.info(`[DataDeletion] Sent confirmation email to ${emailAddress}`, { userId });
+        await sendAccountDeleted({ email: originalEmail });
+        logger.info(`[DataDeletion] Sent confirmation email to ${originalEmail}`, { userId });
       } catch (emailError) {
         logger.warn(`[DataDeletion] Failed to send confirmation email`, { error: emailError, userId });
-        // Don't fail deletion if email fails
       }
     }
 
@@ -182,15 +123,10 @@ export async function softDeleteUser(params: {
 /**
  * Delete KYC documents from S3 and database
  */
-async function deleteKycDocuments(userId: string, queryRunner: any): Promise<void> {
+async function deleteKycDocuments(userId: string, queryRunner: QueryRunner): Promise<void> {
   try {
-    // Get all KYC documents for user
-    const documents = await queryRunner.query(
-      `SELECT id, file_path FROM kyc_documents WHERE user_id = @0`,
-      [userId]
-    );
+    const documents = await QDataDeletion.getKycDocumentsByUserId(userId, queryRunner);
 
-    // Delete from S3 if file_path exists
     if (documents.length > 0 && env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY) {
       try {
         const s3Client = new S3Client({
@@ -204,7 +140,6 @@ async function deleteKycDocuments(userId: string, queryRunner: any): Promise<voi
         for (const doc of documents) {
           if (doc.file_path) {
             try {
-              // Extract bucket and key from S3 path (format: s3://bucket/key)
               const s3Match = doc.file_path.match(/^s3:\/\/([^\/]+)\/(.+)$/);
               if (s3Match) {
                 const [, bucket, key] = s3Match;
@@ -213,21 +148,17 @@ async function deleteKycDocuments(userId: string, queryRunner: any): Promise<voi
               }
             } catch (s3Error: any) {
               logger.warn(`[DataDeletion] Failed to delete document from S3: ${doc.file_path}`, { error: s3Error });
-              // Continue with other documents
             }
           }
         }
       } catch (s3Error: any) {
         logger.warn(`[DataDeletion] Failed to initialize S3 client for document deletion`, { error: s3Error });
-        // Continue with database deletion
       }
     }
 
-    // Delete from database
-    await queryRunner.query('DELETE FROM kyc_documents WHERE user_id = @0', [userId]);
+    await QDataDeletion.deleteKycDocumentsByUserId(userId, queryRunner);
   } catch (error: any) {
     logger.warn(`[DataDeletion] Failed to delete KYC documents for user ${userId}`, { error });
-    // Don't fail the entire deletion if document deletion fails
   }
 }
 
@@ -238,23 +169,18 @@ export async function verifyPasswordForDeletion(
   userId: string | number,
   password: string
 ): Promise<boolean> {
-  const { users: QUsers } = await import('../queries');
   const userResult = await QUsers.getUserPasswordAndPayTodayId(String(userId));
-  
+
   if (!userResult || userResult.length === 0) {
     return false;
   }
 
   const user = userResult[0];
-  
-  // Check if user has PayToday ID (external auth - password check not applicable)
+
   if (user.paytoday_user_id) {
-    // For PayToday users, we can't verify password locally
-    // In production, you might want to verify via PayToday API or require additional verification
-    return true; // Allow deletion for PayToday users (they've authenticated via PayToday)
+    return true;
   }
 
-  // Verify password hash
   const bcrypt = await import('bcryptjs');
   return await bcrypt.compare(password, user.password_hash);
 }
@@ -272,13 +198,7 @@ export async function canDeleteUser(userId: string | number): Promise<{
     await connection.initialize();
   }
 
-  // Check for active applications
-  const activeApps = await connection.query(
-    `SELECT COUNT(*) as count FROM applications 
-     WHERE user_id = @0 AND status IN ('DRAFT', 'SUBMITTED', 'PENDING_CORRECTION', 'UNDER_REVIEW')`,
-    [userId]
-  );
-
+  const activeApps = await QDataDeletion.countActiveApplicationsByUserId(userId);
   const activeCount = activeApps[0]?.count || 0;
 
   if (activeCount > 0) {
@@ -289,20 +209,14 @@ export async function canDeleteUser(userId: string | number): Promise<{
     };
   }
 
-  // Check if already deleted
-  const userCheck = await connection.query(
-    `SELECT TOP 1 deleted_at FROM users WHERE id = @0`,
-    [userId]
-  );
+  const userCheck = await QUsers.getUserStatusById(userId);
 
-  if (userCheck.length > 0 && userCheck[0].deleted_at) {
+  if (userCheck.length > 0 && userCheck[0]?.deleted_at) {
     return {
       canDelete: false,
       reason: 'Account has already been deleted.',
     };
   }
 
-  return {
-    canDelete: true,
-  };
+  return { canDelete: true };
 }

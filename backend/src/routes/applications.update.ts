@@ -5,7 +5,7 @@ import { requireAuth } from '../middleware/auth';
 import { skipKycForAgents } from '../middleware/agent';
 import { verifyApplicationStatus } from '../middleware/applicationOwnership';
 import { AppDataSource } from '../config/typeorm.ops';
-import { applications as QApplications } from '../queries';
+import { applications as QApplications, workflow as QWorkflow } from '../queries';
 import { fetchFormByProductId, flattenScalarFieldMap } from '../services/forms';
 import { collectCurrentAnswers } from '../services/validation';
 import { audit } from '../services/audit';
@@ -64,15 +64,17 @@ function zodForField(field: any): z.ZodTypeAny {
       return z.string(); // ISO date validations can be added
     case 'dropdown':
     case 'radio': {
-      // Accept both string and boolean for yes/no dropdowns (normalize to string)
-      // This handles cases where boolean values are sent for yes/no fields
-      let validator: z.ZodTypeAny = z.union([z.string(), z.boolean()]).transform((val) => {
-        // Normalize boolean to string for yes/no dropdowns
-        if (typeof val === 'boolean') {
-          return val ? 'yes' : 'no';
-        }
-        return val;
-      });
+      // Accept string, boolean, and number — coerce number/boolean to string.
+      // Numbers arrive when the client re-submits existing numeric answers (e.g. balloon_payment_percentage: 30).
+      // Booleans arrive from yes/no dropdowns (normalize to "yes"/"no").
+      let validator: z.ZodTypeAny = z.preprocess(
+        (val) => {
+          if (typeof val === 'number') return String(val);
+          if (typeof val === 'boolean') return val ? 'yes' : 'no';
+          return val;
+        },
+        z.string()
+      );
       
       // For dropdowns with optionsCategory, validate against lookup table
       if (field.optionsCategory) {
@@ -323,11 +325,7 @@ router.put('/:id',
           // once the configured limit has been reached).
           if (status === 'SUBMITTED') {
             const { getIntegrationConfig } = await import('../services/integrationConfig');
-            const correctionRows = await qr.query(
-              'SELECT TOP 1 correction_count FROM applications WHERE id = @0',
-              [applicationId]
-            );
-            const correctionCount = Number(correctionRows[0]?.correction_count ?? 0);
+            const correctionCount = await QApplications.getCorrectionCount(applicationId, qr);
 
             if (correctionCount > 0) {
               const limitRaw = await getIntegrationConfig('max_correction_cycles', 3);
@@ -390,17 +388,15 @@ router.put('/:id',
             // Mirror workflowIntegration.transitionApplicationStatus(force=true)
             // inline so it shares the surrounding transaction.
             await QWorkflowSvc.updateWorkflowInstanceState(inst.id, status, qr);
-            await qr.manager.query(
-              `UPDATE workflow_instances SET context_json = @0, updated_at = GETUTCDATE() WHERE id = @1`,
-              [
-                JSON.stringify({
-                  lastForceUpdate: new Date().toISOString(),
-                  forceUpdateCount:
-                    (inst.context_json ? (JSON.parse(inst.context_json).forceUpdateCount || 0) : 0) + 1,
-                  via: 'PUT /applications/:id',
-                }),
-                inst.id,
-              ]
+            await QWorkflow.updateWorkflowInstanceContextJson(
+              inst.id,
+              JSON.stringify({
+                lastForceUpdate: new Date().toISOString(),
+                forceUpdateCount:
+                  (inst.context_json ? (JSON.parse(inst.context_json).forceUpdateCount || 0) : 0) + 1,
+                via: 'PUT /applications/:id',
+              }),
+              qr
             );
             await QWorkflowSvc.insertWorkflowEvent(
               {

@@ -8,7 +8,7 @@
  * - Employment Details (occupation, income, source of funds)
  */
 
-import { AppDataSource } from '../config/typeorm.ops';
+import { identities as QIdentities, contactDetails as QContactDetails, addresses as QAddresses, employmentDetails as QEmploymentDetails } from '../queries';
 
 export enum ProfileStep {
   IDENTITY_EXTENDED = 'identity_extended',
@@ -55,16 +55,8 @@ interface EmploymentCheck {
  * Check if user has extended identity details
  */
 async function checkIdentityCompleteness(userId: string): Promise<IdentityCheck> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-  const [identity] = await AppDataSource.query(
-    `SELECT 
-      id, first_name, last_name, middle_name, 
-      date_of_birth, sex, nationality, id_number
-     FROM identities 
-     WHERE user_id = @0`,
-    [userId]
-  );
+  const rows = await QIdentities.getIdentityProfileByUserId(userId);
+  const identity = rows[0];
 
   if (!identity) {
     return {
@@ -101,16 +93,8 @@ async function checkIdentityCompleteness(userId: string): Promise<IdentityCheck>
  * Check if user has contact details
  */
 async function checkContactCompleteness(userId: string): Promise<ContactCheck> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-  const [contact] = await AppDataSource.query(
-    `SELECT 
-      id, mobile_country_code, mobile_number, email,
-      allow_email, allow_sms, allow_phone, allow_direct_mail
-     FROM contact_details 
-     WHERE user_id = @0`,
-    [userId]
-  );
+  const rows = await QContactDetails.getContactDetailsByUserId(userId);
+  const contact = rows[0];
 
   if (!contact) {
     return {
@@ -134,16 +118,7 @@ async function checkContactCompleteness(userId: string): Promise<ContactCheck> {
  * Check if user has residential address
  */
 async function checkAddressCompleteness(userId: string): Promise<AddressCheck> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-  const [address] = await AppDataSource.query(
-    `SELECT 
-      id, address_type, address_line_1, street_number, street_name,
-      suburb, city, region, postal_code, country
-     FROM addresses 
-     WHERE user_id = @0 AND address_type = 'RESIDENTIAL'`,
-    [userId]
-  );
+  const address = await QAddresses.getAddressByType(Number(userId), 'RESIDENTIAL');
 
   if (!address) {
     return {
@@ -172,18 +147,7 @@ async function checkAddressCompleteness(userId: string): Promise<AddressCheck> {
  * Check if user has employment details
  */
 async function checkEmploymentCompleteness(userId: string): Promise<EmploymentCheck> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-  const [employment] = await AppDataSource.query(
-    `SELECT 
-      id, employment_status, occupation, employer_name,
-      income_frequency, total_monthly_income, married_in_community_of_property,
-      srcfunds_salary, srcfunds_business, srcfunds_investment, 
-      srcfunds_pension, srcfunds_other, srcfunds_other_description
-     FROM employment_details 
-     WHERE user_id = @0`,
-    [userId]
-  );
+  const employment = await QEmploymentDetails.getEmploymentDetailsByUserId(Number(userId));
 
   if (!employment) {
     return {

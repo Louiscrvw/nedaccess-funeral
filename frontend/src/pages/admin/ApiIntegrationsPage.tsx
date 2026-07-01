@@ -7,6 +7,10 @@ import {
   Accordion, AccordionSummary, AccordionDetails, Radio, RadioGroup, FormControlLabel,
   LinearProgress,
 } from '@mui/material';
+import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
+import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
+import type { Dayjs } from 'dayjs';
 import EditIcon from '@mui/icons-material/Edit';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
@@ -1080,6 +1084,7 @@ type ExternalApiLogRow = {
   application_id?: number | null;
   actor_user_id?: string | null;
   actor_user_email?: string | null;
+  tracking_id?: string | null;
   status_code?: number | null;
   duration_ms?: number | null;
   query_json?: string | null;
@@ -1103,22 +1108,31 @@ function LogsTab() {
   const [environment, setEnvironment] = useState<'QA' | 'PRODUCTION'>('QA');
   const [operation, setOperation] = useState('');
   const [applicationId, setApplicationId] = useState('');
+  const [trackingId, setTrackingId] = useState('');
+  const [fromDate, setFromDate] = useState<Dayjs | null>(null);
+  const [toDate, setToDate] = useState<Dayjs | null>(null);
   const [page, setPage] = useState(0);
   const [selectedRow, setSelectedRow] = useState<ExternalApiLogRow | null>(null);
 
-  // Reset to first page when filters change
-  const handleEnvironmentChange = (_e: any, v: any) => { if (v) { setEnvironment(v); setPage(0); } };
-  const handleOperationChange = (e: React.ChangeEvent<HTMLInputElement>) => { setOperation(e.target.value); setPage(0); };
-  const handleApplicationIdChange = (e: React.ChangeEvent<HTMLInputElement>) => { setApplicationId(e.target.value); setPage(0); };
+  const resetPage = () => setPage(0);
+  const handleEnvironmentChange = (_e: any, v: any) => { if (v) { setEnvironment(v); resetPage(); } };
+  const handleOperationChange = (e: React.ChangeEvent<HTMLInputElement>) => { setOperation(e.target.value); resetPage(); };
+  const handleApplicationIdChange = (e: React.ChangeEvent<HTMLInputElement>) => { setApplicationId(e.target.value); resetPage(); };
+  const handleTrackingIdChange = (e: React.ChangeEvent<HTMLInputElement>) => { setTrackingId(e.target.value); resetPage(); };
+  const handleFromDateChange = (v: Dayjs | null) => { setFromDate(v); resetPage(); };
+  const handleToDateChange = (v: Dayjs | null) => { setToDate(v); resetPage(); };
 
   const logsQuery = useQuery({
-    queryKey: ['externalApiLogs', environment, operation, applicationId, page],
+    queryKey: ['externalApiLogs', environment, operation, applicationId, trackingId, fromDate?.toISOString(), toDate?.toISOString(), page],
     queryFn: async () => {
       const { data } = await ExternalApiLogsApi.list({
         serviceKey: 'NEDBANK_FUNERAL',
         environment,
         operation: operation || undefined,
         applicationId: applicationId || undefined,
+        trackingId: trackingId || undefined,
+        from: fromDate ? fromDate.startOf('day').toISOString() : undefined,
+        to: toDate ? toDate.endOf('day').toISOString() : undefined,
         limit: LOGS_PAGE_SIZE,
         offset: page * LOGS_PAGE_SIZE,
       });
@@ -1127,8 +1141,9 @@ function LogsTab() {
   });
 
   return (
+    <LocalizationProvider dateAdapter={AdapterDayjs}>
     <Box>
-      <Stack direction="row" spacing={2} sx={{ mb: 2 }} alignItems="center">
+      <Stack direction="row" spacing={2} sx={{ mb: 2 }} alignItems="center" flexWrap="wrap" useFlexGap>
         <Typography variant="subtitle2">Environment:</Typography>
         <ToggleButtonGroup
           size="small"
@@ -1142,22 +1157,41 @@ function LogsTab() {
 
         <TextField
           size="small"
-          label="Operation (optional)"
+          label="Operation"
           value={operation}
           onChange={handleOperationChange}
           placeholder="e.g. generateQuote"
-          sx={{ minWidth: 220 }}
+          sx={{ minWidth: 200 }}
         />
         <TextField
           size="small"
-          label="Application ID (optional)"
+          label="Application ID"
           value={applicationId}
           onChange={handleApplicationIdChange}
-          sx={{ width: 180 }}
+          sx={{ width: 160 }}
+        />
+        <TextField
+          size="small"
+          label="Quote / Tracking ID"
+          value={trackingId}
+          onChange={handleTrackingIdChange}
+          sx={{ width: 200 }}
+        />
+        <DatePicker
+          label="From"
+          value={fromDate}
+          onChange={handleFromDateChange}
+          slotProps={{ textField: { size: 'small', sx: { width: 160 } } }}
+        />
+        <DatePicker
+          label="To"
+          value={toDate}
+          onChange={handleToDateChange}
+          slotProps={{ textField: { size: 'small', sx: { width: 160 } } }}
         />
 
         <IconButton
-          onClick={() => { setPage(0); qc.invalidateQueries({ queryKey: ['externalApiLogs'] }); }}
+          onClick={() => { resetPage(); qc.invalidateQueries({ queryKey: ['externalApiLogs'] }); }}
           title="Refresh"
         >
           <RefreshIcon />
@@ -1181,6 +1215,7 @@ function LogsTab() {
                   <TableCell>Status</TableCell>
                   <TableCell>Duration</TableCell>
                   <TableCell>App</TableCell>
+                  <TableCell>Quote ID</TableCell>
                   <TableCell>User</TableCell>
                   <TableCell sx={{ maxWidth: 420 }}>URL</TableCell>
                   <TableCell align="right">Details</TableCell>
@@ -1199,6 +1234,7 @@ function LogsTab() {
                     </TableCell>
                     <TableCell>{r.duration_ms != null ? `${r.duration_ms}ms` : '-'}</TableCell>
                     <TableCell>{r.application_id ?? '-'}</TableCell>
+                    <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>{r.tracking_id ?? '-'}</TableCell>
                     <TableCell sx={{ maxWidth: 220, wordBreak: 'break-word' }}>{formatActorUser(r)}</TableCell>
                     <TableCell sx={{ maxWidth: 420, wordBreak: 'break-all' }}>{r.url}</TableCell>
                     <TableCell align="right">
@@ -1210,7 +1246,7 @@ function LogsTab() {
                 ))}
                 {logsQuery.data.rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={9}>
+                    <TableCell colSpan={10}>
                       <Typography variant="body2" color="text.secondary">No logs found.</Typography>
                     </TableCell>
                   </TableRow>
@@ -1261,6 +1297,11 @@ function LogsTab() {
                     {selectedRow.actor_user_email && selectedRow.actor_user_id && (
                       <> (ID: {selectedRow.actor_user_id})</>
                     )}
+                  </Typography>
+                )}
+                {selectedRow.tracking_id && (
+                  <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
+                    <strong>Quote ID:</strong> {selectedRow.tracking_id}
                   </Typography>
                 )}
                 {selectedRow.correlation_id && (
@@ -1335,5 +1376,6 @@ function LogsTab() {
         </DialogActions>
       </Dialog>
     </Box>
+    </LocalizationProvider>
   );
 }

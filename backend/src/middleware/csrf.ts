@@ -77,6 +77,9 @@ export function conditionalCsrfProtection(req: Request, res: Response, next: Nex
     // Mobile KYC handoff: authenticate is called on a fresh mobile session with no cookies.
     // Security is provided by the 64-byte random token + 4-digit PIN — not by CSRF tokens.
     '/kyc/mobile-handoff/authenticate',
+    // Keycloak SSO callback: browser calls this before having a session cookie.
+    // Security is provided by the 128-bit single-use UUID code with a 60-second TTL.
+    '/auth/keycloak-callback',
   ];
 
   const isPublicPath = publicPaths.some(path => req.path.startsWith(path));

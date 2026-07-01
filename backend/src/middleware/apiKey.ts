@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import { env } from '../config/env';
-import { AppDataSource } from '../config/typeorm.ops';
 import { logger } from '../utils/logger';
 import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
+import { apiKeys as QApiKeys } from '../queries';
 
 type Key = { token: string; scopes: string[]; name?: string };
 
@@ -21,20 +21,11 @@ function loadEnvKeys(): Key[] {
 
 async function loadDatabaseKeys(): Promise<Key[]> {
   try {
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
-    const keys = await AppDataSource.query(`
-      SELECT key_hash, scopes, name 
-      FROM api_keys 
-      WHERE is_active = 1 
-        AND revoked_at IS NULL 
-        AND (expires_at IS NULL OR expires_at > GETUTCDATE())
-    `);
-    
-    return keys.map((k: any) => ({
-      token: k.key_hash, // We'll compare against the hash
+    const keys = await QApiKeys.loadActiveApiKeys();
+    return keys.map((k) => ({
+      token: k.key_hash,
       scopes: JSON.parse(k.scopes),
-      name: k.name
+      name: k.name,
     }));
   } catch (err) {
     logger.error('Failed to load database API keys', {
@@ -71,9 +62,7 @@ export function requireApiKey(requiredScopes: string[] = []) {
 
     // Try to match against plain token (ENV keys) or hash (DB keys)
     let match = allKeys.find((k) => {
-      // Try direct comparison (ENV keys)
       if (safeEqual(k.token, presented)) return true;
-      // Try hash comparison (DB keys)
       if (safeEqual(k.token, presentedHash)) return true;
       return false;
     });
@@ -108,27 +97,23 @@ export function requireApiKey(requiredScopes: string[] = []) {
     // Get API key details from database for logging
     let apiKeyId: number | null = null;
     let apiKeyPrefix: string | null = null;
-    
+
     if (match.token === presentedHash) {
       try {
-        const [keyDetails] = await AppDataSource.query(
-          'SELECT id, key_prefix FROM api_keys WHERE key_hash = @0',
-          [presentedHash]
-        );
-        
+        const keyRows = await QApiKeys.getApiKeyByHash(presentedHash);
+        const keyDetails = keyRows[0];
         if (keyDetails) {
           apiKeyId = keyDetails.id;
           apiKeyPrefix = keyDetails.key_prefix;
-          
+
           // Update last_used_at (async, don't wait)
-          AppDataSource.query(
-            'UPDATE api_keys SET last_used_at = GETUTCDATE() WHERE id = @0',
-            [apiKeyId]
-          ).catch((err) => logger.error('Failed to update API key last_used_at', {
-            error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
-            apiKeyId,
-            operation: 'updateApiKeyLastUsed',
-          }));
+          QApiKeys.touchApiKeyLastUsed(apiKeyId).catch((err) =>
+            logger.error('Failed to update API key last_used_at', {
+              error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+              apiKeyId,
+              operation: 'updateApiKeyLastUsed',
+            })
+          );
         }
       } catch (err) {
         logger.error('Failed to fetch API key details', {
@@ -138,12 +123,12 @@ export function requireApiKey(requiredScopes: string[] = []) {
       }
     }
 
-    req.apiKey = { 
+    req.apiKey = {
       apiKeyId,
       apiKeyPrefix,
-      apiKeyName: match.name || 'env', 
+      apiKeyName: match.name || 'env',
       scopes: match.scopes,
-      keyHash: match.token === presentedHash ? presentedHash : null
+      keyHash: match.token === presentedHash ? presentedHash : null,
     };
     return next();
   };

@@ -5,7 +5,7 @@
  * Compares the average of largest monthly credits to the declared net salary.
  */
 
-import { AppDataSource } from '../config/typeorm.ops';
+import { incomeVerifications as QIncomeVerifications, products as QProducts } from '../queries';
 import { env } from '../config/env';
 import { getIntegrationConfig } from './integrationConfig';
 import { audit } from './audit';
@@ -51,25 +51,7 @@ async function getApplicationData(applicationId: number): Promise<{
   incomeType: 'salary' | 'commission';
   accountNumber: string;
 } | null> {
-  // Use unified tables (post-migration)
-  const rows = await AppDataSource.query(
-    `SELECT 
-       aa_income.field_value as declared_income,
-       aa_income_type.field_value as income_type,
-       aa_account.field_value as account_number,
-       i.first_name,
-       i.last_name
-     FROM applications a
-     LEFT JOIN application_answers aa_income ON aa_income.application_id = a.id 
-       AND aa_income.field_key = 'income.net_salary'
-     LEFT JOIN application_answers aa_income_type ON aa_income_type.application_id = a.id 
-       AND aa_income_type.field_key = 'income.income_type'
-     LEFT JOIN application_answers aa_account ON aa_account.application_id = a.id 
-       AND aa_account.field_key = 'bank.account_number'
-     LEFT JOIN identities i ON i.user_id = a.user_id
-     WHERE a.id = @0`,
-    [applicationId]
-  );
+  const rows = await QIncomeVerifications.getApplicationDataForVerification(applicationId);
   
   console.log(`[INCOME_VERIFY] getApplicationData for app ${applicationId}:`, JSON.stringify(rows, null, 2));
   
@@ -148,25 +130,7 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
     return null;
   }
   
-  // After SQL migration, all documents are in unified table
-  const documentsTable = 'application_documents';
-  const fkColumn = 'application_document_id';
-  
-  // Get the document_ocr record for bank_statement
-  const rows = await AppDataSource.query(
-    `SELECT 
-       ocr.id as ocr_id,
-       ocr.kv_pairs,
-       ocr.query_results,
-       ad.id as doc_id
-     FROM ${documentsTable} ad
-     JOIN document_ocr ocr ON ocr.${fkColumn} = ad.id
-     WHERE ad.application_id = @0 
-       AND ad.doc_key = 'bank_statement'
-       AND ocr.status = 'COMPLETED'
-     ORDER BY ocr.processed_at DESC`,
-    [applicationId]
-  );
+  const rows = await QIncomeVerifications.getBankStatementOcrData(applicationId);
   
   if (!rows || rows.length === 0) {
     return null;
@@ -316,97 +280,33 @@ async function saveVerificationResult(
   result: IncomeVerificationResult,
   incomeType: string
 ): Promise<number> {
-  // Check for existing verification — UPDATE it on resubmission rather than leaving stale data
+  const verificationData = {
+    incomeType,
+    declaredIncome: result.declaredIncome,
+    extractedAverage: result.extractedAverage,
+    variancePercent: result.variancePercent,
+    monthlyCredits: JSON.stringify(result.monthlyCredits),
+    detectedBank: result.detectedBank,
+    nameMatchStatus: result.nameMatch.match ? 'MATCH' : 'MISMATCH',
+    declaredName: result.nameMatch.declared,
+    extractedName: result.nameMatch.extracted,
+    status: result.status,
+    flags: JSON.stringify(result.flags),
+    rawTableData: result.rawTableBlocks ? JSON.stringify(result.rawTableBlocks) : null,
+    allTransactions: JSON.stringify(result.rawTransactions),
+  };
+
   if (documentOcrId) {
-    const existing = await AppDataSource.query(
-      `SELECT id FROM income_verifications 
-       WHERE application_id = @0 
-       AND document_ocr_id = @1`,
-      [applicationId, documentOcrId]
-    );
+    const existing = await QIncomeVerifications.checkIncomeVerificationExists(applicationId, documentOcrId);
     
     if (existing && existing.length > 0) {
       console.log(`[INCOME_VERIFY] Updating existing verification for app ${applicationId}, doc ${documentOcrId} (id=${existing[0].id})`);
-      await AppDataSource.query(
-        `UPDATE income_verifications SET
-           income_type        = @0,
-           declared_income    = @1,
-           extracted_average  = @2,
-           variance_percent   = @3,
-           monthly_credits    = @4,
-           detected_bank      = @5,
-           name_match_status  = @6,
-           declared_name      = @7,
-           extracted_name     = @8,
-           status             = @9,
-           flags              = @10,
-           raw_table_data     = @11,
-           all_transactions   = @12,
-           updated_at         = GETUTCDATE()
-         WHERE id = @13`,
-        [
-          incomeType,
-          result.declaredIncome,
-          result.extractedAverage,
-          result.variancePercent,
-          JSON.stringify(result.monthlyCredits),
-          result.detectedBank,
-          result.nameMatch.match ? 'MATCH' : 'MISMATCH',
-          result.nameMatch.declared,
-          result.nameMatch.extracted,
-          result.status,
-          JSON.stringify(result.flags),
-          result.rawTableBlocks ? JSON.stringify(result.rawTableBlocks) : null,
-          JSON.stringify(result.rawTransactions),
-          existing[0].id,
-        ]
-      );
+      await QIncomeVerifications.updateIncomeVerification(existing[0].id, verificationData);
       return existing[0].id;
     }
   }
   
-  // After SQL migration, all applications use unified application_id column
-  const insertResult = await AppDataSource.query(
-    `INSERT INTO income_verifications (
-       application_id,
-       document_ocr_id,
-       income_type,
-       declared_income,
-       extracted_average,
-       variance_percent,
-       monthly_credits,
-       detected_bank,
-       name_match_status,
-       declared_name,
-       extracted_name,
-       status,
-       flags,
-       raw_table_data,
-       all_transactions,
-       created_at,
-       updated_at
-     )
-     OUTPUT INSERTED.id
-     VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, @14, GETUTCDATE(), GETUTCDATE())`,
-    [
-      applicationId,
-      documentOcrId,
-      incomeType,
-      result.declaredIncome,
-      result.extractedAverage,
-      result.variancePercent,
-      JSON.stringify(result.monthlyCredits),
-      result.detectedBank,
-      result.nameMatch.match ? 'MATCH' : 'MISMATCH',
-      result.nameMatch.declared,
-      result.nameMatch.extracted,
-      result.status,
-      JSON.stringify(result.flags),
-      result.rawTableBlocks ? JSON.stringify(result.rawTableBlocks) : null,
-      JSON.stringify(result.rawTransactions),
-    ]
-  );
-  
+  const insertResult = await QIncomeVerifications.insertIncomeVerification(applicationId, documentOcrId, verificationData);
   return insertResult[0]?.id ?? 0;
 }
 
@@ -877,7 +777,7 @@ export async function verifyIncomeFromOcrResults(
 
       const productId = await QApps.getApplicationProductIdOnly(applicationId);
       const productQuery = productId
-        ? await AppDataSource.query('SELECT key_slug FROM products WHERE id = @0', [productId])
+        ? await QProducts.getProductKeyById(productId)
         : [];
       const productKey = productQuery[0]?.key_slug || 'personal_loan';
 
@@ -967,12 +867,7 @@ export async function verifyIncomeFromOcrResults(
  * Supports both regular applications and agent applications
  */
 export async function getVerificationResult(applicationId: number): Promise<any | null> {
-  const rows = await AppDataSource.query(
-    `SELECT * FROM income_verifications 
-     WHERE application_id = @0 
-     ORDER BY created_at DESC`,
-    [applicationId]
-  );
+  const rows = await QIncomeVerifications.getVerificationResultByApplicationId(applicationId);
   
   if (!rows || rows.length === 0) {
     return null;

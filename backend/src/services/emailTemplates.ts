@@ -819,10 +819,7 @@ export async function sendIncomeVerificationFlaggedEmail(params: {
   const { applicationId, isAgentApplication, flags } = params;
   
   // Get application details
-  const { AppDataSource } = await import('../config/typeorm.ops');
-  const { applications: QApps } = await import('../queries');
-  
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const { applications: QApps, users: QUsers } = await import('../queries');
   
   const productId = await QApps.getApplicationProductIdOnly(applicationId);
   if (!productId) {
@@ -837,10 +834,7 @@ export async function sendIncomeVerificationFlaggedEmail(params: {
   let recipientName: string;
 
   if (isAgentApplication) {
-    const agentQuery = await AppDataSource.query(
-      `SELECT u.email, u.first_name, u.last_name FROM applications a JOIN users u ON u.id = a.created_by_agent_id WHERE a.id = @0`,
-      [applicationId]
-    );
+    const agentQuery = await QUsers.getAgentContactByApplicationId(applicationId);
     if (agentQuery.length === 0) {
       console.error(`[EMAIL] Cannot send verification flagged email: agent not found for application ${applicationId}`);
       return;
@@ -848,10 +842,7 @@ export async function sendIncomeVerificationFlaggedEmail(params: {
     recipientEmail = agentQuery[0].email;
     recipientName = [agentQuery[0].first_name, agentQuery[0].last_name].filter(Boolean).join(' ') || recipientEmail;
   } else {
-    const userQuery = await AppDataSource.query(
-      `SELECT u.email, u.first_name, u.last_name FROM applications a JOIN users u ON u.id = a.user_id WHERE a.id = @0`,
-      [applicationId]
-    );
+    const userQuery = await QUsers.getUserContactByApplicationId(applicationId);
     if (userQuery.length === 0) {
       console.error(`[EMAIL] Cannot send verification flagged email: user not found for application ${applicationId}`);
       return;

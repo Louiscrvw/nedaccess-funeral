@@ -38,6 +38,16 @@ export interface GroupClaimsRow {
   key_slug: string;
 }
 
+export interface AgentSearchRow {
+  id: string;
+  email: string;
+  username: string | null;
+  agent_number: string | null;
+  kyc_status: string;
+  current_group_id: string | null;
+  current_group_name: string | null;
+}
+
 // ─── Read queries ─────────────────────────────────────────────────────────────
 
 /** List all groups with product and member counts. */
@@ -81,27 +91,40 @@ export async function getGroupProducts(groupId: string | number): Promise<AgentG
   );
 }
 
-/** Get all agents belonging to a group. */
+/** Get all agents belonging to a group, optionally filtered by email. */
 export async function getGroupMembers(
   groupId: string | number,
   offset: number,
   limit: number,
+  search?: string,
 ): Promise<AgentGroupMemberRow[]> {
+  const params: Array<string | number> = [groupId, offset, limit];
+  let where = `u.group_id = @0 AND u.roles LIKE '%agent%'`;
+  if (search) {
+    where += ` AND u.email LIKE @${params.length}`;
+    params.push(`%${search}%`);
+  }
   return runQuery<AgentGroupMemberRow[]>(
     `SELECT u.id, u.email, u.username, u.agent_number, u.kyc_status, u.created_at
      FROM users u
-     WHERE u.group_id = @0 AND u.roles LIKE '%agent%'
+     WHERE ${where}
      ORDER BY u.email
      OFFSET @1 ROWS FETCH NEXT @2 ROWS ONLY`,
-    [groupId, offset, limit],
+    params,
   );
 }
 
-/** Count agents in a group. */
-export async function countGroupMembers(groupId: string | number): Promise<number> {
+/** Count agents in a group, optionally filtered by email. */
+export async function countGroupMembers(groupId: string | number, search?: string): Promise<number> {
+  const params: Array<string | number> = [groupId];
+  let where = `group_id = @0 AND roles LIKE '%agent%'`;
+  if (search) {
+    where += ` AND email LIKE @${params.length}`;
+    params.push(`%${search}%`);
+  }
   const rows = await runQuery<Array<{ cnt: number }>>(
-    `SELECT COUNT(*) AS cnt FROM users WHERE group_id = @0 AND roles LIKE '%agent%'`,
-    [groupId],
+    `SELECT COUNT(*) AS cnt FROM users WHERE ${where}`,
+    params,
   );
   return rows[0]?.cnt ?? 0;
 }
@@ -119,6 +142,24 @@ export async function getGroupClaimsForUser(userId: string | number): Promise<Gr
      INNER JOIN products p ON p.id = agp.product_id AND p.is_active = 1
      WHERE u.id = @0`,
     [userId],
+  );
+}
+
+/**
+ * Search all users by email prefix/substring for the add-member picker.
+ * Returns up to 20 results, including their current group info (if any).
+ */
+export async function searchAgentUsers(term: string): Promise<AgentSearchRow[]> {
+  return runQuery<AgentSearchRow[]>(
+    `SELECT TOP 20
+       u.id, u.email, u.username, u.agent_number, u.kyc_status,
+       u.group_id AS current_group_id,
+       ag.name    AS current_group_name
+     FROM users u
+     LEFT JOIN agent_groups ag ON ag.id = u.group_id
+     WHERE u.email LIKE @0
+     ORDER BY u.email`,
+    [`%${term}%`],
   );
 }
 

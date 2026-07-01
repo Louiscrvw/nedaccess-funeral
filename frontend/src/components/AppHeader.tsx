@@ -24,7 +24,7 @@ export function AppHeader() {
   const location = useLocation();
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const isAdmin = (user?.roles || []).includes('admin');
+  const isAdmin = (user?.roles || []).includes('admin') || (user?.roles || []).includes('super_admin');
   const isOpsUser = (user?.roles || []).includes('ops');
   const isAgentUser = isAgent(user);
   

@@ -1,4 +1,5 @@
-import { runQuery } from './base';
+import type { QueryRunner } from 'typeorm';
+import { runQuery, withTransaction } from './base';
 
 /**
  * Get application answer by field key
@@ -55,6 +56,44 @@ export async function upsertApplicationAnswer(applicationId: number, fieldKey: s
 	} else {
 		return insertApplicationAnswer(applicationId, fieldKey, fieldValue);
 	}
+}
+
+/**
+ * Get all application answers for an application
+ */
+export async function getAllApplicationAnswers(applicationId: number | string): Promise<Array<{ field_key: string; field_value: string }>> {
+	return runQuery<any>(
+		'SELECT field_key, field_value FROM application_answers WHERE application_id=@0',
+		[applicationId]
+	);
+}
+
+/**
+ * Bulk upsert multiple application answers in a single transaction
+ */
+export async function bulkUpsertApplicationAnswers(
+	applicationId: number,
+	answers: Array<{ key: string; value: string }>
+): Promise<void> {
+	await withTransaction(async (runner: QueryRunner) => {
+		for (const { key, value } of answers) {
+			const exists = await runner.query(
+				'SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1',
+				[applicationId, key]
+			);
+			if (exists && exists.length > 0) {
+				await runner.query(
+					'UPDATE application_answers SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1',
+					[applicationId, key, value]
+				);
+			} else {
+				await runner.query(
+					'INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)',
+					[applicationId, key, value]
+				);
+			}
+		}
+	});
 }
 
 /**

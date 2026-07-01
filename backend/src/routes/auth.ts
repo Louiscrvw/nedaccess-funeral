@@ -609,50 +609,34 @@ router.post('/auth/restore-account', limiter, async (req, res) => {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
     // 1. Verify token exists and is valid
-    const tokenRows = await AppDataSource.query(
-      `SELECT user_id, expires_at, used_at 
-       FROM user_restoration_tokens 
-       WHERE token = @0`,
-      [token]
-    );
-    
+    const tokenRows = await QUsers.getRestorationToken(token);
+
     if (!tokenRows.length) {
       return res.status(400).json({ error: 'invalid_token', message: 'Invalid or expired restoration link' });
     }
-    
+
     const tokenRecord = tokenRows[0];
-    
+
     // 2. Check if already used
     if (tokenRecord.used_at) {
       return res.status(400).json({ error: 'token_used', message: 'This restoration link has already been used' });
     }
-    
+
     // 3. Check if expired
     if (new Date(tokenRecord.expires_at) < new Date()) {
       return res.status(400).json({ error: 'token_expired', message: 'This restoration link has expired' });
     }
-    
+
     const userId = tokenRecord.user_id;
-    
+
     // 4. Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
-    
+
     // 5. Update user with new password
-    await AppDataSource.query(
-      `UPDATE users 
-       SET password = @0,
-           email_verified_at = GETUTCDATE()
-       WHERE id = @1`,
-      [hashedPassword, userId]
-    );
-    
+    await QUsers.updateUserPasswordAndVerify(userId, hashedPassword);
+
     // 6. Mark token as used
-    await AppDataSource.query(
-      `UPDATE user_restoration_tokens 
-       SET used_at = GETUTCDATE() 
-       WHERE token = @0`,
-      [token]
-    );
+    await QUsers.markRestorationTokenUsed(token);
     
     // 7. Audit log
     await audit({
@@ -804,14 +788,11 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       
       if (!rows.length) {
         // Check if user exists but is deleted (for better error message)
-        const deletedCheck = await AppDataSource.query(
-          'SELECT TOP 1 deleted_at FROM users WHERE email = @0',
-          [emailLower]
-        );
+        const deletedCheck = await QUsers.getUserDeletedAtByEmail(emailLower);
         
         logger.debug('Deleted account check', { found: deletedCheck.length > 0 });
         
-        if (deletedCheck.length > 0 && deletedCheck[0].deleted_at !== null) {
+        if (deletedCheck.length > 0 && deletedCheck[0]?.deleted_at !== null) {
           logger.warn('Login failed: deleted account login attempt');
           
           // Log security event

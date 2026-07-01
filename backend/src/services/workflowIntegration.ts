@@ -137,7 +137,6 @@ export async function transitionApplicationStatus(
 
       // Manually update workflow instance (all queries must use qr to avoid deadlock)
       const { workflow: QWorkflow } = await import('../queries');
-      const { runQuery } = await import('../queries/base');
       const { AppDataSource } = await import('../config/typeorm.ops');
       if (!AppDataSource.isInitialized) await AppDataSource.initialize();
       const qr = AppDataSource.createQueryRunner();
@@ -147,16 +146,13 @@ export async function transitionApplicationStatus(
         await QWorkflow.updateWorkflowInstanceState(instance.id, targetStatus, qr);
         
         // Update context_json to track force mode usage (use qr to stay in same transaction)
-        await runQuery(
-          'UPDATE workflow_instances SET context_json = @0, updated_at = GETUTCDATE() WHERE id = @1',
-          [
-            JSON.stringify({ 
-              lastForceUpdate: new Date().toISOString(),
-              forceUpdateCount: (instance.context_json ? JSON.parse(instance.context_json).forceUpdateCount || 0 : 0) + 1,
-              notes 
-            }),
-            instance.id
-          ],
+        await QWorkflow.updateWorkflowInstanceContextJson(
+          instance.id,
+          JSON.stringify({
+            lastForceUpdate: new Date().toISOString(),
+            forceUpdateCount: (instance.context_json ? JSON.parse(instance.context_json).forceUpdateCount || 0 : 0) + 1,
+            notes,
+          }),
           qr
         );
         

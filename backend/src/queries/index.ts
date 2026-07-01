@@ -47,6 +47,16 @@ export * as apiPayloadTemplates from './apiPayloadTemplates';
 export * as agentGroups from './agentGroups';
 export * as adminCapabilities from './adminCapabilities';
 export * as adminClients from './adminClients';
+export * as ssoCodes from './ssoCodes';
+export * as kycReset from './kycReset';
+export * as logs from './logs';
+export * as revokedTokens from './revokedTokens';
+export * as dataAccessSummary from './dataAccessSummary';
+export * as documentOcr from './documentOcr';
+export * as documentAccessLogs from './documentAccessLogs';
+export * as dataDeletion from './dataDeletion';
+export * as userCleanup from './userCleanup';
+export * as orchestrators from './orchestrators';
 // export * as profileKyc from './profileKyc'; // Removed - KYC uses normalized tables now
 
 

@@ -2,15 +2,23 @@
  * Invoice Verification Service
  *
  * Verifies vehicle details declared in the VAF form against the pro forma invoice /
- * vehicle quote uploaded by the applicant.  OCR extracts key fields (make, model,
- * year, price, supplier) via AWS Textract QUERIES mode and this service compares
- * them against the values entered in the VehicleFinance form.
+ * vehicle quote uploaded by the applicant. OCR extracts key fields via Textract and
+ * this service compares them with confidence-aware thresholds and fuzzy matching.
+ *
+ * Match outcomes for text fields (make / model / supplier):
+ *   MATCH          — similarity >= adjusted threshold
+ *   PROBABLE_MATCH — similarity >= (threshold × 0.6) — surfaces in ops UI, no flag
+ *   MISMATCH       — similarity < (threshold × 0.6)  — raises a flag
+ *
+ * Year and price comparisons remain binary.
  */
 
-import { AppDataSource } from '../config/typeorm.ops';
+import { applications as QApplications } from '../queries';
 import { audit } from './audit';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+
+export type TextMatchStatus = 'MATCH' | 'PROBABLE_MATCH' | 'MISMATCH';
 
 export interface InvoiceVerificationResult {
   status: 'PASSED' | 'FLAGGED' | 'ERROR';
@@ -32,19 +40,18 @@ export interface InvoiceVerificationResult {
     vin: string;
   };
   matches: {
-    make: boolean;
-    model: boolean;
+    make: TextMatchStatus;
+    model: TextMatchStatus;
     year: boolean;
     price: boolean;
-    supplier: boolean;
+    supplier: TextMatchStatus;
   };
   priceVariancePercent: number | null;
   flags: string[];
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+// ─── Text normalisation ───────────────────────────────────────────────────────
 
-/** Normalise a text string for fuzzy comparison */
 function normalise(text: string): string {
   return text
     .toLowerCase()
@@ -53,15 +60,16 @@ function normalise(text: string): string {
     .trim();
 }
 
+// ─── Similarity functions ─────────────────────────────────────────────────────
+
 /**
- * Jaccard word-overlap similarity between two strings.
- * Returns a value between 0 (no overlap) and 1 (identical word sets).
+ * Jaccard word-overlap similarity (0–1).
  */
 function jaccardSimilarity(a: string, b: string): number {
   if (!a && !b) return 1;
   if (!a || !b) return 0;
-  const wordsA = new Set(normalise(a).split(' ').filter(Boolean));
-  const wordsB = new Set(normalise(b).split(' ').filter(Boolean));
+  const wordsA = new Set(a.split(' ').filter(Boolean));
+  const wordsB = new Set(b.split(' ').filter(Boolean));
   if (wordsA.size === 0 && wordsB.size === 0) return 1;
   if (wordsA.size === 0 || wordsB.size === 0) return 0;
   const intersection = [...wordsA].filter(w => wordsB.has(w)).length;
@@ -69,39 +77,129 @@ function jaccardSimilarity(a: string, b: string): number {
   return intersection / union;
 }
 
-/** Compare two text values with a minimum similarity threshold */
-function compareText(declared: string, extracted: string, threshold = 0.4): boolean {
-  if (!declared && !extracted) return true;
-  if (!declared || !extracted) return false;
-  return jaccardSimilarity(declared, extracted) >= threshold;
+/**
+ * Levenshtein edit distance between two strings.
+ */
+function levenshteinDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  const prev: number[] = Array.from({ length: n + 1 }, (_, j) => j);
+  const curr: number[] = new Array(n + 1).fill(0);
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j++) {
+      curr[j] = a[i - 1] === b[j - 1]
+        ? prev[j - 1]!
+        : 1 + Math.min(prev[j]!, curr[j - 1]!, prev[j - 1]!);
+    }
+    for (let j = 0; j <= n; j++) prev[j] = curr[j]!;
+  }
+  return curr[n]!;
 }
 
-/** Parse a price string from OCR text
- *  Handles: "N$ 350,000.00", "350 000.00", "350.000,00", "R350000", "350000.50"
+/**
+ * Levenshtein similarity as a 0–1 ratio.
+ */
+function levenshteinSimilarity(a: string, b: string): number {
+  if (!a && !b) return 1;
+  if (!a || !b) return 0;
+  const maxLen = Math.max(a.length, b.length);
+  if (maxLen === 0) return 1;
+  return 1 - levenshteinDistance(a, b) / maxLen;
+}
+
+/**
+ * Combined similarity: max(Jaccard, Levenshtein) + substring containment bonus.
+ * Operates on pre-normalised strings.
+ */
+function textSimilarity(rawA: string, rawB: string): number {
+  if (!rawA && !rawB) return 1;
+  if (!rawA || !rawB) return 0;
+  const a = normalise(rawA);
+  const b = normalise(rawB);
+  if (!a && !b) return 1;
+  if (!a || !b) return 0;
+  const jacc = jaccardSimilarity(a, b);
+  const lev = levenshteinSimilarity(a, b);
+  const base = Math.max(jacc, lev);
+  const containsBonus = (a.includes(b) || b.includes(a)) ? 0.15 : 0;
+  return Math.min(1, base + containsBonus);
+}
+
+// ─── Confidence-aware thresholds ──────────────────────────────────────────────
+
+/**
+ * Returns match and probable-match thresholds scaled by extraction confidence.
+ * Lower extraction confidence → more lenient threshold (avoid false flags from noisy OCR).
+ * Threshold never drops below 60% of the base value.
+ */
+function getMatchThreshold(
+  baseThreshold: number,
+  extractionConfidence: number
+): { matchThreshold: number; probableMatchThreshold: number } {
+  const scale = Math.max(0.6, extractionConfidence / 100);
+  const matchThreshold = baseThreshold * scale;
+  const probableMatchThreshold = matchThreshold * 0.6;
+  return { matchThreshold, probableMatchThreshold };
+}
+
+/**
+ * Maps a similarity score against confidence-aware thresholds to a
+ * MATCH / PROBABLE_MATCH / MISMATCH outcome.
+ */
+function getMatchOutcome(
+  similarity: number,
+  matchThreshold: number,
+  probableMatchThreshold: number
+): TextMatchStatus {
+  if (similarity >= matchThreshold) return 'MATCH';
+  if (similarity >= probableMatchThreshold) return 'PROBABLE_MATCH';
+  return 'MISMATCH';
+}
+
+/**
+ * Compares two text fields and returns a ternary match outcome, scaling
+ * the threshold by extraction confidence.
+ */
+function compareTextOutcome(
+  declared: string,
+  extracted: string,
+  baseThreshold: number,
+  extractionConfidence: number
+): TextMatchStatus {
+  if (!declared && !extracted) return 'MATCH';
+  if (!declared || !extracted) return 'MISMATCH';
+  const { matchThreshold, probableMatchThreshold } = getMatchThreshold(baseThreshold, extractionConfidence);
+  const sim = textSimilarity(declared, extracted);
+  return getMatchOutcome(sim, matchThreshold, probableMatchThreshold);
+}
+
+// ─── Price helpers ────────────────────────────────────────────────────────────
+
+/**
+ * Normalises a raw price string to a plain float.
+ * Handles: "N$ 350,000.00", "350 000.00", "350.000,00" (European), "R350000"
  */
 function parseOcrPrice(raw: string | undefined): number | null {
   if (!raw) return null;
-  // Strip currency symbols, letters, and whitespace
   let s = raw.replace(/[A-Za-z$£€\s]/g, '').trim();
-  // Detect European format: digits.digits.digits,digits (dot as thousands, comma as decimal)
   if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) {
     s = s.replace(/\./g, '').replace(',', '.');
   } else {
-    // Remove thousands separators (commas or spaces between digit groups)
     s = s.replace(/,(?=\d{3}(\D|$))/g, '').replace(/\s(?=\d{3}(\D|$))/g, '');
   }
   const num = parseFloat(s);
   return isNaN(num) ? null : num;
 }
 
-/** Parse a year from an OCR text string */
 function parseOcrYear(raw: string | undefined): number | null {
   if (!raw) return null;
   const match = raw.match(/\b(19|20)\d{2}\b/);
   return match ? parseInt(match[0], 10) : null;
 }
 
-/** Calculate the absolute percentage variance between two prices */
 function priceVariance(declared: number, extracted: number): number {
   if (declared === 0) return extracted === 0 ? 0 : 100;
   return Math.abs((declared - extracted) / declared) * 100;
@@ -116,22 +214,7 @@ async function getVehicleFormData(applicationId: number): Promise<{
   price: number | null;
   supplier: string;
 } | null> {
-  const rows = await AppDataSource.query(
-    `SELECT
-       aa_make.field_value   AS vehicle_make,
-       aa_model.field_value  AS vehicle_model,
-       aa_year.field_value   AS vehicle_year,
-       aa_price.field_value  AS cash_price,
-       aa_supp.field_value   AS supplier
-     FROM applications a
-     LEFT JOIN application_answers aa_make  ON aa_make.application_id  = a.id AND aa_make.field_key  = 'vehicle_details.vehicle_make'
-     LEFT JOIN application_answers aa_model ON aa_model.application_id = a.id AND aa_model.field_key = 'vehicle_details.vehicle_model'
-     LEFT JOIN application_answers aa_year  ON aa_year.application_id  = a.id AND aa_year.field_key  = 'vehicle_details.vehicle_year'
-     LEFT JOIN application_answers aa_price ON aa_price.application_id = a.id AND aa_price.field_key = 'finance_details.cash_price'
-     LEFT JOIN application_answers aa_supp  ON aa_supp.application_id  = a.id AND aa_supp.field_key  = 'vehicle_details.supplier_dealership'
-     WHERE a.id = @0`,
-    [applicationId]
-  );
+  const rows = await QApplications.getVehicleFormDataForVerification(applicationId);
 
   if (!rows || rows.length === 0) return null;
 
@@ -163,6 +246,111 @@ async function getVehicleFormData(applicationId: number): Promise<{
   };
 }
 
+// ─── runComparison ────────────────────────────────────────────────────────────
+
+interface ExtractedFields {
+  make: string;
+  model: string;
+  year: number | null;
+  price: number | null;
+  supplier: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  vin: string;
+  /** Per-field extraction confidence watermarks (0–100). */
+  confidence: {
+    make: number;
+    model: number;
+    year: number;
+    price: number;
+    supplier: number;
+  };
+}
+
+interface ComparisonResult {
+  matches: InvoiceVerificationResult['matches'];
+  priceVariancePercent: number | null;
+  flags: string[];
+  status: 'PASSED' | 'FLAGGED';
+}
+
+const PRICE_TOLERANCE_PERCENT = 5;
+
+/**
+ * Pure comparison function — takes declared form data and extracted OCR fields
+ * and returns match outcomes + flags. No DB I/O so it can be called by both
+ * the initial verification AND the correction API.
+ */
+export function runComparison(
+  formData: { make: string; model: string; year: number | null; price: number | null; supplier: string },
+  extracted: ExtractedFields
+): ComparisonResult {
+  const makeOutcome = compareTextOutcome(formData.make, extracted.make, 0.4, extracted.confidence.make);
+  const modelOutcome = compareTextOutcome(formData.model, extracted.model, 0.3, extracted.confidence.model);
+  const supplierOutcome = compareTextOutcome(formData.supplier, extracted.supplier, 0.3, extracted.confidence.supplier);
+
+  const yearMatch = formData.year !== null && extracted.year !== null
+    ? formData.year === extracted.year
+    : false;
+
+  let priceVariancePct: number | null = null;
+  let priceMatch = false;
+  if (formData.price !== null && extracted.price !== null) {
+    priceVariancePct = Math.round(priceVariance(formData.price, extracted.price) * 100) / 100;
+    priceMatch = priceVariancePct <= PRICE_TOLERANCE_PERCENT;
+  } else if (formData.price === null && extracted.price === null) {
+    priceMatch = true;
+  }
+
+  const flags: string[] = [];
+
+  if (!extracted.make && !extracted.model && !extracted.year && !extracted.price) {
+    flags.push('Could not extract vehicle details from the invoice — please verify the document is legible');
+  } else {
+    if (makeOutcome === 'MISMATCH') {
+      flags.push(
+        `Vehicle make mismatch: declared "${formData.make}" vs invoice "${extracted.make || 'not found'}"`
+      );
+    }
+    if (modelOutcome === 'MISMATCH') {
+      flags.push(
+        `Vehicle model mismatch: declared "${formData.model}" vs invoice "${extracted.model || 'not found'}"`
+      );
+    }
+    if (formData.year !== null && extracted.year !== null && !yearMatch) {
+      flags.push(`Vehicle year mismatch: declared ${formData.year} vs invoice ${extracted.year}`);
+    } else if (formData.year !== null && extracted.year === null) {
+      flags.push('Could not extract vehicle year from the invoice');
+    }
+    if (formData.price !== null && extracted.price !== null && !priceMatch) {
+      flags.push(
+        `Price variance of ${priceVariancePct?.toFixed(1)}% exceeds allowed ${PRICE_TOLERANCE_PERCENT}%: ` +
+        `declared N$ ${formData.price.toLocaleString()} vs invoice N$ ${extracted.price.toLocaleString()}`
+      );
+    } else if (formData.price !== null && extracted.price === null) {
+      flags.push('Could not extract vehicle price from the invoice');
+    }
+    if (formData.supplier && supplierOutcome === 'MISMATCH') {
+      flags.push(
+        `Supplier / dealership mismatch: declared "${formData.supplier}" vs invoice "${extracted.supplier || 'not found'}"`
+      );
+    }
+  }
+
+  return {
+    matches: {
+      make: makeOutcome,
+      model: modelOutcome,
+      year: yearMatch,
+      price: priceMatch,
+      supplier: supplierOutcome,
+    },
+    priceVariancePercent: priceVariancePct,
+    flags,
+    status: flags.length > 0 ? 'FLAGGED' : 'PASSED',
+  };
+}
+
 // ─── Save Result ──────────────────────────────────────────────────────────────
 
 async function saveVerificationResult(
@@ -191,10 +379,10 @@ async function saveVerificationResult(
     extractedInvoiceDate: extracted.invoiceDate || null,
     extractedVin: extracted.vin || null,
     priceVariancePercent: result.priceVariancePercent,
-    makeMatchStatus: result.matches.make ? 'MATCH' : 'MISMATCH',
-    modelMatchStatus: result.matches.model ? 'MATCH' : 'MISMATCH',
+    makeMatchStatus: result.matches.make,
+    modelMatchStatus: result.matches.model,
     yearMatchStatus: result.matches.year ? 'MATCH' : 'MISMATCH',
-    supplierMatchStatus: result.matches.supplier ? 'MATCH' : 'MISMATCH',
+    supplierMatchStatus: result.matches.supplier,
     flags: result.flags.length > 0 ? JSON.stringify(result.flags) : null,
     status: result.status,
     rawOcrResults: null,
@@ -210,13 +398,12 @@ async function saveVerificationResult(
  *
  * @param applicationId  - ID of the application
  * @param documentOcrId  - ID of the document_ocr record (for FK reference)
- * @param queryResults   - Key-value map of Textract QUERIES results
- *                         e.g. { vehicle_make: { text: 'Toyota' }, ... }
+ * @param queryResults   - MergedInvoiceFields from the extraction pipeline
  */
 export async function verifyInvoiceFromOcrResults(
   applicationId: number,
   documentOcrId: number,
-  queryResults: Record<string, { text: string; confidence?: number; strategy?: string } | any>
+  queryResults: Record<string, { text: string; confidence?: number; strategy?: string; extractionConfidence?: number } | any>
 ): Promise<InvoiceVerificationResult> {
   console.log(`[INVOICE_VERIFY] Starting for application ${applicationId}`);
 
@@ -229,88 +416,55 @@ export async function verifyInvoiceFromOcrResults(
         status: 'ERROR',
         declared: { make: '', model: '', year: null, price: null, supplier: '' },
         extracted: { make: '', model: '', year: null, price: null, supplier: '', invoiceNumber: '', invoiceDate: '', vin: '' },
-        matches: { make: false, model: false, year: false, price: false, supplier: false },
+        matches: { make: 'MISMATCH', model: 'MISMATCH', year: false, price: false, supplier: 'MISMATCH' },
         priceVariancePercent: null,
         flags: ['Could not load declared vehicle details from the form'],
       };
     }
 
-    // 2. Extract OCR results
-    const extractText = (alias: string): string =>
-      queryResults[alias]?.text || queryResults[alias]?.answer || '';
+    // 2. Extract OCR results from MergedInvoiceFields
+    const getText = (alias: string): string =>
+      (queryResults[alias]?.text || queryResults[alias]?.answer || '').trim();
+
+    const getConf = (alias: string): number =>
+      queryResults[alias]?.extractionConfidence ?? 75;
+
+    const rawPrice = getText('vehicle_price') || getText('total_price');
+    const extractedFields: ExtractedFields = {
+      make: getText('vehicle_make'),
+      model: getText('vehicle_model'),
+      year: parseOcrYear(getText('vehicle_year')),
+      price: parseOcrPrice(rawPrice) ?? null,
+      supplier: getText('supplier_name'),
+      invoiceNumber: getText('invoice_number'),
+      invoiceDate: getText('invoice_date'),
+      vin: getText('vin_number'),
+      confidence: {
+        make: getConf('vehicle_make'),
+        model: getConf('vehicle_model'),
+        year: getConf('vehicle_year'),
+        price: getConf('vehicle_price'),
+        supplier: getConf('supplier_name'),
+      },
+    };
 
     const extracted: InvoiceVerificationResult['extracted'] = {
-      make: extractText('vehicle_make'),
-      model: extractText('vehicle_model'),
-      year: parseOcrYear(extractText('vehicle_year')),
-      price: parseOcrPrice(extractText('vehicle_price')) ?? parseOcrPrice(extractText('total_price')),
-      supplier: extractText('supplier_name'),
-      invoiceNumber: extractText('invoice_number'),
-      invoiceDate: extractText('invoice_date'),
-      vin: extractText('vin_number'),
+      make: extractedFields.make,
+      model: extractedFields.model,
+      year: extractedFields.year,
+      price: extractedFields.price,
+      supplier: extractedFields.supplier,
+      invoiceNumber: extractedFields.invoiceNumber,
+      invoiceDate: extractedFields.invoiceDate,
+      vin: extractedFields.vin,
     };
 
     console.log(`[INVOICE_VERIFY] Form data:`, formData);
     console.log(`[INVOICE_VERIFY] Extracted:`, extracted);
 
-    // 3. Compare fields
-    const PRICE_TOLERANCE_PERCENT = 5;
-
-    const makeMatch = compareText(formData.make, extracted.make, 0.4);
-    const modelMatch = compareText(formData.model, extracted.model, 0.3);
-    const yearMatch = formData.year !== null && extracted.year !== null
-      ? formData.year === extracted.year
-      : false;
-    const supplierMatch = compareText(formData.supplier, extracted.supplier, 0.3);
-
-    let priceVariancePct: number | null = null;
-    let priceMatch = false;
-    if (formData.price !== null && extracted.price !== null) {
-      priceVariancePct = Math.round(priceVariance(formData.price, extracted.price) * 100) / 100;
-      priceMatch = priceVariancePct <= PRICE_TOLERANCE_PERCENT;
-    } else if (formData.price === null && extracted.price === null) {
-      priceMatch = true;
-    }
-
-    // 4. Build flags
-    const flags: string[] = [];
-
-    if (!extracted.make && !extracted.model && !extracted.year && !extracted.price) {
-      flags.push('Could not extract vehicle details from the invoice — please verify the document is legible');
-    } else {
-      if (!makeMatch) {
-        flags.push(
-          `Vehicle make mismatch: declared "${formData.make}" vs invoice "${extracted.make || 'not found'}"`
-        );
-      }
-      if (!modelMatch) {
-        flags.push(
-          `Vehicle model mismatch: declared "${formData.model}" vs invoice "${extracted.model || 'not found'}"`
-        );
-      }
-      if (formData.year !== null && extracted.year !== null && !yearMatch) {
-        flags.push(
-          `Vehicle year mismatch: declared ${formData.year} vs invoice ${extracted.year}`
-        );
-      } else if (formData.year !== null && extracted.year === null) {
-        flags.push('Could not extract vehicle year from the invoice');
-      }
-      if (formData.price !== null && extracted.price !== null && !priceMatch) {
-        flags.push(
-          `Price variance of ${priceVariancePct?.toFixed(1)}% exceeds allowed ${PRICE_TOLERANCE_PERCENT}%: ` +
-          `declared N$ ${formData.price.toLocaleString()} vs invoice N$ ${extracted.price.toLocaleString()}`
-        );
-      } else if (formData.price !== null && extracted.price === null) {
-        flags.push('Could not extract vehicle price from the invoice');
-      }
-      if (formData.supplier && !supplierMatch) {
-        flags.push(
-          `Supplier / dealership mismatch: declared "${formData.supplier}" vs invoice "${extracted.supplier || 'not found'}"`
-        );
-      }
-    }
-
-    const status: 'PASSED' | 'FLAGGED' = flags.length > 0 ? 'FLAGGED' : 'PASSED';
+    // 3. Run comparison
+    const comparison = runComparison(formData, extractedFields);
+    const { matches, priceVariancePercent: priceVariancePct, flags, status } = comparison;
 
     const result: InvoiceVerificationResult = {
       status,
@@ -322,18 +476,12 @@ export async function verifyInvoiceFromOcrResults(
         supplier: formData.supplier,
       },
       extracted,
-      matches: {
-        make: makeMatch,
-        model: modelMatch,
-        year: yearMatch,
-        price: priceMatch,
-        supplier: supplierMatch,
-      },
+      matches,
       priceVariancePercent: priceVariancePct,
       flags,
     };
 
-    // 5. Save to database
+    // 4. Save to database
     const verificationId = await saveVerificationResult(
       applicationId,
       documentOcrId,
@@ -347,7 +495,7 @@ export async function verifyInvoiceFromOcrResults(
       `${flags.length} flag(s), verificationId=${verificationId}`
     );
 
-    // 6. Audit log
+    // 5. Audit log
     await audit({
       actorId: 'system',
       action: 'invoice.verification.completed',
@@ -358,14 +506,15 @@ export async function verifyInvoiceFromOcrResults(
         status,
         priceVariancePercent: priceVariancePct,
         flagCount: flags.length,
-        makeMatch,
-        modelMatch,
-        yearMatch,
-        priceMatch,
+        makeMatch: matches.make,
+        modelMatch: matches.model,
+        yearMatch: matches.year,
+        priceMatch: matches.price,
+        supplierMatch: matches.supplier,
       },
     });
 
-    // 7. Store status in application_answers so frontend/workflow can react
+    // 6. Store status in application_answers so frontend/workflow can react
     const { upsertApplicationAnswer } = await import('../queries/applicationAnswers');
     await upsertApplicationAnswer(applicationId, 'invoice_verification.status', status);
 
@@ -375,10 +524,7 @@ export async function verifyInvoiceFromOcrResults(
         'invoice_verification.flags',
         JSON.stringify(flags)
       );
-
-      console.log(
-        `[INVOICE_VERIFY] Application ${applicationId} invoice flagged with ${flags.length} issue(s)`
-      );
+      console.log(`[INVOICE_VERIFY] Application ${applicationId} invoice flagged with ${flags.length} issue(s)`);
     }
 
     return result;
@@ -390,7 +536,7 @@ export async function verifyInvoiceFromOcrResults(
       status: 'ERROR',
       declared: { make: '', model: '', year: null, price: null, supplier: '' },
       extracted: { make: '', model: '', year: null, price: null, supplier: '', invoiceNumber: '', invoiceDate: '', vin: '' },
-      matches: { make: false, model: false, year: false, price: false, supplier: false },
+      matches: { make: 'MISMATCH', model: 'MISMATCH', year: false, price: false, supplier: 'MISMATCH' },
       priceVariancePercent: null,
       flags: [`Invoice verification failed: ${error?.message || 'Unknown error'}`],
     };

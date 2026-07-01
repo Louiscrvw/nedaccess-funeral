@@ -135,4 +135,80 @@ export async function getWorkflowInstanceIdByApplicationId(applicationId: number
 	);
 }
 
+/**
+ * Get the current workflow state for an application
+ */
+export async function getWorkflowCurrentStateByApplicationId(
+	applicationId: number,
+	runner?: QueryRunner
+): Promise<{ current_state: string | null }[]> {
+	return runQuery<any>(
+		'SELECT current_state FROM workflow_instances WHERE application_id=@0',
+		[applicationId],
+		runner
+	);
+}
+
+/**
+ * Get application type and status for workflow initialization
+ */
+export async function getApplicationStatusForWorkflowInit(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT wi.current_state as status, a.user_id, a.application_type 
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id=@0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application answers_json field (denormalized answers blob)
+ */
+export async function getApplicationAnswersJson(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		'SELECT TOP 1 answers_json FROM applications WHERE id=@0',
+		[applicationId]
+	);
+}
+
+/**
+ * Get all application answers from normalized table
+ */
+export async function getApplicationAnswerFields(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		'SELECT field_key, field_value FROM application_answers WHERE application_id=@0',
+		[applicationId]
+	);
+}
+
+/**
+ * Get user email and product name for workflow email notifications
+ */
+export async function getApplicationUserEmailAndProduct(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT a.user_id, u.email, p.name as product_name 
+		 FROM applications a 
+		 JOIN users u ON u.id = a.user_id 
+		 JOIN products p ON p.id = a.product_id 
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Update the context_json of a workflow instance (used for forced transitions)
+ */
+export async function updateWorkflowInstanceContextJson(
+	instanceId: number,
+	contextJson: string,
+	runner?: QueryRunner
+): Promise<void> {
+	await runQuery<any>(
+		'UPDATE workflow_instances SET context_json = @0, updated_at = GETUTCDATE() WHERE id = @1',
+		[contextJson, instanceId],
+		runner
+	);
+}
+
 

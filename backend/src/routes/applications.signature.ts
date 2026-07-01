@@ -1,7 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../middleware/auth';
-import { applications as QApplications } from '../queries';
-import { AppDataSource } from '../config/typeorm.ops';
+import { applications as QApplications, products as QProducts } from '../queries';
 
 const router = Router();
 
@@ -31,12 +30,8 @@ router.get(
       
       // Get product key from product_id
       console.log(`[SIGNATURE_PREVIEW_ROUTE] Fetching product key... (elapsed: ${Date.now() - startTime}ms)`);
-      if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-      const productRows = await AppDataSource.query(
-        'SELECT key_slug FROM products WHERE id = @0',
-        [productId]
-      );
-      
+      const productRows = await QProducts.getProductKeyById(productId);
+
       if (productRows.length === 0) {
         return res.status(404).json({ error: 'product_not_found' });
       }

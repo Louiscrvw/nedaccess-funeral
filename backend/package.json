@@ -62,6 +62,8 @@
     "migration:create": "yarn typeorm -- migration:create",
     "migration:run": "yarn typeorm -- migration:run -d src/config/typeorm.ops.ts",
     "migration:revert": "yarn typeorm -- migration:revert -d src/config/typeorm.ops.ts",
+    "migration:logs:run": "yarn typeorm -- migration:run -d src/config/typeorm.logs.ts",
+    "migration:logs:revert": "yarn typeorm -- migration:revert -d src/config/typeorm.logs.ts",
     "schema:sync": "yarn typeorm -- schema:sync",
     "schema:drop": "yarn typeorm -- schema:drop"
   },
@@ -101,6 +103,7 @@
     "helmet": "^8.1.0",
     "image-size": "^2.0.2",
     "ioredis": "^5.8.2",
+    "jose": "^6.2.3",
     "jsonwebtoken": "^9.0.2",
     "mssql": "^11.0.1",
     "multer": "^2.0.2",

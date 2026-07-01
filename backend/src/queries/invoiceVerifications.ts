@@ -204,9 +204,81 @@ export async function updateReview(
 }
 
 /**
+ * Update extracted values and match results after a manual correction.
+ * Called by the correction API to re-run comparison without creating a new record.
+ */
+export async function updateMatchResults(
+  id: number,
+  data: {
+    extractedMake?: string | null;
+    extractedModel?: string | null;
+    extractedYear?: number | null;
+    extractedPrice?: number | null;
+    extractedSupplier?: string | null;
+    priceVariancePercent?: number | null;
+    makeMatchStatus: string;
+    modelMatchStatus: string;
+    yearMatchStatus: string;
+    supplierMatchStatus: string;
+    flags: string | null;
+    status: string;
+    reviewedBy: number;
+    reviewNotes?: string | null;
+  },
+  runner?: QueryRunner
+): Promise<void> {
+  const sql = `
+    UPDATE invoice_verifications
+    SET
+      extracted_make          = @0,
+      extracted_model         = @1,
+      extracted_year          = @2,
+      extracted_price         = @3,
+      extracted_supplier      = @4,
+      price_variance_percent  = @5,
+      make_match_status       = @6,
+      model_match_status      = @7,
+      year_match_status       = @8,
+      supplier_match_status   = @9,
+      flags                   = @10,
+      status                  = @11,
+      review_notes            = @12,
+      reviewed_by             = @13,
+      reviewed_at             = GETUTCDATE(),
+      updated_at              = GETUTCDATE()
+    WHERE id = @14
+  `;
+  const params: SqlParams = [
+    data.extractedMake ?? null,
+    data.extractedModel ?? null,
+    data.extractedYear ?? null,
+    data.extractedPrice ?? null,
+    data.extractedSupplier ?? null,
+    data.priceVariancePercent ?? null,
+    data.makeMatchStatus,
+    data.modelMatchStatus,
+    data.yearMatchStatus,
+    data.supplierMatchStatus,
+    data.flags,
+    data.status,
+    data.reviewNotes ?? null,
+    data.reviewedBy,
+    id,
+  ];
+  await runQuery<void>(sql, params, runner);
+}
+
+/**
  * Get count of flagged invoice verifications
  */
 export async function getFlaggedCount(runner?: QueryRunner): Promise<{ count: number }[]> {
   const sql = `SELECT COUNT(*) as count FROM invoice_verifications WHERE status = 'FLAGGED'`;
   return runQuery<{ count: number }[]>(sql, [], runner);
+}
+
+/**
+ * Delete all invoice verifications for an application (used when clearing OCR results)
+ */
+export async function deleteInvoiceVerificationsByApplicationId(applicationId: number | string): Promise<void> {
+  await runQuery<any>('DELETE FROM invoice_verifications WHERE application_id = @0', [applicationId]);
 }

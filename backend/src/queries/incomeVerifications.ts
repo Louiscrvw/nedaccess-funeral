@@ -357,6 +357,161 @@ export async function getFlaggedCount(runner?: QueryRunner): Promise<{ count: nu
  * @param runner - Optional query runner for transactions
  * @returns Transaction data with raw Textract blocks and parsed transactions
  */
+/**
+ * Get application income data for income verification (declared income, type, account, identity)
+ */
+export async function getApplicationDataForVerification(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT 
+		   aa_income.field_value as declared_income,
+		   aa_income_type.field_value as income_type,
+		   aa_account.field_value as account_number,
+		   i.first_name,
+		   i.last_name
+		 FROM applications a
+		 LEFT JOIN application_answers aa_income ON aa_income.application_id = a.id 
+		   AND aa_income.field_key = 'income.net_salary'
+		 LEFT JOIN application_answers aa_income_type ON aa_income_type.application_id = a.id 
+		   AND aa_income_type.field_key = 'income.income_type'
+		 LEFT JOIN application_answers aa_account ON aa_account.application_id = a.id 
+		   AND aa_account.field_key = 'bank.account_number'
+		 LEFT JOIN identities i ON i.user_id = a.user_id
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get bank statement OCR data for income verification
+ */
+export async function getBankStatementOcrData(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT 
+		   ocr.id as ocr_id,
+		   ocr.kv_pairs,
+		   ocr.query_results,
+		   ad.id as doc_id
+		 FROM application_documents ad
+		 JOIN document_ocr ocr ON ocr.application_document_id = ad.id
+		 WHERE ad.application_id = @0 
+		   AND ad.doc_key = 'bank_statement'
+		   AND ocr.status = 'COMPLETED'
+		 ORDER BY ocr.processed_at DESC`,
+		[applicationId]
+	);
+}
+
+/**
+ * Check if income verification exists for application + document OCR
+ */
+export async function checkIncomeVerificationExists(
+	applicationId: number,
+	documentOcrId: number
+): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT id FROM income_verifications 
+		 WHERE application_id = @0 
+		 AND document_ocr_id = @1`,
+		[applicationId, documentOcrId]
+	);
+}
+
+/**
+ * Update existing income verification record
+ */
+export async function updateIncomeVerification(
+	id: number,
+	data: {
+		incomeType: string;
+		declaredIncome: number;
+		extractedAverage: number;
+		variancePercent: number;
+		monthlyCredits: string;
+		detectedBank: string | null;
+		nameMatchStatus: string;
+		declaredName: string;
+		extractedName: string;
+		status: string;
+		flags: string;
+		rawTableData: string | null;
+		allTransactions: string;
+	}
+): Promise<void> {
+	await runQuery<any>(
+		`UPDATE income_verifications SET
+		   income_type        = @0,
+		   declared_income    = @1,
+		   extracted_average  = @2,
+		   variance_percent   = @3,
+		   monthly_credits    = @4,
+		   detected_bank      = @5,
+		   name_match_status  = @6,
+		   declared_name      = @7,
+		   extracted_name     = @8,
+		   status             = @9,
+		   flags              = @10,
+		   raw_table_data     = @11,
+		   all_transactions   = @12,
+		   updated_at         = GETUTCDATE()
+		 WHERE id = @13`,
+		[
+			data.incomeType, data.declaredIncome, data.extractedAverage,
+			data.variancePercent, data.monthlyCredits, data.detectedBank,
+			data.nameMatchStatus, data.declaredName, data.extractedName,
+			data.status, data.flags, data.rawTableData, data.allTransactions, id,
+		]
+	);
+}
+
+/**
+ * Insert new income verification record
+ */
+export async function insertIncomeVerification(
+	applicationId: number,
+	documentOcrId: number | null,
+	data: {
+		incomeType: string;
+		declaredIncome: number;
+		extractedAverage: number;
+		variancePercent: number;
+		monthlyCredits: string;
+		detectedBank: string | null;
+		nameMatchStatus: string;
+		declaredName: string;
+		extractedName: string;
+		status: string;
+		flags: string;
+		rawTableData: string | null;
+		allTransactions: string;
+	}
+): Promise<any[]> {
+	return runQuery<any[]>(
+		`INSERT INTO income_verifications (
+		   application_id, document_ocr_id, income_type, declared_income, extracted_average,
+		   variance_percent, monthly_credits, detected_bank, name_match_status, declared_name,
+		   extracted_name, status, flags, raw_table_data, all_transactions, created_at, updated_at
+		 ) OUTPUT INSERTED.id
+		 VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, @14, GETUTCDATE(), GETUTCDATE())`,
+		[
+			applicationId, documentOcrId, data.incomeType, data.declaredIncome, data.extractedAverage,
+			data.variancePercent, data.monthlyCredits, data.detectedBank, data.nameMatchStatus,
+			data.declaredName, data.extractedName, data.status, data.flags, data.rawTableData, data.allTransactions,
+		]
+	);
+}
+
+/**
+ * Get verification result for an application
+ */
+export async function getVerificationResultByApplicationId(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT * FROM income_verifications 
+		 WHERE application_id = @0 
+		 ORDER BY created_at DESC`,
+		[applicationId]
+	);
+}
+
 export async function getTransactionData(
   verificationId: number,
   authorizedProductIds?: string[],

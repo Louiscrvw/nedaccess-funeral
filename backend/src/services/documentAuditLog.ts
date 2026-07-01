@@ -5,7 +5,7 @@
  * Creates audit trails for downloads, views, and access denials.
  */
 
-import { AppDataSource } from '../config/typeorm.ops';
+import { documentAccessLogs as QDocumentAccessLogs } from '../queries';
 import type { Request } from 'express';
 
 export type DocumentType = 'application_document' | 'kyc_document' | 'agent_application_document';
@@ -53,37 +53,18 @@ function getUserAgent(req: Request): string {
  */
 export async function logDocumentAccess(data: DocumentAccessLogData): Promise<void> {
   try {
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
-
-    await AppDataSource.query(
-      `INSERT INTO document_access_logs (
-        document_type,
-        document_id,
-        user_id,
-        api_key_id,
-        access_method,
-        ip_address,
-        user_agent,
-        status,
-        error_message,
-        disposition,
-        created_at
-      ) VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, GETUTCDATE())`,
-      [
-        data.documentType,
-        data.documentId,
-        data.userId || null,
-        data.apiKeyId || null,
-        data.accessMethod,
-        data.ipAddress || null,
-        data.userAgent || null,
-        data.status,
-        data.errorMessage || null,
-        data.disposition || null,
-      ]
-    );
+    await QDocumentAccessLogs.insertDocumentAccessLog({
+      documentType: data.documentType,
+      documentId: data.documentId,
+      userId: data.userId ?? null,
+      apiKeyId: data.apiKeyId ?? null,
+      accessMethod: data.accessMethod,
+      ipAddress: data.ipAddress ?? null,
+      userAgent: data.userAgent ?? null,
+      status: data.status,
+      errorMessage: data.errorMessage ?? null,
+      disposition: data.disposition ?? null,
+    });
   } catch (error) {
     // Log but don't throw - audit logging failures shouldn't break document access
     console.error('[DocumentAuditLog] Failed to log document access:', error);
@@ -156,31 +137,7 @@ export async function getDocumentAccessLogs(
   documentId: number,
   limit: number = 100
 ): Promise<any[]> {
-  if (!AppDataSource.isInitialized) {
-    await AppDataSource.initialize();
-  }
-
-  const logs = await AppDataSource.query(
-    `SELECT TOP ${limit}
-      id,
-      document_type,
-      document_id,
-      user_id,
-      api_key_id,
-      access_method,
-      ip_address,
-      user_agent,
-      status,
-      error_message,
-      disposition,
-      created_at
-    FROM document_access_logs
-    WHERE document_type = @0 AND document_id = @1
-    ORDER BY created_at DESC`,
-    [documentType, documentId]
-  );
-
-  return logs;
+  return QDocumentAccessLogs.getDocumentAccessLogsByDocument(documentType, documentId, limit);
 }
 
 /**
@@ -191,25 +148,7 @@ export async function getUserDocumentAccessCount(
   documentType?: DocumentType,
   since?: Date
 ): Promise<number> {
-  if (!AppDataSource.isInitialized) {
-    await AppDataSource.initialize();
-  }
-
-  let query = 'SELECT COUNT(*) as count FROM document_access_logs WHERE user_id = @0';
-  const params: any[] = [userId];
-
-  if (documentType) {
-    query += ' AND document_type = @1';
-    params.push(documentType);
-  }
-
-  if (since) {
-    query += ` AND created_at >= @${params.length}`;
-    params.push(since);
-  }
-
-  const result = await AppDataSource.query(query, params);
-  return result[0]?.count || 0;
+  return QDocumentAccessLogs.getUserDocumentAccessCount(userId, documentType, since);
 }
 
 /**
@@ -221,46 +160,7 @@ export async function getFailedAccessAttempts(
   since?: Date,
   limit: number = 100
 ): Promise<any[]> {
-  if (!AppDataSource.isInitialized) {
-    await AppDataSource.initialize();
-  }
-
-  let query = `SELECT TOP ${limit}
-    id,
-    document_type,
-    document_id,
-    user_id,
-    api_key_id,
-    access_method,
-    ip_address,
-    user_agent,
-    status,
-    error_message,
-    created_at
-  FROM document_access_logs
-  WHERE status IN ('forbidden', 'error')`;
-  
-  const params: any[] = [];
-
-  if (ipAddress) {
-    query += ` AND ip_address = @${params.length}`;
-    params.push(ipAddress);
-  }
-
-  if (userId) {
-    query += ` AND user_id = @${params.length}`;
-    params.push(userId);
-  }
-
-  if (since) {
-    query += ` AND created_at >= @${params.length}`;
-    params.push(since);
-  }
-
-  query += ' ORDER BY created_at DESC';
-
-  const logs = await AppDataSource.query(query, params);
-  return logs;
+  return QDocumentAccessLogs.getFailedAccessAttempts(ipAddress, userId, since, limit);
 }
 
 /**
@@ -277,17 +177,6 @@ export async function isIpRateLimited(ipAddress: string, threshold: number = 10,
  * Call this periodically to maintain audit log size
  */
 export async function cleanupOldAuditLogs(retentionDays: number = 90): Promise<number> {
-  if (!AppDataSource.isInitialized) {
-    await AppDataSource.initialize();
-  }
-
   const cutoffDate = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
-
-  const result = await AppDataSource.query(
-    'DELETE FROM document_access_logs WHERE created_at < @0',
-    [cutoffDate]
-  );
-
-  return result.rowsAffected || 0;
+  return QDocumentAccessLogs.deleteOldAuditLogs(cutoffDate);
 }
-

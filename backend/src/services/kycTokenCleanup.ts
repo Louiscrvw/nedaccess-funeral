@@ -84,6 +84,19 @@ export async function cleanupOldKycAndTokens(maxKycAgeDays: number = 90): Promis
       console.error('[CLEANUP] Failed to clean up expired tokens:', error);
     }
 
+    // Clean up expired SSO codes (safety sweep — codes are also deleted on consumption)
+    try {
+      const { ssoCodes: QSSOCodes } = await import('../queries');
+      const deletedSsoCodes = await QSSOCodes.deleteExpiredSSOCodes();
+      if (deletedSsoCodes > 0) {
+        console.log(`[CLEANUP] Deleted ${deletedSsoCodes} expired SSO codes`);
+      }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      result.errors.push({ type: 'sso_codes', error: errorMessage });
+      console.error('[CLEANUP] Failed to clean up expired SSO codes:', error);
+    }
+
     // Mark failed sessions that have been stuck in processing for too long (24 hours)
     try {
       const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);

@@ -1,0 +1,506 @@
+{
+  "info": {
+    "name": "NedAccess — Keycloak SSO",
+    "_postman_id": "nedaccess-keycloak-sso",
+    "description": "Tests the two-step Keycloak SSO handoff:\n1. Get a Keycloak access token (simulates what the PayToday app holds)\n2. POST the token to /auth/keycloak-sso → receive a redirect URL with a one-time code\n3. Extract the code and POST it to /auth/keycloak-callback → receive httpOnly session cookies\n\nRun the requests in order. The collection auto-extracts the code from the redirect URL so step 3 works immediately after step 2.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "BASE_URL",
+      "value": "http://localhost:3000",
+      "description": "NedAccess backend base URL (no trailing slash)"
+    },
+    {
+      "key": "KEYCLOAK_BASE_URL",
+      "value": "https://keycloak.example.com",
+      "description": "Keycloak server base URL (no trailing slash)"
+    },
+    {
+      "key": "KEYCLOAK_REALM",
+      "value": "paytoday",
+      "description": "Keycloak realm name"
+    },
+    {
+      "key": "KEYCLOAK_CLIENT_ID",
+      "value": "paytoday-mobile",
+      "description": "Keycloak client ID for the PayToday mobile app"
+    },
+    {
+      "key": "KEYCLOAK_CLIENT_SECRET",
+      "value": "",
+      "description": "Keycloak client secret (leave empty if client is public)"
+    },
+    {
+      "key": "TEST_USERNAME",
+      "value": "testuser@example.com",
+      "description": "PayToday test user email"
+    },
+    {
+      "key": "TEST_PASSWORD",
+      "value": "password",
+      "description": "PayToday test user password"
+    },
+    {
+      "key": "SSO_APP_KEY",
+      "value": "",
+      "description": "Value of KEYCLOAK_SSO_APP_KEY from the backend .env"
+    },
+    {
+      "key": "_keycloak_token",
+      "value": "",
+      "description": "Auto-populated by Step 1"
+    },
+    {
+      "key": "_sso_code",
+      "value": "",
+      "description": "Auto-extracted from the redirect URL by Step 2"
+    },
+    {
+      "key": "_redirect_path",
+      "value": "",
+      "description": "Auto-extracted from the redirect URL by Step 2"
+    }
+  ],
+  "item": [
+    {
+      "name": "Step 1 — Get Keycloak Token (ROPC)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "",
+              "const json = pm.response.json();",
+              "pm.test('Has access_token', () => pm.expect(json.access_token).to.be.a('string'));",
+              "",
+              "if (json.access_token) {",
+              "    pm.collectionVariables.set('_keycloak_token', json.access_token);",
+              "    console.log('✅ Keycloak token saved.');",
+              "    console.log('Token preview:', json.access_token.substring(0, 40) + '...');",
+              "    console.log('Expires in:', json.expires_in, 'seconds');",
+              "} else {",
+              "    console.error('❌ No access_token in response');",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "grant_type", "value": "password" },
+            { "key": "client_id", "value": "{{KEYCLOAK_CLIENT_ID}}" },
+            { "key": "client_secret", "value": "{{KEYCLOAK_CLIENT_SECRET}}" },
+            { "key": "scope", "value": "openid email profile" },
+            { "key": "username", "value": "{{TEST_USERNAME}}" },
+            { "key": "password", "value": "{{TEST_PASSWORD}}" }
+          ]
+        },
+        "url": {
+          "raw": "{{KEYCLOAK_BASE_URL}}/realms/{{KEYCLOAK_REALM}}/protocol/openid-connect/token",
+          "host": ["{{KEYCLOAK_BASE_URL}}"],
+          "path": ["realms", "{{KEYCLOAK_REALM}}", "protocol", "openid-connect", "token"]
+        },
+        "description": "Obtains a Keycloak access token via Resource Owner Password Credentials.\nThis simulates the token the PayToday mobile app already holds.\n\nNote: ROPC must be enabled on the Keycloak client for this to work.\nIn production the app obtains the token via its normal auth flow."
+      }
+    },
+    {
+      "name": "Step 2 — Initiate SSO (mobile app call)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "const token = pm.collectionVariables.get('_keycloak_token');",
+              "if (!token) {",
+              "    console.warn('⚠️  No Keycloak token found. Run Step 1 first.');",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "",
+              "const json = pm.response.json();",
+              "pm.test('success is true', () => pm.expect(json.success).to.be.true);",
+              "pm.test('redirectUrl is a string', () => pm.expect(json.redirectUrl).to.be.a('string'));",
+              "",
+              "if (json.redirectUrl) {",
+              "    try {",
+              "        const url = new URL(json.redirectUrl);",
+              "        const code = url.searchParams.get('code');",
+              "        const redirect = url.searchParams.get('redirect') || '/dashboard';",
+              "",
+              "        pm.test('Code is a UUID', () => {",
+              "            pm.expect(code).to.match(",
+              "                /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i",
+              "            );",
+              "        });",
+              "",
+              "        pm.collectionVariables.set('_sso_code', code);",
+              "        pm.collectionVariables.set('_redirect_path', redirect);",
+              "",
+              "        console.log('✅ SSO code extracted:', code);",
+              "        console.log('   Redirect path:', redirect);",
+              "        console.log('   Full redirect URL:', json.redirectUrl);",
+              "        console.log('⏰ You have 60 seconds to run Step 3.');",
+              "    } catch (e) {",
+              "        console.error('❌ Failed to parse redirectUrl:', e.message);",
+              "    }",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{_keycloak_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-App-Key",
+            "value": "{{SSO_APP_KEY}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"redirect\": \"/dashboard\"\n}",
+          "options": {
+            "raw": { "language": "json" }
+          }
+        },
+        "url": {
+          "raw": "{{BASE_URL}}/api/auth/keycloak-sso",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "auth", "keycloak-sso"]
+        },
+        "description": "Sends the Keycloak token to NedAccess.\nThe backend verifies the token via JWKS, finds or creates the local user,\nand returns a 60-second one-time redirect URL.\n\nThe test script auto-extracts the code into _sso_code.\nRun Step 3 within 60 seconds."
+      }
+    },
+    {
+      "name": "Step 3 — Exchange Code for Session (browser call)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "const code = pm.collectionVariables.get('_sso_code');",
+              "if (!code) {",
+              "    console.warn('⚠️  No SSO code found. Run Step 2 first.');",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "",
+              "const json = pm.response.json();",
+              "pm.test('success is true', () => pm.expect(json.success).to.be.true);",
+              "pm.test('user object present', () => pm.expect(json.user).to.be.an('object'));",
+              "pm.test('user has id', () => pm.expect(json.user.id).to.exist);",
+              "pm.test('user has email', () => pm.expect(json.user.email).to.be.a('string'));",
+              "pm.test('user has roles', () => pm.expect(json.user.roles).to.be.an('array'));",
+              "",
+              "if (json.user) {",
+              "    console.log('✅ SSO login successful!');",
+              "    console.log('   User ID:', json.user.id);",
+              "    console.log('   Email:', json.user.email);",
+              "    console.log('   Roles:', json.user.roles);",
+              "    console.log('   KYC status:', json.user.kycStatus);",
+              "    console.log('');",
+              "    console.log('🍪 Check the Cookies tab — accessToken and refreshToken should be set.');",
+              "}",
+              "",
+              "// Verify the code is now consumed (replay attempt should fail)",
+              "// This is verified by the \"Step 3b\" request below."
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"code\": \"{{_sso_code}}\"\n}",
+          "options": {
+            "raw": { "language": "json" }
+          }
+        },
+        "url": {
+          "raw": "{{BASE_URL}}/api/auth/keycloak-callback",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "auth", "keycloak-callback"]
+        },
+        "description": "Exchanges the one-time code for httpOnly session cookies.\nThis is what the /auth/sso frontend page does automatically in the browser.\n\nExpect: 200 with user object, plus Set-Cookie headers for accessToken and refreshToken.\n\nNote: In Postman, cookies are captured automatically if cookie jar is enabled.\nIn a real browser, credentials:include is required to store httpOnly cookies."
+      }
+    },
+    {
+      "name": "Step 3b — Replay Attack (code already consumed)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status 401 — code rejected', () => pm.response.to.have.status(401));",
+              "",
+              "const json = pm.response.json();",
+              "pm.test('Error is SSO_CODE_INVALID', () => {",
+              "    pm.expect(json.error).to.equal('SSO_CODE_INVALID');",
+              "});",
+              "",
+              "console.log('✅ Replay correctly rejected with SSO_CODE_INVALID');"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"code\": \"{{_sso_code}}\"\n}",
+          "options": {
+            "raw": { "language": "json" }
+          }
+        },
+        "url": {
+          "raw": "{{BASE_URL}}/api/auth/keycloak-callback",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "auth", "keycloak-callback"]
+        },
+        "description": "Replays the same code that was just consumed in Step 3.\nMust return 401 SSO_CODE_INVALID — single-use enforcement check."
+      }
+    },
+    {
+      "name": "Error — Missing X-App-Key",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status 401', () => pm.response.to.have.status(401));",
+              "const json = pm.response.json();",
+              "pm.test('Error is unauthorized', () => pm.expect(json.error).to.equal('unauthorized'));",
+              "console.log('✅ Correctly rejected missing App Key');"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{_keycloak_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"redirect\": \"/dashboard\"\n}",
+          "options": {
+            "raw": { "language": "json" }
+          }
+        },
+        "url": {
+          "raw": "{{BASE_URL}}/api/auth/keycloak-sso",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "auth", "keycloak-sso"]
+        },
+        "description": "Calls /keycloak-sso without the X-App-Key header.\nMust return 401 unauthorized."
+      }
+    },
+    {
+      "name": "Error — Wrong X-App-Key",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status 401', () => pm.response.to.have.status(401));",
+              "console.log('✅ Correctly rejected wrong App Key');"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{_keycloak_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-App-Key",
+            "value": "wrong-key-12345"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"redirect\": \"/dashboard\"\n}",
+          "options": {
+            "raw": { "language": "json" }
+          }
+        },
+        "url": {
+          "raw": "{{BASE_URL}}/api/auth/keycloak-sso",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "auth", "keycloak-sso"]
+        },
+        "description": "Sends a wrong X-App-Key. Must return 401."
+      }
+    },
+    {
+      "name": "Error — Disallowed redirect path",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "// Re-get a fresh token if needed — this step is standalone",
+              "const token = pm.collectionVariables.get('_keycloak_token');",
+              "if (!token) console.warn('⚠️  Run Step 1 first to get a token.');"
+            ],
+            "type": "text/javascript"
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "",
+              "const json = pm.response.json();",
+              "if (json.redirectUrl) {",
+              "    const url = new URL(json.redirectUrl);",
+              "    const redirect = url.searchParams.get('redirect');",
+              "    pm.test('Redirect falls back to /dashboard', () => {",
+              "        pm.expect(redirect).to.equal('/dashboard');",
+              "    });",
+              "    console.log('✅ Disallowed path silently fell back to /dashboard. Got:', redirect);",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{_keycloak_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-App-Key",
+            "value": "{{SSO_APP_KEY}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"redirect\": \"/admin/users\"\n}",
+          "options": {
+            "raw": { "language": "json" }
+          }
+        },
+        "url": {
+          "raw": "{{BASE_URL}}/api/auth/keycloak-sso",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "auth", "keycloak-sso"]
+        },
+        "description": "Sends a redirect path not in the allowlist (/admin/users).\nExpect: 200 but the redirect in the URL silently falls back to /dashboard."
+      }
+    },
+    {
+      "name": "Error — Invalid code format",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status 400', () => pm.response.to.have.status(400));",
+              "const json = pm.response.json();",
+              "pm.test('Error is invalid_code', () => pm.expect(json.error).to.equal('invalid_code'));",
+              "console.log('✅ Correctly rejected non-UUID code');"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"code\": \"not-a-valid-uuid\"\n}",
+          "options": {
+            "raw": { "language": "json" }
+          }
+        },
+        "url": {
+          "raw": "{{BASE_URL}}/api/auth/keycloak-callback",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "auth", "keycloak-callback"]
+        },
+        "description": "Sends a malformed (non-UUID) code to /keycloak-callback.\nMust return 400 invalid_code."
+      }
+    }
+  ]
+}

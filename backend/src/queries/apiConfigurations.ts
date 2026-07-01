@@ -1,6 +1,25 @@
 import { runQuery, withTransaction } from './base';
 import { sealSecret, openSecret } from '../services/secrets';
 
+/**
+ * Get active SFTP configuration by product key (product-specific first, then default)
+ */
+export async function getActiveSftpConfigByProductKey(productKey: string): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT TOP 1 * FROM sftp_configurations
+		 WHERE enabled = 1 AND (product_key = @0 OR product_key IS NULL)
+		 ORDER BY CASE WHEN product_key = @0 THEN 0 ELSE 1 END`,
+		[productKey]
+	);
+}
+
+/**
+ * Get SFTP configuration by ID
+ */
+export async function getSftpConfigById(configId: string | number): Promise<any[]> {
+	return runQuery<any[]>('SELECT TOP 1 * FROM sftp_configurations WHERE id = @0', [configId]);
+}
+
 export interface ApiConfigRow {
   id: number;
   service_key: string;

@@ -473,7 +473,7 @@ export function RequireAdminOrOps({ children }: PropsWithChildren) {
   const navigate = useNavigate();
   useEffect(() => {
     const roles = user?.roles || [];
-    const isAdminOrOps = roles.includes('admin') || roles.includes('ops');
+    const isAdminOrOps = roles.includes('admin') || roles.includes('super_admin') || roles.includes('ops');
     if (!user || !isAdminOrOps) {
       logger.auth('RequireAdminOrOps: redirecting to home - user not admin/ops', { userId: user?.id, roles: user?.roles });
       navigate('/');
@@ -481,7 +481,7 @@ export function RequireAdminOrOps({ children }: PropsWithChildren) {
   }, [user, navigate]);
   
   const roles = user?.roles || [];
-  const isAdminOrOps = roles.includes('admin') || roles.includes('ops');
+  const isAdminOrOps = roles.includes('admin') || roles.includes('super_admin') || roles.includes('ops');
   if (!user || !isAdminOrOps) {
     logger.debug('AUTH', 'RequireAdminOrOps: not rendering children - not admin/ops', { userId: user?.id, roles: user?.roles });
     return null;

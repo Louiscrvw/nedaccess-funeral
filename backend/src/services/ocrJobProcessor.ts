@@ -1,5 +1,5 @@
 import { Job } from 'bull';
-import { AppDataSource } from '../config/typeorm.ops';
+import { documentOcr as QDocumentOcr } from '../queries';
 import { processDocument, type OcrConfig } from './documentOcrService';
 import { audit } from './audit';
 import { isOcrEnabled } from './featureFlags';
@@ -26,7 +26,6 @@ export async function processOcrJob(job: Job<OcrJobData>): Promise<OcrJobResult>
   const { applicationDocumentId, docKey, mode, queries, isAgentDocument } = job.data;
   const t0 = Date.now();
 
-  // Check if OCR is enabled
   const ocrEnabled = await isOcrEnabled();
   if (!ocrEnabled) {
     console.log('[OCR Job] OCR disabled - job completed without processing');
@@ -39,19 +38,13 @@ export async function processOcrJob(job: Job<OcrJobData>): Promise<OcrJobResult>
     };
   }
 
-  // Determine the correct FK column based on document type
-  const fkColumn = isAgentDocument ? 'agent_application_document_id' : 'application_document_id';
-
   console.log('[OCR Job] Processing document ' + applicationDocumentId + ' (' + docKey + ') mode=' + mode + ' isAgent=' + !!isAgentDocument + ' attempt=' + (job.attemptsMade + 1));
 
   try {
     const ocrConfig: OcrConfig = { mode, ...(queries && { queries }) };
     await processDocument(applicationDocumentId, ocrConfig, isAgentDocument);
 
-    const statusResult = await AppDataSource.query(
-      `SELECT TOP 1 status FROM document_ocr WHERE ${fkColumn}=@0`,
-      [applicationDocumentId]
-    );
+    const statusResult = await QDocumentOcr.getDocumentOcrStatusByDocumentId(applicationDocumentId, !!isAgentDocument);
 
     const finalStatus = statusResult[0]?.status || 'COMPLETED';
     const durationMs = Date.now() - t0;
@@ -67,10 +60,7 @@ export async function processOcrJob(job: Job<OcrJobData>): Promise<OcrJobResult>
       throw error;
     }
 
-    await AppDataSource.query(
-      `UPDATE document_ocr SET status=@0, error_message=@1, processed_at=GETUTCDATE(), updated_at=GETUTCDATE() WHERE ${fkColumn}=@2 AND status != 'FAILED'`,
-      ['FAILED', error.message || 'Unknown error', applicationDocumentId]
-    );
+    await QDocumentOcr.updateDocumentOcrFailed(applicationDocumentId, !!isAgentDocument, error.message || 'Unknown error');
 
     return { status: 'FAILED', applicationDocumentId, mode, durationMs: Date.now() - t0, error: error.message };
   }
@@ -83,13 +73,11 @@ export function onOcrJobCompleted(job: Job<OcrJobData>, result: OcrJobResult): v
 export async function onOcrJobFailed(job: Job<OcrJobData>, err: Error): Promise<void> {
   console.error('[OCR Job] Job ' + job.id + ' failed after ' + job.attemptsMade + ' attempts:', err.message);
 
-  // Determine the correct FK column based on document type
-  const fkColumn = job.data.isAgentDocument ? 'agent_application_document_id' : 'application_document_id';
-
   try {
-    await AppDataSource.query(
-      `UPDATE document_ocr SET status=@0, error_message=@1, processed_at=GETUTCDATE(), updated_at=GETUTCDATE() WHERE ${fkColumn}=@2 AND status NOT IN ('COMPLETED', 'FAILED')`,
-      ['FAILED', 'Failed after ' + job.attemptsMade + ' attempts: ' + err.message, job.data.applicationDocumentId]
+    await QDocumentOcr.updateDocumentOcrFailedFinal(
+      job.data.applicationDocumentId,
+      !!job.data.isAgentDocument,
+      'Failed after ' + job.attemptsMade + ' attempts: ' + err.message
     );
 
     await audit({

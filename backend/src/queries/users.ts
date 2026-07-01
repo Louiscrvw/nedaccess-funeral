@@ -1274,6 +1274,72 @@ export async function checkEmailExistsExcludingUserId(email: string, excludeUser
 }
 
 /**
+ * Get a user restoration token record by token value
+ */
+export async function getRestorationToken(token: string): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT user_id, expires_at, used_at FROM user_restoration_tokens WHERE token = @0`,
+		[token]
+	);
+}
+
+/**
+ * Update user password and mark email as verified (used during account restoration)
+ */
+export async function updateUserPasswordAndVerify(userId: number | string, hashedPassword: string): Promise<void> {
+	await runQuery<any>(
+		`UPDATE users SET password = @0, email_verified_at = GETUTCDATE() WHERE id = @1`,
+		[hashedPassword, userId]
+	);
+}
+
+/**
+ * Mark a restoration token as used (stamp used_at)
+ */
+export async function markRestorationTokenUsed(token: string): Promise<void> {
+	await runQuery<any>(
+		`UPDATE user_restoration_tokens SET used_at = GETUTCDATE() WHERE token = @0`,
+		[token]
+	);
+}
+
+/**
+ * Get a user's deleted_at timestamp by email (used to check soft-deletion before login)
+ */
+export async function getUserDeletedAtByEmail(email: string): Promise<{ deleted_at: string | null }[]> {
+	return runQuery<any>(
+		`SELECT TOP 1 deleted_at FROM users WHERE email = @0`,
+		[email]
+	);
+}
+
+/**
+ * List soft-deleted users with their restoration history for admin view
+ */
+export async function listDeletedUsers(): Promise<any[]> {
+	return runQuery<any>(
+		`SELECT
+			u.id,
+			u.email as anonymized_email,
+			COALESCE(latest_dh.original_email, 'Unknown - deleted before restoration system') as original_email,
+			u.deleted_at,
+			latest_dh.deletion_reason,
+			latest_dh.restored_at,
+			latest_dh.new_user_id,
+			latest_dh.hard_deleted_at,
+			DATEDIFF(day, u.deleted_at, GETUTCDATE()) as days_since_deletion
+		FROM users u
+		LEFT JOIN (
+			SELECT *,
+				ROW_NUMBER() OVER (PARTITION BY deleted_user_id ORDER BY created_at DESC) as rn
+			FROM user_deletion_history
+		) latest_dh ON u.id = latest_dh.deleted_user_id AND latest_dh.rn = 1
+		WHERE u.deleted_at IS NOT NULL
+		ORDER BY u.deleted_at DESC`
+	);
+}
+
+/**
  * Update client fields (for agent client management)
  */
 export async function updateClientFields(userId: number | string, agentId: number | string, fields: {
@@ -1321,6 +1387,224 @@ export async function updateClientFields(userId: number | string, agentId: numbe
 	await runQuery<void>(
 		`UPDATE users SET ${updates.join(', ')} WHERE id = @${paramIndex} AND onboarded_by_agent_id = @${paramIndex + 1}`,
 		params
+	);
+}
+
+/**
+ * Check if a password matches a known common password
+ */
+export async function isCommonPassword(password: string): Promise<boolean> {
+	const rows = await runQuery<any>(
+		'SELECT TOP 1 id FROM common_passwords WHERE LOWER(password_text) = LOWER(@0)',
+		[password]
+	);
+	return rows.length > 0;
+}
+
+/**
+ * Get a user's deleted_at and disabled_at for account status checks (used in auth middleware)
+ */
+export async function getUserStatusById(userId: number | string): Promise<{ deleted_at: string | null; disabled_at: string | null }[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 deleted_at, disabled_at FROM users WHERE id = @0',
+		[userId]
+	);
+}
+
+/**
+ * Get a user's kyc_status (used in agent KYC bypass middleware)
+ */
+export async function getUserKycStatusById(userId: number | string): Promise<{ kyc_status: string }[]> {
+	return runQuery<any>(
+		'SELECT kyc_status FROM users WHERE id = @0',
+		[userId]
+	);
+}
+
+/**
+ * Get a user's cell_phone and kyc_status (used in profile policy middleware)
+ */
+export async function getUserCellPhoneAndKycStatus(userId: number | string): Promise<{ cell_phone: string | null; kyc_status: string }[]> {
+	return runQuery<any>(
+		'SELECT TOP 1 cell_phone, kyc_status FROM users WHERE id = @0',
+		[userId]
+	);
+}
+
+/**
+ * Get agent_number for a user (agent)
+ */
+export async function getAgentNumber(userId: number | string): Promise<any[]> {
+	return runQuery<any[]>('SELECT TOP 1 agent_number FROM users WHERE id = @0', [userId]);
+}
+
+/**
+ * Get agent client relationship record
+ */
+export async function getAgentClientRelationship(agentId: number, clientUserId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		'SELECT 1 FROM agent_clients WHERE agent_id = @0 AND client_user_id = @1',
+		[agentId, clientUserId]
+	);
+}
+
+/**
+ * Insert agent-client relationship
+ */
+export async function insertAgentClientRelationship(params: {
+	agentId: number;
+	clientUserId: number;
+	fullName: string;
+	email: string;
+	phone: string | null;
+}): Promise<void> {
+	await runQuery<any>(
+		`INSERT INTO agent_clients (agent_id, client_user_id, client_name, client_email, client_phone, created_at, updated_at)
+		 VALUES (@0, @1, @2, @3, @4, GETUTCDATE(), GETUTCDATE())`,
+		[params.agentId, params.clientUserId, params.fullName, params.email, params.phone]
+	);
+}
+
+/**
+ * Get client agents by client user ID
+ */
+export async function getClientAgentIds(clientUserId: number): Promise<any[]> {
+	return runQuery<any[]>('SELECT agent_id FROM agent_clients WHERE client_user_id = @0', [clientUserId]);
+}
+
+/**
+ * Get client user IDs for an agent
+ */
+export async function getAgentClientIds(agentId: number): Promise<any[]> {
+	return runQuery<any[]>('SELECT client_user_id FROM agent_clients WHERE agent_id = @0', [agentId]);
+}
+
+/**
+ * Get detailed agent-client relationships for an agent
+ */
+export async function getAgentClientDetails(agentId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT ac.id, ac.client_user_id, ac.client_name, ac.client_email, ac.client_phone,
+		        ac.notes, ac.created_at, u.first_name, u.last_name, u.email as user_email
+		 FROM agent_clients ac
+		 LEFT JOIN users u ON u.id = ac.client_user_id
+		 WHERE ac.agent_id = @0
+		 ORDER BY ac.created_at DESC`,
+		[agentId]
+	);
+}
+
+/**
+ * Get client user info for agent relationship creation
+ */
+export async function getUserForAgentClientRelationship(userId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT id, email, COALESCE(first_name + ' ' + last_name, email) as full_name, phone FROM users WHERE id = @0`,
+		[userId]
+	);
+}
+
+/**
+ * Get user deletion history record for a deleted user (no restore yet, no hard delete)
+ */
+export async function getUserDeletionHistory(deletedUserId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT * FROM user_deletion_history
+		 WHERE deleted_user_id = @0
+		 AND restored_at IS NULL
+		 AND hard_deleted_at IS NULL
+		 ORDER BY deleted_at DESC`,
+		[deletedUserId]
+	);
+}
+
+/**
+ * The agent's contact details (email, first_name, last_name) by application ID via created_by_agent_id
+ */
+export async function getAgentContactByApplicationId(applicationId: number | string): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT u.email, u.first_name, u.last_name FROM applications a JOIN users u ON u.id = a.created_by_agent_id WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get the user's contact details (email, first_name, last_name) by application ID via user_id
+ */
+export async function getUserContactByApplicationId(applicationId: number | string): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT u.email, u.first_name, u.last_name FROM applications a JOIN users u ON u.id = a.user_id WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+export async function getExpiredUsersForHardDeletion(): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT u.id, dh.id as deletion_history_id, dh.original_email
+		 FROM users u
+		 INNER JOIN user_deletion_history dh ON u.id = dh.deleted_user_id
+		 WHERE u.deleted_at IS NOT NULL
+		   AND dh.hard_deleted_at IS NULL
+		   AND DATEDIFF(day, dh.deleted_at, GETUTCDATE()) >= 180`
+	);
+}
+
+export async function hardDeleteUserById(userId: number | string, runner?: QueryRunner): Promise<void> {
+	await runQuery<any>('DELETE FROM users WHERE id = @0', [userId], runner);
+}
+
+export async function markUserHardDeleted(deletionHistoryId: number | string, runner?: QueryRunner): Promise<void> {
+	await runQuery<any>(
+		`UPDATE user_deletion_history SET hard_deleted_at = GETUTCDATE() WHERE id = @0`,
+		[deletionHistoryId],
+		runner
+	);
+}
+
+export async function insertRestoredUser(
+	email: string,
+	roles: string,
+	cellPhone: string | null,
+	runner?: QueryRunner
+): Promise<any[]> {
+	return runQuery<any[]>(
+		`DECLARE @OutputTable TABLE (id BIGINT);
+		 INSERT INTO users (email, roles, email_verified_at, cell_phone, created_at)
+		 OUTPUT INSERTED.id INTO @OutputTable
+		 VALUES (@0, @1, NULL, @2, GETUTCDATE());
+		 SELECT * FROM @OutputTable`,
+		[email, roles, cellPhone],
+		runner
+	);
+}
+
+export async function insertUserRestorationToken(
+	userId: number | string,
+	token: string,
+	expiresAt: Date,
+	runner?: QueryRunner
+): Promise<void> {
+	await runQuery<any>(
+		`INSERT INTO user_restoration_tokens (user_id, token, expires_at) VALUES (@0, @1, @2)`,
+		[userId, token, expiresAt],
+		runner
+	);
+}
+
+export async function updateDeletionHistoryRestored(
+	id: number | string,
+	restoredByUserId: number | string,
+	newUserId: number | string,
+	runner?: QueryRunner
+): Promise<void> {
+	await runQuery<any>(
+		`UPDATE user_deletion_history 
+		 SET restored_at = GETUTCDATE(),
+		     restored_by_user_id = @1,
+		     new_user_id = @2
+		 WHERE id = @0`,
+		[id, restoredByUserId, newUserId],
+		runner
 	);
 }
 

@@ -639,9 +639,9 @@ export function ApplicationReviewPage() {
                     onClick={() => {
                       setApprovalData({
                         approved_amount:  String(answersMap['admin_decision.approved_amount'] ?? ''),
-                        interest_rate:    String(answersMap['admin_decision.interest_rate'] ?? ''),
-                        loan_term_months: String(answersMap['admin_decision.loan_term_months'] ?? ''),
-                        monthly_payment:  String(answersMap['admin_decision.monthly_payment'] ?? ''),
+                        interest_rate:    String(answersMap['admin_decision.interest_rate'] ?? answersMap['admin_decision.approved_interest_rate'] ?? ''),
+                        loan_term_months: String(answersMap['admin_decision.loan_term_months'] ?? answersMap['admin_decision.approved_term_months'] ?? ''),
+                        monthly_payment:  String(answersMap['admin_decision.monthly_payment'] ?? answersMap['admin_decision.approved_monthly_instalment'] ?? ''),
                         notes:            String(answersMap['admin_decision.admin_notes'] ?? ''),
                         offer_expires_at: defaultExpiryDate(),
                       });
@@ -672,9 +672,9 @@ export function ApplicationReviewPage() {
                     onClick={() => {
                       setApprovalData({
                         approved_amount:  String(answersMap['admin_decision.approved_amount'] ?? ''),
-                        interest_rate:    String(answersMap['admin_decision.interest_rate'] ?? ''),
-                        loan_term_months: String(answersMap['admin_decision.loan_term_months'] ?? ''),
-                        monthly_payment:  String(answersMap['admin_decision.monthly_payment'] ?? ''),
+                        interest_rate:    String(answersMap['admin_decision.interest_rate'] ?? answersMap['admin_decision.approved_interest_rate'] ?? ''),
+                        loan_term_months: String(answersMap['admin_decision.loan_term_months'] ?? answersMap['admin_decision.approved_term_months'] ?? ''),
+                        monthly_payment:  String(answersMap['admin_decision.monthly_payment'] ?? answersMap['admin_decision.approved_monthly_instalment'] ?? ''),
                         notes:            String(answersMap['admin_decision.admin_notes'] ?? ''),
                         offer_expires_at: defaultExpiryDate(),
                       });

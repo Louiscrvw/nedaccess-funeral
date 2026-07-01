@@ -1,4 +1,5 @@
 import { AppDataSource } from '../config/typeorm.ops';
+import { users as QUsers } from '../queries';
 import { logger } from '../utils/logger';
 
 /**
@@ -18,15 +19,7 @@ export async function hardDeleteExpiredUsers(): Promise<{
       await connection.initialize();
     }
     
-    // Find users deleted more than 180 days ago
-    const expiredUsers = await connection.query(
-      `SELECT u.id, dh.id as deletion_history_id, dh.original_email
-       FROM users u
-       INNER JOIN user_deletion_history dh ON u.id = dh.deleted_user_id
-       WHERE u.deleted_at IS NOT NULL
-         AND dh.hard_deleted_at IS NULL
-         AND DATEDIFF(day, dh.deleted_at, GETUTCDATE()) >= 180`
-    );
+    const expiredUsers = await QUsers.getExpiredUsersForHardDeletion();
     
     logger.info(`[HARD_DELETE] Found ${expiredUsers.length} users eligible for hard deletion (180+ days old)`);
     
@@ -38,16 +31,8 @@ export async function hardDeleteExpiredUsers(): Promise<{
       try {
         logger.info(`[HARD_DELETE] Processing user ${user.id} (${user.original_email})`);
         
-        // 1. Delete user record completely
-        await queryRunner.query('DELETE FROM users WHERE id = @0', [user.id]);
-        
-        // 2. Mark deletion history as hard deleted (keep history for audit)
-        await queryRunner.query(
-          `UPDATE user_deletion_history 
-           SET hard_deleted_at = GETUTCDATE() 
-           WHERE id = @0`,
-          [user.deletion_history_id]
-        );
+        await QUsers.hardDeleteUserById(user.id, queryRunner);
+        await QUsers.markUserHardDeleted(user.deletion_history_id, queryRunner);
         
         await queryRunner.commitTransaction();
         deletedCount++;

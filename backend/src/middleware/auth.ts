@@ -1,12 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
 import { verifyAccessToken, verifyWithFallback } from '../services/jwt';
 import { logger } from '../utils/logger';
 import { isTokenRevoked } from '../services/tokenRevocation';
 import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 import { runWithActorContext } from '../utils/requestActorContext';
+import { users as QUsers, applications as QApplications, kycSessions as QKycSessions } from '../queries';
 
 const MOBILE_JWT_AUDIENCE = 'mobile_kyc';
 
@@ -87,13 +87,9 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       
       // SECURITY: Check if user account has been deleted or disabled
       try {
-        if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-        const userCheck = await AppDataSource.query(
-          'SELECT TOP 1 deleted_at, disabled_at FROM users WHERE id = @0',
-          [claims.sub]
-        );
+        const userCheck = await QUsers.getUserStatusById(claims.sub);
         
-        if (!userCheck || userCheck.length === 0 || userCheck[0].deleted_at !== null) {
+        if (!userCheck || userCheck.length === 0 || userCheck[0]?.deleted_at !== null) {
           logger.warn('Attempt to use token for deleted or non-existent user', { userId: claims.sub });
           return res.status(401).json({ 
             error: 'account_deleted',
@@ -101,7 +97,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
           });
         }
 
-        if (userCheck[0].disabled_at !== null) {
+        if (userCheck[0]?.disabled_at !== null) {
           logger.warn('Attempt to use token for disabled user', { userId: claims.sub });
           return res.status(401).json({
             error: 'account_disabled',
@@ -188,15 +184,8 @@ export function requireOwnerOrRole(role?: string) {
       const applicationId = req.params.applicationId || req.params.id;
       if (!applicationId) return res.status(400).json({ error: 'applicationId_required' });
 
-      if (!AppDataSource.isInitialized) {
-        await AppDataSource.initialize();
-      }
-
       // Check unified applications table - get user_id AND created_by_agent_id
-      const rows = await AppDataSource.query(
-        'SELECT TOP 1 user_id, created_by_agent_id FROM applications WHERE id = @0',
-        [applicationId]
-      );
+      const rows = await QApplications.getApplicationOwnership(Number(applicationId));
 
       if (!rows.length) {
         return res.status(404).json({ error: 'application_not_found' });
@@ -253,16 +242,9 @@ export function requireKycSessionOwner(role?: string) {
       const sessionId = req.params.id;
       if (!sessionId) return res.status(400).json({ error: 'sessionId_required' });
 
-      if (!AppDataSource.isInitialized) {
-        await AppDataSource.initialize();
-      }
-
-      const sess = await AppDataSource.query(
-        `SELECT TOP 1 user_id AS session_user_id FROM kyc_sessions WHERE id=@0`,
-        [sessionId]
-      );
+      const sess = await QKycSessions.getKycSessionWithUserId(Number(sessionId));
       if (!sess.length) return res.status(404).json({ error: 'session_not_found' });
-      const ownerId = sess[0].session_user_id as string;
+      const ownerId = sess[0].user_id as string;
       const isOwner = ownerId === req.user.id;
       // Check if user has the specified role, or is admin/ops (who can access all sessions)
       const userRoles = req.user.roles || [];

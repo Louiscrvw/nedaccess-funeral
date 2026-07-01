@@ -1,4 +1,4 @@
-import { AppDataSource } from '../config/typeorm.ops';
+import { orchestrators as QOrchestrators } from '../queries';
 
 /**
  * Context passed to orchestrator action methods
@@ -61,17 +61,7 @@ export abstract class BaseOrchestrator {
     isAgentApplication: boolean,
     updates: Record<string, any>
   ): Promise<void> {
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
-
-    const tableName = isAgentApplication ? 'agent_applications' : 'applications';
-
-    // Load existing metadata
-    const rows = await AppDataSource.query(
-      `SELECT api_metadata FROM ${tableName} WHERE id = @0`,
-      [applicationId]
-    );
+    const rows = await QOrchestrators.getApplicationApiMetadata(applicationId, isAgentApplication);
 
     if (rows.length === 0) {
       throw new Error(`Application ${applicationId} not found`);
@@ -80,11 +70,7 @@ export abstract class BaseOrchestrator {
     const existing = rows[0].api_metadata ? JSON.parse(rows[0].api_metadata) : {};
     const merged = { ...existing, ...updates };
 
-    // Save merged metadata
-    await AppDataSource.query(
-      `UPDATE ${tableName} SET api_metadata = @0 WHERE id = @1`,
-      [JSON.stringify(merged), applicationId]
-    );
+    await QOrchestrators.updateApplicationApiMetadata(applicationId, isAgentApplication, JSON.stringify(merged));
   }
 
   /**
@@ -98,16 +84,7 @@ export abstract class BaseOrchestrator {
     applicationId: number,
     isAgentApplication: boolean
   ): Promise<Record<string, any>> {
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
-
-    const tableName = isAgentApplication ? 'agent_applications' : 'applications';
-
-    const rows = await AppDataSource.query(
-      `SELECT api_metadata FROM ${tableName} WHERE id = @0`,
-      [applicationId]
-    );
+    const rows = await QOrchestrators.getApplicationApiMetadata(applicationId, isAgentApplication);
 
     if (rows.length === 0) {
       throw new Error(`Application ${applicationId} not found`);

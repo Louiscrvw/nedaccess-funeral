@@ -490,3 +490,106 @@ export async function markBatchSftpExportFailed(params: {
 		 WHERE id = @1`;
 	await runQuery<void>(sql, [params.errorMessage.slice(0, 4000), params.exportId]);
 }
+
+/**
+ * Recover orphaned per-application UPLOADING exports stuck due to server restart
+ */
+export async function recoverOrphanedUploadingExports(): Promise<void> {
+	await runQuery<void>(
+		`UPDATE sftp_exports
+		 SET status = 'RETRYING',
+		     next_retry_at = GETUTCDATE(),
+		     updated_at    = GETUTCDATE()
+		 WHERE status = 'UPLOADING'
+		   AND application_id IS NOT NULL
+		   AND last_attempt_at < DATEADD(MINUTE, -10, GETUTCDATE())`
+	);
+}
+
+/**
+ * Mark orphaned batch UPLOADING exports as FAILED
+ */
+export async function markOrphanedBatchUploadingFailed(): Promise<void> {
+	await runQuery<void>(
+		`UPDATE sftp_exports
+		 SET status        = 'FAILED',
+		     error_message = 'Orphaned: server restarted mid-upload (batch export cannot be retried by retry worker)',
+		     updated_at    = GETUTCDATE()
+		 WHERE status = 'UPLOADING'
+		   AND is_batch = 1`
+	);
+}
+
+/**
+ * Mark batch RETRYING exports as FAILED (batch exports cannot be auto-retried)
+ */
+export async function markOrphanedBatchRetryingFailed(): Promise<void> {
+	await runQuery<void>(
+		`UPDATE sftp_exports
+		 SET status        = 'FAILED',
+		     error_message = COALESCE(error_message, 'Upload failed (batch export cannot be auto-retried; use Run Now on the schedule)'),
+		     updated_at    = GETUTCDATE()
+		 WHERE status = 'RETRYING'
+		   AND is_batch = 1`
+	);
+}
+
+/**
+ * Get per-application exports ready for retry
+ */
+export async function getPendingRetryExports(): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT id, application_id, attempt_count, max_attempts 
+		 FROM sftp_exports 
+		 WHERE status = 'RETRYING'
+		   AND application_id IS NOT NULL
+		   AND next_retry_at <= GETUTCDATE()`
+	);
+}
+
+/**
+ * Update SFTP export to UPLOADING status for retry
+ */
+export async function markSftpExportAsUploading(exportId: number | string): Promise<void> {
+	await runQuery<void>(
+		`UPDATE sftp_exports 
+		 SET status = 'UPLOADING', last_attempt_at = GETUTCDATE(), updated_at = GETUTCDATE()
+		 WHERE id = @0`,
+		[exportId]
+	);
+}
+
+/**
+ * Reset a stuck UPLOADING export back to RETRYING after a failed retry attempt
+ */
+export async function resetStuckUploadingToRetrying(exportId: number | string, errorMessage: string): Promise<void> {
+	await runQuery<void>(
+		`UPDATE sftp_exports
+		 SET status        = 'RETRYING',
+		     next_retry_at = DATEADD(MINUTE, 10, GETUTCDATE()),
+		     error_message = @0,
+		     updated_at    = GETUTCDATE()
+		 WHERE id = @1 AND status = 'UPLOADING'`,
+		[errorMessage.slice(0, 4000), exportId]
+	);
+}
+
+/**
+ * Get failed exports that need failure notification emails
+ */
+export async function getFailedExportsForNotification(): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT e.id, e.application_id, e.product_key, e.error_message, 
+		        e.attempt_count, e.last_attempt_at, c.failure_notification_email
+		 FROM sftp_exports e
+		 LEFT JOIN sftp_configurations c ON e.sftp_config_id = c.id
+		 WHERE e.status = 'FAILED' AND e.notification_sent = 0`
+	);
+}
+
+/**
+ * Mark SFTP export notification as sent
+ */
+export async function markSftpExportNotificationSentById(exportId: number | string): Promise<void> {
+	await runQuery<void>(`UPDATE sftp_exports SET notification_sent = 1 WHERE id = @0`, [exportId]);
+}

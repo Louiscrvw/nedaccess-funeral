@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
-import { AppDataSource } from '../config/typeorm.ops';
 import { logger } from '../utils/logger';
+import { applications as QApplications, forms as QForms } from '../queries';
 
 interface FieldDefinition {
   key: string;
@@ -96,13 +96,8 @@ export const validateAnswersAgainstSchema = async (
 
   try {
     // Load form schema from database
-    const [formDef] = await AppDataSource.query(
-      `SELECT fd.id, fd.json_schema 
-       FROM form_definitions fd
-       WHERE fd.product_id = @0 AND fd.is_active = 1
-       ORDER BY fd.created_at DESC`,
-      [productId]
-    );
+    const formDefRows = await QForms.getActiveFormByProductId(Number(productId));
+    const [formDef] = formDefRows;
 
     if (!formDef) {
       return res.status(400).json({ error: 'no_active_form_definition' });
@@ -239,33 +234,23 @@ export const validateEditAnswersRequest = async (
       return res.status(400).json({ error: 'invalid_application_id' });
     }
 
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
     // Get product_id from unified applications table
-    const app = await AppDataSource.query(
-      'SELECT TOP 1 product_id FROM applications WHERE id=@0',
-      [applicationId]
-    );
+    const appRows = await QApplications.getApplicationProductInfo(applicationId);
 
-    if (app.length === 0) {
+    if (appRows.length === 0) {
       return res.status(404).json({ error: 'application_not_found' });
     }
-    
-    const productId = app[0].product_id;
+
+    const productId = appRows[0].product_id;
 
     // Get active form definition for this product
-    const formDef = await AppDataSource.query(
-      `SELECT TOP 1 json_schema FROM form_definitions 
-       WHERE product_id=@0 AND is_active=1 
-       ORDER BY created_at DESC`,
-      [productId]
-    );
+    const formRows = await QForms.getActiveFormByProductId(Number(productId));
 
-    if (!formDef || formDef.length === 0) {
+    if (!formRows || formRows.length === 0) {
       return res.status(400).json({ error: 'no_active_form_definition' });
     }
 
-    const schema = JSON.parse(formDef[0].json_schema);
+    const schema = JSON.parse(formRows[0].json_schema);
     const validKeys = extractValidFieldKeys(schema.sections || []);
 
     // Validate that all edit keys exist in schema OR are system fields

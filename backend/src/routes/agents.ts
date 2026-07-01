@@ -15,6 +15,7 @@ import {
 	applicationSections as QApplicationSections,
 	dashboard as QDashboard,
 	identities as QIdentities,
+	systemSettings as QSystemSettings,
 } from '../queries';
 
 const router = Router();
@@ -53,6 +54,19 @@ router.get('/forms', requireAuth, requireRole('agent', 'admin'), async (req, res
   } catch (err) {
     console.error('Error fetching forms:', err);
     return res.status(500).json({ error: 'forms_fetch_failed' });
+  }
+});
+
+// GET /agents/forms/financial-config - Financial configuration for form calculations (prime rate etc.)
+// NOTE: Must be registered BEFORE /forms/:productKey to prevent the wildcard from swallowing the literal path.
+router.get('/forms/financial-config', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
+  try {
+    const primeSetting = await QSystemSettings.getSystemSetting('prime_rate');
+    const primeRate = primeSetting ? parseFloat(primeSetting.setting_value ?? '11.25') : 11.25;
+    return res.json({ prime_rate: primeRate });
+  } catch (err) {
+    console.error('Error fetching financial config:', err);
+    return res.json({ prime_rate: 11.25 });
   }
 });
 

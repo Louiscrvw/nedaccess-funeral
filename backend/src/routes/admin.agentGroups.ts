@@ -137,14 +137,16 @@ router.put('/groups/:id/products', requireGroupMgmt, async (req, res) => {
 const membersQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   size: z.coerce.number().int().min(1).max(100).default(25),
+  search: z.string().max(200).optional(),
 });
 
-/** GET /admin/groups/:id/members — paginated agent list */
+/** GET /admin/groups/:id/members — paginated agent list, optional ?search= filter */
 router.get('/groups/:id/members', async (req, res) => {
   const groupId = String(req.params.id);
   const qs = membersQuerySchema.safeParse(req.query);
   const page = qs.success ? qs.data.page : 1;
   const size = qs.success ? qs.data.size : 25;
+  const search = qs.success ? qs.data.search : undefined;
   const offset = (page - 1) * size;
 
   try {
@@ -152,14 +154,32 @@ router.get('/groups/:id/members', async (req, res) => {
     if (!existing.length) return res.status(404).json({ error: 'group_not_found' });
 
     const [members, total] = await Promise.all([
-      QAgentGroups.getGroupMembers(groupId, offset, size),
-      QAgentGroups.countGroupMembers(groupId),
+      QAgentGroups.getGroupMembers(groupId, offset, size, search),
+      QAgentGroups.countGroupMembers(groupId, search),
     ]);
 
     return res.json({ members, total, page, size });
   } catch (err) {
     console.error('[admin.agentGroups] getMembers failed:', err);
     return res.status(500).json({ error: 'members_fetch_failed' });
+  }
+});
+
+const agentSearchQuerySchema = z.object({
+  q: z.string().min(3).max(200),
+});
+
+/** GET /admin/agents/search?q= — search all users by email for the add-member picker */
+router.get('/agents/search', async (req, res) => {
+  const qs = agentSearchQuerySchema.safeParse(req.query);
+  if (!qs.success) return res.status(400).json({ error: 'invalid_query', details: qs.error.format() });
+
+  try {
+    const users = await QAgentGroups.searchAgentUsers(qs.data.q);
+    return res.json({ users });
+  } catch (err) {
+    console.error('[admin.agentGroups] agentSearch failed:', err);
+    return res.status(500).json({ error: 'agent_search_failed' });
   }
 });
 

@@ -37,9 +37,10 @@ import {
 	employmentDetails as QEmploymentDetails,
 	userProductAccess as QUserProductAccess,
 	agentProfiles as QAgentProfiles,
-	adminCapabilities as QAdminCapabilities
+	adminCapabilities as QAdminCapabilities,
+	workflow as QWorkflow,
 } from '../queries';
-import { runQuery, withTransaction } from '../queries/base';
+import { withTransaction } from '../queries/base';
 
 const router = Router();
 
@@ -1312,16 +1313,11 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
     // Persist decline reason when credit is declined
     if (transition.to === 'CREDIT_DECLINED' && body.data.notes) {
       try {
-        await runQuery('UPDATE applications SET rejection_reason = @0 WHERE id = @1',
-          [body.data.notes, params.data.id]);
-        await runQuery(
-          `MERGE application_answers AS target
-           USING (SELECT @0 AS application_id, @1 AS field_key, @2 AS field_value) AS source
-           ON target.application_id = source.application_id AND target.field_key = source.field_key
-           WHEN MATCHED THEN UPDATE SET field_value = source.field_value, updated_at = GETDATE()
-           WHEN NOT MATCHED THEN INSERT (application_id, field_key, field_value, created_at, updated_at)
-             VALUES (source.application_id, source.field_key, source.field_value, GETDATE(), GETDATE());`,
-          [params.data.id, 'admin_decision.rejection_reason', JSON.stringify(body.data.notes)]
+        await QApplications.updateApplicationRejectionReason(params.data.id, body.data.notes);
+        await QApplicationAnswers.upsertApplicationAnswer(
+          params.data.id,
+          'admin_decision.rejection_reason',
+          JSON.stringify(body.data.notes)
         );
       } catch (declineErr) {
         logger.warn('Could not persist decline reason', { err: declineErr });
@@ -1814,26 +1810,7 @@ router.get('/deleted-users', requireAuth, requireRole('admin'), async (req, res)
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     
-    const deletedUsers = await AppDataSource.query(
-      `SELECT 
-        u.id,
-        u.email as anonymized_email,
-        COALESCE(latest_dh.original_email, 'Unknown - deleted before restoration system') as original_email,
-        u.deleted_at,
-        latest_dh.deletion_reason,
-        latest_dh.restored_at,
-        latest_dh.new_user_id,
-        latest_dh.hard_deleted_at,
-        DATEDIFF(day, u.deleted_at, GETUTCDATE()) as days_since_deletion
-       FROM users u
-       LEFT JOIN (
-         SELECT *,
-           ROW_NUMBER() OVER (PARTITION BY deleted_user_id ORDER BY created_at DESC) as rn
-         FROM user_deletion_history
-       ) latest_dh ON u.id = latest_dh.deleted_user_id AND latest_dh.rn = 1
-       WHERE u.deleted_at IS NOT NULL
-       ORDER BY u.deleted_at DESC`
-    );
+    const deletedUsers = await QUsers.listDeletedUsers();
     
     res.json({ deletedUsers });
   } catch (error) {
@@ -2273,22 +2250,17 @@ router.post('/applications/:id/retry-ocr', requireAuth, requireRole('admin', 'op
     }
     
     // 6. Get current workflow state
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const workflowRows = await AppDataSource.query(
-      `SELECT current_state FROM workflow_instances WHERE application_id=@0`,
-      [applicationId]
-    );
-    
-    const currentState = workflowRows.length > 0 ? workflowRows[0].current_state : 'SUBMITTED';
+    const workflowRows = await QWorkflow.getWorkflowCurrentStateByApplicationId(applicationId);
+    const currentState: string = workflowRows[0]?.current_state ?? 'SUBMITTED';
     logger.debug('OCR retry current workflow state', { currentState, applicationId, userId: req.user?.id });
-    
+
     // 7. Clear existing OCR results if requested
     let clearStats = { ocrCleared: 0, verificationsCleared: 0 };
     if (clearExisting) {
       const { clearExistingOcrResults } = await import('../services/documentOcrService');
       clearStats = await clearExistingOcrResults(applicationId, docKeys);
     }
-    
+
     // 8. Trigger OCR processing (force all documents for manual retry)
     const { triggerDocumentOcr } = await import('../services/documentOcrTrigger');
     await triggerDocumentOcr(applicationId, currentState, true);
@@ -2353,13 +2325,8 @@ router.post('/applications/:id/override-verification', requireAuth, requireRole(
     }
     
     // Check if application is in PENDING_CORRECTION state
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    const workflowRows = await AppDataSource.query(
-      `SELECT current_state FROM workflow_instances WHERE application_id=@0`,
-      [applicationId]
-    );
-    
-    const currentState = workflowRows.length > 0 ? workflowRows[0].current_state : null;
+    const workflowRows = await QWorkflow.getWorkflowCurrentStateByApplicationId(applicationId);
+    const currentState: string | null = workflowRows[0]?.current_state ?? null;
     
     if (currentState !== 'PENDING_CORRECTION') {
       return res.status(400).json({ 
@@ -2373,10 +2340,7 @@ router.post('/applications/:id/override-verification', requireAuth, requireRole(
     await upsertApplicationAnswer(applicationId, 'verification.status', 'OVERRIDDEN');
     
     // Get product key for workflow transition
-    const productQuery = await AppDataSource.query(
-      'SELECT p.key_slug FROM products p JOIN applications a ON a.product_id = p.id WHERE a.id = @0',
-      [applicationId]
-    );
+    const productQuery = await QApplications.getApplicationProductKeySlug(applicationId);
     const productKey = productQuery[0]?.key_slug || 'personal_loan';
     
     // Transition to UNDER_REVIEW
@@ -3349,33 +3313,11 @@ router.patch('/products/:id/visibility', requireAuth, requireRole('admin', 'ops'
     }
     
     const { target_audience, show_in_listing, is_active } = parsed.data;
-    
-    // Build UPDATE query dynamically
-    const updates: string[] = ['target_audience = @0'];
-    const params: any[] = [target_audience];
-    let paramIndex = 1;
-    
-    if (show_in_listing !== undefined) {
-      updates.push(`show_in_listing = @${paramIndex}`);
-      params.push(show_in_listing ? 1 : 0);
-      paramIndex++;
-    }
-    
-    if (is_active !== undefined) {
-      updates.push(`is_active = @${paramIndex}`);
-      params.push(is_active ? 1 : 0);
-      paramIndex++;
-    }
-    
-    updates.push('updated_at = GETUTCDATE()');
-    params.push(productId);
-    
-    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-    
-    await AppDataSource.query(
-      `UPDATE products SET ${updates.join(', ')} WHERE id = @${paramIndex}`,
-      params
-    );
+
+    const visibilityFields: Parameters<typeof QProducts.updateProductVisibility>[1] = { targetAudience: target_audience };
+    if (show_in_listing !== undefined) visibilityFields.showInListing = show_in_listing;
+    if (is_active !== undefined) visibilityFields.isActive = is_active;
+    await QProducts.updateProductVisibility(productId, visibilityFields);
     
     // Audit log
     await audit({

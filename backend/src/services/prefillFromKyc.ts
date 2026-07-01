@@ -1,5 +1,5 @@
-import { AppDataSource } from '../config/typeorm.ops';
 import type { FormJson, Field, Section } from '../types/form';
+import { applications as QApplications, identities as QIdentities, contactDetails as QContactDetails, addresses as QAddresses, employmentDetails as QEmploymentDetails, users as QUsers, applicationAnswers as QApplicationAnswers } from '../queries';
 
 function flattenPrefillTargets(form: FormJson): Array<{ path: string; sourceKey: string; fieldType?: string }> {
   const targets: Array<{ path: string; sourceKey: string; fieldType?: string }> = [];
@@ -17,63 +17,29 @@ function flattenPrefillTargets(form: FormJson): Array<{ path: string; sourceKey:
 }
 
 export async function prefillFromKyc(applicationId: number, form: FormJson) {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
   // Get application to find user_id and agent info
-  const appRows = await AppDataSource.query(
-    `SELECT TOP 1 a.user_id, u.onboarded_by_agent_id
-     FROM applications a
-     JOIN users u ON u.id = a.user_id
-     WHERE a.id=@0`,
-    [applicationId]
-  );
+  const appRows = await QApplications.getApplicationUserForPrefill(applicationId);
   if (!appRows.length) return { updated: [] as string[] };
   const userId = appRows[0].user_id;
   const agentId = appRows[0].onboarded_by_agent_id;
 
   // Get identity from normalized table
-  const ident = await AppDataSource.query(
-    `SELECT title, first_name, middle_name, last_name, date_of_birth, sex, 
-            nationality, place_of_birth, country_of_birth, residence_status,
-            id_type, id_number, passport_issue_date, passport_expiry_date,
-            passport_issue_place, passport_issue_country
-     FROM identities WHERE user_id=@0`,
-    [userId]
-  );
+  const ident = await QIdentities.getIdentityForPrefill(userId);
 
   // Get contact details
-  const contact = await AppDataSource.query(
-    `SELECT mobile_country_code, mobile_number, email,
-            allow_email, allow_sms, allow_phone, allow_direct_mail
-     FROM contact_details WHERE user_id=@0`,
-    [userId]
-  );
+  const contact = await QContactDetails.getContactDetailsForPrefill(userId);
 
   // Get addresses (both postal and residential)
-  const addresses = await AppDataSource.query(
-    `SELECT address_type, unit_number, building_name, street_number, street_name,
-            address_line_1, address_line_2, suburb, city, region, postal_code, country, is_primary
-     FROM addresses WHERE user_id=@0`,
-    [userId]
-  );
+  const addresses = await QAddresses.getAddressesForPrefill(userId);
 
   // Get employment details
-  const employment = await AppDataSource.query(
-    `SELECT employment_status, occupation, employer_name, income_frequency,
-            total_monthly_income, married_in_community_of_property,
-            srcfunds_salary, srcfunds_business, srcfunds_investment, srcfunds_pension,
-            srcfunds_other, srcfunds_other_description
-     FROM employment_details WHERE user_id=@0`,
-    [userId]
-  );
+  const employmentRow = await QEmploymentDetails.getEmploymentDetailsByUserId(Number(userId));
+  const employment = employmentRow ? [employmentRow] : [];
 
   // Get agent details if this application was created by an agent
   let agentNumber = null;
   if (agentId) {
-    const agentRows = await AppDataSource.query(
-      'SELECT TOP 1 agent_number FROM users WHERE id=@0',
-      [agentId]
-    );
+    const agentRows = await QUsers.getAgentNumber(agentId);
     if (agentRows.length && agentRows[0].agent_number) {
       agentNumber = agentRows[0].agent_number;
     }
@@ -122,8 +88,8 @@ export async function prefillFromKyc(applicationId: number, form: FormJson) {
   }
 
   // Address fields (separate postal and residential)
-  const postalAddr = addresses.find((a: any) => a.address_type === 'POSTAL');
-  const residentialAddr = addresses.find((a: any) => a.address_type === 'RESIDENTIAL');
+  const postalAddr = (addresses as any[]).find((a: any) => a.address_type === 'POSTAL');
+  const residentialAddr = (addresses as any[]).find((a: any) => a.address_type === 'RESIDENTIAL');
 
   if (postalAddr) {
     srcMap['addresses.postal.address_line_1'] = postalAddr.address_line_1 ?? null;
@@ -149,7 +115,7 @@ export async function prefillFromKyc(applicationId: number, form: FormJson) {
 
   // Employment fields
   if (employment.length > 0) {
-    const emp = employment[0];
+    const emp = employment[0]!;
     srcMap['employment.employment_status'] = emp.employment_status ?? null;
     srcMap['employment.occupation'] = emp.occupation ?? null;
     srcMap['employment.employer_name'] = emp.employer_name ?? null;
@@ -193,25 +159,10 @@ export async function prefillFromKyc(applicationId: number, form: FormJson) {
   }
   if (!updates.length) return { updated: [] as string[] };
 
-  const qr = AppDataSource.createQueryRunner();
-  await qr.connect();
-  await qr.startTransaction();
-  try {
-    for (const u of updates) {
-      const exists = await qr.query('SELECT TOP 1 1 FROM application_answers WHERE application_id=@0 AND field_key=@1', [applicationId, u.key]);
-      const val = JSON.stringify(u.value);
-      if (exists && exists.length) {
-        await qr.query('UPDATE application_answers SET field_value=@2, updated_at=GETUTCDATE() WHERE application_id=@0 AND field_key=@1', [applicationId, u.key, val]);
-      } else {
-        await qr.query('INSERT INTO application_answers (application_id, field_key, field_value) VALUES (@0, @1, @2)', [applicationId, u.key, val]);
-      }
-    }
-    await qr.commitTransaction();
-  } catch (e) {
-    await qr.rollbackTransaction();
-    throw e;
-  } finally {
-    await qr.release();
-  }
+  await QApplicationAnswers.bulkUpsertApplicationAnswers(
+    applicationId,
+    updates.map((u) => ({ key: u.key, value: JSON.stringify(u.value) }))
+  );
+
   return { updated: updates.map((u) => u.key) };
 }

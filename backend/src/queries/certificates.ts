@@ -30,6 +30,23 @@ export async function getCertificateForVerification(certificateId: string): Prom
 }
 
 /**
+ * Insert a certificate registry record
+ */
+export async function insertCertificateRegistry(params: {
+  certificateId: string;
+  userId: string | number;
+  kycSessionId: number;
+  signatureHash: string;
+  validUntil: Date;
+}): Promise<void> {
+  await runQuery<any>(
+    `INSERT INTO certificate_registry (certificate_id, user_id, kyc_session_id, signature_hash, issued_at, valid_until)
+     VALUES (@0, @1, @2, @3, GETUTCDATE(), @4)`,
+    [params.certificateId, params.userId, params.kycSessionId, params.signatureHash, params.validUntil]
+  );
+}
+
+/**
  * Get KYC certificate document for a user
  * @param userId - The user ID
  * @returns Latest KYC certificate document

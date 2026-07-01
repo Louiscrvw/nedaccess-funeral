@@ -1,4 +1,4 @@
-import { AppDataSource } from '../config/typeorm.ops';
+import { dropdownValues as QDropdownValues } from '../queries';
 
 /**
  * Dropdown Validation Service
@@ -33,15 +33,7 @@ export async function validateDropdownValue(
 
   // Fetch from database
   try {
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
-
-    const rows = await AppDataSource.query(
-      'SELECT value FROM dropdown_values WHERE category=@0 AND is_active=1',
-      [category]
-    );
-
+    const rows = await QDropdownValues.getDropdownValuesByCategory(category);
     const validValues = new Set<string>(rows.map((r: any) => String(r.value || '')));
 
     // Cache the results
@@ -97,15 +89,7 @@ export async function getValidDropdownValues(category: string): Promise<string[]
   }
 
   try {
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
-
-    const rows = await AppDataSource.query(
-      'SELECT value FROM dropdown_values WHERE category=@0 AND is_active=1 ORDER BY sort_order',
-      [category]
-    );
-
+    const rows = await QDropdownValues.getDropdownValuesByCategory(category);
     const validValues = new Set<string>(rows.map((r: any) => String(r.value || '')));
 
     cache.set(cacheKey, {

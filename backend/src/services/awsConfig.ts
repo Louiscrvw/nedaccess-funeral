@@ -1,4 +1,4 @@
-import { AppDataSource } from '../config/typeorm.ops';
+import { awsConfig as QAwsConfig } from '../queries';
 import { env } from '../config/env';
 
 export interface ConfigEntry {
@@ -64,14 +64,8 @@ export async function getAwsConfig(key: string, defaultValue?: any): Promise<any
 
   try {
     // Try to load from database
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
-
-    const rows = await AppDataSource.query(
-      'SELECT TOP 1 config_value, value_type, is_sensitive FROM aws_config WHERE config_key=@0',
-      [key]
-    );
+    const row = await QAwsConfig.getAwsConfig(key);
+    const rows = row ? [row] : [];
 
     if (rows.length > 0) {
       let rawValue = rows[0].config_value;
@@ -130,10 +124,6 @@ export async function getAwsConfig(key: string, defaultValue?: any): Promise<any
  * @param updatedBy - User ID who updated the config
  */
 export async function setAwsConfig(key: string, value: any, updatedBy: string): Promise<void> {
-  if (!AppDataSource.isInitialized) {
-    await AppDataSource.initialize();
-  }
-
   // Determine value type
   let valueType: 'string' | 'number' | 'boolean' | 'json' = 'string';
   let stringValue: string;
@@ -152,26 +142,12 @@ export async function setAwsConfig(key: string, value: any, updatedBy: string): 
   }
 
   // Check if key exists
-  const existing = await AppDataSource.query(
-    'SELECT TOP 1 id FROM aws_config WHERE config_key=@0',
-    [key]
-  );
+  const existing = await QAwsConfig.checkAwsConfigExists(key);
 
   if (existing.length > 0) {
-    // Update existing
-    await AppDataSource.query(
-      `UPDATE aws_config 
-       SET config_value=@0, value_type=@1, updated_by=@2, updated_at=GETUTCDATE() 
-       WHERE config_key=@3`,
-      [stringValue, valueType, updatedBy, key]
-    );
+    await QAwsConfig.setAwsConfigValue(key, stringValue, valueType, updatedBy);
   } else {
-    // Insert new
-    await AppDataSource.query(
-      `INSERT INTO aws_config (config_key, config_value, value_type, updated_by, created_at, updated_at)
-       VALUES (@0, @1, @2, @3, GETUTCDATE(), GETUTCDATE())`,
-      [key, stringValue, valueType, updatedBy]
-    );
+    await QAwsConfig.insertSimpleAwsConfig(key, stringValue, valueType, updatedBy);
   }
 
   // Clear cache for this key
@@ -187,16 +163,7 @@ export async function setAwsConfig(key: string, value: any, updatedBy: string): 
  * @returns Array of config entries
  */
 export async function getAllAwsConfig(category?: string): Promise<ConfigEntry[]> {
-  if (!AppDataSource.isInitialized) {
-    await AppDataSource.initialize();
-  }
-
-  const query = category
-    ? 'SELECT config_key, config_value, value_type, description, is_sensitive, category, updated_by, updated_at FROM aws_config WHERE category=@0 ORDER BY category, config_key'
-    : 'SELECT config_key, config_value, value_type, description, is_sensitive, category, updated_by, updated_at FROM aws_config ORDER BY category, config_key';
-
-  const params = category ? [category] : [];
-  const rows = await AppDataSource.query(query, params);
+  const rows = await QAwsConfig.listAwsConfig(category);
 
   return rows.map((row: any) => ({
     key: row.config_key,

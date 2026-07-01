@@ -52,7 +52,7 @@ router.post('/applications/:id/payslip/analyze', requireAuth, idempotency(), asy
         const result = await pollQueriesResult(jobId);
         if (result.status !== 'SUCCEEDED') throw new Error('textract_queries_failed');
         const answers = extractQueryAnswers(result.blocks);
-        const toText = (k: string) => (answers[k]?.text || '').trim();
+        const toText = (k: string) => (answers[k]?.winner?.text || '').trim();
         fields = {
           employer: toText('employer') || undefined,
           employeeName: toText('employeeName') || undefined,

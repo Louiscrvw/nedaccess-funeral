@@ -380,6 +380,38 @@ export async function checkAgentFormDefinitionExists(formId: number | string): P
 }
 
 /**
+ * Fetch raw json_schema by product key (with optional version filter)
+ */
+export async function fetchFormJsonByProductKey(productKey: string, version?: number): Promise<any[]> {
+	const params: any[] = [productKey];
+	let sql = `SELECT TOP 1 fd.json_schema FROM form_definitions fd JOIN products p ON p.id = fd.product_id WHERE p.key_slug = @0`;
+	if (typeof version === 'number') {
+		sql += ' AND fd.version = @1';
+		params.push(version);
+	} else {
+		sql += ' AND fd.is_active = 1';
+	}
+	sql += ' ORDER BY fd.version DESC';
+	return runQuery<any[]>(sql, params);
+}
+
+/**
+ * Fetch raw json_schema by product ID (with optional version filter)
+ */
+export async function fetchFormJsonByProductId(productId: number, version?: number): Promise<any[]> {
+	const params: any[] = [productId];
+	let sql = `SELECT TOP 1 json_schema FROM form_definitions WHERE product_id = @0`;
+	if (typeof version === 'number') {
+		sql += ' AND version = @1';
+		params.push(version);
+	} else {
+		sql += ' AND is_active = 1';
+	}
+	sql += ' ORDER BY version DESC';
+	return runQuery<any[]>(sql, params);
+}
+
+/**
  * Toggle form definition active status
  * @param productId - Product ID
  * @param version - Version number

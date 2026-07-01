@@ -12,6 +12,8 @@ export type ExternalApiCallLogParams = {
   correlationId?: string | null;
   applicationId?: number | null;
   actorUserId?: string | null;
+  /** Quote/policy tracking ID extracted from request or response before PII masking. */
+  trackingId?: string | null;
   query?: unknown;
   requestHeaders?: unknown;
   requestBody?: unknown;
@@ -40,6 +42,7 @@ export async function logExternalApiCall(params: ExternalApiCallLogParams): Prom
       correlationId: params.correlationId ?? null,
       applicationId: params.applicationId ?? null,
       actorUserId: params.actorUserId ?? null,
+      trackingId: params.trackingId ?? null,
       queryJson: safeJsonStringify(maskPii(params.query)) ?? null,
       requestHeadersJson: safeJsonStringify(maskPii(params.requestHeaders)) ?? null,
       requestBodyJson: safeJsonStringify(maskPii(params.requestBody)) ?? null,

@@ -1,7 +1,7 @@
 import sgMail from '@sendgrid/mail';
 import { config } from '../config/config';
-import { AppDataSource } from '../config/typeorm.ops';
 import { openSecret } from './secrets';
+import { notificationProviders as QNotificationProviders } from '../queries';
 
 export type MailMessage = {
   to: string;
@@ -24,34 +24,27 @@ async function loadActiveCredential(): Promise<{ apiKey: string; fromEmail: stri
     return cachedCredential;
   }
 
-  if (!AppDataSource.isInitialized) {
-    await AppDataSource.initialize();
-  }
-
   // Query database for active credential
-  const rows = await AppDataSource.query(
-    'SELECT TOP 1 api_key, from_email, from_name FROM notification_providers WHERE is_active=1 AND provider=@0',
-    ['sendgrid']
-  );
+  const rows = await QNotificationProviders.getActiveSendGridProvider();
 
   if (!rows.length) {
     throw new Error('No active email credentials configured in database');
   }
 
-  const decryptedKey = openSecret(String(rows[0].api_key));
+  const decryptedKey = openSecret(String(rows[0]?.api_key));
   
   // DEBUG: Log API key prefix to verify correct key is loaded
   console.log('[MAILER] Loaded SendGrid credentials:', {
-    fromEmail: String(rows[0].from_email),
-    fromName: String(rows[0].from_name),
+    fromEmail: String(rows[0]?.from_email),
+    fromName: String(rows[0]?.from_name),
     apiKeyPrefix: decryptedKey.substring(0, 10) + '...',
     apiKeyLength: decryptedKey.length
   });
   
   cachedCredential = {
     apiKey: decryptedKey,
-    fromEmail: String(rows[0].from_email),
-    fromName: String(rows[0].from_name),
+    fromEmail: String(rows[0]?.from_email),
+    fromName: String(rows[0]?.from_name),
   };
   cacheExpiry = Date.now() + CACHE_TTL_MS;
 

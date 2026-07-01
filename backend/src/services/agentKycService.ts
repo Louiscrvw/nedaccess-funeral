@@ -1,5 +1,5 @@
 import { AppDataSource } from '../config/typeorm.ops';
-import { agentKyc as QAgentKyc, users as QUsers } from '../queries';
+import { agentKyc as QAgentKyc, users as QUsers, kycDocuments as QKycDocuments } from '../queries';
 import { withTransaction } from '../queries/base';
 import { audit } from './audit';
 import { env } from '../config/env';
@@ -145,18 +145,15 @@ export class AgentKycService {
       const documentIds: number[] = [];
       for (const doc of kycDocuments) {
         // Update the temp upload with actual doc_key and capture metadata
-        await AppDataSource.query(
-          'UPDATE kyc_documents SET doc_key=@0, capture_metadata=@1 WHERE id=@2 AND user_id=@3',
-          [
-            doc.role.toLowerCase(), // e.g., 'id_front', 'id_back'
-            JSON.stringify({
-              uploaded_by_agent: agentId,
-              agent_verified: true,
-              verification_method: 'agent_manual',
-            }),
-            doc.tempId,
-            clientUserId
-          ]
+        await QKycDocuments.updateKycDocumentDocKeyAndMetadata(
+          doc.tempId,
+          clientUserId,
+          doc.role.toLowerCase(),
+          JSON.stringify({
+            uploaded_by_agent: agentId,
+            agent_verified: true,
+            verification_method: 'agent_manual',
+          })
         );
         documentIds.push(doc.tempId);
       }
@@ -440,10 +437,8 @@ export class AgentKycService {
     }
     
     // Create/update contact_details — prefer agent-provided contactData, fall back to users.cell_phone
-    const [clientUser] = await AppDataSource.query(
-      'SELECT email, cell_phone FROM users WHERE id=@0',
-      [userId]
-    );
+    const clientUserRows = await QUsers.getUserEmailAndPhone(userId);
+    const clientUser = clientUserRows[0];
 
     {
       const { upsertContactDetails } = await import('./contactService');

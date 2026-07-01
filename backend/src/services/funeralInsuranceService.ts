@@ -31,6 +31,29 @@ import type {
 const SERVICE_KEY = 'NEDBANK_FUNERAL';
 const TIMEOUT_MS = 30_000;
 
+/**
+ * Extracts the Nedbank quote/policy tracking ID from the raw (unmasked) request
+ * or response body before PII masking runs. Must be called before logExternalApiCall.
+ *
+ * - generateQuote / generateQuoteProgrammatic → trackingID lives in the response
+ * - issuePolicy / issuePolicyProgrammatic     → TrackingID lives in the request
+ */
+function extractTrackingId(operation: string, requestBody: unknown, responseBody: unknown): string | null {
+  try {
+    if (operation === 'generateQuote' || operation === 'generateQuoteProgrammatic') {
+      const r = responseBody as any;
+      return r?.oLife?.[0]?.holding?.[0]?.policy?.[0]?.applicationInfo?.trackingID ?? null;
+    }
+    if (operation === 'issuePolicy' || operation === 'issuePolicyProgrammatic') {
+      const r = requestBody as any;
+      return r?.OLifE?.[0]?.Holding?.[0]?.Policy?.[0]?.ApplicationInfo?.TrackingID ?? null;
+    }
+  } catch {
+    // Never let extraction break the call flow
+  }
+  return null;
+}
+
 class FuneralInsuranceService {
   private client: AxiosInstance;
   private config: Record<string, string> = {};
@@ -194,6 +217,7 @@ class FuneralInsuranceService {
           correlationId: headers['x-ned-transaction-id'],
           applicationId: logContext.applicationId,
           actorUserId: logContext.actorUserId,
+          trackingId: extractTrackingId(operation, requestBody, resp.data),
           query,
           requestHeaders: headers,
           requestBody: requestBody,
@@ -260,6 +284,7 @@ class FuneralInsuranceService {
         correlationId: params.headers['x-ned-transaction-id'],
         applicationId: logContext.applicationId,
         actorUserId: logContext.actorUserId,
+        trackingId: extractTrackingId(params.operation, resolvedRequestBody, err?.response?.data),
         query: params.query,
         requestHeaders: params.headers,
         requestBody: resolvedRequestBody,

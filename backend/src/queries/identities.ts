@@ -8,7 +8,7 @@ import { runQuery, SqlParams } from './base';
  */
 export async function getIdentityByUserId(userId: string | number) {
   return runQuery<any>(
-    'SELECT TOP 1 id FROM identities WHERE user_id=@0',
+    'SELECT TOP 1 id, first_name, last_name FROM identities WHERE user_id=@0',
     [userId]
   );
 }
@@ -164,6 +164,191 @@ export async function setCisNumberIfMissing(userId: number | string, cisNumber: 
 		`UPDATE identities SET cis_number = @1, updated_at = GETUTCDATE()
 		 WHERE user_id = @0 AND (cis_number IS NULL OR cis_number = N'')`,
 		[userId, trimmed]
+	);
+}
+
+/**
+ * Get full identity details for KYC prefill (all relevant identity fields)
+ */
+export async function getIdentityForPrefill(userId: string | number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT title, first_name, middle_name, last_name, date_of_birth, sex,
+		        nationality, place_of_birth, country_of_birth, residence_status,
+		        id_type, id_number, passport_issue_date, passport_expiry_date,
+		        passport_issue_place, passport_issue_country
+		 FROM identities WHERE user_id = @0`,
+		[userId]
+	);
+}
+
+/**
+ * Get identity profile fields for profile completeness check
+ */
+export async function getIdentityProfileByUserId(userId: string | number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT id, first_name, last_name, middle_name, date_of_birth, sex, nationality, id_number
+		 FROM identities WHERE user_id = @0`,
+		[userId]
+	);
+}
+
+/**
+ * Partial update of identity fields using dynamic SET clause (column names only, no user data)
+ */
+export async function updateIdentityPartialFields(
+	userId: string | number,
+	setClause: string,
+	params: any[],
+	runner?: QueryRunner
+): Promise<void> {
+	await runQuery<any>(`UPDATE identities SET ${setClause} WHERE user_id = @0`, params, runner);
+}
+
+/**
+ * Check if identity exists for a user by user_id
+ */
+export async function checkIdentityExistsByUserId(userId: string | number, runner?: QueryRunner): Promise<any[]> {
+	return runQuery<any[]>('SELECT TOP 1 id, user_id FROM identities WHERE user_id=@0', [userId], runner);
+}
+
+/**
+ * Check if an ID number belongs to a different user (duplicate check)
+ */
+export async function checkIdNumberBelongsToOtherUser(
+	idNumber: string,
+	userId: string | number,
+	runner?: QueryRunner
+): Promise<any[]> {
+	return runQuery<any[]>(
+		'SELECT TOP 1 user_id FROM identities WHERE id_number=@0 AND user_id != @1',
+		[idNumber, userId],
+		runner
+	);
+}
+
+/**
+ * Update identity record with dynamic fields.
+ * params must include all SET values plus the identity ID as the last element.
+ * whereParamIndex is the @N index for the WHERE id clause.
+ */
+export async function updateIdentityWithFields(
+	setClause: string,
+	whereParamIndex: number,
+	params: any[],
+	runner?: QueryRunner
+): Promise<void> {
+	await runQuery<any>(
+		`UPDATE identities SET ${setClause} WHERE id = @${whereParamIndex}`,
+		params,
+		runner
+	);
+}
+
+/**
+ * Insert a new identity record
+ */
+export async function insertIdentity(
+	userId: string | number,
+	kycSessionId: string | null,
+	data: {
+		title: string | null;
+		firstName: string | null;
+		middleName: string | null;
+		lastName: string | null;
+		dateOfBirth: string | null;
+		sex: string | null;
+		nationality: string | null;
+		placeOfBirth: string | null;
+		countryOfBirth: string | null;
+		residenceStatus: string | null;
+		maritalStatus: string | null;
+		qualificationLevel: string | null;
+		marriedInCommunityOfProperty: boolean | null;
+		spouseFirstName: string | null;
+		spouseLastName: string | null;
+		spouseIdNumber: string | null;
+		spouseDateOfBirth: string | null;
+		idType: string | null;
+		idNumber: string | null;
+		passportIssueDate: string | null;
+		passportExpiryDate: string | null;
+		passportIssuePlace: string | null;
+		passportIssueCountry: string | null;
+		hasMultipleCitizenships: boolean | null;
+		isUsCitizen: boolean | null;
+		hasForeignTaxObligations: boolean | null;
+		complianceDetails: string | null;
+	},
+	verification: {
+		verificationSource: string;
+		verifiedAt: Date;
+		verifiedByAgentId: string | null;
+		confidenceScore: number | null;
+		extractedDataJson: string | null;
+	},
+	runner?: QueryRunner
+): Promise<void> {
+	const now = new Date();
+	await runQuery<any>(
+		`INSERT INTO identities (
+		   user_id, kyc_session_id, title, first_name, middle_name, last_name,
+		   date_of_birth, sex, nationality, place_of_birth, country_of_birth, 
+		   residence_status, marital_status, qualification_level, married_in_community_of_property,
+		   spouse_first_name, spouse_last_name, spouse_id_number, spouse_date_of_birth,
+		   id_type, id_number,
+		   passport_issue_date, passport_expiry_date, passport_issue_place, passport_issue_country,
+		   has_multiple_citizenships, is_us_citizen, has_foreign_tax_obligations, compliance_details,
+		   verification_source, verified_at, verified_by_agent_id, confidence_score, 
+		   extracted_data_json, created_at, updated_at
+		 ) VALUES (
+		   @0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, @14, @15, @16, @17, @18, @19, @20, @21, @22, @23, @24, @25, @26, @27, @28, @29, @30, @31, @32, @33, @34, @35
+		 )`,
+		[
+			userId, kycSessionId,
+			data.title, data.firstName, data.middleName, data.lastName,
+			data.dateOfBirth, data.sex, data.nationality, data.placeOfBirth, data.countryOfBirth,
+			data.residenceStatus, data.maritalStatus, data.qualificationLevel, data.marriedInCommunityOfProperty,
+			data.spouseFirstName, data.spouseLastName, data.spouseIdNumber, data.spouseDateOfBirth,
+			data.idType, data.idNumber,
+			data.passportIssueDate, data.passportExpiryDate, data.passportIssuePlace, data.passportIssueCountry,
+			data.hasMultipleCitizenships, data.isUsCitizen, data.hasForeignTaxObligations, data.complianceDetails,
+			verification.verificationSource, verification.verifiedAt,
+			verification.verifiedByAgentId, verification.confidenceScore, verification.extractedDataJson,
+			now, now,
+		],
+		runner
+	);
+}
+
+/**
+ * Check if ID number exists (optionally excluding a user)
+ */
+export async function checkIdNumberExists(
+	idNumber: string,
+	excludeUserId?: string | number,
+	runner?: QueryRunner
+): Promise<any[]> {
+	if (excludeUserId !== undefined) {
+		return runQuery<any[]>(
+			'SELECT TOP 1 1 FROM identities WHERE id_number=@0 AND user_id <> @1',
+			[idNumber, excludeUserId],
+			runner
+		);
+	}
+	return runQuery<any[]>('SELECT TOP 1 1 FROM identities WHERE id_number=@0', [idNumber], runner);
+}
+
+/**
+ * Get identity by application ID (via kyc_session join), ordered latest first
+ */
+export async function getIdentityByApplicationId(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT TOP 1 i.surname, i.first_names, i.id_type, i.id_number, i.dob, i.country
+		 FROM identities i
+		 JOIN kyc_sessions k ON k.id = i.kyc_session_id
+		 WHERE k.application_id = @0
+		 ORDER BY i.id DESC`,
+		[applicationId]
 	);
 }
 

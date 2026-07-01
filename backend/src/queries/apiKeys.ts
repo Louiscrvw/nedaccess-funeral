@@ -142,3 +142,37 @@ export async function deactivateApiKey(id: number): Promise<void> {
 	const sql = 'UPDATE api_keys SET is_active = 0, updated_at = GETUTCDATE() WHERE id = @0';
 	return runQuery<void>(sql, [id]);
 }
+
+/**
+ * Load all active API keys for middleware authentication
+ * Returns key_hash, scopes (JSON string), and name
+ */
+export async function loadActiveApiKeys(): Promise<{ key_hash: string; scopes: string; name: string }[]> {
+	return runQuery<any>(
+		`SELECT key_hash, scopes, name
+		 FROM api_keys
+		 WHERE is_active = 1
+		   AND revoked_at IS NULL
+		   AND (expires_at IS NULL OR expires_at > GETUTCDATE())`
+	);
+}
+
+/**
+ * Get API key id and prefix by key hash (for logging after authentication)
+ */
+export async function getApiKeyByHash(keyHash: string): Promise<{ id: number; key_prefix: string }[]> {
+	return runQuery<any>(
+		'SELECT id, key_prefix FROM api_keys WHERE key_hash = @0',
+		[keyHash]
+	);
+}
+
+/**
+ * Stamp last_used_at on an API key (fire-and-forget, non-fatal)
+ */
+export async function touchApiKeyLastUsed(id: number): Promise<void> {
+	await runQuery<any>(
+		'UPDATE api_keys SET last_used_at = GETUTCDATE() WHERE id = @0',
+		[id]
+	);
+}

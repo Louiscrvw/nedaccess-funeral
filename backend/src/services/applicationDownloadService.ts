@@ -1,4 +1,4 @@
-import { AppDataSource } from '../config/typeorm.ops';
+import { applications as QApplications, documents as QDocuments, applicationAnswers as QApplicationAnswers } from '../queries';
 import { logger } from '../utils/logger';
 import { createObjectCsvStringifier } from 'csv-writer';
 import archiver from 'archiver';
@@ -98,36 +98,7 @@ export class ApplicationDownloadService {
    * Fetch application data with all related information
    */
   private async fetchApplicationData(applicationId: string): Promise<ApplicationData | null> {
-    const { getApplicationForWorkflow } = await import('../queries/applications');
-    const result = await getApplicationForWorkflow(Number(applicationId));
-    
-    if (!result || result.length === 0) {
-      return null;
-    }
-    
-    const tableName = 'applications'; // Post-migration: unified table
-    const answersTable = 'application_answers'; // Unified table for all applications
-    
-    const apps = await AppDataSource.query(
-      `SELECT 
-        a.id as application_id,
-        a.user_id,
-        u.email as user_email,
-        a.product_key,
-        p.name as product_name,
-        wi.current_state as status,
-        a.submitted_at,
-        a.created_at,
-        k.status as kyc_status,
-        k.passed_at as kyc_passed_at
-       FROM ${tableName} a
-       INNER JOIN users u ON a.user_id = u.id
-       LEFT JOIN products p ON a.product_key = p.key_slug
-       LEFT JOIN kyc_sessions k ON a.kyc_session_id = k.id
-       LEFT JOIN workflow_instances wi ON wi.application_id = a.id
-       WHERE a.id = @0`,
-      [applicationId]
-    );
+    const apps = await QApplications.getApplicationDataForDownload(applicationId);
 
     if (apps.length === 0) {
       return null;
@@ -135,11 +106,7 @@ export class ApplicationDownloadService {
 
     const app = apps[0];
 
-    // Fetch answers from correct table
-    const answers = await AppDataSource.query(
-      `SELECT field_key, field_value FROM ${answersTable} WHERE application_id = @0`,
-      [applicationId]
-    );
+    const answers = await QApplicationAnswers.getAllApplicationAnswers(applicationId);
 
     const answersMap: Record<string, any> = {};
     for (const ans of answers) {
@@ -150,11 +117,7 @@ export class ApplicationDownloadService {
       }
     }
 
-    // Fetch documents
-    const documents = await AppDataSource.query(
-      `SELECT doc_key, file_path, mime_type, size_bytes FROM application_documents WHERE application_id = @0`,
-      [applicationId]
-    );
+    const documents = await QDocuments.getApplicationDocumentsForDownload(applicationId);
 
     return {
       ...app,

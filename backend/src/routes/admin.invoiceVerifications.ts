@@ -130,4 +130,124 @@ router.post(
   }
 );
 
+/**
+ * PATCH /admin/invoice-verifications/:id/correct
+ * Apply manual corrections to extracted OCR values and re-run the comparison.
+ * The existing record is updated in-place — no new row is created.
+ */
+router.patch(
+  '/admin/invoice-verifications/:id/correct',
+  requireAuth,
+  requireRole('admin', 'ops'),
+  async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (isNaN(id) || id <= 0) {
+        return res.status(400).json({ error: 'invalid_id' });
+      }
+
+      const existing = await QInvoiceVerifications.getById(id);
+      if (!existing || existing.length === 0 || !existing[0]) {
+        return res.status(404).json({ error: 'not_found' });
+      }
+
+      const row = existing[0];
+      const userId = (req as any).user?.id || (req as any).user?.userId;
+
+      // Accept corrected extracted values (ops supplies only the fields they want to change)
+      const {
+        correctedMake,
+        correctedModel,
+        correctedYear,
+        correctedPrice,
+        correctedSupplier,
+        notes,
+      } = req.body as {
+        correctedMake?: string;
+        correctedModel?: string;
+        correctedYear?: number;
+        correctedPrice?: number;
+        correctedSupplier?: string;
+        notes?: string;
+      };
+
+      // Merge corrections over the existing extracted values
+      const newMake     = correctedMake     ?? row.extracted_make     ?? '';
+      const newModel    = correctedModel    ?? row.extracted_model    ?? '';
+      const newYear     = correctedYear     ?? (row.extracted_year   ? Number(row.extracted_year)  : null);
+      const newPrice    = correctedPrice    ?? (row.extracted_price  ? parseFloat(row.extracted_price) : null);
+      const newSupplier = correctedSupplier ?? row.extracted_supplier ?? '';
+
+      // Re-run comparison using the declared form values from the existing record
+      const { runComparison } = await import('../services/invoiceVerification');
+      const formData = {
+        make:     row.declared_make     ?? '',
+        model:    row.declared_model    ?? '',
+        year:     row.declared_year     ? Number(row.declared_year)  : null,
+        price:    row.declared_price    ? parseFloat(row.declared_price) : null,
+        supplier: row.declared_supplier ?? '',
+      };
+
+      const comparison = runComparison(formData, {
+        make: newMake,
+        model: newModel,
+        year: newYear,
+        price: newPrice,
+        supplier: newSupplier,
+        invoiceNumber: '',
+        invoiceDate: '',
+        vin: '',
+        confidence: { make: 100, model: 100, year: 100, price: 100, supplier: 100 },
+      });
+
+      await QInvoiceVerifications.updateMatchResults(id, {
+        extractedMake: newMake || null,
+        extractedModel: newModel || null,
+        extractedYear: newYear,
+        extractedPrice: newPrice,
+        extractedSupplier: newSupplier || null,
+        priceVariancePercent: comparison.priceVariancePercent,
+        makeMatchStatus: comparison.matches.make,
+        modelMatchStatus: comparison.matches.model,
+        yearMatchStatus: comparison.matches.year ? 'MATCH' : 'MISMATCH',
+        supplierMatchStatus: comparison.matches.supplier,
+        flags: comparison.flags.length > 0 ? JSON.stringify(comparison.flags) : null,
+        status: comparison.status,
+        reviewedBy: Number(userId),
+        reviewNotes: notes ?? null,
+      });
+
+      await audit({
+        actorId: String(userId),
+        action: 'invoice.verification.corrected',
+        resourceType: 'invoice_verification',
+        resourceId: String(id),
+        applicationId: row.application_id ? String(row.application_id) : null,
+        meta: {
+          newStatus: comparison.status,
+          fieldsChanged: Object.fromEntries(
+            [
+              ['make',     correctedMake],
+              ['model',    correctedModel],
+              ['year',     correctedYear],
+              ['price',    correctedPrice],
+              ['supplier', correctedSupplier],
+            ].filter(([, v]) => v !== undefined)
+          ),
+        },
+      });
+
+      return res.json({
+        ok: true,
+        status: comparison.status,
+        matches: comparison.matches,
+        flags: comparison.flags,
+      });
+    } catch (err) {
+      logger.error('Correct invoice verification failed', { err, userId: req.user?.id, path: req.path });
+      return res.status(500).json({ error: 'correction_failed' });
+    }
+  }
+);
+
 export default router;

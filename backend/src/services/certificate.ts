@@ -1,11 +1,9 @@
 import fs from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
-import { AppDataSource } from '../config/typeorm.ops';
 import { env } from '../config/env';
+import { kycSessions as QKycSessions, kycDocuments as QKycDocuments, certificates as QCertificates } from '../queries';
 import { buildCertificatePayload, renderCertificatePdf } from './certificates';
 import { config } from '../config/config';
-import * as QKycSessions from '../queries/kycSessions';
-import * as QKycDocuments from '../queries/kycDocuments';
 
 type DocType = 'NATIONAL_ID' | 'PASSPORT' | 'DRIVERS';
 
@@ -97,12 +95,8 @@ async function mergePdfs(certBuffer: Buffer, pdfDocs: ProcessedDoc[]): Promise<B
 }
 
 export async function generateCertificate(input: Inputs): Promise<{ filePath: string; mimeType: string; sizeBytes: number }> {
-  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
-
-  const sess = await AppDataSource.query(
-    'SELECT TOP 1 id, status, user_id FROM kyc_sessions WHERE id=@0',
-    [input.kycSessionId]
-  );
+  const sessRows = await QKycSessions.getKycSessionForCertificate(input.kycSessionId);
+  const sess: any[] = Array.isArray(sessRows) ? sessRows : [];
   if (!sess.length || sess[0].status !== 'PASSED') {
     throw new Error('kyc_not_passed');
   }
@@ -177,19 +171,16 @@ export async function generateCertificate(input: Inputs): Promise<{ filePath: st
   const mimeType = 'application/pdf';
   const sizeBytes = pdfBuffer.length;
 
-  await AppDataSource.query(
-    `INSERT INTO kyc_documents (user_id, doc_key, file_content, mime_type, size_bytes)
-     VALUES (@0, @1, @2, @3, @4)`,
-    [userId, 'kyc_certificate', pdfBuffer, mimeType, sizeBytes]
-  );
+  await QKycDocuments.insertKycCertificateDocumentWithParams({ userId, content: pdfBuffer, mimeType, sizeBytes });
 
   const validUntil = new Date(Date.now() + env.KYC_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
-  await AppDataSource.query(
-    `INSERT INTO certificate_registry 
-     (certificate_id, user_id, kyc_session_id, signature_hash, issued_at, valid_until)
-     VALUES (@0, @1, @2, @3, GETUTCDATE(), @4)`,
-    [payload.certificateId, userId, input.kycSessionId, payload.signature, validUntil]
-  );
+  await QCertificates.insertCertificateRegistry({
+    certificateId: payload.certificateId,
+    userId,
+    kycSessionId: input.kycSessionId,
+    signatureHash: payload.signature,
+    validUntil,
+  });
 
   return { filePath: `certificate_${payload.certificateId}.pdf`, mimeType, sizeBytes };
 }

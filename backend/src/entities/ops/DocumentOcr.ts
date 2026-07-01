@@ -29,7 +29,7 @@ export class DocumentOcr {
   queries!: Array<{ alias: string; text: string }> | null;
 
   @Column({ type: 'simple-json', nullable: true })
-  query_results!: Record<string, { text: string; confidence?: number }> | null;
+  query_results!: Record<string, unknown> | null;
 
   @Column({ type: 'int', nullable: true }) 
   page_count!: number | null;

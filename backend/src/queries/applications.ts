@@ -69,12 +69,36 @@ export async function incrementCorrectionCount(applicationId: number | string, q
  * Returns 0 when the application does not exist or the column is null
  * (e.g., legacy rows pre-migration default backfill).
  */
-export async function getCorrectionCount(applicationId: number | string): Promise<number> {
+export async function getCorrectionCount(applicationId: number | string, runner?: QueryRunner): Promise<number> {
 	const rows = await runQuery<Array<{ correction_count: number | null }>>(
 		'SELECT TOP 1 correction_count FROM applications WHERE id = @0',
-		[applicationId]
+		[applicationId],
+		runner
 	);
 	return Number(rows[0]?.correction_count ?? 0);
+}
+
+/**
+ * Update the rejection_reason on an application (used when transitioning to CREDIT_DECLINED)
+ */
+export async function updateApplicationRejectionReason(
+	applicationId: number | string,
+	reason: string
+): Promise<void> {
+	await runQuery<any>(
+		'UPDATE applications SET rejection_reason = @0 WHERE id = @1',
+		[reason, applicationId]
+	);
+}
+
+/**
+ * Get the product key_slug for an application (via join to products)
+ */
+export async function getApplicationProductKeySlug(applicationId: number | string): Promise<{ key_slug: string }[]> {
+	return runQuery<any>(
+		'SELECT p.key_slug FROM products p JOIN applications a ON a.product_id = p.id WHERE a.id = @0',
+		[applicationId]
+	);
 }
 
 /**
@@ -84,6 +108,32 @@ export async function getApplicationOwnership(applicationId: number) {
 	return runQuery<any>(
 		`SELECT a.id, a.user_id, a.created_by_agent_id, a.application_type
 		 FROM applications a
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application ownership + workflow status (for ownership/status middleware)
+ */
+export async function getApplicationForOwnershipCheck(applicationId: number) {
+	return runQuery<any>(
+		`SELECT a.id, a.user_id, a.created_by_agent_id, a.application_type, wi.current_state as status
+		 FROM applications a
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application user_id and product key_slug (for profile policy middleware)
+ */
+export async function getApplicationWithProductKey(applicationId: number) {
+	return runQuery<any>(
+		`SELECT TOP 1 a.user_id, p.key_slug as product_key
+		 FROM applications a
+		 LEFT JOIN products p ON p.id = a.product_id
 		 WHERE a.id = @0`,
 		[applicationId]
 	);
@@ -2748,5 +2798,94 @@ export async function clearFuneralQuoteAnswers(
 		 WHERE id = @0`,
 		[applicationId],
 		runner
+	);
+}
+
+/**
+ * Get application with user, product, kyc and workflow data (for download package)
+ */
+export async function getApplicationDataForDownload(applicationId: string | number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT 
+		   a.id as application_id,
+		   a.user_id,
+		   u.email as user_email,
+		   a.product_key,
+		   p.name as product_name,
+		   wi.current_state as status,
+		   a.submitted_at,
+		   a.created_at,
+		   k.status as kyc_status,
+		   k.passed_at as kyc_passed_at
+		 FROM applications a
+		 INNER JOIN users u ON a.user_id = u.id
+		 LEFT JOIN products p ON a.product_key = p.key_slug
+		 LEFT JOIN kyc_sessions k ON a.kyc_session_id = k.id
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application details for signature document generation/preview
+ */
+export async function getApplicationForSignatureDocuments(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT a.id, wi.current_state as status, a.created_at, a.created_by_agent_id, p.name as product_name, a.api_metadata
+		 FROM applications a
+		 JOIN products p ON p.id = a.product_id
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get vehicle form data for invoice verification
+ */
+export async function getVehicleFormDataForVerification(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT
+		   aa_make.field_value   AS vehicle_make,
+		   aa_model.field_value  AS vehicle_model,
+		   aa_year.field_value   AS vehicle_year,
+		   aa_price.field_value  AS cash_price,
+		   aa_supp.field_value   AS supplier
+		 FROM applications a
+		 LEFT JOIN application_answers aa_make  ON aa_make.application_id  = a.id AND aa_make.field_key  = 'vehicle_details.vehicle_make'
+		 LEFT JOIN application_answers aa_model ON aa_model.application_id = a.id AND aa_model.field_key = 'vehicle_details.vehicle_model'
+		 LEFT JOIN application_answers aa_year  ON aa_year.application_id  = a.id AND aa_year.field_key  = 'vehicle_details.vehicle_year'
+		 LEFT JOIN application_answers aa_price ON aa_price.application_id = a.id AND aa_price.field_key = 'finance_details.cash_price'
+		 LEFT JOIN application_answers aa_supp  ON aa_supp.application_id  = a.id AND aa_supp.field_key  = 'vehicle_details.supplier_dealership'
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application user_id and agent_id for KYC prefill
+ */
+export async function getApplicationUserForPrefill(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT TOP 1 a.user_id, u.onboarded_by_agent_id
+		 FROM applications a
+		 JOIN users u ON u.id = a.user_id
+		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Get application ID, workflow status and product key slug (for certificate generation)
+ */
+export async function getApplicationStatusWithProductKey(applicationId: number): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT TOP 1 a.id, wi.current_state AS status, p.key_slug as product_key
+		 FROM applications a
+		 JOIN products p ON p.id = a.product_id
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.id = @0`,
+		[applicationId]
 	);
 }

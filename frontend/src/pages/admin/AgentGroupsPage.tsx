@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import AdminLayout from '../../components/AdminLayout';
@@ -31,15 +31,25 @@ import {
   CircularProgress,
   Divider,
   Pagination,
+  InputAdornment,
+  List,
+  ListItem,
+  ListItemText,
+  ListItemSecondaryAction,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import GroupAddIcon from '@mui/icons-material/GroupAdd';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import SearchIcon from '@mui/icons-material/Search';
+import PersonAddIcon from '@mui/icons-material/PersonAdd';
+import PersonRemoveIcon from '@mui/icons-material/PersonRemove';
+import ClearIcon from '@mui/icons-material/Clear';
 import {
   AgentGroupsApi,
   type AgentGroupSummary,
   type AgentGroupDetail,
   type AgentGroupMember,
+  type AgentSearchResult,
 } from '../../lib/api';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -126,7 +136,21 @@ function GroupDetailDrawer({
   const navigate = useNavigate();
   const [tab, setTab] = useState<'details' | 'members'>('details');
   const [membersPage, setMembersPage] = useState(1);
+  const [memberSearch, setMemberSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Dialog states
   const [assignGroupDialog, setAssignGroupDialog] = useState<AgentGroupMember | null>(null);
+  const [addMemberCandidate, setAddMemberCandidate] = useState<AgentSearchResult | null>(null);
+  const [removeConfirmMember, setRemoveConfirmMember] = useState<AgentGroupMember | null>(null);
+
+  const handleSearchChange = useCallback((value: string) => {
+    setMemberSearch(value);
+    setMembersPage(1);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => setDebouncedSearch(value), 300);
+  }, []);
 
   // Fetch group detail
   const { data: groupData, isLoading: groupLoading } = useQuery({
@@ -143,15 +167,29 @@ function GroupDetailDrawer({
     select: (res) => res.data.products as ProductOption[],
   });
 
-  // Fetch members
+  // Fetch members (server-filtered)
   const { data: membersData } = useQuery({
-    queryKey: ['admin', 'group-members', groupId, membersPage],
-    queryFn: () => AgentGroupsApi.getMembers(groupId!, membersPage),
+    queryKey: ['admin', 'group-members', groupId, membersPage, debouncedSearch],
+    queryFn: () => AgentGroupsApi.getMembers(groupId!, membersPage, 25, debouncedSearch || undefined),
     enabled: !!groupId && tab === 'members',
     select: (res) => res.data,
   });
 
-  // Fetch all groups for reassignment
+  // Search all users for add-member picker (fires when 3+ chars)
+  const searchTerm = debouncedSearch.length >= 3 ? debouncedSearch : '';
+  const { data: agentSearchData, isFetching: agentSearchFetching } = useQuery({
+    queryKey: ['admin', 'agent-search', searchTerm],
+    queryFn: () => AgentGroupsApi.searchAgents(searchTerm),
+    enabled: !!searchTerm,
+    select: (res) => res.data.users,
+  });
+
+  // Users from search who are NOT already in this group (candidates to add)
+  const addCandidates = (agentSearchData ?? []).filter(
+    (u) => u.current_group_id !== groupId,
+  );
+
+  // Fetch all groups for reassignment dialog
   const { data: allGroupsData } = useQuery({
     queryKey: ['admin', 'groups'],
     queryFn: () => AgentGroupsApi.list(),
@@ -167,7 +205,7 @@ function GroupDetailDrawer({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
-  // Populate form when group data loads
+  // Populate form when group data loads / group changes
   const prevGroupId = useState<string | null>(null);
   if (groupData && groupId !== prevGroupId[0]) {
     prevGroupId[1](groupId);
@@ -179,6 +217,12 @@ function GroupDetailDrawer({
     setSaveError(null);
     setSaveSuccess(false);
   }
+
+  const invalidateMembers = () => {
+    qc.invalidateQueries({ queryKey: ['admin', 'group-members'] });
+    qc.invalidateQueries({ queryKey: ['admin', 'groups'] });
+    qc.invalidateQueries({ queryKey: ['admin', 'group', groupId] });
+  };
 
   const updateMutation = useMutation({
     mutationFn: async () => {
@@ -203,21 +247,25 @@ function GroupDetailDrawer({
     mutationFn: (params: { userId: string; newGroupId: number | null }) =>
       AgentGroupsApi.assignUserGroup(params.userId, params.newGroupId),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin', 'group-members'] });
-      qc.invalidateQueries({ queryKey: ['admin', 'groups'] });
-      qc.invalidateQueries({ queryKey: ['admin', 'group', groupId] });
+      invalidateMembers();
       setAssignGroupDialog(null);
+      setAddMemberCandidate(null);
+    },
+  });
+
+  const removeMemberMutation = useMutation({
+    mutationFn: (userId: string) => AgentGroupsApi.assignUserGroup(userId, null),
+    onSuccess: () => {
+      invalidateMembers();
+      setRemoveConfirmMember(null);
     },
   });
 
   const toggleProduct = (productId: string) => {
     setSelectedProductIds((prev) => {
       const next = new Set(prev);
-      if (next.has(productId)) {
-        next.delete(productId);
-      } else {
-        next.add(productId);
-      }
+      if (next.has(productId)) next.delete(productId);
+      else next.add(productId);
       return next;
     });
     setFormDirty(true);
@@ -230,14 +278,14 @@ function GroupDetailDrawer({
       anchor="right"
       open={!!groupId}
       onClose={onClose}
-      PaperProps={{ sx: { width: { xs: '100%', sm: 520 }, p: 3 } }}
+      PaperProps={{ sx: { width: { xs: '100%', sm: 560 }, p: 3, display: 'flex', flexDirection: 'column' } }}
     >
       {groupLoading ? (
         <Box display="flex" justifyContent="center" alignItems="center" height="100%">
           <CircularProgress />
         </Box>
       ) : groupData ? (
-        <Stack spacing={2} height="100%">
+        <Stack spacing={2} height="100%" minHeight={0}>
           <Box display="flex" justifyContent="space-between" alignItems="center">
             <Typography variant="h6" fontWeight={700}>
               {groupData.name}
@@ -249,13 +297,21 @@ function GroupDetailDrawer({
 
           <Tabs
             value={tab}
-            onChange={(_, v: 'details' | 'members') => setTab(v)}
+            onChange={(_, v: 'details' | 'members') => {
+              setTab(v);
+              if (v === 'members') {
+                setMemberSearch('');
+                setDebouncedSearch('');
+                setMembersPage(1);
+              }
+            }}
             sx={{ borderBottom: 1, borderColor: 'divider' }}
           >
             <Tab label="Details" value="details" />
-            <Tab label="Members" value="members" />
+            <Tab label={`Members (${groupData.memberCount})`} value="members" />
           </Tabs>
 
+          {/* ── Details tab ── */}
           {tab === 'details' && (
             <Stack spacing={2} flex={1} overflow="auto">
               <TextField
@@ -316,100 +372,223 @@ function GroupDetailDrawer({
             </Stack>
           )}
 
+          {/* ── Members tab ── */}
           {tab === 'members' && (
-            <Stack spacing={1} flex={1} overflow="auto">
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Email</TableCell>
-                    <TableCell>KYC</TableCell>
-                    <TableCell align="right">Actions</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {(membersData?.members ?? []).map((m: AgentGroupMember) => (
-                    <TableRow key={m.id} hover>
-                      <TableCell>{m.email}</TableCell>
-                      <TableCell>
-                        <Chip label={m.kyc_status} size="small" />
-                      </TableCell>
-                      <TableCell align="right">
-                        <Tooltip title="View user details">
-                          <IconButton size="small" onClick={() => navigate(`/admin/users/${m.id}`)}>
-                            <OpenInNewIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title="Reassign group">
-                          <IconButton size="small" onClick={() => setAssignGroupDialog(m)}>
-                            <GroupAddIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {(membersData?.members ?? []).length === 0 && (
+            <Stack spacing={1} flex={1} minHeight={0} overflow="hidden">
+              {/* Search bar */}
+              <TextField
+                size="small"
+                placeholder="Search by email…"
+                value={memberSearch}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                fullWidth
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      {agentSearchFetching
+                        ? <CircularProgress size={16} />
+                        : <SearchIcon fontSize="small" color="action" />}
+                    </InputAdornment>
+                  ),
+                  endAdornment: memberSearch ? (
+                    <InputAdornment position="end">
+                      <IconButton size="small" onClick={() => handleSearchChange('')}>
+                        <ClearIcon fontSize="small" />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : null,
+                }}
+              />
+
+              <Box flex={1} overflow="auto">
+                {/* Existing members table */}
+                <Table size="small" stickyHeader>
+                  <TableHead>
                     <TableRow>
-                      <TableCell colSpan={3} align="center">
-                        <Typography variant="body2" color="text.secondary">
-                          No members.
-                        </Typography>
-                      </TableCell>
+                      <TableCell>Email</TableCell>
+                      <TableCell>KYC</TableCell>
+                      <TableCell align="right">Actions</TableCell>
                     </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-              {membersData && membersData.total > membersData.size && (
-                <Pagination
-                  count={Math.ceil(membersData.total / membersData.size)}
-                  page={membersPage}
-                  onChange={(_, p) => setMembersPage(p)}
-                  size="small"
-                />
-              )}
+                  </TableHead>
+                  <TableBody>
+                    {(membersData?.members ?? []).map((m: AgentGroupMember) => (
+                      <TableRow key={m.id} hover>
+                        <TableCell sx={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {m.email}
+                        </TableCell>
+                        <TableCell>
+                          <Chip label={m.kyc_status} size="small" />
+                        </TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                          <Tooltip title="View user">
+                            <IconButton size="small" onClick={() => navigate(`/admin/users/${m.id}`)}>
+                              <OpenInNewIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Move to another group">
+                            <IconButton size="small" onClick={() => setAssignGroupDialog(m)}>
+                              <GroupAddIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Remove from group">
+                            <IconButton size="small" color="error" onClick={() => setRemoveConfirmMember(m)}>
+                              <PersonRemoveIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {(membersData?.members ?? []).length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={3} align="center">
+                          <Typography variant="body2" color="text.secondary" py={1}>
+                            {debouncedSearch ? 'No members match your search.' : 'No members.'}
+                          </Typography>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+
+                {membersData && membersData.total > membersData.size && (
+                  <Box pt={1}>
+                    <Pagination
+                      count={Math.ceil(membersData.total / membersData.size)}
+                      page={membersPage}
+                      onChange={(_, p) => setMembersPage(p)}
+                      size="small"
+                    />
+                  </Box>
+                )}
+
+                {/* Add-member candidates (users not in this group) */}
+                {searchTerm && addCandidates.length > 0 && (
+                  <Box mt={2}>
+                    <Divider />
+                    <Typography variant="caption" color="text.secondary" sx={{ px: 1, pt: 1, display: 'block' }}>
+                      Add to this group
+                    </Typography>
+                    <List dense disablePadding>
+                      {addCandidates.map((u) => (
+                        <ListItem key={u.id} divider>
+                          <ListItemText
+                            primary={u.email}
+                            secondary={
+                              u.current_group_name
+                                ? `Currently in: ${u.current_group_name}`
+                                : 'No group'
+                            }
+                            secondaryTypographyProps={{
+                              color: u.current_group_name ? 'warning.main' : 'text.secondary',
+                              variant: 'caption',
+                            }}
+                          />
+                          <ListItemSecondaryAction>
+                            <Tooltip title="Add to this group">
+                              <IconButton
+                                size="small"
+                                color="primary"
+                                onClick={() => setAddMemberCandidate(u)}
+                              >
+                                <PersonAddIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          </ListItemSecondaryAction>
+                        </ListItem>
+                      ))}
+                    </List>
+                  </Box>
+                )}
+              </Box>
             </Stack>
           )}
         </Stack>
       ) : null}
 
-      {/* Reassign group dialog */}
+      {/* ── Reassign group dialog ── */}
       <Dialog open={!!assignGroupDialog} onClose={() => setAssignGroupDialog(null)}>
-        <DialogTitle>Reassign agent to group</DialogTitle>
+        <DialogTitle>Move agent to another group</DialogTitle>
         <DialogContent>
           <Typography variant="body2" mb={2}>
-            Move <strong>{assignGroupDialog?.email}</strong> to a different group:
+            Move <strong>{assignGroupDialog?.email}</strong> to:
           </Typography>
           <Stack spacing={1}>
-            {(allGroupsData ?? []).map((g: AgentGroupSummary) => (
-              <Button
-                key={g.id}
-                variant={g.id === groupId ? 'contained' : 'outlined'}
-                onClick={() => {
-                  if (assignGroupDialog) {
-                    assignGroupMutation.mutate({ userId: assignGroupDialog.id, newGroupId: Number(g.id) });
-                  }
-                }}
-                disabled={assignGroupMutation.isPending}
-                fullWidth
-              >
-                {g.name} {g.id === groupId ? '(current)' : ''}
-              </Button>
-            ))}
-            <Button
-              variant="text"
-              color="error"
-              onClick={() => {
-                if (assignGroupDialog) {
-                  assignGroupMutation.mutate({ userId: assignGroupDialog.id, newGroupId: null });
-                }
-              }}
-              disabled={assignGroupMutation.isPending}
-            >
-              Remove from all groups
-            </Button>
+            {(allGroupsData ?? [])
+              .filter((g: AgentGroupSummary) => g.id !== groupId)
+              .map((g: AgentGroupSummary) => (
+                <Button
+                  key={g.id}
+                  variant="outlined"
+                  onClick={() => {
+                    if (assignGroupDialog) {
+                      assignGroupMutation.mutate({ userId: assignGroupDialog.id, newGroupId: Number(g.id) });
+                    }
+                  }}
+                  disabled={assignGroupMutation.isPending}
+                  fullWidth
+                >
+                  {g.name}
+                </Button>
+              ))}
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setAssignGroupDialog(null)}>Cancel</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* ── Add member confirmation dialog ── */}
+      <Dialog open={!!addMemberCandidate} onClose={() => setAddMemberCandidate(null)}>
+        <DialogTitle>Add member to group</DialogTitle>
+        <DialogContent>
+          {addMemberCandidate?.current_group_name ? (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              <strong>{addMemberCandidate.email}</strong> is currently in group{' '}
+              <strong>{addMemberCandidate.current_group_name}</strong>. They will be moved to this group.
+            </Alert>
+          ) : (
+            <Typography variant="body2" mb={1}>
+              Add <strong>{addMemberCandidate?.email}</strong> to this group?
+            </Typography>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAddMemberCandidate(null)}>Cancel</Button>
+          <Button
+            variant="contained"
+            disabled={assignGroupMutation.isPending}
+            onClick={() => {
+              if (addMemberCandidate) {
+                assignGroupMutation.mutate({ userId: addMemberCandidate.id, newGroupId: Number(groupId) });
+              }
+            }}
+          >
+            {assignGroupMutation.isPending ? 'Adding…' : 'Confirm'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* ── Remove member confirmation dialog ── */}
+      <Dialog open={!!removeConfirmMember} onClose={() => setRemoveConfirmMember(null)}>
+        <DialogTitle>Remove from group</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            Remove <strong>{removeConfirmMember?.email}</strong> from this group? They will have no group
+            assigned until manually reassigned.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRemoveConfirmMember(null)}>Cancel</Button>
+          <Button
+            variant="contained"
+            color="error"
+            disabled={removeMemberMutation.isPending}
+            onClick={() => {
+              if (removeConfirmMember) removeMemberMutation.mutate(removeConfirmMember.id);
+            }}
+          >
+            {removeMemberMutation.isPending ? 'Removing…' : 'Remove'}
+          </Button>
         </DialogActions>
       </Dialog>
     </Drawer>

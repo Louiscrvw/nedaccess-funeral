@@ -257,7 +257,9 @@
           "label": "Application Date",
           "type": "date",
           "required": false,
-          "userside": false
+          "userside": false,
+          "readonly": true,
+          "prefillToday": true
         },
         {
           "key": "banker_name_surname",
@@ -283,14 +285,6 @@
           "required": false,
           "userside": false,
           "prefillFrom": "agent_profile.cc_number"
-        },
-        {
-          "key": "consultant",
-          "label": "Consultant",
-          "type": "text",
-          "required": false,
-          "userside": false,
-          "prefillFrom": "agent_profile.consultant_name"
         }
       ]
     },
@@ -311,8 +305,7 @@
               "count_by_value"
             ],
             "label": "Vehicle Condition"
-          },
-          "helperText": "Choose the option that best describes you."
+          }
         },
         {
           "key": "vehicle_year",
@@ -338,8 +331,7 @@
           "type": "text",
           "required": true,
           "userside": true,
-          "placeholder": "e.g., Toyota, Ford, Volkswagen",
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "placeholder": "e.g., Toyota, Ford, Volkswagen"
         },
         {
           "key": "vehicle_model",
@@ -347,8 +339,7 @@
           "type": "text",
           "required": true,
           "userside": true,
-          "placeholder": "e.g., Hilux 2.8 GD-6, Ranger XLT",
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "placeholder": "e.g., Hilux 2.8 GD-6, Ranger XLT"
         },
         {
           "key": "supplier_dealership",
@@ -356,16 +347,14 @@
           "type": "text",
           "required": true,
           "userside": true,
-          "placeholder": "Name of dealership or private seller",
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "placeholder": "Name of dealership or private seller"
         },
         {
           "key": "supplier_contact_number",
           "label": "Supplier Contact Number",
           "type": "text",
           "required": false,
-          "userside": true,
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "userside": true
         },
         {
           "key": "trade_value",
@@ -374,13 +363,15 @@
           "min": 0,
           "required": false,
           "userside": true,
+          "readonly": true,
+          "calculated": true,
           "format": "currency",
           "formatOptions": {
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Trade-in value of the vehicle",
+          "helperText": "For new vehicles, automatically set equal to Retail Value.",
           "stats": {
             "aggregate": [
               "avg",
@@ -447,8 +438,7 @@
             ],
             "label": "Vehicle Cash Price",
             "format": "currency"
-          },
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          }
         },
         {
           "key": "extras",
@@ -480,7 +470,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Automatically calculated as Cash Price + 15% VAT"
+          "helperText": "Automatically calculated as (Cash Price + Extras) × 15% VAT"
         },
         {
           "key": "deposit_trade_in",
@@ -512,7 +502,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Total Cash Price incl. VAT + Extras - Deposit / Trade-in"
+          "helperText": "Total Cash Price incl. VAT (Cash Price + Extras + 15% VAT) minus Deposit / Trade-in"
         },
         {
           "key": "term_of_loan_months",
@@ -520,8 +510,7 @@
           "type": "dropdown",
           "optionsCategory": "vehicle_loan_term",
           "required": true,
-          "userside": true,
-          "helperText": "Choose the option that best describes you."
+          "userside": true
         },
         {
           "key": "has_balloon_payment",
@@ -534,18 +523,20 @@
         },
         {
           "key": "balloon_payment_amount",
-          "label": "Balloon Payment Amount",
+          "label": "Balloon Payment Amount (Auto-calculated)",
           "type": "numeric",
           "min": 0,
           "required": false,
           "userside": true,
+          "readonly": true,
+          "calculated": true,
           "format": "currency",
           "formatOptions": {
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "A lump-sum amount payable at the end of the loan term.",
+          "helperText": "Automatically calculated as Principal Debt × Balloon Payment %.",
           "visibleWhen": {
             "all": [
               {
@@ -559,12 +550,17 @@
         {
           "key": "balloon_payment_percentage",
           "label": "Balloon Payment (%)",
-          "type": "numeric",
-          "min": 0,
-          "max": 50,
+          "type": "dropdown",
           "required": false,
           "userside": true,
-          "defaultValue": 0,
+          "options": [
+            { "value": "10", "label": "10%" },
+            { "value": "15", "label": "15%" },
+            { "value": "20", "label": "20%" },
+            { "value": "25", "label": "25%" },
+            { "value": "30", "label": "30%" },
+            { "value": "35", "label": "35%" }
+          ],
           "helperText": "Balloon payment expressed as a percentage of the principal debt",
           "visibleWhen": {
             "all": [
@@ -577,15 +573,38 @@
           }
         },
         {
+          "key": "interest_rate_offset",
+          "label": "Interest Rate",
+          "type": "dropdown",
+          "required": false,
+          "userside": true,
+          "options": [
+            { "value": "-5", "label": "Prime - 5" },
+            { "value": "-4", "label": "Prime - 4" },
+            { "value": "-3", "label": "Prime - 3" },
+            { "value": "-2", "label": "Prime - 2" },
+            { "value": "-1", "label": "Prime - 1" },
+            { "value": "0", "label": "Prime" },
+            { "value": "1", "label": "Prime + 1" },
+            { "value": "2", "label": "Prime + 2" },
+            { "value": "3", "label": "Prime + 3" },
+            { "value": "4", "label": "Prime + 4" },
+            { "value": "5", "label": "Prime + 5" }
+          ],
+          "helperText": "Select the interest rate relative to Prime"
+        },
+        {
           "key": "interest_rate",
-          "label": "Interest Rate (%)",
+          "label": "Effective Interest Rate (%) (Auto-calculated)",
           "type": "numeric",
           "min": 0,
           "max": 100,
           "required": false,
           "userside": true,
+          "readonly": true,
+          "calculated": true,
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Automatically calculated as Prime Rate + selected offset"
         },
         {
           "key": "first_payment_due_date",
@@ -593,22 +612,24 @@
           "type": "date",
           "required": false,
           "userside": true,
-          "helperText": "Pick a date using the calendar."
+          "minDate": "today"
         },
         {
           "key": "proposed_monthly_instalment",
-          "label": "Proposed Monthly Instalment",
+          "label": "Proposed Monthly Instalment (Auto-calculated)",
           "type": "numeric",
           "min": 0,
           "required": false,
           "userside": true,
+          "readonly": true,
+          "calculated": true,
           "format": "currency",
           "formatOptions": {
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "helperText": "Automatically calculated using reducing-balance PMT formula"
         }
       ]
     },
@@ -617,15 +638,6 @@
       "title": "Employment",
       "description": "Tell us about your current employment. These details help us assess stability of income.",
       "fields": [
-        {
-          "key": "employment_type",
-          "label": "Employment Type",
-          "type": "dropdown",
-          "optionsCategory": "employment_type",
-          "required": true,
-          "userside": true,
-          "helperText": "Choose the option that best describes you."
-        },
         {
           "key": "present_employer",
           "label": "Present Employer",
@@ -641,8 +653,7 @@
           "type": "numeric",
           "min": 1900,
           "required": true,
-          "userside": true,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "userside": true
         },
         {
           "key": "employed_since_month",
@@ -650,8 +661,7 @@
           "type": "dropdown",
           "optionsCategory": "month",
           "required": true,
-          "userside": true,
-          "helperText": "Choose the option that best describes you."
+          "userside": true
         },
         {
           "key": "occupation",
@@ -668,8 +678,7 @@
           "type": "dropdown",
           "optionsCategory": "employment_industry",
           "required": true,
-          "userside": true,
-          "helperText": "Choose the option that best describes you."
+          "userside": true
         },
         {
           "key": "work_physical_address",
@@ -685,8 +694,7 @@
           "type": "dropdown",
           "optionsCategory": "country_dial_code",
           "required": true,
-          "userside": true,
-          "helperText": "Choose the option that best describes you."
+          "userside": true
         },
         {
           "key": "work_contact_number",
@@ -694,8 +702,7 @@
           "type": "text",
           "required": true,
           "userside": true,
-          "placeholder": "812345678",
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          "placeholder": "812345678"
         }
       ]
     },
@@ -735,7 +742,7 @@
             "label": "Gross Monthly Salary",
             "format": "currency"
           },
-          "helperText": "Net monthly amount in Namibian Dollar (after deductions)."
+          "helperText": "Gross monthly amount in Namibian Dollar (before deductions)."
         },
         {
           "key": "permanent_allowances",
@@ -749,8 +756,7 @@
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "pension_or_retirement_annuities",
@@ -764,8 +770,7 @@
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "thirteenth_cheque_bonus",
@@ -779,8 +784,7 @@
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "overtime_and_non_recurring_income",
@@ -795,7 +799,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Net monthly amount in Namibian Dollar (after deductions)."
+          "helperText": "Average monthly amount in Namibian Dollar (6-month average)."
         },
         {
           "key": "commission_six_months_average",
@@ -809,8 +813,7 @@
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "rental_income",
@@ -857,8 +860,7 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "union_fees",
@@ -868,8 +870,7 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "pension_provident",
@@ -879,8 +880,7 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "medical_aid_deduction",
@@ -890,8 +890,7 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "assurance",
@@ -901,8 +900,7 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "payslip_admin_orders",
@@ -912,8 +910,7 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "garnishee_orders",
@@ -923,8 +920,7 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "other_deductions",
@@ -934,8 +930,7 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "housing_deductions",
@@ -945,8 +940,7 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "vehicle_deductions",
@@ -956,8 +950,7 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "non_current_month_deductions",
@@ -967,8 +960,7 @@
           "required": false,
           "userside": true,
           "format": "currency",
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "net_salary_info",
@@ -1007,8 +999,7 @@
           "type": "boolean",
           "required": false,
           "userside": true,
-          "defaultValue": false,
-          "helperText": "Switch on if this applies to you."
+          "defaultValue": false
         },
         {
           "key": "spouse_name",
@@ -1024,8 +1015,7 @@
                 "value": true
               }
             ]
-          },
-          "helperText": "Plain text \\u2014 keep it short and clear."
+          }
         },
         {
           "key": "spouse_id_number",
@@ -1090,7 +1080,7 @@
               }
             ]
           },
-          "helperText": "Net monthly amount in Namibian Dollar (after deductions)."
+          "helperText": "Enter the nett salary as it appears on the spouse / co-applicant's payslip (after all deductions)."
         },
         {
           "key": "spouse_employer",
@@ -1152,8 +1142,7 @@
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "transport",
@@ -1167,8 +1156,7 @@
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "food_groceries",
@@ -1182,8 +1170,7 @@
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "education",
@@ -1197,8 +1184,7 @@
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "medical_expenses",
@@ -1228,7 +1214,7 @@
             "currencyPosition": "prefix"
           },
           "defaultValue": 0,
-          "helperText": "Your full residential or postal address."
+          "helperText": "Average monthly spend on water and electricity in Namibian Dollar."
         },
         {
           "key": "maintenance_expense",
@@ -1272,8 +1258,7 @@
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "bank_fees_and_overdraft_interest",
@@ -1287,8 +1272,7 @@
             "currencySymbol": "N$",
             "currencyPosition": "prefix"
           },
-          "defaultValue": 0,
-          "helperText": "Numbers only \\u2014 no commas or currency symbols."
+          "defaultValue": 0
         },
         {
           "key": "other_household_expenses",
@@ -1327,8 +1311,7 @@
               "label": "Erf No",
               "type": "text",
               "required": false,
-              "userside": true,
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "userside": true
             },
             {
               "key": "description",
@@ -1336,8 +1319,7 @@
               "type": "text",
               "required": false,
               "userside": true,
-              "placeholder": "e.g., Finkenstein, Windhoek",
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "placeholder": "e.g., Finkenstein, Windhoek"
             },
             {
               "key": "value",
@@ -1351,8 +1333,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "financed_by",
@@ -1360,8 +1341,7 @@
               "type": "text",
               "required": false,
               "userside": true,
-              "placeholder": "e.g., Nedbank, Bank Windhoek",
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "placeholder": "e.g., Nedbank, Bank Windhoek"
             },
             {
               "key": "bond_amount",
@@ -1375,8 +1355,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "loan_balance",
@@ -1423,16 +1402,14 @@
               "label": "Erf No / Farm No",
               "type": "text",
               "required": false,
-              "userside": true,
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "userside": true
             },
             {
               "key": "description",
               "label": "Description / Area",
               "type": "text",
               "required": false,
-              "userside": true,
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "userside": true
             },
             {
               "key": "value",
@@ -1446,16 +1423,14 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "financed_by",
               "label": "Financed By",
               "type": "text",
               "required": false,
-              "userside": true,
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "userside": true
             },
             {
               "key": "bond_amount",
@@ -1469,8 +1444,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "loan_balance",
@@ -1484,8 +1458,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "monthly_repayment",
@@ -1519,8 +1492,7 @@
               "min": 1970,
               "max": 2030,
               "required": false,
-              "userside": true,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "userside": true
             },
             {
               "key": "description",
@@ -1528,8 +1500,7 @@
               "type": "text",
               "required": false,
               "userside": true,
-              "placeholder": "e.g., Toyota Hilux 2.8 GD-6",
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "placeholder": "e.g., Toyota Hilux 2.8 GD-6"
             },
             {
               "key": "value",
@@ -1543,8 +1514,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "financed_by",
@@ -1552,8 +1522,7 @@
               "type": "text",
               "required": false,
               "userside": true,
-              "placeholder": "e.g., Nedbank, FNB, Cash",
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "placeholder": "e.g., Nedbank, FNB, Cash"
             },
             {
               "key": "outstanding",
@@ -1567,8 +1536,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "monthly_repayment",
@@ -1600,16 +1568,14 @@
               "label": "Institution / Company",
               "type": "text",
               "required": false,
-              "userside": true,
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "userside": true
             },
             {
               "key": "shares",
               "label": "No. / % Shares",
               "type": "text",
               "required": false,
-              "userside": true,
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "userside": true
             },
             {
               "key": "value",
@@ -1623,8 +1589,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             }
           ]
         },
@@ -1641,8 +1606,7 @@
               "label": "Description",
               "type": "text",
               "required": false,
-              "userside": true,
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "userside": true
             },
             {
               "key": "value",
@@ -1656,16 +1620,14 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "financed_by",
               "label": "Financed By",
               "type": "text",
               "required": false,
-              "userside": true,
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "userside": true
             },
             {
               "key": "outstanding",
@@ -1679,8 +1641,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "monthly_repayment",
@@ -1717,8 +1678,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "jewelry",
@@ -1732,8 +1692,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "clothes_and_attire",
@@ -1747,8 +1706,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "weapons",
@@ -1762,8 +1720,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "other_1",
@@ -1777,8 +1734,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             }
           ]
         },
@@ -1795,8 +1751,7 @@
               "label": "Bank / Institution",
               "type": "text",
               "required": false,
-              "userside": true,
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "userside": true
             },
             {
               "key": "facility_type",
@@ -1804,8 +1759,7 @@
               "type": "text",
               "required": false,
               "userside": true,
-              "placeholder": "e.g., Overdraft, Credit Card, Personal Loan",
-              "helperText": "Plain text \\u2014 keep it short and clear."
+              "placeholder": "e.g., Overdraft, Credit Card, Personal Loan"
             },
             {
               "key": "outstanding",
@@ -1819,8 +1773,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "monthly_repayment",
@@ -1857,8 +1810,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "jewelry_accounts",
@@ -1872,8 +1824,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "clothing_accounts",
@@ -1887,8 +1838,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             },
             {
               "key": "other_liability_1",
@@ -1902,8 +1852,7 @@
                 "currencySymbol": "N$",
                 "currencyPosition": "prefix"
               },
-              "defaultValue": 0,
-              "helperText": "Numbers only \\u2014 no commas or currency symbols."
+              "defaultValue": 0
             }
           ]
         }
@@ -2119,8 +2068,7 @@
           "type": "boolean",
           "required": false,
           "userside": true,
-          "defaultValue": false,
-          "helperText": "Switch on if this applies to you."
+          "defaultValue": false
         },
         {
           "key": "consent_exclusive_offers",
@@ -2128,8 +2076,7 @@
           "type": "boolean",
           "required": false,
           "userside": true,
-          "defaultValue": false,
-          "helperText": "Switch on if this applies to you."
+          "defaultValue": false
         },
         {
           "key": "consent_research_contact",
@@ -2137,44 +2084,7 @@
           "type": "boolean",
           "required": false,
           "userside": true,
-          "defaultValue": false,
-          "helperText": "Switch on if this applies to you."
-        },
-        {
-          "key": "comms_email",
-          "label": "Preferred Communication: Email",
-          "type": "boolean",
-          "required": false,
-          "userside": true,
-          "defaultValue": false,
-          "helperText": "We use this to send your policy documents and updates."
-        },
-        {
-          "key": "comms_sms",
-          "label": "Preferred Communication: SMS",
-          "type": "boolean",
-          "required": false,
-          "userside": true,
-          "defaultValue": false,
-          "helperText": "Switch on if this applies to you."
-        },
-        {
-          "key": "comms_direct_mail",
-          "label": "Preferred Communication: Direct Mail",
-          "type": "boolean",
-          "required": false,
-          "userside": true,
-          "defaultValue": false,
-          "helperText": "Switch on if this applies to you."
-        },
-        {
-          "key": "comms_telephone",
-          "label": "Preferred Communication: Telephone",
-          "type": "boolean",
-          "required": false,
-          "userside": true,
-          "defaultValue": false,
-          "helperText": "Include the country code if outside Namibia."
+          "defaultValue": false
         }
       ]
     },
@@ -2187,16 +2097,14 @@
           "label": "I hereby declare that all information provided in this application is true, accurate, and complete to the best of my knowledge. I confirm that all documents submitted are authentic and have not been altered or falsified. I understand that providing false or misleading information may result in the rejection of my application and may constitute fraud.",
           "type": "boolean",
           "required": true,
-          "userside": true,
-          "helperText": "Switch on if this applies to you."
+          "userside": true
         },
         {
           "key": "authorize_debit_order",
           "label": "I authorize Nedbank to debit my account with the agreed monthly instalment amount on the due date each month for the duration of the loan.",
           "type": "boolean",
           "required": true,
-          "userside": true,
-          "helperText": "Switch on if this applies to you."
+          "userside": true
         }
       ],
       "description": "Complete the details below for: Declaration and Consent."

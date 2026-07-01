@@ -1,8 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
-import { AppDataSource } from '../config/typeorm.ops';
 import { logger } from '../utils/logger';
 import { logSecurityEvent, SecurityEventType } from '../services/securityLogger';
 import { hasAgentClientAccess } from '../services/agentClientService';
+import { applications as QApplications } from '../queries';
 
 export interface ApplicationOwnershipRequest extends Request {
   application?: {
@@ -17,7 +17,7 @@ export interface ApplicationOwnershipRequest extends Request {
 /**
  * Verify that the authenticated user owns the application.
  * Supports unified applications table with multi-agent access via agent_clients.
- * 
+ *
  * Access Rules:
  * - User can access their own applications (user_id match)
  * - Agent can access applications they created (created_by_agent_id match)
@@ -37,14 +37,8 @@ export const verifyApplicationOwnership = async (
     return res.status(400).json({ error: 'invalid_request' });
   }
 
-  // Check unified applications table only
-  const [app] = await AppDataSource.query(
-    `SELECT a.id, a.user_id, a.created_by_agent_id, a.application_type, wi.current_state as status 
-     FROM applications a
-     LEFT JOIN workflow_instances wi ON wi.application_id = a.id
-     WHERE a.id=@0`,
-    [applicationId]
-  );
+  const rows = await QApplications.getApplicationForOwnershipCheck(applicationId);
+  const [app] = rows;
 
   if (!app) {
     return res.status(404).json({ error: 'application_not_found' });
@@ -54,10 +48,9 @@ export const verifyApplicationOwnership = async (
   const isOwner = String(app.user_id) === String(userId);
   const isCreatingAgent = app.created_by_agent_id && String(app.created_by_agent_id) === String(userId);
   const isAdmin = userRoles.includes('admin') || userRoles.includes('ops');
-  
+
   let hasClientAccess = false;
   if (!isOwner && !isCreatingAgent && !isAdmin) {
-    // Check if user is an agent with access to this client
     const isAgent = userRoles.includes('agent');
     if (isAgent) {
       hasClientAccess = await hasAgentClientAccess(Number(userId), Number(app.user_id));
@@ -89,13 +82,12 @@ export const verifyApplicationOwnership = async (
       },
     });
 
-    return res.status(403).json({ 
+    return res.status(403).json({
       error: 'forbidden',
-      message: 'You do not have permission to access this application'
+      message: 'You do not have permission to access this application',
     });
   }
 
-  // Attach application to request for downstream use
   req.application = {
     id: app.id,
     user_id: app.user_id,
@@ -116,27 +108,20 @@ export const verifyApplicationStatus = (allowedStatuses: string[]) => {
   return async (req: ApplicationOwnershipRequest, res: Response, next: NextFunction) => {
     let application = req.application;
 
-    // If application not already attached, fetch it (new permission system compatibility)
     if (!application) {
       const applicationId = Number(req.params.id);
-      
+
       if (!applicationId) {
         return res.status(400).json({ error: 'invalid_request' });
       }
 
-      const [app] = await AppDataSource.query(
-        `SELECT a.id, a.user_id, a.created_by_agent_id, a.application_type, wi.current_state as status 
-         FROM applications a
-         LEFT JOIN workflow_instances wi ON wi.application_id = a.id
-         WHERE a.id=@0`,
-        [applicationId]
-      );
+      const rows = await QApplications.getApplicationForOwnershipCheck(applicationId);
+      const [app] = rows;
 
       if (!app) {
         return res.status(404).json({ error: 'application_not_found' });
       }
 
-      // Attach for downstream use
       application = {
         id: app.id,
         user_id: app.user_id,
@@ -144,11 +129,11 @@ export const verifyApplicationStatus = (allowedStatuses: string[]) => {
         created_by_agent_id: app.created_by_agent_id,
         application_type: app.application_type,
       };
-      
+
       req.application = application;
     }
 
-    // Treat NULL/undefined status as 'DRAFT' (for applications without workflow instances yet)
+    // Treat NULL/undefined status as 'DRAFT'
     const effectiveStatus = application.status || 'DRAFT';
     if (!allowedStatuses.includes(effectiveStatus)) {
       return res.status(400).json({

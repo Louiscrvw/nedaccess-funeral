@@ -2,7 +2,19 @@ import { getFileSource } from '../storage';
 import type { FileRef } from '../storage/FileSource';
 import { detectText, analyzeDocument, analyzeIdSmart, type OcrResult } from './textract';
 import { startDocumentTextDetection, startDocumentAnalysis, getDocumentTextDetection, getDocumentAnalysis } from './textractAsync';
-import { startQueriesAnalysis, pollQueriesResult, extractQueryAnswers } from './textractQueries';
+import { startQueriesAnalysis, pollQueriesResult, extractQueryAnswers, type QueryResultsV2 } from './textractQueries';
+
+/** Flatten V2 query results to the legacy { text, confidence } shape used by non-invoice consumers. */
+function flattenQueryResults(v2: QueryResultsV2 | null): Record<string, { text: string; confidence?: number }> {
+  if (!v2) return {};
+  return Object.fromEntries(
+    Object.entries(v2).map(([alias, r]) => {
+      const hit: { text: string; confidence?: number } = { text: r.winner.text };
+      if (r.winner.confidence !== undefined) hit.confidence = r.winner.confidence;
+      return [alias, hit];
+    })
+  );
+}
 import { uploadForTextractProcessing, cleanupProcessedDocument, type S3Reference } from './s3Lifecycle';
 import { audit } from './audit';
 import { config } from '../config/config';
@@ -104,7 +116,7 @@ export async function processDocument(
 
     // Process based on mode
     let result: any = null;
-    let queryResults: Record<string, { text: string; confidence?: number }> | null = null;
+    let queryResults: QueryResultsV2 | null = null;
 
     // For async processing, ensure document is in S3
     if (useAsync && (ocrConfig.mode === 'DETECT_TEXT' || ocrConfig.mode === 'ANALYZE_DOCUMENT')) {
@@ -212,11 +224,11 @@ export async function processDocument(
           throw new Error('Textract job failed');
         }
 
-        // Extract query answers
+        // Extract query answers into V2 grouped structure
         queryResults = extractQueryAnswers(jobResult.blocks);
-        
+
         result = {
-          text: Object.entries(queryResults).map(([k, v]) => `${k}: ${v.text}`).join('\n'),
+          text: Object.entries(queryResults).map(([k, v]) => `${k}: ${v.winner.text}`).join('\n'),
           pages: 1,
           kv: queryResults,
           raw: jobResult
@@ -264,7 +276,7 @@ export async function processDocument(
     if (ocrConfig.mode === 'QUERIES' && queryResults) {
       setImmediate(async () => {
         try {
-          await checkAndCreateOcrReview(applicationDocumentId, queryResults);
+          await checkAndCreateOcrReview(applicationDocumentId, flattenQueryResults(queryResults));
         } catch (err) {
           console.error(`[OCR] Failed to create review check for document ${applicationDocumentId}:`, err);
         }
@@ -313,7 +325,7 @@ export async function processDocument(
             await verifyIncomeFromOcrResults(
               doc.application_id,
               ocrRecord[0].id,
-              queryResults || {},
+              flattenQueryResults(queryResults),
               allBlocks
             );
             console.log(`[OCR] Income verification triggered for application ${doc.application_id}`);
@@ -347,15 +359,16 @@ export async function processDocument(
           console.log(`[OCR] Triggering invoice verification for application ${doc.application_id}`);
 
           const { verifyInvoiceFromOcrResults } = await import('./invoiceVerification');
-          const { mergeInvoiceFields, extractKvPairs, extractRawLines } = await import('./invoiceOcrExtractor');
+          const { mergeInvoiceFields, extractTableCells, extractKvPairs, extractRawLines } = await import('./invoiceOcrExtractor');
           const ocrRecord = await QDocs.getDocumentOcrIdByDocId(applicationDocumentId);
 
           if (ocrRecord && ocrRecord.length > 0) {
-            // Multi-strategy extraction: merge QUERIES + FORMS KV + raw text regex
+            // Multi-strategy extraction: QUERIES + TABLE cells + FORMS KV + raw text regex
             const allBlocks = result.raw?.blocks || [];
+            const tableKvPairs = extractTableCells(allBlocks);
             const kvPairs = extractKvPairs(allBlocks);
             const rawText = extractRawLines(allBlocks);
-            const enrichedFields = mergeInvoiceFields(queryResults || {}, kvPairs, rawText);
+            const enrichedFields = await mergeInvoiceFields(queryResults || {}, tableKvPairs, kvPairs, rawText);
 
             await verifyInvoiceFromOcrResults(
               doc.application_id,
@@ -615,13 +628,9 @@ export async function clearExistingOcrResults(
   // Delete invoice verifications (only if vehicle_quote is included)
   if (!docKeys || docKeys.includes('vehicle_quote')) {
     try {
-      const { AppDataSource } = await import('../config/typeorm.ops');
-      const invoiceResult = await AppDataSource.query(
-        'DELETE FROM invoice_verifications WHERE application_id = @0',
-        [applicationId]
-      );
-      const invoiceRows = Array.isArray(invoiceResult) ? invoiceResult.length : (invoiceResult?.rowsAffected || 0);
-      console.log(`[OCR_CLEAR] Deleted ${invoiceRows} invoice verification records`);
+      const { invoiceVerifications: QInvoiceVerifications } = await import('../queries');
+      await QInvoiceVerifications.deleteInvoiceVerificationsByApplicationId(applicationId);
+      console.log(`[OCR_CLEAR] Deleted invoice verification records`);
     } catch (err) {
       // Table may not exist yet (pre-migration) — log and continue
       console.warn(`[OCR_CLEAR] Could not delete invoice_verifications (table may not exist yet):`, err);

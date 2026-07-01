@@ -9,7 +9,7 @@ export async function listProducts(filters?: {
   active?: boolean;
   listed?: boolean;
 }) {
-  let sql = 'SELECT id, key_slug as product_key, name, COALESCE(short_description, description) as short_description, is_active, show_in_listing, target_audience, category FROM products';
+  let sql = 'SELECT id, key_slug as product_key, name, COALESCE(short_description, description) as short_description, is_active, show_in_listing, target_audience, NULL AS category FROM products';
   const where: string[] = [];
 
   // Only apply filters if explicitly set to true
@@ -141,4 +141,49 @@ export async function getProductsWithApplicationsForExport() {
  */
 export async function getProductFormDefinition(productId: number) {
 	return runQuery<any>('SELECT TOP 1 form_definition FROM products WHERE id=@0', [productId]);
+}
+
+/**
+ * Update product visibility fields (target_audience, show_in_listing, is_active)
+ */
+export async function updateProductVisibility(
+	productId: number | string,
+	fields: {
+		targetAudience: string;
+		showInListing?: boolean;
+		isActive?: boolean;
+	}
+): Promise<void> {
+	const updates: string[] = ['target_audience = @0'];
+	const params: SqlParams = [fields.targetAudience];
+	let paramIndex = 1;
+
+	if (fields.showInListing !== undefined) {
+		updates.push(`show_in_listing = @${paramIndex}`);
+		params.push(fields.showInListing ? 1 : 0);
+		paramIndex++;
+	}
+	if (fields.isActive !== undefined) {
+		updates.push(`is_active = @${paramIndex}`);
+		params.push(fields.isActive ? 1 : 0);
+		paramIndex++;
+	}
+	updates.push('updated_at = GETUTCDATE()');
+	params.push(productId);
+
+	await runQuery<any>(`UPDATE products SET ${updates.join(', ')} WHERE id = @${paramIndex}`, params);
+}
+
+/**
+ * Get product key_slug and active form definition JSON by product ID
+ * Used for OCR trigger and related services
+ */
+export async function getProductWithActiveFormDefinition(productId: number | string): Promise<any[]> {
+	return runQuery<any[]>(
+		`SELECT TOP 1 p.key_slug, fd.json_schema as form_definition
+		 FROM products p
+		 LEFT JOIN form_definitions fd ON fd.product_id = p.id AND fd.is_active = 1
+		 WHERE p.id = @0`,
+		[productId]
+	);
 }

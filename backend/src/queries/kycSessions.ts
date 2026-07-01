@@ -302,6 +302,32 @@ export async function getLatestPassedKycSession(userId: string | number) {
 }
 
 /**
+ * Get the updated_at timestamp of the latest PASSED KYC session for a user
+ * Used by kycPolicy middleware to check KYC recency
+ */
+export async function getLatestPassedKycSessionDate(userId: string | number): Promise<{ updated_at: string }[]> {
+  return runQuery<any>(
+    `SELECT TOP 1 ks.updated_at
+     FROM kyc_sessions ks
+     WHERE ks.user_id=@0 AND ks.status='PASSED'
+     ORDER BY ks.updated_at DESC`,
+    [userId]
+  );
+}
+
+/**
+ * Check if user has any PASSED KYC session (for agent.ts KYC bypass check)
+ */
+export async function hasPassedKycSession(userId: string | number): Promise<{ status: string }[]> {
+  return runQuery<any>(
+    `SELECT TOP 1 status FROM kyc_sessions
+     WHERE user_id=@0 AND status='PASSED'
+     ORDER BY created_at DESC`,
+    [userId]
+  );
+}
+
+/**
  * Update KYC session status (simple version without processed_at)
  * @param sessionId - Session ID
  * @param status - New status
@@ -872,4 +898,39 @@ export async function resetKycForUser(userId: string | number): Promise<void> {
       [userId]
     );
   });
+}
+
+/**
+ * Update KYC session status and notes, but only if current status is not FAILED
+ */
+export async function updateKycSessionStatusGuarded(
+  sessionId: number | string,
+  status: string,
+  notes: string
+): Promise<void> {
+  await runQuery<any>(
+    `UPDATE kyc_sessions SET status=@0, notes=@1 WHERE id=@2 AND status != 'FAILED'`,
+    [status, notes, sessionId]
+  );
+}
+
+/**
+ * Get the latest KYC session for an application (for certificate generation)
+ */
+export async function getLatestKycSessionByApplicationId(applicationId: number): Promise<any[]> {
+  return runQuery<any[]>(
+    `SELECT TOP 1 id, status, notes, created_at
+     FROM kyc_sessions WHERE application_id=@0 ORDER BY created_at DESC`,
+    [applicationId]
+  );
+}
+
+/**
+ * Get the top selfie similarity score for a KYC session
+ */
+export async function getTopSelfieComparison(kycSessionId: number): Promise<any[]> {
+  return runQuery<any[]>(
+    `SELECT TOP 1 similarity FROM selfie_comparisons WHERE kyc_session_id=@0 ORDER BY similarity DESC`,
+    [kycSessionId]
+  );
 }

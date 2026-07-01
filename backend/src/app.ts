@@ -1,7 +1,7 @@
 import express, { Application } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { env } from './config/env';
 import { config } from './config/config';
 import { errorHandler } from './middleware/error';
@@ -153,15 +153,7 @@ app.use(
     max: 300, // 300 requests per minute per IP (allows multiple users behind NAT)
     standardHeaders: true,
     legacyHeaders: false,
-    validate: { ip: false }, // Disable IPv6 validation to prevent ERR_ERL_KEY_GEN_IPV6
-    // Use user ID if authenticated, otherwise fall back to IP
-    keyGenerator: (req) => {
-      // If user is authenticated (cookie parsed later), use a combination
-      // For now, just use IP - route-specific limiters will handle per-user
-      const ip = req.ip || req.socket.remoteAddress || 'unknown';
-      // Strip port number if present (IPv4/IPv6 compatibility)
-      return ip.replace(/:\d+[^:]*$/, '');
-    },
+    keyGenerator: (req) => ipKeyGenerator(req.ip ?? req.socket.remoteAddress ?? ''),
     skip: (req) => {
       // Skip rate limiting for health checks
       if (req.path === '/healthz' || req.path === '/readyz') return true;

@@ -1960,6 +1960,9 @@ export const AgentApi = {
   // Agent Form Definitions
   listForms: () => api.get('/agents/forms'),
   getForm: (productKey: string) => api.get(`/agents/forms/${productKey}`),
+
+  // Financial configuration for form calculations (prime rate etc.)
+  getFinancialConfig: () => api.get<{ prime_rate: number }>('/agents/forms/financial-config'),
   
   // FATCA operations for clients
   getFatcaLookups: () => api.get('/fatca/lookups'),
@@ -2103,6 +2106,7 @@ export const AdminApi = {
   unlockUser: (userId: number) => api.post(`/admin/users/${userId}/unlock`, {}),
   disableUser: (userId: number | string) => api.post(`/admin/users/${userId}/disable`, {}),
   enableUser: (userId: number | string) => api.post(`/admin/users/${userId}/enable`, {}),
+  resetUserKyc: (userId: string | number) => api.post(`/admin/users/${userId}/kyc-reset`),
 
   // Client Maintenance
   searchClients: (params: { q?: string; page?: number; limit?: number }) =>
@@ -2714,10 +2718,10 @@ export interface InvoiceVerification {
   extractedInvoiceDate: string | null;
   extractedVin: string | null;
   priceVariancePercent: number | null;
-  makeMatchStatus: 'MATCH' | 'MISMATCH' | null;
-  modelMatchStatus: 'MATCH' | 'MISMATCH' | null;
+  makeMatchStatus: 'MATCH' | 'PROBABLE_MATCH' | 'MISMATCH' | null;
+  modelMatchStatus: 'MATCH' | 'PROBABLE_MATCH' | 'MISMATCH' | null;
   yearMatchStatus: 'MATCH' | 'MISMATCH' | null;
-  supplierMatchStatus: 'MATCH' | 'MISMATCH' | null;
+  supplierMatchStatus: 'MATCH' | 'PROBABLE_MATCH' | 'MISMATCH' | null;
   flags: string[];
   status: 'PENDING' | 'PASSED' | 'FLAGGED' | 'REVIEWED' | 'ERROR';
   reviewNotes?: string | null;
@@ -2737,6 +2741,30 @@ export const AdminInvoiceVerificationApi = {
 
   review: (id: number, data: { status: 'REVIEWED' | 'PASSED' | 'FLAGGED'; reviewNotes?: string }) =>
     api.post<{ ok: boolean; message: string }>(`/admin/invoice-verifications/${id}/review`, data),
+
+  correct: (
+    id: number,
+    data: {
+      correctedMake?: string;
+      correctedModel?: string;
+      correctedYear?: number;
+      correctedPrice?: number;
+      correctedSupplier?: string;
+      notes?: string;
+    }
+  ) =>
+    api.patch<{
+      ok: boolean;
+      status: 'PASSED' | 'FLAGGED';
+      matches: {
+        make: 'MATCH' | 'PROBABLE_MATCH' | 'MISMATCH';
+        model: 'MATCH' | 'PROBABLE_MATCH' | 'MISMATCH';
+        year: boolean;
+        price: boolean;
+        supplier: 'MATCH' | 'PROBABLE_MATCH' | 'MISMATCH';
+      };
+      flags: string[];
+    }>(`/admin/invoice-verifications/${id}/correct`, data),
 };
 
 /**
@@ -2802,6 +2830,7 @@ export const ExternalApiLogsApi = {
     environment?: string;
     operation?: string;
     applicationId?: number | string;
+    trackingId?: string;
     from?: string;
     to?: string;
     limit?: number;
@@ -2985,6 +3014,16 @@ export interface AgentGroupMember {
   created_at: string;
 }
 
+export interface AgentSearchResult {
+  id: string;
+  email: string;
+  username: string | null;
+  agent_number: string | null;
+  kyc_status: string;
+  current_group_id: string | null;
+  current_group_name: string | null;
+}
+
 export interface AdminCapabilityDetail {
   id: string;
   user_id: string;
@@ -3009,14 +3048,17 @@ export const AgentGroupsApi = {
   setProducts: (id: string, productIds: number[]) =>
     api.put<{ products: AgentGroupDetail['products'] }>(`/admin/groups/${id}/products`, { productIds }),
 
-  getMembers: (id: string, page = 1, size = 25) =>
+  getMembers: (id: string, page = 1, size = 25, search?: string) =>
     api.get<{ members: AgentGroupMember[]; total: number; page: number; size: number }>(
       `/admin/groups/${id}/members`,
-      { params: { page, size } },
+      { params: { page, size, ...(search ? { search } : {}) } },
     ),
 
   listAllProducts: () =>
     api.get<{ products: Array<{ id: string; product_key: string; name: string }> }>('/admin/groups/products/all'),
+
+  searchAgents: (q: string) =>
+    api.get<{ users: AgentSearchResult[] }>('/admin/agents/search', { params: { q } }),
 
   assignUserGroup: (userId: string, groupId: number | null) =>
     api.patch<{ success: boolean; userId: string; groupId: number | null }>(

@@ -12,7 +12,7 @@ import crypto from 'crypto';
 import { encryptPath, decryptPath } from '../services/paths';
 import fs from 'node:fs';
 import { env } from '../config/env';
-import { documents as QDocuments, kycSessions as QKycSessions, kycDocuments as QKycDocuments, users as QUsers, identities as QIdentities, userConsents as QUserConsents, systemSettings as QSystemSettings } from '../queries';
+import { applications as QApplications, documents as QDocuments, kycSessions as QKycSessions, kycDocuments as QKycDocuments, users as QUsers, identities as QIdentities, userConsents as QUserConsents, systemSettings as QSystemSettings } from '../queries';
 import { validateFileType } from '../utils/fileValidation';
 import { scanFileContent } from '../utils/contentScanner';
 import { isKycAutomatedEnabled, getKycValidityDays } from '../services/featureFlags';
@@ -183,11 +183,7 @@ router.get('/applications/:appId/documents/:docId/content', requireAuth, async (
       // Application exists, fetch document below
     } else {
       // Check unified applications table for ownership or agent access
-      const appsResult: unknown = await AppDataSource.query(
-        'SELECT id, user_id, created_by_agent_id FROM applications WHERE id = @0',
-        [applicationId]
-      );
-      const apps: any[] = Array.isArray(appsResult) ? appsResult : [];
+      const apps = await QApplications.getApplicationOwnership(applicationId);
       
       if (!apps.length) {
         logger.warn('Document content: application not found', { applicationId });

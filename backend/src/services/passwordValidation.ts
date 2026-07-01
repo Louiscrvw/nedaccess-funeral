@@ -1,4 +1,4 @@
-import { AppDataSource } from '../config/typeorm.ops';
+import { users as QUsers } from '../queries';
 
 export interface PasswordValidationResult {
   isValid: boolean;
@@ -11,10 +11,6 @@ export interface PasswordValidationResult {
  */
 export async function validatePasswordStrength(password: string): Promise<PasswordValidationResult> {
   try {
-    if (!AppDataSource.isInitialized) {
-      await AppDataSource.initialize();
-    }
-
     // Basic length check
     if (password.length < 8) {
       return {
@@ -24,12 +20,9 @@ export async function validatePasswordStrength(password: string): Promise<Passwo
     }
 
     // Check if password exists in common passwords (case-insensitive)
-    const existingPassword = await AppDataSource.query(
-      'SELECT TOP 1 id FROM common_passwords WHERE LOWER(password_text) = LOWER(@0)',
-      [password]
-    );
+    const isCommon = await QUsers.isCommonPassword(password);
 
-    if (existingPassword.length > 0) {
+    if (isCommon) {
       return {
         isValid: false,
         reason: 'Password is too common and not secure enough. Please choose a more unique password.'

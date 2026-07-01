@@ -1,4 +1,4 @@
-import { AppDataSource } from '../config/typeorm.ops';
+import { dropdownValues as QDropdownValues } from '../queries';
 
 /**
  * Lookup Mapping Utilities
@@ -35,14 +35,7 @@ export async function getCodeToLabelMap(category: string): Promise<Map<string, s
   }
   
   // Fetch from database
-  if (!AppDataSource.isInitialized) {
-    await AppDataSource.initialize();
-  }
-  
-  const rows = await AppDataSource.query(
-    'SELECT value, label FROM dropdown_values WHERE category = @0 AND is_active = 1 ORDER BY sort_order',
-    [category]
-  );
+  const rows = await QDropdownValues.getDropdownValuesByCategory(category);
   
   const map = new Map<string, string>();
   rows.forEach((r: any) => map.set(r.value, r.label));

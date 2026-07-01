@@ -3,7 +3,7 @@ import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { randomBytes } from 'crypto';
-import { AppDataSource } from '../config/typeorm.ops';
+import { apiConfigurations as QApiConfigurations } from '../queries';
 import { env } from '../config/env';
 import { sealSecret, openSecret } from './secrets';
 import { logger } from '../utils/logger';
@@ -48,12 +48,7 @@ export class SftpService {
   async getConfig(productKey: string): Promise<SftpConfig> {
     try {
       // Try DB config first (product-specific or default)
-      const configs = await AppDataSource.query(
-        `SELECT TOP 1 * FROM sftp_configurations 
-         WHERE enabled = 1 AND (product_key = @0 OR product_key IS NULL)
-         ORDER BY CASE WHEN product_key = @0 THEN 0 ELSE 1 END`,
-        [productKey]
-      );
+      const configs = await QApiConfigurations.getActiveSftpConfigByProductKey(productKey);
 
       if (configs.length > 0) {
         const cfg = configs[0];
@@ -103,10 +98,7 @@ export class SftpService {
    * destination.
    */
   async getConfigById(configId: string | number): Promise<SftpConfig & { id: string; name: string; productKey: string | null; failureNotificationEmail: string | null; successNotificationEmail: string | null }> {
-    const rows = await AppDataSource.query(
-      `SELECT TOP 1 * FROM sftp_configurations WHERE id = @0`,
-      [configId]
-    );
+    const rows = await QApiConfigurations.getSftpConfigById(configId);
     if (!rows || rows.length === 0) {
       throw new Error(`SFTP configuration ${configId} not found`);
     }

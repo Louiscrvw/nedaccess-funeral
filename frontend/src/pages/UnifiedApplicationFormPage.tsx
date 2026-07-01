@@ -71,6 +71,7 @@ import { useIsMobile } from '../hooks/useResponsive';
 import { useFormVisibility } from '../hooks/useFormVisibility';
 import { useNetSalaryCalculation } from '../hooks/useNetSalaryCalculation';
 import { useVafFinanceCalculations } from '../hooks/useVafFinanceCalculations';
+import { useVafNetSalaryCalculation } from '../hooks/useVafNetSalaryCalculation';
 import { useFeatureFlag } from '../hooks/useFeatureFlags';
 import { useFuneralApi, mapCategoryToNedbank, type FixedSectionEligibility } from '../hooks/useFuneralApi';
 import { validateAnswerKeys, validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
@@ -2476,11 +2477,25 @@ export function UnifiedApplicationFormPage() {
     loadSectionData();
   }, [editMode, applicationId, formSchema?.sections, sectionDataMap]);
 
-  // Auto-calculate net salary for Personal Loan applications
+  // Auto-calculate net salary for Personal Loan applications (has separate `payslip` section)
   useNetSalaryCalculation({ formData, formSchema, setFormData });
 
-  // Auto-calculate VAF finance_details totals (Cash incl. VAT, Principal Debt)
-  useVafFinanceCalculations({ formData, formSchema, setFormData });
+  // Auto-calculate net salary for VehicleFinance (deductions live inside the `income` section)
+  useVafNetSalaryCalculation({ formData, formSchema, setFormData });
+
+  // Auto-calculate VAF finance_details totals (Cash incl. VAT, Principal Debt) + prime-linked fields
+  const { data: financialConfig } = useQuery({
+    queryKey: ['vafFinancialConfig'],
+    queryFn: async () => {
+      const { data } = await AgentApi.getFinancialConfig();
+      return data;
+    },
+    enabled: formSchema?.productKey === 'vehicle_finance',
+    staleTime: 5 * 60 * 1000,
+  });
+  const vafPrimeRate = financialConfig?.prime_rate ?? 11.25;
+
+  useVafFinanceCalculations({ formData, formSchema, setFormData, primeRate: vafPrimeRate });
 
   // Helper function to calculate policy split (mirrors backend logic)
   const calculatePolicySplit = useCallback((
@@ -3988,7 +4003,7 @@ export function UnifiedApplicationFormPage() {
       };
       
       // Auto-populate signature date when signature is captured
-      if (fieldKey.endsWith('.signature') && value) {
+      if ((fieldKey.endsWith('.signature') || fieldKey.endsWith('_signature')) && value) {
         const dateFieldKey = `${fieldKey}_date`;
         const currentDate = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
         
