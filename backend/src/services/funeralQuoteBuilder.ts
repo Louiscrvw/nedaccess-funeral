@@ -9,6 +9,7 @@ import { applications as QApplications } from '../queries';
 import { getIdentityDetailsByUserId } from '../queries/identities';
 import { getContactDetailsForIntegration } from '../queries/contactDetails';
 import { buildDependentArrays, mergeDependentArraysIntoPayload, isDomesticWorker } from './payloadTemplateResolver';
+import { logger } from '../utils/logger';
 
 // ── Types ──
 
@@ -305,6 +306,13 @@ interface RelationBlock {
 
 function buildFamilyPackageMemberRelation(member: any, index: number, packageId: string): RelationBlock {
   const id = `IMMPCKLIFE${index}`;
+  if (!member.relationship_code) {
+    logger.warn('Family package member missing relationship_code — RelationDescription will have tc: 0', {
+      memberId: member.dependant_id ?? member.id,
+      packageId,
+      index,
+    });
+  }
   const tc = member.relationship_code ? Number(member.relationship_code) : 0;
   const relDescValue = member.relationship_description
     ? String(member.relationship_description).toUpperCase()

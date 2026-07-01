@@ -444,13 +444,10 @@
       { "value": "individual_30k",  "label": "Individual — N$30 000 cover at N$50/month" }
     ],
     "dependant_category_restricted": [
-      { "value": "spouse",      "label": "Spouse" },
-      { "value": "child",       "label": "Child" },
-      { "value": "parent",      "label": "Parent" },
-      { "value": "grandparent", "label": "Grandparent" },
-      { "value": "relatives",   "label": "Relatives" },
-      { "value": "sibling",     "label": "Sibling" },
-      { "value": "cousin",      "label": "Cousin" }
+      { "value": "spouse",          "label": "Spouse" },
+      { "value": "parent",          "label": "Parent" },
+      { "value": "grandparent",     "label": "Grandparent" },
+      { "value": "domestic_worker", "label": "Domestic Worker" }
     ],
     "yes_no": [
       { "value": "yes", "label": "Yes" },

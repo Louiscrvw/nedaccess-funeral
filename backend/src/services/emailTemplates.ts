@@ -1295,3 +1295,51 @@ export async function renderIncomeVerificationFlagged(data: IncomeVerificationFl
     text,
   };
 }
+
+// ============================================================================
+// Nedbank API alert notification (ops)
+// ============================================================================
+
+export interface NedbankApiAlertData {
+  operation: string;
+  resultCode: string;
+  resultDescription: string;
+  correlationId: string;
+  environment: string;
+  occurredAt: string;
+}
+
+export async function renderNedbankApiAlert(data: NedbankApiAlertData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('nedbank-api-alert-content');
+
+  const html = template({
+    operation: data.operation,
+    resultCode: data.resultCode,
+    resultDescription: data.resultDescription,
+    correlationId: data.correlationId,
+    environment: data.environment,
+    occurredAt: data.occurredAt,
+    emailType: 'OPS ALERT',
+    brandName: 'NedAccess Ops',
+    footerText: 'Nedbank Internal System',
+  });
+
+  const text = [
+    `[OPS ALERT] Nedbank API Error — ${data.operation}`,
+    ``,
+    `Result Code:   ${data.resultCode}`,
+    `Description:   ${data.resultDescription}`,
+    `Correlation ID: ${data.correlationId}`,
+    `Environment:   ${data.environment}`,
+    `Occurred At:   ${data.occurredAt}`,
+    ``,
+    `Check connectivity between NedAccess and the Nedbank API gateway.`,
+    `Further alerts for this endpoint+code will be suppressed for 30 minutes.`,
+  ].join('\n');
+
+  return {
+    subject: `[OPS] Nedbank API Error — ${data.resultCode} on ${data.operation}`,
+    html,
+    text,
+  };
+}

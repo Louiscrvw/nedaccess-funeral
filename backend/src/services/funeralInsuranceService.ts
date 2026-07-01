@@ -8,6 +8,7 @@ import { getPayloadTemplateJson } from './funeralPayloadTemplateCache';
 import { buildTemplateContext, resolveTemplateJson } from './payloadTemplateResolver';
 import { buildGenerateQuotePayload } from './funeralQuoteBuilder';
 import { buildIssuePolicyPayload } from './funeralIssuePolicyBuilder';
+import { maybeFireNedbankApiAlert } from './nedbankApiAlertService';
 import type {
   IssuePolicyOLifEPayload,
   MaximumDependentsResponse,
@@ -178,6 +179,12 @@ class FuneralInsuranceService {
           responseHeaders: resp.headers,
           responseBody: resp.data,
         });
+        void maybeFireNedbankApiAlert({
+          operation,
+          responseBody: resp.data,
+          correlationId: headers['x-ned-transaction-id'] ?? '',
+          environment: this.environment,
+        });
         return data as T;
       }
       if (method === 'POST') {
@@ -226,6 +233,12 @@ class FuneralInsuranceService {
           responseHeaders: resp.headers,
           responseBody: resp.data,
         });
+        void maybeFireNedbankApiAlert({
+          operation,
+          responseBody: resp.data,
+          correlationId: headers['x-ned-transaction-id'] ?? '',
+          environment: this.environment,
+        });
         return data as T;
       }
       // PUT
@@ -257,21 +270,27 @@ class FuneralInsuranceService {
       const resp = await this.client.put(url, requestBody, { headers, params: query });
       data = resp.data;
       await logExternalApiCall({
-        serviceKey: SERVICE_KEY,
-        environment: this.environment,
+          serviceKey: SERVICE_KEY,
+          environment: this.environment,
+          operation,
+          method,
+          url,
+          correlationId: headers['x-ned-transaction-id'],
+          applicationId: logContext.applicationId,
+          actorUserId: logContext.actorUserId,
+          query,
+          requestHeaders: headers,
+          requestBody: requestBody,
+          statusCode: resp.status,
+          durationMs: Date.now() - start,
+          responseHeaders: resp.headers,
+          responseBody: resp.data,
+        });
+      void maybeFireNedbankApiAlert({
         operation,
-        method,
-        url,
-        correlationId: headers['x-ned-transaction-id'],
-        applicationId: logContext.applicationId,
-        actorUserId: logContext.actorUserId,
-        query,
-        requestHeaders: headers,
-        requestBody: requestBody,
-        statusCode: resp.status,
-        durationMs: Date.now() - start,
-        responseHeaders: resp.headers,
         responseBody: resp.data,
+        correlationId: headers['x-ned-transaction-id'] ?? '',
+        environment: this.environment,
       });
       return data as T;
     } catch (err: any) {

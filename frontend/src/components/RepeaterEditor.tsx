@@ -316,6 +316,7 @@ export function RepeaterEditor({
   // ── Funeral relationship type state ────────────────────────────────────────
   const [relationTypeOptions, setRelationTypeOptions] = useState<Array<{ code: string; description: string }>>([]);
   const [relationTypeLoading, setRelationTypeLoading] = useState(false);
+  const [relationTypeError, setRelationTypeError] = useState<string | null>(null);
 
   // ── Watch editor fields for funeral relationship type fetch ─────────────
   const watchedCategory = onFetchRelationTypes ? watch(`${sectionKey}Editor.relationship_to_you`) : undefined;
@@ -330,6 +331,7 @@ export function RepeaterEditor({
     if (!onFetchRelationTypes) return;
 
     setRelationTypeOptions([]);
+    setRelationTypeError(null);
 
     if (!watchedCategory || !watchedDob || !watchedGender) {
       setValue(`${sectionKey}Editor.relationship_code`, '');
@@ -346,10 +348,16 @@ export function RepeaterEditor({
 
     let cancelled = false;
     setRelationTypeLoading(true);
+    setRelationTypeError(null);
     onFetchRelationTypesRef.current!({ category: watchedCategory, dob: watchedDob, gender: watchedGender })
       .then((types) => {
         if (cancelled) return;
-        const opts = types ?? [];
+        if (types && 'error' in types) {
+          setRelationTypeError((types as { error: string }).error);
+          setRelationTypeOptions([]);
+          return;
+        }
+        const opts = (types as Array<{ code: string; description: string }>) ?? [];
         setRelationTypeOptions(opts);
         // If editing a row that already has a valid relationship code, pre-select it
         if (existingCode) {
@@ -360,7 +368,7 @@ export function RepeaterEditor({
           }
         }
       })
-      .catch(() => { if (!cancelled) setRelationTypeOptions([]); })
+      .catch(() => { if (!cancelled) { setRelationTypeOptions([]); setRelationTypeError(null); } })
       .finally(() => { if (!cancelled) setRelationTypeLoading(false); });
 
     return () => { cancelled = true; };
@@ -1093,10 +1101,21 @@ export function RepeaterEditor({
                       return;
                     }
 
-                    // Relationship type required when options are available
-                    if (onFetchRelationTypes && relationTypeOptions.length > 0 && !coerced.relationship_code) {
-                      setSaveError('Please select a relationship type');
-                      return;
+                    // Relationship type is required whenever the fetch is applicable.
+                    // Do NOT gate on options having loaded — that was the race condition.
+                    if (onFetchRelationTypes && watchedCategory && watchedDob && watchedGender) {
+                      if (relationTypeLoading) {
+                        setSaveError('Please wait — relationship types are still loading.');
+                        return;
+                      }
+                      if (!coerced.relationship_code) {
+                        setSaveError(
+                          relationTypeOptions.length > 0
+                            ? 'Please select a relationship type'
+                            : (relationTypeError || 'No relationship types available for this combination. Please check the category, date of birth, and gender.')
+                        );
+                        return;
+                      }
                     }
 
                     // modal_group completeness check.
@@ -1182,7 +1201,7 @@ export function RepeaterEditor({
                       commitRow();
                     }
                   }}
-                  disabled={(editIndex === null && !!maxItems && savedRows.length >= maxItems) || saveLoading}
+                  disabled={(editIndex === null && !!maxItems && savedRows.length >= maxItems) || saveLoading || relationTypeLoading}
                 >
                   {saveLoading
                     ? 'Checking...'

@@ -1335,10 +1335,21 @@ function RepeaterEditor({
                       return;
                     }
 
-                    // Relationship type required when funeral dropdown has loaded options
-                    if (onFetchRelationTypes && relationTypeOptions.length > 0 && !coerced.relationship_code) {
-                      setSaveError('Please select a relationship type');
-                      return;
+                    // Relationship type is required whenever the fetch is applicable.
+                    // Do NOT gate on options having loaded — that was the race condition.
+                    if (onFetchRelationTypes && watchedCategory && watchedDob && watchedGender) {
+                      if (relationTypeLoading) {
+                        setSaveError('Please wait — relationship types are still loading.');
+                        return;
+                      }
+                      if (!coerced.relationship_code) {
+                        setSaveError(
+                          relationTypeOptions.length > 0
+                            ? 'Please select a relationship type'
+                            : (relationTypeError || 'No relationship types available for this combination. Please check the category, date of birth, and gender.')
+                        );
+                        return;
+                      }
                     }
 
                     // modal_group completeness check — all required child fields must be present
@@ -1432,7 +1443,7 @@ function RepeaterEditor({
                       commitRow();
                     }
                   }}
-                  disabled={saveLoading || (() => {
+                  disabled={saveLoading || relationTypeLoading || (() => {
                     // Standard maxItems check
                     const maxReached = editIndex === null && !!maxItems && savedRows.length >= maxItems;
                     if (maxReached) return true;

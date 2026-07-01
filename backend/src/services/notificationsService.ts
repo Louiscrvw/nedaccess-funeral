@@ -32,6 +32,7 @@ import {
   renderAccountDeleted,
   renderAccountRestoration,
   renderNewApplicationAdmin,
+  renderNedbankApiAlert,
 } from './emailTemplates';
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -638,6 +639,26 @@ export async function sendNewApplicationAdmin(opts: {
     productName: opts.productName,
   });
   await sendRendered({ to: opts.adminEmail }, rendered);
+}
+
+export async function sendNedbankApiAlert(opts: {
+  email: string;
+  operation: string;
+  resultCode: string;
+  resultDescription: string;
+  correlationId: string;
+  environment: string;
+  occurredAt: string;
+}): Promise<void> {
+  const rendered = await renderNedbankApiAlert({
+    operation: opts.operation,
+    resultCode: opts.resultCode,
+    resultDescription: opts.resultDescription,
+    correlationId: opts.correlationId,
+    environment: opts.environment,
+    occurredAt: opts.occurredAt,
+  });
+  await sendRendered({ to: opts.email }, rendered);
 }
 
 // ─── Connection test (admin use) ─────────────────────────────────────────────

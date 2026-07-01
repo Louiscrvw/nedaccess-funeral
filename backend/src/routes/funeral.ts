@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { requireAuth } from '../middleware/auth';
 import { funeralInsuranceService } from '../services/funeralInsuranceService';
 import { handleNedbankError } from '../services/nedbankErrorHandler';
+import { isDomesticWorker } from '../services/payloadTemplateResolver';
 import { mapIconClientToNedAccess } from '../services/iconClientMapper';
 import { persistIconData } from '../services/iconDataPersistence';
 import { logger } from '../utils/logger';
@@ -278,6 +279,25 @@ router.post('/generate-quote-for-application', wrap(async (req, res) => {
       return;
     }
 
+    // Pre-flight: all non-domestic-worker dependants must have a relationship_code.
+    // Missing codes produce generic/incorrect RelationDescription values sent to Nedbank.
+    const depRowsForCheck = await QApplications.getApplicationSection(applicationId, 'dependants')
+      .then((r: any[]) => r.length > 0 ? r : QApplications.getApplicationSection(applicationId, 'children'));
+    const dependantsWithoutRelType = (depRowsForCheck as any[]).filter(
+      (dep: any) => !isDomesticWorker(dep) && !dep.relationship_code
+    );
+    if (dependantsWithoutRelType.length > 0) {
+      logger.warn('[GenerateQuote] Blocking quote — dependants missing relationship_code', {
+        applicationId,
+        count: dependantsWithoutRelType.length,
+      });
+      res.status(422).json({
+        error: 'dependants_incomplete',
+        message: 'One or more dependants are missing a relationship type. Please re-open the Dependants section, select a relationship type for each dependant, and save before continuing.',
+      });
+      return;
+    }
+
     // Use the programmatic payload builder for complete OLifE structure
     const rawResponse = await funeralInsuranceService.generateQuoteForApplication(
       applicationId,
@@ -406,6 +426,24 @@ router.post('/issue-policy-for-application', wrap(async (req, res) => {
           }
         }
       }
+    }
+
+    // Pre-flight: same relationship_code check as generate-quote.
+    const depRowsForIssueCheck = await QApplications.getApplicationSection(applicationId, 'dependants')
+      .then((r: any[]) => r.length > 0 ? r : QApplications.getApplicationSection(applicationId, 'children'));
+    const dependantsWithoutRelTypeForIssue = (depRowsForIssueCheck as any[]).filter(
+      (dep: any) => !isDomesticWorker(dep) && !dep.relationship_code
+    );
+    if (dependantsWithoutRelTypeForIssue.length > 0) {
+      logger.warn('[IssuePolicy] Blocking issue — dependants missing relationship_code', {
+        applicationId,
+        count: dependantsWithoutRelTypeForIssue.length,
+      });
+      res.status(422).json({
+        error: 'dependants_incomplete',
+        message: 'One or more dependants are missing a relationship type. Please re-open the Dependants section, select a relationship type for each dependant, and save before continuing.',
+      });
+      return;
     }
 
     const policyResponse = await funeralInsuranceService.issuePolicyProgrammatic(applicationId, productCode, agentCodeRow.field_value);

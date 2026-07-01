@@ -641,13 +641,10 @@
       { "value": "domestic_worker", "label": "Domestic Worker" }
     ],
     "dependant_category_restricted": [
-      { "value": "spouse",      "label": "Spouse" },
-      { "value": "child",       "label": "Child" },
-      { "value": "parent",      "label": "Parent" },
-      { "value": "grandparent", "label": "Grandparent" },
-      { "value": "relatives",   "label": "Relatives" },
-      { "value": "sibling",     "label": "Sibling" },
-      { "value": "cousin",      "label": "Cousin" }
+      { "value": "spouse",          "label": "Spouse" },
+      { "value": "parent",          "label": "Parent" },
+      { "value": "grandparent",     "label": "Grandparent" },
+      { "value": "domestic_worker", "label": "Domestic Worker" }
     ],
     "waiver_period_options": [
       { "value": "12_months", "label": "12 months" },

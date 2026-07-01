@@ -1,5 +1,6 @@
 import { applications as QApplications } from '../queries';
 import { apiPayloadTemplates as QTemplates } from '../queries';
+import { logger } from '../utils/logger';
 import { getIdentityDetailsByUserId } from '../queries/identities';
 import { getUserForIntegration } from '../queries/users';
 import { getContactDetailsForIntegration } from '../queries/contactDetails';
@@ -196,6 +197,12 @@ function buildDependentRelation(dependent: any, id: string): DependentRelation {
   // Use API-sourced codes when present (new flow where user selected a specific
   // relationship type from the Nedbank DependentList response).
   // Fall back to static maps for backward compatibility with existing saved rows.
+  if (!dependent.relationship_code) {
+    logger.warn('Dependant missing relationship_code — using generic category fallback for RelationDescription', {
+      dependantId: dependent.dependant_id,
+      category,
+    });
+  }
   const tc = dependent.relationship_code
     ? Number(dependent.relationship_code)
     : (RELATIONSHIP_TO_TC[category] || 1000000007);
