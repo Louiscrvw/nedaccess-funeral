@@ -1506,7 +1506,7 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
  * POST /admin/applications/:id/offer
  * Create or update a loan offer for an application
  */
-router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async (req, res) => {
+router.post('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
 	try {
 		const applicationId = Number(req.params.id);
 		if (isNaN(applicationId) || applicationId <= 0) {
