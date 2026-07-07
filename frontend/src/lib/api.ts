@@ -1103,12 +1103,24 @@ export interface ProductSummary {
   category?: string | null;
 }
 
+export interface ProductsListResult {
+  products: ProductSummary[];
+  /** Present when the accreditation check is enabled and either failed or the agent is not accredited. */
+  accreditationStatus?: { error: string };
+}
+
 export const ProductsApi = {
-  list: async (): Promise<ProductSummary[]> => {
-    const { data } = await api.get<{ products: { id?: string; product_key: string; name: string; short_description?: string; category?: string | null }[] }>(
+  list: async (): Promise<ProductsListResult> => {
+    const { data } = await api.get<{
+      products: { id?: string; product_key: string; name: string; short_description?: string; category?: string | null }[];
+      accreditationStatus?: { error: string };
+    }>(
       '/products'
     );
-    return (data.products || []).map((p) => ({ id: p.id, key: p.product_key, name: p.name, description: p.short_description ?? '', category: p.category ?? null }));
+    return {
+      products: (data.products || []).map((p) => ({ id: p.id, key: p.product_key, name: p.name, description: p.short_description ?? '', category: p.category ?? null })),
+      accreditationStatus: data.accreditationStatus,
+    };
   },
   /** Fetch ALL products (including inactive/unlisted) for admin dashboard chips. */
   listAll: async (): Promise<ProductSummary[]> => {

@@ -100,8 +100,12 @@ function AgentAutocomplete({ value, onChange }: {
 // ─── Shared: Products hook ────────────────────────────────────────────────────
 
 function useProducts() {
-  const { data } = useQuery({ queryKey: ['products'], queryFn: () => ProductsApi.list() });
-  return (data as any) ?? [];
+  const { data = [] } = useQuery({
+    queryKey: ['products'],
+    queryFn: () => ProductsApi.list(),
+    select: (data) => data.products ?? [],
+  });
+  return data;
 }
 
 // ─── Tab 0: Agent Activity Summary ───────────────────────────────────────────

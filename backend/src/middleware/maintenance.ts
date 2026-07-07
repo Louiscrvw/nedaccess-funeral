@@ -21,7 +21,7 @@ export function checkMaintenanceMode(options?: { allowAdmins?: boolean }) {
     // Allow admins to bypass maintenance mode if configured
     if (allowAdmins && req.user) {
       const userRoles = req.user.roles || [];
-      if (userRoles.includes('admin') || userRoles.includes('ops')) {
+      if (userRoles.includes('admin') || userRoles.includes('super_admin') || userRoles.includes('ops')) {
         console.log('[MAINTENANCE] Admin/Ops user bypassing maintenance mode', {
           userId: req.user.id,
           roles: userRoles

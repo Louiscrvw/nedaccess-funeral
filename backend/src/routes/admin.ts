@@ -21,6 +21,7 @@ import { audit } from '../services/audit';
 import { logger } from '../utils/logger';
 import apiKeysRouter from './admin.apiKeys';
 import { restoreDeletedUser, canRestoreUser } from '../services/userRestorationService';
+import { clearAccreditationCache } from '../services/accreditationService';
 import { 
 	kycSessions as QKycSessions, 
 	users as QUsers, 
@@ -846,6 +847,10 @@ router.put('/users/:userId/agent-number', requireAuth, requireRole('admin'), ide
 
     // Update agent number
     await QUsers.updateUserAgentNumber(userId, agentNumber);
+
+    // Clear accreditation cache for this agent so the new number takes effect immediately
+    const previousAgentNumber = user.agent_number as string | null;
+    if (previousAgentNumber) clearAccreditationCache(previousAgentNumber);
 
     // Audit log
     await audit({

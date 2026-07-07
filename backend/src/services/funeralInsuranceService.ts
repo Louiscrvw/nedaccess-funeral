@@ -558,6 +558,52 @@ class FuneralInsuranceService {
       body: { idnumber: idNumber },
     });
   }
+
+  // ── 13. Broker Accreditation ──
+
+  /**
+   * Check whether a broker (agent) is accredited to sell funeral products.
+   * Calls /staff/accreditations/policies/1390 — a single call covers all funeral
+   * product codes (1390, 4229, 4232). Returns true when resultCode is R00.
+   */
+  async checkBrokerAccreditation(agentNumber: string): Promise<{ accredited: boolean }> {
+    this.ensureLoaded();
+    const url = `${this.quoteAdminBase}/staff/accreditations/policies/1390`;
+    const headers = this.buildHeaders();
+    const body = {
+      oLifE: [
+        {
+          Party: [
+            {
+              PartyKey: { value: agentNumber },
+              id: 'BROKER',
+            },
+          ],
+          Relation: [
+            {
+              id: 'BROKER',
+              RelationRoleCode: {
+                tc: 83,
+                value: 'OLI_REL_BROKER',
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const response = await this.request<{ resultSet?: { resultCode?: string; resultDescription?: string }; data?: unknown }>({
+      operation: 'checkBrokerAccreditation',
+      method: 'POST',
+      url,
+      headers,
+      body,
+      skipTemplate: true,
+    });
+
+    const accredited = response?.resultSet?.resultCode === 'R00';
+    return { accredited };
+  }
 }
 
 export const funeralInsuranceService = new FuneralInsuranceService();

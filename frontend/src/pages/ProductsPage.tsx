@@ -1,4 +1,4 @@
-import { Typography, Box, Stack, Skeleton, Card, CardContent, CardActions, Button, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
+import { Typography, Box, Stack, Skeleton, Card, CardContent, CardActions, Button, Dialog, DialogTitle, DialogContent, DialogActions, Alert, CircularProgress } from '@mui/material';
 // import ProtectedLayout from '../components/ProtectedLayout'; // Now provided by router
 import { useAuthStore } from '../app/auth';
 import { ApplicationsApi, ProductsApi, ProfileApi, FormsApi, FuneralApi } from '../lib/api';
@@ -50,6 +50,7 @@ export function ProductsPage() {
   const productsQuery = useQuery({
     queryKey: ['products'],
     queryFn: () => ProductsApi.list(),
+    staleTime: 0,
   });
 
   // Backend now handles all filtering - no frontend filtering needed!
@@ -191,6 +192,12 @@ export function ProductsPage() {
           </Card>
         )}
 
+        {productsQuery.data?.accreditationStatus?.error && (
+          <Alert severity="warning" sx={{ mb: 1 }}>
+            <strong>Some funeral products are unavailable:</strong> {productsQuery.data.accreditationStatus.error}
+          </Alert>
+        )}
+
         {kycStatusLoading && (
           <Box sx={{ textAlign: 'center', py: 4 }}>
             <Skeleton variant="rectangular" height={200} sx={{ mb: 2 }} />
@@ -198,55 +205,88 @@ export function ProductsPage() {
           </Box>
         )}
 
-        {!kycStatusLoading && (
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: 3 }}>
-            {(productsQuery.data ?? mockProducts).map((p) => (
-            <ProductCard
-              key={p.key}
-              name={p.name}
-              description={p.description}
-              productKey={p.key}
-              isVerified={isVerified}
-              educationContent={educationContent[p.key] || null}
-              onExpandEducation={() => fetchEducationContent(p.key)}
-              onApply={async () => {
-                logger.application('Product application started', { productKey: p.key, productName: p.name });
-                
-                // Show loading screen
-                showLoading(`Checking existing applications...`, 'overlay', 'medium');
-                setCurrentProductKey(p.key);
-                try {
-                  await handleDuplicateOrCreate(p.key, p.name);
-                } catch (error: any) {
-                    if (error?.response?.status === 422 && error?.response?.data?.error === 'profile_incomplete') {
-                      const missing = error?.response?.data?.missing || [];
-                      showWarning('KYC Incomplete', `Please complete KYC fields: ${missing.join(', ')}`);
-                      navigate('/kyc-verify');
-                      return;
-                    }
-                  logger.error('APP', 'Application creation failed', { productKey: p.key, error: error?.response?.data || error?.message });
-                } finally {
-                  hideLoading();
-                }
-              }}
-            />
-          ))}
-          {productsQuery.isLoading && Array.from({ length: 2 }).map((_, i) => (
-            <Card key={`sk-${i}`} sx={{ 
-              background: (t) => t.palette.gradients.neutral,
-              height: 200
-            }}>
-              <CardContent>
-                <Skeleton variant="text" width="60%" height={28} />
-                <Skeleton variant="text" width="90%" />
-                <Skeleton variant="text" width="70%" />
-              </CardContent>
-              <CardActions>
-                <Skeleton variant="rectangular" width={120} height={40} />
-              </CardActions>
-            </Card>
-          ))}
+        {/* Full spinner + skeletons — only when there is no cached data at all */}
+        {!kycStatusLoading && productsQuery.isLoading && (
+          <Box sx={{ textAlign: 'center', py: 3 }}>
+            <CircularProgress size={32} sx={{ mb: 1.5 }} />
+            <Typography variant="body2" color="text.secondary">
+              Checking available products and accreditation status...
+            </Typography>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: 3, mt: 3 }}>
+              {Array.from({ length: 2 }).map((_, i) => (
+                <Card key={`sk-${i}`} sx={{ background: (t) => t.palette.gradients.neutral, height: 200 }}>
+                  <CardContent>
+                    <Skeleton variant="text" width="60%" height={28} />
+                    <Skeleton variant="text" width="90%" />
+                    <Skeleton variant="text" width="70%" />
+                  </CardContent>
+                  <CardActions>
+                    <Skeleton variant="rectangular" width={120} height={40} />
+                  </CardActions>
+                </Card>
+              ))}
+            </Box>
           </Box>
+        )}
+
+        {/* Error state — only when idle and failed */}
+        {!kycStatusLoading && productsQuery.isError && !productsQuery.isFetching && (
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={() => productsQuery.refetch()}>
+                Retry
+              </Button>
+            }
+          >
+            Failed to load available products. Click Retry, or log out and back in if the problem persists.
+          </Alert>
+        )}
+
+        {/* Product grid — shown whenever cached data exists; never hidden during background refetch */}
+        {!kycStatusLoading && !productsQuery.isLoading && (
+          <>
+            {productsQuery.isFetching && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                <CircularProgress size={14} />
+                <Typography variant="caption" color="text.secondary">
+                  Checking accreditation status...
+                </Typography>
+              </Box>
+            )}
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: 3 }}>
+              {(productsQuery.data?.products ?? []).map((p) => (
+                <ProductCard
+                  key={p.key}
+                  name={p.name}
+                  description={p.description}
+                  productKey={p.key}
+                  isVerified={isVerified}
+                  educationContent={educationContent[p.key] || null}
+                  onExpandEducation={() => fetchEducationContent(p.key)}
+                  onApply={async () => {
+                    logger.application('Product application started', { productKey: p.key, productName: p.name });
+
+                    showLoading(`Checking existing applications...`, 'overlay', 'medium');
+                    setCurrentProductKey(p.key);
+                    try {
+                      await handleDuplicateOrCreate(p.key, p.name);
+                    } catch (error: any) {
+                      if (error?.response?.status === 422 && error?.response?.data?.error === 'profile_incomplete') {
+                        const missing = error?.response?.data?.missing || [];
+                        showWarning('KYC Incomplete', `Please complete KYC fields: ${missing.join(', ')}`);
+                        navigate('/kyc-verify');
+                        return;
+                      }
+                      logger.error('APP', 'Application creation failed', { productKey: p.key, error: error?.response?.data || error?.message });
+                    } finally {
+                      hideLoading();
+                    }
+                  }}
+                />
+              ))}
+            </Box>
+          </>
         )}
 
         <Dialog open={dupOpen} onClose={() => setDupOpen(false)} fullWidth maxWidth="sm">

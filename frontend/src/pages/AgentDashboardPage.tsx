@@ -317,10 +317,8 @@ export function AgentDashboardPage() {
   // ── Products for filter dropdown ──
   const { data: products = [] } = useQuery({
     queryKey: ['products'],
-    queryFn: async () => {
-      const result = await ProductsApi.list();
-      return result || [];
-    },
+    queryFn: () => ProductsApi.list(),
+    select: (data) => data.products ?? [],
   });
 
   // ── Workflow states for status filter dropdown ──

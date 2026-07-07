@@ -3,10 +3,13 @@ import { z } from 'zod';
 import { fetchForm } from '../services/forms';
 import { requireAuth } from '../middleware/auth';
 import { filterFormSchema, type FilterContext } from '../services/formFilter';
-import { products as QProducts } from '../queries';
+import { products as QProducts, users as QUsers, agentProfiles as QAgentProfiles } from '../queries';
 import { applications as QApplications } from '../queries';
 // agentApplications removed - unified with applications
 import type { FormJson } from '../types/form';
+import { getSystemSetting } from '../queries/systemSettings';
+import { checkBrokerAccreditation } from '../services/accreditationService';
+import { logger } from '../utils/logger';
 
 const router = Router();
 
@@ -44,7 +47,7 @@ router.get('/', requireAuth, async (req, res) => {
     // Admins and super_admins see all products.
     const allowedSlugs = req.user?.allowedProductSlugs;
     const isSuperAdmin = (req.user?.roles ?? []).includes('super_admin');
-    const filteredProducts =
+    let filteredProducts: typeof audienceFiltered =
       isAgent && !isAdmin && !isSuperAdmin && allowedSlugs !== undefined
         ? audienceFiltered.filter((p: { key_slug?: string; product_key?: string }) => {
             const slug = p.key_slug ?? p.product_key ?? '';
@@ -52,7 +55,69 @@ router.get('/', requireAuth, async (req, res) => {
           })
         : audienceFiltered;
 
-    res.json({ products: filteredProducts });
+    // Accreditation gate — agents only, when feature flag is enabled.
+    // Group filter already ran above; accreditation is a second gate that can only
+    // remove funeral products, never add ones the group didn't already allow.
+    const FUNERAL_PRODUCT_SLUGS = ['funeral_cover_tcs', 'funeral_fixed'];
+    let accreditationStatus: { error: string } | undefined;
+
+    if (isAgent && !isAdmin && !isSuperAdmin) {
+      // Short-circuit: if the group filter already excluded all funeral products,
+      // the accreditation check has nothing to gate — skip the Nedbank API call entirely.
+      const hasFuneralProducts = filteredProducts.some(
+        (p: { key_slug?: string; product_key?: string }) =>
+          FUNERAL_PRODUCT_SLUGS.includes(p.key_slug ?? p.product_key ?? '')
+      );
+
+      if (hasFuneralProducts) {
+        try {
+          const setting = await getSystemSetting('accreditation_check_enabled');
+          const checkEnabled = setting?.setting_value === 'true';
+
+          if (checkEnabled) {
+            const userId = req.user?.id;
+            let agentNumber: string | null = null;
+
+            if (userId) {
+              const profileRow = await QAgentProfiles.getAgentProfileValue(Number(userId), 'tcs_agent_code');
+              agentNumber = profileRow?.field_value ?? null;
+            }
+
+            if (!agentNumber) {
+              logger.warn('[Accreditation] Agent has no agent_number — hiding funeral products', { userId });
+              filteredProducts = filteredProducts.filter(
+                (p: { key_slug?: string; product_key?: string }) =>
+                  !FUNERAL_PRODUCT_SLUGS.includes(p.key_slug ?? p.product_key ?? '')
+              );
+              accreditationStatus = { error: 'Your agent number is not set. Please contact your administrator to enable funeral products.' };
+            } else {
+              try {
+                const { accredited } = await checkBrokerAccreditation(agentNumber);
+                if (!accredited) {
+                  logger.info('[Accreditation] Agent not accredited — hiding funeral products', { userId, agentNumber });
+                  filteredProducts = filteredProducts.filter(
+                    (p: { key_slug?: string; product_key?: string }) =>
+                      !FUNERAL_PRODUCT_SLUGS.includes(p.key_slug ?? p.product_key ?? '')
+                  );
+                }
+              } catch (accreditationError) {
+                logger.error('[Accreditation] API call failed — hiding funeral products', { userId, agentNumber, error: accreditationError });
+                filteredProducts = filteredProducts.filter(
+                  (p: { key_slug?: string; product_key?: string }) =>
+                    !FUNERAL_PRODUCT_SLUGS.includes(p.key_slug ?? p.product_key ?? '')
+                );
+                accreditationStatus = { error: 'Accreditation check failed. Please try again later.' };
+              }
+            }
+          }
+        } catch (settingError) {
+          // If we can't read the feature flag, skip the check (fail open for the flag itself)
+          logger.error('[Accreditation] Failed to read accreditation_check_enabled setting', { error: settingError });
+        }
+      }
+    }
+
+    res.json({ products: filteredProducts, ...(accreditationStatus && { accreditationStatus }) });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error('[PRODUCTS] List failed:', err);

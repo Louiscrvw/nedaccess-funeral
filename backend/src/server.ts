@@ -5,6 +5,7 @@ import { AppDataSource } from './config/typeorm.ops';
 import { LogsDataSource } from './config/typeorm.logs';
 import { scheduleCleanup } from './services/unverifiedUserCleanup';
 import { scheduleKycAndTokenCleanup } from './services/kycTokenCleanup';
+import { scheduleLogRetentionCleanup } from './services/logRetentionService';
 // OCR processing now handled by separate Bull queue worker (textractWorker.ts)
 // import { startTextractWorker } from './workers/textractWorker';
 import { validateTextractBucket } from './services/s3Lifecycle';
@@ -89,6 +90,11 @@ async function bootstrap(): Promise<void> {
   // Schedule cleanup of old KYC sessions and expired tokens (runs daily)
   // Cleans up KYC sessions older than 90 days and expired email verification tokens
   scheduleKycAndTokenCleanup(24, 90); // 24 hours, 90 days max age
+
+  // Schedule log retention cleanup (runs daily)
+  // Purges operational logs older than log_retention_days_operational (default: 30d)
+  // and audit logs older than log_retention_days_audit (default: 90d) — configurable via system_settings
+  scheduleLogRetentionCleanup(24);
 
   // Validate S3 bucket for Textract (async, non-blocking)
   if (env.AWS_TEXTRACT_S3_BUCKET) {
