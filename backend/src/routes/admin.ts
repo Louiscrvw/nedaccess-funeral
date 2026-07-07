@@ -21,6 +21,7 @@ import { audit } from '../services/audit';
 import { logger } from '../utils/logger';
 import apiKeysRouter from './admin.apiKeys';
 import { restoreDeletedUser, canRestoreUser } from '../services/userRestorationService';
+import { clearAccreditationCache } from '../services/accreditationService';
 import { 
 	kycSessions as QKycSessions, 
 	users as QUsers, 
@@ -847,6 +848,10 @@ router.put('/users/:userId/agent-number', requireAuth, requireRole('admin'), ide
     // Update agent number
     await QUsers.updateUserAgentNumber(userId, agentNumber);
 
+    // Clear accreditation cache for this agent so the new number takes effect immediately
+    const previousAgentNumber = user.agent_number as string | null;
+    if (previousAgentNumber) clearAccreditationCache(previousAgentNumber);
+
     // Audit log
     await audit({
       actorId: req.user!.id,
@@ -1506,7 +1511,7 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
  * POST /admin/applications/:id/offer
  * Create or update a loan offer for an application
  */
-router.post('/applications/:id/offer', requireAuth, requireRole('admin'), async (req, res) => {
+router.post('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
 	try {
 		const applicationId = Number(req.params.id);
 		if (isNaN(applicationId) || applicationId <= 0) {

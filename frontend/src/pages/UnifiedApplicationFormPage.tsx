@@ -16,6 +16,7 @@ import {
   CardContent,
   Alert,
   CircularProgress,
+  Skeleton,
   TextField,
   Autocomplete,
   FormControl,
@@ -2308,11 +2309,17 @@ export function UnifiedApplicationFormPage() {
     }
   }, [isAgentMode, user, selectedClient]);
 
-  // Fetch products (ProductsApi.list returns array directly, not wrapped)
-  const { data: products = [] } = useQuery({
+  const { data: products = [], status: productsStatus } = useQuery({
     queryKey: ['products'],
     queryFn: () => ProductsApi.list(),
+    select: (data) => data.products ?? [],
   });
+  const { data: productsAccreditationError } = useQuery({
+    queryKey: ['products'],
+    queryFn: () => ProductsApi.list(),
+    select: (data) => data.accreditationStatus?.error ?? null,
+  });
+  const productsLoading = productsStatus === 'pending';
 
   // Fetch form schema when product is selected
   const { data: formSchema, isLoading: schemaLoading, error: schemaError } = useQuery({
@@ -4490,7 +4497,37 @@ export function UnifiedApplicationFormPage() {
             >
               Select Product
             </Typography>
-            
+
+            {productsAccreditationError && (
+              <Alert severity="warning" sx={{ mb: 2 }}>
+                <strong>Some products are unavailable:</strong> {productsAccreditationError}
+              </Alert>
+            )}
+
+            {productsLoading && (
+              <Box sx={{ textAlign: 'center', py: 3 }}>
+                <CircularProgress size={28} sx={{ mb: 1.5 }} />
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  Loading available products...
+                </Typography>
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <Card key={`sk-${i}`} sx={{ p: 2 }}>
+                      <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-start' }}>
+                        <Skeleton variant="rounded" width={56} height={56} />
+                        <Box sx={{ flex: 1 }}>
+                          <Skeleton variant="text" width="60%" height={28} />
+                          <Skeleton variant="text" width="90%" />
+                          <Skeleton variant="text" width="70%" />
+                        </Box>
+                      </Box>
+                    </Card>
+                  ))}
+                </Box>
+              </Box>
+            )}
+
+            {!productsLoading && (
             <Box 
               sx={{ 
                 display: 'grid',
@@ -4498,7 +4535,7 @@ export function UnifiedApplicationFormPage() {
                 gap: 2
               }}
             >
-              {(Array.isArray(products) ? products : []).map((product: any) => {
+              {products.map((product: any) => {
                 const IconComponent = getProductIcon(product.icon);
                 const isSelected = selectedProduct?.key === product.key;
                 
@@ -4568,6 +4605,7 @@ export function UnifiedApplicationFormPage() {
                 );
               })}
             </Box>
+            )}
 
             {/* Pre-creation eligibility error */}
             {preCreationError && (

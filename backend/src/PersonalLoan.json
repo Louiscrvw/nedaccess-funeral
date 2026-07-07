@@ -89,6 +89,14 @@
             "action": "submit_for_credit_review"
           },
           {
+            "to": "OFFERED",
+            "action": "make_offer"
+          },
+          {
+            "to": "CREDIT_DECLINED",
+            "action": "decline"
+          },
+          {
             "to": "PENDING_CORRECTION",
             "action": "flag_for_correction"
           },

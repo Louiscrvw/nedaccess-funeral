@@ -435,8 +435,8 @@ export function ApplicationReviewPage() {
     // Convert local date (YYYY-MM-DD) to end-of-day UTC ISO string
     const expiresAt = new Date(`${approvalData.offer_expires_at}T23:59:59`).toISOString();
 
-    // When app is already APPROVED (no offer yet), call createOffer to save offer + move to OFFERED
-    if (data?.application?.status === 'APPROVED') {
+    // When app is APPROVED or UNDER_REVIEW, call createOffer to save offer + move directly to OFFERED
+    if (data?.application?.status === 'APPROVED' || data?.application?.status === 'UNDER_REVIEW') {
       createOfferMutation.mutate({ approved_amount: amount, interest_rate: rate, loan_term_months: term, expires_at: expiresAt });
       return;
     }
@@ -663,8 +663,8 @@ export function ApplicationReviewPage() {
                     Decline Application
                   </Button>
                 )}
-                {/* Create Offer button for APPROVED apps that don't have offer data yet */}
-                {status === 'APPROVED' && !canApprove && (
+                {/* Create Offer button for APPROVED or UNDER_REVIEW apps with a make_offer transition */}
+                {(status === 'APPROVED' && !canApprove) || (status === 'UNDER_REVIEW' && availableTransitions.some((t: any) => t.action === 'make_offer')) ? (
                   <Button
                     variant="contained"
                     color="success"
@@ -684,7 +684,7 @@ export function ApplicationReviewPage() {
                   >
                     Create Offer
                   </Button>
-                )}
+                ) : null}
                 {/* Reconsider button for CREDIT_DECLINED or REFERRED applications */}
                 {(status === 'CREDIT_DECLINED' || status === 'REFERRED') && (
                   <Button
@@ -2246,7 +2246,7 @@ export function ApplicationReviewPage() {
               onClick={handleApprove}
               disabled={(approveMutation.isPending || createOfferMutation.isPending) || !approvalData.approved_amount || !approvalData.interest_rate || !approvalData.loan_term_months || !approvalData.offer_expires_at}
             >
-              {(approveMutation.isPending || createOfferMutation.isPending) ? 'Processing...' : (data?.application?.status === 'APPROVED' ? 'Create Offer' : 'Approve with Terms')}
+              {(approveMutation.isPending || createOfferMutation.isPending) ? 'Processing...' : (['APPROVED', 'UNDER_REVIEW'].includes(data?.application?.status) ? 'Create Offer' : 'Approve with Terms')}
             </Button>
           </DialogActions>
         </Dialog>

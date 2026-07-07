@@ -4,6 +4,7 @@ import { agentProfiles as QAgentProfiles, users as QUsers } from '../queries';
 import { z } from 'zod';
 import { audit } from '../services/audit';
 import { logger } from '../utils/logger';
+import { clearAccreditationCache } from '../services/accreditationService';
 
 const router = Router();
 
@@ -274,6 +275,13 @@ router.patch('/agents/:userId/profile', requireAuth, requireRole('admin', 'ops')
 
     // Perform bulk upsert
     await QAgentProfiles.bulkUpsertAgentProfileValues(userId, values);
+
+    // If tcs_agent_code was updated, evict the entire accreditation cache so the
+    // new code takes effect on the agent's next products request without waiting
+    // for the 30-minute TTL to expire.
+    if ('tcs_agent_code' in values) {
+      clearAccreditationCache();
+    }
 
     await audit({
       actorId: String((req as any).user?.id),

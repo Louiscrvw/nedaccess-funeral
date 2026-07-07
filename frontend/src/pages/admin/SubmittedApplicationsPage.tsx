@@ -82,7 +82,8 @@ export function SubmittedApplicationsPage() {
 
   const { data: productsData } = useQuery({
     queryKey: ['products'],
-    queryFn: () => ProductsApi.list()
+    queryFn: () => ProductsApi.list(),
+    select: (data) => data.products ?? [],
   });
 
   const { data: workflowStates = [] } = useQuery({

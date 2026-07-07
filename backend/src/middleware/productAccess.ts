@@ -27,7 +27,7 @@ export async function requireProductAccess(
     }
 
     // Admins have full access - bypass check (no product restrictions)
-    if (userRoles.includes('admin')) {
+    if (userRoles.includes('admin') || userRoles.includes('super_admin')) {
       // Don't set authorizedProductIds - means "all products"
       return next();
     }
@@ -87,7 +87,7 @@ export async function requireApplicationAccess(
     }
 
     // Admins bypass - full access to all applications
-    if (userRoles.includes('admin')) {
+    if (userRoles.includes('admin') || userRoles.includes('super_admin')) {
       return next();
     }
 
@@ -168,7 +168,7 @@ export async function requireIncomeVerificationAccess(
       return;
     }
 
-    if (userRoles.includes('admin')) {
+    if (userRoles.includes('admin') || userRoles.includes('super_admin')) {
       return next();
     }
 
@@ -228,7 +228,7 @@ export async function checkDocumentProductAccess(
 ): Promise<{ hasAccess: boolean; productId?: string; error?: string }> {
   try {
     // Admins always have access
-    if (userRoles.includes('admin')) {
+    if (userRoles.includes('admin') || userRoles.includes('super_admin')) {
       return { hasAccess: true };
     }
 
