@@ -257,6 +257,26 @@ export async function checkEmailExists(email: string) {
 }
 
 /**
+ * Check if email exists and return the on-file id_number from identities (primary source)
+ * and users (denormalized fallback) for the matched user.
+ * Used by agent client onboarding to cross-check idNumber before trusting an email match.
+ */
+export async function checkEmailExistsWithIdNumbers(email: string): Promise<{
+	id: number;
+	email: string | null;
+	users_id_number: string | null;
+	identities_id_number: string | null;
+}[]> {
+	return runQuery<any>(
+		`SELECT TOP 1 u.id, u.email, u.id_number AS users_id_number, i.id_number AS identities_id_number
+		 FROM users u
+		 LEFT JOIN identities i ON i.user_id = u.id
+		 WHERE u.email = @0`,
+		[email]
+	);
+}
+
+/**
  * Get user by email for login (full user row)
  * @param email - Email address
  * @returns Full user row

@@ -1141,10 +1141,17 @@ export default function AgentKycWizardPage() {
       const isCsrfError = err?.response?.status === 403 && 
                          (err?.response?.data?.error === 'csrf_token_invalid' || 
                           err?.response?.data?.error === 'csrf_invalid');
+      const isEmailIdMismatch = err?.response?.status === 409 &&
+                                err?.response?.data?.error === 'email_id_mismatch';
       
       if (isCsrfError) {
         setError('Security token error. Please reload the page and try again.');
         showError('Security Error', 'Please reload the page to continue.');
+      } else if (isEmailIdMismatch) {
+        const mismatchMsg = 'This email is already registered to a different client. Please correct the email or use the "Client has no email address" toggle.';
+        formErrors.setFieldError('email', mismatchMsg);
+        setError(mismatchMsg);
+        showError('Email Conflict', 'This email belongs to a different client.');
       } else {
         formErrors.handleApiError(err);
         const errorMsg = formErrors.generalError || 'Failed to create client';

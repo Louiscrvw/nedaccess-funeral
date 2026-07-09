@@ -187,9 +187,25 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin'), async
     }
 
     // Check by email first (primary identifier) — skip if useAliasEmail (no email to match yet)
-    const emailMatch = emailLower ? await QUsers.checkEmailExists(emailLower) : [];
+    const emailMatch = emailLower ? await QUsers.checkEmailExistsWithIdNumbers(emailLower) : [];
     if (emailMatch.length) {
-      const userId = emailMatch[0].id;
+      const matchedUser = emailMatch[0];
+      const userId = matchedUser.id;
+
+      // Determine on-file ID number: prefer identities (live source of truth),
+      // fall back to users.id_number (denormalized copy set at insert time).
+      const onFileIdNumber: string | null = matchedUser.identities_id_number ?? matchedUser.users_id_number ?? null;
+      const hadIdNumberOnFile = onFileIdNumber !== null;
+
+      // If there is a known on-file ID number and it doesn't match the submitted one,
+      // this email belongs to a different person — hard reject to prevent silent merging.
+      if (hadIdNumberOnFile && onFileIdNumber !== idNumber) {
+        return res.status(409).json({
+          error: 'email_id_mismatch',
+          message: 'This email is already registered to a different client.'
+        });
+      }
+
       await QUsers.linkUserToAgent(userId, agentId);
       await audit({
         actorId: String(agentId),
@@ -198,12 +214,12 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin'), async
         resourceId: String(userId),
         applicationId: null,
         ip: req.ip || null,
-        meta: { target_user_id: String(userId), created: false, match_by: 'email', email: emailLower, metadata }
+        meta: { target_user_id: String(userId), created: false, match_by: 'email', email: emailLower, had_id_number_on_file: hadIdNumberOnFile, metadata }
       });
       return res.status(200).json({
         userId: userId,
         created: false,
-        email: emailMatch[0].email || emailLower,
+        email: matchedUser.email || emailLower,
         firstName,
         lastName
       });

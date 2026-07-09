@@ -59,6 +59,12 @@ export class User {
   @Column({ name: 'last_name', type: 'nvarchar', length: 320, nullable: true })
   lastName!: string | null;
 
+  // Denormalized copy of identities.id_number — set at insert time by insertUserForAgent.
+  // The authoritative source is identities.id_number; this column exists for fast lookups
+  // and reports without joining to identities.
+  @Column({ name: 'id_number', type: 'varchar', length: 100, nullable: true })
+  idNumber!: string | null;
+
   @Column({ name: 'disabled_at', type: 'datetime2', nullable: true })
   disabledAt!: Date | null;
 

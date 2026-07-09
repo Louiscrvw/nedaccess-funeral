@@ -1,5 +1,6 @@
 import { runQuery, SqlParams } from './base';
 import { LogsDataSource } from '../config/typeorm.logs';
+import { AppDataSource } from '../config/typeorm.ops';
 
 /**
  * Get application status counts
@@ -1018,4 +1019,65 @@ export async function countAgentActivityDetail(params: AgentActivityParams): Pro
 		${whereSql}
 	`;
 	return runQuery<{ total: number }[]>(sql, queryParams);
+}
+
+/**
+ * Email collision report — users matched via email by more than one distinct agent.
+ * Uses two queries to avoid a cross-database join: first fetches flagged user_ids from
+ * audit_log (LogsDataSource), then fetches user details from users (AppDataSource).
+ * Returns rows ordered by distinct_agents DESC.
+ */
+export async function getEmailCollisionReport(): Promise<{
+	user_id: string;
+	email: string | null;
+	first_name: string | null;
+	last_name: string | null;
+	distinct_agents: number;
+	total_matches: number;
+}[]> {
+	if (!LogsDataSource.isInitialized) await LogsDataSource.initialize();
+	if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+
+	// Step 1: Fetch flagged user_ids + counts from the logs DB.
+	const logsSql = `
+		SELECT resource_id AS user_id,
+		       COUNT(DISTINCT actor_id) AS distinct_agents,
+		       COUNT(*) AS total_matches
+		FROM audit_log
+		WHERE resource_type = 'user'
+		  AND action = 'agent_client_upsert'
+		  AND meta LIKE '%"match_by":"email"%'
+		GROUP BY resource_id
+		HAVING COUNT(DISTINCT actor_id) > 1
+		ORDER BY COUNT(DISTINCT actor_id) DESC
+	`;
+	const flaggedRows: { user_id: string; distinct_agents: number; total_matches: number }[] =
+		await (LogsDataSource.query as any)(logsSql);
+
+	if (!flaggedRows.length) return [];
+
+	// Step 2: Fetch user details for those user_ids from the ops DB.
+	const userIds = flaggedRows.map((r) => r.user_id);
+	const placeholders = userIds.map((_, i) => `@${i}`).join(', ');
+	const usersSql = `
+		SELECT id, email, first_name, last_name
+		FROM users
+		WHERE id IN (${placeholders}) AND deleted_at IS NULL
+	`;
+	const userRows: { id: string; email: string | null; first_name: string | null; last_name: string | null }[] =
+		await (AppDataSource.query as any)(usersSql, userIds);
+
+	const userMap = new Map(userRows.map((u) => [String(u.id), u]));
+
+	return flaggedRows.map((r) => {
+		const u = userMap.get(String(r.user_id));
+		return {
+			user_id: r.user_id,
+			email: u?.email ?? null,
+			first_name: u?.first_name ?? null,
+			last_name: u?.last_name ?? null,
+			distinct_agents: Number(r.distinct_agents),
+			total_matches: Number(r.total_matches),
+		};
+	});
 }

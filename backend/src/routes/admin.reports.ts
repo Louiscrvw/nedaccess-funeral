@@ -693,6 +693,23 @@ router.get('/reports/agent-activity/export', requireAuth, requireRole('admin', '
   }
 });
 
+// GET /admin/reports/email-collisions — users matched via email by >1 distinct agent
+router.get('/reports/email-collisions', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const items = await QReports.getEmailCollisionReport();
+    await audit({
+      actorId: String(req.user!.id), action: 'report.email_collisions.view',
+      resourceType: 'report', resourceId: 'email-collisions', applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { count: items.length },
+    });
+    return res.json({ items });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'email_collisions_report_failed' });
+  }
+});
+
 export default router;
 
 
