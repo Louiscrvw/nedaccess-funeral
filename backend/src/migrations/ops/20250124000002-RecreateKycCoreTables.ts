@@ -7,12 +7,18 @@ export class RecreateKycCoreTables20250124000002 implements MigrationInterface {
     // Drop existing tables in correct order (respecting FKs)
     console.log('⚠️  Dropping existing KYC core tables...');
     
-    // Drop FK constraints from tables that reference kyc_sessions before dropping it.
-    // liveness_verifications.fk_liveness_verifications_session is added at the end of
-    // this migration's previous run — must be removed first so kyc_sessions can be dropped.
+    // Drop ALL FK constraints that reference kyc_sessions before dropping it.
+    // On a fresh install the migration chain creates several FKs to kyc_sessions
+    // (liveness_verifications, risk_events, etc.) that must all be removed first.
     await queryRunner.query(`
-      IF EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'fk_liveness_verifications_session')
-        ALTER TABLE liveness_verifications DROP CONSTRAINT fk_liveness_verifications_session
+      DECLARE @sql NVARCHAR(MAX) = N'';
+      SELECT @sql += 'ALTER TABLE ' + QUOTENAME(OBJECT_SCHEMA_NAME(fk.parent_object_id))
+                   + '.' + QUOTENAME(OBJECT_NAME(fk.parent_object_id))
+                   + ' DROP CONSTRAINT ' + QUOTENAME(fk.name) + ';'
+      FROM sys.foreign_keys fk
+      INNER JOIN sys.tables tr ON tr.object_id = fk.referenced_object_id
+      WHERE tr.name = 'kyc_sessions';
+      IF LEN(@sql) > 0 EXEC sp_executesql @sql;
     `);
 
     await queryRunner.query(`DROP TABLE IF EXISTS selfie_comparisons`);
