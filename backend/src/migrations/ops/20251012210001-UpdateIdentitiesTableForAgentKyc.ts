@@ -70,19 +70,27 @@ export class UpdateIdentitiesTableForAgentKyc20251012210001 implements Migration
       END
     `);
 
-    // Map existing data to new columns
+    // Map existing data to new columns only if the old column names exist.
+    // After RecreateKycCoreTables the identities table already has the new schema,
+    // so the old columns (first_names, surname, dob, etc.) won't be present.
+    // Must use sp_executesql — SQL Server resolves column names at compile time.
     await queryRunner.query(`
-      IF OBJECT_ID('identities','U') IS NOT NULL AND COL_LENGTH('identities','first_name') IS NOT NULL
+      IF OBJECT_ID('identities','U') IS NOT NULL
+         AND COL_LENGTH('identities','first_name') IS NOT NULL
+         AND COL_LENGTH('identities','first_names') IS NOT NULL
+         AND COL_LENGTH('identities','surname') IS NOT NULL
       BEGIN
-        UPDATE identities 
-        SET 
-          first_name = first_names,
-          last_name = surname,
-          date_of_birth = dob,
-          sex = gender,
-          document_type = id_type,
-          nationality = country
-        WHERE first_names IS NOT NULL OR surname IS NOT NULL;
+        EXEC sp_executesql N'
+          UPDATE identities
+          SET
+            first_name    = first_names,
+            last_name     = surname,
+            date_of_birth = dob,
+            sex           = gender,
+            document_type = id_type,
+            nationality   = country
+          WHERE first_names IS NOT NULL OR surname IS NOT NULL
+        '
       END
     `);
   }
