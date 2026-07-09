@@ -2783,6 +2783,7 @@ export async function clearFuneralQuoteAnswers(
 		     'review_quote.discount_percentage',
 		     'review_quote.admin_fee',
 		     'review_quote.total_premium',
+		     'review_quote.dependants_fingerprint',
 		     'declaration.signature',
 		     'declaration.signature_date',
 		     'declaration.confirm',

@@ -2997,6 +2997,9 @@ export const FuneralApi = {
 
   ageCheck: (params: { clientId: number; productKey: string }) =>
     api.post<{ eligible: true; age: number }>('/funeral/age-check', params),
+
+  clearQuoteForApplication: (applicationId: number) =>
+    api.post<{ ok: boolean }>('/funeral/clear-quote-for-application', { applicationId }),
 };
 
 // ─── Agent Groups API ─────────────────────────────────────────────────────────

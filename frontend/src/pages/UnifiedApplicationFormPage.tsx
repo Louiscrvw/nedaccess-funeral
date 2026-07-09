@@ -3171,6 +3171,9 @@ export function UnifiedApplicationFormPage() {
     revalidateDependantsLoading,
     dependantsCoverSnapshot,
     revalidationErrors,
+    dependantsQuoteStale,
+    clearAndReturnToQuote,
+    clearAndReturnToQuoteLoading,
   } = useFuneralApi({
     productKey,
     applicationId,
@@ -3185,6 +3188,7 @@ export function UnifiedApplicationFormPage() {
     onFieldChange: (key: string, value: any) => handleFieldChangeRef.current?.(key, value),
     preFetchedCisCheck,
     preFetchedSectionEligibility,
+    navigateToSection: setCurrentSectionIndex,
   });
 
   // True while the consumer cover check is blocking the BYO setup_plan section
@@ -4757,6 +4761,7 @@ export function UnifiedApplicationFormPage() {
                       const reviewQuoteIndex = visibleSections.findIndex((s: any) => s.key === 'review_quote');
                       if (funeralQuoteGateActive && reviewQuoteIndex !== -1 && newValue > reviewQuoteIndex) return;
                       if (dependantsCoverStale && reviewQuoteIndex !== -1 && newValue >= reviewQuoteIndex) return;
+                      if (dependantsQuoteStale && reviewQuoteIndex !== -1 && newValue > reviewQuoteIndex) return;
                       setCurrentSectionIndex(newValue);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
@@ -4929,6 +4934,36 @@ export function UnifiedApplicationFormPage() {
                         </CardContent>
                       </Card>
                     );
+                  }
+
+                  // ── Stale-quote banner (funeral products) ────────────────────────────
+                  // Shown on every section once a quote has been generated and dependants
+                  // have since changed. Blocks forward navigation and submit until the
+                  // agent returns to Review Quote and regenerates.
+                  if (dependantsQuoteStale) {
+                    const isReviewQuoteSection = currentSection.key === 'review_quote';
+                    if (!isReviewQuoteSection) {
+                      return (
+                        <Box>
+                          <Alert
+                            severity="warning"
+                            sx={{ mb: 2 }}
+                            action={
+                              <Button
+                                size="small"
+                                onClick={clearAndReturnToQuote}
+                                disabled={clearAndReturnToQuoteLoading}
+                                startIcon={clearAndReturnToQuoteLoading ? <CircularProgress size={14} /> : undefined}
+                              >
+                                {clearAndReturnToQuoteLoading ? 'Clearing…' : 'Return to Review Quote'}
+                              </Button>
+                            }
+                          >
+                            <strong>Quote is no longer valid.</strong> Dependants have changed since the last quote was generated. Please return to the Review Quote step and regenerate the quote before submitting.
+                          </Alert>
+                        </Box>
+                      );
+                    }
                   }
 
                   // Handle repeater sections
@@ -5944,7 +5979,7 @@ export function UnifiedApplicationFormPage() {
                   {isLastStep ? (
                     <Button
                       onClick={handleSubmit}
-                      disabled={submitMutation.isPending || isPolicyIssuing || isSavingOrBusy}
+                      disabled={submitMutation.isPending || isPolicyIssuing || isSavingOrBusy || dependantsQuoteStale}
                       variant="contained"
                       startIcon={<SendIcon />}
                       sx={{ minHeight: { xs: 44, sm: 40 } }}
@@ -5958,6 +5993,7 @@ export function UnifiedApplicationFormPage() {
                         funeralConsentGateActive ||
                         funeralQuoteGateActive ||
                         funeralCoverCheckGateActive ||
+                        dependantsQuoteStale ||
                         (dependantsCoverStale && (() => {
                           const secKey = visibleSections[currentSectionIndex]?.key ?? '';
                           if (secKey === 'dependants' || secKey === 'children') {
@@ -6049,7 +6085,7 @@ export function UnifiedApplicationFormPage() {
             <Button 
               onClick={confirmSubmit} 
               variant="contained"
-              disabled={submitMutation.isPending || isPolicyIssuing || isDraftSaving || saveDraftMutation.isPending}
+              disabled={submitMutation.isPending || isPolicyIssuing || isDraftSaving || saveDraftMutation.isPending || dependantsQuoteStale}
             >
               {submitMutation.isPending ? 'Submitting...' : isPolicyIssuing ? 'Issuing Policy...' : 'Submit'}
             </Button>

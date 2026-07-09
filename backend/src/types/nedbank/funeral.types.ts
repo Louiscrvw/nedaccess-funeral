@@ -248,6 +248,7 @@ export interface ParsedQuoteData {
   coverages: Array<{ id: string; currentAmt: number; modalPremAmt: number }>;
   coverageCount: number;
   feeType: string;           // policyProduct[0].feeType.value  e.g. "OLI_FEE_ADMINISTRATION"
+  dependantsFingerprint?: string; // see buildDependantsFingerprint — returned so the frontend can sync local formData immediately
 }
 
 // ── 5.7  Issue Policy ──

@@ -10,6 +10,46 @@ import { applications as QApplications, identities as QIdentities, agentProfiles
 import { withTransaction } from '../queries/base';
 import type { ClientLookupResult, ParsedQuoteData, FixedSectionEligibility, PolicySectionItem } from '../types/nedbank/funeral.types';
 
+/**
+ * DEPENDANTS FINGERPRINT CONTRACT
+ * ─────────────────────────────────────────────────────────────────────────────
+ * A stable string that uniquely identifies the set of insured lives in a quote.
+ * Used to detect when dependants change after a quote has been generated.
+ *
+ * Shape: sorted JSON array of tuples.
+ *   Regular dependants + domestic workers:
+ *     { rel: string, cover: number, dob: string }
+ *     sorted ascending by rel, then dob.
+ *   Family packages:
+ *     { rel: "family_package", cover: number, memberCount: number }
+ *     sorted ascending by cover.
+ *
+ * Only relationship type, cover amount, and DOB affect pricing.
+ * Cosmetic fields (name, surname) are intentionally excluded.
+ *
+ * ⚠️  The frontend (useFuneralApi.ts) must implement the identical algorithm.
+ *     If you change this function, update the frontend counterpart too.
+ */
+function buildDependantsFingerprint(depRows: any[], fpRows: any[]): string {
+  const regular = depRows
+    .map((d: any) => ({
+      rel: String(d?.relationship_to_you ?? d?.category ?? '').toLowerCase(),
+      cover: Number(d?.cover_amount ?? 0),
+      dob: String(d?.date_of_birth ?? d?.dob ?? ''),
+    }))
+    .sort((a, b) => a.rel.localeCompare(b.rel) || a.dob.localeCompare(b.dob));
+
+  const packages = (fpRows ?? [])
+    .map((p: any) => ({
+      rel: 'family_package' as const,
+      cover: Number(p?.cover_amount ?? 0),
+      memberCount: Array.isArray(p?.members) ? p.members.length : 0,
+    }))
+    .sort((a, b) => a.cover - b.cover);
+
+  return JSON.stringify([...regular, ...packages]);
+}
+
 const NEDBANK_RESULT_DESCRIPTIONS: Record<string, string> = {
   R01: 'Unable to match request reference data',
   R12: 'Your existing cover, together with the cover amount of this quote, exceeds R100,000. Please complete a new quote.',
@@ -328,6 +368,9 @@ router.post('/generate-quote-for-application', wrap(async (req, res) => {
 
     // Persist parsed values as application answers so the review_quote
     // section is pre-filled when the form re-renders.
+    // dependantsFingerprint is hoisted so it can be included in the HTTP response,
+    // allowing the frontend to sync local formData immediately without a page reload.
+    let dependantsFingerprint: string | undefined;
     try {
       await withTransaction(async (runner) => {
         // Numeric fields are stored as raw numbers (e.g. "11.25") so JSON.parse loads
@@ -344,6 +387,19 @@ router.post('/generate-quote-for-application', wrap(async (req, res) => {
         ];
         for (const [key, value] of answerPairs) {
           await QApplications.upsertScalarAnswer(applicationId, key, value, runner);
+        }
+
+        // Store dependants fingerprint so staleness can be detected if dependants change
+        // after this quote is generated. See buildDependantsFingerprint for the contract.
+        try {
+          const depRowsForFp = await QApplications.getApplicationSection(applicationId, 'dependants')
+            .then((r: any[]) => r.length > 0 ? r : QApplications.getApplicationSection(applicationId, 'children'));
+          const fpRowsForFp = await QApplications.getApplicationSection(applicationId, 'family_packages');
+          dependantsFingerprint = buildDependantsFingerprint(depRowsForFp, fpRowsForFp);
+          await QApplications.upsertScalarAnswer(applicationId, 'review_quote.dependants_fingerprint',
+            JSON.stringify(dependantsFingerprint), runner);
+        } catch (fpErr) {
+          logger.warn('[GenerateQuote] Failed to store dependants fingerprint', { error: (fpErr as Error).message });
         }
       });
     } catch (e) {
@@ -370,7 +426,7 @@ router.post('/generate-quote-for-application', wrap(async (req, res) => {
       netPremium: parsed.netPremium,
     });
 
-    res.json(parsed);
+    res.json({ ...parsed, dependantsFingerprint });
   } catch (err) {
     const apiErr = handleNedbankError(err);
     res.status(apiErr.statusCode).json(apiErr);
@@ -426,6 +482,34 @@ router.post('/issue-policy-for-application', wrap(async (req, res) => {
           }
         }
       }
+    }
+
+    // Pre-flight: dependants fingerprint check — blocks issue if dependants changed after quote.
+    // See buildDependantsFingerprint for the contract. Frontend enforces this too (useFuneralApi.ts).
+    try {
+      const [storedFpRow, trackingRow] = await Promise.all([
+        QApplications.getScalarAnswer(applicationId, 'review_quote.dependants_fingerprint'),
+        QApplications.getScalarAnswer(applicationId, 'review_quote.tracking_id'),
+      ]);
+      if (trackingRow?.[0]?.field_value) {
+        const storedFp: string | null = storedFpRow?.[0]?.field_value
+          ? JSON.parse(storedFpRow[0].field_value)
+          : null;
+        const depRowsForFp = await QApplications.getApplicationSection(applicationId, 'dependants')
+          .then((r: any[]) => r.length > 0 ? r : QApplications.getApplicationSection(applicationId, 'children'));
+        const fpRowsForFp = await QApplications.getApplicationSection(applicationId, 'family_packages');
+        const currentFp = buildDependantsFingerprint(depRowsForFp, fpRowsForFp);
+        if (!storedFp || storedFp !== currentFp) {
+          logger.warn('[IssuePolicy] Blocked: dependants changed since last quote', { applicationId });
+          res.status(422).json({
+            error: 'quote_stale_dependants',
+            message: 'Dependants have changed since the last quote was generated. Please return to the Review Quote step and regenerate the quote before submitting.',
+          });
+          return;
+        }
+      }
+    } catch (fpCheckErr) {
+      logger.warn('[IssuePolicy] Fingerprint check failed, proceeding', { error: (fpCheckErr as Error).message });
     }
 
     // Pre-flight: same relationship_code check as generate-quote.
@@ -815,6 +899,43 @@ router.post('/consumer-cover-check', wrap(async (req, res) => {
     const apiErr = handleNedbankError(err);
     res.status(apiErr.statusCode).json(apiErr);
   }
+}));
+
+// ── 20. Clear Quote for Application ──
+// Agent-accessible endpoint to wipe stale quote data when dependants change after a quote.
+// Mirrors what the admin PENDING_CORRECTION transition does via clearFuneralQuoteAnswers.
+router.post('/clear-quote-for-application', wrap(async (req, res) => {
+  const { applicationId } = req.body as { applicationId: number };
+  if (!applicationId) {
+    res.status(400).json({ error: 'applicationId is required' });
+    return;
+  }
+
+  // Ownership check: caller must own the application or be admin/ops
+  const callerId = Number(req.user!.id);
+  const callerRoles: string[] = req.user!.roles || [];
+  const isAdminOrOps = callerRoles.includes('admin') || callerRoles.includes('ops');
+  if (!isAdminOrOps) {
+    const appRows = await QApplications.getApplicationOwnership(applicationId);
+    const appUserId = appRows?.[0]?.user_id;
+    if (!appUserId) {
+      res.status(404).json({ error: 'Application not found' });
+      return;
+    }
+    // Agents: check the application belongs to one of their clients
+    const isOwner = callerId === Number(appUserId);
+    if (!isOwner) {
+      const ownership = await QUsers.verifyClientBelongsToAgent(appUserId, callerId);
+      if (!ownership?.length) {
+        res.status(403).json({ error: 'forbidden', message: 'You do not have access to this application.' });
+        return;
+      }
+    }
+  }
+
+  await QApplications.clearFuneralQuoteAnswers(applicationId);
+  logger.info('[ClearQuote] Cleared stale quote answers', { applicationId, callerId });
+  res.json({ ok: true });
 }));
 
 export default router;

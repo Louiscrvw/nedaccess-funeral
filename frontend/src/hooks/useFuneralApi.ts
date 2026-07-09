@@ -23,6 +23,46 @@ function isFuneralApiProduct(pk?: string): boolean {
   return pk === 'funeral_cover_tcs' || pk === 'funeral_fixed';
 }
 
+/**
+ * DEPENDANTS FINGERPRINT CONTRACT
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Produces a stable string identifying the set of insured lives for a quote.
+ * Used to detect when dependants change after a quote has been generated.
+ *
+ * Shape: sorted JSON array of tuples.
+ *   Regular dependants + domestic workers:
+ *     { rel: string, cover: number, dob: string }
+ *     sorted ascending by rel, then dob.
+ *   Family packages:
+ *     { rel: "family_package", cover: number, memberCount: number }
+ *     sorted ascending by cover.
+ *
+ * Only relationship type, cover amount, and DOB affect pricing.
+ * Cosmetic fields (name, surname) are intentionally excluded.
+ *
+ * ⚠️  The backend (backend/src/routes/funeral.ts buildDependantsFingerprint)
+ *     must implement the identical algorithm. Update both if you change this.
+ */
+function buildDependantsFingerprint(depRows: any[], fpRows: any[]): string {
+  const regular = (depRows ?? [])
+    .map((d: any) => ({
+      rel: String(d?.relationship_to_you ?? d?.category ?? '').toLowerCase(),
+      cover: Number(d?.cover_amount ?? 0),
+      dob: String(d?.date_of_birth ?? d?.dob ?? ''),
+    }))
+    .sort((a, b) => a.rel.localeCompare(b.rel) || a.dob.localeCompare(b.dob));
+
+  const packages = (fpRows ?? [])
+    .map((p: any) => ({
+      rel: 'family_package' as const,
+      cover: Number(p?.cover_amount ?? 0),
+      memberCount: Array.isArray(p?.members) ? p.members.length : 0,
+    }))
+    .sort((a, b) => a.cover - b.cover);
+
+  return JSON.stringify([...regular, ...packages]);
+}
+
 // ── Public types ─────────────────────────────────────────────────────────────
 
 export interface UseFuneralApiOptions {
@@ -41,6 +81,8 @@ export interface UseFuneralApiOptions {
   preFetchedCisCheck?: { passed: true } | null;
   /** Pre-fetched from the pre-creation eligibility gate — skips the in-form API call */
   preFetchedSectionEligibility?: FixedSectionEligibility | null;
+  /** Navigate to a visible section by index — used by clearAndReturnToQuote */
+  navigateToSection?: (index: number) => void;
 }
 
 export interface ConsumerCoverConstraints {
@@ -78,6 +120,11 @@ export interface UseFuneralApiReturn {
   dependantsCoverSnapshot: number | null;
   // Per-row errors from the last revalidateDependants() call — shown inside the stale banner
   revalidationErrors: string[];
+
+  // Stale quote gate — dependants changed after last quote was generated (both funeral products)
+  dependantsQuoteStale: boolean;
+  clearAndReturnToQuote: () => Promise<void>;
+  clearAndReturnToQuoteLoading: boolean;
 
   // CIS check (funeral_fixed only)
   cisCheckLoading: boolean;
@@ -211,6 +258,7 @@ export function useFuneralApi({
   onFieldChange,
   preFetchedCisCheck,
   preFetchedSectionEligibility,
+  navigateToSection,
 }: UseFuneralApiOptions): UseFuneralApiReturn {
   const pk = formSchema?.productKey || selectedProduct?.key || productKey;
   const active = isFuneralApiProduct(pk);
@@ -289,6 +337,10 @@ export function useFuneralApi({
   const [dependantsCoverStale, setDependantsCoverStale] = useState<boolean>(false);
   const [revalidateDependantsLoading, setRevalidateDependantsLoading] = useState<boolean>(false);
   const [revalidationErrors, setRevalidationErrors] = useState<string[]>([]);
+
+  // Stale quote gate — tracks whether dependants changed after the last quote was generated
+  const [dependantsQuoteStale, setDependantsQuoteStale] = useState<boolean>(false);
+  const [clearAndReturnToQuoteLoading, setClearAndReturnToQuoteLoading] = useState<boolean>(false);
 
   const { showError: showToastError } = useNotificationHelpers();
 
@@ -717,6 +769,37 @@ export function useFuneralApi({
     setFixedSectionEligibility(null);
   }, []);
 
+  // ── Stale quote detection (both funeral products) ────────────────────────
+  // Fires when sectionDataMap changes. If a quote tracking_id already exists
+  // and the current dependants fingerprint no longer matches the one stored at
+  // quote time, raise the stale flag so the agent is blocked from submitting.
+  // Missing fingerprint (quote generated before this feature was deployed) is
+  // also treated as stale — the agent must regenerate the quote.
+  useEffect(() => {
+    if (!active || !isFuneralApiProduct(pk)) return;
+
+    const trackingId = formData?.['review_quote.tracking_id'];
+    if (!trackingId) {
+      setDependantsQuoteStale(false);
+      return;
+    }
+
+    const storedFp: string | undefined = formData?.['review_quote.dependants_fingerprint'];
+    const currentFp = buildDependantsFingerprint(
+      sectionDataMap?.['dependants'] ?? sectionDataMap?.['children'] ?? [],
+      sectionDataMap?.['family_packages'] ?? [],
+    );
+
+    // No stored fingerprint (pre-deploy quote) → treat as stale
+    setDependantsQuoteStale(!storedFp || storedFp !== currentFp);
+  }, [
+    sectionDataMap,
+    active,
+    pk,
+    formData?.['review_quote.tracking_id'],
+    formData?.['review_quote.dependants_fingerprint'],
+  ]);
+
   // ── retryQuote ───────────────────────────────────────────────────────────
   const retryQuote = useCallback(() => {
     funeralQuoteFetchedRef.current = null;
@@ -724,6 +807,47 @@ export function useFuneralApi({
     setFuneralQuoteIsTimeout(false);
     setFuneralQuoteRetryCounter((c) => c + 1);
   }, []);
+
+  // ── clearAndReturnToQuote ─────────────────────────────────────────────────
+  // Called by the stale-quote banner's "Return to Review Quote" button.
+  // 1. Clears stale quote + signature answers in the DB.
+  // 2. Wipes the same keys from local formData so the form reflects the change.
+  // 3. Navigates the agent back to the review_quote section.
+  const clearAndReturnToQuote = useCallback(async () => {
+    if (!applicationId) return;
+    setClearAndReturnToQuoteLoading(true);
+    try {
+      await FuneralApi.clearQuoteForApplication(applicationId);
+
+      const keysToWipe = [
+        'review_quote.tracking_id',
+        'review_quote.accept_tcs',
+        'review_quote.total_premium',
+        'review_quote.gross_premium',
+        'review_quote.discount_amount',
+        'review_quote.discount_percentage',
+        'review_quote.admin_fee',
+        'review_quote.dependants_fingerprint',
+        'declaration.signature',
+        'declaration.signature_date',
+        'declaration.confirm',
+        'consultant.signature',
+        'consultant.signature_date',
+      ];
+      keysToWipe.forEach(k => onFieldChange?.(k, null));
+
+      setDependantsQuoteStale(false);
+
+      const reviewQuoteIdx = visibleSections.findIndex((s: any) => s.key === 'review_quote');
+      if (reviewQuoteIdx !== -1) {
+        navigateToSection?.(reviewQuoteIdx);
+      }
+    } catch (err) {
+      logger.warn('[useFuneralApi]', 'Failed to clear stale quote — ' + (err as Error).message);
+    } finally {
+      setClearAndReturnToQuoteLoading(false);
+    }
+  }, [applicationId, visibleSections, onFieldChange, navigateToSection]);
 
   // ── trackFuneralConsent ──────────────────────────────────────────────────
   const trackFuneralConsent = useCallback(
@@ -1200,13 +1324,16 @@ export function useFuneralApi({
         setFuneralQuoteError(null);
         setFuneralQuoteIsTimeout(false);
         if (onFieldChange) {
-          onFieldChange('review_quote.total_premium',        data.netPremium);
-          onFieldChange('review_quote.gross_premium',        data.grossPremium);
-          onFieldChange('review_quote.discount_amount',      data.discountAmount);
-          onFieldChange('review_quote.discount_percentage',  String(data.discountPercentage));
-          onFieldChange('review_quote.admin_fee',            data.adminFee);
-          onFieldChange('review_quote.tracking_id',          data.trackingId ?? '');
-          onFieldChange('review_quote.coverages',            data.coverages ?? []);
+          onFieldChange('review_quote.total_premium',              data.netPremium);
+          onFieldChange('review_quote.gross_premium',             data.grossPremium);
+          onFieldChange('review_quote.discount_amount',           data.discountAmount);
+          onFieldChange('review_quote.discount_percentage',       String(data.discountPercentage));
+          onFieldChange('review_quote.admin_fee',                 data.adminFee);
+          onFieldChange('review_quote.tracking_id',               data.trackingId ?? '');
+          onFieldChange('review_quote.coverages',                 data.coverages ?? []);
+          // Sync the freshly-computed fingerprint into local formData so the
+          // staleness-detection effect immediately clears dependantsQuoteStale.
+          onFieldChange('review_quote.dependants_fingerprint',    data.dependantsFingerprint ?? '');
         }
         logger.info('FUNERAL_API', 'Quote prefilled', {
           trackingId: data.trackingId,
@@ -1245,6 +1372,7 @@ export function useFuneralApi({
             'review_quote.tracking_id',
             'review_quote.accept_tcs',
             'review_quote.coverages',
+            'review_quote.dependants_fingerprint',
           ];
           premiumFields.forEach((key) => onFieldChange(key, null));
         }
@@ -1311,5 +1439,8 @@ export function useFuneralApi({
     revalidateDependantsLoading,
     dependantsCoverSnapshot: coverAmountSnapshotRef.current,
     revalidationErrors,
+    dependantsQuoteStale,
+    clearAndReturnToQuote,
+    clearAndReturnToQuoteLoading,
   };
 }
