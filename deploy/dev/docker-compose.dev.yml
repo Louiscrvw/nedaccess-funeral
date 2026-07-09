@@ -1,0 +1,44 @@
+version: '3.8'
+
+# Local dependencies for running NedAccess on a dev machine (e.g. an Ubuntu box
+# on the LAN). Spins up SQL Server (the app's actual DB engine - NOT MySQL)
+# and Redis (used by Bull job queues). The Node.js app itself runs directly
+# on the host (via `yarn dev` / PM2), not in a container.
+#
+# Usage (from this directory):
+#   docker compose -f docker-compose.dev.yml up -d
+#
+# After first start, initialize the two databases with init-databases.sql
+# (see README instructions in the chat / deploy/dev notes).
+
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: nedaccess-mssql-dev
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-YourStrong!Passw0rd}"
+      MSSQL_PID: "Developer"
+    ports:
+      - "1433:1433"
+    volumes:
+      - nedaccess-mssql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: nedaccess-redis-dev
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - nedaccess-redis-data:/data
+
+volumes:
+  nedaccess-mssql-data:
+  nedaccess-redis-data:
