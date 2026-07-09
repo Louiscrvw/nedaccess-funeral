@@ -131,10 +131,8 @@ export function calculateAverageIncome(
     totalWeight += weight;
   }
   
-  return {
-    average: totalWeight > 0 ? weightedSum / totalWeight : 0,
-    outliers: outliers.length > 0 ? outliers : undefined
-  };
+  const average = totalWeight > 0 ? weightedSum / totalWeight : 0;
+  return outliers.length > 0 ? { average, outliers } : { average };
 }
 
 /**
@@ -349,7 +347,7 @@ export function parseBankStatementForVerification(
     creditsByMonth,
     largestCreditsPerMonth,
     averageIncome,
-    outlierMonths: outliers,
+    ...(outliers ? { outlierMonths: outliers } : {}),
   };
 }
 

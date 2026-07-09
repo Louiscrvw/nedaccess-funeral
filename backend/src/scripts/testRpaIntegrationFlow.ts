@@ -38,7 +38,10 @@ interface TestResult {
 const results: TestResult[] = [];
 
 function logStep(step: string, success: boolean, data?: any, error?: string) {
-  results.push({ step, success, data, error });
+  const result: TestResult = { step, success };
+  if (data !== undefined) result.data = data;
+  if (error !== undefined) result.error = error;
+  results.push(result);
   if (success) {
     console.log(`✅ ${step}`);
     if (data) console.log('   Data:', JSON.stringify(data, null, 2));

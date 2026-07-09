@@ -1,4 +1,5 @@
 import { runQuery, SqlParams } from './base';
+import { isSubmittedConditionSql } from './workflow';
 
 export interface DashboardFilters {
 	from?: Date;
@@ -69,7 +70,7 @@ export async function getOverviewKpis(filters: DashboardFilters): Promise<{
 	const totalsSql = `
 		SELECT
 			COUNT(*) AS total,
-			SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION') THEN 1 ELSE 0 END) AS submitted,
+			SUM(CASE WHEN ${isSubmittedConditionSql('a')} THEN 1 ELSE 0 END) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
 			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected,
 			SUM(CASE WHEN wi.current_state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed,
@@ -147,7 +148,7 @@ export async function getSubmissionTrend(filters: DashboardFilters): Promise<Arr
 	const sql = `
 		SELECT 
 			CONVERT(VARCHAR(10), a.created_at, 120) AS day,
-			SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION') THEN 1 ELSE 0 END) AS submitted,
+			SUM(CASE WHEN ${isSubmittedConditionSql('a')} THEN 1 ELSE 0 END) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
 			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected,
 			SUM(CASE WHEN wi.current_state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed
@@ -751,7 +752,7 @@ export async function getAgentPerformanceStats(filters: DashboardFilters): Promi
 			agent_u.first_name + ' ' + agent_u.last_name AS agent_name,
 			agent_u.email AS agent_email,
 			COUNT(*) AS total,
-			SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION') THEN 1 ELSE 0 END) AS submitted,
+			SUM(CASE WHEN ${isSubmittedConditionSql('a')} THEN 1 ELSE 0 END) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
 			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected,
 			AVG(CAST(at2.minutes_to_decision AS FLOAT) / 60.0) AS avg_hours_to_decision
@@ -826,7 +827,7 @@ export async function getAgentSelfStats(agentId: number | string, filters: Dashb
 	const totalsSql = `
 		SELECT
 			COUNT(*) AS total,
-			SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION') THEN 1 ELSE 0 END) AS submitted,
+			SUM(CASE WHEN ${isSubmittedConditionSql('a')} THEN 1 ELSE 0 END) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
 			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected
 		FROM applications a

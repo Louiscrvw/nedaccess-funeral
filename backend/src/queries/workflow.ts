@@ -197,6 +197,22 @@ export async function getApplicationUserEmailAndProduct(applicationId: number): 
 }
 
 /**
+ * SQL boolean condition that is true if an application ever entered SUBMITTED,
+ * regardless of its current state (remains true even if later cancelled or completed).
+ * Use this inside a CASE/SUM for "submitted count" aggregates instead of the
+ * incorrect `current_state NOT IN ('APPLICATION')` shortcut.
+ *
+ * `appAlias` must match the alias used for the `applications` table in the caller's query.
+ */
+export function isSubmittedConditionSql(appAlias = 'a'): string {
+	return `(${appAlias}.submitted_at IS NOT NULL OR EXISTS (
+		SELECT 1 FROM workflow_events we_sub_chk
+		JOIN workflow_instances wi_sub_chk ON wi_sub_chk.id = we_sub_chk.workflow_instance_id
+		WHERE wi_sub_chk.application_id = ${appAlias}.id AND we_sub_chk.to_state = 'SUBMITTED'
+	))`;
+}
+
+/**
  * Update the context_json of a workflow instance (used for forced transitions)
  */
 export async function updateWorkflowInstanceContextJson(

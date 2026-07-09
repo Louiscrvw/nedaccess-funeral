@@ -178,7 +178,7 @@ export async function unlockAccountById(userId: number | string): Promise<{ succ
       );
     }
 
-    return { success: true, email };
+    return email ? { success: true, email } : { success: true };
   } catch (err) {
     console.error('[UNLOCK_ACCOUNT_ERROR]', err);
     return { success: false };

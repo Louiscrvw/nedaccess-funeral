@@ -63,7 +63,11 @@ router.get('/sftp-exports/batch-runs', requireAuth, requireRole('admin'), async 
     const scheduleId = req.query.scheduleId ? String(req.query.scheduleId) : undefined;
     const status = req.query.status ? String(req.query.status) : undefined;
 
-    const { items, total } = await QSchedules.listBatchExportRuns({ scheduleId, status, page, size });
+    const batchRunsParams: { scheduleId?: string; status?: string; page: number; size: number } = { page, size };
+    if (scheduleId) batchRunsParams.scheduleId = scheduleId;
+    if (status) batchRunsParams.status = status;
+
+    const { items, total } = await QSchedules.listBatchExportRuns(batchRunsParams);
 
     const serialized = items.map((r: any) => ({
       id: String(r.id),

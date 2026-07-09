@@ -146,7 +146,7 @@ class FuneralInsuranceService {
     /** When true the body is sent as-is; no DB template lookup is performed. */
     skipTemplate?: boolean;
     templateContext?: {
-      applicationId?: number;
+      applicationId?: number | undefined;
       params?: Record<string, unknown>;
       body?: unknown;
     };
@@ -169,7 +169,7 @@ class FuneralInsuranceService {
           operation,
           method,
           url,
-          correlationId: headers['x-ned-transaction-id'],
+          correlationId: headers['x-ned-transaction-id'] ?? null,
           applicationId: logContext.applicationId,
           actorUserId: logContext.actorUserId,
           query,
@@ -221,7 +221,7 @@ class FuneralInsuranceService {
           operation,
           method,
           url,
-          correlationId: headers['x-ned-transaction-id'],
+          correlationId: headers['x-ned-transaction-id'] ?? null,
           applicationId: logContext.applicationId,
           actorUserId: logContext.actorUserId,
           trackingId: extractTrackingId(operation, requestBody, resp.data),
@@ -275,7 +275,7 @@ class FuneralInsuranceService {
           operation,
           method,
           url,
-          correlationId: headers['x-ned-transaction-id'],
+          correlationId: headers['x-ned-transaction-id'] ?? null,
           applicationId: logContext.applicationId,
           actorUserId: logContext.actorUserId,
           query,
@@ -300,7 +300,7 @@ class FuneralInsuranceService {
         operation: params.operation,
         method: params.method,
         url: params.url,
-        correlationId: params.headers['x-ned-transaction-id'],
+        correlationId: params.headers['x-ned-transaction-id'] ?? null,
         applicationId: logContext.applicationId,
         actorUserId: logContext.actorUserId,
         trackingId: extractTrackingId(params.operation, resolvedRequestBody, err?.response?.data),

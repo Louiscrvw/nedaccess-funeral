@@ -478,7 +478,7 @@ export async function buildFuneralTemplateContext(applicationId: number, overrid
 }
 
 export async function buildTemplateContext(params: {
-  applicationId?: number;
+  applicationId?: number | undefined;
   productCode?: string;
   base?: Record<string, any>;
 }): Promise<Record<string, any>> {

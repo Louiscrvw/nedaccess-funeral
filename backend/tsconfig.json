@@ -44,7 +44,14 @@
     "resolveJsonModule": true,
     "noEmit": false,
     "experimentalDecorators": true,
-    "emitDecoratorMetadata": true
+    "emitDecoratorMetadata": true,
+
+    // Redirect imports of packages whose "types" field points at raw,
+    // non-strict .ts source (e.g. csv-writer) to a local shim declaration.
+    "baseUrl": ".",
+    "paths": {
+      "csv-writer": ["src/types/csv-writer.d.ts"]
+    }
   },
   "include": ["src/**/*.ts"],
   "exclude": [
