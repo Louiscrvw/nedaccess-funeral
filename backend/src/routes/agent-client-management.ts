@@ -188,8 +188,8 @@ router.post('/agents/clients', requireAuth, requireRole('agent', 'admin'), async
 
     // Check by email first (primary identifier) — skip if useAliasEmail (no email to match yet)
     const emailMatch = emailLower ? await QUsers.checkEmailExistsWithIdNumbers(emailLower) : [];
-    if (emailMatch.length) {
-      const matchedUser = emailMatch[0];
+    const matchedUser = emailMatch[0];
+    if (matchedUser) {
       const userId = matchedUser.id;
 
       // Determine on-file ID number: prefer identities (live source of truth),
