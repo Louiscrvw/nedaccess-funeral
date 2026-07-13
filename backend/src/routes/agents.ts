@@ -111,7 +111,7 @@ router.get('/clients', requireAuth, requireRole('agent', 'admin'), async (req, r
     const agentId = req.user?.id;
     const { search, kycStatus } = req.query;
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
-    const size = Math.min(100, Math.max(1, parseInt(req.query.size as string) || 25));
+    const size = Math.min(1000, Math.max(1, parseInt(req.query.size as string) || 25));
     const offset = (page - 1) * size;
     
     const filters: { search?: string; kycStatus?: string } = {};

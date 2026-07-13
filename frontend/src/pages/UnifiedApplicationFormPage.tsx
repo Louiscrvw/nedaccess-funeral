@@ -2064,7 +2064,7 @@ export function UnifiedApplicationFormPage() {
   const { data: clients = [], isLoading: clientsLoading } = useQuery({
     queryKey: ['agentClients'],
     queryFn: async () => {
-      const response = await AgentApi.listClients();
+      const response = await AgentApi.listClients({ size: 1000 });
       return response.data.clients || [];
     },
     enabled: isAgentMode, // Only fetch for agents to prevent 403 errors for users
