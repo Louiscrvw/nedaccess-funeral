@@ -1081,3 +1081,155 @@ export async function getEmailCollisionReport(): Promise<{
 		};
 	});
 }
+
+// ─── Approval Decisions Report ────────────────────────────────────────────────
+
+export interface ApprovalDecisionRow {
+	event_id: string;
+	application_id: string;
+	product_name: string;
+	product_key: string;
+	applicant_email: string | null;
+	applicant_name: string | null;
+	decision: string;
+	action: string | null;
+	actor_id: string;
+	actor_name: string | null;
+	actor_email: string | null;
+	actor_roles_json: string;
+	is_integration: boolean;
+	integration_key_name: string | null;
+	snapshot_json: string | null;
+	decided_at: Date;
+}
+
+export interface ApprovalDecisionsResult {
+	items: ApprovalDecisionRow[];
+	total: number;
+}
+
+/**
+ * List credit-decision workflow events (APPROVED / CREDIT_DECLINED / REFERRED)
+ * across all products, joined to user and product data.
+ * Integration-API actors are detected via actor_roles_json containing 'integration_api'.
+ */
+export async function getApprovalDecisions(params: {
+	from: Date;
+	to: Date;
+	productId?: number;
+	decision?: string;
+	actorId?: string;
+	authorizedProductIds?: number[];
+	offset: number;
+	limit: number;
+}): Promise<ApprovalDecisionsResult> {
+	const { from, to, productId, decision, actorId, authorizedProductIds, offset, limit } = params;
+
+	// Build dynamic WHERE clauses
+	const conditions: string[] = [
+		`we.to_state IN ('APPROVED', 'CREDIT_DECLINED', 'REFERRED')`,
+		`we.created_at >= @0`,
+		`we.created_at <= @1`,
+	];
+	const sqlParams: (Date | number | string)[] = [from, to];
+	let pi = 2;
+
+	if (productId) {
+		conditions.push(`p.id = @${pi++}`);
+		sqlParams.push(productId);
+	}
+
+	if (authorizedProductIds && authorizedProductIds.length > 0) {
+		const placeholders = authorizedProductIds.map(() => `@${pi++}`).join(', ');
+		conditions.push(`p.id IN (${placeholders})`);
+		sqlParams.push(...authorizedProductIds);
+	}
+
+	if (decision) {
+		conditions.push(`we.to_state = @${pi++}`);
+		sqlParams.push(decision);
+	}
+
+	if (actorId) {
+		conditions.push(`we.actor_id = @${pi++}`);
+		sqlParams.push(actorId);
+	}
+
+	const whereClause = conditions.join(' AND ');
+
+	const countSql = `
+		SELECT COUNT(*) AS cnt
+		FROM workflow_events we
+		JOIN workflow_instances wi ON wi.id = we.workflow_instance_id
+		JOIN applications a       ON a.id  = wi.application_id
+		JOIN products p           ON p.id  = a.product_id
+		WHERE ${whereClause}
+	`;
+
+	const countRows = await runQuery<Array<{ cnt: number }>>(countSql, sqlParams);
+	const total = Number(countRows[0]?.cnt ?? 0);
+
+	if (total === 0) return { items: [], total: 0 };
+
+	// Data query: join applicant user + approver user; mark integration rows
+	const offsetParam = pi++;
+	const limitParam = pi++;
+	sqlParams.push(offset, limit);
+
+	const dataSql = `
+		SELECT
+			we.id                                    AS event_id,
+			a.id                                     AS application_id,
+			p.name                                   AS product_name,
+			p.key_slug                               AS product_key,
+			applicant.email                          AS applicant_email,
+			CONCAT(
+				COALESCE(ai.first_name, ''),
+				CASE WHEN ai.first_name IS NOT NULL AND ai.last_name IS NOT NULL THEN ' ' ELSE '' END,
+				COALESCE(ai.last_name, '')
+			)                                        AS applicant_name,
+			we.to_state                              AS decision,
+			we.action                                AS action,
+			we.actor_id                              AS actor_id,
+			CONCAT(
+				COALESCE(approver_id.first_name, ''),
+				CASE WHEN approver_id.first_name IS NOT NULL AND approver_id.last_name IS NOT NULL THEN ' ' ELSE '' END,
+				COALESCE(approver_id.last_name, '')
+			)                                        AS actor_name,
+			approver.email                           AS actor_email,
+			we.actor_roles_json                      AS actor_roles_json,
+			CAST(
+				CASE WHEN we.actor_roles_json LIKE '%integration_api%' THEN 1 ELSE 0 END
+				AS BIT
+			)                                        AS is_integration,
+			ak.name                                  AS integration_key_name,
+			we.snapshot_json                         AS snapshot_json,
+			we.created_at                            AS decided_at
+		FROM workflow_events we
+		JOIN workflow_instances wi  ON wi.id  = we.workflow_instance_id
+		JOIN applications a         ON a.id   = wi.application_id
+		JOIN products p             ON p.id   = a.product_id
+		JOIN users applicant        ON applicant.id = a.user_id
+		LEFT JOIN identities ai     ON ai.user_id   = a.user_id
+		-- Approver join only works when actor_id is a numeric users.id (i.e. not integration)
+		LEFT JOIN users approver    ON approver.id  = we.actor_id
+			AND we.actor_roles_json NOT LIKE '%integration_api%'
+		LEFT JOIN identities approver_id ON approver_id.user_id = approver.id
+		-- Integration actor: try to resolve actor_id as an api_keys.id
+		LEFT JOIN api_keys ak       ON CAST(ak.id AS NVARCHAR) = we.actor_id
+			AND we.actor_roles_json LIKE '%integration_api%'
+		WHERE ${whereClause}
+		ORDER BY we.created_at DESC
+		OFFSET @${offsetParam} ROWS FETCH NEXT @${limitParam} ROWS ONLY
+	`;
+
+	const rows = await runQuery<ApprovalDecisionRow[]>(dataSql, sqlParams);
+
+	return {
+		items: rows.map((r) => ({
+			...r,
+			is_integration: Boolean(r.is_integration),
+		})),
+		total,
+	};
+}

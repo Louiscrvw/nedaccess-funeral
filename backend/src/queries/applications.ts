@@ -1508,7 +1508,15 @@ export async function getApplicationFullWithIdentity(applicationId: number) {
 			CONVERT(VARCHAR(33), a.submitted_at, 127) as submitted_at,
 			a.correction_count,
 			p.key_slug as product_key, p.name as product_name,
-			u.email as user_email, u.cell_phone as user_cell_phone,
+			u.email as user_email,
+			COALESCE(
+				u.cell_phone,
+				CASE
+					WHEN cd.mobile_country_code IS NOT NULL AND cd.mobile_number IS NOT NULL
+					THEN cd.mobile_country_code + cd.mobile_number
+					ELSE NULL
+				END
+			) as user_cell_phone,
 			u.kyc_status,
 			u.onboarded_by_agent_id,
 			agent.email as agent_email,
@@ -1529,6 +1537,7 @@ export async function getApplicationFullWithIdentity(applicationId: number) {
 		LEFT JOIN users agent ON agent.id = u.onboarded_by_agent_id
 		LEFT JOIN identities i ON i.user_id = u.id
 		LEFT JOIN kyc_sessions ks ON ks.id = i.kyc_session_id
+		LEFT JOIN contact_details cd ON cd.user_id = u.id
 		WHERE a.id = @0`,
 		[applicationId]
 	);
@@ -1549,7 +1558,15 @@ export async function getAgentApplicationFullWithIdentity(applicationId: number)
 			CONVERT(VARCHAR(33), a.submitted_at, 127) as submitted_at,
 			a.correction_count,
 			p.key_slug as product_key, p.name as product_name,
-			u.email as user_email, u.cell_phone as user_cell_phone,
+			u.email as user_email,
+			COALESCE(
+				u.cell_phone,
+				CASE
+					WHEN cd.mobile_country_code IS NOT NULL AND cd.mobile_number IS NOT NULL
+					THEN cd.mobile_country_code + cd.mobile_number
+					ELSE NULL
+				END
+			) as user_cell_phone,
 			u.kyc_status,
 			a.created_by_agent_id as onboarded_by_agent_id,
 			agent.email as agent_email,
@@ -1570,6 +1587,7 @@ export async function getAgentApplicationFullWithIdentity(applicationId: number)
 		LEFT JOIN users agent ON agent.id = a.created_by_agent_id
 		LEFT JOIN identities i ON i.user_id = u.id
 		LEFT JOIN kyc_sessions ks ON ks.id = i.kyc_session_id
+		LEFT JOIN contact_details cd ON cd.user_id = u.id
 		WHERE a.id = @0 AND a.application_type = 'AGENT'`,
 		[applicationId]
 	);
@@ -2887,6 +2905,33 @@ export async function getApplicationStatusWithProductKey(applicationId: number):
 		 JOIN products p ON p.id = a.product_id
 		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		 WHERE a.id = @0`,
+		[applicationId]
+	);
+}
+
+/**
+ * Set the credit-check enrichment status on an application. Enrichment only —
+ * never a workflow transition (see docs/credit info/00-overview.md hard boundaries).
+ * Values: 'Pending' | 'Complete' | 'NotFound' | 'Failed'.
+ */
+export async function updateApplicationCreditCheckStatus(
+	applicationId: number | string,
+	status: 'Pending' | 'Complete' | 'NotFound' | 'Failed',
+	runner?: QueryRunner
+): Promise<void> {
+	await runQuery<any>(
+		'UPDATE applications SET credit_check_status = @1 WHERE id = @0',
+		[applicationId, status],
+		runner
+	);
+}
+
+/**
+ * Get the credit-check enrichment status + userId for an application.
+ */
+export async function getApplicationCreditCheckStatus(applicationId: number | string): Promise<any[]> {
+	return runQuery<any[]>(
+		'SELECT TOP 1 id, user_id, credit_check_status FROM applications WHERE id = @0',
 		[applicationId]
 	);
 }

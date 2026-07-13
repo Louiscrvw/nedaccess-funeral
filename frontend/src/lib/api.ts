@@ -2210,6 +2210,26 @@ export const AdminApi = {
     headers: { Accept: 'text/csv' },
   }),
 
+  getApprovalDecisions: (params?: {
+    from?: string; to?: string;
+    product_id?: number;
+    decision?: 'APPROVED' | 'CREDIT_DECLINED' | 'REFERRED';
+    actor_id?: string;
+    page?: number;
+    limit?: number;
+  }) => api.get('/admin/reports/approval-decisions', { params }),
+
+  exportApprovalDecisionsCSV: (params?: {
+    from?: string; to?: string;
+    product_id?: number;
+    decision?: 'APPROVED' | 'CREDIT_DECLINED' | 'REFERRED';
+    actor_id?: string;
+  }) => api.get('/admin/reports/approval-decisions/export', {
+    params,
+    responseType: 'text' as const,
+    headers: { Accept: 'text/csv' },
+  }),
+
   // ── Dashboard endpoints ────────────────────────────────────────────────────
   getDashboardOverview: (params?: { from?: string; to?: string; productKey?: string; source?: string; status?: string; agentId?: number }) =>
     api.get('/admin/dashboard/overview', { params }),
@@ -2381,7 +2401,7 @@ export const AdminApi = {
     api.post<{ ok: boolean; testedAt: string; error?: string; templates?: string[] }>('/admin/notifications/config/test-connection', {}),
 
   // Bulk user upload
-  bulkUploadUsers: (users: Array<{ email: string; role: string; cellPhone?: string; agentProfile?: Record<string, string> }>) =>
+  bulkUploadUsers: (users: Array<{ email: string; role: string; firstName?: string; lastName?: string; cellPhone?: string; agentProfile?: Record<string, string> }>) =>
     api.post<BulkUploadResponse>('/admin/users/bulk-upload', { users }),
 
   downloadBulkUploadTemplate: async () => {
@@ -2823,6 +2843,24 @@ export const ApiConfigApi = {
     api.put(`/admin/api-configurations/${serviceKey}/${environment}/${configKey}`, { value, isSecret, changeReason }),
   getAudit: (serviceKey: string, environment: string) =>
     api.get(`/admin/api-configurations/${serviceKey}/${environment}/audit`),
+};
+
+/**
+ * Creditinfo Bureau API Testing (admin)
+ */
+export const CreditCheckApiTestApi = {
+  runFullCheck: (
+    environment: string,
+    identity: {
+      idNumber: string;
+      firstName: string;
+      surname: string;
+      sex: 'M' | 'F';
+      dateOfBirthIso: string;
+      mobile: string;
+      inquiryReason: string;
+    }
+  ) => api.post('/admin/credit-check-api-test/run-full-check', { environment, identity }),
 };
 
 /**

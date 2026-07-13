@@ -28,6 +28,20 @@ function handleStatusTransitionError(err: unknown, res: Response): boolean {
   return false;
 }
 
+/**
+ * Status values that represent credit decisions — transitioning to these
+ * requires the applications:approve scope in addition to applications:write.
+ */
+const CREDIT_DECISION_STATUSES = new Set(['APPROVED', 'CREDIT_DECLINED', 'REFERRED']);
+
+/**
+ * Return true if the request's API key holds the applications:approve scope.
+ * The scope check is done inline (requireApiKey already validated applications:write).
+ */
+function hasApproveScope(req: Request): boolean {
+  return ((req as any).apiKey?.scopes ?? []).includes('applications:approve');
+}
+
 const router: ExpressRouter = Router();
 
 // Apply rate limiting to all integration endpoints
@@ -346,6 +360,15 @@ router.put(
 			}
 			
 			const { status } = parsed.data;
+
+			// Credit-decision statuses require the applications:approve scope
+			if (CREDIT_DECISION_STATUSES.has(status) && !hasApproveScope(req)) {
+				return res.status(403).json({
+					error: 'insufficient_scope',
+					requiredScopes: ['applications:write', 'applications:approve'],
+					message: `Transitioning to '${status}' requires the applications:approve scope.`,
+				});
+			}
 			
 		// Check application exists and get isAgentApplication flag
 		const { getApplicationWithStatus, getApplicationTypeInfo } = await import('../queries/applications');
@@ -423,7 +446,7 @@ router.put(
  */
 router.post(
 	'/applications/:id/approve',
-	requireApiKey(['applications:write']),
+	requireApiKey(['applications:write', 'applications:approve']),
 	logApiKeyRequest,
 	rateLimit({ windowMs: 15 * 60 * 1000, max: 50, message: 'Too many approval requests, please try again later.' }),
 	async (req: Request, res: Response) => {
@@ -881,6 +904,15 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
     }
     
     const { status, reason, notes } = parsed.data;
+
+    // Credit-decision statuses require the applications:approve scope
+    if (CREDIT_DECISION_STATUSES.has(status) && !hasApproveScope(req)) {
+      return res.status(403).json({
+        error: 'insufficient_scope',
+        requiredScopes: ['applications:write', 'applications:approve'],
+        message: `Transitioning to '${status}' requires the applications:approve scope.`,
+      });
+    }
     
     // Check if application exists
     const { getApplicationWithStatus, getApplicationTypeInfo } = await import('../queries/applications');

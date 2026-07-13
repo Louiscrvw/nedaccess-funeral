@@ -183,11 +183,13 @@ export async function getApplicationAnswerFields(applicationId: number): Promise
 }
 
 /**
- * Get user email and product name for workflow email notifications
+ * Get user email, product name, and application type for workflow email notifications.
+ * Returns application_type so callers can apply agent-suppression logic without
+ * an extra round trip.
  */
 export async function getApplicationUserEmailAndProduct(applicationId: number): Promise<any[]> {
 	return runQuery<any[]>(
-		`SELECT a.user_id, u.email, p.name as product_name 
+		`SELECT a.user_id, u.email, p.name as product_name, a.application_type
 		 FROM applications a 
 		 JOIN users u ON u.id = a.user_id 
 		 JOIN products p ON p.id = a.product_id 

@@ -4,6 +4,25 @@ export class FixKycDocumentsStructure20251014211000 implements MigrationInterfac
   name = 'FixKycDocumentsStructure20251014211000'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
+    // Drop ALL FK constraints that reference kyc_documents before dropping it.
+    // On a fresh install, RecreateKycCoreTables20250124000002 added
+    // fk_kyc_sessions_selfie/id_front/id_back/id_hold on kyc_sessions pointing
+    // at kyc_documents(id); those must be removed first or the DROP TABLE below
+    // fails with "Could not drop object ... referenced by a FOREIGN KEY
+    // constraint". They are not recreated here - FixKycSessionsTableStructure
+    // (which runs right after this migration) rebuilds kyc_sessions with those
+    // columns as plain unconstrained BIGINTs, matching the intended structure.
+    await queryRunner.query(`
+      DECLARE @sql NVARCHAR(MAX) = N'';
+      SELECT @sql += 'ALTER TABLE ' + QUOTENAME(OBJECT_SCHEMA_NAME(fk.parent_object_id))
+                   + '.' + QUOTENAME(OBJECT_NAME(fk.parent_object_id))
+                   + ' DROP CONSTRAINT ' + QUOTENAME(fk.name) + ';'
+      FROM sys.foreign_keys fk
+      INNER JOIN sys.tables tr ON tr.object_id = fk.referenced_object_id
+      WHERE tr.name = 'kyc_documents';
+      IF LEN(@sql) > 0 EXEC sp_executesql @sql;
+    `);
+
     // Drop the existing kyc_documents table and recreate it with the correct structure
     await queryRunner.query(`
       IF OBJECT_ID('kyc_documents','U') IS NOT NULL

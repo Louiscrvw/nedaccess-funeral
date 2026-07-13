@@ -7,6 +7,7 @@
 
 import type { BankStatementTransaction, BankParser } from './types';
 import { genericParser } from './generic';
+import { normalizeAmountString } from './amountParsing';
 
 /**
  * Parse a date string in Bank Windhoek format
@@ -53,8 +54,9 @@ function parseBankWindhoekDate(dateStr: string): Date | null {
 }
 
 /**
- * Parse an amount string in Bank Windhoek format
- * Uses space as thousands separator: 1 234 567.89
+ * Parse an amount string in Bank Windhoek format.
+ * Delegates locale-aware comma/period disambiguation to normalizeAmountString()
+ * so both US-style ("1,462.56") and European-style ("1 380,26") amounts work.
  */
 function parseBankWindhoekAmount(amountStr: string): number | null {
   if (!amountStr) return null;
@@ -66,11 +68,7 @@ function parseBankWindhoekAmount(amountStr: string): number | null {
   const isNegative = cleaned.includes('(') || cleaned.startsWith('-');
   cleaned = cleaned.replace(/[()]/g, '').replace(/^-/g, '');
   
-  // Remove spaces (thousands separator)
-  cleaned = cleaned.replace(/\s/g, '');
-  
-  // Remove commas if used as thousands separator
-  cleaned = cleaned.replace(/,/g, '');
+  cleaned = normalizeAmountString(cleaned);
   
   const amount = parseFloat(cleaned);
   if (isNaN(amount)) return null;

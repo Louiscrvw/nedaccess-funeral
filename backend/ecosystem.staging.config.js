@@ -28,6 +28,15 @@ module.exports = {
       env: {
         NODE_ENV: 'production'
       }
+    },
+    {
+      name: 'credit-check-worker-staging',
+      cwd: '/var/www/backend-staging/current',
+      script: 'node dist/workers/creditCheckWorker.js',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production'
+      }
     }
   ]
 };

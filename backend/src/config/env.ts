@@ -183,6 +183,15 @@ const EnvSchema = z.object({
   OCR_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(1),
   OCR_RATE_LIMIT_DURATION: z.coerce.number().int().positive().default(1000),
   OCR_JOB_TIMEOUT: z.coerce.number().int().positive().default(300000), // 5 minutes
+  // Feature flag: disable the credit-check worker (default fallback for system_settings.credit_check_enabled)
+  CREDIT_CHECK_ENABLED: z.coerce.boolean().default(true),
+  // Credit Check Queue Configuration
+  CREDIT_CHECK_JOB_TIMEOUT: z.coerce.number().int().positive().default(300000), // 5 minutes
+  CREDIT_CHECK_RETRY_DELAY_BASE: z.coerce.number().int().positive().default(5000), // 5 seconds
+  CREDIT_CHECK_STALE_INPROGRESS_MINUTES: z.coerce.number().int().positive().default(15),
+  // api_configurations environment row to read Creditinfo host/credentials from.
+  // 'QA' (not 'STAGING') to match the Admin > API Configurations UI's QA/PRODUCTION toggle.
+  CREDITINFO_ENVIRONMENT: z.string().default('QA'),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

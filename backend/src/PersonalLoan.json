@@ -116,15 +116,18 @@
         "transitions": [
           {
             "to": "APPROVED",
-            "action": "credit_approve"
+            "action": "credit_approve",
+            "requiresCapability": "credit_manager"
           },
           {
             "to": "CREDIT_DECLINED",
-            "action": "credit_decline"
+            "action": "credit_decline",
+            "requiresCapability": "credit_manager"
           },
           {
             "to": "REFERRED",
-            "action": "credit_refer"
+            "action": "credit_refer",
+            "requiresCapability": "credit_manager"
           },
           {
             "to": "PENDING_CORRECTION",
@@ -1876,6 +1879,27 @@
       }
     },
     {
+      "key": "asset_quote",
+      "label": "Asset Purchase Quote",
+      "required": false,
+      "accept": [
+        "application/pdf",
+        "image/jpeg",
+        "image/png"
+      ],
+      "maxSizeMB": 10,
+      "requiredWhen": {
+        "all": [
+          {
+            "fieldKey": "loan_details.is_asset_purchase",
+            "operator": "eq",
+            "value": true
+          }
+        ]
+      },
+      "helperText": "Upload the supplier's quote or pro forma invoice for the asset you are purchasing with this loan."
+    },
+    {
       "key": "additional_docs",
       "label": "Additional Supporting Documents",
       "required": false,
@@ -1918,5 +1942,10 @@
         ]
       }
     }
-  ]
+  ],
+  "creditCheck": {
+    "enabled": true,
+    "triggerState": "SUBMITTED",
+    "inquiryReason": "CustomerInquiry"
+  }
 }

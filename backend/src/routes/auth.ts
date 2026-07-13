@@ -221,7 +221,7 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
         try {
           const decoded = verifyWithFallback(token) as any;
           const userRoles = decoded.roles || [];
-          isAuthenticatedAdmin = userRoles.includes('admin');
+          isAuthenticatedAdmin = userRoles.includes('admin') || userRoles.includes('super_admin');
           if (isAuthenticatedAdmin) {
             // Store the admin ID for audit trail
             (req as any).creatingAdminId = decoded.sub || decoded.id;
@@ -231,7 +231,7 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
         }
       }
       // Also check for cookie-based auth
-      if (!isAuthenticatedAdmin && (req as any).user?.roles?.includes('admin')) {
+      if (!isAuthenticatedAdmin && ((req as any).user?.roles?.includes('admin') || (req as any).user?.roles?.includes('super_admin'))) {
         isAuthenticatedAdmin = true;
         (req as any).creatingAdminId = (req as any).user.id;
       }

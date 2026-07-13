@@ -70,6 +70,7 @@ import adminFuneralPayloadTemplates from './admin.funeralPayloadTemplates';
 import adminAgentGroups from './admin.agentGroups';
 import adminClients from './admin.clients';
 import adminKycReset from './admin.kycReset';
+import adminCreditCheckApiTest from './admin.creditCheckApiTest';
 import keycloakSso from './keycloak-sso';
 
 const router = Router();
@@ -149,6 +150,7 @@ router.use('/admin/workflow', adminWorkflow);
 router.use('/admin', adminAgentGroups);
 router.use('/admin', adminClients);
 router.use('/admin', adminKycReset);
+router.use('/admin', adminCreditCheckApiTest);
 
 // Debug helper to list registered routes (temporary diagnostic)
 router.get('/__routes', (_req, res) => {

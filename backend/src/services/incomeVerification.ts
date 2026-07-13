@@ -12,8 +12,10 @@ import { audit } from './audit';
 import {
   parseBankStatementForVerification,
   calculateVariance,
+  clampVarianceForStorage,
   calculateCommissionIncome,
   compareNames,
+  findNameInRawBlocks,
   validateStatementPeriod,
   validateStatementRecency,
   type MonthlyCredit,
@@ -146,28 +148,28 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
   let queryResults: Record<string, any> = {};
   
   try {
-    if (row.kv_pairs) {
-      const kvPairs = typeof row.kv_pairs === 'string' 
-        ? JSON.parse(row.kv_pairs) 
-        : row.kv_pairs;
-      
-      // The raw Textract response contains blocks
-      if (kvPairs.raw && kvPairs.raw.blocks) {
-        tableBlocks = kvPairs.raw.blocks;
-      } else if (Array.isArray(kvPairs)) {
-        tableBlocks = kvPairs;
+    // Raw Textract blocks are stored in document_ocr.features as { blocks: [...] }
+    if (row.features) {
+      const feat = typeof row.features === 'string'
+        ? JSON.parse(row.features)
+        : row.features;
+
+      if (feat && Array.isArray(feat.blocks)) {
+        tableBlocks = feat.blocks;
       }
     }
-    
+
     // Get query results for bank name, account holder, and account number
     if (row.query_results) {
       queryResults = typeof row.query_results === 'string'
         ? JSON.parse(row.query_results)
         : row.query_results;
       
-      bankName = queryResults.bank_name?.text || '';
-      accountHolder = queryResults.account_holder?.text || '';
-      accountNumber = queryResults.account_number?.text || '';
+      // Support both V2 shape { winner: { text } } and legacy { text } shape
+      const pickText = (field: any): string => field?.winner?.text || field?.text || '';
+      bankName = pickText(queryResults.bank_name);
+      accountHolder = pickText(queryResults.account_holder);
+      accountNumber = pickText(queryResults.account_number);
     }
   } catch {
     // Parsing failed
@@ -198,8 +200,10 @@ function compareAccountNumbers(
     };
   }
   
-  // Normalize: remove spaces, dashes, convert to uppercase
-  const normalize = (num: string) => num.replace(/[\s\-]/g, '').toUpperCase();
+  // Normalize: remove spaces/dashes, strip any leading non-digit prefix
+  // (e.g. Bank Windhoek prints "CHK-8009075203" where CHK is the account-type code)
+  const normalize = (num: string) =>
+    num.replace(/[\s\-]/g, '').replace(/^[^\d]+/, '').toUpperCase();
   const normalizedDeclared = normalize(declared);
   const normalizedExtracted = normalize(extracted);
   
@@ -400,18 +404,28 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     // Validate statement recency
     const recencyValidation = validateStatementRecency(parsed.transactions);
     
-    // Compare names
-    const nameComparison = compareNames(appData.declaredName, ocrData.accountHolder);
-    
+    // Compare names — with raw-text fallback when the Textract QUERY returned no answer
+    let nameComparison = compareNames(appData.declaredName, ocrData.accountHolder);
+    let resolvedAccountHolder = ocrData.accountHolder;
+    const flags: string[] = [];
+
+    if (!ocrData.accountHolder && !nameComparison.match) {
+      const fallback = findNameInRawBlocks(ocrData.tableBlocks, appData.declaredName);
+      if (fallback) {
+        nameComparison = { match: true, similarity: fallback.similarity };
+        resolvedAccountHolder = fallback.text;
+        flags.push(`INFO: Name matched via fallback text scan (Textract query returned no answer) - matched "${fallback.text}"`);
+        console.log(`[INCOME_VERIFY] Name fallback matched "${fallback.text}" (similarity=${fallback.similarity}) for app ${applicationId}`);
+      }
+    }
+
     // Compare account numbers
     const accountComparison = compareAccountNumbers(appData.accountNumber, ocrData.accountNumber);
     
     // Calculate variance against the effective average
     const variance = calculateVariance(appData.declaredIncome, effectiveAverage);
-    
-    // Determine flags
-    const flags: string[] = [];
-    
+    const { value: storableVariance, wasClamped } = clampVarianceForStorage(variance);
+
     if (!periodValidation.valid && periodValidation.message) {
       flags.push(periodValidation.message);
     }
@@ -426,6 +440,11 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     
     if (!accountComparison.match && accountComparison.message) {
       flags.push(accountComparison.message);
+    }
+
+    if (wasClamped) {
+      flags.push('Extracted income variance exceeds displayable range (likely a parsing/data issue) - review raw statement manually');
+      console.warn(`[INCOME_VERIFY] variance_percent clamped for app ${applicationId}: raw=${variance}`);
     }
     
     const tolerancePercent = await getIntegrationConfig('income_verification_tolerance_percent', env.INCOME_VERIFICATION_TOLERANCE_PERCENT) as number;
@@ -445,9 +464,9 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       console.log(`[INCOME_VERIFY] Unpaid debit orders:`, unpaidDebitCheck.transactions);
     }
     
-    // Determine status
+    // INFO:-prefixed entries are informational only and do not affect status
     let status: 'PASSED' | 'FLAGGED' | 'ERROR' = 'PASSED';
-    if (flags.length > 0) {
+    if (flags.some(f => !f.startsWith('INFO:'))) {
       status = 'FLAGGED';
     }
     
@@ -455,12 +474,12 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       status,
       declaredIncome: appData.declaredIncome,
       extractedAverage: Math.round(effectiveAverage * 100) / 100,
-      variancePercent: variance,
+      variancePercent: storableVariance,
       monthlyCredits: parsed.largestCreditsPerMonth,
       detectedBank: parsed.bankType,
       nameMatch: {
         declared: appData.declaredName,
-        extracted: ocrData.accountHolder,
+        extracted: resolvedAccountHolder,
         match: nameComparison.match,
         similarity: nameComparison.similarity,
       },
@@ -635,18 +654,28 @@ export async function verifyIncomeFromOcrResults(
     // Validate statement recency
     const recencyValidation = validateStatementRecency(parsed.transactions);
     
-    // Compare names
-    const nameComparison = compareNames(appData.declaredName, accountHolder);
-    
+    // Compare names — with raw-text fallback when the Textract QUERY returned no answer
+    let nameComparison = compareNames(appData.declaredName, accountHolder);
+    let resolvedAccountHolder = accountHolder;
+    const flags: string[] = [];
+
+    if (!accountHolder && !nameComparison.match) {
+      const fallback = findNameInRawBlocks(tableBlocks, appData.declaredName);
+      if (fallback) {
+        nameComparison = { match: true, similarity: fallback.similarity };
+        resolvedAccountHolder = fallback.text;
+        flags.push(`INFO: Name matched via fallback text scan (Textract query returned no answer) - matched "${fallback.text}"`);
+        console.log(`[INCOME_VERIFY] Name fallback matched "${fallback.text}" (similarity=${fallback.similarity}) for app ${applicationId}`);
+      }
+    }
+
     // Compare account numbers
     const accountComparison = compareAccountNumbers(appData.accountNumber, accountNumber);
     
     // Calculate variance against the effective average
     const variance = calculateVariance(appData.declaredIncome, effectiveAverage);
-    
-    // Determine flags
-    const flags: string[] = [];
-    
+    const { value: storableVariance, wasClamped } = clampVarianceForStorage(variance);
+
     if (!periodValidation.valid && periodValidation.message) {
       flags.push(periodValidation.message);
     }
@@ -661,6 +690,11 @@ export async function verifyIncomeFromOcrResults(
     
     if (!accountComparison.match && accountComparison.message) {
       flags.push(accountComparison.message);
+    }
+
+    if (wasClamped) {
+      flags.push('Extracted income variance exceeds displayable range (likely a parsing/data issue) - review raw statement manually');
+      console.warn(`[INCOME_VERIFY] variance_percent clamped for app ${applicationId}: raw=${variance}`);
     }
     
     const tolerancePercent = await getIntegrationConfig('income_verification_tolerance_percent', env.INCOME_VERIFICATION_TOLERANCE_PERCENT) as number;
@@ -680,9 +714,9 @@ export async function verifyIncomeFromOcrResults(
       console.log(`[INCOME_VERIFY] Unpaid debit orders:`, unpaidDebitCheck.transactions);
     }
     
-    // Determine status
+    // INFO:-prefixed entries are informational only and do not affect status
     let status: 'PASSED' | 'FLAGGED' | 'ERROR' = 'PASSED';
-    if (flags.length > 0) {
+    if (flags.some(f => !f.startsWith('INFO:'))) {
       status = 'FLAGGED';
     }
     
@@ -692,12 +726,12 @@ export async function verifyIncomeFromOcrResults(
       status,
       declaredIncome: appData.declaredIncome,
       extractedAverage: Math.round(effectiveAverage * 100) / 100,
-      variancePercent: variance,
+      variancePercent: storableVariance,
       monthlyCredits: parsed.largestCreditsPerMonth,
       detectedBank: parsed.bankType,
       nameMatch: {
         declared: appData.declaredName,
-        extracted: accountHolder,
+        extracted: resolvedAccountHolder,
         match: nameComparison.match,
         similarity: nameComparison.similarity,
       },

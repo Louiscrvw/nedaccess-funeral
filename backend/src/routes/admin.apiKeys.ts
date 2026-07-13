@@ -18,6 +18,7 @@ router.use(requireCapability(ADMIN_CAPABILITIES.SYSTEM_SETTINGS));
 const ALLOWED_SCOPES = [
   'applications:read',
   'applications:write',
+  'applications:approve',
   'applications:edit',
   'documents:read',
   'documents:write',

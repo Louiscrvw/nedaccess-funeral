@@ -7,6 +7,7 @@
 
 import type { BankStatementTransaction, BankParser } from './types';
 import { genericParser } from './generic';
+import { normalizeAmountString } from './amountParsing';
 
 /**
  * Parse statement period from query results to extract full date range
@@ -340,9 +341,10 @@ function inferYearForTransaction(
 }
 
 /**
- * Parse an amount string in FNB format
+ * Parse an amount string in FNB format.
  * FNB uses space as thousands separator: 1 234 567.89
  * Credits are indicated by "Cr" suffix: 1500.00Cr
+ * Delegates locale-aware comma/period disambiguation to normalizeAmountString().
  */
 function parseFNBAmount(amountStr: string): { amount: number; isCredit: boolean } | null {
   if (!amountStr) return null;
@@ -358,16 +360,7 @@ function parseFNBAmount(amountStr: string): { amount: number; isCredit: boolean 
   const isNegative = cleaned.includes('(') || cleaned.startsWith('-');
   cleaned = cleaned.replace(/[()]/g, '').replace(/^-/, '');
   
-  // FNB uses space as thousands separator
-  cleaned = cleaned.replace(/\s/g, '');
-  
-  // Handle comma as decimal separator (European format) if present
-  if (cleaned.includes(',') && !cleaned.includes('.')) {
-    cleaned = cleaned.replace(',', '.');
-  } else {
-    // Remove comma if used as thousands separator
-    cleaned = cleaned.replace(/,/g, '');
-  }
+  cleaned = normalizeAmountString(cleaned);
   
   const amount = parseFloat(cleaned);
   if (isNaN(amount)) return null;

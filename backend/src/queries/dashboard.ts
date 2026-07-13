@@ -67,10 +67,15 @@ export async function getOverviewKpis(filters: DashboardFilters): Promise<{
 	// Terminal states: COMPLETED (positive), CREDIT_DECLINED / OFFER_REJECTED (credit negatives), CANCELLED (all)
 	// in_pipeline = non-terminal, non-APPLICATION states (actively being processed)
 	// avg_days_to_close = average days from created_at to reaching any terminal state (excl. CANCELLED per design)
+	// SQL Server error 130 ("Cannot perform an aggregate function on an
+	// expression containing an aggregate or a subquery") fires when the
+	// isSubmittedConditionSql() correlated EXISTS is nested directly inside
+	// SUM(CASE WHEN ...). Pre-compute the flag per-row via CROSS APPLY and
+	// aggregate that instead.
 	const totalsSql = `
 		SELECT
 			COUNT(*) AS total,
-			SUM(CASE WHEN ${isSubmittedConditionSql('a')} THEN 1 ELSE 0 END) AS submitted,
+			SUM(submitted_flag.is_submitted) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
 			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected,
 			SUM(CASE WHEN wi.current_state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed,
@@ -83,6 +88,7 @@ export async function getOverviewKpis(filters: DashboardFilters): Promise<{
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id
+		CROSS APPLY (SELECT CASE WHEN ${isSubmittedConditionSql('a')} THEN 1 ELSE 0 END AS is_submitted) submitted_flag
 		${where}
 	`;
 
@@ -148,13 +154,14 @@ export async function getSubmissionTrend(filters: DashboardFilters): Promise<Arr
 	const sql = `
 		SELECT 
 			CONVERT(VARCHAR(10), a.created_at, 120) AS day,
-			SUM(CASE WHEN ${isSubmittedConditionSql('a')} THEN 1 ELSE 0 END) AS submitted,
+			SUM(submitted_flag.is_submitted) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
 			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected,
 			SUM(CASE WHEN wi.current_state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id
+		CROSS APPLY (SELECT CASE WHEN ${isSubmittedConditionSql('a')} THEN 1 ELSE 0 END AS is_submitted) submitted_flag
 		${where}
 		GROUP BY CONVERT(VARCHAR(10), a.created_at, 120)
 		ORDER BY day ASC
@@ -752,7 +759,7 @@ export async function getAgentPerformanceStats(filters: DashboardFilters): Promi
 			agent_u.first_name + ' ' + agent_u.last_name AS agent_name,
 			agent_u.email AS agent_email,
 			COUNT(*) AS total,
-			SUM(CASE WHEN ${isSubmittedConditionSql('a')} THEN 1 ELSE 0 END) AS submitted,
+			SUM(submitted_flag.is_submitted) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
 			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected,
 			AVG(CAST(at2.minutes_to_decision AS FLOAT) / 60.0) AS avg_hours_to_decision
@@ -761,6 +768,7 @@ export async function getAgentPerformanceStats(filters: DashboardFilters): Promi
 		JOIN products p ON p.id = a.product_id
 		LEFT JOIN app_times at2 ON at2.application_id = a.id
 		JOIN users agent_u ON agent_u.id = a.created_by_agent_id
+		CROSS APPLY (SELECT CASE WHEN ${isSubmittedConditionSql('a')} THEN 1 ELSE 0 END AS is_submitted) submitted_flag
 		${where}
 		GROUP BY a.created_by_agent_id, agent_u.first_name, agent_u.last_name, agent_u.email
 		ORDER BY submitted DESC
@@ -827,12 +835,13 @@ export async function getAgentSelfStats(agentId: number | string, filters: Dashb
 	const totalsSql = `
 		SELECT
 			COUNT(*) AS total,
-			SUM(CASE WHEN ${isSubmittedConditionSql('a')} THEN 1 ELSE 0 END) AS submitted,
+			SUM(submitted_flag.is_submitted) AS submitted,
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
 			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id
+		CROSS APPLY (SELECT CASE WHEN ${isSubmittedConditionSql('a')} THEN 1 ELSE 0 END AS is_submitted) submitted_flag
 		${where}
 	`;
 

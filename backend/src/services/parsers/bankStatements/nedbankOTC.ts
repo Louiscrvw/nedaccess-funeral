@@ -15,6 +15,7 @@
  */
 
 import type { BankStatementTransaction, BankParser } from './types';
+import { normalizeAmountString } from './amountParsing';
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -37,13 +38,14 @@ function parseOtcDate(raw: string): Date | null {
   return d;
 }
 
-/** Parse a monetary amount string. Handles negatives and comma thousands separators. */
+/** Parse a monetary amount string. Delegates locale-aware comma/period disambiguation to normalizeAmountString(). */
 function parseOtcAmount(raw: string): number | null {
   if (!raw) return null;
-  // Remove currency symbols, spaces; keep digits, dot, comma, leading minus
-  let s = raw.replace(/[N$RNAD\s]/gi, '').replace(/,/g, '').trim();
+  // Remove currency symbols and leading/trailing whitespace
+  let s = raw.replace(/[N$RNAD]/gi, '').trim();
   const negative = s.startsWith('-');
   s = s.replace(/^-/, '');
+  s = normalizeAmountString(s);
   const n = parseFloat(s);
   if (isNaN(n)) return null;
   return negative ? -n : n;

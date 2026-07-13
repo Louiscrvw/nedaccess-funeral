@@ -5,16 +5,50 @@
  * super_admin role bypasses all capability checks.
  */
 
-export const ADMIN_CAPABILITIES = [
+/** All capability slugs. Mirrors backend/src/constants/capabilities.ts. */
+export const CAPABILITIES = [
   'user_management',
   'system_settings',
   'form_management',
   'reports',
   'agent_group_management',
   'client_maintenance',
+  'credit_manager',
 ] as const;
 
+export type Capability = (typeof CAPABILITIES)[number];
+
+/** Capabilities available to admin role users (excludes OPS-only caps). */
+export const ADMIN_CAPABILITIES = CAPABILITIES.filter(
+  (c) => c !== 'credit_manager',
+) as readonly Exclude<Capability, 'credit_manager'>[];
+
 export type AdminCapability = (typeof ADMIN_CAPABILITIES)[number];
+
+/** Capabilities available to ops role users. */
+export const OPS_CAPABILITIES = ['credit_manager'] as const satisfies readonly Capability[];
+
+/** Which role(s) can hold a given capability (mirrors CAPABILITY_ALLOWED_ROLES on the backend). */
+export const CAPABILITY_ALLOWED_ROLES: Record<Capability, string[]> = {
+  user_management: ['admin'],
+  system_settings: ['admin'],
+  form_management: ['admin'],
+  reports: ['admin'],
+  agent_group_management: ['admin'],
+  client_maintenance: ['admin'],
+  credit_manager: ['ops'],
+};
+
+/** Human-readable labels for capability slugs. */
+export const CAPABILITY_LABELS: Record<Capability, string> = {
+  user_management: 'User Management',
+  system_settings: 'System Settings',
+  form_management: 'Form Management',
+  reports: 'Reports',
+  agent_group_management: 'Agent Group Management',
+  client_maintenance: 'Client Maintenance',
+  credit_manager: 'Credit Manager (can approve/decline/refer loans)',
+};
 
 /**
  * Product key slugs that use income verification.
@@ -75,13 +109,20 @@ export function isAgent(user: User): boolean {
 // ─── Capability helpers ───────────────────────────────────────────────────────
 
 /**
- * Check if an admin user has a specific capability.
+ * Check if a user has a specific capability.
  * super_admin always returns true.
  */
-export function hasCapability(user: User, cap: AdminCapability): boolean {
+export function hasCapability(user: User, cap: Capability): boolean {
   if (!user) return false;
   if (isSuperAdmin(user)) return true;
   return (user.adminCapabilities ?? []).includes(cap);
+}
+
+/** Check if an OPS user has been granted credit manager authority. */
+export function isCreditManager(user: User): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user)) return true;
+  return hasCapability(user, 'credit_manager');
 }
 
 // ─── Portal access ────────────────────────────────────────────────────────────

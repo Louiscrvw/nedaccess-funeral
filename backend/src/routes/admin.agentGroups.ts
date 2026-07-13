@@ -239,13 +239,46 @@ router.put('/users/:userId/capabilities', requireGroupMgmt, async (req, res) => 
   const grantedBy = req.user!.id;
 
   try {
-    const { ALL_ADMIN_CAPABILITIES } = await import('../constants/adminCapabilities');
-    const validSlugs = ALL_ADMIN_CAPABILITIES;
+    const { ALL_CAPABILITIES, CAPABILITY_ALLOWED_ROLES } = await import('../constants/capabilities');
+    const { users: QUsers } = await import('../queries');
+    const { audit } = await import('../services/audit');
+
+    // Resolve target user's roles to validate capability-role compatibility
+    const targetUserRows = await QUsers.getUserById(userId);
+    const targetRoles: string[] = targetUserRows.length > 0
+      ? JSON.parse(targetUserRows[0].roles || '[]')
+      : [];
+
+    const validSlugs = ALL_CAPABILITIES;
     const filtered = parsed.data.capabilities.filter(
-      (c): c is typeof validSlugs[number] => (validSlugs as readonly string[]).includes(c),
+      (c): c is typeof validSlugs[number] => {
+        if (!(validSlugs as readonly string[]).includes(c)) return false;
+        const allowedRoles = CAPABILITY_ALLOWED_ROLES[c as keyof typeof CAPABILITY_ALLOWED_ROLES] ?? ['admin'];
+        // Accept if the target user holds at least one of the allowed roles
+        return allowedRoles.some((r) => targetRoles.includes(r));
+      },
     );
+
+    // Diff old vs new for audit log
+    const oldCaps = await QAdminCapabilities.getCapabilitiesForUser(userId);
+    const added = filtered.filter((c) => !oldCaps.includes(c));
+    const removed = oldCaps.filter((c) => !(filtered as string[]).includes(c));
+
     await QAdminCapabilities.setCapabilities(userId, filtered, grantedBy);
     const updated = await QAdminCapabilities.getCapabilityDetails(userId);
+
+    // Audit grant/revoke changes
+    if (added.length > 0 || removed.length > 0) {
+      await audit({
+        actorId: String(grantedBy),
+        action: 'user.capabilities.updated',
+        resourceType: 'user',
+        resourceId: userId,
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        meta: { targetUserId: userId, added, removed, targetRoles },
+      });
+    }
+
     return res.json({ capabilities: updated });
   } catch (err) {
     console.error('[admin.agentGroups] setCapabilities failed:', err);

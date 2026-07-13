@@ -1,2 +1,8 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Scripts destined to run on Linux dev/staging/production servers must keep
+# LF endings even when checked out/edited on Windows, or the shebang line
+# breaks ("cannot execute: required file not found").
+*.sh text eol=lf
+deploy/** text eol=lf

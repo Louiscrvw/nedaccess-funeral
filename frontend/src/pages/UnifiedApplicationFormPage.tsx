@@ -1995,9 +1995,12 @@ export function UnifiedApplicationFormPage() {
   const editApplicationId = applicationIdParam ? Number(applicationIdParam) : null;
   
   // User mode: Always start at step 2 (form step, skip client/product selection)
-  // Agent mode: Start at step 2 if editing, step 0 (client select) if creating new
+  // Agent mode: Start at step 2 if editing, step 1 if ?clientId= is already in the URL
+  // (client was chosen from a client record / dashboard — skip the Select Client step),
+  // step 0 (client select) for a fresh create with no pre-selected client.
+  const initialClientIdParam = searchParams.get('clientId');
   const [activeStep, setActiveStep] = useState(
-    !isAgentMode ? 2 : (editMode ? 2 : 0)
+    !isAgentMode ? 2 : (editMode ? 2 : (initialClientIdParam ? 1 : 0))
   );
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -2274,10 +2277,14 @@ export function UnifiedApplicationFormPage() {
       const client = clients.find((c: Client) => String(c.id) === clientIdParam);
       if (client) {
         setSelectedClient(client);
-        logger.agent('Client pre-selected from URL', { clientId: client.id });
+        // Also advance past Step 0 if the clients list resolved after mount
+        // (the initialiser already handles the case where clientId is in the URL at
+        // mount time, but the list often arrives asynchronously — this closes the race).
+        if (activeStep === 0) setActiveStep(1);
+        logger.agent('Client pre-selected from URL, advanced to product selection', { clientId: client.id });
       }
     }
-  }, [searchParams, clients, selectedClient, editMode]);
+  }, [searchParams, clients, selectedClient, editMode, activeStep]);
 
   // Upgrade placeholder client to full client once the clients list has loaded.
   // This handles the race where existingApp arrives before the clients list,
@@ -3125,6 +3132,10 @@ export function UnifiedApplicationFormPage() {
   // declared later in the component body (hooks must stay in the same order).
   const handleFieldChangeRef = useRef<((key: string, value: any) => void) | null>(null);
 
+  // Stable ref so useFuneralApi can silently save the draft before re-quoting,
+  // even though performDraftSave is defined after the hook call below.
+  const saveDraftRef = useRef<(() => Promise<void>) | null>(null);
+
   // ── useFuneralApi hook — all Nedbank MyCover funeral-specific logic ──────────
   const {
     funeralEducation,
@@ -3186,6 +3197,7 @@ export function UnifiedApplicationFormPage() {
     sectionDataMap,
     showError,
     onFieldChange: (key: string, value: any) => handleFieldChangeRef.current?.(key, value),
+    saveDraft: () => saveDraftRef.current?.() ?? Promise.resolve(),
     preFetchedCisCheck,
     preFetchedSectionEligibility,
     navigateToSection: setCurrentSectionIndex,
@@ -3465,72 +3477,76 @@ export function UnifiedApplicationFormPage() {
     },
   });
 
-  // Save draft
-  const saveDraftMutation = useMutation({
-    mutationFn: async () => {
-      if (!applicationId) throw new Error('No application ID');
+  // Core save logic extracted so it can be called silently (e.g. before quote
+  // generation) without triggering the user-visible toasts from saveDraftMutation.
+  const performDraftSave = async () => {
+    if (!applicationId) throw new Error('No application ID');
 
-      // 1. Save scalar answers - convert empty strings to null for proper deletion
-      // Filter to only include fields that are visible (to avoid saving agent-only fields as users)
-      const processedAnswers: Record<string, any> = {};
-      for (const [key, value] of Object.entries(formData)) {
-        // Skip fields that are not visible (e.g., agent-only fields for users)
-        if (fieldVisibility.get(key) === false) {
-          continue;
-        }
-        
-        // Convert empty strings to null (intentional field deletion)
-        if (value === '' || value === null || value === undefined) {
-          processedAnswers[key] = null;
-        } else {
-          processedAnswers[key] = value;
-        }
+    // 1. Save scalar answers - convert empty strings to null for proper deletion
+    // Filter to only include fields that are visible (to avoid saving agent-only fields as users)
+    const processedAnswers: Record<string, any> = {};
+    for (const [key, value] of Object.entries(formData)) {
+      // Skip fields that are not visible (e.g., agent-only fields for users)
+      if (fieldVisibility.get(key) === false) {
+        continue;
       }
-      
-      // Coerce boolean fields: a switch that was never clicked is semantically false.
-      // Without this, the key is absent from formData and the backend receives nothing.
-      if (formSchema?.sections) {
-        for (const section of formSchema.sections as any[]) {
-          for (const field of section.fields || []) {
-            if (field.type === 'boolean') {
-              const path = `${section.key}.${field.key}`;
-              if (!(path in processedAnswers)) {
-                processedAnswers[path] = false;
-              }
+
+      // Convert empty strings to null (intentional field deletion)
+      if (value === '' || value === null || value === undefined) {
+        processedAnswers[key] = null;
+      } else {
+        processedAnswers[key] = value;
+      }
+    }
+
+    // Coerce boolean fields: a switch that was never clicked is semantically false.
+    // Without this, the key is absent from formData and the backend receives nothing.
+    if (formSchema?.sections) {
+      for (const section of formSchema.sections as any[]) {
+        for (const field of section.fields || []) {
+          if (field.type === 'boolean') {
+            const path = `${section.key}.${field.key}`;
+            if (!(path in processedAnswers)) {
+              processedAnswers[path] = false;
             }
           }
         }
       }
+    }
 
-      // Use correct API based on mode
-      if (isAgentMode) {
-        await AgentApi.updateApplication(String(applicationId), { answers: processedAnswers });
-      } else {
-        await ApplicationsApi.patchAnswers(applicationId, processedAnswers);
-      }
-      
-      // 2. Save visible repeater sections only — hidden sections were already cleaned
-      // up by the backend cleanup on the scalar-answer PUT above. Sending them here
-      // would re-insert orphaned data for sections that are currently hidden.
-      const visibleSectionKeys = new Set(visibleSections.map((s) => s.key));
-      const sectionSavePromises = Object.entries(sectionDataMap)
-        .filter(([sectionKey, data]) => Array.isArray(data) && visibleSectionKeys.has(sectionKey))
-        .map(([sectionKey, data]) => 
-          ApplicationsApi.updateSection(applicationId, sectionKey, data)
-        );
-      
-      if (sectionSavePromises.length > 0) {
-        await Promise.all(sectionSavePromises);
-        logger.info('AGENT_WIZARD', 'Saved repeater sections', {
-          sectionKeys: Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k])),
-          sectionCounts: Object.fromEntries(
-            Object.entries(sectionDataMap)
-              .filter(([_, data]) => Array.isArray(data))
-              .map(([k, v]) => [k, Array.isArray(v) ? v.length : 0])
-          )
-        });
-      }
-    },
+    // Use correct API based on mode
+    if (isAgentMode) {
+      await AgentApi.updateApplication(String(applicationId), { answers: processedAnswers });
+    } else {
+      await ApplicationsApi.patchAnswers(applicationId, processedAnswers);
+    }
+
+    // 2. Save visible repeater sections only — hidden sections were already cleaned
+    // up by the backend cleanup on the scalar-answer PUT above. Sending them here
+    // would re-insert orphaned data for sections that are currently hidden.
+    const visibleSectionKeys = new Set(visibleSections.map((s) => s.key));
+    const sectionSavePromises = Object.entries(sectionDataMap)
+      .filter(([sectionKey, data]) => Array.isArray(data) && visibleSectionKeys.has(sectionKey))
+      .map(([sectionKey, data]) =>
+        ApplicationsApi.updateSection(applicationId, sectionKey, data)
+      );
+
+    if (sectionSavePromises.length > 0) {
+      await Promise.all(sectionSavePromises);
+      logger.info('AGENT_WIZARD', 'Saved repeater sections', {
+        sectionKeys: Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k])),
+        sectionCounts: Object.fromEntries(
+          Object.entries(sectionDataMap)
+            .filter(([_, data]) => Array.isArray(data))
+            .map(([k, v]) => [k, Array.isArray(v) ? v.length : 0])
+        )
+      });
+    }
+  };
+
+  // Save draft
+  const saveDraftMutation = useMutation({
+    mutationFn: performDraftSave,
     onSuccess: () => {
       const sectionCount = Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k]) && sectionDataMap[k].length > 0).length;
       const message = sectionCount > 0
@@ -4240,8 +4256,9 @@ export function UnifiedApplicationFormPage() {
     });
   };
 
-  // Keep the ref in sync so useFuneralApi can call this without a stale closure
+  // Keep refs in sync so useFuneralApi can call these without stale closures
   handleFieldChangeRef.current = handleFieldChange;
+  saveDraftRef.current = performDraftSave;
 
   const isStepOptional = (_step: number) => {
     return false;
@@ -4491,6 +4508,27 @@ export function UnifiedApplicationFormPage() {
       case 1:
         return (
           <Box sx={{ maxWidth: { xs: '100%', sm: 800, md: 900 }, mx: 'auto', px: { xs: 0, sm: 0 } }}>
+
+            {/* When the client was pre-selected from the URL (agent skipped Step 0), show a
+                read-only summary so the agent knows which client they are creating for.
+                The Back button at the bottom of Step 1 is already enabled, so they can
+                press it to return to Step 0 and change the selection if needed. */}
+            {selectedClient && searchParams.get('clientId') && (
+              <Card sx={{ mb: 3 }} variant="outlined">
+                <CardContent sx={{ p: { xs: 1.5, sm: 2 }, '&:last-child': { pb: { xs: 1.5, sm: 2 } } }}>
+                  <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+                    Creating application for
+                  </Typography>
+                  <Typography variant="subtitle1" fontWeight={600}>
+                    {selectedClient.firstName} {selectedClient.lastName}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {[selectedClient.email, selectedClient.cellPhone].filter(Boolean).join(' · ')}
+                  </Typography>
+                </CardContent>
+              </Card>
+            )}
+
             <Typography 
               variant="h6" 
               sx={{ 

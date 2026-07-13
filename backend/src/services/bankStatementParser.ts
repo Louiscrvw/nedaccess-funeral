@@ -212,6 +212,30 @@ export function calculateVariance(declared: number, extracted: number): number {
 }
 
 /**
+ * Maximum variance_percent value that fits in the DB column (DECIMAL(9,2)).
+ * Used as the clamped ceiling when a data anomaly produces an out-of-range value.
+ */
+export const MAX_STORABLE_VARIANCE_PERCENT = 9999999.99;
+
+/**
+ * Clamp a variance percentage to a value that is safe to store in
+ * income_verifications.variance_percent (DECIMAL(9,2)).
+ *
+ * Returns the clamped value and a flag indicating whether clamping occurred.
+ * When wasClamped is true the caller should add a visible flag to the
+ * verification record so reviewers know the figure is not a real measurement.
+ */
+export function clampVarianceForStorage(variance: number): { value: number; wasClamped: boolean } {
+  if (!Number.isFinite(variance) || Math.abs(variance) > MAX_STORABLE_VARIANCE_PERCENT) {
+    return {
+      value: variance >= 0 ? MAX_STORABLE_VARIANCE_PERCENT : -MAX_STORABLE_VARIANCE_PERCENT,
+      wasClamped: true,
+    };
+  }
+  return { value: variance, wasClamped: false };
+}
+
+/**
  * Simple name matching with similarity score
  * Returns a score from 0 to 1 where 1 is exact match
  */
@@ -349,5 +373,78 @@ export function parseBankStatementForVerification(
     averageIncome,
     ...(outliers ? { outlierMonths: outliers } : {}),
   };
+}
+
+/**
+ * Keywords that mark the start of a transaction-table header row across all
+ * supported banks.  When a LINE block contains ALL tokens in any one group,
+ * it is treated as the column-header row and everything after it is excluded
+ * from the name-search scan.
+ */
+const TABLE_HEADER_KEYWORD_GROUPS: string[][] = [
+  ['date', 'debit', 'credit'],
+  ['date', 'description', 'balance'],
+  ['date', 'detail', 'balance'],
+  ['date', 'transaction', 'balance'],
+  ['datum', 'debiet', 'krediet'],
+  ['tran', 'code', 'description'],
+  ['tran', 'code', 'balance'],
+];
+
+/**
+ * Scan the header region of raw Textract LINE blocks for text that closely
+ * matches the declared account-holder name.
+ *
+ * Used as a fallback when the Textract QUERIES `account_holder` answer is
+ * empty (which happens when the name is printed in an unlabeled two-column
+ * header block, so Textract's query engine finds no labeled answer to associate
+ * with the question — while the OCR text itself is perfectly correct).
+ *
+ * Strategy:
+ *   1. Collect all LINE blocks from the full block set.
+ *   2. Locate the first LINE whose normalised text contains all tokens from any
+ *      of the TABLE_HEADER_KEYWORD_GROUPS — that marks the start of the
+ *      transaction table and is the search boundary.
+ *   3. If no boundary is found, cap the search to the first 40 LINE blocks.
+ *   4. For each LINE in the header window, run compareNames() and keep the
+ *      best candidate that meets the ≥50% Jaccard threshold.
+ *
+ * Returns null when no candidate meets the threshold.
+ */
+export function findNameInRawBlocks(
+  blocks: any[],
+  declaredName: string,
+): { text: string; similarity: number } | null {
+  if (!blocks || blocks.length === 0 || !declaredName) return null;
+
+  const lineBlocks = blocks.filter((b: any) => b.BlockType === 'LINE' && typeof b.Text === 'string');
+
+  // Find the boundary — the first line that looks like a transaction-table header
+  let boundaryIdx = lineBlocks.length; // default: no boundary found
+  for (let i = 0; i < lineBlocks.length; i++) {
+    const lower = (lineBlocks[i].Text as string).toLowerCase();
+    const isHeader = TABLE_HEADER_KEYWORD_GROUPS.some(group =>
+      group.every(kw => lower.includes(kw))
+    );
+    if (isHeader) {
+      boundaryIdx = i;
+      break;
+    }
+  }
+
+  // Safety cap if no header boundary was detected
+  const searchLimit = Math.min(boundaryIdx, 40);
+
+  let bestMatch: { text: string; similarity: number } | null = null;
+
+  for (let i = 0; i < searchLimit; i++) {
+    const lineText = lineBlocks[i].Text as string;
+    const result = compareNames(declaredName, lineText);
+    if (result.match && result.similarity > (bestMatch?.similarity ?? 0)) {
+      bestMatch = { text: lineText, similarity: result.similarity };
+    }
+  }
+
+  return bestMatch;
 }
 

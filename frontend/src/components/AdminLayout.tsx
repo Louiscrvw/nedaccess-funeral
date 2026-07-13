@@ -47,6 +47,7 @@ export function AdminLayout({ children }: PropsWithChildren) {
     ...(showAWSConfig ? [{ label: 'System Settings', path: '/admin/system-settings' }] : []),
     ...(showAPIKeys ? [{ label: 'API Keys', path: '/admin/api-keys' }] : []),
     ...(showAWSConfig ? [{ label: 'API Integrations', path: '/admin/api-integrations' }] : []),
+    ...(showAWSConfig ? [{ label: 'Credit Bureau Testing', path: '/admin/credit-check-testing' }] : []),
   ];
   
   const sidebarContent = (

@@ -57,6 +57,9 @@ export * as documentAccessLogs from './documentAccessLogs';
 export * as dataDeletion from './dataDeletion';
 export * as userCleanup from './userCleanup';
 export * as orchestrators from './orchestrators';
+export * as creditChecks from './creditChecks';
+export * as applicationCreditChecks from './applicationCreditChecks';
+export * as creditReports from './creditReports';
 // export * as profileKyc from './profileKyc'; // Removed - KYC uses normalized tables now
 
 

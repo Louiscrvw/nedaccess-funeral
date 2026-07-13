@@ -386,14 +386,15 @@ export async function getApplicationDataForVerification(applicationId: number): 
  */
 export async function getBankStatementOcrData(applicationId: number): Promise<any[]> {
 	return runQuery<any[]>(
-		`SELECT 
+		`SELECT
 		   ocr.id as ocr_id,
 		   ocr.kv_pairs,
 		   ocr.query_results,
+		   ocr.features,
 		   ad.id as doc_id
 		 FROM application_documents ad
 		 JOIN document_ocr ocr ON ocr.application_document_id = ad.id
-		 WHERE ad.application_id = @0 
+		 WHERE ad.application_id = @0
 		   AND ad.doc_key = 'bank_statement'
 		   AND ocr.status = 'COMPLETED'
 		 ORDER BY ocr.processed_at DESC`,
@@ -537,7 +538,7 @@ export async function getTransactionData(
       iv.declared_income,
       iv.detected_bank,
       iv.document_ocr_id,
-      ocr.kv_pairs
+      ocr.features
     FROM income_verifications iv
     LEFT JOIN applications a ON a.id = iv.application_id
     LEFT JOIN agent_applications aa ON aa.id = iv.agent_application_id
@@ -553,24 +554,22 @@ export async function getTransactionData(
   
   const row = rows[0];
   
-  // Try to get raw table data from new column first, fall back to document_ocr
+  // Try to get raw table data from new column first, fall back to document_ocr.features
   let rawTableData: any[] | null = null;
   if (row.raw_table_data) {
     rawTableData = JSON.parse(row.raw_table_data);
-  } else if (row.kv_pairs) {
-    // Fallback: extract from document_ocr.kv_pairs (for existing records)
+  } else if (row.features) {
+    // Fallback: raw Textract blocks are stored in document_ocr.features as { blocks: [...] }
     try {
-      const kvPairs = typeof row.kv_pairs === 'string' 
-        ? JSON.parse(row.kv_pairs) 
-        : row.kv_pairs;
-      
-      if (kvPairs.raw && kvPairs.raw.blocks) {
-        rawTableData = kvPairs.raw.blocks;
-      } else if (Array.isArray(kvPairs)) {
-        rawTableData = kvPairs;
+      const feat = typeof row.features === 'string'
+        ? JSON.parse(row.features)
+        : row.features;
+
+      if (feat && Array.isArray(feat.blocks)) {
+        rawTableData = feat.blocks;
       }
     } catch (err) {
-      console.error('[QUERY] Failed to parse kv_pairs for fallback raw table data:', err);
+      console.error('[QUERY] Failed to parse features for fallback raw table data:', err);
     }
   }
   

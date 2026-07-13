@@ -73,6 +73,28 @@ const PDF_DANGEROUS_PATTERNS = [
 ];
 
 /**
+ * Signatures of genuinely malicious JavaScript embedded in a PDF (exploit
+ * shellcode, unsafe API usage) as opposed to benign Acrobat form-field
+ * scripts (e.g. AFNumber_Format, AFDate_FormatEx for currency/date
+ * formatting) that ship with virtually every digitally-generated form or
+ * bank statement PDF and should not, by themselves, block an upload.
+ */
+const DANGEROUS_JS_INDICATORS = [
+  /\beval\s*\(/gi,
+  /\bunescape\s*\(/gi,
+  /String\.fromCharCode\s*\(/gi,
+  /Collab\./gi,
+  /util\.printf\s*\(/gi,
+  /getAnnots\s*\(/gi,
+  /exportDataObject/gi,
+  /launchURL\s*\(/gi,
+  /this\.getURL\s*\(/gi,
+  /ActiveXObject/gi,
+  /spell\.customDictionaryOpen/gi,
+  /(?:%u[0-9a-f]{4}){4,}/gi, // hex shellcode / heap-spray pattern
+];
+
+/**
  * Check if buffer starts with executable signature
  */
 function hasExecutableSignature(buffer: Buffer): boolean {
@@ -106,12 +128,24 @@ function scanForScripts(buffer: Buffer): string[] {
 
   // Check for dangerous patterns
   for (const pattern of DANGEROUS_PATTERNS) {
+    pattern.lastIndex = 0; // patterns are module-level singletons reused across scans
     if (pattern.test(content)) {
       threats.push(`Detected potentially dangerous pattern: ${pattern.source.substring(0, 50)}`);
     }
   }
 
   return threats;
+}
+
+/**
+ * Check whether the PDF's JavaScript content contains known exploit or
+ * unsafe-API signatures, as opposed to ordinary Acrobat form-field scripts.
+ */
+function hasSuspiciousJavaScript(content: string): boolean {
+  return DANGEROUS_JS_INDICATORS.some((pattern) => {
+    pattern.lastIndex = 0;
+    return pattern.test(content);
+  });
 }
 
 /**
@@ -140,6 +174,7 @@ function scanPdfContent(buffer: Buffer): string[] {
     const isAAPattern = patternSource.includes('/AA');
     const isURIPattern = patternSource.includes('/URI');
     const isOpenActionPattern = patternSource.includes('/OpenAction');
+    const isJsPattern = patternSource.includes('JavaScript') || patternSource.includes('/JS');
     
     // /AA, /URI, and /OpenAction are common in scanned documents for:
     // - Setting initial view/zoom
@@ -151,9 +186,26 @@ function scanPdfContent(buffer: Buffer): string[] {
       continue;
     }
     
-    if (pattern.test(content)) {
-      threats.push(`Detected dangerous PDF feature: ${pattern.source.substring(0, 50)}`);
+    pattern.lastIndex = 0; // patterns are module-level singletons reused across scans
+    if (!pattern.test(content)) {
+      continue;
     }
+
+    if (isJsPattern) {
+      // A bare /JS or /JavaScript action is common in digitally-generated
+      // form/statement PDFs (e.g. bank statement templates with currency or
+      // date formatting scripts) and is not inherently dangerous. Only flag
+      // it if the embedded script itself contains known exploit/malicious
+      // API usage.
+      if (hasSuspiciousJavaScript(content)) {
+        threats.push(
+          `Detected dangerous PDF feature: ${pattern.source.substring(0, 50)} with suspicious JavaScript content`
+        );
+      }
+      continue;
+    }
+    
+    threats.push(`Detected dangerous PDF feature: ${pattern.source.substring(0, 50)}`);
   }
 
   return threats;

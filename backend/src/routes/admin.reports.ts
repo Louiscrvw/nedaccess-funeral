@@ -710,6 +710,143 @@ router.get('/reports/email-collisions', requireAuth, requireRole('admin'), async
   }
 });
 
+// ─── Approval Decisions Report ────────────────────────────────────────────────
+
+const approvalDecisionsQuerySchema = z.object({
+  from: z.string().optional(),
+  to: z.string().optional(),
+  product_id: z.coerce.number().int().positive().optional(),
+  decision: z.enum(['APPROVED', 'CREDIT_DECLINED', 'REFERRED']).optional(),
+  actor_id: z.string().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+/**
+ * GET /admin/reports/approval-decisions
+ * Lists credit-decision events (approve / decline / refer) for all applications,
+ * gated by the REPORTS capability. OPS users are product-scoped.
+ */
+router.get('/reports/approval-decisions', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
+  const qs = approvalDecisionsQuerySchema.safeParse(req.query);
+  if (!qs.success) return res.status(400).json({ error: 'invalid_query', details: qs.error.format() });
+
+  const { from, to, product_id, decision, actor_id, page, limit } = qs.data;
+  const fromDate = from ? new Date(from) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const toDate = to ? new Date(to) : new Date();
+  const offset = (page - 1) * limit;
+
+  const authorizedProductIds = (req as any).authorizedProductIds as number[] | undefined;
+
+  try {
+    const result = await QReports.getApprovalDecisions({
+      from: fromDate,
+      to: toDate,
+      ...(product_id !== undefined ? { productId: product_id } : {}),
+      ...(decision ? { decision } : {}),
+      ...(actor_id ? { actorId: actor_id } : {}),
+      ...(authorizedProductIds ? { authorizedProductIds } : {}),
+      offset,
+      limit,
+    });
+
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'report.approval_decisions.view',
+      resourceType: 'report',
+      resourceId: 'approval-decisions',
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { from: fromDate, to: toDate, total: result.total, product_id, decision },
+    });
+
+    return res.json({
+      items: result.items,
+      pagination: {
+        page,
+        limit,
+        total: result.total,
+        totalPages: Math.ceil(result.total / limit),
+      },
+      from: fromDate.toISOString(),
+      to: toDate.toISOString(),
+    });
+  } catch (err) {
+    console.error('[admin.reports] approval-decisions failed:', err);
+    return res.status(500).json({ error: 'approval_decisions_report_failed' });
+  }
+});
+
+/**
+ * GET /admin/reports/approval-decisions/export
+ * CSV export of approval decisions.
+ */
+router.get('/reports/approval-decisions/export', requireAuth, requireRole('admin', 'ops'), requireProductAccess, async (req, res) => {
+  const qs = approvalDecisionsQuerySchema.omit({ page: true, limit: true }).safeParse(req.query);
+  if (!qs.success) return res.status(400).json({ error: 'invalid_query', details: qs.error.format() });
+
+  const { from, to, product_id, decision, actor_id } = qs.data;
+  const fromDate = from ? new Date(from) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const toDate = to ? new Date(to) : new Date();
+
+  const authorizedProductIds = (req as any).authorizedProductIds as number[] | undefined;
+
+  try {
+    const result = await QReports.getApprovalDecisions({
+      from: fromDate,
+      to: toDate,
+      ...(product_id !== undefined ? { productId: product_id } : {}),
+      ...(decision ? { decision } : {}),
+      ...(actor_id ? { actorId: actor_id } : {}),
+      ...(authorizedProductIds ? { authorizedProductIds } : {}),
+      offset: 0,
+      limit: 10000,
+    });
+
+    const header = 'application_id,product,applicant_email,applicant_name,decision,decided_at,approver,approver_email,approver_role,approved_amount,interest_rate,loan_term_months,notes';
+
+    const rows = result.items.map((r) => {
+      let snapshot: Record<string, any> = {};
+      try { snapshot = r.snapshot_json ? JSON.parse(r.snapshot_json) : {}; } catch { /* ignore */ }
+
+      const approverDisplay = r.is_integration
+        ? (r.integration_key_name ? `Integration API: ${r.integration_key_name}` : 'Integration API')
+        : (r.actor_name?.trim() || r.actor_email || r.actor_id);
+
+      const actorRoles: string[] = (() => {
+        try { return JSON.parse(r.actor_roles_json || '[]'); } catch { return []; }
+      })();
+      const approverRole = r.is_integration ? 'integration_api' : actorRoles.filter(role => !['integration_api'].includes(role)).join(';');
+
+      const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      return [
+        r.application_id,
+        esc(r.product_name),
+        esc(r.applicant_email ?? ''),
+        esc(r.applicant_name ?? ''),
+        r.decision,
+        new Date(r.decided_at).toISOString(),
+        esc(approverDisplay),
+        esc(r.is_integration ? '' : (r.actor_email ?? '')),
+        esc(approverRole),
+        snapshot.approved_amount ?? '',
+        snapshot.interest_rate ?? '',
+        snapshot.loan_term_months ?? '',
+        esc(snapshot.notes ?? ''),
+      ].join(',');
+    });
+
+    const csv = [header, ...rows].join('\n');
+    const timestamp = new Date().toISOString().split('T')[0];
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="approval-decisions-${timestamp}.csv"`);
+    return res.send(csv);
+  } catch (err) {
+    console.error('[admin.reports] approval-decisions/export failed:', err);
+    return res.status(500).json({ error: 'approval_decisions_export_failed' });
+  }
+});
+
 export default router;
 
 

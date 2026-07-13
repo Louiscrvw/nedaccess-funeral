@@ -83,6 +83,12 @@ export interface UseFuneralApiOptions {
   preFetchedSectionEligibility?: FixedSectionEligibility | null;
   /** Navigate to a visible section by index — used by clearAndReturnToQuote */
   navigateToSection?: (index: number) => void;
+  /**
+   * Silently persist the current form state (scalar answers + repeater sections)
+   * to the DB before the quote is generated, so the backend's dependants fingerprint
+   * is always computed from current data. Called without user-facing toasts.
+   */
+  saveDraft?: () => Promise<void>;
 }
 
 export interface ConsumerCoverConstraints {
@@ -259,6 +265,7 @@ export function useFuneralApi({
   preFetchedCisCheck,
   preFetchedSectionEligibility,
   navigateToSection,
+  saveDraft,
 }: UseFuneralApiOptions): UseFuneralApiReturn {
   const pk = formSchema?.productKey || selectedProduct?.key || productKey;
   const active = isFuneralApiProduct(pk);
@@ -1292,8 +1299,11 @@ export function useFuneralApi({
   }, [currentSectionIndex, visibleSections]);
 
   // ── Quote generation — fires once when review_quote section becomes active ──
-  // Calls the backend to get Nedbank premiums, then writes the parsed values
-  // back into the form via onFieldChange so the fields pre-fill automatically.
+  // Saves the current draft to DB first so the backend's dependants fingerprint is
+  // always computed from current data (fixes the case where the user navigated to
+  // review_quote via the tab bar, bypassing the handleSectionForward draft save).
+  // After saving, calls the backend to get Nedbank premiums and writes the parsed
+  // values back into the form via onFieldChange so the fields pre-fill automatically.
   useEffect(() => {
     if (!active || !applicationId || !isOnFormStep) return;
     if (visibleSections[currentSectionIndex]?.key !== 'review_quote') return;
@@ -1316,10 +1326,20 @@ export function useFuneralApi({
     // We still want to reset loading when the API resolves — only skip stale
     // *data writes* to avoid overwriting newer state.
     let stale = false;
+
+    // Start loading immediately — it covers both the silent pre-save and the API
+    // call that follows, so there is no unresponsive gap visible to the user.
     setFuneralQuoteLoading(true);
     setFuneralQuoteIsTimeout(false);
 
-    FuneralApi.generateQuoteForApplication(applicationId, epcProductId)
+    // Persist current sectionDataMap to DB before generating the quote.
+    // The backend builds the dependants fingerprint from DB rows, so without this
+    // save the fingerprint will be computed from stale data when the user navigated
+    // here via the tab bar (which does not call handleSectionForward / saveDraft).
+    // On failure we surface an error and abort — do not attempt to quote with
+    // mismatched data. The existing "Try again" / retryQuote path handles retry.
+    (saveDraft ? saveDraft() : Promise.resolve())
+      .then(() => FuneralApi.generateQuoteForApplication(applicationId, epcProductId))
       .then(({ data }) => {
         setFuneralQuoteError(null);
         setFuneralQuoteIsTimeout(false);
@@ -1343,13 +1363,16 @@ export function useFuneralApi({
       .catch((err: any) => {
         // Do NOT check stale here — errors must always be handled regardless of
         // re-renders caused by the pre-fill onFieldChange calls above.
-        const timeout = isTimeoutError(err);
+        const isSaveError = err?.message === 'No application ID' || err?._isSaveDraftError;
+        const timeout = !isSaveError && isTimeoutError(err);
         const code = err?.response?.data?.resultCode ?? '';
         const desc = err?.response?.data?.resultDescription ?? err?.message ?? 'Unknown error';
-        const msg = timeout
-          ? 'The Nedbank server took too long to respond. Please try again.'
-          : code ? `${code}: ${desc}` : desc;
-        logger.warn('FUNERAL_API', 'generateQuote failed', { error: msg, timeout });
+        const msg = isSaveError
+          ? 'We couldn\'t save your changes before generating the quote. Please try again.'
+          : timeout
+            ? 'The Nedbank server took too long to respond. Please try again.'
+            : code ? `${code}: ${desc}` : desc;
+        logger.warn('FUNERAL_API', isSaveError ? 'preSave failed before generateQuote' : 'generateQuote failed', { error: msg, timeout });
 
         setFuneralQuoteIsTimeout(timeout);
         setFuneralQuoteError(msg);

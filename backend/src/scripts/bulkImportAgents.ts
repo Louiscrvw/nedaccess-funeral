@@ -221,6 +221,8 @@ async function main() {
         emailVerifiedAt: now, // Auto-verify agents
         requiresPasswordChange: true, // Require password change on first login
         createdByAdminId: null, // Bulk import - no specific admin
+        firstName: agent.name,
+        lastName: agent.surname,
       });
       
       const userId = Number(userResult[0]?.id);

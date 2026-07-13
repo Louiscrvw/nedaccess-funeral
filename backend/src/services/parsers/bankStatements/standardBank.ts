@@ -8,6 +8,7 @@
 
 import type { BankStatementTransaction, BankParser } from './types';
 import { genericParser } from './generic';
+import { normalizeAmountString } from './amountParsing';
 
 /**
  * Parse a date string in Standard Bank format
@@ -55,9 +56,8 @@ function parseStandardBankDate(dateStr: string): Date | null {
 }
 
 /**
- * Parse an amount string in Standard Bank format
- * Uses comma as thousands separator: 1,234,567.89
- * Negative amounts shown with minus sign or in parentheses
+ * Parse an amount string in Standard Bank format.
+ * Delegates locale-aware comma/period disambiguation to normalizeAmountString().
  */
 function parseStandardBankAmount(amountStr: string): number | null {
   if (!amountStr) return null;
@@ -65,15 +65,11 @@ function parseStandardBankAmount(amountStr: string): number | null {
   // Remove currency symbols
   let cleaned = amountStr.replace(/N\$|NAD|R/gi, '').trim();
   
-  // Check for negative indicator
+  // Check for negative indicator (trailing '-' is also used by Standard Bank)
   const isNegative = cleaned.includes('(') || cleaned.startsWith('-') || cleaned.endsWith('-');
   cleaned = cleaned.replace(/[()]/g, '').replace(/^-|-$/g, '');
   
-  // Remove thousands separator (comma)
-  cleaned = cleaned.replace(/,/g, '');
-  
-  // Remove spaces
-  cleaned = cleaned.replace(/\s/g, '');
+  cleaned = normalizeAmountString(cleaned);
   
   const amount = parseFloat(cleaned);
   if (isNaN(amount)) return null;

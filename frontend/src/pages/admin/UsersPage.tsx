@@ -355,6 +355,8 @@ export default function UsersPage() {
       const users = bulkRows.filter((_, idx) => !invalidRowNumbers.has(idx + 1)).map(row => {
         const email = (row.email || '').trim().toLowerCase();
         const role = (row.role || '').trim().toLowerCase();
+        const firstName = (row.firstName || '').trim() || undefined;
+        const lastName = (row.lastName || '').trim() || undefined;
         const cellPhone = (row.cellPhone || '').trim() || undefined;
 
         const agentProfile: Record<string, string> = {};
@@ -368,6 +370,8 @@ export default function UsersPage() {
         return {
           email,
           role,
+          firstName,
+          lastName,
           cellPhone,
           ...(Object.keys(agentProfile).length > 0 ? { agentProfile } : {}),
         };

@@ -7,6 +7,7 @@
 
 import type { BankStatementTransaction, BankParser } from './types';
 import { genericParser } from './generic';
+import { normalizeAmountString } from './amountParsing';
 
 /**
  * Parse a date string in Nedbank format
@@ -52,8 +53,8 @@ function parseNedbankDate(dateStr: string): Date | null {
 }
 
 /**
- * Parse an amount string in Nedbank format
- * Nedbank uses space as thousands separator: 1 234 567.89
+ * Parse an amount string in Nedbank format.
+ * Delegates locale-aware comma/period disambiguation to normalizeAmountString().
  */
 function parseNedbankAmount(amountStr: string): number | null {
   if (!amountStr) return null;
@@ -65,11 +66,7 @@ function parseNedbankAmount(amountStr: string): number | null {
   const isNegative = cleaned.includes('(') || cleaned.startsWith('-') || cleaned.endsWith('CR');
   cleaned = cleaned.replace(/[()]/g, '').replace(/^-/g, '').replace(/CR$/gi, '');
   
-  // Remove spaces (thousands separator)
-  cleaned = cleaned.replace(/\s/g, '');
-  
-  // Remove commas if used as thousands separator
-  cleaned = cleaned.replace(/,/g, '');
+  cleaned = normalizeAmountString(cleaned);
   
   const amount = parseFloat(cleaned);
   if (isNaN(amount)) return null;

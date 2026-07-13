@@ -70,6 +70,16 @@ export async function isKycAutomatedEnabled(): Promise<boolean> {
 }
 
 /**
+ * Check if the credit check worker is enabled.
+ * Falls back to env.CREDIT_CHECK_ENABLED if database flag not set.
+ * @returns Boolean indicating if credit checks are enabled
+ */
+export async function isCreditCheckEnabled(): Promise<boolean> {
+  const { env } = await import('../config/env');
+  return isFeatureEnabled('credit_check_enabled', env.CREDIT_CHECK_ENABLED);
+}
+
+/**
  * Check if liveness verification is enabled.
  * Reads from system_settings.enable_liveness_verification.
  * Defaults to true so liveness is required unless explicitly disabled.

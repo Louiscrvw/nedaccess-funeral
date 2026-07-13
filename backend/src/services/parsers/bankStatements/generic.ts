@@ -6,6 +6,7 @@
  */
 
 import type { BankStatementTransaction, BankParser } from './types';
+import { normalizeAmountString } from './amountParsing';
 
 /**
  * Parse a date string in various formats
@@ -61,8 +62,9 @@ function parseDate(dateStr: string): Date | null {
 }
 
 /**
- * Parse an amount string, handling various formats
- * Returns both the amount and whether it's explicitly marked as a credit (with "Cr" suffix)
+ * Parse an amount string, handling various formats.
+ * Returns both the amount and whether it's explicitly marked as a credit (with "Cr" suffix).
+ * Delegates locale-aware comma/period disambiguation to normalizeAmountString().
  */
 function parseAmount(amountStr: string): { amount: number; isCredit: boolean } | null {
   if (!amountStr) return null;
@@ -77,9 +79,7 @@ function parseAmount(amountStr: string): { amount: number; isCredit: boolean } |
   const isNegative = cleaned.includes('(') || cleaned.startsWith('-');
   cleaned = cleaned.replace(/[()]/g, '').replace(/^-/, '');
   
-  // Handle thousands separator (space or comma) and decimal point
-  // In Namibia, format is typically: 1 234 567.89 or 1,234,567.89
-  cleaned = cleaned.replace(/[\s,]/g, '');
+  cleaned = normalizeAmountString(cleaned);
   
   const amount = parseFloat(cleaned);
   if (isNaN(amount)) return null;

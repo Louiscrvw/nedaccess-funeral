@@ -10,7 +10,7 @@ import {
 import { User } from './User';
 import type { AdminCapability } from '../../constants/adminCapabilities';
 
-@Entity({ name: 'user_admin_capabilities' })
+@Entity({ name: 'user_capabilities' })
 @Index(['userId', 'capabilitySlug'], { unique: true })
 export class UserAdminCapability {
   @PrimaryGeneratedColumn({ type: 'bigint' })

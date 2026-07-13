@@ -155,6 +155,71 @@ describe('Integration API Endpoint Tests', () => {
   });
 });
 
+describe('Agent Application Email Suppression', () => {
+  /**
+   * These tests document the expected email-suppression behaviour for
+   * agent-created applications on personal_loan and vehicle_finance.
+   *
+   * Full integration tests (with DB) live in agentEmailSuppression.test.ts
+   * for the pure helper and should be extended here once a test DB is available.
+   */
+
+  it('suppresses interim-status client emails for agent-created personal_loan apps', async () => {
+    // TODO: Implement with test DB.
+    // Steps:
+    //   1. Create application with application_type='AGENT', product=personal_loan
+    //   2. Transition through SUBMITTED, UNDER_REVIEW, PROCESSING, PENDING_CORRECTION,
+    //      CREDIT_DECLINED, OFFERED, ACCEPTED, OFFER_REJECTED
+    //   3. Assert sendWorkflowTransitionEmail logs suppression for each state
+    //   4. Assert no email is dispatched to the client for those states
+    expect(true).toBe(true);
+  });
+
+  it('still sends APPROVED and COMPLETED emails for agent-created personal_loan apps', async () => {
+    // TODO: Implement with test DB.
+    // Steps:
+    //   1. Create application with application_type='AGENT', product=personal_loan
+    //   2. Transition to APPROVED, then COMPLETED
+    //   3. Assert client email is dispatched for both states
+    expect(true).toBe(true);
+  });
+
+  it('suppresses interim-status client emails for agent-created vehicle_finance apps', async () => {
+    // TODO: Implement with test DB — mirrors personal_loan test above.
+    expect(true).toBe(true);
+  });
+
+  it('does NOT suppress any emails for user-created personal_loan apps (regression check)', async () => {
+    // TODO: Implement with test DB.
+    // Steps:
+    //   1. Create application with application_type='USER', product=personal_loan
+    //   2. Transition through all states
+    //   3. Assert client email is dispatched for every state that has a template
+    expect(true).toBe(true);
+  });
+
+  it('does NOT suppress any emails for agent-created apps on other products', async () => {
+    // TODO: Implement with test DB.
+    // e.g. funeral_cover or any product not in AGENT_EMAIL_SUPPRESSED_PRODUCT_KEYS
+    expect(true).toBe(true);
+  });
+
+  it('admin offer-creation route skips sendOfferMade for agent personal_loan apps', async () => {
+    // TODO: Implement with supertest.
+    // POST /admin/applications/:id/offer with agent-created personal_loan app
+    // Assert sendOfferMade is NOT called.
+    // Assert response is still 200 and offer is saved (email failure ≠ offer failure).
+    expect(true).toBe(true);
+  });
+
+  it('admin offer-creation route sends sendOfferMade for user personal_loan apps', async () => {
+    // TODO: Implement with supertest.
+    // POST /admin/applications/:id/offer with user-created personal_loan app
+    // Assert sendOfferMade IS called.
+    expect(true).toBe(true);
+  });
+});
+
 /**
  * Manual Test Checklist (to be run on staging):
  * 

@@ -135,7 +135,7 @@ router.post('/:id/offer/respond', requireAuth, async (req, res) => {
 		applicationId,
 		actorId: String(userId),
 		actorRoles: req.user!.roles || ['user'],
-		action: decision === 'ACCEPT' ? 'accept_offer' : 'decline_offer',
+		action: decision === 'ACCEPT' ? 'accept_offer' : 'reject_offer',
 		payload: { decidedBy: 'user', decidedAt: new Date().toISOString() },
 	});
 

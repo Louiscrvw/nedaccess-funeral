@@ -328,6 +328,18 @@ router.post('/:id/submit', requireAuth, verifyApplicationStatus(['DRAFT', 'APPLI
         }
       });
 
+      // Trigger the credit-check worker (fails closed: only enqueues when the
+      // product form defines a creditCheck block and consent is granted).
+      // Never runs inline — see docs/credit info/02-trigger-and-gating.md.
+      setImmediate(async () => {
+        try {
+          const { triggerCreditCheck } = await import('../services/creditCheckTrigger');
+          await triggerCreditCheck(applicationId, 'SUBMITTED');
+        } catch (creditCheckErr) {
+          console.warn('[SUBMIT] Credit check trigger failed:', creditCheckErr);
+        }
+      });
+
       // Run form-defined calculated fields (e.g. household expenses from Gross PIM)
       setImmediate(async () => {
         try {

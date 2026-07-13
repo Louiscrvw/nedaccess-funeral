@@ -37,6 +37,15 @@ module.exports = {
       env: {
         NODE_ENV: 'production'
       }
+    },
+    {
+      name: 'credit-check-worker-production',
+      cwd: '/var/www/backend-production/current',
+      script: 'node dist/workers/creditCheckWorker.js',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production'
+      }
     }
   ]
 };

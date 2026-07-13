@@ -528,7 +528,7 @@ router.post('/applications/:id/offer/respond', requireAuth, requireRole('agent')
       applicationId,
       actorId: String(agentId),
       actorRoles: req.user!.roles || ['agent'],
-      action: decision === 'ACCEPT' ? 'accept_offer' : 'decline_offer',
+      action: decision === 'ACCEPT' ? 'accept_offer' : 'reject_offer',
       payload: { decidedBy: 'agent', decidedAt: new Date().toISOString() },
       isAgentApplication: app[0].application_type === 'AGENT'
     });

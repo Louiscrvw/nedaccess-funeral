@@ -3,7 +3,14 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import AdminLayout from '../../components/AdminLayout';
 import { AdminApi, AgentGroupsApi, type AgentGroupSummary, type AdminCapabilityDetail } from '../../lib/api';
-import { ADMIN_CAPABILITIES, type AdminCapability, isSuperAdmin } from '../../lib/permissions';
+import {
+  ADMIN_CAPABILITIES,
+  OPS_CAPABILITIES,
+  CAPABILITY_LABELS,
+  type AdminCapability,
+  type Capability,
+  isSuperAdmin,
+} from '../../lib/permissions';
 import { formatDateDMY } from '../../lib/date';
 import {
   Box,
@@ -50,16 +57,7 @@ interface UserDetail {
   group_is_active: boolean | null;
 }
 
-// ─── Capability labels ─────────────────────────────────────────────────────────
-
-const CAPABILITY_LABELS: Record<AdminCapability, string> = {
-  user_management: 'User Management',
-  system_settings: 'System Settings',
-  form_management: 'Form Management',
-  reports: 'Reports',
-  agent_group_management: 'Agent Group Management',
-  client_maintenance: 'Client Maintenance',
-};
+// CAPABILITY_LABELS is imported from permissions.ts
 
 // ─── Profile section ──────────────────────────────────────────────────────────
 
@@ -126,9 +124,18 @@ function CapabilitiesSection({
 }) {
   const qc = useQueryClient();
   const isSA = userRoles.includes('super_admin');
+  const isOps = userRoles.includes('ops') && !userRoles.includes('admin') && !isSA;
+
+  // Show role-appropriate capabilities: OPS users can hold OPS_CAPABILITIES only,
+  // admin users can hold ADMIN_CAPABILITIES only.
+  const relevantCaps: readonly Capability[] = isOps ? OPS_CAPABILITIES : (ADMIN_CAPABILITIES as readonly Capability[]);
+  const sectionTitle = isOps ? 'OPS Capabilities' : 'Admin Capabilities';
+  const sectionHint = isOps
+    ? 'Grant credit manager authority to allow this OPS user to approve, decline, or refer credit applications.'
+    : 'Select which admin sections this user can access.';
 
   const granted = new Set(capabilities.map((c) => c.capability_slug));
-  const [selected, setSelected] = useState<Set<AdminCapability>>(new Set(granted as Set<AdminCapability>));
+  const [selected, setSelected] = useState<Set<Capability>>(new Set(granted as Set<Capability>));
   const [dirty, setDirty] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -145,7 +152,7 @@ function CapabilitiesSection({
     onError: () => setSaveError('Failed to save capabilities. Please try again.'),
   });
 
-  const toggle = (cap: AdminCapability) => {
+  const toggle = (cap: Capability) => {
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(cap)) next.delete(cap);
@@ -156,42 +163,40 @@ function CapabilitiesSection({
     setSaveSuccess(false);
   };
 
-  const getGrantInfo = (cap: AdminCapability) => {
-    const row = capabilities.find((c) => c.capability_slug === cap);
-    if (!row) return null;
-    return row;
+  const getGrantInfo = (cap: Capability) => {
+    return capabilities.find((c) => c.capability_slug === cap) ?? null;
   };
 
   return (
     <Paper sx={{ p: 3 }}>
-      <Typography variant="h6" fontWeight={700} mb={1}>Admin Capabilities</Typography>
+      <Typography variant="h6" fontWeight={700} mb={1}>{sectionTitle}</Typography>
       {isSA ? (
         <Alert severity="info" sx={{ mb: 2 }}>
           This user has the <strong>super_admin</strong> role — all capability checks are bypassed automatically.
         </Alert>
       ) : (
         <Typography variant="body2" color="text.secondary" mb={2}>
-          Select which admin sections this user can access.
+          {sectionHint}
         </Typography>
       )}
       <FormGroup>
-        {ADMIN_CAPABILITIES.map((cap) => {
-          const grantInfo = getGrantInfo(cap as AdminCapability);
-          const isChecked = isSA || selected.has(cap as AdminCapability);
+        {relevantCaps.map((cap) => {
+          const grantInfo = getGrantInfo(cap);
+          const isChecked = isSA || selected.has(cap);
           return (
             <Box key={cap} mb={0.5}>
               <FormControlLabel
                 control={
                   <Checkbox
                     checked={isChecked}
-                    onChange={() => toggle(cap as AdminCapability)}
+                    onChange={() => toggle(cap)}
                     disabled={isSA}
                     size="small"
                   />
                 }
                 label={
                   <Box>
-                    <Typography variant="body2">{CAPABILITY_LABELS[cap as AdminCapability]}</Typography>
+                    <Typography variant="body2">{CAPABILITY_LABELS[cap]}</Typography>
                     {grantInfo && !isSA && (
                       <Typography variant="caption" color="text.secondary">
                         Granted by user #{grantInfo.granted_by ?? 'system'} on {formatDateDMY(String(grantInfo.granted_at))}
@@ -430,6 +435,9 @@ export default function AdminUserDetailPage() {
   const roles: string[] = user?.roles ? JSON.parse(user.roles) : [];
   const isAgent = roles.includes('agent');
   const isAdminRole = roles.includes('admin') || roles.includes('super_admin');
+  const isOpsRole = roles.includes('ops');
+  // Show capabilities panel for admin and OPS users (each sees their own relevant subset)
+  const showCapabilities = isAdminRole || isOpsRole;
 
   return (
     <AdminLayout>
@@ -456,7 +464,7 @@ export default function AdminUserDetailPage() {
           <Stack spacing={3}>
             <ProfileSection user={user} />
 
-            {isAdminRole && (
+            {showCapabilities && (
               <CapabilitiesSection
                 userId={userId!}
                 userRoles={roles}

@@ -48,6 +48,7 @@ import AgentProfileFieldsPage from '../pages/admin/AgentProfileFieldsPage.tsx';
 import IncomeVerificationsPage from '../pages/admin/IncomeVerificationsPage.tsx';
 import KycReviewsPage from '../pages/admin/KycReviewsPage.tsx';
 import ApiIntegrationsPage from '../pages/admin/ApiIntegrationsPage.tsx';
+import CreditCheckApiTestPage from '../pages/admin/CreditCheckApiTestPage.tsx';
 import AgentGroupsPage from '../pages/admin/AgentGroupsPage.tsx';
 import AdminClientsPage from '../pages/admin/AdminClientsPage.tsx';
 import AdminClientDetailPage from '../pages/admin/AdminClientDetailPage.tsx';
@@ -72,7 +73,7 @@ import { CookiePolicyPage } from '../pages/CookiePolicyPage.tsx';
 import { CertificateVerificationPage } from '../pages/CertificateVerificationPage.tsx';
 import { CookieConsentBanner } from '../components/CookieConsentBanner.tsx';
 import { CookieConsentProvider } from '../contexts/CookieConsentContext';
-import { StagingBanner } from '../components/StagingBanner.tsx';
+import { EnvironmentBanner } from '../components/EnvironmentBanner.tsx';
 import { UserPortalGuard } from '../components/UserPortalGuard.tsx';
 import DataExportPage from '../pages/DataExportPage.tsx';
 import AccountDeletionPage from '../pages/AccountDeletionPage.tsx';
@@ -95,7 +96,7 @@ function Providers({ children }: PropsWithChildren) {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <StagingBanner />
+      <EnvironmentBanner />
       <CookieConsentProvider>
         <QueryClientProvider client={queryClient}>
           <NotificationProvider>
@@ -197,6 +198,7 @@ const router = createBrowserRouter([
   { path: '/admin/income-verifications', element: <RequireAuth><RequireAdminOrOps><RequireIncomeVerificationAccess><ProtectedLayout><RouteLogger /><IncomeVerificationsPage /></ProtectedLayout></RequireIncomeVerificationAccess></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/kyc-reviews', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><KycReviewsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/api-integrations', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><ApiIntegrationsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/credit-check-testing', element: <RequireAuth><RequireAdmin><RequireCapability capability="system_settings"><ProtectedLayout><RouteLogger /><CreditCheckApiTestPage /></ProtectedLayout></RequireCapability></RequireAdmin></RequireAuth> },
   { path: '/admin/groups', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AgentGroupsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/users/:userId', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AdminUserDetailPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/clients', element: <RequireAuth><RequireAdmin><RequireCapability capability="client_maintenance"><ProtectedLayout><RouteLogger /><AdminClientsPage /></ProtectedLayout></RequireCapability></RequireAdmin></RequireAuth> },

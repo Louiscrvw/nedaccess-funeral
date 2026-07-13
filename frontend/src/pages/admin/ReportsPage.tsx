@@ -18,6 +18,7 @@ import GroupIcon from '@mui/icons-material/Group';
 import ArticleIcon from '@mui/icons-material/Article';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import BarChartIcon from '@mui/icons-material/BarChart';
+import GavelIcon from '@mui/icons-material/Gavel';
 import dayjs, { Dayjs } from 'dayjs';
 import { formatDateDMY, formatDateTimeDMY } from '../../lib/date';
 
@@ -661,6 +662,179 @@ function StuckApplicationsTab() {
   );
 }
 
+// ─── Approval Decisions Tab ───────────────────────────────────────────────────
+
+const DECISION_OPTIONS = [
+  { value: '', label: 'All decisions' },
+  { value: 'APPROVED', label: 'Approved' },
+  { value: 'CREDIT_DECLINED', label: 'Declined' },
+  { value: 'REFERRED', label: 'Referred' },
+];
+
+const DECISION_CHIP_COLOR: Record<string, 'success' | 'error' | 'warning'> = {
+  APPROVED: 'success',
+  CREDIT_DECLINED: 'error',
+  REFERRED: 'warning',
+};
+
+function ApprovalDecisionsTab() {
+  const [fromDate, setFromDate] = useState<Dayjs | null>(dayjs().subtract(30, 'day'));
+  const [toDate, setToDate] = useState<Dayjs | null>(dayjs());
+  const [productId, setProductId] = useState('');
+  const [decision, setDecision] = useState('');
+  const [page, setPage] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const rowsPerPage = 25;
+
+  const products = useProducts();
+
+  const filterParams = {
+    from: fromDate?.toISOString() ?? undefined,
+    to: toDate?.toISOString() ?? undefined,
+    product_id: productId ? Number(productId) : undefined,
+    decision: (decision || undefined) as 'APPROVED' | 'CREDIT_DECLINED' | 'REFERRED' | undefined,
+    page: page + 1,
+    limit: rowsPerPage,
+  };
+
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['approvalDecisions', filterParams],
+    queryFn: () => AdminApi.getApprovalDecisions(filterParams).then(r => r.data),
+    placeholderData: (prev) => prev,
+  });
+
+  const handleExport = useCallback(async () => {
+    setExporting(true); setExportError('');
+    try {
+      const res = await AdminApi.exportApprovalDecisionsCSV({
+        from: filterParams.from,
+        to: filterParams.to,
+        product_id: filterParams.product_id,
+        decision: filterParams.decision,
+      });
+      downloadCSV(res.data as string, `approval-decisions-${Date.now()}.csv`);
+    } catch { setExportError('Export failed. Please try again.'); }
+    finally { setExporting(false); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterParams]);
+
+  const items: any[] = data?.items ?? [];
+  const total: number = data?.pagination?.total ?? 0;
+
+  const approverLabel = (row: any) => {
+    if (row.is_integration) return row.integration_key_name ? `API: ${row.integration_key_name}` : 'Integration API';
+    return row.actor_name?.trim() || row.actor_email || `User #${row.actor_id}`;
+  };
+
+  const snapshotField = (row: any, field: string) => {
+    try {
+      const snap = row.snapshot_json ? JSON.parse(row.snapshot_json) : {};
+      return snap[field] ?? '—';
+    } catch { return '—'; }
+  };
+
+  return (
+    <Box>
+      <Card sx={{ p: 2, mb: 2 }}>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ xs: 'stretch', md: 'center' }} flexWrap="wrap">
+          <LocalizationProvider dateAdapter={AdapterDayjs}>
+            <DatePicker label="From" value={fromDate} onChange={v => { setFromDate(v); setPage(0); }} slotProps={{ textField: { size: 'small' } }} />
+            <DatePicker label="To" value={toDate} onChange={v => { setToDate(v); setPage(0); }} slotProps={{ textField: { size: 'small' } }} />
+          </LocalizationProvider>
+          <FormControl size="small" sx={{ minWidth: 160 }}>
+            <InputLabel>Product</InputLabel>
+            <Select value={productId} onChange={e => { setProductId(e.target.value); setPage(0); }} label="Product">
+              <MenuItem value="">All</MenuItem>
+              {products.map((p: any) => (
+                <MenuItem key={p.id ?? p.key} value={String(p.id ?? '')}>{p.name}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <FormControl size="small" sx={{ minWidth: 160 }}>
+            <InputLabel>Decision</InputLabel>
+            <Select value={decision} onChange={e => { setDecision(e.target.value); setPage(0); }} label="Decision">
+              {DECISION_OPTIONS.map(o => <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>)}
+            </Select>
+          </FormControl>
+        </Stack>
+      </Card>
+
+      <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1.5 }}>
+        <Button variant="outlined" size="small"
+          startIcon={exporting ? <CircularProgress size={14} /> : <DownloadIcon />}
+          onClick={handleExport} disabled={exporting}>
+          Export CSV
+        </Button>
+      </Stack>
+
+      {exportError && <Alert severity="error" sx={{ mb: 1 }}>{exportError}</Alert>}
+
+      <Card>
+        <TableContainer>
+          <Table size="small">
+            <TableHead>
+              <TableRow sx={{ '& th': { bgcolor: 'action.hover', fontWeight: 700 } }}>
+                <TableCell>App ID</TableCell>
+                <TableCell>Product</TableCell>
+                <TableCell>Applicant</TableCell>
+                <TableCell>Decision</TableCell>
+                <TableCell>Decided At</TableCell>
+                <TableCell>Approver</TableCell>
+                <TableCell align="right">Amount</TableCell>
+                <TableCell align="right">Rate %</TableCell>
+                <TableCell align="right">Term (mo)</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {isLoading && <TableRow><TableCell colSpan={9} align="center" sx={{ py: 4 }}><CircularProgress size={24} /></TableCell></TableRow>}
+              {isError && <TableRow><TableCell colSpan={9} align="center" sx={{ py: 4 }}><Typography color="error">Failed to load data.</Typography></TableCell></TableRow>}
+              {!isLoading && !isError && items.length === 0 && (
+                <TableRow><TableCell colSpan={9} align="center" sx={{ py: 4 }}>
+                  <Typography color="text.secondary">No approval decisions for the selected filters.</Typography>
+                </TableCell></TableRow>
+              )}
+              {!isLoading && !isError && items.map((row: any) => (
+                <TableRow key={row.event_id} sx={{ '&:nth-of-type(odd)': { bgcolor: 'action.hover' } }}>
+                  <TableCell>{row.application_id}</TableCell>
+                  <TableCell>{row.product_name}</TableCell>
+                  <TableCell>
+                    <Typography variant="body2">{row.applicant_name?.trim() || '—'}</Typography>
+                    <Typography variant="caption" color="text.secondary">{row.applicant_email}</Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Chip
+                      size="small"
+                      label={row.decision === 'CREDIT_DECLINED' ? 'Declined' : row.decision === 'REFERRED' ? 'Referred' : 'Approved'}
+                      color={DECISION_CHIP_COLOR[row.decision] ?? 'default'}
+                    />
+                  </TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDateTimeDMY(row.decided_at)}</TableCell>
+                  <TableCell>
+                    <Typography variant="body2">{approverLabel(row)}</Typography>
+                    {row.is_integration && <Chip size="small" label="API" variant="outlined" sx={{ ml: 0.5 }} />}
+                  </TableCell>
+                  <TableCell align="right">
+                    {row.decision === 'APPROVED' ? (snapshotField(row, 'approved_amount') !== '—' ? `N$ ${Number(snapshotField(row, 'approved_amount')).toLocaleString()}` : '—') : '—'}
+                  </TableCell>
+                  <TableCell align="right">
+                    {row.decision === 'APPROVED' ? snapshotField(row, 'interest_rate') : '—'}
+                  </TableCell>
+                  <TableCell align="right">
+                    {row.decision === 'APPROVED' ? snapshotField(row, 'loan_term_months') : '—'}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        <TablePagination component="div" count={total} page={page}
+          onPageChange={(_, p) => setPage(p)} rowsPerPage={rowsPerPage} rowsPerPageOptions={[25]} />
+      </Card>
+    </Box>
+  );
+}
+
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export function ReportsPage() {
@@ -682,6 +856,7 @@ export function ReportsPage() {
               <Tab icon={<GroupIcon fontSize="small" />} iconPosition="start" label="Dormant Clients" value={1} />
               <Tab icon={<ArticleIcon fontSize="small" />} iconPosition="start" label="Draft Applications" value={2} />
               <Tab icon={<WarningAmberIcon fontSize="small" />} iconPosition="start" label="Stuck Applications" value={3} />
+              <Tab icon={<GavelIcon fontSize="small" />} iconPosition="start" label="Approval Decisions" value={4} />
             </Tabs>
           </Box>
 
@@ -689,6 +864,7 @@ export function ReportsPage() {
           {tab === 1 && <DormantClientsTab />}
           {tab === 2 && <DraftApplicationsTab />}
           {tab === 3 && <StuckApplicationsTab />}
+          {tab === 4 && <ApprovalDecisionsTab />}
         </Box>
       </AdminLayout>
     </LocalizationProvider>

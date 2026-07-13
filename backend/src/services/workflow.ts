@@ -23,7 +23,14 @@ type WorkflowDef = {
     label?: string;
     editableBy?: string[];
     terminal?: boolean;
-    transitions?: Array<{ to: string; action?: string; when?: any; roles?: string[] }>;
+    transitions?: Array<{
+      to: string;
+      action?: string;
+      when?: any;
+      roles?: string[];
+      /** Capability slug required in addition to role (checked fresh from DB). admin/super_admin bypass. */
+      requiresCapability?: string;
+    }>;
   }>;
 };
 
@@ -240,6 +247,45 @@ export async function transitionWorkflow(params: {
       if (!transitionRoleAllowed) {
         console.log('[WORKFLOW_ERROR] Role not allowed for this transition', { required: t.roles, actorRoles: params.actorRoles });
         throw new Error('forbidden');
+      }
+    }
+
+    // Capability guard: admin/super_admin bypass; integration_api treated as admin (its
+    // scopes are checked at the route layer before reaching here).
+    if (t.requiresCapability) {
+      const isAdminActor = params.actorRoles.some((r) =>
+        ['admin', 'super_admin', 'integration_api'].includes(r),
+      );
+      if (!isAdminActor) {
+        const { adminCapabilities: QCapabilities } = await import('../queries');
+        const hasCap = await QCapabilities.hasCapability(params.actorId, t.requiresCapability);
+        if (!hasCap) {
+          console.log('[WORKFLOW_ERROR] Missing required capability', {
+            required: t.requiresCapability,
+            actorId: params.actorId,
+            actorRoles: params.actorRoles,
+          });
+          // Audit the blocked attempt (best-effort; uses separate logs DB so no tx interference)
+          try {
+            const { audit } = await import('../services/audit');
+            await audit({
+              actorId: String(params.actorId),
+              action: 'application.approval.blocked',
+              resourceType: 'application',
+              resourceId: String(params.applicationId ?? ''),
+              applicationId: params.applicationId ? String(params.applicationId) : null,
+              ip: null,
+              meta: {
+                requiredCapability: t.requiresCapability,
+                attemptedAction: t.action || params.action || params.to,
+                actorRoles: params.actorRoles,
+              },
+            });
+          } catch (auditErr) {
+            console.warn('[WORKFLOW] Blocked-attempt audit write failed:', auditErr);
+          }
+          throw new Error('forbidden');
+        }
       }
     }
 
@@ -595,10 +641,19 @@ async function sendWorkflowTransitionEmail(params: {
       return;
     }
     
-    const { email, product_name: productName } = appRows[0];
+    const { email, product_name: productName, application_type: applicationType } = appRows[0];
 
     if (await isDefaultClientEmail(email)) {
       console.log(`[WORKFLOW_EMAIL] Suppressing email to default address for application ${applicationId}`);
+      return;
+    }
+
+    // Suppress interim-status emails for agent-created applications on products
+    // that have opted in to this rule (personal_loan, vehicle_finance).
+    // APPROVED and COMPLETED/ONBOARDED are kept; all other states are suppressed.
+    const { shouldSuppressAgentClientEmail } = await import('../constants/agentEmailSuppression');
+    if (shouldSuppressAgentClientEmail(applicationType, productKey, toState)) {
+      console.log(`[WORKFLOW_EMAIL] Suppressed email for agent application ${applicationId} on product ${productKey} (state ${toState})`);
       return;
     }
     

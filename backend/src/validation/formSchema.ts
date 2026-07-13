@@ -329,6 +329,14 @@ export const documentRequirementSchema = z.object({
   ocr: documentOcrConfigSchema, // OCR configuration
 });
 
+// Credit-check trigger configuration (docs/credit info/02-trigger-and-gating.md).
+// The worker itself stays product-agnostic; it just reads this block.
+export const creditCheckConfigSchema = z.object({
+  enabled: z.boolean(),
+  triggerState: z.string().optional(),
+  inquiryReason: z.string().optional(),
+}).optional();
+
 const calculatedFieldSchema = z.object({
   key: z.string().min(1),
   description: z.string().optional(),
@@ -367,6 +375,7 @@ export const formJsonSchema = z.object({
   documents: z.array(documentRequirementSchema).optional(),
   termsAndConditions: termsAndConditionsSectionSchema.optional(),
   calculatedFields: z.array(calculatedFieldSchema).optional(),
+  creditCheck: creditCheckConfigSchema,
 });
 
 export type FormJson = z.infer<typeof formJsonSchema>;

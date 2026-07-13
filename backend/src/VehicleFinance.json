@@ -110,15 +110,18 @@
         "transitions": [
           {
             "to": "APPROVED",
-            "action": "credit_approve"
+            "action": "credit_approve",
+            "requiresCapability": "credit_manager"
           },
           {
             "to": "CREDIT_DECLINED",
-            "action": "credit_decline"
+            "action": "credit_decline",
+            "requiresCapability": "credit_manager"
           },
           {
             "to": "REFERRED",
-            "action": "credit_refer"
+            "action": "credit_refer",
+            "requiresCapability": "credit_manager"
           },
           {
             "to": "PENDING_CORRECTION",

@@ -4,8 +4,23 @@ export class CreateIncomeVerificationTable1733140800000 implements MigrationInte
   name = 'CreateIncomeVerificationTable1733140800000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    // Create income_verifications table
+    // NOTE: this migration's class name ends in a raw epoch-ms suffix
+    // (1733140800000, ~13 digits) instead of this codebase's usual
+    // YYYYMMDDHHMMSS-as-number convention. TypeORM derives each migration's
+    // sortable "timestamp" from the LAST 13 CHARACTERS of the class name
+    // (see MigrationExecutor - substr(-13)), so this migration's effective
+    // timestamp (1733140800000) is far LARGER than every other migration's
+    // (which top out around ~2.6e11 once similarly truncated). On a database
+    // migrated from scratch, TypeORM therefore schedules this to run dead
+    // LAST, after all 150+ later migrations - including several that assume
+    // income_verifications already exists. We can't rename this migration to
+    // fix its ordering because staging/production already recorded it as
+    // executed under this exact name; instead EnsureIncomeVerificationsTable
+    // (20251211060000) creates the table at the chronologically-correct spot
+    // for fresh databases, and this migration is made fully idempotent so it
+    // safely no-ops whenever/wherever it actually runs.
     await queryRunner.query(`
+      IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='income_verifications' AND xtype='U')
       CREATE TABLE income_verifications (
         id BIGINT IDENTITY(1,1) PRIMARY KEY,
         application_id BIGINT NOT NULL,
@@ -34,23 +49,29 @@ export class CreateIncomeVerificationTable1733140800000 implements MigrationInte
 
     // Create index on application_id for faster lookups
     await queryRunner.query(`
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_income_verifications_application_id' AND object_id = OBJECT_ID('income_verifications'))
       CREATE INDEX IX_income_verifications_application_id ON income_verifications(application_id)
     `);
 
     // Create index on status for filtering
     await queryRunner.query(`
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_income_verifications_status' AND object_id = OBJECT_ID('income_verifications'))
       CREATE INDEX IX_income_verifications_status ON income_verifications(status)
     `);
 
-    // Add income_type dropdown values
+    // Add income_type dropdown values (uq_dropdown_category_value would reject re-inserts)
     await queryRunner.query(`
+      IF NOT EXISTS (SELECT 1 FROM dropdown_values WHERE category = 'income_type' AND value = 'salary')
       INSERT INTO dropdown_values (category, value, label, is_active, sort_order)
-      VALUES 
-        ('income_type', 'salary', 'Fixed Salary (3-month statement required)', 1, 1),
-        ('income_type', 'commission', 'Commission/Variable Income (6-month statement required)', 1, 2)
+      VALUES ('income_type', 'salary', 'Fixed Salary (3-month statement required)', 1, 1)
+    `);
+    await queryRunner.query(`
+      IF NOT EXISTS (SELECT 1 FROM dropdown_values WHERE category = 'income_type' AND value = 'commission')
+      INSERT INTO dropdown_values (category, value, label, is_active, sort_order)
+      VALUES ('income_type', 'commission', 'Commission/Variable Income (6-month statement required)', 1, 2)
     `);
 
-    console.log('[Migration] Created income_verifications table and indexes');
+    console.log('[Migration] Created income_verifications table and indexes (idempotent)');
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {

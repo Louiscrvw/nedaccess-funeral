@@ -1171,8 +1171,29 @@ router.get('/applications/:id/workflow-actions', requireAuth, requireRole('admin
           userRoles.some(r => state.editableBy?.includes(r));
         
         if (canEdit) {
+          const userRolesForCap = req.user?.roles || [];
+          const isAdminActor = userRolesForCap.some((r) =>
+            ['admin', 'super_admin'].includes(r),
+          );
+
+          // Resolve which capabilities the actor holds (OPS users only; admins bypass)
+          let actorCapabilities: string[] = [];
+          if (!isAdminActor && req.user?.id) {
+            try {
+              const { adminCapabilities: QCapabilities } = await import('../queries');
+              actorCapabilities = await QCapabilities.getCapabilitiesForUser(req.user.id);
+            } catch { /* non-fatal; if lookup fails, show no capability-gated buttons */ }
+          }
+
           availableTransitions = state.transitions
-            .filter(t => !t.when) // Only show manual transitions (those without conditions)
+            .filter(t => {
+              if (t.when) return false; // Only show manual transitions
+              // Hide transitions that require a capability the actor doesn't hold
+              if (t.requiresCapability && !isAdminActor) {
+                return actorCapabilities.includes(t.requiresCapability);
+              }
+              return true;
+            })
             .map(t => {
               const result: { to: string; label: string; action?: string } = {
                 to: t.to,
@@ -1213,7 +1234,7 @@ router.get('/applications/:id/workflow-actions', requireAuth, requireRole('admin
 
 // POST /admin/applications/:id/transition { action: string }
 // Generic workflow transition endpoint - replaces approve/reject with workflow-aware actions
-router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
+router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'ops'), requireApplicationAccess, idempotency(), async (req, res) => {
   const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(req.params);
   const body = z.object({ 
     action: z.string().min(1),
@@ -1389,7 +1410,7 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
  * POST /admin/applications/:id/approve
  * Approve application with loan terms (combines approval and offer creation)
  */
-router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'), idempotency(), async (req, res) => {
+router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'), requireApplicationAccess, idempotency(), async (req, res) => {
 	try {
 		const applicationId = Number(req.params.id);
 		if (isNaN(applicationId) || applicationId <= 0) {
@@ -1458,7 +1479,15 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 			actorId: String(req.user!.id),
 			actorRoles: req.user!.roles || [],
 			to: 'APPROVED',
-			payload: notes ? { notes } : undefined,
+			// Snapshot loan terms at decision time so the approval report has
+			// an immutable historical record independent of mutable application_answers.
+			payload: {
+				...(notes ? { notes } : {}),
+				approved_amount: offerData.approved_amount,
+				interest_rate: offerData.interest_rate,
+				loan_term_months: offerData.loan_term_months,
+				monthly_payment: offerData.monthly_payment,
+			},
 		});
 		
 		logger.info('Workflow transition result', { transitionResult, userId: req.user?.id });
@@ -1511,7 +1540,7 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
  * POST /admin/applications/:id/offer
  * Create or update a loan offer for an application
  */
-router.post('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'), async (req, res) => {
+router.post('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'), requireApplicationAccess, async (req, res) => {
 	try {
 		const applicationId = Number(req.params.id);
 		if (isNaN(applicationId) || applicationId <= 0) {
@@ -1631,7 +1660,14 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'),
 			}
 		}
 		
-		if (userEmail) {
+		const { shouldSuppressAgentClientEmail } = await import('../constants/agentEmailSuppression');
+		const suppressOfferEmail = shouldSuppressAgentClientEmail(
+			isAgentApplication ? 'AGENT' : 'USER',
+			productKey,
+			'OFFERED',
+		);
+
+		if (userEmail && !suppressOfferEmail) {
 			// Send offer notification email
 			try {
 				const { sendOfferMade } = await import('../services/notificationsService');
@@ -1646,6 +1682,8 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'),
 				logger.error('Failed to send offer email', { err: emailErr, userId: req.user?.id });
 				// Don't fail the request if email fails
 			}
+		} else if (suppressOfferEmail) {
+			logger.info('Offer email suppressed for agent application', { applicationId, productKey, userId: req.user?.id });
 		}
 		
 		// Audit log

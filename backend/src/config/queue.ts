@@ -265,3 +265,85 @@ export function isOcrQueueAvailable(): boolean {
   return ocrQueueInstance !== null && ocrQueueInitError === null;
 }
 
+let creditCheckQueueInstance: Bull.Queue | null = null;
+let creditCheckQueueInitialized = false;
+let creditCheckQueueInitError: Error | null = null;
+
+/**
+ * Get or create Credit Check Queue.
+ * Returns null if Redis is not available. Unlike the other queues, callers
+ * must NOT fall back to synchronous/setImmediate processing when this
+ * returns null — bureau calls are paid and compliance-sensitive
+ * (docs/credit info/03-queue-and-idempotency.md).
+ */
+export function getCreditCheckQueue(): Bull.Queue | null {
+  if (creditCheckQueueInitialized) {
+    return creditCheckQueueInstance;
+  }
+
+  try {
+    if (!env.REDIS_URL) {
+      console.warn('[Credit Check Queue] REDIS_URL not configured, credit-check async processing disabled');
+      creditCheckQueueInitialized = true;
+      return null;
+    }
+
+    creditCheckQueueInstance = new Bull('credit-check-processing', {
+      redis: env.REDIS_URL,
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: {
+          type: 'exponential',
+          delay: env.CREDIT_CHECK_RETRY_DELAY_BASE,
+        },
+        timeout: env.CREDIT_CHECK_JOB_TIMEOUT,
+        removeOnComplete: true,
+        removeOnFail: false, // Keep failed jobs for debugging
+      }
+    });
+
+    creditCheckQueueInstance.on('error', (error: any) => {
+      if (error.code === 'ECONNREFUSED') {
+        if (!creditCheckQueueInitError) {
+          console.warn('[Credit Check Queue] Redis connection failed, async processing disabled');
+          creditCheckQueueInitError = error;
+          creditCheckQueueInitialized = true;
+        }
+      } else {
+        console.error('[Credit Check Queue] Error:', error.message || error);
+      }
+    });
+
+    creditCheckQueueInstance.on('ready', () => {
+      console.log('[Credit Check Queue] Connected to Redis successfully');
+      creditCheckQueueInitialized = true;
+      creditCheckQueueInitError = null;
+    });
+
+    creditCheckQueueInstance.on('waiting', (jobId) => {
+      console.log(`[Credit Check Queue] Job ${jobId} is waiting`);
+    });
+
+    creditCheckQueueInstance.on('active', (job) => {
+      console.log(`[Credit Check Queue] Job ${job.id} started processing`);
+    });
+
+    console.log('[Credit Check Queue] Initializing connection to Redis...');
+
+    return creditCheckQueueInstance;
+
+  } catch (error) {
+    console.error('[Credit Check Queue] Failed to initialize:', error);
+    creditCheckQueueInitError = error as Error;
+    creditCheckQueueInitialized = true;
+    return null;
+  }
+}
+
+/**
+ * Check if credit-check queue is available
+ */
+export function isCreditCheckQueueAvailable(): boolean {
+  return creditCheckQueueInstance !== null && creditCheckQueueInitError === null;
+}
+
