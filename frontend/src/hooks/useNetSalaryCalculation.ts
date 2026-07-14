@@ -30,7 +30,6 @@ export function useNetSalaryCalculation({
     const grossSalary = parseFloat(formData['income.gross_monthly_salary']) || 0;
     const permanentAllowances = parseFloat(formData['income.permanent_allowances']) || 0;
     const pensionAnnuities = parseFloat(formData['income.pension_or_retirement_annuities']) || 0;
-    const thirteenthCheque = parseFloat(formData['income.thirteenth_cheque_bonus']) || 0;
     const disabilityGrant = parseFloat(formData['income.disability_grant']) || 0;
     const overtime = parseFloat(formData['income.overtime_and_non_recurring_income']) || 0;
     const commission = parseFloat(formData['income.commission_six_months_average']) || 0;
@@ -49,9 +48,9 @@ export function useNetSalaryCalculation({
     const vehicleDeductions = parseFloat(formData['payslip.vehicle_deductions']) || 0;
     const nonCurrentMonth = parseFloat(formData['payslip.non_current_month_deductions']) || 0;
     
-    // Calculate total income
-    const totalIncome = grossSalary + permanentAllowances + pensionAnnuities + 
-                        thirteenthCheque + disabilityGrant + overtime + 
+    // Calculate total income (13th cheque excluded — annual payment, not monthly income)
+    const totalIncome = grossSalary + permanentAllowances + pensionAnnuities +
+                        disabilityGrant + overtime +
                         commission + maintenance;
     
     // Calculate total deductions
@@ -71,7 +70,7 @@ export function useNetSalaryCalculation({
         calculatedNetSalary,
         breakdown: {
           grossSalary,
-          allowances: permanentAllowances + pensionAnnuities + thirteenthCheque + disabilityGrant + overtime + commission + maintenance,
+          allowances: permanentAllowances + pensionAnnuities + disabilityGrant + overtime + commission + maintenance,
           deductions: totalDeductions
         }
       });
@@ -86,7 +85,6 @@ export function useNetSalaryCalculation({
     formData['income.gross_monthly_salary'],
     formData['income.permanent_allowances'],
     formData['income.pension_or_retirement_annuities'],
-    formData['income.thirteenth_cheque_bonus'],
     formData['income.disability_grant'],
     formData['income.overtime_and_non_recurring_income'],
     formData['income.commission_six_months_average'],

@@ -128,6 +128,22 @@ export async function revokeApiKey(params: {
 }
 
 /**
+ * Update scopes on an existing API key
+ */
+export async function updateApiKeyScopes(params: { id: number; scopes: string }): Promise<void> {
+	const sql = 'UPDATE api_keys SET scopes = @1, updated_at = GETUTCDATE() WHERE id = @0';
+	return runQuery<void>(sql, [params.id, params.scopes]);
+}
+
+/**
+ * Get API key by ID (for scope update check)
+ */
+export async function getApiKeyForScopeUpdate(id: number): Promise<any[]> {
+	const sql = 'SELECT id, name, scopes, revoked_at FROM api_keys WHERE id = @0';
+	return runQuery<any[]>(sql, [id]);
+}
+
+/**
  * Activate an API key
  */
 export async function activateApiKey(id: number): Promise<void> {

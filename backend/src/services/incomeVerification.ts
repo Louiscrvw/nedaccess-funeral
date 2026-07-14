@@ -419,6 +419,12 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       }
     }
 
+    if (parsed.partialMonths && parsed.partialMonths.length > 0) {
+      const months = parsed.partialMonths.map(m => m.month).join(', ');
+      flags.push(`INFO: Partial month(s) excluded from income average (statement cut mid-month): ${months}`);
+      console.log(`[INCOME_VERIFY] Partial months excluded for app ${applicationId}: ${months}`);
+    }
+
     // Compare account numbers
     const accountComparison = compareAccountNumbers(appData.accountNumber, ocrData.accountNumber);
     
@@ -667,6 +673,12 @@ export async function verifyIncomeFromOcrResults(
         flags.push(`INFO: Name matched via fallback text scan (Textract query returned no answer) - matched "${fallback.text}"`);
         console.log(`[INCOME_VERIFY] Name fallback matched "${fallback.text}" (similarity=${fallback.similarity}) for app ${applicationId}`);
       }
+    }
+
+    if (parsed.partialMonths && parsed.partialMonths.length > 0) {
+      const months = parsed.partialMonths.map(m => m.month).join(', ');
+      flags.push(`INFO: Partial month(s) excluded from income average (statement cut mid-month): ${months}`);
+      console.log(`[INCOME_VERIFY] Partial months excluded for app ${applicationId}: ${months}`);
     }
 
     // Compare account numbers

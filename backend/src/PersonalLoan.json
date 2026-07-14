@@ -427,6 +427,30 @@
           },
           "placeholder": "e.g., iPhone 16 Pro Max, 1TB",
           "helperText": "The specific model and specifications of the asset"
+        },
+        {
+          "key": "asset_vendor",
+          "label": "Approved Vendor",
+          "type": "dropdown",
+          "optionsCategory": "approved_vendor",
+          "required": true,
+          "userside": true,
+          "requiredWhen": {
+            "all": [
+              {
+                "fieldKey": "loan_details.is_asset_purchase",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          "helperText": "Select the vendor you are purchasing the asset from",
+          "stats": {
+            "aggregate": [
+              "count_by_value"
+            ],
+            "label": "Approved Vendor"
+          }
         }
       ]
     },
@@ -673,7 +697,7 @@
           "key": "net_salary_info",
           "label": "Net Salary Calculation",
           "type": "info",
-          "content": "Your net salary is automatically calculated as: Gross Salary + All Allowances - Total Payslip Deductions",
+          "content": "Your net salary is automatically calculated as: Gross Salary + Regular Monthly Allowances - Total Payslip Deductions. (13th Cheque / Bonus is excluded as it is not a monthly income.)",
           "userside": true
         },
         {

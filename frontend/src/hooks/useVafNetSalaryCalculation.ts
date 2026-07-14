@@ -17,7 +17,6 @@ interface UseVafNetSalaryCalculationProps {
  *   Net Salary = gross_monthly_salary
  *              + permanent_allowances
  *              + pension_or_retirement_annuities
- *              + thirteenth_cheque_bonus
  *              + overtime_and_non_recurring_income
  *              + commission_six_months_average
  *              + rental_income
@@ -53,7 +52,6 @@ export function useVafNetSalaryCalculation({
     const grossSalary       = parseFloat(formData['income.gross_monthly_salary']) || 0;
     const allowances        = parseFloat(formData['income.permanent_allowances']) || 0;
     const pension           = parseFloat(formData['income.pension_or_retirement_annuities']) || 0;
-    const thirteenth        = parseFloat(formData['income.thirteenth_cheque_bonus']) || 0;
     const overtime          = parseFloat(formData['income.overtime_and_non_recurring_income']) || 0;
     const commission        = parseFloat(formData['income.commission_six_months_average']) || 0;
     const rental            = parseFloat(formData['income.rental_income']) || 0;
@@ -72,8 +70,9 @@ export function useVafNetSalaryCalculation({
     const vehicleDeductions = parseFloat(formData['income.vehicle_deductions']) || 0;
     const nonCurrentMonth   = parseFloat(formData['income.non_current_month_deductions']) || 0;
 
+    // 13th cheque excluded — annual payment, not monthly income
     const totalIncome =
-      grossSalary + allowances + pension + thirteenth +
+      grossSalary + allowances + pension +
       overtime + commission + rental + otherIncome;
 
     const totalDeductions =
@@ -99,7 +98,6 @@ export function useVafNetSalaryCalculation({
     formData['income.gross_monthly_salary'],
     formData['income.permanent_allowances'],
     formData['income.pension_or_retirement_annuities'],
-    formData['income.thirteenth_cheque_bonus'],
     formData['income.overtime_and_non_recurring_income'],
     formData['income.commission_six_months_average'],
     formData['income.rental_income'],

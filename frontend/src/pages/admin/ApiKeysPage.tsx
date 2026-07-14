@@ -83,12 +83,15 @@ interface GeneratedKey {
 
 type KeyStatus = 'active' | 'revoked' | 'expired' | 'inactive';
 
-const AVAILABLE_SCOPES = [
+export const AVAILABLE_SCOPES = [
   { value: 'applications:read', label: 'View Applications' },
   { value: 'applications:write', label: 'Create/Update Applications' },
+  { value: 'applications:approve', label: 'Approve/Decline Credit Applications' },
   { value: 'applications:edit', label: 'Edit Application Data' },
   { value: 'users:read', label: 'View User/KYC Data' },
+  { value: 'users:write', label: 'Create/Update User Data' },
   { value: 'documents:read', label: 'List Documents' },
+  { value: 'documents:write', label: 'Upload/Modify Documents' },
 ];
 
 const EXPIRATION_OPTIONS = [

@@ -2274,7 +2274,9 @@ export const AdminApi = {
   getApiKey: (id: string | number) => api.get(`/admin/api-keys/${id}`),
   generateApiKey: (body: { name: string; scopes: string[]; expiresInDays?: number }) => 
     api.post('/admin/api-keys', body),
-  revokeApiKey: (id: string | number, body?: { reason?: string }) => 
+  updateApiKeyScopes: (id: string | number, body: { scopes: string[] }) =>
+    api.patch(`/admin/api-keys/${id}/scopes`, body),
+  revokeApiKey: (id: string | number, body?: { reason?: string }) =>
     api.patch(`/admin/api-keys/${id}/revoke`, body || {}),
   deactivateApiKey: (id: string | number) => 
     api.patch(`/admin/api-keys/${id}/deactivate`, {}),

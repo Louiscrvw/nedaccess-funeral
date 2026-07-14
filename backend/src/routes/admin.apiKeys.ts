@@ -221,6 +221,78 @@ router.get('/api-keys/:id', requireAuth, async (req, res) => {
   }
 });
 
+// PATCH /admin/api-keys/:id/scopes - Update scopes on an existing API key
+router.patch('/api-keys/:id/scopes', requireAuth, async (req, res) => {
+  try {
+    // Check if user is admin
+    const user = req.user!;
+    if (!user.permissions?.includes('users.manage')) {
+      await logSecurityEvent(SecurityEventType.FORBIDDEN_ACCESS, {
+        userId: String(user.id),
+        ip: (req.headers['x-forwarded-for'] as string) || req.ip,
+        path: req.path,
+        reason: 'insufficient_permissions',
+        metadata: { required: 'users.manage', action: 'api_key.update_scopes', apiKeyId: req.params.id },
+      });
+      return res.status(403).json({ error: 'insufficient_permissions' });
+    }
+
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ error: 'invalid_id' });
+    }
+
+    const bodySchema = z.object({
+      scopes: z.array(z.enum(ALLOWED_SCOPES as [string, ...string[]])).min(1)
+    });
+
+    const parsed = bodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'validation_failed',
+        details: parsed.error.format(),
+        allowed_scopes: ALLOWED_SCOPES
+      });
+    }
+
+    const { scopes } = parsed.data;
+
+    // Check if key exists and is not revoked
+    const keyRows = await QApiKeys.getApiKeyForScopeUpdate(id);
+    const key = keyRows[0];
+
+    if (!key) {
+      return res.status(404).json({ error: 'api_key_not_found' });
+    }
+
+    if (key.revoked_at) {
+      return res.status(400).json({ error: 'cannot_update_revoked_key' });
+    }
+
+    const previousScopes = JSON.parse(key.scopes);
+
+    await QApiKeys.updateApiKeyScopes({ id, scopes: JSON.stringify(scopes) });
+
+    await audit({
+      actorId: String(user.id),
+      action: 'api_key.update_scopes',
+      resourceType: 'api_key',
+      resourceId: String(id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id, apiKeyName: key.name, previousScopes, newScopes: scopes },
+    });
+    return res.json({
+      ok: true,
+      message: `Scopes updated for API key "${key.name}"`,
+      scopes
+    });
+  } catch (err) {
+    logger.error('Update API key scopes failed', { err, userId: req.user?.id, apiKeyId: req.params.id, path: req.path });
+    return res.status(500).json({ error: 'update_api_key_scopes_failed' });
+  }
+});
+
 // PATCH /admin/api-keys/:id/revoke - Revoke an API key
 router.patch('/api-keys/:id/revoke', requireAuth, async (req, res) => {
   try {

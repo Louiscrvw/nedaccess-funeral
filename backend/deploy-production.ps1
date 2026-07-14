@@ -1,3 +1,9 @@
+param(
+  # Migrations are SKIPPED by default. Pass -RunMigrations to run pending
+  # OPS/LOGS database migrations as part of this deploy.
+  [switch]$RunMigrations
+)
+
 # --- Production Config ---
 $ServerIP    = "102.218.213.62"           # Production server IP
 $SshUser     = "nedaccessprodww1"
@@ -14,10 +20,23 @@ Set-Location $ScriptDir
 # --- Safety Guard (Production) ---
 Write-Host "⚠️  You are about to deploy BACKEND to PRODUCTION." -ForegroundColor Yellow
 Write-Host "    Target: $SshUser@$ServerIP" -ForegroundColor Yellow
+if ($RunMigrations) {
+  Write-Host "    Migrations: WILL RUN (OPS + LOGS)" -ForegroundColor Red
+} else {
+  Write-Host "    Migrations: SKIPPED (pass -RunMigrations to run them)" -ForegroundColor Yellow
+}
 $confirm = Read-Host "Type DEPLOY-PROD to continue (anything else will abort)"
 if ($confirm -ne "DEPLOY-PROD") {
   Write-Host "Aborted." -ForegroundColor Red
   exit 1
+}
+
+if ($RunMigrations) {
+  $migrateConfirm = Read-Host "Type RUN-MIGRATIONS to confirm running database migrations (anything else will abort)"
+  if ($migrateConfirm -ne "RUN-MIGRATIONS") {
+    Write-Host "Aborted." -ForegroundColor Red
+    exit 1
+  }
 }
 
 # --- build (CI on your PC) ---
@@ -110,21 +129,26 @@ if [ ! -d "node_modules" ]; then
   echo "[REMOTE] ERROR: node_modules not found after install" >&2
   exit 1
 fi
-echo "[REMOTE] Running OPS database migrations"
-if [ -f "dist/config/typeorm.ops.js" ]; then
-  NODE_ENV=production node node_modules/.bin/typeorm migration:run -d dist/config/typeorm.ops.js || {
-    echo "[REMOTE] OPS migration failed or no pending migrations (non-fatal)"
-  }
+RUN_MIGRATIONS="${RUN_MIGRATIONS:-false}"
+if [ "$RUN_MIGRATIONS" = "true" ]; then
+  echo "[REMOTE] Running OPS database migrations"
+  if [ -f "dist/config/typeorm.ops.js" ]; then
+    NODE_ENV=production node node_modules/.bin/typeorm migration:run -d dist/config/typeorm.ops.js || {
+      echo "[REMOTE] OPS migration failed or no pending migrations (non-fatal)"
+    }
+  else
+    echo "[REMOTE] TypeORM OPS config not found, skipping OPS migrations"
+  fi
+  echo "[REMOTE] Running LOGS database migrations"
+  if [ -f "dist/config/typeorm.logs.js" ]; then
+    NODE_ENV=production node node_modules/.bin/typeorm migration:run -d dist/config/typeorm.logs.js || {
+      echo "[REMOTE] LOGS migration failed or no pending migrations (non-fatal)"
+    }
+  else
+    echo "[REMOTE] TypeORM LOGS config not found, skipping LOGS migrations"
+  fi
 else
-  echo "[REMOTE] TypeORM OPS config not found, skipping OPS migrations"
-fi
-echo "[REMOTE] Running LOGS database migrations"
-if [ -f "dist/config/typeorm.logs.js" ]; then
-  NODE_ENV=production node node_modules/.bin/typeorm migration:run -d dist/config/typeorm.logs.js || {
-    echo "[REMOTE] LOGS migration failed or no pending migrations (non-fatal)"
-  }
-else
-  echo "[REMOTE] TypeORM LOGS config not found, skipping LOGS migrations"
+  echo "[REMOTE] Skipping database migrations (RUN_MIGRATIONS not set — pass -RunMigrations to the deploy script to run them)"
 fi
 echo "[REMOTE] Syncing form dropdown values"
 node dist/scripts/loadAllProductsAndDropdowns.js || {
@@ -171,5 +195,6 @@ echo "[REMOTE] PRODUCTION deploy finished successfully at $(date -Is)"
 $remoteScriptLF = $remoteScript -replace "`r`n", "`n"
 [System.IO.File]::WriteAllText($tempScript, $remoteScriptLF, [System.Text.UTF8Encoding]::new($false))
 scp -i $SshKeyPath -P $SshPort -o StrictHostKeyChecking=no $tempScript "$SshUser@$ServerIP`:/tmp/deploy-production.sh"
-& $sshExe @sshArgs "chmod +x /tmp/deploy-production.sh && /tmp/deploy-production.sh"
+$migrationsFlag = if ($RunMigrations) { "true" } else { "false" }
+& $sshExe @sshArgs "chmod +x /tmp/deploy-production.sh && RUN_MIGRATIONS=$migrationsFlag /tmp/deploy-production.sh"
 Remove-Item $tempScript -Force

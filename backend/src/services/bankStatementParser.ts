@@ -308,6 +308,50 @@ export function validateStatementPeriod(
 }
 
 /**
+ * Filter out months that are not fully covered by the statement period.
+ *
+ * A month is considered partial when the statement ends before the last calendar
+ * day of that month.  The statement end date is the latest transaction date across
+ * ALL transactions (not just credits).  Partial months typically appear at the end
+ * of the statement when a customer uploads mid-month (e.g. July 11 — July is
+ * still running, so there may be no salary credit yet, and including it would
+ * skew the average downward).
+ *
+ * Returns:
+ *   complete  — months with full data; use these for the income average
+ *   partial   — months to exclude from the average (surfaced as INFO flags)
+ */
+export function filterIncompleteMonths(
+  largestCredits: MonthlyCredit[],
+  allTransactions: BankStatementTransaction[],
+): { complete: MonthlyCredit[]; partial: MonthlyCredit[] } {
+  if (largestCredits.length === 0 || allTransactions.length === 0) {
+    return { complete: largestCredits, partial: [] };
+  }
+
+  const statementEndDate = new Date(Math.max(...allTransactions.map(t => t.date.getTime())));
+
+  const complete: MonthlyCredit[] = [];
+  const partial: MonthlyCredit[] = [];
+
+  for (const credit of largestCredits) {
+    const [yearStr, monthStr] = credit.month.split('-');
+    const year  = parseInt(yearStr  ?? '2000', 10);
+    const month = parseInt(monthStr ?? '1',    10) - 1; // 0-indexed
+    // Last calendar day of this month: day 0 of next month
+    const lastDayOfMonth = new Date(year, month + 1, 0);
+
+    if (statementEndDate < lastDayOfMonth) {
+      partial.push(credit);
+    } else {
+      complete.push(credit);
+    }
+  }
+
+  return { complete, partial };
+}
+
+/**
  * Validate statement recency - ensures statements are not too old
  * Checks that the latest transaction is within the last 3 months
  */
@@ -348,6 +392,7 @@ export function parseBankStatementForVerification(
   largestCreditsPerMonth: MonthlyCredit[];
   averageIncome: number;
   outlierMonths?: MonthlyCredit[];
+  partialMonths?: MonthlyCredit[];
 } {
   // Parse transactions
   const { bankType, transactions } = parseTransactionsAuto(tableBlocks, bankNameHint, queryResults);
@@ -358,8 +403,12 @@ export function parseBankStatementForVerification(
   // Group by month
   const creditsByMonth = groupCreditsByMonth(credits);
   
-  // Find largest per month
-  const largestCreditsPerMonth = findLargestCreditPerMonth(creditsByMonth);
+  // Find largest per month (all months, including partial)
+  const allMonthlyCredits = findLargestCreditPerMonth(creditsByMonth);
+
+  // Remove partial months (month not yet ended when statement was cut) from averaging
+  const { complete: largestCreditsPerMonth, partial: partialMonths } =
+    filterIncompleteMonths(allMonthlyCredits, transactions);
   
   // Calculate weighted average (handles outliers like bonuses)
   const { average: averageIncome, outliers } = calculateAverageIncome(largestCreditsPerMonth, true);
@@ -371,7 +420,8 @@ export function parseBankStatementForVerification(
     creditsByMonth,
     largestCreditsPerMonth,
     averageIncome,
-    ...(outliers ? { outlierMonths: outliers } : {}),
+    ...(outliers      ? { outlierMonths: outliers }         : {}),
+    ...(partialMonths?.length ? { partialMonths }           : {}),
   };
 }
 

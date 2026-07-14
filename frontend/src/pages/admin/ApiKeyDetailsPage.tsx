@@ -5,11 +5,15 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControl,
+  FormControlLabel,
+  FormGroup,
   Paper,
   Stack,
   TextField,
@@ -27,11 +31,13 @@ import {
   Cancel as RevokedIcon,
   Schedule as ExpiredIcon,
   RemoveCircleOutline as InactiveIcon,
+  Edit as EditIcon,
 } from '@mui/icons-material';
 import { AdminApi } from '../../lib/api';
 import { formatDistanceToNow } from 'date-fns';
 import { formatDateTimeDMY } from '../../lib/date';
 import AdminLayout from '../../components/AdminLayout';
+import { AVAILABLE_SCOPES } from './ApiKeysPage';
 
 interface ApiKey {
   id: string;
@@ -97,8 +103,11 @@ export default function ApiKeyDetailsPage() {
   const [revokeModalOpen, setRevokeModalOpen] = useState(false);
   const [deactivateModalOpen, setDeactivateModalOpen] = useState(false);
   const [activateModalOpen, setActivateModalOpen] = useState(false);
+  const [editScopesModalOpen, setEditScopesModalOpen] = useState(false);
   
   const [revokeReason, setRevokeReason] = useState('');
+  const [editedScopes, setEditedScopes] = useState<string[]>([]);
+  const [savingScopes, setSavingScopes] = useState(false);
   
   // Toast
   const [toast, setToast] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({
@@ -177,6 +186,29 @@ export default function ApiKeyDetailsPage() {
     }
   };
 
+  const openEditScopesModal = () => {
+    if (!key) return;
+    setEditedScopes(key.scopes);
+    setEditScopesModalOpen(true);
+  };
+
+  const handleSaveScopes = async () => {
+    if (!key || editedScopes.length === 0) return;
+
+    try {
+      setSavingScopes(true);
+      await AdminApi.updateApiKeyScopes(key.id, { scopes: editedScopes });
+      showToast('Scopes updated successfully');
+      setEditScopesModalOpen(false);
+      loadKey();
+    } catch (error: any) {
+      showToast('Failed to update scopes', 'error');
+      console.error('Failed to update scopes:', error);
+    } finally {
+      setSavingScopes(false);
+    }
+  };
+
   if (loading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 400 }}>
@@ -248,9 +280,20 @@ export default function ApiKeyDetailsPage() {
               </Box>
 
               <Box>
-                <Typography variant="caption" color="text.secondary">
-                  Scopes
-                </Typography>
+                <Stack direction="row" alignItems="center" justifyContent="space-between">
+                  <Typography variant="caption" color="text.secondary">
+                    Scopes
+                  </Typography>
+                  {!key.isRevoked && (
+                    <Button
+                      size="small"
+                      startIcon={<EditIcon fontSize="small" />}
+                      onClick={openEditScopesModal}
+                    >
+                      Edit
+                    </Button>
+                  )}
+                </Stack>
                 <Stack direction="row" spacing={0.5} flexWrap="wrap" gap={0.5} sx={{ mt: 0.5 }}>
                   {key.scopes.map((scope) => (
                     <Chip key={scope} label={scope} size="small" variant="outlined" />
@@ -368,6 +411,51 @@ export default function ApiKeyDetailsPage() {
           </CardContent>
         </Card>
       </Stack>
+
+      {/* Edit Scopes Modal */}
+      <Dialog open={editScopesModalOpen} onClose={() => setEditScopesModalOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Edit Scopes</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Typography variant="body2" color="text.secondary">
+              Changes take effect immediately. The key value itself does not change, so the partner does
+              not need to update anything on their end.
+            </Typography>
+            <FormControl component="fieldset">
+              <FormGroup>
+                {AVAILABLE_SCOPES.map((scope) => (
+                  <FormControlLabel
+                    key={scope.value}
+                    control={
+                      <Checkbox
+                        checked={editedScopes.includes(scope.value)}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setEditedScopes([...editedScopes, scope.value]);
+                          } else {
+                            setEditedScopes(editedScopes.filter((s) => s !== scope.value));
+                          }
+                        }}
+                      />
+                    }
+                    label={scope.label}
+                  />
+                ))}
+              </FormGroup>
+            </FormControl>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEditScopesModalOpen(false)}>Cancel</Button>
+          <Button
+            onClick={handleSaveScopes}
+            variant="contained"
+            disabled={editedScopes.length === 0 || savingScopes}
+          >
+            {savingScopes ? 'Saving...' : 'Save Scopes'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Revoke Confirmation Modal */}
       <Dialog open={revokeModalOpen} onClose={() => setRevokeModalOpen(false)} maxWidth="sm" fullWidth>
