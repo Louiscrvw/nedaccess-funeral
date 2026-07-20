@@ -56,6 +56,15 @@ export class IncomeVerification {
   @Column({ type: 'nvarchar', length: 'MAX', nullable: true })
   all_transactions!: string | null;
 
+  @Column({ type: 'int', nullable: true, default: 0 })
+  unpaid_debit_order_count!: number | null;
+
+  @Column({ type: 'nvarchar', length: 'MAX', nullable: true })
+  unpaid_debit_orders!: string | null;
+
+  @Column({ type: 'nvarchar', length: 'MAX', nullable: true })
+  calculation_metadata!: string | null;
+
   @Column({ type: 'nvarchar', length: 'MAX', nullable: true })
   review_notes!: string | null;
 

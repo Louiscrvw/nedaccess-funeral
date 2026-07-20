@@ -23,6 +23,8 @@ export interface IncomeVerificationRow {
   extracted_name: string | null;
   status: string;
   flags: string | null;
+  unpaid_debit_order_count: number | null;
+  unpaid_debit_orders: string | null;
   review_notes: string | null;
   reviewed_by: number | null;
   reviewed_at: Date | null;
@@ -365,6 +367,7 @@ export async function getApplicationDataForVerification(applicationId: number): 
 		`SELECT 
 		   aa_income.field_value as declared_income,
 		   aa_income_type.field_value as income_type,
+		   aa_stream_count.field_value as income_stream_count,
 		   aa_account.field_value as account_number,
 		   i.first_name,
 		   i.last_name
@@ -373,6 +376,8 @@ export async function getApplicationDataForVerification(applicationId: number): 
 		   AND aa_income.field_key = 'income.net_salary'
 		 LEFT JOIN application_answers aa_income_type ON aa_income_type.application_id = a.id 
 		   AND aa_income_type.field_key = 'income.income_type'
+		 LEFT JOIN application_answers aa_stream_count ON aa_stream_count.application_id = a.id 
+		   AND aa_stream_count.field_key = 'income.income_stream_count'
 		 LEFT JOIN application_answers aa_account ON aa_account.application_id = a.id 
 		   AND aa_account.field_key = 'bank.account_number'
 		 LEFT JOIN identities i ON i.user_id = a.user_id
@@ -436,30 +441,38 @@ export async function updateIncomeVerification(
 		flags: string;
 		rawTableData: string | null;
 		allTransactions: string;
+		unpaidDebitOrderCount?: number;
+		unpaidDebitOrders?: string;
+		calculationMetadata?: string | null;
 	}
 ): Promise<void> {
 	await runQuery<any>(
 		`UPDATE income_verifications SET
-		   income_type        = @0,
-		   declared_income    = @1,
-		   extracted_average  = @2,
-		   variance_percent   = @3,
-		   monthly_credits    = @4,
-		   detected_bank      = @5,
-		   name_match_status  = @6,
-		   declared_name      = @7,
-		   extracted_name     = @8,
-		   status             = @9,
-		   flags              = @10,
-		   raw_table_data     = @11,
-		   all_transactions   = @12,
-		   updated_at         = GETUTCDATE()
-		 WHERE id = @13`,
+		   income_type               = @0,
+		   declared_income           = @1,
+		   extracted_average         = @2,
+		   variance_percent          = @3,
+		   monthly_credits           = @4,
+		   detected_bank             = @5,
+		   name_match_status         = @6,
+		   declared_name             = @7,
+		   extracted_name            = @8,
+		   status                    = @9,
+		   flags                     = @10,
+		   raw_table_data            = @11,
+		   all_transactions          = @12,
+		   unpaid_debit_order_count  = @13,
+		   unpaid_debit_orders       = @14,
+		   calculation_metadata      = @15,
+		   updated_at                = GETUTCDATE()
+		 WHERE id = @16`,
 		[
 			data.incomeType, data.declaredIncome, data.extractedAverage,
 			data.variancePercent, data.monthlyCredits, data.detectedBank,
 			data.nameMatchStatus, data.declaredName, data.extractedName,
-			data.status, data.flags, data.rawTableData, data.allTransactions, id,
+			data.status, data.flags, data.rawTableData, data.allTransactions,
+			data.unpaidDebitOrderCount ?? 0, data.unpaidDebitOrders ?? '[]',
+			data.calculationMetadata ?? null, id,
 		]
 	);
 }
@@ -484,19 +497,25 @@ export async function insertIncomeVerification(
 		flags: string;
 		rawTableData: string | null;
 		allTransactions: string;
+		unpaidDebitOrderCount?: number;
+		unpaidDebitOrders?: string;
+		calculationMetadata?: string | null;
 	}
 ): Promise<any[]> {
 	return runQuery<any[]>(
 		`INSERT INTO income_verifications (
 		   application_id, document_ocr_id, income_type, declared_income, extracted_average,
 		   variance_percent, monthly_credits, detected_bank, name_match_status, declared_name,
-		   extracted_name, status, flags, raw_table_data, all_transactions, created_at, updated_at
+		   extracted_name, status, flags, raw_table_data, all_transactions,
+		   unpaid_debit_order_count, unpaid_debit_orders, calculation_metadata,
+		   created_at, updated_at
 		 ) OUTPUT INSERTED.id
-		 VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, @14, GETUTCDATE(), GETUTCDATE())`,
+		 VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, @14, @15, @16, @17, GETUTCDATE(), GETUTCDATE())`,
 		[
 			applicationId, documentOcrId, data.incomeType, data.declaredIncome, data.extractedAverage,
 			data.variancePercent, data.monthlyCredits, data.detectedBank, data.nameMatchStatus,
 			data.declaredName, data.extractedName, data.status, data.flags, data.rawTableData, data.allTransactions,
+			data.unpaidDebitOrderCount ?? 0, data.unpaidDebitOrders ?? '[]', data.calculationMetadata ?? null,
 		]
 	);
 }
@@ -524,6 +543,9 @@ export async function getTransactionData(
   detectedBank: string;
   extractedAverage: number;
   declaredIncome: number;
+  unpaidDebitOrderCount: number;
+  unpaidDebitOrders: Array<{ date: string; description: string; month: string }>;
+  calculationMetadata: any | null;
 }[]> {
   const params: SqlParams = [verificationId];
   const scope = buildProductScopeClause(authorizedProductIds, params.length);
@@ -538,6 +560,9 @@ export async function getTransactionData(
       iv.declared_income,
       iv.detected_bank,
       iv.document_ocr_id,
+      iv.unpaid_debit_order_count,
+      iv.unpaid_debit_orders,
+      iv.calculation_metadata,
       ocr.features
     FROM income_verifications iv
     LEFT JOIN applications a ON a.id = iv.application_id
@@ -580,7 +605,10 @@ export async function getTransactionData(
     monthlyCredits: row.monthly_credits ? JSON.parse(row.monthly_credits) : [],
     detectedBank: row.detected_bank || 'unknown',
     extractedAverage: row.extracted_average || 0,
-    declaredIncome: row.declared_income || 0
+    declaredIncome: row.declared_income || 0,
+    unpaidDebitOrderCount: row.unpaid_debit_order_count ?? 0,
+    unpaidDebitOrders: row.unpaid_debit_orders ? JSON.parse(row.unpaid_debit_orders) : [],
+    calculationMetadata: row.calculation_metadata ? JSON.parse(row.calculation_metadata) : null,
   }];
 }
 

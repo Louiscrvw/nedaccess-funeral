@@ -73,6 +73,8 @@ router.get('/admin/income-verifications', requireAuth, requireIncomeVerification
       nameMatchStatus: row.name_match_status,
       status: row.status,
       flags: row.flags ? JSON.parse(row.flags) : [],
+      unpaidDebitOrderCount: row.unpaid_debit_order_count ?? 0,
+      unpaidDebitOrders: row.unpaid_debit_orders ? JSON.parse(row.unpaid_debit_orders) : [],
       reviewNotes: row.review_notes,
       reviewedBy: row.reviewed_by,
       reviewedAt: row.reviewed_at,
@@ -186,6 +188,8 @@ router.get('/admin/income-verifications/:id', requireAuth, requireIncomeVerifica
         extractedName: row.extracted_name,
         status: row.status,
         flags: row.flags ? JSON.parse(row.flags) : [],
+        unpaidDebitOrderCount: row.unpaid_debit_order_count ?? 0,
+        unpaidDebitOrders: row.unpaid_debit_orders ? JSON.parse(row.unpaid_debit_orders) : [],
         reviewNotes: row.review_notes,
         reviewedBy: row.reviewed_by,
         reviewedAt: row.reviewed_at,
@@ -337,6 +341,8 @@ router.get('/admin/applications/:applicationId/income-verification', requireAuth
         extractedName: row.extracted_name,
         status: row.status,
         flags: row.flags ? JSON.parse(row.flags) : [],
+        unpaidDebitOrderCount: row.unpaid_debit_order_count ?? 0,
+        unpaidDebitOrders: row.unpaid_debit_orders ? JSON.parse(row.unpaid_debit_orders) : [],
         reviewNotes: row.review_notes,
         reviewedBy: row.reviewed_by,
         reviewedAt: row.reviewed_at,
@@ -425,7 +431,13 @@ router.get('/admin/income-verifications/:id/transactions', requireAuth, requireI
     
     const credits = allTransactions.filter((t: any) => t.type === 'credit');
     const debits = allTransactions.filter((t: any) => t.type === 'debit');
-    
+
+    // calculation_metadata (added 2026-07-19) carries the true per-month weight/exclusion
+    // trace from the two-tier outlier scheme. Older records saved before this column
+    // existed won't have it — fall back to the legacy (potentially misleading, since it
+    // can't express hard-exclusion) simple sum/count view in that case.
+    const hasDetailedBreakdown = !!data.calculationMetadata?.streams?.length;
+
     const calculationBreakdown = {
       bankDetected: data.detectedBank,
       totalTransactions: allTransactions.length,
@@ -433,6 +445,10 @@ router.get('/admin/income-verifications/:id/transactions', requireAuth, requireI
       totalDebits: debits.length,
       monthsFound: monthlyCredits.length,
       largestPerMonth: monthlyCredits,
+      hasDetailedBreakdown,
+      streams: hasDetailedBreakdown ? data.calculationMetadata.streams : undefined,
+      payCycleConfig: hasDetailedBreakdown ? data.calculationMetadata.payCycleConfig : undefined,
+      outlierConfig: hasDetailedBreakdown ? data.calculationMetadata.outlierConfig : undefined,
       averageCalculation: {
         sum: monthlyCredits.reduce((s: number, c: any) => s + (c.amount || 0), 0),
         count: monthlyCredits.length,
@@ -454,7 +470,9 @@ router.get('/admin/income-verifications/:id/transactions', requireAuth, requireI
       allTransactions,
       monthlyCredits: data.monthlyCredits,
       calculationBreakdown,
-      detectedBank: data.detectedBank
+      detectedBank: data.detectedBank,
+      unpaidDebitOrderCount: data.unpaidDebitOrderCount,
+      unpaidDebitOrders: data.unpaidDebitOrders,
     });
   } catch (err) {
     logger.error('Failed to get transaction data', { err, userId: req.user?.id, path: req.path });

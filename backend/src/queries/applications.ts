@@ -1523,6 +1523,8 @@ export async function getApplicationFullWithIdentity(applicationId: number) {
 			-- Identity data
 			i.first_name, i.last_name, i.middle_name, i.id_number, i.id_type,
 			i.date_of_birth, i.sex, i.nationality, i.title,
+			i.marital_status, i.married_in_community_of_property,
+			i.spouse_first_name, i.spouse_last_name, i.spouse_id_number,
 			CONVERT(VARCHAR(33), i.created_at, 127) as identity_created_at,
 			i.kyc_session_id,
 			-- KYC Session data

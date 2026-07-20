@@ -74,7 +74,12 @@ async function fetchApplicantProfile(applicationId: number) {
     date_of_birth: appRow.date_of_birth,
     sex: appRow.sex,
     nationality: appRow.nationality,
-    title: appRow.title
+    title: appRow.title,
+    marital_status: appRow.marital_status,
+    married_in_community_of_property: appRow.married_in_community_of_property,
+    spouse_first_name: appRow.spouse_first_name,
+    spouse_last_name: appRow.spouse_last_name,
+    spouse_id_number: appRow.spouse_id_number,
   } : null;
   
   // Build contact object — mobile_number falls back to contact_details if users.cell_phone is empty
@@ -744,6 +749,413 @@ function buildVafContext(
   };
 }
 
+// Asset type enum values from dropdown_values.json (asset_type category)
+const ASSET_TYPE_LABELS: Record<string, string> = {
+  CREDIT_CARD: 'Credit Card',
+  FIXED_PROPERTY: 'Fixed Property',
+  INVESTMENT: 'Investments or Shares',
+  LIFE_INSURANCE: 'Life Insurance',
+  OTHER_LOANS: 'Other Accounts or Loans',
+  BANK_BALANCE: 'Positive Bank Balance',
+  VEHICLE: 'Vehicle',
+};
+
+// Types that carry a market value field (shown in Assets table)
+const ASSET_TYPES_WITH_VALUE = new Set(['FIXED_PROPERTY', 'INVESTMENT', 'BANK_BALANCE', 'VEHICLE', 'LIFE_INSURANCE']);
+// Types that carry outstanding_balance + monthly_repayments (shown in Liabilities table)
+const ASSET_TYPES_WITH_LIABILITY = new Set(['CREDIT_CARD', 'FIXED_PROPERTY', 'OTHER_LOANS', 'VEHICLE']);
+
+/**
+ * Build a description string for an asset item based on its type.
+ */
+function buildAssetDescription(item: Record<string, any>): string {
+  const type = item.type || '';
+  switch (type) {
+    case 'VEHICLE': {
+      return [item.vehicle_year, item.vehicle_make, item.vehicle_model].filter(Boolean).join(' ');
+    }
+    case 'FIXED_PROPERTY': {
+      const parts = [
+        item.property_complex,
+        item.property_address,
+        item.property_city,
+      ].filter(Boolean);
+      return parts.join(', ');
+    }
+    case 'INVESTMENT': {
+      return [item.investment_institution, item.investment_type].filter(Boolean).join(' - ');
+    }
+    case 'BANK_BALANCE': {
+      return [item.bank_name, item.bank_account_description].filter(Boolean).join(' - ');
+    }
+    case 'LIFE_INSURANCE': {
+      return item.insurance_provider || '';
+    }
+    case 'CREDIT_CARD': {
+      return item.cc_supplier || '';
+    }
+    case 'OTHER_LOANS': {
+      return item.other_loans_description || '';
+    }
+    default:
+      return '';
+  }
+}
+
+/**
+ * Compute the Personal Income Statement and Balance Sheet Summary for the
+ * personal_loan signature document. Reads directly from CollectedData so
+ * we can work with the raw numeric values before currency formatting.
+ */
+function computePersonalLoanFinancialSummary(
+  formData: CollectedData,
+  formatCurrency: (v: string | number | null | undefined) => string
+): { income_summary: Record<string, string>; balance_summary: Record<string, string> } {
+  const scalars = (formData?.scalars || {}) as Record<string, any>;
+  const assetItems = (formData?.sections?.assets || []) as Record<string, any>[];
+
+  const toNum = (v: any): number => {
+    if (v == null || v === '') return 0;
+    const n = typeof v === 'string' ? parseFloat(v) : Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const scalar = (key: string) => toNum(scalars[key]);
+
+  // --- Income ---
+  const grossIncome =
+    scalar('income.gross_monthly_salary') +
+    scalar('income.permanent_allowances') +
+    scalar('income.pension_or_retirement_annuities') +
+    scalar('income.thirteenth_cheque_bonus') +
+    scalar('income.disability_grant') +
+    scalar('income.overtime_and_non_recurring_income') +
+    scalar('income.commission_six_months_average') +
+    scalar('income.maintenance') +
+    scalar('income.rental_income') +
+    scalar('income.other_income');
+
+  // --- Payslip deductions ---
+  const payslipDeductions =
+    scalar('payslip.taxation') +
+    scalar('payslip.union_fees') +
+    scalar('payslip.pension_provident') +
+    scalar('payslip.medical_aid') +
+    scalar('payslip.assurance') +
+    scalar('payslip.payslip_admin_orders') +
+    scalar('payslip.garnishee_orders') +
+    scalar('payslip.housing_deductions') +
+    scalar('payslip.vehicle_deductions') +
+    scalar('payslip.non_current_month_deductions') +
+    scalar('payslip.other_deductions');
+
+  // --- Household expenses ---
+  const householdExpenses =
+    scalar('household_expenses.accommodation_rent') +
+    scalar('household_expenses.transport') +
+    scalar('household_expenses.food_groceries') +
+    scalar('household_expenses.education') +
+    scalar('household_expenses.medical_expenses') +
+    scalar('household_expenses.water_and_electricity') +
+    scalar('household_expenses.maintenance_expense') +
+    scalar('household_expenses.insurance_premiums') +
+    scalar('household_expenses.bank_fees_and_overdraft_interest_costs') +
+    scalar('household_expenses.other_household_expenses');
+
+  // --- Debt repayments ---
+  let debtRepayments =
+    scalar('other_debt_obligations.overdraft_monthly_payment') +
+    scalar('other_debt_obligations.personal_loan_monthly_instalment') +
+    scalar('other_debt_obligations.retail_credit_monthly_payment');
+
+  // Add monthly repayments from asset repeater items that carry liabilities
+  for (const item of assetItems) {
+    if (ASSET_TYPES_WITH_LIABILITY.has(item.type || '')) {
+      debtRepayments += toNum(item.monthly_repayments);
+    }
+  }
+
+  const grossExpenses = payslipDeductions + householdExpenses + debtRepayments;
+  const netSurplus = grossIncome - grossExpenses;
+
+  // --- Balance sheet: assets ---
+  let totalAssetsValue = 0;
+  for (const item of assetItems) {
+    if (ASSET_TYPES_WITH_VALUE.has(item.type || '')) {
+      const val = item.type === 'LIFE_INSURANCE'
+        ? toNum(item.insurance_surrender_value)
+        : toNum(item.market_value);
+      totalAssetsValue += val;
+    }
+  }
+
+  // --- Balance sheet: liabilities ---
+  let totalLiabilities =
+    scalar('other_debt_obligations.overdraft_value') +
+    scalar('other_debt_obligations.personal_loan_value') +
+    scalar('other_debt_obligations.retail_credit_value');
+
+  for (const item of assetItems) {
+    if (ASSET_TYPES_WITH_LIABILITY.has(item.type || '')) {
+      totalLiabilities += toNum(item.outstanding_balance);
+    }
+  }
+
+  const netWorth = totalAssetsValue - totalLiabilities;
+
+  return {
+    income_summary: {
+      gross_income: formatCurrency(grossIncome),
+      gross_expenses: formatCurrency(grossExpenses),
+      net_surplus: formatCurrency(netSurplus),
+    },
+    balance_summary: {
+      total_assets: formatCurrency(totalAssetsValue),
+      total_liabilities: formatCurrency(totalLiabilities),
+      net_worth: formatCurrency(netWorth),
+    },
+  };
+}
+
+/**
+ * Build the personal_loan-specific Mustache context. Unlike the generic
+ * applicant-flattened approach, the personal_loan template addresses each
+ * section by its own namespace (loan_details.*, income.*, etc.) so we
+ * reconstruct them from formData.scalars rather than relying on flattenedData.
+ */
+function buildPersonalLoanContext(
+  formData: CollectedData,
+  applicantProfile: any,
+  formatCurrency: (v: string | number | null | undefined) => string
+): Record<string, any> {
+  const scalars = (formData?.scalars || {}) as Record<string, any>;
+  const assetItems = (formData?.sections?.assets || []) as Record<string, any>[];
+
+  // Reconstruct a non-repeater section object from scalars using dot-notation keys.
+  const getSection = (prefix: string): Record<string, any> => {
+    const result: Record<string, any> = {};
+    const dotPrefix = prefix + '.';
+    for (const [k, v] of Object.entries(scalars)) {
+      if (k.startsWith(dotPrefix)) {
+        result[k.slice(dotPrefix.length)] = v;
+      }
+    }
+    return result;
+  };
+
+  const toStr = (v: any): string => (v == null ? '' : String(v));
+
+  // Format a currency field (already formatted by formatCurrency or pass through if empty)
+  const fc = (key: string) => {
+    const v = scalars[key];
+    return v != null && v !== '' ? formatCurrency(v) : '';
+  };
+
+  // Boolean section fields that should render as "Yes"/"No" text
+  const boolToStr = (v: any): string => {
+    if (v === true || v === 'true' || v === 1 || v === '1') return 'Yes';
+    if (v === false || v === 'false' || v === 0 || v === '0') return 'No';
+    return toStr(v);
+  };
+
+  const loanDetailsRaw = getSection('loan_details');
+  const assetDetailsRaw = getSection('asset_details');
+  const employmentRaw = getSection('employment');
+  const incomeRaw = getSection('income');
+  const payslipRaw = getSection('payslip');
+  const householdRaw = getSection('household_expenses');
+  const bankRaw = getSection('bank');
+  const otherDebtRaw = getSection('other_debt_obligations');
+  const consentRaw = getSection('consent');
+
+  // --- loan_details ---
+  const loanDetails = {
+    nedbank_reference_number: toStr(loanDetailsRaw.nedbank_reference_number),
+    loan_amount: toStr(loanDetailsRaw.loan_amount), // bare number; template prepends "N$ " literally
+    loan_term_in_months: toStr(loanDetailsRaw.loan_term_in_months), // bare value; template appends " month term"
+    loan_purpose: toStr(loanDetailsRaw.loan_purpose),
+    cover_type: toStr(loanDetailsRaw.cover_type),
+    is_asset_purchase: !!(loanDetailsRaw.is_asset_purchase === true || loanDetailsRaw.is_asset_purchase === 'true'),
+  };
+
+  // --- asset_details ---
+  const assetDetails = {
+    asset_year: toStr(assetDetailsRaw.asset_year),
+    asset_make: toStr(assetDetailsRaw.asset_make),
+    asset_model: toStr(assetDetailsRaw.asset_model),
+    asset_body: toStr(assetDetailsRaw.asset_body),
+    asset_vendor: toStr(assetDetailsRaw.asset_vendor),
+    asset_quote_reference: toStr(assetDetailsRaw.asset_quote_reference),
+  };
+
+  // --- employment ---
+  const employment = {
+    employment_type: toStr(employmentRaw.employment_type),
+    occupation: toStr(employmentRaw.occupation),
+    present_employer: toStr(employmentRaw.present_employer),
+    employment_industry: toStr(employmentRaw.employment_industry),
+    employed_since_month: toStr(employmentRaw.employed_since_month),
+    employed_since_year: toStr(employmentRaw.employed_since_year),
+    work_contact_number_code: toStr(employmentRaw.work_contact_number_code),
+    work_contact_number: toStr(employmentRaw.work_contact_number),
+    work_contact_email: toStr(employmentRaw.work_contact_email),
+    work_physical_address: toStr(employmentRaw.work_physical_address),
+  };
+
+  // --- income (all currency-formatted) ---
+  const income = {
+    gross_monthly_salary: fc('income.gross_monthly_salary'),
+    permanent_allowances: fc('income.permanent_allowances'),
+    pension_or_retirement_annuities: fc('income.pension_or_retirement_annuities'),
+    thirteenth_cheque_bonus: fc('income.thirteenth_cheque_bonus'),
+    disability_grant: fc('income.disability_grant'),
+    overtime_and_non_recurring_income: fc('income.overtime_and_non_recurring_income'),
+    commission_six_months_average: fc('income.commission_six_months_average'),
+    maintenance: fc('income.maintenance'),
+    rental_income: fc('income.rental_income'),
+    other_income: fc('income.other_income'),
+    net_salary: fc('income.net_salary'),
+  };
+
+  // --- payslip deductions (currency-formatted) ---
+  const payslip = {
+    taxation: fc('payslip.taxation'),
+    union_fees: fc('payslip.union_fees'),
+    pension_provident: fc('payslip.pension_provident'),
+    medical_aid: fc('payslip.medical_aid'),
+    assurance: fc('payslip.assurance'),
+    payslip_admin_orders: fc('payslip.payslip_admin_orders'),
+    garnishee_orders: fc('payslip.garnishee_orders'),
+    housing_deductions: fc('payslip.housing_deductions'),
+    vehicle_deductions: fc('payslip.vehicle_deductions'),
+    non_current_month_deductions: fc('payslip.non_current_month_deductions'),
+    other_deductions: fc('payslip.other_deductions'),
+  };
+
+  // --- household expenses (currency-formatted) ---
+  const householdExpenses = {
+    accommodation_rent: fc('household_expenses.accommodation_rent'),
+    transport: fc('household_expenses.transport'),
+    food_groceries: fc('household_expenses.food_groceries'),
+    education: fc('household_expenses.education'),
+    medical_expenses: fc('household_expenses.medical_expenses'),
+    water_and_electricity: fc('household_expenses.water_and_electricity'),
+    maintenance_expense: fc('household_expenses.maintenance_expense'),
+    insurance_premiums: fc('household_expenses.insurance_premiums'),
+    bank_fees_and_overdraft_interest_costs: fc('household_expenses.bank_fees_and_overdraft_interest_costs'),
+    other_household_expenses: fc('household_expenses.other_household_expenses'),
+  };
+
+  // --- bank ---
+  const bank = {
+    bank_name: toStr(bankRaw.bank_name),
+    branch: toStr(bankRaw.branch),
+    account_number: toStr(bankRaw.account_number),
+    account_description: toStr(bankRaw.account_description),
+    debit_order_day: toStr(bankRaw.debit_order_day),
+  };
+
+  // --- other debt obligations (currency-formatted values) ---
+  const otherDebt = {
+    overdraft_institution: toStr(otherDebtRaw.overdraft_institution),
+    overdraft_value: fc('other_debt_obligations.overdraft_value'),
+    overdraft_monthly_payment: fc('other_debt_obligations.overdraft_monthly_payment'),
+    personal_loan_institution: toStr(otherDebtRaw.personal_loan_institution),
+    personal_loan_value: fc('other_debt_obligations.personal_loan_value'),
+    personal_loan_monthly_instalment: fc('other_debt_obligations.personal_loan_monthly_instalment'),
+    retail_credit_institution: toStr(otherDebtRaw.retail_credit_institution),
+    retail_credit_value: fc('other_debt_obligations.retail_credit_value'),
+    retail_credit_monthly_payment: fc('other_debt_obligations.retail_credit_monthly_payment'),
+  };
+
+  // --- consent (render as "Yes"/"No") ---
+  const consent = {
+    information_consent: boolToStr(consentRaw.information_consent),
+    credit_bureau_consent: boolToStr(consentRaw.credit_bureau_consent),
+  };
+
+  // --- assets repeater with computed fields ---
+  const toNum = (v: any): number => {
+    if (v == null || v === '') return 0;
+    const n = typeof v === 'string' ? parseFloat(v) : Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const assets = assetItems.map((raw) => {
+    const type = raw.type || '';
+    const hasMarketValue = ASSET_TYPES_WITH_VALUE.has(type);
+    const hasLiability = ASSET_TYPES_WITH_LIABILITY.has(type);
+    const rawMarketValue = type === 'LIFE_INSURANCE'
+      ? toNum(raw.insurance_surrender_value)
+      : toNum(raw.market_value);
+
+    return {
+      type: ASSET_TYPE_LABELS[type] || type,
+      description: buildAssetDescription(raw),
+      market_value: hasMarketValue ? formatCurrency(rawMarketValue) : '',
+      has_market_value: hasMarketValue,
+      outstanding_balance: hasLiability ? formatCurrency(toNum(raw.outstanding_balance)) : '',
+      monthly_repayments: hasLiability ? formatCurrency(toNum(raw.monthly_repayments)) : '',
+      has_outstanding_balance: hasLiability,
+      has_monthly_repayment: hasLiability,
+    };
+  });
+
+  // --- financial summary ---
+  const { income_summary, balance_summary } = computePersonalLoanFinancialSummary(formData, formatCurrency);
+
+  // --- applicant extras from KYC identity ---
+  const identity = applicantProfile?.identity;
+  const contact = applicantProfile?.contact;
+  const residentialAddress = applicantProfile?.addresses?.find((a: any) => a.address_type === 'residential');
+
+  const fullName = [
+    identity?.title,
+    identity?.first_name,
+    identity?.last_name,
+  ].filter(Boolean).join(' ');
+
+  const marriedInCommunity = !!(identity?.married_in_community_of_property);
+
+  const applicantExtras: Record<string, any> = {
+    full_name: fullName,
+    id_number: identity?.id_number || '',
+    date_of_birth: identity?.date_of_birth || '',
+    nationality: identity?.nationality || '',
+    marital_status: identity?.marital_status || '',
+    residential_address: residentialAddress
+      ? [residentialAddress.street_address, residentialAddress.city]
+          .filter(Boolean).join(', ')
+      : '',
+    mobile_number: contact?.mobile_number || '',
+    email_address: contact?.email || '',
+    married_in_community: marriedInCommunity,
+  };
+
+  if (marriedInCommunity) {
+    applicantExtras.spouse = {
+      full_name: [identity?.spouse_first_name, identity?.spouse_last_name].filter(Boolean).join(' '),
+      id_number: identity?.spouse_id_number || '',
+    };
+  }
+
+  return {
+    loan_details: loanDetails,
+    asset_details: assetDetails,
+    employment,
+    income,
+    payslip,
+    household_expenses: householdExpenses,
+    bank,
+    other_debt_obligations: otherDebt,
+    consent,
+    assets,
+    income_summary,
+    balance_summary,
+    _personal_loan_applicant_extras: applicantExtras,
+  };
+}
+
 /**
  * Main entry point: Generate signature documents for an application
  */
@@ -1014,6 +1426,17 @@ export async function generateSignatureDocuments(
           fixed_family_members: fixedFamilyMembers,
           has_fixed_family_members: fixedFamilyMembers.length > 0,
         });
+      }
+
+      // Inject personal_loan context with section namespaces and computed financial data
+      if (productKey === 'personal_loan') {
+        const plContext = buildPersonalLoanContext(formData, applicantProfile, formatCurrency);
+        const { _personal_loan_applicant_extras, ...topLevelSections } = plContext;
+        Object.assign(templateData, topLevelSections);
+        Object.assign(templateData.application, {
+          application_date: new Date().toISOString().split('T')[0],
+        });
+        Object.assign(templateData.applicant, _personal_loan_applicant_extras);
       }
 
       // Debug: Log template data before rendering
@@ -1316,6 +1739,17 @@ export async function previewSignatureDocument(
       fixed_family_members: fixedFamilyMembers,
       has_fixed_family_members: fixedFamilyMembers.length > 0,
     });
+  }
+
+  // Inject personal_loan context with section namespaces and computed financial data
+  if (productKey === 'personal_loan') {
+    const plContext = buildPersonalLoanContext(formData, applicantProfile, formatCurrency);
+    const { _personal_loan_applicant_extras, ...topLevelSections } = plContext;
+    Object.assign(templateData, topLevelSections);
+    Object.assign(templateData.application, {
+      application_date: new Date().toISOString().split('T')[0],
+    });
+    Object.assign(templateData.applicant, _personal_loan_applicant_extras);
   }
 
   // Debug: Log template data before rendering (same as generate function)

@@ -313,6 +313,7 @@ export default function IncomeVerificationsPage() {
                   <TableCell align="right">Variance</TableCell>
                   <TableCell>Status</TableCell>
                   <TableCell>Flags</TableCell>
+                  <TableCell>Unpaid</TableCell>
                   <TableCell align="right">Actions</TableCell>
                 </TableRow>
               </TableHead>
@@ -349,6 +350,17 @@ export default function IncomeVerificationsPage() {
                       {v.flags && v.flags.length > 0 && (
                         <Tooltip title={v.flags.join(', ')}>
                           <Chip label={v.flags.length} size="small" color="warning" />
+                        </Tooltip>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {(v.unpaidDebitOrderCount ?? 0) > 0 && (
+                        <Tooltip title={`${v.unpaidDebitOrderCount} unpaid/dishonored debit order(s) detected`}>
+                          <Chip
+                            label={v.unpaidDebitOrderCount}
+                            size="small"
+                            color={(v.unpaidDebitOrderCount ?? 0) > 3 ? 'error' : 'warning'}
+                          />
                         </Tooltip>
                       )}
                     </TableCell>
@@ -489,6 +501,41 @@ export default function IncomeVerificationsPage() {
                     ) : (
                       <Typography color="success.main" sx={{ mb: 2 }}>
                         No flags
+                      </Typography>
+                    )}
+
+                    <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+                      Unpaid Debit Orders
+                    </Typography>
+                    {detail.unpaidDebitOrders && detail.unpaidDebitOrders.length > 0 ? (
+                      <Stack spacing={1} sx={{ mb: 2 }}>
+                        {(detail.unpaidDebitOrderCount ?? 0) <= 3 && (
+                          <Alert severity="info" sx={{ mb: 1 }}>
+                            {detail.unpaidDebitOrderCount} unpaid order(s) detected — below the threshold of 3 that triggers auto-flagging.
+                          </Alert>
+                        )}
+                        <TableContainer component={Paper} variant="outlined">
+                          <Table size="small">
+                            <TableHead>
+                              <TableRow>
+                                <TableCell>Month</TableCell>
+                                <TableCell>Description</TableCell>
+                              </TableRow>
+                            </TableHead>
+                            <TableBody>
+                              {detail.unpaidDebitOrders.map((u, idx) => (
+                                <TableRow key={idx}>
+                                  <TableCell>{u.month}</TableCell>
+                                  <TableCell>{u.description}</TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </TableContainer>
+                      </Stack>
+                    ) : (
+                      <Typography color="text.secondary" sx={{ mb: 2 }}>
+                        No unpaid debit orders detected
                       </Typography>
                     )}
 

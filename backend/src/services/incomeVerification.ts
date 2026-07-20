@@ -20,6 +20,9 @@ import {
   validateStatementRecency,
   type MonthlyCredit,
   type BankStatementTransaction,
+  type PayCycleConfig,
+  type OutlierConfig,
+  type CalculationMetadata,
 } from './bankStatementParser';
 
 export interface IncomeVerificationResult {
@@ -42,6 +45,7 @@ export interface IncomeVerificationResult {
     count: number;
     transactions: Array<{ date: Date; description: string; month: string }>;
   };
+  calculationMetadata?: CalculationMetadata;
 }
 
 /**
@@ -51,6 +55,7 @@ async function getApplicationData(applicationId: number): Promise<{
   declaredIncome: number;
   declaredName: string;
   incomeType: 'salary' | 'commission';
+  incomeStreamCount: number;
   accountNumber: string;
 } | null> {
   const rows = await QIncomeVerifications.getApplicationDataForVerification(applicationId);
@@ -88,6 +93,21 @@ async function getApplicationData(applicationId: number): Promise<{
   } catch {
     // Default to salary
   }
+
+  // Parse declared income-stream count (stored as JSON string; only meaningful for salaried
+  // applicants — commission earners keep the single-series calculation regardless)
+  let incomeStreamCount = 1;
+  try {
+    const streamCountStr = row.income_stream_count;
+    if (streamCountStr) {
+      const parsed = Number(JSON.parse(streamCountStr));
+      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 3) {
+        incomeStreamCount = parsed;
+      }
+    }
+  } catch {
+    // Default to 1
+  }
   
   // Parse account number (stored as JSON string)
   let accountNumber = '';
@@ -109,6 +129,7 @@ async function getApplicationData(applicationId: number): Promise<{
     declaredIncome,
     declaredName,
     incomeType,
+    incomeStreamCount,
     accountNumber,
   };
 }
@@ -220,8 +241,9 @@ function compareAccountNumbers(
 /**
  * Detect unpaid/dishonored debit orders in transactions
  * Counts unique descriptions per month
+ * Exported so backfill scripts can reuse the exact matching logic.
  */
-function detectUnpaidDebitOrders(transactions: BankStatementTransaction[]): {
+export function detectUnpaidDebitOrders(transactions: BankStatementTransaction[]): {
   count: number;
   transactions: Array<{ date: Date; description: string; month: string }>;
 } {
@@ -298,6 +320,9 @@ async function saveVerificationResult(
     flags: JSON.stringify(result.flags),
     rawTableData: result.rawTableBlocks ? JSON.stringify(result.rawTableBlocks) : null,
     allTransactions: JSON.stringify(result.rawTransactions),
+    unpaidDebitOrderCount: result.unpaidDebitOrders?.count ?? 0,
+    unpaidDebitOrders: JSON.stringify(result.unpaidDebitOrders?.transactions ?? []),
+    calculationMetadata: result.calculationMetadata ? JSON.stringify(result.calculationMetadata) : null,
   };
 
   if (documentOcrId) {
@@ -374,13 +399,40 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       };
     }
     
+    // Fetch pay-cycle and outlier thresholds (configurable via system_settings)
+    const [
+      normalGapMaxDays,
+      missedIncomeGapDays,
+      minCycleGapDays,
+      softOutlierPercent,
+      hardExcludePercent,
+      minMonthsAfterExclusion,
+    ] = await Promise.all([
+      getIntegrationConfig('income_verification_normal_gap_max_days', env.INCOME_VERIFICATION_NORMAL_GAP_MAX_DAYS),
+      getIntegrationConfig('income_verification_missed_income_gap_days', env.INCOME_VERIFICATION_MISSED_INCOME_GAP_DAYS),
+      getIntegrationConfig('income_verification_min_cycle_gap_days', env.INCOME_VERIFICATION_MIN_CYCLE_GAP_DAYS),
+      getIntegrationConfig('income_verification_soft_outlier_percent', env.INCOME_VERIFICATION_SOFT_OUTLIER_PERCENT),
+      getIntegrationConfig('income_verification_hard_exclude_percent', env.INCOME_VERIFICATION_HARD_EXCLUDE_PERCENT),
+      getIntegrationConfig('income_verification_min_months_after_exclusion', env.INCOME_VERIFICATION_MIN_MONTHS_AFTER_EXCLUSION),
+    ]);
+
+    const payCycleConfig: PayCycleConfig = { normalGapMaxDays, missedIncomeGapDays, minCycleGapDays };
+    const outlierConfig: OutlierConfig = { softOutlierPercent, hardExcludePercent, minMonthsAfterExclusion };
+
+    // Multi-income-stream detection is salaried-only; commission earners always use the
+    // single-series calculateCommissionIncome path regardless of the declared stream count.
+    const declaredStreamCount = appData.incomeType === 'salary' ? appData.incomeStreamCount : 1;
+
     // Parse bank statement
     const parsed = parseBankStatementForVerification(
       ocrData.tableBlocks,
       ocrData.bankName,
-      ocrData.queryResults
+      ocrData.queryResults,
+      payCycleConfig,
+      outlierConfig,
+      declaredStreamCount,
     );
-    
+
     // Determine required months based on income type
     const requiredMonths = appData.incomeType === 'commission' ? 6 : 3;
 
@@ -423,6 +475,19 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       const months = parsed.partialMonths.map(m => m.month).join(', ');
       flags.push(`INFO: Partial month(s) excluded from income average (statement cut mid-month): ${months}`);
       console.log(`[INCOME_VERIFY] Partial months excluded for app ${applicationId}: ${months}`);
+    }
+
+    // Pay-cycle gap flags (INFO-only, non-blocking)
+    for (const gapFlag of parsed.gapFlags) {
+      flags.push(gapFlag);
+    }
+
+    // Bonus/outlier exclusion flags — salaried applicants only
+    // (commission earners already strip highest/lowest via calculateCommissionIncome)
+    if (appData.incomeType !== 'commission') {
+      for (const bonusFlag of parsed.bonusExclusionFlags) {
+        flags.push(bonusFlag);
+      }
     }
 
     // Compare account numbers
@@ -492,10 +557,9 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       flags,
       rawTransactions: parsed.transactions,
       rawTableBlocks: ocrData.tableBlocks,
+      unpaidDebitOrders: unpaidDebitCheck,
+      calculationMetadata: parsed.calculationMetadata,
     };
-    if (unpaidDebitCheck.count > 0) {
-      result.unpaidDebitOrders = unpaidDebitCheck;
-    }
     if (commissionCalcMeta) {
       result.commissionCalc = commissionCalcMeta;
     }
@@ -634,8 +698,32 @@ export async function verifyIncomeFromOcrResults(
       };
     }
     
+    // Fetch pay-cycle and outlier thresholds (configurable via system_settings)
+    const [
+      normalGapMaxDays2,
+      missedIncomeGapDays2,
+      minCycleGapDays2,
+      softOutlierPercent2,
+      hardExcludePercent2,
+      minMonthsAfterExclusion2,
+    ] = await Promise.all([
+      getIntegrationConfig('income_verification_normal_gap_max_days', env.INCOME_VERIFICATION_NORMAL_GAP_MAX_DAYS),
+      getIntegrationConfig('income_verification_missed_income_gap_days', env.INCOME_VERIFICATION_MISSED_INCOME_GAP_DAYS),
+      getIntegrationConfig('income_verification_min_cycle_gap_days', env.INCOME_VERIFICATION_MIN_CYCLE_GAP_DAYS),
+      getIntegrationConfig('income_verification_soft_outlier_percent', env.INCOME_VERIFICATION_SOFT_OUTLIER_PERCENT),
+      getIntegrationConfig('income_verification_hard_exclude_percent', env.INCOME_VERIFICATION_HARD_EXCLUDE_PERCENT),
+      getIntegrationConfig('income_verification_min_months_after_exclusion', env.INCOME_VERIFICATION_MIN_MONTHS_AFTER_EXCLUSION),
+    ]);
+
+    const payCycleConfig2: PayCycleConfig = { normalGapMaxDays: normalGapMaxDays2, missedIncomeGapDays: missedIncomeGapDays2, minCycleGapDays: minCycleGapDays2 };
+    const outlierConfig2: OutlierConfig = { softOutlierPercent: softOutlierPercent2, hardExcludePercent: hardExcludePercent2, minMonthsAfterExclusion: minMonthsAfterExclusion2 };
+
+    // Multi-income-stream detection is salaried-only; commission earners always use the
+    // single-series calculateCommissionIncome path regardless of the declared stream count.
+    const declaredStreamCount2 = appData.incomeType === 'salary' ? appData.incomeStreamCount : 1;
+
     // Parse bank statement using the table blocks
-    const parsed = parseBankStatementForVerification(tableBlocks, bankName, queryResults);
+    const parsed = parseBankStatementForVerification(tableBlocks, bankName, queryResults, payCycleConfig2, outlierConfig2, declaredStreamCount2);
     
     // Determine required months based on income type
     const requiredMonths = appData.incomeType === 'commission' ? 6 : 3;
@@ -679,6 +767,19 @@ export async function verifyIncomeFromOcrResults(
       const months = parsed.partialMonths.map(m => m.month).join(', ');
       flags.push(`INFO: Partial month(s) excluded from income average (statement cut mid-month): ${months}`);
       console.log(`[INCOME_VERIFY] Partial months excluded for app ${applicationId}: ${months}`);
+    }
+
+    // Pay-cycle gap flags (INFO-only, non-blocking)
+    for (const gapFlag of parsed.gapFlags) {
+      flags.push(gapFlag);
+    }
+
+    // Bonus/outlier exclusion flags — salaried applicants only
+    // (commission earners already strip highest/lowest via calculateCommissionIncome)
+    if (appData.incomeType !== 'commission') {
+      for (const bonusFlag of parsed.bonusExclusionFlags) {
+        flags.push(bonusFlag);
+      }
     }
 
     // Compare account numbers
@@ -750,10 +851,9 @@ export async function verifyIncomeFromOcrResults(
       flags,
       rawTransactions: parsed.transactions,
       rawTableBlocks: tableBlocks,
+      unpaidDebitOrders: unpaidDebitCheck,
+      calculationMetadata: parsed.calculationMetadata,
     };
-    if (unpaidDebitCheck.count > 0) {
-      result.unpaidDebitOrders = unpaidDebitCheck;
-    }
     if (commissionCalcMeta) {
       result.commissionCalc = commissionCalcMeta;
     }
@@ -936,6 +1036,8 @@ export async function getVerificationResult(applicationId: number): Promise<any 
     extractedName: row.extracted_name,
     status: row.status,
     flags: row.flags ? JSON.parse(row.flags) : [],
+    unpaidDebitOrderCount: row.unpaid_debit_order_count ?? 0,
+    unpaidDebitOrders: row.unpaid_debit_orders ? JSON.parse(row.unpaid_debit_orders) : [],
     reviewNotes: row.review_notes,
     reviewedBy: row.reviewed_by,
     reviewedAt: row.reviewed_at,

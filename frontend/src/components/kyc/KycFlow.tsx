@@ -1520,6 +1520,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   // NEW: Identity Entry Step
   if (state === 'identity_entry') {
     const isValid = 
+      identityData.title &&
       identityData.firstName && 
       identityData.lastName && 
       identityData.dateOfBirth && 

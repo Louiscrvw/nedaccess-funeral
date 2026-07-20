@@ -233,14 +233,14 @@ export default function IdentityEntryStep({ data, onChange, docType }: IdentityE
 
       <Stack spacing={3}>
         {/* Title */}
-        <FormControl fullWidth size="small">
-          <InputLabel>Title</InputLabel>
+        <FormControl fullWidth size="small" required>
+          <InputLabel required>Title *</InputLabel>
           <Select
             value={data.title || ''}
             onChange={(e) => handleChange('title', e.target.value)}
-            label="Title"
+            label="Title *"
           >
-            <MenuItem value="">Select title</MenuItem>
+            <MenuItem value=""><em>— Select title —</em></MenuItem>
             {titleOptions.map((t) => (
               <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>
             ))}

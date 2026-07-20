@@ -149,7 +149,8 @@ router.get('/products/:productId/maximumdependents', wrap(async (req, res) => {
 router.post('/products/:productId/coveramountranges', wrap(async (req, res) => {
   try {
     const productId = req.params.productId!;
-    const data = await funeralInsuranceService.getCoverAmountRanges(productId, req.body);
+    const applicationId = req.query.applicationId ? Number(req.query.applicationId) : undefined;
+    const data = await funeralInsuranceService.getCoverAmountRanges(productId, req.body, applicationId);
     res.json(data);
   } catch (err) {
     const apiErr = handleNedbankError(err);
@@ -174,7 +175,8 @@ router.post('/products/:productCategoryId/policysectioncounts', wrap(async (req,
   try {
     const productCategoryId = req.params.productCategoryId!;
     const { id } = req.body;
-    const data = await funeralInsuranceService.getPolicySectionCount(productCategoryId, id);
+    const applicationId = req.query.applicationId ? Number(req.query.applicationId) : undefined;
+    const data = await funeralInsuranceService.getPolicySectionCount(productCategoryId, id, applicationId);
     res.json(data);
   } catch (err) {
     const apiErr = handleNedbankError(err);
@@ -185,7 +187,8 @@ router.post('/products/:productCategoryId/policysectioncounts', wrap(async (req,
 // ── 5. Dependent List ──
 router.post('/products/dependentlists', wrap(async (req, res) => {
   try {
-    const data = await funeralInsuranceService.getDependentList(req.body);
+    const applicationId = req.query.applicationId ? Number(req.query.applicationId) : undefined;
+    const data = await funeralInsuranceService.getDependentList(req.body, applicationId);
     res.json(data);
   } catch (err) {
     const apiErr = handleNedbankError(err);

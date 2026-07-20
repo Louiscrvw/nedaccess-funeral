@@ -2631,6 +2631,12 @@ export const DataSubjectRightsApi = {
 // Income Verification API
 // ============================================================
 
+export interface UnpaidDebitOrder {
+  date: string;
+  description: string;
+  month: string;
+}
+
 export interface IncomeVerification {
   id: number;
   applicationId: number;
@@ -2647,6 +2653,8 @@ export interface IncomeVerification {
   extractedName?: string;
   status: 'PENDING' | 'PASSED' | 'FLAGGED' | 'REVIEWED' | 'ERROR';
   flags: string[];
+  unpaidDebitOrderCount: number | null;
+  unpaidDebitOrders?: UnpaidDebitOrder[];
   reviewNotes?: string;
   reviewedBy?: number;
   reviewedAt?: string;
@@ -2721,6 +2729,22 @@ export const AdminIncomeVerificationApi = {
         totalDebits: number;
         monthsFound: number;
         largestPerMonth: any[];
+        /** False for records saved before calculation_metadata existed — no accurate weight/exclusion trace available. */
+        hasDetailedBreakdown: boolean;
+        streams?: Array<{
+          streamIndex: number;
+          medianValue: number;
+          streamAverage: number;
+          months: Array<{
+            month: string;
+            amount: number;
+            weight: number;
+            status: 'full' | 'soft_weighted' | 'hard_excluded';
+            reason?: string;
+          }>;
+        }>;
+        payCycleConfig?: { normalGapMaxDays: number; missedIncomeGapDays: number; minCycleGapDays: number };
+        outlierConfig?: { softOutlierPercent: number; hardExcludePercent: number; minMonthsAfterExclusion: number };
         averageCalculation: {
           sum: number;
           count: number;
@@ -2728,6 +2752,8 @@ export const AdminIncomeVerificationApi = {
         };
       };
       detectedBank: string;
+      unpaidDebitOrderCount: number;
+      unpaidDebitOrders: UnpaidDebitOrder[];
     }>(`/admin/income-verifications/${id}/transactions`),
 };
 
@@ -2962,14 +2988,14 @@ export const FuneralApi = {
   clientLookup: (idNumber: string) =>
     api.post<ClientLookupResult>('/funeral/client-lookup', { idNumber }),
 
-  policySectionCount: (productCategoryId: string, clientId: string) =>
-    api.post(`/funeral/products/${productCategoryId}/policysectioncounts`, { id: clientId }),
+  policySectionCount: (productCategoryId: string, clientId: string, applicationId?: number) =>
+    api.post(`/funeral/products/${productCategoryId}/policysectioncounts`, { id: clientId }, { params: applicationId ? { applicationId } : undefined }),
 
   fixedSectionCheck: (params: { applicationId: number } | { clientId: number }) =>
     api.post('/funeral/fixed-section-check', params),
 
-  coverAmountRanges: (productId: string, payload: any) =>
-    api.post(`/funeral/products/${productId}/coveramountranges`, payload),
+  coverAmountRanges: (productId: string, payload: any, applicationId?: number) =>
+    api.post(`/funeral/products/${productId}/coveramountranges`, payload, { params: applicationId ? { applicationId } : undefined }),
 
   coverAmountDetails: (productId: string, idNumbers: string[]) =>
     api.post(`/funeral/products/${productId}/coveramountdetails`, idNumbers),
@@ -2977,8 +3003,8 @@ export const FuneralApi = {
   maximumDependents: (productId: string, isMMCovered: boolean) =>
     api.get(`/funeral/products/${productId}/maximumdependents`, { params: { isMMCovered } }),
 
-  dependentList: (payload: any) =>
-    api.post(`/funeral/products/dependentlists`, payload),
+  dependentList: (payload: any, applicationId?: number) =>
+    api.post(`/funeral/products/dependentlists`, payload, { params: applicationId ? { applicationId } : undefined }),
 
   getBanks: () =>
     api.get(`/funeral/banks`),

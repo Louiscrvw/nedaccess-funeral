@@ -724,6 +724,29 @@
           "helperText": "Salary earners require a 3-month bank statement. Commission / variable income requires a 6-month statement."
         },
         {
+          "key": "income_stream_count",
+          "label": "Number of Income Streams",
+          "type": "dropdown",
+          "options": [
+            { "value": "1", "label": "1 — Single income source" },
+            { "value": "2", "label": "2 — Two separate income sources" },
+            { "value": "3", "label": "3 — Three separate income sources" }
+          ],
+          "required": true,
+          "userside": true,
+          "defaultValue": "1",
+          "requiredWhen": {
+            "all": [
+              {
+                "fieldKey": "income.income_type",
+                "operator": "eq",
+                "value": "salary"
+              }
+            ]
+          },
+          "helperText": "How many separate recurring income sources (e.g. two jobs) are paid into the bank account for the statement you will upload? This helps us correctly identify all of your income on the statement."
+        },
+        {
           "key": "gross_monthly_salary",
           "label": "Gross Monthly Salary",
           "type": "numeric",
@@ -2108,6 +2131,14 @@
           "type": "boolean",
           "required": true,
           "userside": true
+        },
+        {
+          "key": "blacklist_legal_notice_consent",
+          "label": "I confirm that I have performed the required Nedbank Blacklist check and Legal Notice check for this client, and that no matches were found for this client on either list.",
+          "type": "boolean",
+          "required": true,
+          "userside": false,
+          "helperText": "This must be completed for every agent-submitted application before it can be submitted."
         }
       ],
       "description": "Complete the details below for: Declaration and Consent."

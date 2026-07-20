@@ -1554,6 +1554,7 @@ export default function AgentKycWizardPage() {
       // Validate identity form - check each required field and provide specific error
       const missingFields: string[] = [];
       
+      if (!identityData.title) missingFields.push('Title');
       if (!identityData.firstName?.trim()) missingFields.push('First Name');
       if (!identityData.lastName?.trim()) missingFields.push('Last Name');
       if (!identityData.dateOfBirth?.trim()) missingFields.push('Date of Birth');
@@ -2163,14 +2164,14 @@ export default function AgentKycWizardPage() {
           
           <Typography variant="subtitle1" fontWeight={600}>Personal Information</Typography>
           
-          <FormControl fullWidth>
-            <InputLabel>Title</InputLabel>
+          <FormControl fullWidth required>
+            <InputLabel required>Title *</InputLabel>
             <Select
               value={identityData.title || ''}
               onChange={(e) => handleIdentityChange('title', e.target.value)}
-              label="Title"
+              label="Title *"
             >
-              <MenuItem value="">None</MenuItem>
+              <MenuItem value=""><em>— Select title —</em></MenuItem>
               {titleOptions.map((title) => (
                 <MenuItem key={title.value} value={title.value}>
                   {title.label}

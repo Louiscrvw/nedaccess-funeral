@@ -9,6 +9,11 @@ const FUNERAL_COVER_TEMPLATE_FROM_FILE = fs.readFileSync(
   'utf8'
 );
 
+const PERSONAL_LOAN_TEMPLATE_FROM_FILE = fs.readFileSync(
+  path.join(TEMPLATES_DIR, 'Personal_Loan_Application_Signature_Document.html'),
+  'utf8'
+);
+
 const FUNERAL_COVER_TEMPLATE_LEGACY = `<!DOCTYPE html>
 <html>
 <head>
@@ -475,7 +480,7 @@ const FUNERAL_COVER_TEMPLATE_LEGACY = `<!DOCTYPE html>
 // legacy string only if the file cannot be read.
 const FUNERAL_COVER_TEMPLATE = FUNERAL_COVER_TEMPLATE_FROM_FILE || FUNERAL_COVER_TEMPLATE_LEGACY;
 
-const PERSONAL_LOAN_TEMPLATE = `<!DOCTYPE html>
+const PERSONAL_LOAN_TEMPLATE_LEGACY = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="UTF-8">
@@ -687,6 +692,8 @@ const PERSONAL_LOAN_TEMPLATE = `<!DOCTYPE html>
 </body>
 </html>`;
 
+const PERSONAL_LOAN_TEMPLATE = PERSONAL_LOAN_TEMPLATE_FROM_FILE || PERSONAL_LOAN_TEMPLATE_LEGACY;
+
 const VAF_TEMPLATE = fs.readFileSync(
   path.join(TEMPLATES_DIR, 'loanApplicationForm_VAF.html'),
   'utf8'
@@ -747,7 +754,7 @@ async function main() {
         'UPDATE signature_templates SET template_html=@0, required_fields=@1, updated_at=GETUTCDATE() WHERE product_key=@2 AND template_key=@3',
         [
           PERSONAL_LOAN_TEMPLATE,
-          JSON.stringify(['declaration.signature']),
+          JSON.stringify(['consent.information_consent', 'consent.credit_bureau_consent']),
           'personal_loan',
           'loan_agreement',
         ]
@@ -761,7 +768,7 @@ async function main() {
           'loan_agreement',
           'signature_loan_agreement',
           PERSONAL_LOAN_TEMPLATE,
-          JSON.stringify(['declaration.signature']),
+          JSON.stringify(['consent.information_consent', 'consent.credit_bureau_consent']),
           1,
         ]
       );

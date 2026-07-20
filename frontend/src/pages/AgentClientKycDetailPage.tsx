@@ -261,9 +261,10 @@ export default function AgentClientKycDetailPage() {
   const [employmentStepKey, setEmploymentStepKey] = useState(0);
 
   const [identityEdit, setIdentityEdit] = useState<{
+    title: string;
     maritalStatus: string;
     qualificationLevel: string;
-  }>({ maritalStatus: '', qualificationLevel: '' });
+  }>({ title: '', maritalStatus: '', qualificationLevel: '' });
 
   const [complianceEdit, setComplianceEdit] = useState<{
     hasMultipleCitizenships: boolean;
@@ -291,6 +292,12 @@ export default function AgentClientKycDetailPage() {
   const { data: incomeFrequencyLookups = [] } = useQuery({
     queryKey: ['lookups', 'income_frequency', 'agent-kyc-detail'],
     queryFn: async () => (await LookupsApi.list('income_frequency')).data as Array<{ value: string; label: string }>,
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const { data: titleOptions = [] } = useQuery({
+    queryKey: ['lookups', 'title', 'agent-kyc-detail'],
+    queryFn: async () => (await LookupsApi.list('title')).data as Array<{ value: string; label: string }>,
     staleTime: 10 * 60 * 1000,
   });
 
@@ -362,6 +369,7 @@ export default function AgentClientKycDetailPage() {
     }
     if (section === 'identity') {
       setIdentityEdit({
+        title: data.identity.title ?? '',
         maritalStatus: data.identity.maritalStatus ?? '',
         qualificationLevel: data.identity.qualificationLevel ?? '',
       });
@@ -490,6 +498,7 @@ export default function AgentClientKycDetailPage() {
         });
       } else if (section === 'identity') {
         await AgentApi.updateClientIdentity(String(clientId), {
+          title: identityEdit.title || undefined,
           marital_status: identityEdit.maritalStatus || undefined,
           qualification_level: identityEdit.qualificationLevel || undefined,
         });
@@ -622,7 +631,23 @@ export default function AgentClientKycDetailPage() {
             saving={saving}
           >
             <InfoRow label="Document Type" value={identity.documentType || identity.idType} />
-            <InfoRow label="Title" value={identity.title} />
+            {editingSection === 'identity' ? (
+              <FormControl size="small" fullWidth sx={{ mt: 1 }}>
+                <InputLabel>Title</InputLabel>
+                <Select
+                  value={identityEdit.title}
+                  label="Title"
+                  onChange={e => setIdentityEdit(p => ({ ...p, title: e.target.value }))}
+                >
+                  <MenuItem value=""><em>— Not specified —</em></MenuItem>
+                  {titleOptions.map(o => (
+                    <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            ) : (
+              <InfoRow label="Title" value={identity.title} />
+            )}
             <InfoRow label="First Name" value={identity.firstName} />
             <InfoRow label="Middle Name" value={identity.middleName} />
             <InfoRow label="Last Name" value={identity.lastName} />

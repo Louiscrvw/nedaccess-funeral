@@ -6,7 +6,7 @@
 # deploy/dev/setup-dev-server.sh - run that once before the first deploy.
 #
 # --- config ---
-$ServerIP    = "192.168.1.84"
+$ServerIP    = "192.168.0.197"
 $SshUser     = "crvw-ai"
 $SshPort     = 22
 $SshKeyPath  = "$HOME\.ssh\id_ed25519"

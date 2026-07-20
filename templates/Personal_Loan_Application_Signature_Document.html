@@ -1,0 +1,682 @@
+<!--
+  DATA BINDING NOTES for the NedAccess platform build:
+
+  1. applicant.* and applicant.spouse.* come from the KYC data tables, not the
+     personal_loan product schema. Field names used here (full_name, id_number,
+     date_of_birth, nationality, number_of_dependents, residential_address,
+     mobile_number, email_address, marital_status, married_in_community,
+     spouse.full_name, spouse.id_number, spouse.employer_name, spouse.occupation,
+     spouse.contact_number) are placeholders - confirm the real KYC field/table
+     names and rename to match before wiring this up.
+
+  2. application.*, loan_details.*, asset_details.*, employment.*, income.*,
+     payslip.*, household_expenses.*, bank.*, other_debt_obligations.*, and
+     consent.* map directly to the personal_loan product schema field keys
+     supplied. is_asset_purchase and married_in_community drive the two
+     conditional blocks ({{#...}}...{{/...}}).
+
+  3. Mustache is logic-less - it cannot branch on a field's value (e.g. "is this
+     asset a FIXED_PROPERTY") or do arithmetic. The following must be computed
+     and attached by the platform before rendering, they are not raw schema
+     fields:
+       - income_summary.gross_income / gross_expenses / net_surplus
+       - balance_summary.total_assets / total_liabilities / net_worth
+       - per assets[] item: a "description" string (built from whichever
+         type-specific fields apply - e.g. vehicle_make + vehicle_model, or
+         property_address, or investment_institution), a "market_value" alias
+         (market_value / insurance_surrender_value depending on type), and two
+         booleans has_outstanding_balance / has_monthly_repayment so the
+         Liabilities table on Page 6 and the Debt Repayments block on Page 5
+         only list assets that actually carry a linked liability
+         (CREDIT_CARD / FIXED_PROPERTY / OTHER_LOANS / VEHICLE).
+
+  4. Documents to be Submitted (Page 7) reflects the schema's static
+     documents[] config (required: true/false), not per-application data -
+     only the Asset Purchase Quote row is data-driven, on is_asset_purchase.
+
+  5. No signature boxes/date fields per instruction - declaration/consent text
+     is retained with an Accepted: {{...}} flag reflecting the boolean the
+     client toggled on the consent fields.
+
+  6. {{assets.nedbank_logo}} / {{assets.nedbank_africa_logo}} are intentional
+     merge fields, same convention as the reference Private Banking Credit
+     Application template - the platform's asset pipeline supplies the real
+     logo URL at render time. They render as broken image icons in a raw
+     browser preview of this file; that is expected until wired up, not a bug
+     in the template. A text wordmark fallback is styled in for that case.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Personal Loan Application - Signature Document</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 16mm;
+    }
+
+    :root {
+      --ink: #16211c;
+      --muted: #64766c;
+      --line: #dde4de;
+      --surface: #ffffff;
+      --canvas: #f4f6f3;
+      --primary: #0b4a3a;
+      --primary-soft: #e5f0ea;
+      --accent: #c98a2e;
+      --accent-soft: #fbf1de;
+      --negative-soft: #f7e8e2;
+      --negative: #a3462a;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--ink);
+      margin: 0;
+      padding: 0;
+      background: var(--canvas);
+    }
+
+    .page {
+      width: 100%;
+      max-width: 980px;
+      margin: 0 auto 28px auto;
+      padding: 28px 32px 24px 32px;
+      box-sizing: border-box;
+      page-break-after: always;
+      background: var(--surface);
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      box-shadow: 0 1px 2px rgba(22, 33, 28, 0.04), 0 8px 24px rgba(22, 33, 28, 0.05);
+    }
+
+    .doc-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      padding-bottom: 16px;
+      margin-bottom: 18px;
+      border-bottom: 2px solid var(--primary);
+    }
+
+    .brand-mark {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-mark img {
+      max-height: 40px;
+      object-fit: contain;
+    }
+
+    .brand-fallback {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      color: var(--primary);
+    }
+
+    .brand-fallback::before {
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin-right: 8px;
+    }
+
+    .doc-eyebrow {
+      text-align: right;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .doc-title-block {
+      margin: 4px 0 22px 0;
+    }
+
+    .doc-title {
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+      margin: 0;
+    }
+
+    .doc-subtitle {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .section {
+      margin-top: 22px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .section-index {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.04em;
+    }
+
+    .section-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--primary);
+    }
+
+    .subheading {
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--ink);
+      margin: 16px 0 8px 0;
+    }
+
+    .small { font-size: 11px; }
+    .muted { color: var(--muted); }
+    .right { text-align: right; }
+    .center { text-align: center; }
+    .bold { font-weight: 700; }
+
+    .spacer-8 { height: 8px; }
+    .spacer-12 { height: 12px; }
+    .spacer-20 { height: 20px; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    th, td {
+      padding: 8px 10px;
+      vertical-align: top;
+      word-wrap: break-word;
+      border-bottom: 1px solid var(--line);
+    }
+
+    th {
+      background: var(--canvas);
+      font-weight: 700;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .field-table td.bold {
+      color: var(--muted);
+      font-weight: 600;
+      width: 27%;
+    }
+
+    .group-head th {
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-size: 11px;
+    }
+
+    tr.total-row td {
+      font-weight: 700;
+      background: var(--primary-soft);
+      color: var(--primary);
+      border-bottom: none;
+    }
+
+    tr.total-row.negative td {
+      background: var(--negative-soft);
+      color: var(--negative);
+    }
+
+    .callout {
+      border: 1px solid var(--line);
+      background: var(--canvas);
+      border-left: 3px solid var(--primary);
+      border-radius: 8px;
+      padding: 14px 16px;
+    }
+
+    .callout .consent-status {
+      display: inline-block;
+      margin-top: 10px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--primary);
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+
+    .pill-yes { background: var(--primary-soft); color: var(--primary); }
+    .pill-no { background: var(--canvas); color: var(--muted); }
+
+    ul { margin: 6px 0 6px 20px; padding: 0; }
+    li { margin-bottom: 6px; }
+
+    .summary-table {
+      width: 62%;
+      margin: 16px auto 0 auto;
+    }
+
+    .summary-table td {
+      border-bottom: 1px solid var(--line);
+      padding: 8px 4px;
+    }
+
+    .doc-footer {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 22px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- PAGE 1: Cover -->
+  <div class="page">
+    <div class="doc-header">
+      <div class="brand-mark">
+        <img src="{{assets.nedbank_logo}}" alt="Nedbank Logo" />
+        <img src="{{assets.nedbank_africa_logo}}" alt="Nedbank Africa Logo" />
+        <span class="brand-fallback">NEDBANK NAMIBIA</span>
+      </div>
+      <div class="doc-eyebrow">Client Copy</div>
+    </div>
+
+    <div class="doc-title-block">
+      <div class="doc-title">Personal Loan Application</div>
+      <div class="doc-subtitle">Application record generated via NedAccess</div>
+    </div>
+
+    <div class="section">
+      <div class="section-header"><span class="section-index">01</span><span class="section-title">Applicant Details</span></div>
+      <table class="field-table">
+        <tr>
+          <td class="bold">Full Name</td>
+          <td>{{applicant.full_name}}</td>
+          <td class="bold">ID / Passport Number</td>
+          <td>{{applicant.id_number}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Date of Birth</td>
+          <td>{{applicant.date_of_birth}}</td>
+          <td class="bold">Nationality</td>
+          <td>{{applicant.nationality}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Marital Status</td>
+          <td>{{applicant.marital_status}}</td>
+          <td class="bold">Number of Dependents</td>
+          <td>{{applicant.number_of_dependents}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Residential Address</td>
+          <td colspan="3">{{applicant.residential_address}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Mobile Number</td>
+          <td>{{applicant.mobile_number}}</td>
+          <td class="bold">Email Address</td>
+          <td>{{applicant.email_address}}</td>
+        </tr>
+      </table>
+    </div>
+
+    <div class="section">
+      <div class="section-header"><span class="section-index">—</span><span class="section-title">Application Details</span></div>
+      <table class="field-table">
+        <tr>
+          <td class="bold">Application Date</td>
+          <td>{{application.application_date}}</td>
+          <td class="bold">Nedbank Reference Number</td>
+          <td>{{loan_details.nedbank_reference_number}}</td>
+        </tr>
+      </table>
+    </div>
+
+    <div class="doc-footer"><span>Personal Loan Application</span><span>Page 1 of 8</span></div>
+  </div>
+
+  <!-- PAGE 2: Employment Details -->
+  <div class="page">
+    <div class="section">
+      <div class="section-header"><span class="section-index">02</span><span class="section-title">Employment Details</span></div>
+      <table class="field-table">
+        <tr>
+          <td class="bold">Employment Type</td>
+          <td>{{employment.employment_type}}</td>
+          <td class="bold">Occupation</td>
+          <td>{{employment.occupation}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Present Employer</td>
+          <td>{{employment.present_employer}}</td>
+          <td class="bold">Industry</td>
+          <td>{{employment.employment_industry}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Employed Since</td>
+          <td>{{employment.employed_since_month}} / {{employment.employed_since_year}}</td>
+          <td class="bold">Work Contact Number</td>
+          <td>{{employment.work_contact_number_code}} {{employment.work_contact_number}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Work Contact Email</td>
+          <td>{{employment.work_contact_email}}</td>
+          <td class="bold">Work Physical Address</td>
+          <td>{{employment.work_physical_address}}</td>
+        </tr>
+      </table>
+    </div>
+
+    <div class="doc-footer"><span>Personal Loan Application</span><span>Page 2 of 8</span></div>
+  </div>
+
+  <!-- PAGE 3: Loan Details -->
+  <div class="page">
+    <div class="section">
+      <div class="section-header"><span class="section-index">03</span><span class="section-title">Loan Details</span></div>
+      <ul>
+        <li><span class="bold">N$ {{loan_details.loan_amount}}</span> — Loan Amount Requested</li>
+        <li>{{loan_details.loan_term_in_months}} month term</li>
+        <li>Purpose: {{loan_details.loan_purpose}}</li>
+        <li>Insurance Cover Type: {{loan_details.cover_type}}</li>
+      </ul>
+    </div>
+
+    {{#loan_details.is_asset_purchase}}
+    <div class="section">
+      <div class="subheading">Asset Details</div>
+      <table class="field-table">
+        <tr>
+          <td class="bold">Asset Make / Brand</td>
+          <td>{{asset_details.asset_make}}</td>
+          <td class="bold">Asset Model</td>
+          <td>{{asset_details.asset_model}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Asset Year</td>
+          <td>{{asset_details.asset_year}}</td>
+          <td class="bold">Approved Vendor</td>
+          <td>{{asset_details.asset_vendor}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Quote Reference Number</td>
+          <td>{{asset_details.asset_quote_reference}}</td>
+          <td class="bold">Asset Body</td>
+          <td>{{asset_details.asset_body}}</td>
+        </tr>
+      </table>
+    </div>
+    {{/loan_details.is_asset_purchase}}
+
+    <div class="section">
+      <div class="section-header"><span class="section-index">—</span><span class="section-title">Bank Details (Disbursement / Debit Order)</span></div>
+      <table class="field-table">
+        <tr>
+          <td class="bold">Bank Name</td>
+          <td>{{bank.bank_name}}</td>
+          <td class="bold">Branch</td>
+          <td>{{bank.branch}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Account Number</td>
+          <td>{{bank.account_number}}</td>
+          <td class="bold">Account Description</td>
+          <td>{{bank.account_description}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Debit Order Day</td>
+          <td colspan="3">{{bank.debit_order_day}}</td>
+        </tr>
+      </table>
+    </div>
+
+    <div class="doc-footer"><span>Personal Loan Application</span><span>Page 3 of 8</span></div>
+  </div>
+
+  <!-- PAGE 4 (conditional): Spousal Details -->
+  {{#applicant.married_in_community}}
+  <div class="page">
+    <div class="section">
+      <div class="section-header"><span class="section-index">04</span><span class="section-title">Spousal Details</span></div>
+      <div class="small muted" style="margin-bottom:10px;">Applicable because the applicant is married in community of property.</div>
+      <table class="field-table">
+        <tr>
+          <td class="bold">Spouse Full Name</td>
+          <td>{{applicant.spouse.full_name}}</td>
+          <td class="bold">Spouse ID / Passport Number</td>
+          <td>{{applicant.spouse.id_number}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Spouse Employer</td>
+          <td>{{applicant.spouse.employer_name}}</td>
+          <td class="bold">Spouse Occupation</td>
+          <td>{{applicant.spouse.occupation}}</td>
+        </tr>
+        <tr>
+          <td class="bold">Spouse Contact Number</td>
+          <td colspan="3">{{applicant.spouse.contact_number}}</td>
+        </tr>
+      </table>
+
+      <div class="spacer-12"></div>
+      <div class="callout small">
+        In terms of the Married Persons Equality Act (Act No. 1 of 1996), the spouse consents to the applicant entering into this personal loan transaction with Nedbank Namibia Limited.
+      </div>
+    </div>
+
+    <div class="doc-footer"><span>Personal Loan Application</span><span>Page 4 of 8</span></div>
+  </div>
+  {{/applicant.married_in_community}}
+
+  <!-- PAGE 5: Personal Income Statement -->
+  <div class="page">
+    <div class="section-header"><span class="section-index">05</span><span class="section-title">Personal Income Statement</span></div>
+    <div class="center bold" style="font-size:14px; margin:4px 0 16px 0; color: var(--muted);">{{applicant.full_name}}</div>
+
+    <table>
+      <tr class="group-head"><th colspan="2">Income</th></tr>
+      <tr><td>Gross Monthly Salary</td><td class="right">{{income.gross_monthly_salary}}</td></tr>
+      <tr><td>Permanent Allowances</td><td class="right">{{income.permanent_allowances}}</td></tr>
+      <tr><td>Pension / Retirement Annuities</td><td class="right">{{income.pension_or_retirement_annuities}}</td></tr>
+      <tr><td>13th Cheque / Bonus</td><td class="right">{{income.thirteenth_cheque_bonus}}</td></tr>
+      <tr><td>Disability Grant</td><td class="right">{{income.disability_grant}}</td></tr>
+      <tr><td>Overtime & Non-recurring Income</td><td class="right">{{income.overtime_and_non_recurring_income}}</td></tr>
+      <tr><td>Commission (6-month average)</td><td class="right">{{income.commission_six_months_average}}</td></tr>
+      <tr><td>Maintenance Income</td><td class="right">{{income.maintenance}}</td></tr>
+      <tr><td>Rental Income</td><td class="right">{{income.rental_income}}</td></tr>
+      <tr><td>Other Income</td><td class="right">{{income.other_income}}</td></tr>
+      <tr class="total-row"><td>Net Salary (calculated)</td><td class="right">{{income.net_salary}}</td></tr>
+    </table>
+
+    <div class="spacer-12"></div>
+
+    <table>
+      <tr class="group-head"><th colspan="2">Payslip Deductions</th></tr>
+      <tr><td>Taxation</td><td class="right">{{payslip.taxation}}</td></tr>
+      <tr><td>Union Fees</td><td class="right">{{payslip.union_fees}}</td></tr>
+      <tr><td>Pension / Provident</td><td class="right">{{payslip.pension_provident}}</td></tr>
+      <tr><td>Medical Aid</td><td class="right">{{payslip.medical_aid}}</td></tr>
+      <tr><td>Assurance</td><td class="right">{{payslip.assurance}}</td></tr>
+      <tr><td>Admin Orders</td><td class="right">{{payslip.payslip_admin_orders}}</td></tr>
+      <tr><td>Garnishee Orders</td><td class="right">{{payslip.garnishee_orders}}</td></tr>
+      <tr><td>Housing Deductions</td><td class="right">{{payslip.housing_deductions}}</td></tr>
+      <tr><td>Vehicle Deductions</td><td class="right">{{payslip.vehicle_deductions}}</td></tr>
+      <tr><td>Non-current Month Deductions</td><td class="right">{{payslip.non_current_month_deductions}}</td></tr>
+      <tr><td>Other Deductions</td><td class="right">{{payslip.other_deductions}}</td></tr>
+    </table>
+
+    <div class="spacer-12"></div>
+
+    <table>
+      <tr class="group-head"><th colspan="2">Household Expenses</th></tr>
+      <tr><td>Accommodation / Rent</td><td class="right">{{household_expenses.accommodation_rent}}</td></tr>
+      <tr><td>Transport</td><td class="right">{{household_expenses.transport}}</td></tr>
+      <tr><td>Food & Groceries</td><td class="right">{{household_expenses.food_groceries}}</td></tr>
+      <tr><td>Education</td><td class="right">{{household_expenses.education}}</td></tr>
+      <tr><td>Medical Expenses</td><td class="right">{{household_expenses.medical_expenses}}</td></tr>
+      <tr><td>Water & Electricity</td><td class="right">{{household_expenses.water_and_electricity}}</td></tr>
+      <tr><td>Maintenance</td><td class="right">{{household_expenses.maintenance_expense}}</td></tr>
+      <tr><td>Insurance Premiums</td><td class="right">{{household_expenses.insurance_premiums}}</td></tr>
+      <tr><td>Bank Fees & Overdraft Interest</td><td class="right">{{household_expenses.bank_fees_and_overdraft_interest_costs}}</td></tr>
+      <tr><td>Other Household Expenses</td><td class="right">{{household_expenses.other_household_expenses}}</td></tr>
+    </table>
+
+    <div class="spacer-12"></div>
+
+    <table>
+      <tr class="group-head"><th colspan="2">Debt Repayments</th></tr>
+      <tr><td>Overdraft - Monthly Payment</td><td class="right">{{other_debt_obligations.overdraft_monthly_payment}}</td></tr>
+      <tr><td>Personal Loan - Monthly Instalment</td><td class="right">{{other_debt_obligations.personal_loan_monthly_instalment}}</td></tr>
+      <tr><td>Retail Credit - Monthly Payment</td><td class="right">{{other_debt_obligations.retail_credit_monthly_payment}}</td></tr>
+      {{#assets}}
+      {{#has_monthly_repayment}}
+      <tr><td>{{type}} - Monthly Repayment</td><td class="right">{{monthly_repayments}}</td></tr>
+      {{/has_monthly_repayment}}
+      {{/assets}}
+    </table>
+
+    <table class="summary-table">
+      <tr><td class="bold">Gross Monthly Income</td><td class="right bold">{{income_summary.gross_income}}</td></tr>
+      <tr><td class="bold">Total Monthly Expenses</td><td class="right bold">{{income_summary.gross_expenses}}</td></tr>
+      <tr class="total-row"><td>Net Monthly Surplus / (Shortfall)</td><td class="right">{{income_summary.net_surplus}}</td></tr>
+    </table>
+
+    <div class="doc-footer"><span>Personal Loan Application</span><span>Page 5 of 8</span></div>
+  </div>
+
+  <!-- PAGE 6: Personal Balance Sheet Summary -->
+  <div class="page">
+    <div class="section-header"><span class="section-index">06</span><span class="section-title">Personal Balance Sheet Summary</span></div>
+    <div class="center bold" style="font-size:14px; margin:4px 0 16px 0; color: var(--muted);">{{applicant.full_name}}</div>
+
+    <div class="subheading">Assets</div>
+    <table>
+      <tr><th>Type</th><th>Description</th><th class="right">Value</th></tr>
+      {{#assets}}
+      <tr>
+        <td>{{type}}</td>
+        <td>{{description}}</td>
+        <td class="right">{{market_value}}</td>
+      </tr>
+      {{/assets}}
+      <tr class="total-row"><td colspan="2">Total Assets</td><td class="right">{{balance_summary.total_assets}}</td></tr>
+    </table>
+
+    <div class="spacer-12"></div>
+
+    <div class="subheading">Liabilities</div>
+    <table>
+      <tr><th>Type / Institution</th><th class="right">Outstanding Balance</th><th class="right">Monthly Repayment</th></tr>
+      {{#assets}}
+      {{#has_outstanding_balance}}
+      <tr>
+        <td>{{type}}</td>
+        <td class="right">{{outstanding_balance}}</td>
+        <td class="right">{{monthly_repayments}}</td>
+      </tr>
+      {{/has_outstanding_balance}}
+      {{/assets}}
+      <tr>
+        <td>Overdraft ({{other_debt_obligations.overdraft_institution}})</td>
+        <td class="right">{{other_debt_obligations.overdraft_value}}</td>
+        <td class="right">{{other_debt_obligations.overdraft_monthly_payment}}</td>
+      </tr>
+      <tr>
+        <td>Personal Loan ({{other_debt_obligations.personal_loan_institution}})</td>
+        <td class="right">{{other_debt_obligations.personal_loan_value}}</td>
+        <td class="right">{{other_debt_obligations.personal_loan_monthly_instalment}}</td>
+      </tr>
+      <tr>
+        <td>Retail Credit ({{other_debt_obligations.retail_credit_institution}})</td>
+        <td class="right">{{other_debt_obligations.retail_credit_value}}</td>
+        <td class="right">{{other_debt_obligations.retail_credit_monthly_payment}}</td>
+      </tr>
+      <tr class="total-row negative"><td colspan="2">Total Liabilities</td><td class="right">{{balance_summary.total_liabilities}}</td></tr>
+    </table>
+
+    <table class="summary-table">
+      <tr><td class="bold">Total Assets</td><td class="right bold">{{balance_summary.total_assets}}</td></tr>
+      <tr><td class="bold">Total Liabilities</td><td class="right bold">{{balance_summary.total_liabilities}}</td></tr>
+      <tr class="total-row"><td>Net Worth (NAV)</td><td class="right">{{balance_summary.net_worth}}</td></tr>
+    </table>
+
+    <div class="doc-footer"><span>Personal Loan Application</span><span>Page 6 of 8</span></div>
+  </div>
+
+  <!-- PAGE 7: Documents to be Submitted -->
+  <!-- "Required" here is static per the product schema's documents[] config, not per-application data,
+       so it is not a merge field - only the asset_quote row is conditional on is_asset_purchase. -->
+  <div class="page">
+    <div class="section-header"><span class="section-index">07</span><span class="section-title">Documents to be Submitted</span></div>
+    <table>
+      <tr><th style="width:70%;">Document</th><th class="center">Required</th></tr>
+      <tr><td>Latest Payslip</td><td class="center"><span class="pill pill-yes">Yes</span></td></tr>
+      <tr><td>Bank Statement (3-6 months based on income type)</td><td class="center"><span class="pill pill-yes">Yes</span></td></tr>
+      {{#loan_details.is_asset_purchase}}
+      <tr><td>Asset Purchase Quote</td><td class="center"><span class="pill pill-yes">Yes</span></td></tr>
+      {{/loan_details.is_asset_purchase}}
+      <tr><td>Additional Supporting Documents (if applicable)</td><td class="center"><span class="pill pill-no">No</span></td></tr>
+    </table>
+
+    <div class="doc-footer"><span>Personal Loan Application</span><span>Page 7 of 8</span></div>
+  </div>
+
+  <!-- PAGE 8: Declaration and Consent -->
+  <div class="page">
+    <div class="section-header"><span class="section-index">08</span><span class="section-title">Declaration and Consent</span></div>
+
+    <div class="callout" style="margin-top:12px;">
+      I hereby declare that all information provided in this application is true, accurate, and complete to the best of my knowledge. I confirm that all documents submitted are authentic and have not been altered or falsified. I understand that providing false or misleading information may result in the rejection of my application and may constitute fraud.
+      <div class="consent-status">Accepted: {{consent.information_consent}}</div>
+    </div>
+
+    <div class="spacer-12"></div>
+
+    <div class="callout">
+      I consent to credit bureau and credit scoring enquiries being conducted on my credit profile in connection with this application. I understand that this enquiry may be recorded on my credit profile.
+      <div class="consent-status">Accepted: {{consent.credit_bureau_consent}}</div>
+    </div>
+
+    <div class="doc-footer"><span>Personal Loan Application</span><span>Page 8 of 8</span></div>
+  </div>
+
+</body>
+</html>

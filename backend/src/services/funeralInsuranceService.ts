@@ -345,6 +345,7 @@ class FuneralInsuranceService {
       headers,
       skipTemplate: true,
       body: payload,
+      templateContext: { applicationId },
     });
   }
 
@@ -395,6 +396,7 @@ class FuneralInsuranceService {
       query: this.defaultQueryParams(),
       skipTemplate: true,
       body: { id: clientId },
+      templateContext: { applicationId },
     });
   }
 
@@ -411,6 +413,7 @@ class FuneralInsuranceService {
       headers,
       skipTemplate: true,
       body: payload,
+      templateContext: { applicationId },
     });
   }
 

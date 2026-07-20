@@ -425,8 +425,26 @@
               }
             ]
           },
-          "placeholder": "e.g., iPhone 16 Pro Max, 1TB",
+          "placeholder": "e.g., 16 Pro Max, 1TB, Galaxy S24, 128GB",
           "helperText": "The specific model and specifications of the asset"
+        },
+        {
+          "key": "asset_body",
+          "label": "Asset Body",
+          "type": "text",
+          "required": true,
+          "userside": true,
+          "requiredWhen": {
+            "all": [
+              {
+                "fieldKey": "loan_details.is_asset_purchase",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          "placeholder": "e.g., Black, Space Grey, Silver",
+          "helperText": "Colour"
         },
         {
           "key": "asset_vendor",
@@ -451,6 +469,24 @@
             ],
             "label": "Approved Vendor"
           }
+        },
+        {
+          "key": "asset_quote_reference",
+          "label": "Quote Reference Number",
+          "type": "alphanumeric",
+          "required": true,
+          "userside": true,
+          "requiredWhen": {
+            "all": [
+              {
+                "fieldKey": "loan_details.is_asset_purchase",
+                "operator": "eq",
+                "value": true
+              }
+            ]
+          },
+          "placeholder": "e.g., Q-2026-00123",
+          "helperText": "The reference number shown on the vendor's quote or pro forma invoice"
         }
       ]
     },
@@ -563,6 +599,29 @@
           "required": true,
           "userside": true,
           "helperText": "Salary earners require 3-month bank statement. Commission/variable income requires 6-month statement."
+        },
+        {
+          "key": "income_stream_count",
+          "label": "Number of Income Streams",
+          "type": "dropdown",
+          "options": [
+            { "value": "1", "label": "1 — Single income source" },
+            { "value": "2", "label": "2 — Two separate income sources" },
+            { "value": "3", "label": "3 — Three separate income sources" }
+          ],
+          "required": true,
+          "userside": true,
+          "defaultValue": "1",
+          "requiredWhen": {
+            "all": [
+              {
+                "fieldKey": "income.income_type",
+                "operator": "eq",
+                "value": "salary"
+              }
+            ]
+          },
+          "helperText": "How many separate recurring income sources (e.g. two jobs) are paid into the bank account for the statement you will upload? This helps us correctly identify all of your income on the statement."
         },
         {
           "key": "gross_monthly_salary",
@@ -1652,6 +1711,14 @@
           "required": true,
           "userside": true,
           "helperText": "Switch on if this applies to you."
+        },
+        {
+          "key": "blacklist_legal_notice_consent",
+          "label": "I confirm that I have performed the required Nedbank Blacklist check and Legal Notice check for this client, and that no matches were found for this client on either list.",
+          "type": "boolean",
+          "required": true,
+          "userside": false,
+          "helperText": "This must be completed for every agent-submitted application before it can be submitted."
         }
       ],
       "description": "Complete the details below for: Declaration and Consent."

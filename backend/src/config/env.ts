@@ -175,6 +175,14 @@ const EnvSchema = z.object({
   // Income Verification
   INCOME_VERIFICATION_ENABLED: z.string().default('true').transform((val) => val.toLowerCase() === 'true'),
   INCOME_VERIFICATION_TOLERANCE_PERCENT: z.coerce.number().min(0).max(100).default(20),
+  // Pay-cycle detection thresholds
+  INCOME_VERIFICATION_NORMAL_GAP_MAX_DAYS: z.coerce.number().int().positive().default(32),
+  INCOME_VERIFICATION_MISSED_INCOME_GAP_DAYS: z.coerce.number().int().positive().default(45),
+  INCOME_VERIFICATION_MIN_CYCLE_GAP_DAYS: z.coerce.number().int().positive().default(20),
+  // Outlier exclusion thresholds (salaried applicants only)
+  INCOME_VERIFICATION_SOFT_OUTLIER_PERCENT: z.coerce.number().min(0).max(100).default(10),
+  INCOME_VERIFICATION_HARD_EXCLUDE_PERCENT: z.coerce.number().min(0).default(100),
+  INCOME_VERIFICATION_MIN_MONTHS_AFTER_EXCLUSION: z.coerce.number().int().positive().default(2),
   // Feature flags: disable OCR/KYC workers when AWS unavailable
   OCR_ENABLED: z.coerce.boolean().default(true),
   KYC_AUTOMATED_ENABLED: z.coerce.boolean().default(true),

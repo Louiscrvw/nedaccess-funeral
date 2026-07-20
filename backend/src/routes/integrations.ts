@@ -641,35 +641,47 @@ router.get(
 				}
 			}
 
-			// Parse flags from JSON string
-			let flags: string[] = [];
-			if (verification.flags) {
-				try {
-					flags = JSON.parse(verification.flags);
-				} catch (err) {
-					console.error('[INTEGRATIONS] Failed to parse flags:', err);
-				}
+		// Parse flags from JSON string
+		let flags: string[] = [];
+		if (verification.flags) {
+			try {
+				flags = JSON.parse(verification.flags);
+			} catch (err) {
+				console.error('[INTEGRATIONS] Failed to parse flags:', err);
 			}
+		}
 
-			// Return summary data with calculation breakdown
-			return res.json({
-				id: verification.id,
-				application_id: verification.application_id,
-				status: verification.status,
-				income_type: verification.income_type,
-				declared_income: verification.declared_income ? parseFloat(verification.declared_income) : null,
-				extracted_average: verification.extracted_average ? parseFloat(verification.extracted_average) : null,
-				variance_percent: verification.variance_percent ? parseFloat(verification.variance_percent) : null,
-				detected_bank: verification.detected_bank,
-				name_match_status: verification.name_match_status,
-				declared_name: verification.declared_name,
-				extracted_name: verification.extracted_name,
-				flags: flags,
-				monthly_credits: monthlyCredits,
-				reviewed_at: verification.reviewed_at,
-				created_at: verification.created_at,
-				updated_at: verification.updated_at
-			});
+		// Parse unpaid debit orders
+		let unpaidDebitOrders: Array<{ date: string; description: string; month: string }> = [];
+		if (verification.unpaid_debit_orders) {
+			try {
+				unpaidDebitOrders = JSON.parse(verification.unpaid_debit_orders);
+			} catch (err) {
+				console.error('[INTEGRATIONS] Failed to parse unpaid_debit_orders:', err);
+			}
+		}
+
+		// Return summary data with calculation breakdown
+		return res.json({
+			id: verification.id,
+			application_id: verification.application_id,
+			status: verification.status,
+			income_type: verification.income_type,
+			declared_income: verification.declared_income ? parseFloat(verification.declared_income) : null,
+			extracted_average: verification.extracted_average ? parseFloat(verification.extracted_average) : null,
+			variance_percent: verification.variance_percent ? parseFloat(verification.variance_percent) : null,
+			detected_bank: verification.detected_bank,
+			name_match_status: verification.name_match_status,
+			declared_name: verification.declared_name,
+			extracted_name: verification.extracted_name,
+			flags: flags,
+			monthly_credits: monthlyCredits,
+			unpaid_debit_order_count: verification.unpaid_debit_order_count ?? 0,
+			unpaid_debit_orders: unpaidDebitOrders,
+			reviewed_at: verification.reviewed_at,
+			created_at: verification.created_at,
+			updated_at: verification.updated_at
+		});
 
 		} catch (err: any) {
 			console.error('[INTEGRATIONS] Failed to get income verification:', err);

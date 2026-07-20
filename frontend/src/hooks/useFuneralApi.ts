@@ -494,7 +494,7 @@ export function useFuneralApi({
     funeralPolicySectionFetchedRef.current = idNumber;
 
     let cancelled = false;
-    FuneralApi.policySectionCount(productCategoryId, idNumber)
+    FuneralApi.policySectionCount(productCategoryId, idNumber, applicationId ?? undefined)
       .then(({ data }) => {
         if (!cancelled) {
           const sections = data?.data?.[0]?.policyType ?? [];
@@ -696,7 +696,7 @@ export function useFuneralApi({
       ? FuneralApi.coverAmountRanges(epcProductId, {
           CategoryType: ['FamilyPackage'],
           mainMemberCoverAmount: mainCoverAmount,
-        })
+        }, applicationId ?? undefined)
           .then(({ data }) => {
             if (cancelled) return;
             const ranges: any[] = data?.coverAmountRanges ?? data?.data ?? [];
@@ -906,7 +906,7 @@ export function useFuneralApi({
         gender: nedbankCategory === 'DomesticWorker' ? '0' : genderCode,
         category: nedbankCategory,
         isMainMemberCovered: isMMCovered,
-      });
+      }, applicationId ?? undefined);
 
       if (data?.resultSet?.resultCode !== 'R00') {
         const msg = data?.resultSet?.resultDescription ?? 'No relationship types available.';
@@ -1088,13 +1088,13 @@ export function useFuneralApi({
           gender: category === 'DomesticWorker' ? '0' : mapGenderToNedbankCode(row?.gender) ?? '3',
           category,
           isMainMemberCovered: isMMCovered,
-        }),
+        }, applicationId ?? undefined),
         FuneralApi.coverAmountRanges(epcProductId, {
           CategoryType: [category],
           mainMemberCoverAmount: mmCoverAmount,
           dependentAge: age,
           dependentsCount: existingCount,
-        }),
+        }, applicationId ?? undefined),
       ]);
       rangesResp = rangesRespParallel as RangesResponse;
 

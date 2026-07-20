@@ -37,12 +37,25 @@ Scope: Personal Loan product (`product_key = personal_loan`), as defined in `bac
 
 - When the application enters `SUBMITTED`, the **Textract OCR worker** processes the bank statement using AWS Textract `QUERIES + TABLES` mode and parses the transactions using bank-specific parsers (FNB, Standard Bank, Nedbank, Bank Windhoek, Generic).
 - The **Income Verification service** (`services/incomeVerification.ts`) then:
-  1. Extracts credit transactions and computes the *largest credit per month*.
-  2. Calculates an `extractedAverage` and compares it to the declared `income.net_salary` answer.
-  3. Computes `variancePercent = |declared − extracted| / declared × 100`.
-  4. Compares against the tolerance read from system settings (`income_verification_tolerance_percent`, default **20%**).
+  1. Extracts credit transactions and runs **pay-cycle recurrence detection** (`detectPayCycles` in `bankStatementParser.ts`) to identify one salary credit per pay period using a rolling window, replacing the previous calendar-month bucketing approach. See Rule 3 for details.
+  2. Applies a **two-tier outlier scheme** to the salary credits before averaging (salaried applicants only — see below).
+  3. Calculates an `extractedAverage` and compares it to the declared `income.net_salary` answer.
+  4. Computes `variancePercent = |declared − extracted| / declared × 100`.
+  5. Compares against the tolerance read from system settings (`income_verification_tolerance_percent`, default **20%**).
 - If the tolerance is exceeded the verification result is set to `FLAGGED`, the message `Income variance X% exceeds tolerance 20%` is written to `income_verifications.flags`, and the workflow service automatically transitions the application to **`PENDING_CORRECTION`** (for products that are not flag-only).
 - The applicant or agent is notified by email (`sendIncomeVerificationFlaggedEmail`) and the credit team sees the variance in the admin verifications panel.
+
+### Two-tier outlier handling (salaried applicants only)
+
+`calculateAverageIncome` applies two configurable tiers when computing the salary average. Commission earners are unaffected (they use `calculateCommissionIncome` which unconditionally strips the highest and lowest months and applies an 80% factor).
+
+| Tier | Threshold (configurable) | Behaviour |
+|---|---|---|
+| Soft weight | > `income_verification_soft_outlier_percent` above median (default **10%**) | Month receives **0.5× weight** in the weighted average |
+| Hard exclusion | > `income_verification_hard_exclude_percent` above median (default **100%**, i.e. more than double) | Month is **fully excluded** from the average, provided the floor holds |
+| Floor guard | `income_verification_min_months_after_exclusion` (default **2**) | Hard exclusion only fires when at least this many months remain afterward; otherwise falls back to soft weight |
+
+If more than one month qualifies for hard exclusion, only the **single most extreme** outlier is excluded; any other qualifying month falls back to soft weight. A non-blocking `INFO:`-prefixed flag is always emitted when a month is hard-excluded (see diagnostic table).
 
 The exact diagnostic strings listed in the source document are produced by the same pipeline:
 
@@ -54,6 +67,32 @@ The exact diagnostic strings listed in the source document are produced by the s
 | *Name mismatch declared "X" vs Statement "Y"* | `compareNames` Jaccard check (see Rule 5) |
 | *Account number mismatch: declared "..." vs statement "..."* | `compareAccountNumbers` after normalisation |
 | *No credit transactions found in statement* | Empty `largestCreditsPerMonth` array after parsing |
+| *INFO: Pay date shifted across month boundary (34-day gap) — income registered in 2026-07* | `detectPayCycles` — gap between 32–45 days |
+| *INFO: Gap of 77 days before income in 2026-04 — possible missed income period, review manually* | `detectPayCycles` — gap exceeds 45 days |
+| *INFO: Month 2026-05 excluded from income average — credit of N$25,000.00 is 150% above median (bonus/one-off), 2 month(s) used for average* | `calculateAverageIncome` hard exclusion |
+| *INFO: Declared 2 income streams, found 1 recurring pattern(s) in statement — review manually* | `clusterIncomeStreams` (see below) |
+
+### Multi-income-stream detection (salaried applicants only)
+
+**Business rule:** Applicants with more than one recurring income source (e.g. two jobs paying into the same account) must have all of their income recognised, not just the single largest credit per pay period.
+
+Previously, `detectPayCycles` kept only the largest credit within each cycle window and silently discarded any other credit in that window forever — a second income stream would simply vanish from the average with no trace.
+
+**System rule that satisfies it:**
+
+- The applicant declares `income.income_stream_count` (1, 2, or 3) on the form, required only when `income.income_type = salary`. Defaults to 1 (the common case), in which case behaviour is byte-for-byte identical to the single-stream path described above.
+- When the declared count is > 1, `clusterIncomeStreams` (`bankStatementParser.ts`) groups all credit transactions into that many recurring-payer clusters using a **combined similarity score**:
+  - **Description similarity** (65% weight) — Jaccard similarity of character bigrams after stripping digits, so a recurring payer reference (e.g. `S2106199500570/1840/300126BN`) still matches itself across months even though the embedded date/serial changes, and even tolerates minor suffix differences (e.g. a trailing `BN` vs `BS` bank code).
+  - **Amount similarity** (35% weight) — deliberately secondary, since a genuine bonus month can shift the amount a lot while the payer reference stays stable.
+  - Clusters with fewer than 2 members cannot establish a recurring pattern and are discarded as noise (one-off transfers, cash deposits, etc.).
+  - Surviving clusters are ranked by member count then total value; the top *N* (declared count) are kept.
+- Each kept cluster is run through `detectPayCycles` and `calculateAverageIncome` **independently** (`parseIncomeStreams`), so a bonus in one stream cannot distort another stream's median. The streams' averages are summed into the single `extractedAverage` compared against declared `net_salary`.
+- If fewer recurring clusters are found than declared, a non-blocking `INFO:` flag is raised (see diagnostic table) and the algorithm uses whatever it found — it never fabricates a stream. If *more* candidate clusters exist than declared, the extras are simply not used (same as any other noise credit today); no flag is raised for that direction.
+- Commission earners are **not** affected by this field — they always use the single-series `calculateCommissionIncome` path regardless of the declared count.
+
+### Calculation transparency (`calculation_metadata`)
+
+Every verification persists a `calculation_metadata` JSON snapshot (`income_verifications.calculation_metadata`) recording exactly how the average was computed: the pay-cycle/outlier config in effect *at that time*, and for each stream, its median and a per-month trace (amount, weight, and status — full / soft-weighted / hard-excluded, with a human-readable reason). This lets the admin "Income Calculation Breakdown" panel show the true weighted formula instead of a plain sum ÷ count that can silently disagree with the displayed average whenever outlier handling was applied. Records saved before this column existed show a disclaimer instead of a potentially misleading formula.
 
 ---
 
@@ -68,6 +107,32 @@ The exact diagnostic strings listed in the source document are produced by the s
 - `validateStatementPeriod` counts the unique months spanned by the parsed transactions and produces the message *"Statement covers N months, but X months required"* if too short.
 - `validateStatementRecency` checks the most recent transaction date and flags the statement when it is older than 3 months.
 - Either failure causes the verification to be marked `FLAGGED` and the application to be returned to `PENDING_CORRECTION` so the client can re-upload a current statement.
+
+### Pay-cycle recurrence detection (`detectPayCycles`)
+
+Salary payment dates vary — a client paid on the 28th may receive June's salary on July 1st due to weekends or month-end timing. The system uses a **rolling-window algorithm** instead of calendar-month bucketing to reliably identify one salary credit per pay period regardless of which calendar month it lands in.
+
+**Algorithm:**
+1. Sort credit transactions chronologically.
+2. **Seed:** pick the largest credit within the first `missedIncomeGapDays` (default **45 days**) as the first pay cycle.
+3. **Subsequent cycles:** look for unconsumed credits at least `minCycleGapDays` (default **20 days**) after the last accepted cycle's date, within the next `missedIncomeGapDays`. Pick the largest as the next cycle.
+4. If no credit falls within the window, jump to the next chronological credit at/after the minimum gap, regardless of distance (genuine income gap scenario).
+5. Emit non-blocking `INFO:`-prefixed flags when the gap between cycles is notable (see thresholds below).
+
+The `minCycleGapDays` floor exists because a personal transfer landing shortly after salary (e.g. a friend paying someone back 2 weeks after payday) would otherwise be picked up as a spurious extra "cycle," corrupting the average downward.
+
+**Gap flag thresholds (all configurable via `system_settings`):**
+
+| Gap between consecutive salary credits | System behaviour |
+|---|---|
+| < `income_verification_min_cycle_gap_days` (default **20 days**) | Not eligible to start a new cycle — treated as a same-period transaction (e.g. personal transfer), not income |
+| `income_verification_min_cycle_gap_days` – `income_verification_normal_gap_max_days` (default **20–32 days**) | Silent — normal month-to-month variance |
+| 33 – `income_verification_missed_income_gap_days` days (default **33–45 days**) | `INFO:` flag — "pay date shifted across month boundary" |
+| > `income_verification_missed_income_gap_days` (default **45 days**) | `INFO:` flag — "possible missed income period, review manually" |
+
+Both flag tiers are **INFO-only and non-blocking** — the FLAGGED/PASSED decision is still driven solely by the variance-vs-tolerance check. Ops can see these flags in the admin verifications panel.
+
+This algorithm also fixes the **double-payment-in-one-bucket** bug: when a payment shifted early into a month that already had its own regular salary, the old calendar-month approach dropped one real salary silently. The rolling-window approach walks credits one-by-one and keeps each as a distinct cycle.
 
 ---
 
@@ -107,11 +172,15 @@ The exact diagnostic strings listed in the source document are produced by the s
 
 **System rule that satisfies it:**
 
-- After parsing the statement transactions, the Income Verification service runs `detectUnpaidDebitOrders` over all *debit* lines.
+- After parsing the statement transactions, the Income Verification service runs `detectUnpaidDebitOrders` (exported from `services/incomeVerification.ts`) over all *debit* lines.
 - It matches descriptions against a curated set of unpaid-pattern regexes (`unpaid`, `dishonoured`, `bounced`, `insufficient funds`, `ENDO collection unsuccessful`, `return(ed) debit order`, `debit order reversed`, etc.).
 - It de-duplicates by `month + normalised description` so the same recurring pattern is only counted once per month.
-- If the resulting **unique count exceeds 3**, the verification is flagged with *"N unpaid/dishonored debit orders detected (max allowed: 3)"* and the application goes to `PENDING_CORRECTION` for ops to review.
-- The full unpaid-debit detail is stored on the verification record and surfaced in the admin verifications panel.
+- **The full unpaid detail (count + matched transactions) is always persisted** to `income_verifications.unpaid_debit_order_count` (INT) and `income_verifications.unpaid_debit_orders` (JSON), regardless of the count. This decouples data visibility from the auto-flag threshold.
+- If the unique count **exceeds 3**, the verification is additionally flagged with *"N unpaid/dishonored debit orders detected (max allowed: 3)"* and the application goes to `PENDING_CORRECTION` for ops to review.
+- The unpaid detail is surfaced in:
+  - The **admin ops verification panel** (`Admin → Income Verifications`): an "Unpaid" chip in the list table, a dedicated section in the detail dialog, and highlighted rows in the raw transaction table.
+  - The **third-party integration API** (`GET /integrations/applications/:id/income-verification`): `unpaid_debit_order_count` (int) and `unpaid_debit_orders` (array) fields on every response.
+- Historical records can be backfilled by running `yarn ts-node src/scripts/backfill-unpaid-debit-orders.ts --apply`.
 
 ---
 
@@ -255,7 +324,7 @@ A sanity rule (*net salary cannot exceed gross salary*) is enforced in the same 
 | # | Business Rule | Primary System Component | Enforcement Point |
 |---|---|---|---|
 | 1 | Application states + verification outcomes | Workflow state machine in `PersonalLoan.json` + `services/workflow.ts`; `document_ocr.status`, `income_verifications.status` | Every state transition |
-| 2 | Income variance ≤ 20% | `services/incomeVerification.ts` + `bankStatementParser.ts` | Post-OCR (`SUBMITTED`) |
+| 2 | Income variance ≤ 20%; multi-income-stream detection; calculation transparency | `services/incomeVerification.ts` + `bankStatementParser.ts` (`clusterIncomeStreams`, `calculation_metadata`) | Post-OCR (`SUBMITTED`) |
 | 3 | 3 / 6 month statement period + recency | `validateStatementPeriod`, `validateStatementRecency` | Post-OCR |
 | 4 | Name match (Jaccard ≥ 50%) | `compareNames` | Post-OCR |
 | 5 | Account number match | `compareAccountNumbers` | Post-OCR |
