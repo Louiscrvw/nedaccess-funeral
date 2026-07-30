@@ -62,6 +62,16 @@ declare module '@mui/material/styles' {
       ghostButtonBg: string
       ghostButtonHoverBg: string
       checklistBoxBg: string
+      /** Dark, cinematic camera-capture modal chrome (PRD 06 §5.3) — a fixed dark
+       *  treatment regardless of light/dark mode, so it's its own token trio rather
+       *  than derived from the light-mode brand palette. */
+      cameraModalBg: string
+      cameraModalHintText: string
+      cameraModalAccent: string
+      cameraModalControlBg: string
+      cameraModalControlHoverBg: string
+      cameraModalGuideColor: string
+      cameraModalDisabledBg: string
     }
   }
   interface PaletteOptions {
@@ -119,6 +129,13 @@ const ACCESS_TINT_BG = '#F1F8F4';             // Muted tint background for tip/i
 const ACCESS_GHOST_BUTTON_BG = '#F2F8F5';     // Secondary/ghost button background (e.g. "Edit my details")
 const ACCESS_GHOST_BUTTON_HOVER_BG = '#E8F3ED'; // Secondary/ghost button hover background
 const ACCESS_CHECKLIST_BOX_BG = '#F5FAF7';    // Verification checklist / pending panel background
+const ACCESS_CAMERA_MODAL_BG = '#0B1F17';     // Camera capture modal chrome (dark, cinematic — fixed regardless of theme)
+const ACCESS_CAMERA_HINT_TEXT = '#8FB8A5';    // Camera modal hint/subtitle text
+const ACCESS_CAMERA_ACCENT = '#4FE3A6';       // Camera modal scanline / framing accent
+const ACCESS_CAMERA_CONTROL_BG = 'rgba(255,255,255,0.12)';       // Camera modal close/icon button background
+const ACCESS_CAMERA_CONTROL_HOVER_BG = 'rgba(255,255,255,0.2)'; // Camera modal close/icon button hover
+const ACCESS_CAMERA_GUIDE_COLOR = 'rgba(255,255,255,0.65)';     // Camera modal dashed framing-guide border
+const ACCESS_CAMERA_DISABLED_BG = 'rgba(255,255,255,0.15)';     // Camera modal disabled shutter button
 
 export const theme = createTheme({
   palette: {
@@ -188,6 +205,13 @@ export const theme = createTheme({
       ghostButtonBg: ACCESS_GHOST_BUTTON_BG,
       ghostButtonHoverBg: ACCESS_GHOST_BUTTON_HOVER_BG,
       checklistBoxBg: ACCESS_CHECKLIST_BOX_BG,
+      cameraModalBg: ACCESS_CAMERA_MODAL_BG,
+      cameraModalHintText: ACCESS_CAMERA_HINT_TEXT,
+      cameraModalAccent: ACCESS_CAMERA_ACCENT,
+      cameraModalControlBg: ACCESS_CAMERA_CONTROL_BG,
+      cameraModalControlHoverBg: ACCESS_CAMERA_CONTROL_HOVER_BG,
+      cameraModalGuideColor: ACCESS_CAMERA_GUIDE_COLOR,
+      cameraModalDisabledBg: ACCESS_CAMERA_DISABLED_BG,
     },
   },
   shape: { borderRadius: 16 },

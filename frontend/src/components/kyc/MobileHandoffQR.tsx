@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import QRCode from 'react-qr-code';
 import {
   Box, Button, CircularProgress, Divider, Stack,
-  Typography, Alert, Chip, Snackbar, Fade,
+  Typography, Alert, Chip, Snackbar, Fade, type Theme,
 } from '@mui/material';
 import {
   PhoneAndroid, ContentCopy, CheckCircle, Refresh,
@@ -27,12 +27,12 @@ function PinDigit({ digit }: { digit: string }) {
         height: 64,
         border: '2px solid',
         borderColor: 'primary.main',
-        borderRadius: 2,
+        borderRadius: '10px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         bgcolor: 'primary.main',
-        boxShadow: '0 2px 8px rgba(0,0,0,0.12)',
+        boxShadow: (t: Theme) => t.palette.surfaces.cardShadowSoft,
       }}
     >
       <Typography variant="h4" fontWeight={800} sx={{ color: 'primary.contrastText', lineHeight: 1 }}>
@@ -244,10 +244,10 @@ export function MobileHandoffQR({ kycSessionId, onComplete }: MobileHandoffQRPro
               p: 2.5,
               border: '3px solid',
               borderColor: state === 'phone_connected' ? 'success.main' : 'primary.main',
-              borderRadius: 3,
+              borderRadius: '14px',
               bgcolor: 'white',
               transition: 'border-color 0.3s ease',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.08)',
+              boxShadow: (t: Theme) => t.palette.surfaces.cardShadowMedium,
             }}
           >
             {url && <QRCode value={url} size={160} />}

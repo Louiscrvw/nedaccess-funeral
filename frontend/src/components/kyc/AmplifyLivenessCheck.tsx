@@ -5,14 +5,13 @@ import {
   Stack,
   Typography,
   Alert,
-  Card,
-  CardContent,
   CircularProgress,
   LinearProgress,
   List,
   ListItem,
   ListItemIcon,
   ListItemText,
+  type Theme,
 } from '@mui/material';
 import {
   Videocam,
@@ -195,120 +194,141 @@ export function AmplifyLivenessCheck({
     onError(awsError);
   };
 
-  // Loading / preparing session — show tips card while AWS initialises
+  // Loading / preparing session — show tips while AWS initialises
   if (state === 'init' || state === 'starting_session') {
     return (
-      <Card variant="outlined">
-        <CardContent>
-          <Stack spacing={3} sx={{ py: 2 }}>
-            <Stack direction="row" spacing={2} alignItems="center">
-              <CircularProgress size={32} />
-              <Typography variant="subtitle1" fontWeight={600}>
-                Preparing face verification...
-              </Typography>
-            </Stack>
+      <Stack spacing={3}>
+        <Stack direction="row" spacing={2} alignItems="center">
+          <CircularProgress size={32} color="success" />
+          <Typography sx={{ fontWeight: 700, fontSize: 16 }}>
+            Preparing face verification...
+          </Typography>
+        </Stack>
 
-            <Typography variant="body2" color="text.secondary">
-              While we set up the check, please make sure:
-            </Typography>
+        <Typography variant="body2" color="text.secondary">
+          While we set up the check, please make sure:
+        </Typography>
 
-            <List dense disablePadding>
-              {PREP_TIPS.map((tip, i) => (
-                <ListItem key={i} disableGutters sx={{ py: 0.5 }}>
-                  <ListItemIcon sx={{ minWidth: 36, color: 'primary.main' }}>
-                    {tip.icon}
-                  </ListItemIcon>
-                  <ListItemText
-                    primary={tip.text}
-                    primaryTypographyProps={{ variant: 'body2' }}
-                  />
-                </ListItem>
-              ))}
-            </List>
+        <List dense disablePadding>
+          {PREP_TIPS.map((tip, i) => (
+            <ListItem key={i} disableGutters sx={{ py: 0.75 }}>
+              <ListItemIcon sx={{ minWidth: 42 }}>
+                <Box sx={{
+                  width: 30, height: 30, borderRadius: '999px',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  bgcolor: (t: Theme) => t.palette.surfaces.tintBg,
+                  color: 'primary.main',
+                }}>
+                  {tip.icon}
+                </Box>
+              </ListItemIcon>
+              <ListItemText
+                primary={tip.text}
+                primaryTypographyProps={{ variant: 'body2', fontWeight: 600 }}
+              />
+            </ListItem>
+          ))}
+        </List>
 
-            <LinearProgress variant="determinate" value={progress} />
-          </Stack>
-        </CardContent>
-      </Card>
+        <LinearProgress
+          variant="determinate"
+          value={progress}
+          sx={{ height: 6, borderRadius: 999, bgcolor: (t: Theme) => t.palette.surfaces.cardBorderStrong, '& .MuiLinearProgress-bar': { borderRadius: 999 } }}
+        />
+      </Stack>
     );
   }
 
   // Polling results or success
   if (state === 'polling_results' || state === 'success') {
     return (
-      <Card variant="outlined">
-        <CardContent>
-          <Stack spacing={3} alignItems="center" sx={{ py: 4 }}>
-            {state === 'success' ? (
-              <CheckCircle color="success" sx={{ fontSize: 60 }} />
-            ) : (
-              <CircularProgress size={60} />
-            )}
-            <Typography variant="h6">
-              {state === 'success' ? 'Verification Successful!' : 'Verifying your identity...'}
-            </Typography>
-            <LinearProgress
-              variant="determinate"
-              value={progress}
-              sx={{ width: '100%' }}
-              color={state === 'success' ? 'success' : 'primary'}
-            />
-          </Stack>
-        </CardContent>
-      </Card>
+      <Stack spacing={3} alignItems="center" sx={{ py: 3, textAlign: 'center' }}>
+        {state === 'success' ? (
+          <Box sx={{
+            width: 64, height: 64, borderRadius: '999px',
+            bgcolor: (t: Theme) => t.palette.surfaces.successPillBg,
+            border: '2px solid', borderColor: 'success.main',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}>
+            <CheckCircle color="success" sx={{ fontSize: 34 }} />
+          </Box>
+        ) : (
+          <CircularProgress size={56} color="success" />
+        )}
+        <Typography sx={{ fontWeight: 800, fontSize: 18 }}>
+          {state === 'success' ? 'Face verification passed' : 'Verifying your identity...'}
+        </Typography>
+        <LinearProgress
+          variant="determinate"
+          value={progress}
+          sx={{
+            width: '100%', height: 6, borderRadius: 999,
+            bgcolor: (t: Theme) => t.palette.surfaces.cardBorderStrong,
+            '& .MuiLinearProgress-bar': { borderRadius: 999, backgroundColor: 'success.main' },
+          }}
+        />
+      </Stack>
     );
   }
 
   // Error state
   if (state === 'error' && error) {
     return (
-      <Card variant="outlined">
-        <CardContent>
-          <Stack spacing={3}>
-            <Stack direction="row" spacing={2} alignItems="center">
-              <ErrorIcon color="error" sx={{ fontSize: 48 }} />
-              <Box>
-                <Typography variant="h6" color="error">
-                  Verification Failed
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  {error}
-                </Typography>
-              </Box>
-            </Stack>
+      <Stack spacing={3}>
+        <Stack direction="row" spacing={2} alignItems="center">
+          <Box sx={{
+            width: 48, height: 48, borderRadius: '999px', flexShrink: 0,
+            bgcolor: (t: Theme) => t.palette.surfaces.errorPillBg,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}>
+            <ErrorIcon color="error" sx={{ fontSize: 26 }} />
+          </Box>
+          <Box>
+            <Typography sx={{ fontWeight: 800, fontSize: 16 }} color="error">
+              Verification Failed
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              {error}
+            </Typography>
+          </Box>
+        </Stack>
 
-            <Alert severity="info">
-              <Typography variant="body2" fontWeight={600} gutterBottom>
-                Tips for a successful check:
-              </Typography>
-              <List dense disablePadding>
-                {PREP_TIPS.map((tip, i) => (
-                  <ListItem key={i} disableGutters sx={{ py: 0.25 }}>
-                    <ListItemIcon sx={{ minWidth: 32, color: 'info.main' }}>
-                      {tip.icon}
-                    </ListItemIcon>
-                    <ListItemText
-                      primary={tip.text}
-                      primaryTypographyProps={{ variant: 'body2' }}
-                    />
-                  </ListItem>
-                ))}
-              </List>
-            </Alert>
+        <Alert severity="info" sx={{ borderRadius: '13px' }}>
+          <Typography variant="body2" fontWeight={700} gutterBottom>
+            Tips for a successful check:
+          </Typography>
+          <List dense disablePadding>
+            {PREP_TIPS.map((tip, i) => (
+              <ListItem key={i} disableGutters sx={{ py: 0.25 }}>
+                <ListItemIcon sx={{ minWidth: 32, color: 'info.main' }}>
+                  {tip.icon}
+                </ListItemIcon>
+                <ListItemText
+                  primary={tip.text}
+                  primaryTypographyProps={{ variant: 'body2' }}
+                />
+              </ListItem>
+            ))}
+          </List>
+        </Alert>
 
-            <Stack direction="row" spacing={2}>
-              <Button variant="contained" onClick={initializeSession} startIcon={<Videocam />} fullWidth>
-                Try Again
-              </Button>
-              {onCancel && (
-                <Button variant="outlined" onClick={onCancel} fullWidth>
-                  Cancel
-                </Button>
-              )}
-            </Stack>
-          </Stack>
-        </CardContent>
-      </Card>
+        <Stack direction="row" spacing={2}>
+          <Button variant="contained" onClick={initializeSession} startIcon={<Videocam />} fullWidth>
+            Try Again
+          </Button>
+          {onCancel && (
+            <Button
+              variant="outlined"
+              color="inherit"
+              onClick={onCancel}
+              fullWidth
+              sx={{ borderColor: (t: Theme) => t.palette.surfaces.cardBorderStrong, color: 'text.secondary' }}
+            >
+              Cancel
+            </Button>
+          )}
+        </Stack>
+      </Stack>
     );
   }
 
@@ -326,7 +346,7 @@ export function AmplifyLivenessCheck({
         <Box
           sx={{
             '& .amplify-liveness': {
-              borderRadius: 2,
+              borderRadius: '15px',
               overflow: 'hidden',
             },
           }}
@@ -343,7 +363,7 @@ export function AmplifyLivenessCheck({
 
         {onCancel && (
           <Box sx={{ mt: 2, textAlign: 'center' }}>
-            <Button variant="text" onClick={onCancel}>
+            <Button variant="text" color="inherit" onClick={onCancel} sx={{ color: 'text.secondary', fontWeight: 700 }}>
               Cancel Verification
             </Button>
           </Box>

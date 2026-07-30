@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback, type ChangeEvent } from 'react';
-import { Box, Dialog, DialogContent, DialogTitle, IconButton, Stack, Typography, Alert } from '@mui/material';
+import { Box, Dialog, DialogContent, DialogTitle, IconButton, Stack, Typography, Alert, type Theme } from '@mui/material';
 import { Close, CameraAlt, FlipCameraAndroid, Upload } from '@mui/icons-material';
 
 interface CameraCaptureProps {
@@ -7,13 +7,18 @@ interface CameraCaptureProps {
   onClose: () => void;
   onCapture: (file: File) => void;
   title?: string;
+  /** Short helper line shown under the title, e.g. "Fit the whole card in the frame". */
+  hint?: string;
   facingMode?: 'user' | 'environment';
+  /** Shape of the dashed framing guide overlaid on the live feed: a rounded rectangle for
+   *  document shots, an oval for face shots. Omit to hide the guide entirely. */
+  frameShape?: 'card' | 'oval';
   /** When true, hides the upload-from-gallery button and disables the file-picker fallback.
    *  Use for user-facing KYC capture to enforce live photos only. Agents leave this false. */
   disableFileUpload?: boolean;
 }
 
-export function CameraCapture({ open, onClose, onCapture, title = 'Capture Photo', facingMode = 'environment', disableFileUpload = false }: CameraCaptureProps) {
+export function CameraCapture({ open, onClose, onCapture, title = 'Capture Photo', hint, facingMode = 'environment', frameShape, disableFileUpload = false }: CameraCaptureProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -166,18 +171,32 @@ export function CameraCapture({ open, onClose, onCapture, title = 'Capture Photo
         fullScreen
         sx={{
           '& .MuiDialog-paper': {
-            bgcolor: 'black'
+            bgcolor: (t: Theme) => t.palette.surfaces.cameraModalBg
           }
         }}
       >
-        <DialogTitle sx={{ bgcolor: 'black', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Typography variant="h6">{title}</Typography>
-          <IconButton onClick={handleClose} sx={{ color: 'white' }}>
-            <Close />
+        <DialogTitle sx={{ bgcolor: (t: Theme) => t.palette.surfaces.cameraModalBg, color: 'white', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', py: 2 }}>
+          <Box>
+            <Typography sx={{ fontWeight: 800, fontSize: 16 }}>{title}</Typography>
+            {hint && (
+              <Typography sx={{ fontSize: 12.5, color: (t: Theme) => t.palette.surfaces.cameraModalHintText, mt: 0.5 }}>{hint}</Typography>
+            )}
+          </Box>
+          <IconButton
+            onClick={handleClose}
+            sx={{
+              bgcolor: (t: Theme) => t.palette.surfaces.cameraModalControlBg,
+              color: 'white',
+              width: 34,
+              height: 34,
+              '&:hover': { bgcolor: (t: Theme) => t.palette.surfaces.cameraModalControlHoverBg },
+            }}
+          >
+            <Close fontSize="small" />
           </IconButton>
         </DialogTitle>
 
-        <DialogContent sx={{ p: 0, bgcolor: 'black', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+        <DialogContent sx={{ p: 0, bgcolor: (t: Theme) => t.palette.surfaces.cameraModalBg, display: 'flex', flexDirection: 'column', position: 'relative' }}>
           {error && (
             <Box sx={{ position: 'absolute', top: 16, left: 16, right: 16, zIndex: 10 }}>
               <Alert severity="error" onClose={() => setError(null)}>
@@ -285,19 +304,35 @@ export function CameraCapture({ open, onClose, onCapture, title = 'Capture Photo
                   </Box>
                 )}
 
-                {/* Guide overlay */}
+                {/* Framing guide — rounded rectangle for documents, oval for face shots */}
+                {cameraReady && frameShape && (
+                  <Box
+                    sx={{
+                      position: 'absolute',
+                      inset: frameShape === 'card' ? '20% 10%' : '10% 27%',
+                      border: '2px dashed',
+                      borderColor: (t: Theme) => t.palette.surfaces.cameraModalGuideColor,
+                      borderRadius: frameShape === 'card' ? '12px' : '999px',
+                      pointerEvents: 'none'
+                    }}
+                  />
+                )}
+
+                {/* Animated scanline overlay */}
                 {cameraReady && (
                   <Box
                     sx={{
                       position: 'absolute',
-                      top: '50%',
-                      left: '50%',
-                      transform: 'translate(-50%, -50%)',
-                      width: { xs: '90%', sm: '70%', md: '50%' },
-                      height: { xs: '50%', sm: '60%' },
-                      border: '2px solid rgba(255, 255, 255, 0.8)',
-                      borderRadius: 2,
-                      pointerEvents: 'none'
+                      left: '6%',
+                      right: '6%',
+                      height: '2px',
+                      background: (t: Theme) => `linear-gradient(90deg, transparent, ${t.palette.surfaces.cameraModalAccent}, transparent)`,
+                      pointerEvents: 'none',
+                      '@keyframes camScanline': {
+                        '0%': { top: '8%' },
+                        '100%': { top: '88%' }
+                      },
+                      animation: 'camScanline 2s ease-in-out infinite alternate'
                     }}
                   />
                 )}
@@ -312,7 +347,7 @@ export function CameraCapture({ open, onClose, onCapture, title = 'Capture Photo
               spacing={2}
               sx={{
                 p: 3,
-                bgcolor: 'rgba(0, 0, 0, 0.8)',
+                bgcolor: (t: Theme) => t.palette.surfaces.cameraModalBg,
                 justifyContent: 'center',
                 alignItems: 'center'
               }}
@@ -347,19 +382,19 @@ export function CameraCapture({ open, onClose, onCapture, title = 'Capture Photo
               onClick={capturePhoto}
               disabled={!cameraReady}
               sx={{
-                width: 80,
-                height: 80,
-                bgcolor: 'white',
-                border: '4px solid rgba(255, 255, 255, 0.5)',
+                width: 72,
+                height: 72,
+                bgcolor: 'success.main',
+                border: '4px solid rgba(255, 255, 255, 0.25)',
                 '&:hover': {
-                  bgcolor: 'rgba(255, 255, 255, 0.9)'
+                  bgcolor: 'success.dark'
                 },
                 '&:disabled': {
-                  bgcolor: 'rgba(255, 255, 255, 0.3)'
+                  bgcolor: (t: Theme) => t.palette.surfaces.cameraModalDisabledBg
                 }
               }}
             >
-              <CameraAlt sx={{ fontSize: 40, color: 'black' }} />
+              <CameraAlt sx={{ fontSize: 34, color: 'white' }} />
             </IconButton>
 
             {/* Flip camera */}

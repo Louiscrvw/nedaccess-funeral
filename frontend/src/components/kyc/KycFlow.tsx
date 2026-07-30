@@ -15,6 +15,9 @@ import {
   LinearProgress,
   Fade,
   Backdrop,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
   CircularProgress as MuiCircularProgress
 } from '@mui/material';
 import type { Theme } from '@mui/material/styles';
@@ -36,13 +39,11 @@ import {
   Security, 
   CheckCircle, 
   Error, 
-  CameraAlt, 
-  Description,
   Person,
   CreditCard,
-  Delete,
   HourglassEmpty,
   PhoneAndroid,
+  ExpandMore,
 } from '@mui/icons-material';
 import { FormControlLabel, Checkbox, Link } from '@mui/material';
 import { DataSubjectRightsApi } from '../../lib/api';
@@ -53,9 +54,12 @@ import { AmplifyLivenessCheck } from './AmplifyLivenessCheck';
 import { MobileHandoffQR } from './MobileHandoffQR';
 import type { LivenessResultResponse } from '../../lib/livenessApi';
 
-type FlowState = 'consent' | 'id_front' | 'id_back' | 'biometric_consent' | 'liveness' | 'selfie' | 'selfie_with_id' 
+// PRD 06: consent + biometric_consent merged into `consent`; id_front/id_back/selfie/selfie_with_id
+// merged into a single `capture` screen with 4 independently-retakeable tiles.
+type FlowState = 'consent' | 'capture' | 'liveness'
   | 'identity_entry' | 'address_entry' | 'postal_address_entry' | 'contact_entry' | 'employment_entry'
   | 'review' | 'submitting' | 'processing' | 'result_success' | 'result_error' | 'result_pending_review' | 'exit';
+type CaptureType = 'front' | 'back' | 'selfie' | 'hold';
 // Only National ID cards are supported
 type DocType = 'id';
 
@@ -143,24 +147,31 @@ interface EmploymentData {
   srcfundsOtherDescription?: string;
 }
 
-const KYC_STEPS = [
-  { key: 'consent', label: 'Consent', icon: <Security /> },
-  { key: 'doc_type', label: 'Document Type', icon: <Description /> },
-  { key: 'biometric_consent', label: 'Biometric Consent', icon: <Security /> },
-  { key: 'id_front', label: 'Front Photo', icon: <CameraAlt /> },
-  { key: 'id_back', label: 'Back Photo', icon: <CameraAlt /> },
-  { key: 'selfie', label: 'Selfie', icon: <Person /> },
-  { key: 'selfie_with_id', label: 'Hold ID', icon: <CreditCard /> },
-  { key: 'liveness', label: 'Face Verification', icon: <Person /> },
-  { key: 'identity_entry', label: 'Identity Details', icon: <Person /> },
-  { key: 'address_entry', label: 'Address', icon: <Person /> },
-  { key: 'contact_entry', label: 'Contact Info', icon: <Person /> },
-  { key: 'employment_entry', label: 'Employment', icon: <Person /> },
-  { key: 'review', label: 'Review', icon: <CheckCircle /> },
-  { key: 'submitting', label: 'Verifying', icon: <CircularProgress size={16} /> },
-  { key: 'result_success', label: 'Complete', icon: <CheckCircle /> },
-  { key: 'result_error', label: 'Error', icon: <Error /> }
+// Ordered list of the 9 substantive steps used for the progress bar (PRD 06 §4).
+// Terminal states (submitting/processing/result_*) are intentionally excluded — they
+// render with showProgress={false}.
+const KYC_STEPS: Array<{ key: FlowState; label: string }> = [
+  { key: 'consent', label: 'Consent' },
+  { key: 'capture', label: 'Photos' },
+  { key: 'liveness', label: 'Face Verification' },
+  { key: 'identity_entry', label: 'Identity Details' },
+  { key: 'address_entry', label: 'Address' },
+  { key: 'postal_address_entry', label: 'Postal Address' },
+  { key: 'contact_entry', label: 'Contact Info' },
+  { key: 'employment_entry', label: 'Employment' },
+  { key: 'review', label: 'Review' },
 ];
+
+// Shared sx for the review screen's summary section cards (photos/identity/address/
+// postal/contact/employment) — kept as one constant so the ~7 identical card styles
+// stay in sync rather than drifting hunk-by-hunk.
+const REVIEW_SECTION_CARD_SX = {
+  p: 3,
+  mb: 3,
+  borderRadius: '15px',
+  borderColor: (t: Theme) => t.palette.surfaces.cardBorder,
+  boxShadow: 'none',
+};
 
 // Shell component for KYC flow steps - defined outside to prevent re-mounting
 function Shell({ 
@@ -196,25 +207,27 @@ function Shell({
     <Box sx={{ width: '100%' }}>
       <Card elevation={0} sx={{ 
         width: '100%',
-        borderRadius: 2,
-        border: 'none'
+        borderRadius: '20px',
+        border: 'none',
+        boxShadow: (t: Theme) => t.palette.surfaces.cardShadowMedium,
       }}>
         {/* Progress Bar */}
         {showProgress && getCurrentStep && getProgressPercentage && (
           <Box sx={{ px: 3, pt: 3 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
-              <Typography variant="body2" color="text.secondary" sx={{ mr: 2 }}>
-                Step {getCurrentStep() + 1} of {KYC_STEPS.length - 3}
+              <Typography variant="body2" color="text.secondary" sx={{ mr: 2, whiteSpace: 'nowrap' }}>
+                Step {getCurrentStep() + 1} of {KYC_STEPS.length}
               </Typography>
-              <Box sx={{ flexGrow: 1, height: 4, bgcolor: 'divider', borderRadius: 2, overflow: 'hidden' }}>
+              <Box sx={{ flexGrow: 1, height: 5, bgcolor: (t: Theme) => t.palette.surfaces.cardBorderStrong, borderRadius: 2, overflow: 'hidden' }}>
                 <Fade in={true}>
                   <LinearProgress 
                     variant="determinate" 
                     value={getProgressPercentage()} 
                     sx={{ 
                       height: '100%',
+                      bgcolor: 'transparent',
                       '& .MuiLinearProgress-bar': {
-                        background: (t: Theme) => t.palette.gradients.primary
+                        backgroundColor: 'success.main'
                       }
                     }} 
                   />
@@ -236,7 +249,6 @@ function Shell({
                 sx={{ 
                   minWidth: 'auto', 
                   px: 0, 
-                  textTransform: 'none',
                   mb: 2,
                   color: 'text.secondary',
                   '&:hover': {
@@ -249,12 +261,10 @@ function Shell({
               </Button>
             )}
             <Typography variant="h4" component="h1" sx={{ 
-              fontWeight: 700, 
+              fontWeight: 800, 
+              letterSpacing: '-0.01em',
               mb: description ? 1 : 0,
-              background: (t: Theme) => t.palette.gradients.primary,
-              backgroundClip: 'text',
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent'
+              color: 'text.primary',
             }}>
               {title}
             </Typography>
@@ -271,16 +281,16 @@ function Shell({
           </Box>
 
           {/* Actions */}
-          <Stack direction="row" spacing={2}>
+          <Stack direction="row" spacing={2} flexWrap="wrap">
             {secondary && onSecondary && (
               <Button 
                 fullWidth 
                 variant="outlined" 
+                color="inherit"
                 onClick={onSecondary}
                 sx={{ 
-                  borderRadius: 2,
-                  textTransform: 'none',
-                  fontWeight: 600
+                  borderColor: (t: Theme) => t.palette.surfaces.cardBorderStrong,
+                  color: 'text.secondary',
                 }}
               >
                 {secondary}
@@ -292,22 +302,7 @@ function Shell({
                 variant="contained" 
                 onClick={onPrimary} 
                 disabled={primaryDisabled}
-                sx={{ 
-                  background: (t: Theme) => t.palette.gradients.primary, 
-                  '&:hover': { 
-                    background: (t: Theme) => t.palette.gradients.primary,
-                    transform: 'translateY(-1px)',
-                    boxShadow: 4
-                  },
-                  '&:disabled': {
-                    background: 'action.disabledBackground',
-                    color: 'action.disabled'
-                  },
-                  borderRadius: 2,
-                  textTransform: 'none',
-                  fontWeight: 600,
-                  py: 1.5
-                }}
+                sx={{ py: 1.5 }}
               >
                 {primary}
               </Button>
@@ -421,9 +416,96 @@ function KycDocumentFailureCard({ role, result }: { role: string; result: KycDoc
   );
 }
 
+// PRD 06 §5.5: success and pending-review share this visual template (icon badge,
+// headline, body copy, "Submitted" checklist card) — they differ only in icon/color/
+// copy/CTAs (passed as children), kept as two distinct states/routes since they carry
+// different real-world meaning.
+function KycResultTemplate({
+  tone,
+  icon,
+  title,
+  body,
+  checklistItems,
+  children,
+}: {
+  tone: 'success' | 'warning';
+  icon: ReactNode;
+  title: string;
+  body: string;
+  checklistItems?: string[];
+  children?: ReactNode;
+}) {
+  const badgeBg = (t: Theme) => (tone === 'success' ? t.palette.surfaces.successPillBg : t.palette.surfaces.warningPillBg);
+  const badgeColor = tone === 'success' ? 'success.main' : 'warning.dark';
+
+  return (
+    <Stack spacing={3} sx={{ textAlign: 'center' }}>
+      <Box sx={{
+        width: 72,
+        height: 72,
+        borderRadius: '999px',
+        bgcolor: badgeBg,
+        border: '2px solid',
+        borderColor: tone === 'success' ? 'success.main' : 'warning.main',
+        color: badgeColor,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        mx: 'auto',
+      }}>
+        {icon}
+      </Box>
+
+      <Box>
+        <Typography sx={{ fontWeight: 800, fontSize: 'clamp(22px, 3vw, 27px)', mb: 1, letterSpacing: '-0.01em' }}>
+          {title}
+        </Typography>
+        <Typography variant="body1" color="text.secondary" sx={{ maxWidth: 440, mx: 'auto' }}>
+          {body}
+        </Typography>
+      </Box>
+
+      {checklistItems && checklistItems.length > 0 && (
+        <Card
+          variant="outlined"
+          sx={{
+            p: 2.5,
+            textAlign: 'left',
+            borderRadius: '14px',
+            borderColor: (t: Theme) => t.palette.surfaces.cardBorderStrong,
+            bgcolor: (t: Theme) => t.palette.surfaces.tintBg,
+            boxShadow: 'none',
+          }}
+        >
+          <Typography sx={{ fontSize: 12, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: 'text.secondary', mb: 1.25 }}>
+            Submitted
+          </Typography>
+          <Stack spacing={1}>
+            {checklistItems.map((item) => (
+              <Stack key={item} direction="row" justifyContent="space-between" alignItems="center">
+                <Typography variant="body2">{item}</Typography>
+                <Typography variant="body2" sx={{ color: 'success.main', fontWeight: 700 }}>✓</Typography>
+              </Stack>
+            ))}
+          </Stack>
+        </Card>
+      )}
+
+      {children}
+    </Stack>
+  );
+}
+
 export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => void; onCancel?: () => void }) {
   const kycAutomatedEnabled = useFeatureFlag('kyc_automated_enabled', true);
   const livenessEnabled = useFeatureFlag('enable_liveness_verification', true);
+  // PRD 06 §5.5: the result screens' "Submitted" checklist must reflect what was actually
+  // collected — mirrors the consent screen's step list, which also branches on this flag.
+  const submittedChecklistItems = [
+    'ID card — front and back',
+    'Selfie and selfie with ID',
+    ...(livenessEnabled ? ['Liveness check'] : []),
+  ];
   const navigate = useNavigate();
   const [state, setState] = useState<FlowState>('consent');
   const [docType, setDocType] = useState<DocType | null>(null);
@@ -457,7 +539,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
 
   // Camera capture state
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [currentCaptureType, setCurrentCaptureType] = useState<'front' | 'back' | 'selfie' | 'hold' | null>(null);
+  const [currentCaptureType, setCurrentCaptureType] = useState<CaptureType | null>(null);
   const [capturedPhotos, setCapturedPhotos] = useState<{
     front?: { file: File; preview: string };
     back?: { file: File; preview: string };
@@ -563,6 +645,24 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     return currentCaptureType === 'selfie' || currentCaptureType === 'hold' ? 'user' : 'environment';
   };
 
+  const getCameraFrameShape = (): 'card' | 'oval' => {
+    return currentCaptureType === 'selfie' || currentCaptureType === 'hold' ? 'oval' : 'card';
+  };
+
+  const getCameraHint = (): string => {
+    switch (currentCaptureType) {
+      case 'front':
+      case 'back':
+        return 'Fit the whole card in the frame';
+      case 'selfie':
+        return 'Centre your face within the oval';
+      case 'hold':
+        return 'Hold your ID next to your face, both clearly visible';
+      default:
+        return '';
+    }
+  };
+
   // Helper function to wrap any component with camera modal
   const withCameraModal = (component: ReactNode) => (
     <>
@@ -581,7 +681,9 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         }}
         onCapture={handlePhotoCapture}
         title={getCameraTitle()}
+        hint={getCameraHint()}
         facingMode={getCameraFacing()}
+        frameShape={getCameraFrameShape()}
         disableFileUpload
       />
     </>
@@ -598,7 +700,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
 
   const getProgressPercentage = () => {
     const currentStep = getCurrentStep();
-    return (currentStep / (KYC_STEPS.length - 3)) * 100; // Exclude submitting, success, error from progress
+    return (currentStep / (KYC_STEPS.length - 1)) * 100;
   };
 
   // Cleanup any object URLs created for review thumbnails when leaving review state
@@ -688,21 +790,14 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
 
   const back = () => {
     if (state === 'consent') return;
-    if (state === 'biometric_consent') { setState('consent'); return; }
-    if (state === 'id_front') { setState('biometric_consent'); session.resetUploads(); return; }
-    if (state === 'id_back') { setState('id_front'); return; }
-    if (state === 'selfie') {
-      setState('id_back');
-      return;
-    }
-    if (state === 'selfie_with_id') { setState('selfie'); return; }
+    if (state === 'capture') { setState('consent'); session.resetUploads(); return; }
     if (state === 'liveness') {
-      setState('selfie_with_id');
+      setState('capture');
       return;
     }
     // NEW: Data entry steps
     if (state === 'identity_entry') {
-      setState(livenessEnabled ? 'liveness' : 'selfie_with_id');
+      setState(livenessEnabled ? 'liveness' : 'capture');
       return;
     }
     if (state === 'address_entry') { setState('identity_entry'); return; }
@@ -841,16 +936,42 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     }
   };
 
-  const handlePhotoRemove = (type: 'front' | 'back' | 'selfie' | 'hold') => {
-    if (capturedPhotos[type]?.preview) {
-      URL.revokeObjectURL(capturedPhotos[type]!.preview);
-    }
-    setCapturedPhotos(prev => {
-      const updated = { ...prev };
-      delete updated[type];
-      return updated;
+  // PRD 06 §5.2: the consolidated capture screen has no explicit "Continue" per tile —
+  // each successful capture commits (uploads + attaches) immediately so a tile's
+  // checkmark reflects real upload state. Keyed on the staged File reference (not the
+  // `hasStaged` boolean) so a retake — which stages a new File while the boolean stays
+  // true — still re-triggers the commit.
+  useEffect(() => {
+    if (!session.stagedFiles.front) return;
+    session.commitFront().catch(() => {
+      showError('Upload Failed', 'We could not upload your ID front photo. Please retake it.');
     });
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.stagedFiles.front]);
+
+  useEffect(() => {
+    if (!session.stagedFiles.back) return;
+    session.commitBack().catch(() => {
+      showError('Upload Failed', 'We could not upload your ID back photo. Please retake it.');
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.stagedFiles.back]);
+
+  useEffect(() => {
+    if (!session.stagedFiles.selfie) return;
+    session.commitSelfie().catch(() => {
+      showError('Upload Failed', 'We could not upload your selfie. Please retake it.');
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.stagedFiles.selfie]);
+
+  useEffect(() => {
+    if (!session.stagedFiles.hold) return;
+    session.commitHold().catch(() => {
+      showError('Upload Failed', 'We could not upload your selfie with ID. Please retake it.');
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.stagedFiles.hold]);
 
   // Keep ref in sync with latest capturedPhotos so unmount cleanup can revoke correctly
   useEffect(() => {
@@ -877,7 +998,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         getCurrentStep={getCurrentStep}
         getProgressPercentage={getProgressPercentage}
       >
-        <Alert severity="success" sx={{ mb: 3 }}>
+        <Alert severity="success" sx={{ mb: 3, borderRadius: '13px' }}>
           <Typography variant="body1" sx={{ mb: 2 }}>
             Your identity verification is still active and valid.
           </Typography>
@@ -899,87 +1020,156 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   }
 
   // Render per state
+  // PRD 06 §5.1: consolidated consent screen — merges the old `consent` + `biometric_consent`
+  // screens into one. A single checkbox drives a single consent record: since there was no
+  // separate "identity verification" consent API call today (only the biometric one was real),
+  // the merged screen fires just that one call, satisfying the default recommendation in §5.1/§7.1.
   if (state === 'consent') {
+    const consentSteps = [
+      'Photograph your National ID card, front and back',
+      'Take a selfie, then one holding your ID',
+      ...(livenessEnabled ? ["Turn your head so we know you're live"] : []),
+    ];
+
     return withCameraModal(
       <Shell 
-        title="Identity Verification Consent" 
-        description="We need to verify your identity to comply with regulatory requirements and ensure secure banking services. You will need your National ID card."
-        primary="I Agree to Verification"
-        onPrimary={async () => { 
-          await session.commitAllStaged?.(); 
-          // Auto-set document type to National ID (only supported type)
-          session.selectType('id');
-          setDocType('id');
-          setState('biometric_consent'); 
+        title="Let's Check It's Really You" 
+        description="Namibian law requires us to confirm your identity before we can open accounts. It only takes a few minutes."
+        primary="Agree and Continue"
+        onPrimary={async () => {
+          if (!biometricConsentAccepted) {
+            showError('Consent Required', 'Please agree to the verification process to continue.');
+            return;
+          }
+          try {
+            await session.commitAllStaged?.();
+            // Auto-set document type to National ID (only supported type)
+            session.selectType('id');
+            setDocType('id');
+            await DataSubjectRightsApi.createConsent({
+              consentType: 'biometric',
+              consentVersion: '2025-01-29',
+            });
+            setState('capture');
+          } catch (error: any) {
+            showError('Consent Error', 'Failed to record your consent. Please try again.');
+            console.error('Failed to store biometric consent:', error);
+          }
         }}
-        secondary="Cancel"
+        primaryDisabled={!biometricConsentAccepted}
+        secondary="Not Now"
         onSecondary={() => { 
           setState('exit'); 
           onCancel?.(); 
         }}
-        showProgress={false}
         showBack={false}
         back={back}
         getCurrentStep={getCurrentStep}
         getProgressPercentage={getProgressPercentage}
       >
-        <Card variant="outlined" sx={{ p: 3, mb: 3, bgcolor: 'background.paper' }}>
-          <Stack spacing={2}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <Security color="primary" sx={{ fontSize: 32 }} />
-              <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                Secure Identity Verification
-              </Typography>
-            </Box>
-            <Typography variant="body2" color="text.secondary">
-              By proceeding, you agree to our identity verification process which includes:
-            </Typography>
-            <Stack spacing={1}>
-              {[
-                'Taking photos of your government-issued ID',
-                'Capturing a selfie for facial recognition',
-                'Processing your documents securely',
-                'Storing verification data according to our privacy policy'
-              ].map((item, index) => (
-                <Box key={index} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <CheckCircle color="success" sx={{ fontSize: 16 }} />
-                  <Typography variant="body2">{item}</Typography>
-                </Box>
-              ))}
+        <Stack spacing={1.25} sx={{ mb: 2.5 }}>
+          {consentSteps.map((step, index) => (
+            <Stack
+              key={step}
+              direction="row"
+              spacing={1.5}
+              alignItems="center"
+              sx={{ bgcolor: (t: Theme) => t.palette.surfaces.tintBg, borderRadius: '13px', px: 2, py: 1.75 }}
+            >
+              <Box sx={{
+                width: 30, height: 30, borderRadius: '50%', flexShrink: 0,
+                bgcolor: 'primary.main', color: 'primary.contrastText',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: 13, fontWeight: 800,
+              }}>
+                {index + 1}
+              </Box>
+              <Typography sx={{ fontSize: 14.5, fontWeight: 600 }}>{step}</Typography>
             </Stack>
-          </Stack>
-        </Card>
-        {cameraAvailable === true && !isMobile && (
-          <Alert severity="warning" icon={<PhoneAndroid />} sx={{ borderRadius: 2, mb: 2 }}>
-            <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 0.5 }}>
-              For best results, use your phone camera
+          ))}
+        </Stack>
+
+        <Accordion
+          elevation={0}
+          disableGutters
+          sx={{
+            border: '1px solid',
+            borderColor: (t: Theme) => t.palette.surfaces.cardBorder,
+            borderRadius: '13px !important',
+            mb: 2.5,
+            '&:before': { display: 'none' },
+          }}
+        >
+          <AccordionSummary expandIcon={<ExpandMore />}>
+            <Typography sx={{ fontWeight: 700, fontSize: 13.5, color: 'primary.dark' }}>
+              What happens to my photos and face data
             </Typography>
-            <Typography variant="body2">
-              Phone cameras produce higher quality images that are more likely to pass verification on the first attempt. You will be given the option to switch to your phone in the next steps.
+          </AccordionSummary>
+          <AccordionDetails>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              Your selfie is compared with the photo on your ID using AWS Rekognition, which also performs
+              the liveness check. Processing takes place in AWS data centres in the EU or United States.
             </Typography>
-          </Alert>
-        )}
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              Photos and biometric templates are encrypted, used only to verify your identity and prevent
+              fraud, and retained according to our privacy policy. We never share them with third parties
+              without your consent.
+            </Typography>
+            <Link href="https://aws.amazon.com/privacy/" target="_blank" rel="noopener noreferrer" sx={{ fontSize: '0.875rem' }}>
+              Learn more about AWS Privacy Policy
+            </Link>
+          </AccordionDetails>
+        </Accordion>
+
         {!kycAutomatedEnabled && (
-          <Alert severity="info" sx={{ borderRadius: 2, mb: 2 }}>
-            <Typography variant="body2">
-              Automated KYC verification is currently unavailable. Your submission will be reviewed manually by our team.
+          <Box sx={{
+            bgcolor: (t: Theme) => t.palette.surfaces.warningBannerBg,
+            border: '1px solid', borderColor: (t: Theme) => t.palette.surfaces.warningBannerBorder,
+            borderRadius: '13px', px: 2, py: 1.75, mb: 2.5,
+          }}>
+            <Typography variant="body2" sx={{ color: (t: Theme) => t.palette.surfaces.warningBannerText, lineHeight: 1.55 }}>
+              Automated checks are offline right now, so a person will review your submission — usually
+              within one business day.
             </Typography>
-          </Alert>
+          </Box>
         )}
-        <Alert severity="info" sx={{ borderRadius: 2 }}>
-          <Typography variant="body2">
-            Your data is encrypted and processed securely. We never share your personal information with third parties without your consent.
-          </Typography>
-        </Alert>
+
+        {cameraAvailable === true && !isMobile && (
+          <Stack direction="row" spacing={1.5} alignItems="center" sx={{
+            bgcolor: (t: Theme) => t.palette.surfaces.tintBg,
+            border: '1px solid', borderColor: (t: Theme) => t.palette.surfaces.cardBorderStrong,
+            borderRadius: '13px', px: 2, py: 1.75, mb: 2.5,
+          }}>
+            <PhoneAndroid color="primary" />
+            <Typography variant="body2" color="text.secondary">
+              On a computer? Phone cameras pass verification more often on the first try — you'll get the
+              option on the next screen.
+            </Typography>
+          </Stack>
+        )}
+
+        <FormControlLabel
+          control={
+            <Checkbox
+              checked={biometricConsentAccepted}
+              onChange={(e) => setBiometricConsentAccepted(e.target.checked)}
+              required
+            />
+          }
+          label={
+            <Typography variant="body2">
+              I agree to Access verifying my identity, including processing my face data for the liveness
+              check, as described above.
+            </Typography>
+          }
+          sx={{ alignItems: 'flex-start' }}
+        />
       </Shell>
     );
   }
 
-  // Document type selection removed - only National ID cards are supported
-  // Auto-proceed directly to biometric consent
-
   // Show mobile handoff when camera is unavailable or user explicitly requested it
-  const isCameraStep = ['id_front', 'id_back', 'selfie', 'selfie_with_id', 'liveness'].includes(state);
+  const isCameraStep = state === 'capture' || state === 'liveness';
   if (isCameraStep && (showMobileHandoff || cameraAvailable === false)) {
     const kycSessionId = session.sessionId;
     return (
@@ -988,7 +1178,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         description="Complete the photo and face verification steps on your mobile device."
         getCurrentStep={getCurrentStep}
         getProgressPercentage={getProgressPercentage}
-        back={() => { setShowMobileHandoff(false); setState('biometric_consent'); }}
+        back={() => { setShowMobileHandoff(false); setState('capture'); }}
         showBack
       >
         {cameraAvailable === false && (
@@ -1041,284 +1231,107 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     );
   }
 
-  if (state === 'id_front') {
-    const getDocumentName = () => 'National ID Card';
+  // PRD 06 §5.2: consolidated capture screen — 4 independently-retakeable tiles replace the
+  // old sequential id_front/id_back/selfie/selfie_with_id screens. All existing staging/commit/
+  // freshness-check logic still runs (see the auto-commit effects above); capture order is free.
+  if (state === 'capture') {
+    const tiles: Array<{ type: CaptureType; label: string }> = [
+      { type: 'front', label: 'ID card — front' },
+      { type: 'back', label: 'ID card — back' },
+      { type: 'selfie', label: 'Selfie' },
+      { type: 'hold', label: 'Selfie holding ID' },
+    ];
+    const readyMap: Record<CaptureType, boolean> = {
+      front: session.staged.frontReady,
+      back: session.staged.backReady,
+      selfie: session.staged.selfieReady,
+      hold: session.staged.holdReady,
+    };
+    const remaining = tiles.filter((t) => !readyMap[t.type]).length;
+    const allCaptured = remaining === 0;
 
     return withCameraModal(
-      <Shell 
-        title={`Capture ${getDocumentName()} Front`}
-        description="Position your document within the frame and ensure all text is clearly visible."
-        primary="Continue"
-        onPrimary={async () => { 
-          await session.commitFront(); 
-          // After front: National ID always goes to back
-          setState('id_back');
-        }}
-        primaryDisabled={!session.staged.frontReady}
-        back={back}
-        getCurrentStep={getCurrentStep}
-        getProgressPercentage={getProgressPercentage}
-      >
-        <Card variant="outlined" sx={{ p: 2, mb: 3, bgcolor: 'info.main' + '08' }}>
-          <Stack direction="row" spacing={2} alignItems="center">
-            <CameraAlt color="info" />
-            <Box>
-              <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
-                Photo Tips
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                • Ensure good lighting • Keep document flat • Avoid glare and shadows • All text should be readable
-              </Typography>
-            </Box>
-          </Stack>
-        </Card>
-
-        {/* Photo Preview or Capture Button */}
-        {capturedPhotos.front ? (
-          <Card variant="outlined" sx={{ p: 2, mb: 2 }}>
-            <Box sx={{ position: 'relative' }}>
-              <img 
-                src={capturedPhotos.front.preview} 
-                alt="ID Front" 
-                style={{ width: '100%', borderRadius: 8 }} 
-              />
-              <Button
-                variant="contained"
-                color="error"
-                startIcon={<Delete />}
-                onClick={() => handlePhotoRemove('front')}
-                sx={{ mt: 2, width: '100%' }}
-              >
-                Remove Photo
-              </Button>
-            </Box>
-          </Card>
-        ) : (
-          <Button
-            variant="contained"
-            size="large"
-            fullWidth
-            startIcon={<CameraAlt />}
-            onClick={() => {
-              setCurrentCaptureType('front');
-              setCameraOpen(true);
-            }}
-            sx={{
-              py: 3,
-              background: (t) => t.palette.gradients.primary,
-              '&:hover': {
-                background: (t) => t.palette.gradients.primary,
-                transform: 'translateY(-2px)',
-                boxShadow: 4
-              }
-            }}
-          >
-            Capture Document Front
-          </Button>
-        )}
-
-        {/* Use phone instead — hidden when already on a phone */}
-        {cameraAvailable !== null && !isMobile && (
-          <Box sx={{ mt: 2 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1 }}>
-              <Box sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
-                Recommended: use your phone camera
-              </Typography>
-              <Box sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
-            </Box>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center', mb: 1.5 }}>
-              Phone cameras capture sharper images, improving verification accuracy.
-            </Typography>
-            <Button
-              variant="contained"
-              fullWidth
-              size="large"
-              startIcon={<PhoneAndroid />}
-              onClick={() => setShowMobileHandoff(true)}
-              sx={{
-                py: 1.5,
-                fontWeight: 600,
-              }}
-            >
-              Use my phone instead
-            </Button>
-          </Box>
-        )}
-      </Shell>
-    );
-  }
-
-  if (state === 'id_back' && docType === 'id') {
-    return withCameraModal(
-      <Shell 
-        title="Capture ID Card Back"
-        description="Now capture the back side of your National ID card with the same care."
-        primary="Continue"
-        onPrimary={async () => { 
-          await session.commitBack(); 
-          setState('selfie'); 
-        }}
-        primaryDisabled={!session.staged.backReady}
-        back={back}
-        getCurrentStep={getCurrentStep}
-        getProgressPercentage={getProgressPercentage}
-      >
-        <Card variant="outlined" sx={{ p: 2, mb: 3, bgcolor: 'info.main' + '08' }}>
-          <Stack direction="row" spacing={2} alignItems="center">
-            <CameraAlt color="info" />
-            <Box>
-              <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
-                Back Side Tips
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                • Flip the document over • Ensure all details are visible • Check for any additional security features
-              </Typography>
-            </Box>
-          </Stack>
-        </Card>
-
-        {capturedPhotos.back ? (
-          <Card variant="outlined" sx={{ p: 2, mb: 2 }}>
-            <Box sx={{ position: 'relative' }}>
-              <img 
-                src={capturedPhotos.back.preview} 
-                alt="ID Back" 
-                style={{ width: '100%', borderRadius: 8 }} 
-              />
-              <Button
-                variant="contained"
-                color="error"
-                startIcon={<Delete />}
-                onClick={() => handlePhotoRemove('back')}
-                sx={{ mt: 2, width: '100%' }}
-              >
-                Remove Photo
-              </Button>
-            </Box>
-          </Card>
-        ) : (
-          <Button
-            variant="contained"
-            size="large"
-            fullWidth
-            startIcon={<CameraAlt />}
-            onClick={() => {
-              setCurrentCaptureType('back');
-              setCameraOpen(true);
-            }}
-            sx={{
-              py: 3,
-              background: (t) => t.palette.gradients.primary,
-              '&:hover': {
-                background: (t) => t.palette.gradients.primary,
-                transform: 'translateY(-2px)',
-                boxShadow: 4
-              }
-            }}
-          >
-            Capture Document Back
-          </Button>
-        )}
-      </Shell>
-    );
-  }
-
-  // Biometric consent step
-  if (state === 'biometric_consent') {
-    return (
       <Shell
-        title="Biometric Processing Consent"
-        description="We need your consent to process your biometric data for identity verification."
-        primary="I Consent - Continue"
-        onPrimary={async () => {
-          if (!biometricConsentAccepted) {
-            showError('Consent Required', 'You must accept biometric processing to continue.');
-            return;
-          }
-
-          // Store consent
-          try {
-            await DataSubjectRightsApi.createConsent({
-              consentType: 'biometric',
-            consentVersion: '2025-01-29',
-          });
-          
-          // After biometric consent, proceed to document capture
-          setState('id_front');
-        } catch (error: any) {
-          showError('Consent Error', 'Failed to record consent. Please try again.');
-            console.error('Failed to store biometric consent:', error);
-          }
-        }}
-        primaryDisabled={!biometricConsentAccepted}
+        title="Four Quick Photos"
+        description="Tap a tile to capture. You can retake any photo at any time."
+        primary={allCaptured ? 'Continue' : `${remaining} photo${remaining === 1 ? '' : 's'} to go`}
+        onPrimary={() => setState(livenessEnabled ? 'liveness' : 'identity_entry')}
+        primaryDisabled={!allCaptured}
         back={back}
         getCurrentStep={getCurrentStep}
         getProgressPercentage={getProgressPercentage}
       >
-        <Alert severity="info" sx={{ mb: 3 }}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
-            How We Use Your Biometric Data
-          </Typography>
-          <Typography variant="body2" component="div">
-            <ul style={{ margin: 0, paddingLeft: 20 }}>
-              <li>We use AWS Rekognition for facial recognition and liveness detection</li>
-              <li>Your selfie photo is compared with your ID document photo</li>
-              <li>Data is processed securely in AWS cloud infrastructure</li>
-              <li>Biometric templates are stored securely and used only for verification</li>
-              <li>Data is retained according to our privacy policy and legal requirements</li>
-            </ul>
-          </Typography>
-        </Alert>
-
-        <Box sx={{ mb: 3 }}>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            <strong>Data Processing:</strong> Your biometric data will be processed by Amazon Web Services (AWS) 
-            Rekognition service. This includes facial recognition analysis and liveness detection to verify your identity.
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            <strong>Data Location:</strong> Processing may occur in AWS data centers located in the United States or European Union, 
-            depending on your location and our configuration.
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            <strong>Purpose:</strong> Biometric processing is required to verify your identity and prevent fraud. 
-            This is a legal requirement for financial services.
-          </Typography>
-          <Link
-            href="https://aws.amazon.com/privacy/"
-            target="_blank"
-            rel="noopener noreferrer"
-            sx={{ fontSize: '0.875rem' }}
-          >
-            Learn more about AWS Privacy Policy
-          </Link>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: '1fr 1fr' }, gap: 1.5, mb: 3 }}>
+          {tiles.map((tile) => {
+            const ready = readyMap[tile.type];
+            const preview = capturedPhotos[tile.type]?.preview;
+            return (
+              <Card
+                key={tile.type}
+                variant="outlined"
+                onClick={() => { setCurrentCaptureType(tile.type); setCameraOpen(true); }}
+                sx={{
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  p: 1.75,
+                  borderRadius: '15px',
+                  borderWidth: 1.5,
+                  borderColor: ready ? 'success.main' : (t: Theme) => t.palette.surfaces.cardBorder,
+                  bgcolor: ready ? (t: Theme) => t.palette.surfaces.successPillBg : 'background.paper',
+                  transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
+                  '&:hover': { boxShadow: (t: Theme) => t.palette.surfaces.cardShadowSoft },
+                }}
+              >
+                <Box sx={{
+                  height: 78,
+                  borderRadius: '9px',
+                  mb: 1,
+                  bgcolor: 'background.default',
+                  border: ready ? 'none' : '1.5px dashed',
+                  borderColor: (t: Theme) => t.palette.surfaces.cardBorderStrong,
+                  backgroundImage: preview ? `url(${preview})` : undefined,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                }} />
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                  <Box sx={{
+                    width: 22, height: 22, borderRadius: '50%', flexShrink: 0,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: 11, fontWeight: 800,
+                    bgcolor: ready ? 'success.main' : 'background.paper',
+                    color: ready ? 'common.white' : 'text.secondary',
+                    border: ready ? 'none' : '1.5px solid',
+                    borderColor: (t: Theme) => t.palette.surfaces.cardBorderStrong,
+                  }}>
+                    {ready ? '✓' : ''}
+                  </Box>
+                  <Typography sx={{ fontWeight: 700, fontSize: 14 }}>{tile.label}</Typography>
+                </Stack>
+                <Typography variant="caption" color="text.secondary">
+                  {ready ? 'Looks good · retake' : 'Tap to capture'}
+                </Typography>
+              </Card>
+            );
+          })}
         </Box>
 
-        {cameraAvailable === true && !isMobile && (
-          <Alert severity="info" icon={<PhoneAndroid />} sx={{ mb: 2, borderRadius: 2 }}>
-            <Typography variant="body2">
-              <strong>Tip:</strong> For the best chance of passing verification, use your phone camera to capture your documents and selfie. You'll see the option on the next step.
-            </Typography>
-          </Alert>
+        {cameraAvailable !== null && !isMobile && (
+          <Stack direction="row" spacing={1.75} alignItems="center" sx={{
+            bgcolor: (t: Theme) => t.palette.surfaces.tintBg,
+            border: '1px solid', borderColor: (t: Theme) => t.palette.surfaces.cardBorderStrong,
+            borderRadius: '14px', px: 2, py: 1.75,
+          }}>
+            <PhoneAndroid color="primary" />
+            <Box sx={{ flex: 1 }}>
+              <Typography variant="body2" color="text.secondary">
+                On a computer? Phone cameras pass verification more often on the first try.{' '}
+                <Link component="button" type="button" onClick={() => setShowMobileHandoff(true)} sx={{ fontWeight: 700 }}>
+                  Switch to my phone
+                </Link>
+              </Typography>
+            </Box>
+          </Stack>
         )}
-
-        <FormControlLabel
-          control={
-            <Checkbox
-              checked={biometricConsentAccepted}
-              onChange={(e) => setBiometricConsentAccepted(e.target.checked)}
-              required
-            />
-          }
-          label={
-            <Typography variant="body2">
-              I consent to the processing of my biometric data (facial recognition and liveness detection) 
-              by AWS Rekognition for identity verification purposes. I understand this is required to 
-              complete the KYC process.
-            </Typography>
-          }
-          sx={{ alignItems: 'flex-start', mt: 2 }}
-        />
       </Shell>
     );
   }
@@ -1355,162 +1368,9 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             );
           }}
           onCancel={() => {
-            setState('selfie_with_id');
+            setState('capture');
           }}
         />
-      </Shell>
-    );
-  }
-
-  // Step: Selfie capture (kept for backward compatibility, but may not be used with liveness)
-  if (state === 'selfie') {
-    return withCameraModal(
-      <Shell 
-        title="Capture Your Selfie"
-        description="Take a clear photo of your face for identity verification."
-        primary="Continue"
-        onPrimary={async () => { 
-          await session.commitSelfie(); 
-          // Proceed to selfie_with_id step (National ID flow)
-          setState('selfie_with_id');
-        }}
-        primaryDisabled={!session.staged.selfieReady}
-        back={back}
-        getCurrentStep={getCurrentStep}
-        getProgressPercentage={getProgressPercentage}
-      >
-        <Card variant="outlined" sx={{ p: 2, mb: 3, bgcolor: 'primary.main' + '08' }}>
-          <Stack direction="row" spacing={2} alignItems="center">
-            <Person color="primary" />
-            <Box>
-              <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
-                Selfie Guidelines
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                • Face the camera directly • Remove glasses or hats • Ensure good lighting • Keep a neutral expression
-              </Typography>
-            </Box>
-          </Stack>
-        </Card>
-
-        {capturedPhotos.selfie ? (
-          <Card variant="outlined" sx={{ p: 2, mb: 2 }}>
-            <Box sx={{ position: 'relative' }}>
-              <img 
-                src={capturedPhotos.selfie.preview} 
-                alt="Selfie" 
-                style={{ width: '100%', borderRadius: 8 }} 
-              />
-              <Button
-                variant="contained"
-                color="error"
-                startIcon={<Delete />}
-                onClick={() => handlePhotoRemove('selfie')}
-                sx={{ mt: 2, width: '100%' }}
-              >
-                Remove Photo
-              </Button>
-            </Box>
-          </Card>
-        ) : (
-          <Button
-            variant="contained"
-            size="large"
-            fullWidth
-            startIcon={<CameraAlt />}
-            onClick={() => {
-              setCurrentCaptureType('selfie');
-              setCameraOpen(true);
-            }}
-            sx={{
-              py: 3,
-              background: (t) => t.palette.gradients.primary,
-              '&:hover': {
-                background: (t) => t.palette.gradients.primary,
-                transform: 'translateY(-2px)',
-                boxShadow: 4
-              }
-            }}
-          >
-            Capture Selfie
-          </Button>
-        )}
-      </Shell>
-    );
-  }
-
-  // Selfie with ID step (National ID only)
-  if (state === 'selfie_with_id') {
-    return withCameraModal(
-      <Shell 
-        title="Hold Your ID Next to Your Face"
-        description="Position your document next to your face so both are clearly visible in the frame."
-        primary="Continue"
-        onPrimary={async () => { 
-          await session.commitHold(); 
-          setState(livenessEnabled ? 'liveness' : 'identity_entry'); 
-        }}
-        primaryDisabled={!session.staged.holdReady}
-        back={back}
-        getCurrentStep={getCurrentStep}
-        getProgressPercentage={getProgressPercentage}
-      >
-        <Card variant="outlined" sx={{ p: 2, mb: 3, bgcolor: 'warning.main' + '08' }}>
-          <Stack direction="row" spacing={2} alignItems="center">
-            <CreditCard color="warning" />
-            <Box>
-              <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
-                Final Verification
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                • Hold document at arm's length • Both your face and document should be visible • Ensure good lighting
-              </Typography>
-            </Box>
-          </Stack>
-        </Card>
-
-        {capturedPhotos.hold ? (
-          <Card variant="outlined" sx={{ p: 2, mb: 2 }}>
-            <Box sx={{ position: 'relative' }}>
-              <img 
-                src={capturedPhotos.hold.preview} 
-                alt="Selfie with ID" 
-                style={{ width: '100%', borderRadius: 8 }} 
-              />
-              <Button
-                variant="contained"
-                color="error"
-                startIcon={<Delete />}
-                onClick={() => handlePhotoRemove('hold')}
-                sx={{ mt: 2, width: '100%' }}
-              >
-                Remove Photo
-              </Button>
-            </Box>
-          </Card>
-        ) : (
-          <Button
-            variant="contained"
-            size="large"
-            fullWidth
-            startIcon={<CreditCard />}
-            onClick={() => {
-              setCurrentCaptureType('hold');
-              setCameraOpen(true);
-            }}
-            sx={{
-              py: 3,
-              background: (t) => t.palette.gradients.warning,
-              '&:hover': {
-                background: (t) => t.palette.gradients.warning,
-                transform: 'translateY(-2px)',
-                boxShadow: 4
-              }
-            }}
-          >
-            Capture Photo with ID
-          </Button>
-        )}
       </Shell>
     );
   }
@@ -1543,7 +1403,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     return (
       <Shell
         title="Identity Information"
-        description="Step 7 of 10"
+        description="Confirm your identity details below."
         primary="Continue"
         onPrimary={() => setState('address_entry')}
         primaryDisabled={!isValid || !isPassportValid}
@@ -1581,7 +1441,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     return (
       <Shell
         title="Residential Address"
-        description="Step 8 of 11"
+        description="Where do you currently live?"
         primary="Continue"
         onPrimary={() => setState('postal_address_entry')}
         primaryDisabled={!isValid}
@@ -1633,7 +1493,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
     return (
       <Shell
         title="Contact Information"
-        description="Step 10 of 11"
+        description="How should we reach you?"
         primary="Continue"
         onPrimary={() => setState('employment_entry')}
         primaryDisabled={!isValid}
@@ -1809,14 +1669,21 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         onSecondary={() => setState('consent')}
       >
         {/* Liveliness bypassed */}
-        <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
-          <Typography variant="h6" sx={{ fontWeight: 600, mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
-            <CheckCircle color="primary" />
+        <Card
+          variant="outlined"
+          sx={REVIEW_SECTION_CARD_SX}
+        >
+          <Typography sx={{ fontWeight: 800, fontSize: 16, mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
+            <CheckCircle color="success" />
             Captured Photos
           </Typography>
           <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap">
             {photos.map((photo, index) => (
-              <Card key={index} variant="outlined" sx={{ p: 2, minWidth: 120, textAlign: 'center' }}>
+              <Card
+                key={index}
+                variant="outlined"
+                sx={{ p: 2, minWidth: 120, textAlign: 'center', borderRadius: '13px', borderColor: (t: Theme) => t.palette.surfaces.cardBorder, boxShadow: 'none' }}
+              >
                 <Box sx={{ 
                   width: 100, 
                   height: 75, 
@@ -1861,8 +1728,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         </Card>
 
         {/* Identity Information */}
-        <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
-          <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Identity Information</Typography>
+        <Card variant="outlined" sx={REVIEW_SECTION_CARD_SX}>
+          <Typography sx={{ fontWeight: 800, fontSize: 16, mb: 2 }}>Identity Information</Typography>
           <Stack spacing={1}>
             <Typography variant="body2"><strong>Name:</strong> {identityData.title || ''} {identityData.firstName} {identityData.middleName || ''} {identityData.lastName}</Typography>
             <Typography variant="body2"><strong>Date of Birth:</strong> {identityData.dateOfBirth}</Typography>
@@ -1883,8 +1750,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
 
         {/* Spouse Information (if married in community of property) */}
         {identityData.marriedInCommunityOfProperty && identityData.spouseFirstName && (
-          <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
-            <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Spouse Details</Typography>
+          <Card variant="outlined" sx={REVIEW_SECTION_CARD_SX}>
+            <Typography sx={{ fontWeight: 800, fontSize: 16, mb: 2 }}>Spouse Details</Typography>
             <Stack spacing={1}>
               <Typography variant="body2"><strong>Name:</strong> {identityData.spouseFirstName} {identityData.spouseLastName}</Typography>
               <Typography variant="body2"><strong>ID Number:</strong> {identityData.spouseIdNumber}</Typography>
@@ -1894,8 +1761,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         )}
 
         {/* Residential Address */}
-        <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
-          <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Residential Address</Typography>
+        <Card variant="outlined" sx={REVIEW_SECTION_CARD_SX}>
+          <Typography sx={{ fontWeight: 800, fontSize: 16, mb: 2 }}>Residential Address</Typography>
           <Stack spacing={1}>
             {addressData.unitNumber && <Typography variant="body2">Unit {addressData.unitNumber}</Typography>}
             {addressData.buildingName && <Typography variant="body2">{addressData.buildingName}</Typography>}
@@ -1913,8 +1780,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         </Card>
 
         {/* Postal Address */}
-        <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
-          <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Postal Address</Typography>
+        <Card variant="outlined" sx={REVIEW_SECTION_CARD_SX}>
+          <Typography sx={{ fontWeight: 800, fontSize: 16, mb: 2 }}>Postal Address</Typography>
           <Stack spacing={1}>
             {postalAddressData.postalType && postalAddressData.postalIdentifier && (
               <Typography variant="body2">
@@ -1929,8 +1796,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         </Card>
 
         {/* Contact Information */}
-        <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
-          <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Contact Information</Typography>
+        <Card variant="outlined" sx={REVIEW_SECTION_CARD_SX}>
+          <Typography sx={{ fontWeight: 800, fontSize: 16, mb: 2 }}>Contact Information</Typography>
           <Stack spacing={1}>
             <Typography variant="body2"><strong>Email:</strong> {contactData.email}</Typography>
             <Typography variant="body2"><strong>Mobile:</strong> {contactData.mobileCountryCode} {contactData.mobileNumber}</Typography>
@@ -1939,8 +1806,8 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
 
         {/* Employment Information (if provided) */}
         {employmentData.employmentStatus && (
-          <Card variant="outlined" sx={{ p: 3, mb: 3 }}>
-            <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Employment Information</Typography>
+          <Card variant="outlined" sx={REVIEW_SECTION_CARD_SX}>
+            <Typography sx={{ fontWeight: 800, fontSize: 16, mb: 2 }}>Employment Information</Typography>
             <Stack spacing={1}>
               <Typography variant="body2"><strong>Employment Status:</strong> {employmentData.employmentStatus}</Typography>
               {employmentData.occupation && <Typography variant="body2"><strong>Occupation:</strong> {employmentData.occupation}</Typography>}
@@ -1952,7 +1819,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           </Card>
         )}
 
-        <Alert severity="info" sx={{ borderRadius: 2 }}>
+        <Alert severity="info" sx={{ borderRadius: '13px' }}>
           <Typography variant="body2">
             By submitting, you confirm that all photos and information are clear, accurate, and belong to you. 
             Verification typically takes 1-2 minutes.
@@ -1964,7 +1831,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           color="inherit" 
           onClick={() => setState('identity_entry')}
           fullWidth
-          sx={{ mt: 2 }}
+          sx={{ mt: 2, borderColor: (t: Theme) => t.palette.surfaces.cardBorderStrong, color: 'text.secondary' }}
         >
           Edit Information
         </Button>
@@ -1976,50 +1843,52 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
   if (state === 'processing') {
     return (
       <Shell title="Verification in Progress" showProgress={false} back={back} getCurrentStep={getCurrentStep} getProgressPercentage={getProgressPercentage}>
-        <Stack spacing={3} alignItems="center">
-          <MuiCircularProgress size={60} />
+        <Stack spacing={3} alignItems="center" sx={{ textAlign: 'center' }}>
+          <MuiCircularProgress size={60} color="success" />
           
-          <Typography variant="h6" fontWeight="bold">
+          <Typography sx={{ fontWeight: 800, fontSize: 18 }}>
             Analyzing Your Documents
           </Typography>
           
-          <Stack spacing={1} sx={{ width: '100%', maxWidth: 400 }}>
+          <Stack spacing={1.25} sx={{ width: '100%', maxWidth: 400 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <MuiCircularProgress size={20} />
-              <Typography variant="body2">
+              <MuiCircularProgress size={18} color="success" />
+              <Typography variant="body2" color="text.secondary">
                 Extracting identity information...
               </Typography>
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <MuiCircularProgress size={20} />
-              <Typography variant="body2">
+              <MuiCircularProgress size={18} color="success" />
+              <Typography variant="body2" color="text.secondary">
                 Verifying document authenticity...
               </Typography>
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <MuiCircularProgress size={20} />
-              <Typography variant="body2">
+              <MuiCircularProgress size={18} color="success" />
+              <Typography variant="body2" color="text.secondary">
                 Comparing selfie with ID photo...
               </Typography>
             </Box>
           </Stack>
           
-          <Alert severity="info" sx={{ width: '100%' }}>
+          <Alert severity="info" sx={{ width: '100%', borderRadius: '13px' }}>
             This usually takes 30-60 seconds. Please wait...
           </Alert>
           
           <Button 
             variant="outlined" 
+            color="inherit"
             onClick={() => navigate('/dashboard')}
-            sx={{ mt: 2, width: '100%' }}
+            sx={{ mt: 2, width: '100%', borderColor: (t: Theme) => t.palette.surfaces.cardBorderStrong, color: 'text.secondary' }}
           >
             Continue in Background
           </Button>
           
           <Button 
             variant="text" 
+            color="inherit"
             onClick={() => setState('consent')}
-            sx={{ width: '100%' }}
+            sx={{ width: '100%', color: 'text.secondary', fontWeight: 700 }}
           >
             Start New Verification
           </Button>
@@ -2048,14 +1917,17 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         getCurrentStep={getCurrentStep}
         getProgressPercentage={getProgressPercentage}
       >
-        <Card variant="outlined" sx={{ p: 4, textAlign: 'center', mb: 3 }}>
+        <Card
+          variant="outlined"
+          sx={{ p: 4, textAlign: 'center', mb: 3, borderRadius: '15px', borderColor: (t: Theme) => t.palette.surfaces.cardBorder, boxShadow: 'none' }}
+        >
           <Stack alignItems="center" spacing={3}>
             <Box sx={{ position: 'relative' }}>
               <CircularProgress 
                 size={80} 
                 thickness={3}
+                color="success"
                 sx={{ 
-                  color: 'primary.main',
                   '& .MuiCircularProgress-circle': {
                     strokeLinecap: 'round'
                   }
@@ -2066,7 +1938,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
                 top: '50%',
                 left: '50%',
                 transform: 'translate(-50%, -50%)',
-                bgcolor: 'primary.main',
+                bgcolor: 'success.main',
                 color: 'white',
                 borderRadius: '50%',
                 width: 32,
@@ -2080,7 +1952,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
             </Box>
             
             <Box>
-              <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>
+              <Typography sx={{ fontWeight: 800, fontSize: 16, mb: 1 }}>
                 {messages[idx]}
               </Typography>
               <Typography variant="body2" color="text.secondary">
@@ -2104,7 +1976,9 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           onClick={() => setState('review')} 
           sx={{ 
             textTransform: 'none',
-            alignSelf: 'center'
+            alignSelf: 'center',
+            color: 'text.secondary',
+            fontWeight: 700,
           }}
         >
           Cancel Verification
@@ -2123,93 +1997,63 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         getCurrentStep={getCurrentStep}
         getProgressPercentage={getProgressPercentage}
       >
-        <Card variant="outlined" sx={{ p: 4, textAlign: 'center', mb: 3, bgcolor: 'success.main' + '08' }}>
-          <Stack alignItems="center" spacing={3}>
-            <Box sx={{
-              width: 80,
-              height: 80,
-              borderRadius: '50%',
-              bgcolor: 'success.main',
-              color: 'white',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              mb: 2
-            }}>
-              <CheckCircle sx={{ fontSize: 40 }} />
-            </Box>
-            
-            <Box>
-              <Typography variant="h5" sx={{ fontWeight: 700, mb: 1, color: 'success.main' }}>
-                Identity Verified
-              </Typography>
-              <Typography variant="body1" color="text.secondary">
-                Your documents have been successfully processed and verified. 
-                You now have full access to all banking services.
-              </Typography>
-            </Box>
-          </Stack>
-        </Card>
+        <KycResultTemplate
+          tone="success"
+          icon={<CheckCircle sx={{ fontSize: 36 }} />}
+          title="Identity Verified"
+          body="Your documents have been successfully processed and verified. You now have full access to all banking services."
+          checklistItems={submittedChecklistItems}
+        >
+          <Stack spacing={1.5}>
+            <Button
+              variant="contained"
+              fullWidth
+              onClick={() => {
+                // KYC complete - call onComplete callback
+                onComplete?.();
+              }}
+              sx={{ py: 1.5 }}
+            >
+              Done
+            </Button>
 
-        <Stack spacing={2}>
-          <Button
-            variant="contained"
-            fullWidth
-            onClick={() => {
-              // KYC complete - call onComplete callback
-              onComplete?.();
-            }}
-            sx={{ 
-              borderRadius: 2,
-              textTransform: 'none',
-              fontWeight: 600
-            }}
-          >
-            Done
-          </Button>
-          
-          <Button
-            variant="outlined"
-            fullWidth
-            onClick={async () => {
-              try {
-                const sid = (session as any).sessionId;
-                if (!sid || !user?.id) return;
-                const { KycApi } = await import('../../lib/api');
-                await KycApi.certificate(sid);
-                const { data: blob } = await KycApi.downloadCertificate(user.id);
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `kyc_certificate_${user.id}.pdf`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-              } catch {}
-            }}
-            sx={{ 
-              borderRadius: 2,
-              textTransform: 'none',
-              fontWeight: 600
-            }}
-          >
-            Download Certificate
-          </Button>
-          
-          <Button
-            variant="text"
-            fullWidth
-            onClick={onComplete}
-            sx={{ 
-              borderRadius: 2,
-              textTransform: 'none',
-              fontWeight: 600
-            }}
-          >
-            Do Later
-          </Button>
-        </Stack>
+            <Button
+              variant="outlined"
+              color="inherit"
+              fullWidth
+              onClick={async () => {
+                try {
+                  const sid = (session as any).sessionId;
+                  if (!sid || !user?.id) return;
+                  const { KycApi } = await import('../../lib/api');
+                  await KycApi.certificate(sid);
+                  const { data: blob } = await KycApi.downloadCertificate(user.id);
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `kyc_certificate_${user.id}.pdf`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } catch {}
+              }}
+              sx={{ borderColor: (t: Theme) => t.palette.surfaces.cardBorderStrong, color: 'text.secondary' }}
+            >
+              Download Certificate
+            </Button>
+
+            <Button
+              variant="text"
+              color="inherit"
+              fullWidth
+              onClick={onComplete}
+              sx={{ color: 'text.secondary', fontWeight: 700 }}
+            >
+              Do Later
+            </Button>
+          </Stack>
+        </KycResultTemplate>
       </Shell>
     );
   }
@@ -2224,64 +2068,37 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         getCurrentStep={getCurrentStep}
         getProgressPercentage={getProgressPercentage}
       >
-        <Card variant="outlined" sx={{ p: 4, textAlign: 'center', mb: 3, bgcolor: 'warning.main' + '08' }}>
-          <Stack alignItems="center" spacing={3}>
-            <Box sx={{
-              width: 80,
-              height: 80,
-              borderRadius: '50%',
-              bgcolor: 'warning.main',
-              color: 'white',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              mb: 2
-            }}>
-              <HourglassEmpty sx={{ fontSize: 40 }} />
-            </Box>
-            
-            <Box>
-              <Typography variant="h5" sx={{ fontWeight: 700, mb: 1, color: 'warning.dark' }}>
-                Pending Review
-              </Typography>
-              <Typography variant="body1" color="text.secondary">
-                Your documents have been submitted successfully. Our team will review your verification
-                and you'll receive an email notification once the review is complete.
-              </Typography>
-            </Box>
-          </Stack>
-        </Card>
+        <KycResultTemplate
+          tone="warning"
+          icon={<HourglassEmpty sx={{ fontSize: 36 }} />}
+          title="Pending Review"
+          body="Your documents have been submitted successfully. Our team will review your verification and you'll receive an email notification once the review is complete."
+          checklistItems={submittedChecklistItems}
+        >
+          <Alert severity="info" sx={{ borderRadius: '13px', textAlign: 'left' }}>
+            <Typography variant="body2">
+              <strong>What happens next?</strong>
+            </Typography>
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              • Our team will review your submitted documents within 1-2 business days
+            </Typography>
+            <Typography variant="body2">
+              • You'll receive an email notification with the outcome
+            </Typography>
+            <Typography variant="body2">
+              • You can continue using the app while waiting for review
+            </Typography>
+          </Alert>
 
-        <Alert severity="info" sx={{ mb: 3, borderRadius: 2 }}>
-          <Typography variant="body2">
-            <strong>What happens next?</strong>
-          </Typography>
-          <Typography variant="body2" sx={{ mt: 1 }}>
-            • Our team will review your submitted documents within 1-2 business days
-          </Typography>
-          <Typography variant="body2">
-            • You'll receive an email notification with the outcome
-          </Typography>
-          <Typography variant="body2">
-            • You can continue using the app while waiting for review
-          </Typography>
-        </Alert>
-
-        <Stack spacing={2}>
           <Button
             variant="contained"
             fullWidth
             onClick={onComplete}
-            sx={{ 
-              borderRadius: 2,
-              py: 1.5,
-              textTransform: 'none',
-              fontWeight: 600
-            }}
+            sx={{ py: 1.5 }}
           >
             Continue to Dashboard
           </Button>
-        </Stack>
+        </KycResultTemplate>
       </Shell>
     );
   }
@@ -2332,7 +2149,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
       >
         {/* Document-by-document breakdown */}
         {documentResults && Object.keys(documentResults).length > 0 ? (
-          <Alert severity="error" sx={{ borderRadius: 2, mb: 2, '& .MuiAlert-message': { width: '100%' } }}>
+          <Alert severity="error" sx={{ borderRadius: '13px', mb: 2, '& .MuiAlert-message': { width: '100%' } }}>
             <AlertTitle sx={{ fontWeight: 700 }}>What went wrong</AlertTitle>
             <Stack spacing={1.5} sx={{ mt: 1 }}>
               {Object.entries(documentResults).map(([role, result]) => (
@@ -2342,7 +2159,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           </Alert>
         ) : rawNotes ? (
           /* Fallback: plain-text notes for old sessions stored before JSON format */
-          <Alert severity="error" sx={{ borderRadius: 2, mb: 2 }}>
+          <Alert severity="error" sx={{ borderRadius: '13px', mb: 2 }}>
             <AlertTitle sx={{ fontWeight: 700 }}>Failure Details</AlertTitle>
             <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', mt: 0.5 }}>
               {rawNotes}
@@ -2351,7 +2168,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         ) : null}
 
         {/* Action guide */}
-        <Alert severity="info" sx={{ borderRadius: 2, mb: 2 }}>
+        <Alert severity="info" sx={{ borderRadius: '13px', mb: 2 }}>
           <AlertTitle sx={{ fontWeight: 700 }}>What to do next</AlertTitle>
           <Stack spacing={0.5} sx={{ mt: 0.5 }}>
             <Typography variant="body2">
@@ -2364,7 +2181,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
         </Alert>
 
         {/* Tips */}
-        <Alert severity="info" sx={{ borderRadius: 2 }}>
+        <Alert severity="info" sx={{ borderRadius: '13px' }}>
           <AlertTitle sx={{ fontWeight: 700 }}>Tips for better photos</AlertTitle>
           <Stack component="ul" spacing={0.25} sx={{ m: 0, pl: 2 }}>
             {[
@@ -2426,7 +2243,7 @@ export default function KycFlow({ onComplete, onCancel }: { onComplete?: () => v
           <Button variant="outlined" onClick={() => setState('consent')}>
             Start Over
           </Button>
-          <Button variant="contained" onClick={() => setState('biometric_consent')}>
+          <Button variant="contained" onClick={() => setState('capture')}>
             Restart Verification
           </Button>
         </Stack>
