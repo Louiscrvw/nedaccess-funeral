@@ -50,6 +50,12 @@ declare module '@mui/material/styles' {
       warningBannerIcon: string
       warningPillBg: string
       warningPillText: string
+      infoPillBg: string
+      infoPillText: string
+      errorPillBg: string
+      errorPillText: string
+      neutralPillBg: string
+      neutralPillText: string
       heroEyebrow: string
       heroSubtext: string
       tintBg: string
@@ -102,6 +108,11 @@ const ACCESS_SUCCESS_PILL_BG = '#E9F6EF';     // Success pill/badge background
 const ACCESS_FOOTER_MUTED = '#A9D6C2';        // Footer muted mint text
 const ACCESS_WARNING_PILL_BG = '#FDF0E0';     // "Pending"/"unverified" status pill background (dashboard hero card)
 const ACCESS_WARNING_PILL_TEXT = '#A8560A';   // "Pending"/"unverified" status pill text
+const ACCESS_INFO_PILL_BG = '#E5F1FB';        // "Submitted"/processing status pill background (PRD 05)
+const ACCESS_INFO_PILL_TEXT = '#1D66A6';      // "Submitted"/processing status pill text (PRD 05)
+const ACCESS_ERROR_PILL_BG = '#FBEAEA';       // "Cancelled"/declined status pill background (PRD 05)
+const ACCESS_ERROR_PILL_TEXT = '#B23B3B';     // "Cancelled"/declined status pill text (PRD 05)
+const ACCESS_NEUTRAL_PILL_TEXT = '#4F6B60';   // "Draft"/unknown status pill text (PRD 05, reuses tint bg)
 const ACCESS_HERO_EYEBROW = '#8FD9B9';        // Hero banner eyebrow label ("Your account")
 const ACCESS_HERO_SUBTEXT = '#C6E7D7';        // Hero banner subtext
 const ACCESS_TINT_BG = '#F1F8F4';             // Muted tint background for tip/info boxes on cards
@@ -165,6 +176,12 @@ export const theme = createTheme({
       warningBannerIcon: ACCESS_WARNING_ICON,
       warningPillBg: ACCESS_WARNING_PILL_BG,
       warningPillText: ACCESS_WARNING_PILL_TEXT,
+      infoPillBg: ACCESS_INFO_PILL_BG,
+      infoPillText: ACCESS_INFO_PILL_TEXT,
+      errorPillBg: ACCESS_ERROR_PILL_BG,
+      errorPillText: ACCESS_ERROR_PILL_TEXT,
+      neutralPillBg: ACCESS_TINT_BG,
+      neutralPillText: ACCESS_NEUTRAL_PILL_TEXT,
       heroEyebrow: ACCESS_HERO_EYEBROW,
       heroSubtext: ACCESS_HERO_SUBTEXT,
       tintBg: ACCESS_TINT_BG,
