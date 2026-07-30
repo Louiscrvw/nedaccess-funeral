@@ -1,22 +1,16 @@
-import { 
-  Typography, 
-  Box, 
-  Stack, 
-  Card, 
-  CardContent, 
-  Skeleton, 
-  Chip, 
+import {
+  Typography,
+  Box,
+  Stack,
+  Paper,
+  Skeleton,
+  Chip,
   Avatar,
   Alert,
   Button,
-  Paper,
-  List,
-  ListItem,
-  ListItemIcon,
-  ListItemText,
   IconButton,
   Tooltip,
-  Container
+  Container,
 } from '@mui/material';
 // import ProtectedLayout from '../components/ProtectedLayout'; // Now provided by router
 import { useQuery } from '@tanstack/react-query';
@@ -26,7 +20,6 @@ import FolderIcon from '@mui/icons-material/Folder';
 import DescriptionIcon from '@mui/icons-material/Description';
 import ImageIcon from '@mui/icons-material/Image';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
-import SecurityIcon from '@mui/icons-material/Security';
 import AssignmentIcon from '@mui/icons-material/Assignment';
 
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -34,6 +27,138 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import { DocumentViewer } from '../components/DocumentViewer';
 import { useState } from 'react';
 import { formatDateTimeDMY } from '../lib/date';
+
+/** Flat icon-chip + label + meta row, shared shape for both KYC and application document lists (PRD 04 §4.2/§4.3). */
+function DocumentRow({
+  icon,
+  label,
+  meta,
+  typeChip,
+  onView,
+  isLast,
+  iconSize = 40,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  meta: string;
+  typeChip?: string;
+  onView: () => void;
+  isLast: boolean;
+  iconSize?: number;
+}) {
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1.75,
+        px: { xs: 2, sm: 2.5 },
+        py: 1.75,
+        borderBottom: isLast ? 'none' : '1px solid',
+        borderColor: (t) => t.palette.surfaces.cardBorder,
+      }}
+    >
+      <Box
+        sx={{
+          width: iconSize,
+          height: iconSize,
+          borderRadius: '10px',
+          bgcolor: (t) => t.palette.surfaces.tintBg,
+          color: 'primary.main',
+          display: 'grid',
+          placeItems: 'center',
+          flexShrink: 0,
+        }}
+      >
+        {icon}
+      </Box>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Typography sx={{ fontWeight: 700, fontSize: 14.5 }}>{label}</Typography>
+          {typeChip && (
+            <Chip
+              label={typeChip}
+              size="small"
+              variant="outlined"
+              sx={{
+                height: 20,
+                fontSize: 11,
+                fontWeight: 700,
+                color: 'text.secondary',
+                borderColor: (t) => t.palette.surfaces.cardBorderStrong,
+              }}
+            />
+          )}
+        </Box>
+        <Typography sx={{ fontSize: 12.5, color: 'text.secondary', mt: 0.25 }}>{meta}</Typography>
+      </Box>
+      <Tooltip title="View document">
+        <IconButton size="small" onClick={onView}>
+          <VisibilityIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+    </Box>
+  );
+}
+
+function DocumentRowSkeleton() {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75, px: { xs: 2, sm: 2.5 }, py: 1.75 }}>
+      <Skeleton variant="rounded" width={40} height={40} sx={{ borderRadius: '10px' }} />
+      <Box sx={{ flex: 1 }}>
+        <Skeleton variant="text" width="55%" height={20} />
+        <Skeleton variant="text" width="35%" height={16} />
+      </Box>
+      <Skeleton variant="circular" width={28} height={28} />
+    </Box>
+  );
+}
+
+/** Flat empty-state block (icon tile + heading + copy + optional CTA), matching the mockup's "Nothing here yet" pattern. */
+function EmptyState({
+  icon,
+  title,
+  copy,
+  actionLabel,
+  onAction,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  copy: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  return (
+    <Box sx={{ textAlign: 'center', py: 5, px: 3 }}>
+      <Box
+        sx={{
+          width: 52,
+          height: 52,
+          borderRadius: '14px',
+          bgcolor: (t) => t.palette.surfaces.tintBg,
+          border: '1px solid',
+          borderColor: (t) => t.palette.surfaces.cardBorder,
+          mx: 'auto',
+          mb: 1.75,
+          display: 'grid',
+          placeItems: 'center',
+          color: 'text.secondary',
+        }}
+      >
+        {icon}
+      </Box>
+      <Typography sx={{ fontWeight: 800, fontSize: 16, mb: 0.75 }}>{title}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ maxWidth: '34ch', mx: 'auto', mb: actionLabel ? 2.25 : 0, lineHeight: 1.55 }}>
+        {copy}
+      </Typography>
+      {actionLabel && (
+        <Button variant="contained" onClick={onAction} sx={{ minHeight: 46, px: 2.5 }}>
+          {actionLabel}
+        </Button>
+      )}
+    </Box>
+  );
+}
 
 export function VaultPage() {
   const [viewerOpen, setViewerOpen] = useState(false);
@@ -132,176 +257,109 @@ export function VaultPage() {
   };
 
   return (
-    <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', position: 'relative' }}>
-      <Box sx={{ flexGrow: 1, py: 4 }}>
-        <Container maxWidth="lg">
-          {/* Header */}
-          <Box sx={{ textAlign: 'center', mb: 4 }}>
-            <Avatar 
-              sx={{ 
-                width: 80, 
-                height: 80, 
-                mx: 'auto', 
-                mb: 2,
-                background: (t) => t.palette.gradients.primary,
-                fontSize: '2rem'
-              }}
-            >
-              <FolderIcon sx={{ fontSize: 40 }} />
-            </Avatar>
-            <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
-              Documents Vault
-            </Typography>
-            <Typography variant="body1" color="text.secondary">
-              Manage and view all your uploaded documents
-            </Typography>
+    <Container maxWidth="md" disableGutters sx={{ mx: 'auto', width: '100%' }}>
+      {/* Header */}
+      <Box sx={{ textAlign: 'center', mb: 3.5 }}>
+        <Avatar
+          sx={{
+            width: 64,
+            height: 64,
+            mx: 'auto',
+            mb: 1.75,
+            bgcolor: (t) => t.palette.header.bg,
+          }}
+        >
+          <FolderIcon sx={{ fontSize: 30 }} />
+        </Avatar>
+        <Typography sx={{ fontSize: { xs: 24, sm: 30 }, fontWeight: 800, letterSpacing: '-0.02em', mb: 0.75 }}>
+          Documents Vault
+        </Typography>
+        <Typography variant="body1" color="text.secondary">
+          Manage and view all your uploaded documents
+        </Typography>
+      </Box>
+
+      <Stack spacing={3}>
+        {/* KYC Documents */}
+        <Paper elevation={0} sx={{ borderRadius: '18px', boxShadow: (t) => t.palette.surfaces.cardShadowSoft, overflow: 'hidden' }}>
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              px: { xs: 2, sm: 2.5 },
+              py: 2,
+              borderBottom: '1px solid',
+              borderColor: (t) => t.palette.surfaces.cardBorder,
+            }}
+          >
+            <Typography sx={{ fontWeight: 800, fontSize: 15 }}>Identity Documents</Typography>
+            <Tooltip title="Refresh KYC documents">
+              <IconButton size="small" onClick={() => refetchKycDocs()}>
+                <RefreshIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
           </Box>
 
-          <Stack spacing={3}>
-            {/* KYC Documents */}
-            <Card elevation={24} sx={{ borderRadius: 4, overflow: 'hidden' }}>
-              <CardContent sx={{ p: 0 }}>
-                <Box sx={{ background: (t) => t.palette.gradients.primary, color: 'white', p: 3 }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                      <SecurityIcon sx={{ mr: 1 }} />
-                      <Typography variant="h6" sx={{ fontWeight: 700 }}>Banking Application Documents</Typography>
-                    </Box>
-                    <Tooltip title="Refresh KYC documents">
-                      <IconButton size="small" onClick={() => refetchKycDocs()} sx={{ color: 'white' }}>
-                        <RefreshIcon />
-                      </IconButton>
-                    </Tooltip>
-                  </Box>
-                </Box>
-                <Box sx={{ p: 3 }}>
-                  {kycDocsLoading ? (
-                    <Stack spacing={2}>
-                      {[1, 2, 3].map((i) => (
-                        <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                          <Skeleton variant="circular" width={40} height={40} />
-                          <Box sx={{ flex: 1 }}>
-                            <Skeleton variant="text" width="60%" height={20} />
-                            <Skeleton variant="text" width="40%" height={16} />
-                          </Box>
-                          <Skeleton variant="rectangular" width={80} height={24} />
-                        </Box>
-                      ))}
-                    </Stack>
-                  ) : kycDocsError ? (
-                    <Alert severity="error" sx={{ mb: 2 }}>
-                      Failed to load KYC documents. Please try again.
-                    </Alert>
-                  ) : kycDocuments.length === 0 ? (
-                    <Box sx={{ textAlign: 'center', py: 4 }}>
-                      <FolderIcon sx={{ fontSize: 64, color: 'text.secondary', mb: 2 }} />
-                      <Typography variant="h6" color="text.secondary" sx={{ mb: 1 }}>
-                        No KYC Documents
-                      </Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        Complete your identity verification to see your documents here.
-                      </Typography>
-                    </Box>
-                  ) : (
-                    <List>
-                      {kycDocuments.map((doc: Document) => (
-                        <ListItem 
-                          key={doc.id}
-                          sx={{ 
-                            border: '1px solid',
-                            borderColor: 'divider',
-                            borderRadius: 2,
-                            mb: 1,
-                            bgcolor: 'background.paper'
-                          }}
-                        >
-                          <ListItemIcon>
-                            <Avatar sx={{ bgcolor: 'primary.light' }}>
-                              {getDocumentIcon(doc.mimeType)}
-                            </Avatar>
-                          </ListItemIcon>
-                          <ListItemText
-                            disableTypography
-                            primary={
-                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-                                <Typography component="span" variant="subtitle1" sx={{ fontWeight: 700 }}>
-                                  {getDocumentTypeLabel(doc.docKey)}
-                                </Typography>
-                              </Box>
-                            }
-                            secondary={
-                              <Box>
-                                <Typography component="span" variant="body2" color="text.secondary">
-                                  {formatDate(doc.createdAt)}
-                                </Typography>
-                              </Box>
-                            }
-                          />
-                          <Box sx={{ ml: 'auto' }}>
-                            <Tooltip title="View document">
-                              <IconButton size="small" onClick={() => openDocumentViewer(doc, true)}>
-                                <VisibilityIcon />
-                              </IconButton>
-                            </Tooltip>
-                          </Box>
-                        </ListItem>
-                      ))}
-                    </List>
-                  )}
-                </Box>
-              </CardContent>
-            </Card>
+          {kycDocsLoading ? (
+            <Box>
+              {[1, 2, 3].map((i) => (
+                <DocumentRowSkeleton key={i} />
+              ))}
+            </Box>
+          ) : kycDocsError ? (
+            <Box sx={{ p: { xs: 2, sm: 2.5 } }}>
+              <Alert severity="error">Failed to load KYC documents. Please try again.</Alert>
+            </Box>
+          ) : kycDocuments.length === 0 ? (
+            <EmptyState
+              icon={<FolderIcon />}
+              title="No KYC Documents"
+              copy="Complete your identity verification to see your documents here."
+            />
+          ) : (
+            <Box>
+              {kycDocuments.map((doc: Document, idx) => (
+                <DocumentRow
+                  key={doc.id}
+                  icon={getDocumentIcon(doc.mimeType)}
+                  label={getDocumentTypeLabel(doc.docKey)}
+                  meta={formatDate(doc.createdAt)}
+                  onView={() => openDocumentViewer(doc, true)}
+                  isLast={idx === kycDocuments.length - 1}
+                />
+              ))}
+            </Box>
+          )}
+        </Paper>
 
-            {/* Application Documents */}
-            <Card elevation={24} sx={{ borderRadius: 4, overflow: 'hidden' }}>
-              <CardContent sx={{ p: 0 }}>
-                <Box sx={{ background: (t) => t.palette.gradients.info, color: 'white', p: 3 }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                    <AssignmentIcon sx={{ mr: 1 }} />
-                    <Typography variant="h6" sx={{ fontWeight: 700 }}>Application Documents</Typography>
-                  </Box>
-                </Box>
-                <Box sx={{ p: 3 }}>
-                  {draftApplications.length === 0 ? (
-                    <Box sx={{ textAlign: 'center', py: 4 }}>
-                      <AssignmentIcon sx={{ fontSize: 64, color: 'text.secondary', mb: 2 }} />
-                      <Typography variant="h6" color="text.secondary" sx={{ mb: 1 }}>
-                        No Application Documents
-                      </Typography>
-                      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                        Start an application to see your uploaded documents here.
-                      </Typography>
-                      <Button 
-                        variant="contained" 
-                        onClick={() => window.location.href = '/products'}
-                        sx={{
-                          py: 1.25,
-                          borderRadius: 2,
-                          background: (t) => t.palette.gradients.info,
-                          '&:hover': { background: (t) => t.palette.gradients.info, transform: 'translateY(-1px)', boxShadow: 4 }
-                        }}
-                      >
-                        Browse Products
-                      </Button>
-                    </Box>
-                  ) : (
-                    <Stack spacing={3}>
-                      {draftApplications.map((app) => (
-                        <ApplicationDocumentsCard 
-                          key={app.id} 
-                          applicationId={app.id} 
-                          applicationName={app.product_name}
-                          onViewDocument={openDocumentViewer}
-                        />
-                      ))}
-                    </Stack>
-                  )}
-                </Box>
-              </CardContent>
-            </Card>
-          </Stack>
-        </Container>
-      </Box>
+        {/* Application Documents */}
+        <Box>
+          <Typography sx={{ fontWeight: 800, fontSize: 19, mb: 1.75 }}>Application Documents</Typography>
+          {draftApplications.length === 0 ? (
+            <Paper elevation={0} sx={{ borderRadius: '18px', boxShadow: (t) => t.palette.surfaces.cardShadowSoft }}>
+              <EmptyState
+                icon={<AssignmentIcon />}
+                title="No Application Documents"
+                copy="Start an application to see your uploaded documents here."
+                actionLabel="Browse Products"
+                onAction={() => { window.location.href = '/products'; }}
+              />
+            </Paper>
+          ) : (
+            <Stack spacing={2.5}>
+              {draftApplications.map((app) => (
+                <ApplicationDocumentsCard
+                  key={app.id}
+                  applicationId={app.id}
+                  applicationName={app.product_name}
+                  onViewDocument={openDocumentViewer}
+                />
+              ))}
+            </Stack>
+          )}
+        </Box>
+      </Stack>
 
       {/* Document Viewer */}
       {selectedDocument && (
@@ -314,7 +372,7 @@ export function VaultPage() {
           onViewDocument={handleViewDocument}
         />
       )}
-    </Box>
+    </Container>
   );
 }
 
@@ -380,89 +438,59 @@ function ApplicationDocumentsCard({
   const appDocuments = appDocsData?.items || [];
 
   return (
-    <Paper elevation={8} sx={{ p: 3, borderRadius: 3, border: '1px solid', borderColor: 'divider' }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700 }}>
-          {applicationName}
-        </Typography>
+    <Paper elevation={0} sx={{ borderRadius: '18px', boxShadow: (t) => t.palette.surfaces.cardShadowSoft, overflow: 'hidden' }}>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          px: { xs: 2, sm: 2.5 },
+          py: 2,
+          borderBottom: '1px solid',
+          borderColor: (t) => t.palette.surfaces.cardBorder,
+        }}
+      >
+        <Typography sx={{ fontWeight: 800, fontSize: 15 }}>{applicationName}</Typography>
         <Tooltip title="Refresh documents">
           <IconButton size="small" onClick={() => refetchAppDocs()}>
-            <RefreshIcon />
+            <RefreshIcon fontSize="small" />
           </IconButton>
         </Tooltip>
       </Box>
       {appDocsLoading ? (
-        <Stack spacing={2}>
+        <Box>
           {[1, 2].map((i) => (
-            <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <Skeleton variant="circular" width={32} height={32} />
-              <Box sx={{ flex: 1 }}>
-                <Skeleton variant="text" width="50%" height={18} />
-                <Skeleton variant="text" width="30%" height={14} />
-              </Box>
-            </Box>
+            <DocumentRowSkeleton key={i} />
           ))}
-        </Stack>
-      ) : appDocsError ? (
-        <Alert severity="error">
-          Failed to load documents for this application.
-        </Alert>
-      ) : appDocuments.length === 0 ? (
-        <Box sx={{ textAlign: 'center', py: 2 }}>
-          <DescriptionIcon sx={{ fontSize: 48, color: 'text.secondary', mb: 1 }} />
-          <Typography variant="body2" color="text.secondary">
-            No documents uploaded for this application yet.
-          </Typography>
         </Box>
+      ) : appDocsError ? (
+        <Box sx={{ p: { xs: 2, sm: 2.5 } }}>
+          <Alert severity="error">Failed to load documents for this application.</Alert>
+        </Box>
+      ) : appDocuments.length === 0 ? (
+        <EmptyState
+          icon={<DescriptionIcon />}
+          title="No documents yet"
+          copy="No documents uploaded for this application yet."
+        />
       ) : (
-        <List dense>
-          {appDocuments.map((doc: Document) => (
-            <ListItem 
+        <Box>
+          {appDocuments.map((doc: Document, idx) => (
+            <DocumentRow
               key={doc.id}
-              sx={{ 
-                border: '1px solid',
-                borderColor: 'divider',
-                borderRadius: 2,
-                mb: 1,
-                bgcolor: 'background.paper'
-              }}
-            >
-              <ListItemIcon>
-                <Avatar sx={{ bgcolor: 'secondary.light', width: 32, height: 32 }}>
-                  {getDocumentIcon(doc.mimeType)}
-                </Avatar>
-              </ListItemIcon>
-              <ListItemText
-                disableTypography
-                primary={
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <Typography component="span" variant="body2" sx={{ fontWeight: 700 }}>
-                      {getDocumentTypeLabel(doc.docKey)}
-                    </Typography>
-                    <Chip label="Application" size="small" color="secondary" variant="outlined" />
-                  </Box>
-                }
-                secondary={
-                  <Typography component="span" variant="caption" color="text.secondary">
-                    {formatFileSize(doc.sizeBytes)} • {formatDate(doc.createdAt)}
-                  </Typography>
-                }
-              />
-              <Box sx={{ ml: 'auto' }}>
-                <Tooltip title="View document">
-                  <IconButton size="small" onClick={() => onViewDocument(doc, false, applicationId)}>
-                    <VisibilityIcon />
-                  </IconButton>
-                </Tooltip>
-              </Box>
-            </ListItem>
+              icon={getDocumentIcon(doc.mimeType)}
+              label={getDocumentTypeLabel(doc.docKey)}
+              meta={`${formatFileSize(doc.sizeBytes)} \u2022 ${formatDate(doc.createdAt)}`}
+              typeChip="Application"
+              onView={() => onViewDocument(doc, false, applicationId)}
+              isLast={idx === appDocuments.length - 1}
+              iconSize={36}
+            />
           ))}
-        </List>
+        </Box>
       )}
     </Paper>
   );
 }
 
 export default VaultPage;
-
-
