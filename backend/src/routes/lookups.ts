@@ -1,10 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
 import { dropdownValues as QDropdownValues } from '../queries';
-
-type CacheEntry = { data: Array<{ value: string; label: string }>; expiresAt: number };
-const cache = new Map<string, CacheEntry>();
-const TEN_MIN = 10 * 60 * 1000;
+import { getCachedLookup, setCachedLookup } from '../services/lookupsCache';
 
 const router = Router();
 
@@ -26,11 +23,8 @@ router.get('/:category', requireAuth, async (req, res) => {
 
   if (!category) return res.status(400).json({ error: 'category_required' });
 
-  // Include parentValue in cache key for dependent dropdowns
-  const cacheKey = parentValue ? `${category}:parent:${parentValue}` : category;
-  const now = Date.now();
-  const cached = cache.get(cacheKey);
-  if (cached && cached.expiresAt > now) {
+  const cached = getCachedLookup(category, parentValue);
+  if (cached) {
     const filtered = q
       ? cached.data.filter((i) => i.label.toLowerCase().includes(q) || i.value.toLowerCase().includes(q))
       : cached.data;
@@ -50,7 +44,7 @@ router.get('/:category', requireAuth, async (req, res) => {
     }
   }
 
-  cache.set(cacheKey, { data, expiresAt: now + TEN_MIN });
+  setCachedLookup(category, parentValue, data);
 
   const filtered = q ? data.filter((i) => i.label.toLowerCase().includes(q) || i.value.toLowerCase().includes(q)) : data;
   if (!filtered.length) return res.status(404).json([]);

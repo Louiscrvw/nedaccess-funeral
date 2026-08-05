@@ -34,6 +34,7 @@ export function AdminLayout({ children }: PropsWithChildren) {
     ...(showUsers ? [{ label: 'Deleted Users', path: '/admin/deleted-users' }] : []),
     ...(showClients ? [{ label: 'Clients', path: '/admin/clients' }] : []),
     ...(showUsers ? [{ label: 'Agent Profile Fields', path: '/admin/agent-profile-fields' }] : []),
+    ...(showGroups ? [{ label: 'Dropdown Values', path: '/admin/dropdown-values' }] : []),
     ...(showUsers ? [{ label: 'Product Configuration', path: '/admin/product-configuration' }] : []),
     ...(showGroups ? [{ label: 'Groups', path: '/admin/groups' }] : []),
     { label: 'Notifications', path: '/admin/notifications' },

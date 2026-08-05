@@ -2,6 +2,13 @@ import { AppDataSource } from '../config/typeorm.ops';
 import fs from 'fs';
 import path from 'path';
 
+/**
+ * DEV/LOCAL ONLY. Since the Dropdown Values Maintenance admin UI shipped
+ * (see docs/implementation/dropdown-audit.md), the admin console + database are the
+ * production source of truth for dropdown reference data. Running this against
+ * production/staging can silently clobber admin-made edits.
+ */
+
 // Extract dropdown values from form's optionsCategories
 function extractDropdownValues(formJson: any): Array<{ category: string; value: string; label: string; sortOrder: number }> {
   const optionsCategories = formJson.optionsCategories || {};

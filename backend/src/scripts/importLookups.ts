@@ -7,6 +7,11 @@ import * as path from 'path';
  * 
  * Reads dropdown_values.json and imports all entries into the database.
  * Uses UPSERT logic: updates if exists, inserts if new.
+ *
+ * DEV/LOCAL ONLY. Since the Dropdown Values Maintenance admin UI shipped
+ * (see docs/implementation/dropdown-audit.md), the admin console + database are the
+ * production source of truth for dropdown reference data. Running this against
+ * production/staging can silently clobber admin-made edits.
  */
 
 interface LookupEntry {

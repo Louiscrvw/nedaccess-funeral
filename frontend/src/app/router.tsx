@@ -45,6 +45,7 @@ import SftpExportsPage from '../pages/admin/SftpExportsPage.tsx';
 import SftpExportDetailsPage from '../pages/admin/SftpExportDetailsPage.tsx';
 import SftpConfigurationsPage from '../pages/admin/SftpConfigurationsPage.tsx';
 import AgentProfileFieldsPage from '../pages/admin/AgentProfileFieldsPage.tsx';
+import DropdownValuesPage from '../pages/admin/DropdownValuesPage.tsx';
 import IncomeVerificationsPage from '../pages/admin/IncomeVerificationsPage.tsx';
 import KycReviewsPage from '../pages/admin/KycReviewsPage.tsx';
 import ApiIntegrationsPage from '../pages/admin/ApiIntegrationsPage.tsx';
@@ -181,6 +182,7 @@ const router = createBrowserRouter([
   { path: '/admin/users', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><UsersPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/deleted-users', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><DeletedUsersPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/agent-profile-fields', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AgentProfileFieldsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
+  { path: '/admin/dropdown-values', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><DropdownValuesPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/notifications', element: <RequireAuth><RequireAdminOrOps><ProtectedLayout><RouteLogger /><NotificationsPage /></ProtectedLayout></RequireAdminOrOps></RequireAuth> },
   { path: '/admin/aws-credentials', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><AwsCredentialsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },
   { path: '/admin/email-credentials', element: <RequireAuth><RequireAdmin><ProtectedLayout><RouteLogger /><EmailCredentialsPage /></ProtectedLayout></RequireAdmin></RequireAuth> },

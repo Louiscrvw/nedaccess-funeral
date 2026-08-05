@@ -22,6 +22,7 @@ import { logger } from '../utils/logger';
 import apiKeysRouter from './admin.apiKeys';
 import { restoreDeletedUser, canRestoreUser } from '../services/userRestorationService';
 import { clearAccreditationCache } from '../services/accreditationService';
+import { invalidateLookupCategory } from '../services/lookupsCache';
 import { 
 	kycSessions as QKycSessions, 
 	users as QUsers, 
@@ -298,6 +299,7 @@ router.post('/lookups/:category', requireAuth, requireRole('admin'), idempotency
     } else {
       await QDropdownValues.insertDropdownValue({ category, value, label, sortOrder, isActive });
     }
+    invalidateLookupCategory(category);
     await audit({
       actorId: String(req.user!.id),
       action: 'lookup.upsert',

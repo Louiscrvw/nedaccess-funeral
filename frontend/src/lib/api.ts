@@ -3154,3 +3154,94 @@ export const AgentGroupsApi = {
     api.put<{ capabilities: AdminCapabilityDetail[] }>(`/admin/users/${userId}/capabilities`, { capabilities }),
 };
 
+// ============================================
+// Admin Dropdown Values Maintenance API
+// ============================================
+
+export interface DropdownCategory {
+  category_key: string;
+  label: string;
+  description: string | null;
+  parent_category: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+}
+
+export interface DropdownValueRow {
+  id: number | string;
+  category: string;
+  value: string;
+  label: string;
+  is_active: boolean;
+  sort_order: number;
+  parent_category: string | null;
+  parent_value: string | null;
+}
+
+export interface DropdownBulkImportRowResult {
+  rowNumber: number;
+  value: string | null;
+  label: string | null;
+  isActive: boolean;
+  sortOrder: number | null;
+  parentValue: string | null;
+  status: 'new' | 'updated' | 'unchanged' | 'error';
+  error?: string;
+}
+
+export interface DropdownBulkImportSummary {
+  totalRows: number;
+  newCount: number;
+  updatedCount: number;
+  unchangedCount: number;
+  errorCount: number;
+  rows: DropdownBulkImportRowResult[];
+}
+
+export const AdminDropdownApi = {
+  listCategories: () => api.get<{ categories: DropdownCategory[] }>('/admin/dropdown-categories'),
+
+  createCategory: (data: { category_key: string; label: string; description?: string | null; parent_category?: string | null }) =>
+    api.post<{ ok: boolean; category_key: string }>('/admin/dropdown-categories', data),
+
+  listValues: (categoryKey: string) =>
+    api.get<{ category: DropdownCategory; values: DropdownValueRow[] }>(
+      `/admin/dropdown-categories/${encodeURIComponent(categoryKey)}/values`
+    ),
+
+  createValue: (
+    categoryKey: string,
+    data: { value: string; label: string; isActive?: boolean; parentValue?: string | null; sortOrder?: number }
+  ) => api.post<{ ok: boolean }>(`/admin/dropdown-categories/${encodeURIComponent(categoryKey)}/values`, data),
+
+  updateValue: (
+    id: number | string,
+    data: { value?: string; label?: string; isActive?: boolean; parentValue?: string | null; sortOrder?: number }
+  ) => api.patch<{ ok: boolean }>(`/admin/dropdown-values/${id}`, data),
+
+  reorderValues: (categoryKey: string, ids: Array<number | string>) =>
+    api.post<{ ok: boolean }>(`/admin/dropdown-categories/${encodeURIComponent(categoryKey)}/values/reorder`, { ids }),
+
+  previewBulkImport: (categoryKey: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.post<{ summary: DropdownBulkImportSummary }>(
+      `/admin/dropdown-categories/${encodeURIComponent(categoryKey)}/values/bulk-import/preview`,
+      form,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
+  },
+
+  commitBulkImport: (categoryKey: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.post<{ ok: boolean; inserted: number; updated: number; skipped: number; summary: DropdownBulkImportSummary }>(
+      `/admin/dropdown-categories/${encodeURIComponent(categoryKey)}/values/bulk-import/commit`,
+      form,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
+  },
+};
+

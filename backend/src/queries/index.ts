@@ -15,6 +15,7 @@ export * as kycDocuments from './kycDocuments';
 export * as kycReviews from './kycReviews';
 export * as identities from './identities';
 export * as dropdownValues from './dropdownValues';
+export * as dropdownCategories from './dropdownCategories';
 export * as signatureTemplates from './signatureTemplates';
 export * as agentProfiles from './agentProfiles';
 export * as incomeVerifications from './incomeVerifications';

@@ -434,3 +434,19 @@ Since user requested to **delete existing data and start fresh**:
 **Compliant**: 38 (77.6%)
 **Needs Migration**: 11 (22.4%)
 
+---
+
+## Admin Maintenance UI (Dropdown Values Maintenance)
+
+`dropdown_values` and the new `dropdown_categories` table (category-level metadata,
+including cascading `parent_category`) are now maintained via the admin console at
+`/admin/dropdown-values`, backed by `backend/src/routes/admin.dropdowns.ts`. Writes take
+effect immediately against `GET /lookups/:category` (see `services/lookupsCache.ts`) and
+are audit-logged.
+
+**As a result, `backend/src/dropdown_values.json` and the seed/sync scripts
+(`scripts/importLookups.ts`, `scripts/syncFormDropdowns.ts`) are dev/local-only from here
+on.** Do not run them against production or staging — they upsert directly against the
+database and can silently clobber admin-made edits (including any code/label changes made
+through the maintenance UI). Use the admin UI for all production reference-data changes.
+
