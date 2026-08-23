@@ -12,6 +12,7 @@ import { standardBankParser } from './standardBank';
 import { nedbankParser } from './nedbank';
 import { bankWindhoekParser } from './bankWindhoek';
 import { nedbankOtcParser } from './nedbankOTC';
+import { fnbOtcParser } from './fnbOTC';
 import { genericParser } from './generic';
 import type { BankParser, BankType, BankStatementTransaction } from './types';
 
@@ -22,6 +23,7 @@ const parsers: BankParser[] = [
   nedbankParser,
   bankWindhoekParser,
   nedbankOtcParser,
+  fnbOtcParser,
   genericParser, // Fallback
 ];
 
@@ -84,16 +86,73 @@ function isNedbankOtcStructure(blocks: any[]): boolean {
 }
 
 /**
+ * Detect FNB OTC / interim statement structure from raw blocks.
+ *
+ * Requires both signals:
+ *   1. Exact-match LINE labels for the column header row: SERVICE, FEE,
+ *      TRANSACTION, AMOUNT, ACCOUNT, BALANCE.  Exact matching is mandatory —
+ *      a substring test for SERVICE would false-positive on the
+ *      "SERVICE CONSULTANTS" branch label printed in the same header region.
+ *   2. "FIRST NATIONAL BANK" present in any LINE text, distinguishing this
+ *      layout from non-FNB banks that might share a similar column structure.
+ */
+function isFnbOtcStructure(blocks: any[]): boolean {
+  const lineTexts = blocks
+    .filter(b => b.BlockType === 'LINE' && typeof b.Text === 'string')
+    .map(b => (b.Text as string).trim().toUpperCase());
+
+  const exactLabels = new Set(lineTexts);
+  const hasColumnHeaders =
+    exactLabels.has('SERVICE') &&
+    exactLabels.has('FEE') &&
+    exactLabels.has('TRANSACTION') &&
+    exactLabels.has('AMOUNT') &&
+    exactLabels.has('ACCOUNT') &&
+    exactLabels.has('BALANCE');
+
+  const hasFnb = lineTexts.some(t => t.includes('FIRST NATIONAL BANK'));
+
+  return hasColumnHeaders && hasFnb;
+}
+
+/**
+ * Scan the LINE blocks in the document header region (first 40 blocks, or up
+ * to the first transaction-table header row) for a known bank name.
+ *
+ * Used when the Textract bank_name query answer is empty so the routing does
+ * not fall through to genericParser for statements whose bank is legible in
+ * the OCR text.
+ *
+ * Returns null when no known bank is identified.
+ */
+function detectBankTypeFromLines(blocks: any[]): BankType | null {
+  const lineBlocks = blocks.filter(
+    b => b.BlockType === 'LINE' && typeof b.Text === 'string',
+  );
+
+  const searchLimit = Math.min(lineBlocks.length, 40);
+
+  for (let i = 0; i < searchLimit; i++) {
+    const text = lineBlocks[i]!.Text as string;
+    const bankType = identifyBank(text);
+    if (bankType !== 'generic') return bankType;
+  }
+
+  return null;
+}
+
+/**
  * Auto-detect bank and parse transactions.
  *
- * OTC detection: when the bank resolves to 'nedbank' but the block set contains
- * no TABLE blocks (i.e. Textract only produced LINE/WORD blocks), the document
- * is an Over-the-Counter printed statement and requires the geometry-based
- * nedbankOtcParser instead of the normal TABLE-based nedbankParser.
+ * Structural routing (checked before bank-name matching):
+ *   - Nedbank OTC: "TXN DATE" + "TXN REFERENCE" column headers in LINE blocks.
+ *   - FNB OTC: exact-match column headers (SERVICE, FEE, TRANSACTION, AMOUNT,
+ *     ACCOUNT, BALANCE) + "FIRST NATIONAL BANK" in LINE text.
  *
- * Structural fallback: when bank_name is not answered by Textract (bank type
- * falls back to 'generic') but the block set contains Nedbank OTC column
- * headers and no TABLE blocks, the OTC parser is used anyway.
+ * Bank-name fallback: when bankNameHint is absent or empty, the first 40 LINE
+ * blocks in the document header region are scanned for a known bank name.
+ * This fixes the root cause of statements falling through to genericParser
+ * when the Textract bank_name query returns no answer.
  */
 export function parseTransactionsAuto(
   tableBlocks: any[],
@@ -102,19 +161,30 @@ export function parseTransactionsAuto(
 ): { bankType: BankType; transactions: BankStatementTransaction[] } {
   const bankType = bankNameHint ? identifyBank(bankNameHint) : 'generic';
 
-  // OTC detection via structure alone. We do NOT check for the absence of TABLE
-  // blocks because startQueriesAnalysis requests TABLES+FORMS alongside QUERIES,
-  // so Textract may produce TABLE blocks even for OTC statements. The column
-  // headers "TXN DATE" and "TXN REFERENCE NO" are unique to Nedbank OTC documents
-  // and are safe structural markers. nedbankOtcParser uses LINE block geometry
-  // only and ignores TABLE blocks regardless.
+  // Nedbank OTC detection via structure. The column headers "TXN DATE" and
+  // "TXN REFERENCE NO" are unique to Nedbank OTC and are safe structural
+  // markers. nedbankOtcParser uses LINE block geometry and ignores TABLE blocks.
   if (isNedbankOtcStructure(tableBlocks)) {
     const transactions = nedbankOtcParser.parseTable(tableBlocks);
     return { bankType: 'nedbank_otc', transactions };
   }
 
-  const transactions = parseTransactions(tableBlocks, bankType, queryResults);
-  return { bankType, transactions };
+  // FNB OTC detection: exact-match column-header labels + FIRST NATIONAL BANK.
+  if (isFnbOtcStructure(tableBlocks)) {
+    const transactions = fnbOtcParser.parseTable(tableBlocks);
+    return { bankType: 'fnb_otc', transactions };
+  }
+
+  // When bank_name query was unanswered, scan LINE blocks in the header window
+  // for a known bank name before falling through to the generic parser.
+  let resolvedBankType = bankType;
+  if (resolvedBankType === 'generic') {
+    const detectedFromLines = detectBankTypeFromLines(tableBlocks);
+    if (detectedFromLines) resolvedBankType = detectedFromLines;
+  }
+
+  const transactions = parseTransactions(tableBlocks, resolvedBankType, queryResults);
+  return { bankType: resolvedBankType, transactions };
 }
 
 // Export individual parsers
@@ -123,5 +193,6 @@ export { standardBankParser } from './standardBank';
 export { nedbankParser } from './nedbank';
 export { bankWindhoekParser } from './bankWindhoek';
 export { nedbankOtcParser } from './nedbankOTC';
+export { fnbOtcParser } from './fnbOTC';
 export { genericParser } from './generic';
 

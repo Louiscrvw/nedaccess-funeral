@@ -2716,10 +2716,10 @@ export const AdminIncomeVerificationApi = {
   retry: (applicationId: number) =>
     api.post<{ ok: boolean; result: any }>(`/admin/applications/${applicationId}/income-verification/retry`),
 
-  // Get transaction data for debugging (raw Textract + parsed transactions)
+  // Get transaction data for debugging (parsed transactions; raw Textract blocks
+  // are fetched separately via getRawTableData, on demand, since they can be huge)
   getTransactionData: (id: number) =>
     api.get<{
-      rawTableData: any[] | null;
       allTransactions: any[];
       monthlyCredits: any[];
       calculationBreakdown: {
@@ -2754,7 +2754,15 @@ export const AdminIncomeVerificationApi = {
       detectedBank: string;
       unpaidDebitOrderCount: number;
       unpaidDebitOrders: UnpaidDebitOrder[];
+      unpaidDebitOrderThreshold: number;
     }>(`/admin/income-verifications/${id}/transactions`),
+
+  // Raw AWS Textract table blocks (TABLE/CELL/WORD only, trimmed for display) —
+  // fetched lazily, only when the admin expands the "Raw Table Data" card.
+  getRawTableData: (id: number) =>
+    api.get<{
+      rawTableData: any[] | null;
+    }>(`/admin/income-verifications/${id}/raw-table-data`),
 };
 
 // Invoice Verification API
@@ -2984,6 +2992,31 @@ export interface ClientLookupResult {
   };
 }
 
+/**
+ * Result of a Nedbank cover-amount-details lookup.
+ *
+ * `checked: false` means the lookup itself succeeded but Nedbank holds no record
+ * for the identifier — routine for dependants carrying a passport or birth
+ * certificate number. A genuine failure surfaces as a rejected request instead,
+ * so callers can tell "no cover on record" apart from "we couldn't find out".
+ */
+export type ConsumerCoverCheckResult =
+  | {
+      checked: true;
+      existingAmount: number;
+      allowedAmount: number;
+      maxAmount: number;
+      minAmount: number;
+      resultCode: string;
+      resultDescription: string;
+    }
+  | {
+      checked: false;
+      reason: 'no_details';
+      resultCode: string;
+      resultDescription: string;
+    };
+
 export const FuneralApi = {
   clientLookup: (idNumber: string) =>
     api.post<ClientLookupResult>('/funeral/client-lookup', { idNumber }),
@@ -3036,24 +3069,10 @@ export const FuneralApi = {
     }>('/funeral/product-config'),
 
   consumerCoverCheck: (applicationId: number) =>
-    api.post<{
-      existingAmount: number;
-      allowedAmount: number;
-      maxAmount: number;
-      minAmount: number;
-      resultCode: string;
-      resultDescription: string;
-    }>('/funeral/consumer-cover-check', { applicationId }),
+    api.post<ConsumerCoverCheckResult>('/funeral/consumer-cover-check', { applicationId }),
 
   consumerCoverCheckById: (idNumber: string) =>
-    api.post<{
-      existingAmount: number;
-      allowedAmount: number;
-      maxAmount: number;
-      minAmount: number;
-      resultCode: string;
-      resultDescription: string;
-    }>('/funeral/consumer-cover-check', { idNumber }),
+    api.post<ConsumerCoverCheckResult>('/funeral/consumer-cover-check', { idNumber }),
 
   cisCheck: (params: { applicationId: number } | { clientId: number }) =>
     api.post<{ hasCisNumber: boolean; cisNumber: string }>(

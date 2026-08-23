@@ -1,0 +1,24 @@
+<h2>Income Verification Complete — No Action Needed</h2>
+
+<p>Dear {{recipientName}},</p>
+
+<p>Your client's Personal Loan application (ID: {{applicationId}}) has passed automated income verification with some observations noted. The application will continue to the review stage and <strong>no action is required from you at this time</strong>.</p>
+
+{{#if flagsList}}
+<div style="background: #fff8e1; padding: 16px; border-left: 4px solid #f59e0b; margin: 20px 0; border-radius: 4px;">
+  <h4 style="margin: 0 0 10px 0; color: #92400e; font-size: 15px;">Observations recorded</h4>
+  <pre style="background: transparent; padding: 0; margin: 0; font-family: monospace; font-size: 13px; white-space: pre-wrap; color: #78350f;">{{flagsList}}</pre>
+</div>
+{{/if}}
+
+<p>The credit team will review this application and have access to these observations. You do not need to resubmit or take any corrective action.</p>
+
+<p style="background: #f0fdf4; padding: 15px; border-left: 4px solid #22c55e; margin: 20px 0; border-radius: 4px;">
+  <strong>Application status:</strong> Proceeding to credit review
+</p>
+
+<p>If you have questions about the application status, please log in to your agent portal.</p>
+
+<p style="color: #666; font-size: 12px; margin-top: 30px;">
+This is an automated notification from the Nedbank Namibia application system.
+</p>

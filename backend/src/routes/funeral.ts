@@ -50,6 +50,38 @@ function buildDependantsFingerprint(depRows: any[], fpRows: any[]): string {
   return JSON.stringify([...regular, ...packages]);
 }
 
+/**
+ * True only when the application covers dependants alone — the plan selection
+ * says so AND no cover amount is requested for the main member.
+ *
+ * Requires both signals to agree so the main-member cover-limit guard is only
+ * skipped when it is unambiguously inapplicable. Missing, unreadable, or
+ * disagreeing answers return false, which keeps the guard running.
+ */
+async function isDependantsOnly(applicationId: number): Promise<boolean> {
+  try {
+    const [planRow, coverRow] = await Promise.all([
+      QApplications.getScalarAnswer(applicationId, 'setup_plan.cover_plan'),
+      QApplications.getScalarAnswer(applicationId, 'setup_plan.self_cover_amount'),
+    ]);
+
+    const rawPlan = planRow?.[0]?.field_value;
+    if (!rawPlan) return false;
+    // Scalar answers are stored JSON-encoded, but tolerate a bare string.
+    let plan: string;
+    try { plan = String(JSON.parse(rawPlan)); } catch { plan = String(rawPlan); }
+    if (plan !== 'dependants_only') return false;
+
+    return Number(coverRow?.[0]?.field_value ?? 0) === 0;
+  } catch (err) {
+    logger.warn('[IssuePolicy] Could not resolve cover_plan, running cover guard', {
+      applicationId,
+      error: (err as Error).message,
+    });
+    return false;
+  }
+}
+
 const NEDBANK_RESULT_DESCRIPTIONS: Record<string, string> = {
   R01: 'Unable to match request reference data',
   R12: 'Your existing cover, together with the cover amount of this quote, exceeds R100,000. Please complete a new quote.',
@@ -455,7 +487,13 @@ router.post('/issue-policy-for-application', wrap(async (req, res) => {
     // ── Cover-limit guard for BYO (funeral_cover_tcs) ──
     // Re-check the consumer's remaining cover capacity before issuing. A negative
     // allowedAmount means the client already meets or exceeds the Nedbank ceiling.
-    if (productCode === 'funeral_cover_tcs') {
+    //
+    // Skipped for dependants-only policies, which request no cover on the main
+    // member and so can't breach their ceiling. Both the plan selection and the
+    // requested amount have to agree before we skip — if either is missing or
+    // unreadable we run the check, because a false block is recoverable but
+    // issuing over the ceiling isn't.
+    if (productCode === 'funeral_cover_tcs' && !(await isDependantsOnly(applicationId))) {
       const appRows = await QApplications.getApplicationOwnership(applicationId);
       const userId = appRows?.[0]?.user_id;
       if (userId) {
@@ -886,11 +924,21 @@ router.post('/consumer-cover-check', wrap(async (req, res) => {
     const details = item?.allowedcoveramountdetails;
 
     if (!details) {
+      // Nedbank answered successfully but holds no record for this identifier.
+      // That is not a failure: dependants legitimately carry passports and birth
+      // certificate numbers Nedbank can't match. Reported as a 200 with
+      // checked:false so callers can tell it apart from a call that went wrong.
+      if (!resultCode || resultCode === 'R00') {
+        res.json({ checked: false, reason: 'no_details', resultCode, resultDescription });
+        return;
+      }
+      // Nedbank rejected the request outright — a genuine failure.
       res.status(422).json({ error: 'cover_check_failed', resultCode, resultDescription });
       return;
     }
 
     res.json({
+      checked:         true,
       existingAmount:  Number(details.existingcoveramount  ?? 0),
       allowedAmount:   Number(details.allowedcoveramount   ?? 0),
       maxAmount:       Number(details.maxallowedcoveramount ?? 0),

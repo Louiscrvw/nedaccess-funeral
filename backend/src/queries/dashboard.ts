@@ -64,7 +64,7 @@ export async function getOverviewKpis(filters: DashboardFilters): Promise<{
 		GROUP BY a.application_type
 	`;
 
-	// Terminal states: COMPLETED (positive), CREDIT_DECLINED / OFFER_REJECTED (credit negatives), CANCELLED (all)
+	// Terminal states: COMPLETED (positive), CREDIT_DECLINED / OFFER_REJECTED (credit negatives), OFFER_EXPIRED (lapsed), CANCELLED (all)
 	// in_pipeline = non-terminal, non-APPLICATION states (actively being processed)
 	// avg_days_to_close = average days from created_at to reaching any terminal state (excl. CANCELLED per design)
 	// SQL Server error 130 ("Cannot perform an aggregate function on an
@@ -79,12 +79,12 @@ export async function getOverviewKpis(filters: DashboardFilters): Promise<{
 			SUM(CASE WHEN wi.current_state IN ('APPROVED', 'OFFERED', 'ACCEPTED', 'FULFILLMENT', 'COMPLETED') THEN 1 ELSE 0 END) AS approved,
 			SUM(CASE WHEN wi.current_state IN ('CREDIT_DECLINED', 'OFFER_REJECTED') THEN 1 ELSE 0 END) AS rejected,
 			SUM(CASE WHEN wi.current_state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed,
-			SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION', 'COMPLETED', 'CREDIT_DECLINED', 'OFFER_REJECTED', 'CANCELLED') THEN 1 ELSE 0 END) AS in_pipeline,
-			AVG(CASE
-				WHEN wi.current_state IN ('COMPLETED', 'CREDIT_DECLINED', 'OFFER_REJECTED')
-				THEN CAST(DATEDIFF(MINUTE, a.created_at, wi.updated_at) AS FLOAT) / 1440.0
-				ELSE NULL
-			END) AS avg_days_to_close
+		SUM(CASE WHEN wi.current_state NOT IN ('APPLICATION', 'COMPLETED', 'CREDIT_DECLINED', 'OFFER_REJECTED', 'OFFER_EXPIRED', 'CANCELLED') THEN 1 ELSE 0 END) AS in_pipeline,
+		AVG(CASE
+			WHEN wi.current_state IN ('COMPLETED', 'CREDIT_DECLINED', 'OFFER_REJECTED', 'OFFER_EXPIRED')
+			THEN CAST(DATEDIFF(MINUTE, a.created_at, wi.updated_at) AS FLOAT) / 1440.0
+			ELSE NULL
+		END) AS avg_days_to_close
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		JOIN products p ON p.id = a.product_id

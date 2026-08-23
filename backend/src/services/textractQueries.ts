@@ -1,5 +1,6 @@
 import { StartDocumentAnalysisCommand, GetDocumentAnalysisCommand } from '@aws-sdk/client-textract';
 import { textract } from '../config/aws';
+import { retryWithBackoff } from '../utils/awsErrorHandler';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -92,11 +93,14 @@ export async function startQueriesAnalysis(
     });
   }
 
-  const out = await textract.send(new StartDocumentAnalysisCommand({
-    DocumentLocation: { S3Object: { Bucket: s3Bucket, Name: s3Key } },
-    FeatureTypes: ['QUERIES', 'TABLES', 'FORMS'],
-    QueriesConfig: { Queries: expanded as any },
-  } as any));
+  const out = await retryWithBackoff(
+    async () => textract!.send(new StartDocumentAnalysisCommand({
+      DocumentLocation: { S3Object: { Bucket: s3Bucket, Name: s3Key } },
+      FeatureTypes: ['QUERIES', 'TABLES', 'FORMS'],
+      QueriesConfig: { Queries: expanded as any },
+    } as any)),
+    { maxAttempts: 3 }
+  );
 
   return out.JobId!;
 }

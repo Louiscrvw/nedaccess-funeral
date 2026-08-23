@@ -109,6 +109,9 @@ export interface TextField extends FieldBase {
   minLength?: number;
   maxLength?: number;
   pattern?: string;
+  /** Render as a multi-line notes box instead of a single-line input. */
+  multiline?: boolean;
+  rows?: number;
 }
 
 export interface NumericField extends FieldBase {

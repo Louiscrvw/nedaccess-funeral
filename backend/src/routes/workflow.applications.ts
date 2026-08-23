@@ -85,7 +85,7 @@ router.get('/applications/:id/workflow/actions', requireAuth, async (req, res) =
     
     const actions = canTakeActions 
       ? ((state as any).transitions || [])
-          .filter((t: any) => !!t.action)
+          .filter((t: any) => !!t.action && !(t.roles && t.roles.includes('system')))
           .map((t: any) => ({ action: t.action, to: t.to }))
       : [];
     

@@ -363,6 +363,7 @@ export async function transitionWorkflow(params: {
     if (params.applicationId) {
       const _notifApplicationId = params.applicationId;
       const _notifNotes: string | undefined = typeof params.payload?.notes === 'string' ? params.payload.notes : undefined;
+      const _notifAutoApproved = params.payload?.autoApproved === true;
       setImmediate(() => {
         firePostTransitionNotifications({
           productKey: params.productKey,
@@ -370,6 +371,7 @@ export async function transitionWorkflow(params: {
           fromState: state.key,
           toState: t.to,
           ...(_notifNotes !== undefined ? { notes: _notifNotes } : {}),
+          ...(_notifAutoApproved ? { autoApproved: true } : {}),
         }).catch(err => console.error('[WORKFLOW] Notification dispatch failed:', err));
       });
     }
@@ -482,11 +484,19 @@ export async function firePostTransitionNotifications(params: {
   fromState: string;
   toState: string;
   notes?: string;
+  /**
+   * Set when a third-party integration (e.g. RPA/CDE) has declared this
+   * application as auto-approved on its side. Suppresses the credit-team
+   * "requires review" email for this PENDING_CREDIT_APPROVAL entry, since a
+   * human reviewer is not expected to act on it.
+   */
+  autoApproved?: boolean;
 }): Promise<void> {
-  const { productKey, applicationId, fromState, toState, notes } = params;
+  const { productKey, applicationId, fromState, toState, notes, autoApproved } = params;
 
   // Credit team notification when entering PENDING_CREDIT_APPROVAL
-  if (toState === 'PENDING_CREDIT_APPROVAL') {
+  // (skipped when the integration declared auto-approval — see `autoApproved` above)
+  if (toState === 'PENDING_CREDIT_APPROVAL' && !autoApproved) {
     try {
       const { applications: QApplications } = await import('../queries');
       const appDetails = await QApplications.getApplicationForWorkflow(applicationId);
@@ -512,19 +522,72 @@ export async function firePostTransitionNotifications(params: {
           ? parseFloat(answers['decision.approved_amount'] as string)
           : undefined;
 
+        const nedbankReferenceNumber = String(answers['loan_details.nedbank_reference_number'] ?? '');
+
+        let agentName: string | undefined;
+        let agentBranch: string | undefined;
+        const agentId = appDetails[0].created_by_agent_id;
+        if (agentId) {
+          const {
+            agentProfiles: QAgentProfiles,
+            dropdownValues: QDropdownValues,
+            users: QUsers,
+          } = await import('../queries');
+          const profile = await QAgentProfiles.getAgentProfileForPrefill(Number(agentId));
+          const consultantName = String(profile['consultant_name'] ?? '').trim();
+          if (consultantName) {
+            agentName = consultantName;
+          } else {
+            const agentUsers = await QUsers.getUserForPrefill(agentId);
+            if (agentUsers.length > 0) {
+              const fullName = `${agentUsers[0].first_name || ''} ${agentUsers[0].last_name || ''}`.trim();
+              agentName = fullName || agentUsers[0].email || undefined;
+            }
+          }
+
+          const branchValue = String(profile['branch'] ?? '').trim();
+          if (branchValue) {
+            const branchMap = await QDropdownValues.getDropdownValueMapByCategory('branch');
+            agentBranch = branchMap.get(branchValue) || branchValue;
+          }
+        }
+
+        // Continue-class income verification flags (informational only — the application was
+        // never bounced for these). Stored `flags` includes INFO-class messages too, which are
+        // always prefixed "INFO:"; a CONTINUE_FLAGGED outcome never carries a BOUNCE flag by
+        // construction, so filtering out the INFO prefix leaves exactly the continue-class set.
+        let incomeVerificationFlags: string[] | undefined;
+        try {
+          const { incomeVerifications: QIncomeVerifications } = await import('../queries');
+          const ivRows = await QIncomeVerifications.getByApplicationId(applicationId);
+          if (ivRows.length > 0 && ivRows[0]!.outcome === 'CONTINUE_FLAGGED' && ivRows[0]!.flags) {
+            const storedFlags: string[] = JSON.parse(ivRows[0]!.flags);
+            const continueOnly = storedFlags.filter(f => !f.startsWith('INFO:'));
+            if (continueOnly.length > 0) incomeVerificationFlags = continueOnly;
+          }
+        } catch (ivErr) {
+          console.error('[WORKFLOW] Failed to load income verification flags for credit team email:', ivErr);
+        }
+
         const { sendCreditTeamNotification } = await import('./creditTeamNotification');
         await sendCreditTeamNotification(appDetails[0].product_id, {
           applicationId,
           clientName,
           requestedAmount,
           productName,
+          nedbankReferenceNumber,
           ...(cdeDecision ? { cdeDecision } : {}),
           ...(cdeAmount !== undefined ? { cdeRecommendedAmount: cdeAmount } : {}),
+          ...(agentName ? { agentName } : {}),
+          ...(agentBranch ? { agentBranch } : {}),
+          ...(incomeVerificationFlags ? { incomeVerificationFlags } : {}),
         });
       }
     } catch (emailErr) {
       console.error('[WORKFLOW] Failed to send credit team notification:', emailErr);
     }
+  } else if (toState === 'PENDING_CREDIT_APPROVAL' && autoApproved) {
+    console.log(`[WORKFLOW] Credit team notification suppressed for app ${applicationId} (auto_approved by integration)`);
   }
 
   // Client approval notification when entering APPROVED
@@ -645,6 +708,39 @@ async function sendWorkflowTransitionEmail(params: {
 
     if (await isDefaultClientEmail(email)) {
       console.log(`[WORKFLOW_EMAIL] Suppressing email to default address for application ${applicationId}`);
+      return;
+    }
+
+    // OFFER_EXPIRED has bespoke routing: agent apps notify the agent only;
+    // USER apps notify the client. This must run before shouldSuppressAgentClientEmail
+    // which would otherwise suppress both.
+    if (toState === 'OFFER_EXPIRED') {
+      const emailModule = await import('./email');
+      if (applicationType === 'AGENT') {
+        const { users: QUsers } = await import('../queries');
+        const agentContact = await QUsers.getAgentContactByApplicationId(applicationId);
+        if (agentContact && agentContact.length > 0 && agentContact[0].email) {
+          await emailModule.sendOfferExpiredAgent({
+            email: agentContact[0].email,
+            applicationId,
+            productName: productName || productKey,
+          });
+          console.log(`[WORKFLOW_EMAIL] Sent OFFER_EXPIRED agent notification to ${agentContact[0].email} for app ${applicationId}`);
+        } else {
+          console.log(`[WORKFLOW_EMAIL] No agent email found for OFFER_EXPIRED app ${applicationId}`);
+        }
+      } else {
+        if (await isDefaultClientEmail(email)) {
+          console.log(`[WORKFLOW_EMAIL] Suppressing OFFER_EXPIRED email to default address for application ${applicationId}`);
+        } else {
+          await emailModule.sendOfferExpired({
+            email,
+            applicationId,
+            productName: productName || productKey,
+          });
+          console.log(`[WORKFLOW_EMAIL] Sent OFFER_EXPIRED notification to ${email} for app ${applicationId}`);
+        }
+      }
       return;
     }
 

@@ -74,6 +74,8 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
     const userEmail = req.query.user_email as string | undefined;
     const dateFrom = req.query.date_from as string | undefined;
     const dateTo = req.query.date_to as string | undefined;
+    const incomeVerificationRaw = req.query.income_verification as string | undefined;
+    const incomeVerification = incomeVerificationRaw === 'complete' || incomeVerificationRaw === 'pending' ? incomeVerificationRaw : undefined;
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
     
@@ -82,18 +84,29 @@ router.get('/applications', requireApiKey(['applications:read']), logApiKeyReque
     const { applications: QApplications } = await import('../queries');
     
     // Build params object conditionally for exactOptionalPropertyTypes
-    const params: { offset: number; limit: number; status?: string; productId?: number; productKey?: string; userEmail?: string; dateFrom?: string; dateTo?: string } = { offset, limit };
+    const params: { offset: number; limit: number; status?: string; productId?: number; productKey?: string; userEmail?: string; dateFrom?: string; dateTo?: string; incomeVerification?: 'complete' | 'pending' } = { offset, limit };
     if (status) params.status = status;
     if (productId) params.productId = productId;
     if (productKey) params.productKey = productKey;
     if (userEmail) params.userEmail = userEmail;
     if (dateFrom) params.dateFrom = dateFrom;
     if (dateTo) params.dateTo = dateTo;
+    if (incomeVerification) params.incomeVerification = incomeVerification;
     
     const result = await QApplications.listApplicationsForIntegration(params);
+
+    // income_verification_flags is stored as a JSON string; expose it as an array to consumers
+    const items = result.items.map((item: any) => {
+      if (item.income_verification_flags == null) return item;
+      try {
+        return { ...item, income_verification_flags: JSON.parse(item.income_verification_flags) };
+      } catch {
+        return item;
+      }
+    });
     
     return res.json({
-      items: result.items,
+      items,
       pagination: {
         page,
         limit,
@@ -145,6 +158,13 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
       }
     });
 
+    const agentId = result[0]?.created_by_agent_id ?? null;
+    let agent: { name: string | null; phone: string | null; email: string | null; branch: string | null } | null = null;
+    if (agentId) {
+      const { agentProfiles: QAgentProfiles } = await import('../queries');
+      agent = await QAgentProfiles.getAgentDetailsForIntegration(Number(agentId));
+    }
+
     const details = {
       application: result[0],
       answers: transformAnswers(answersToTransform),
@@ -172,6 +192,7 @@ router.get('/applications/:id/details', requireApiKey(['applications:read']), lo
         };
       })(),
       contact: detailsData.contact[0] || null,
+      agent,
       snapshot: null,
     };
     return res.json(details);
@@ -352,6 +373,7 @@ router.put(
 			'COMPLETED',
 			'CANCELLED'
 		])),
+		auto_approved: z.boolean().optional().default(false),
 	});
 			
 			const parsed = statusSchema.safeParse(req.body);
@@ -359,7 +381,7 @@ router.put(
 				return res.status(400).json({ error: 'validation_failed', issues: parsed.error.issues });
 			}
 			
-			const { status } = parsed.data;
+			const { status, auto_approved } = parsed.data;
 
 			// Credit-decision statuses require the applications:approve scope
 			if (CREDIT_DECISION_STATUSES.has(status) && !hasApproveScope(req)) {
@@ -367,6 +389,25 @@ router.put(
 					error: 'insufficient_scope',
 					requiredScopes: ['applications:write', 'applications:approve'],
 					message: `Transitioning to '${status}' requires the applications:approve scope.`,
+				});
+			}
+
+			// auto_approved only makes sense as part of entering PENDING_CREDIT_APPROVAL
+			// (it suppresses the credit-team review email for that transition).
+			if (auto_approved && status !== 'PENDING_CREDIT_APPROVAL') {
+				return res.status(400).json({
+					error: 'invalid_combination',
+					message: `auto_approved can only be set when status is 'PENDING_CREDIT_APPROVAL', not '${status}'.`,
+				});
+			}
+
+			// Declaring auto_approved bypasses the human credit-review notification,
+			// so it requires the same scope as an actual credit decision.
+			if (auto_approved && !hasApproveScope(req)) {
+				return res.status(403).json({
+					error: 'insufficient_scope',
+					requiredScopes: ['applications:write', 'applications:approve'],
+					message: `Setting auto_approved requires the applications:approve scope.`,
 				});
 			}
 			
@@ -412,7 +453,8 @@ router.put(
 				actorId: String((req as any).apiKey?.id || 'integration_api'),
 				productKey,
 				force,
-				isAgentApplication  // FIXED: Now passes correct flag!
+				isAgentApplication,  // FIXED: Now passes correct flag!
+				autoApproved: auto_approved
 			});
 			
 			// Log warnings if present
@@ -430,7 +472,8 @@ router.put(
 				message: transitionResult.message,
 				warnings: transitionResult.warnings,
 				from_state: transitionResult.fromState,
-				to_state: transitionResult.toState
+				to_state: transitionResult.toState,
+				auto_approved
 			});
 		} catch (err: any) {
 			console.error('[INTEGRATION] Update status failed:', err);
@@ -907,7 +950,8 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
       ])),
       reason: z.string().optional(),
       notes: z.string().optional(),
-      force: z.boolean().optional()
+      force: z.boolean().optional(),
+      auto_approved: z.boolean().optional().default(false)
     });
     
     const parsed = bodySchema.safeParse(req.body);
@@ -915,7 +959,7 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
       return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
     }
     
-    const { status, reason, notes } = parsed.data;
+    const { status, reason, notes, auto_approved } = parsed.data;
 
     // Credit-decision statuses require the applications:approve scope
     if (CREDIT_DECISION_STATUSES.has(status) && !hasApproveScope(req)) {
@@ -923,6 +967,25 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
         error: 'insufficient_scope',
         requiredScopes: ['applications:write', 'applications:approve'],
         message: `Transitioning to '${status}' requires the applications:approve scope.`,
+      });
+    }
+
+    // auto_approved only makes sense as part of entering PENDING_CREDIT_APPROVAL
+    // (it suppresses the credit-team review email for that transition).
+    if (auto_approved && status !== 'PENDING_CREDIT_APPROVAL') {
+      return res.status(400).json({
+        error: 'invalid_combination',
+        message: `auto_approved can only be set when status is 'PENDING_CREDIT_APPROVAL', not '${status}'.`,
+      });
+    }
+
+    // Declaring auto_approved bypasses the human credit-review notification,
+    // so it requires the same scope as an actual credit decision.
+    if (auto_approved && !hasApproveScope(req)) {
+      return res.status(403).json({
+        error: 'insufficient_scope',
+        requiredScopes: ['applications:write', 'applications:approve'],
+        message: `Setting auto_approved requires the applications:approve scope.`,
       });
     }
     
@@ -966,7 +1029,8 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
       actorId: String((req as any).apiKey?.id || 'integration_api'),
       productKey,
       force,
-      isAgentApplication  // FIXED: Now passes correct flag!
+      isAgentApplication,  // FIXED: Now passes correct flag!
+      autoApproved: auto_approved
     };
     const notesValue = reason || notes;
     if (notesValue) transitionOptions.notes = notesValue;
@@ -994,6 +1058,7 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
         applicationType: isAgentApplication ? 'AGENT' : 'USER',
         workflowTransition: true,
         forced: force,
+        autoApproved: auto_approved,
       },
     });
     
@@ -1007,7 +1072,8 @@ router.patch('/applications/:id/status', requireApiKey(['applications:write']), 
       message: transitionResult.message,
       warnings: transitionResult.warnings,
       from_state: transitionResult.fromState,
-      to_state: transitionResult.toState
+      to_state: transitionResult.toState,
+      auto_approved
     });
   } catch (err: any) {
     console.error('[INTEGRATION] Update status failed:', err);

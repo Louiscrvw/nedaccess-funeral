@@ -15,8 +15,41 @@ import { incomeVerifications as QIncomeVerifications } from '../queries';
 import { verifyIncome, getVerificationResult } from '../services/incomeVerification';
 import { audit } from '../services/audit';
 import { logger } from '../utils/logger';
+import { getIntegrationConfig } from '../services/integrationConfig';
+import { env } from '../config/env';
 
 const router = Router();
+
+// The `raw_table_data` column holds the *entire* raw AWS Textract Blocks array
+// (PAGE/LINE/WORD/TABLE/CELL/KEY_VALUE_SET/SIGNATURE/QUERY blocks, each with full
+// Geometry polygons, Confidence, etc.) — kept in full for audit/debugging. The
+// admin "Raw AWS Textract Table Data" viewer only ever renders TABLE/CELL/WORD
+// blocks, and only needs each WORD's text + left-position and each TABLE/CELL's
+// child relationships, so we strip everything else before it goes over the wire.
+function filterRawTableBlocksForDisplay(blocks: any[] | null): any[] | null {
+  if (!blocks) return null;
+  return blocks
+    .filter((b: any) => b.BlockType === 'TABLE' || b.BlockType === 'CELL' || b.BlockType === 'WORD')
+    .map((b: any) => {
+      if (b.BlockType === 'WORD') {
+        return {
+          Id: b.Id,
+          BlockType: b.BlockType,
+          Text: b.Text,
+          Geometry: { BoundingBox: { Left: b.Geometry?.BoundingBox?.Left ?? 0 } },
+        };
+      }
+      return {
+        Id: b.Id,
+        BlockType: b.BlockType,
+        RowIndex: b.RowIndex,
+        ColumnIndex: b.ColumnIndex,
+        Relationships: (b.Relationships || [])
+          .filter((r: any) => r.Type === 'CHILD')
+          .map((r: any) => ({ Type: 'CHILD', Ids: r.Ids })),
+      };
+    });
+}
 
 // Access control: admin (full) or ops users with at least one of the
 // INCOME_VERIFICATION_PRODUCT_KEYS granted in user_product_access.
@@ -438,6 +471,12 @@ router.get('/admin/income-verifications/:id/transactions', requireAuth, requireI
     // can't express hard-exclusion) simple sum/count view in that case.
     const hasDetailedBreakdown = !!data.calculationMetadata?.streams?.length;
 
+    // Live value so the admin banner can't drift from what's configured in system_settings
+    const unpaidDebitOrderThreshold = await getIntegrationConfig(
+      'income_verification_unpaid_debit_order_threshold',
+      env.INCOME_VERIFICATION_UNPAID_DEBIT_ORDER_THRESHOLD
+    ) as number;
+
     const calculationBreakdown = {
       bankDetected: data.detectedBank,
       totalTransactions: allTransactions.length,
@@ -466,16 +505,55 @@ router.get('/admin/income-verifications/:id/transactions', requireAuth, requireI
       meta: { requestId: req.id },
     });
     return res.json({
-      rawTableData: data.rawTableData,
       allTransactions,
       monthlyCredits: data.monthlyCredits,
       calculationBreakdown,
       detectedBank: data.detectedBank,
       unpaidDebitOrderCount: data.unpaidDebitOrderCount,
       unpaidDebitOrders: data.unpaidDebitOrders,
+      unpaidDebitOrderThreshold,
     });
   } catch (err) {
     logger.error('Failed to get transaction data', { err, userId: req.user?.id, path: req.path });
+    return res.status(500).json({ error: 'server_error' });
+  }
+});
+
+/**
+ * GET /admin/income-verifications/:id/raw-table-data
+ * Raw AWS Textract table blocks, fetched lazily (only when the admin actually
+ * expands the "Raw AWS Textract Table Data" card) to avoid shipping the full
+ * Textract Blocks dump on every /transactions load.
+ */
+router.get('/admin/income-verifications/:id/raw-table-data', requireAuth, requireIncomeVerificationAccess, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!id || isNaN(id)) {
+      return res.status(400).json({ error: 'invalid_id' });
+    }
+
+    // Get data using query function (NO INLINE SQL); product-scoped for OPS
+    const rows = await QIncomeVerifications.getTransactionData(id, req.authorizedProductIds);
+    const data = rows?.[0];
+    if (!data) {
+      return res.status(404).json({ error: 'not_found' });
+    }
+
+    await audit({
+      actorId: String(req.user!.id),
+      action: 'income_verification.raw_table_data.view',
+      resourceType: 'income_verification',
+      resourceId: String(id),
+      applicationId: null,
+      ip: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+      meta: { requestId: req.id },
+    });
+
+    return res.json({
+      rawTableData: filterRawTableBlocksForDisplay(data.rawTableData),
+    });
+  } catch (err) {
+    logger.error('Failed to get raw table data', { err, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'server_error' });
   }
 });

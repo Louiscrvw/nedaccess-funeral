@@ -494,17 +494,21 @@ export default function SubmittedApplicationDetailPage() {
           )}
 
           {/* Offer Decision Made — shown once workflow has moved past OFFERED */}
-          {(effectiveStatus === 'ACCEPTED' || effectiveStatus === 'OFFER_REJECTED') && (
+          {(effectiveStatus === 'ACCEPTED' || effectiveStatus === 'OFFER_REJECTED' || effectiveStatus === 'OFFER_EXPIRED') && (
             <Card>
               <CardContent>
                 <Stack direction="row" alignItems="center" spacing={1.5}>
                   <CheckCircleIcon color={effectiveStatus === 'ACCEPTED' ? 'success' : 'error'} sx={{ fontSize: 32 }} />
                   <Box>
                     <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                      Offer {effectiveStatus === 'ACCEPTED' ? 'Accepted' : 'Rejected'}
+                      {effectiveStatus === 'ACCEPTED' ? 'Offer Accepted' : effectiveStatus === 'OFFER_EXPIRED' ? 'Offer Expired' : 'Offer Rejected'}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      The loan offer has been {effectiveStatus === 'ACCEPTED' ? 'accepted' : 'rejected'}.
+                      {effectiveStatus === 'ACCEPTED'
+                        ? 'The loan offer has been accepted.'
+                        : effectiveStatus === 'OFFER_EXPIRED'
+                        ? 'This offer has expired and the application is closed. Please submit a new application if you still require the loan.'
+                        : 'The loan offer has been rejected.'}
                     </Typography>
                   </Box>
                 </Stack>

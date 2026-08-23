@@ -144,7 +144,7 @@ export async function getApplicationWithProductKey(applicationId: number) {
  */
 export async function getApplicationForWorkflow(applicationId: number) {
 	return runQuery<any>(
-		`SELECT a.id, a.user_id, a.product_id, wi.current_state AS status, a.application_type
+		`SELECT a.id, a.user_id, a.product_id, wi.current_state AS status, a.application_type, a.created_by_agent_id
 		 FROM applications a
 		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		 WHERE a.id = @0`,
@@ -219,7 +219,7 @@ export async function getApplicationProductIdOnly(applicationId: number): Promis
  */
 export async function getApplicationForIntegrationDetails(applicationId: number) {
 	return runQuery<any>(
-		`SELECT a.id, a.user_id, a.product_id, wi.current_state AS status, a.created_at
+		`SELECT a.id, a.user_id, a.product_id, wi.current_state AS status, a.created_at, a.created_by_agent_id
 		 FROM applications a
 		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		 WHERE a.id = @0`,
@@ -333,7 +333,7 @@ function buildAgentAppsWhere(
 		if (!filters?.status) {
 			where += ` AND (wi.current_state IS NULL OR wi.current_state <> 'CANCELLED')`;
 		}
-		where += ` AND NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED') AND a.created_at < DATEADD(day, -30, GETDATE()))`;
+		where += ` AND NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'OFFER_EXPIRED', 'CREDIT_DECLINED', 'CANCELLED') AND a.created_at < DATEADD(day, -30, GETDATE()))`;
 	}
 
 	return { where, params, paramIndex };
@@ -537,6 +537,17 @@ export async function listApplicationsForIntegration(params: {
 	userEmail?: string;
 	dateFrom?: string;
 	dateTo?: string;
+	/**
+	 * 'complete' = latest income_verifications.outcome IN ('CLEAR','CONTINUE_FLAGGED') AND the
+	 * row is no older than the current submission — the only states in which RPA should pick up
+	 * the application. The freshness check matters on resubmission: a returned-for-corrections
+	 * application keeps its previous verification row until the re-triggered OCR finishes, and
+	 * without it RPA could pick the application up on a verification of the old answers.
+	 * 'pending' is the exact inverse (no row yet, a row that hasn't resolved to
+	 * CLEAR/CONTINUE_FLAGGED, or a row that predates the current submission). Applications with
+	 * no income verification at all (other products, or none run yet) count as pending.
+	 */
+	incomeVerification?: 'complete' | 'pending';
 	offset: number;
 	limit: number;
 }): Promise<{ items: any[]; total: number }> {
@@ -574,8 +585,26 @@ export async function listApplicationsForIntegration(params: {
 		queryParams.push(params.dateTo);
 		paramIndex++;
 	}
+	// Verification must be no older than the current submission — see `incomeVerification` above.
+	const verificationIsFresh = `(a.submitted_at IS NULL OR iv.resolved_at >= a.submitted_at)`;
+	if (params.incomeVerification === 'complete') {
+		whereClauses.push(`(iv.outcome IN ('CLEAR', 'CONTINUE_FLAGGED') AND ${verificationIsFresh})`);
+	} else if (params.incomeVerification === 'pending') {
+		whereClauses.push(`(iv.outcome IS NULL OR iv.outcome NOT IN ('CLEAR', 'CONTINUE_FLAGGED') OR NOT ${verificationIsFresh})`);
+	}
 
 	const whereClause = whereClauses.length > 0 ? 'WHERE ' + whereClauses.join(' AND ') : '';
+
+	// Latest income_verifications row per application (personal loan's routing outcome).
+	const latestVerificationJoin = `
+		LEFT JOIN (
+			SELECT application_id, status, outcome, flags,
+			       COALESCE(updated_at, created_at) AS resolved_at,
+			       ROW_NUMBER() OVER (PARTITION BY application_id ORDER BY created_at DESC) AS rn
+			FROM income_verifications
+			WHERE application_id IS NOT NULL
+		) iv ON iv.application_id = a.id AND iv.rn = 1
+	`;
 
 	// Count query
 	const countQuery = `
@@ -584,6 +613,7 @@ export async function listApplicationsForIntegration(params: {
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		LEFT JOIN users u ON u.id = a.user_id
 		LEFT JOIN products p ON p.id = a.product_id
+		${latestVerificationJoin}
 		${whereClause}
 	`;
 
@@ -604,11 +634,15 @@ export async function listApplicationsForIntegration(params: {
 			u.email as user_email,
 			p.name as product_name,
 			p.key_slug as product_key,
-			a.application_type
+			a.application_type,
+			iv.status AS income_verification_status,
+			iv.outcome AS income_verification_outcome,
+			iv.flags AS income_verification_flags
 		FROM applications a
 		LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		LEFT JOIN users u ON u.id = a.user_id
 		LEFT JOIN products p ON p.id = a.product_id
+		${latestVerificationJoin}
 		${whereClause}
 		ORDER BY a.created_at DESC
 		OFFSET @${offsetIdx} ROWS
@@ -718,7 +752,7 @@ export async function getActiveApplicationForProduct(userId: string, productId: 
 		 FROM applications a
 		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
 		 WHERE a.user_id=@0 AND a.product_id=@1 
-		   AND wi.current_state NOT IN ('COMPLETED', 'CREDIT_DECLINED', 'CANCELLED', 'DISBURSEMENT', 'OFFER_REJECTED', 'ONBOARDED')
+		   AND wi.current_state NOT IN ('COMPLETED', 'CREDIT_DECLINED', 'CANCELLED', 'DISBURSEMENT', 'OFFER_REJECTED', 'OFFER_EXPIRED', 'ONBOARDED')
 		 ORDER BY a.created_at DESC`,
 		[userId, productId]
 	);
@@ -1035,7 +1069,7 @@ export async function listUserApplications(
 	if (status) {
 		// Include both APPROVED and OFFERED when filtering for "OFFERED"
 		if (status === 'OFFERED') {
-			where = 'a.user_id=@0 AND wi.current_state IN (@1, @2) AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'OFFER_REJECTED\', \'CREDIT_DECLINED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
+			where = 'a.user_id=@0 AND wi.current_state IN (@1, @2) AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'OFFER_REJECTED\', \'OFFER_EXPIRED\', \'CREDIT_DECLINED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
 			params = [userId, 'APPROVED', 'OFFERED', offset, limit];
 			offsetParamIndex = 3;
 			sizeParamIndex = 4;
@@ -1046,14 +1080,14 @@ export async function listUserApplications(
 			offsetParamIndex = 2;
 			sizeParamIndex = 3;
 		} else {
-			where = 'a.user_id=@0 AND wi.current_state=@1 AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'OFFER_REJECTED\', \'CREDIT_DECLINED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
+			where = 'a.user_id=@0 AND wi.current_state=@1 AND a.application_type=\'USER\' AND NOT (wi.current_state IN (\'COMPLETED\', \'OFFER_REJECTED\', \'OFFER_EXPIRED\', \'CREDIT_DECLINED\', \'CANCELLED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
 			params = [userId, status, offset, limit];
 			offsetParamIndex = 2;
 			sizeParamIndex = 3;
 		}
 	} else {
 		// Default: exclude CANCELLED entirely (only show on explicit request via status=CANCELLED)
-		where = 'a.user_id=@0 AND a.application_type=\'USER\' AND (wi.current_state IS NULL OR wi.current_state <> \'CANCELLED\') AND NOT (wi.current_state IN (\'COMPLETED\', \'OFFER_REJECTED\', \'CREDIT_DECLINED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
+		where = 'a.user_id=@0 AND a.application_type=\'USER\' AND (wi.current_state IS NULL OR wi.current_state <> \'CANCELLED\') AND NOT (wi.current_state IN (\'COMPLETED\', \'OFFER_REJECTED\', \'OFFER_EXPIRED\', \'CREDIT_DECLINED\') AND a.updated_at < DATEADD(day, -30, GETDATE()))';
 		params = [userId, offset, limit];
 		offsetParamIndex = 1;
 		sizeParamIndex = 2;
@@ -1408,7 +1442,7 @@ export async function getApplicationsWithStatusFilter(
 	
 	// Hide other terminal applications older than 30 days (not CANCELLED — handled above)
 	if (!isExplicitlyCancelled) {
-		whereSql += ` AND NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED') AND a.updated_at < DATEADD(day, -30, GETDATE()))`;
+		whereSql += ` AND NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'OFFER_EXPIRED', 'CREDIT_DECLINED') AND a.updated_at < DATEADD(day, -30, GETDATE()))`;
 	}
 	
 	const offsetIdx = params.length;
@@ -2172,7 +2206,7 @@ export async function getSubmittedApplicationsWithFilters(
 	
 	// Hide other terminal applications older than 30 days (not CANCELLED — handled above)
 	if (filters.status !== 'CANCELLED') {
-		whereClauses.push(`NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED') AND COALESCE(a.submitted_at, a.created_at) < DATEADD(day, -30, GETDATE()))`);
+		whereClauses.push(`NOT (wi.current_state IN ('COMPLETED', 'OFFER_REJECTED', 'OFFER_EXPIRED', 'CREDIT_DECLINED') AND COALESCE(a.submitted_at, a.created_at) < DATEADD(day, -30, GETDATE()))`);
 	}
 	
 	params.push(offset, size);
@@ -2935,5 +2969,62 @@ export async function getApplicationCreditCheckStatus(applicationId: number | st
 	return runQuery<any[]>(
 		'SELECT TOP 1 id, user_id, credit_check_status FROM applications WHERE id = @0',
 		[applicationId]
+	);
+}
+
+/**
+ * Get personal loan applications currently in OFFERED state that have a stored
+ * offer_details.expires_at answer. The worker parses the JSON value and decides
+ * which rows have actually passed their expiry — SQL cannot reliably parse the
+ * JSON-encoded datetime stored in field_value.
+ */
+export async function getOfferedPersonalLoanApplicationsWithExpiry(): Promise<Array<{
+	id: number;
+	application_type: string;
+	expires_at_value: string | null;
+}>> {
+	return runQuery<any[]>(
+		`SELECT a.id, a.application_type, aa.field_value AS expires_at_value
+		 FROM applications a
+		 JOIN products p ON p.id = a.product_id AND p.key_slug = 'personal_loan'
+		 JOIN workflow_instances wi ON wi.application_id = a.id AND wi.current_state = 'OFFERED'
+		 LEFT JOIN application_answers aa
+		   ON aa.application_id = a.id AND aa.field_key = 'offer_details.expires_at'`
+	);
+}
+
+/**
+ * Personal-loan applications stuck in SUBMITTED whose income verification
+ * never completed (no result row, or only a row still 'PENDING') more than
+ * `cutoffHours` after they were submitted. Used by incomeVerificationTimeoutWorker
+ * to bounce applications whose bank-statement OCR/verification silently stalled —
+ * the single clock is AWS_TEXTRACT_MAX_JOB_AGE_HOURS plus a grace window, so this
+ * never races the Textract poller's own failure handling.
+ *
+ * A verification only counts as completed if it is no older than the current
+ * submission. Resubmitting re-triggers OCR and refreshes `submitted_at`, so
+ * without that check a stalled *re*-verification would look complete forever on
+ * the strength of the previous submission's row and never get bounced.
+ */
+export async function getSubmittedPersonalLoanApplicationsAwaitingVerification(
+	cutoffHours: number
+): Promise<Array<{
+	id: number;
+	application_type: string;
+}>> {
+	return runQuery<any[]>(
+		`SELECT a.id, a.application_type
+		 FROM applications a
+		 JOIN products p ON p.id = a.product_id AND p.key_slug = 'personal_loan'
+		 JOIN workflow_instances wi ON wi.application_id = a.id AND wi.current_state = 'SUBMITTED'
+		 WHERE a.submitted_at IS NOT NULL
+		   AND a.submitted_at < DATEADD(hour, -@0, GETUTCDATE())
+		   AND NOT EXISTS (
+		     SELECT 1 FROM income_verifications iv
+		     WHERE iv.application_id = a.id
+		       AND iv.status <> 'PENDING'
+		       AND COALESCE(iv.updated_at, iv.created_at) >= a.submitted_at
+		   )`,
+		[cutoffHours]
 	);
 }

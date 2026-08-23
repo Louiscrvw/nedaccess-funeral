@@ -190,6 +190,15 @@ export interface UseFuneralApiReturn {
     gender: string;
   }) => Promise<Array<{ code: string; description: string }> | { error: string } | null>;
 
+  // Checks one insured life's requested cover against their remaining Nedbank
+  // allowance. Used by the family package editor, where all members share the
+  // package cover amount. Returns an error string, or null to allow.
+  validateMemberCover: (
+    idNumber: string,
+    coverAmount: number,
+    label?: string,
+  ) => Promise<string | null>;
+
   // Computed max items for the dependants repeater, accounting for the shared pool.
   regularDependantsMaxItems: number | null;
 
@@ -360,8 +369,10 @@ export function useFuneralApi({
   const funeralMaxDepsFetchKeyRef = useRef<string | null>(null);
   // Tracks the applicationId for which a quote has already been fetched this session
   const funeralQuoteFetchedRef = useRef<number | null>(null);
-  // Tracks the applicationId for which a consumer cover check has been fetched this session
-  const consumerCoverFetchedRef = useRef<number | null>(null);
+  // Tracks the `applicationId|cover_plan` for which a consumer cover check has
+  // been resolved this session. cover_plan is part of the key because changing it
+  // changes whether the check applies at all.
+  const consumerCoverFetchedRef = useRef<string | null>(null);
   // Tracks the applicationId for which a CIS check has been fetched this session
   const cisCheckFetchedRef = useRef<number | null>(null);
   // Tracks the applicationId for which a fixed section check has been fetched this session
@@ -607,13 +618,44 @@ export function useFuneralApi({
     };
   }, [isOnFormStep, applicationId, pk]);
 
-  // ── 3e. Consumer Cover Check — BYO only, fires once on form open ────────
+  // ── 3e. Consumer Cover Check — BYO only, fires once cover_plan is chosen ──
   // Fetches the client's existing Nedbank funeral cover and allowed additional
   // cover range from the backend (which looks up the ID number server-side).
+  //
+  // A `dependants_only` policy requests no cover on the main member, so their
+  // personal Nedbank ceiling is irrelevant and the call must not fire. Because
+  // cover_plan lives inside the same setup_plan section this check gates, the
+  // effect waits for the selection rather than firing on form open.
+  const coverPlanForCoverCheck = String(formData?.['setup_plan.cover_plan'] ?? '');
   useEffect(() => {
     if (!isOnFormStep || !applicationId || pk !== 'funeral_cover_tcs') return;
-    if (consumerCoverFetchedRef.current === applicationId) return;
-    consumerCoverFetchedRef.current = applicationId;
+
+    const fetchKey = `${applicationId}|${coverPlanForCoverCheck}`;
+    if (consumerCoverFetchedRef.current === fetchKey) return;
+
+    // No selection yet, or the main member isn't covered. Drop any result from a
+    // previous selection so a stale allowance can't reach the quote payload or
+    // the Family Supporter cap check. Also cleans up drafts saved as
+    // dependants_only before this check was made conditional.
+    if (!coverPlanForCoverCheck || coverPlanForCoverCheck === 'dependants_only') {
+      consumerCoverFetchedRef.current = fetchKey;
+      setConsumerCoverConstraints(null);
+      setConsumerCoverCheckLoading(false);
+      setConsumerCoverCheckError(null);
+      if (coverPlanForCoverCheck === 'dependants_only' && onFieldChange) {
+        // Only write when there's something to clear, so reopening an already
+        // dependants_only draft doesn't mark the form dirty on every load.
+        if (formData?.['setup_plan.allowed_cover_amount'] != null) {
+          onFieldChange('setup_plan.allowed_cover_amount', null);
+        }
+        if (formData?.['setup_plan.self_cover_amount'] != null) {
+          onFieldChange('setup_plan.self_cover_amount', null);
+        }
+      }
+      return;
+    }
+
+    consumerCoverFetchedRef.current = fetchKey;
 
     let cancelled = false;
     setConsumerCoverCheckLoading(true);
@@ -621,21 +663,33 @@ export function useFuneralApi({
 
     FuneralApi.consumerCoverCheck(applicationId)
       .then(({ data }) => {
-        if (!cancelled) {
-          setConsumerCoverConstraints({
-            existingAmount: data.existingAmount,
-            minAmount:      data.minAmount,
-            maxAmount:      data.maxAmount,
-            allowedAmount:  data.allowedAmount,
+        if (cancelled) return;
+
+        // Unlike a dependant, the main member's ID comes from a completed KYC
+        // check, so Nedbank not recognising it is anomalous rather than routine.
+        // Block and let the agent retry instead of guessing at an allowance.
+        if (!data.checked) {
+          consumerCoverFetchedRef.current = null; // allow retry
+          setConsumerCoverCheckError(data.resultDescription || 'cover_check_failed');
+          logger.warn('FUNERAL_API', 'No Nedbank cover record for main member', {
+            resultCode: data.resultCode,
           });
-          if (onFieldChange) {
-            onFieldChange('setup_plan.allowed_cover_amount', data.allowedAmount);
-          }
-          logger.info('FUNERAL_API', 'ConsumerCoverCheck loaded', {
-            existingAmount: data.existingAmount,
-            allowedAmount:  data.allowedAmount,
-          });
+          return;
         }
+
+        setConsumerCoverConstraints({
+          existingAmount: data.existingAmount,
+          minAmount:      data.minAmount,
+          maxAmount:      data.maxAmount,
+          allowedAmount:  data.allowedAmount,
+        });
+        if (onFieldChange) {
+          onFieldChange('setup_plan.allowed_cover_amount', data.allowedAmount);
+        }
+        logger.info('FUNERAL_API', 'ConsumerCoverCheck loaded', {
+          existingAmount: data.existingAmount,
+          allowedAmount:  data.allowedAmount,
+        });
       })
       .catch((err: any) => {
         if (!cancelled) {
@@ -656,7 +710,7 @@ export function useFuneralApi({
     return () => {
       cancelled = true;
     };
-  }, [isOnFormStep, applicationId, pk]);
+  }, [isOnFormStep, applicationId, pk, coverPlanForCoverCheck]);
 
   // ── 3d. MaximumDependents — when navigating to dependants/children section ──
   // ── 3b. Post-step-1 fetch: MaximumDependents + FamilyPackage CoverAmountRanges ──
@@ -1000,6 +1054,75 @@ export function useFuneralApi({
       ? Math.max(0, funeralMaxDependents - totalFamilyPackageMembersCount)
       : null;
 
+  // ── fetchDependantCover ──────────────────────────────────────────────────
+  /**
+   * Looks up one insured life's remaining Nedbank funeral cover allowance.
+   *
+   * Distinguishes the two ways a lookup can come back without an allowance:
+   * `no_record` means Nedbank answered but holds nothing for that identifier
+   * (routine for passports and birth certificates, so callers allow it), while
+   * `failed` means we never got an answer and callers must block rather than
+   * assume the life is unencumbered.
+   */
+  const fetchDependantCover = useCallback(async (
+    idNumber: string,
+  ): Promise<
+    | { status: 'ok'; constraints: ConsumerCoverConstraints }
+    | { status: 'no_record' }
+    | { status: 'failed'; message: string }
+  > => {
+    try {
+      const { data } = await FuneralApi.consumerCoverCheckById(idNumber);
+      if (!data.checked) {
+        logger.info('FUNERAL_API', 'No Nedbank cover record for identifier — allowing', {
+          resultCode: data.resultCode,
+        });
+        return { status: 'no_record' };
+      }
+      return { status: 'ok', constraints: data };
+    } catch (err: any) {
+      const message =
+        err?.response?.data?.resultDescription ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Cover limit check failed';
+      logger.warn('FUNERAL_API', 'Dependant cover check failed', { error: message });
+      return { status: 'failed', message };
+    }
+  }, []);
+
+  // ── validateMemberCover ──────────────────────────────────────────────────
+  /**
+   * Checks one insured life's requested cover against their remaining Nedbank
+   * allowance. Used by the family package editor, where every member is covered
+   * for the package's shared cover amount rather than a per-member amount.
+   * Returns a user-facing error string, or null to allow.
+   */
+  const validateMemberCover = useCallback(async (
+    idNumber: string,
+    coverAmount: number,
+    label: string = 'This member',
+  ): Promise<string | null> => {
+    if (pk !== 'funeral_cover_tcs') return null;
+    const trimmed = String(idNumber ?? '').trim();
+    if (!trimmed) return null;
+
+    const lookup = await fetchDependantCover(trimmed);
+    if (lookup.status === 'no_record') return null;
+    if (lookup.status === 'failed') {
+      return `Unable to verify this member's existing Nedbank cover: ${lookup.message}. Please try again.`;
+    }
+
+    const cover = lookup.constraints;
+    if (cover.allowedAmount <= 0) {
+      return `${label} already has the maximum allowable Nedbank funeral cover of N$${cover.maxAmount.toLocaleString()}. No additional cover can be added.`;
+    }
+    if (coverAmount > 0 && coverAmount > cover.allowedAmount) {
+      return `${label} already has N$${cover.existingAmount.toLocaleString()} of Nedbank funeral cover. Maximum additional cover allowed is N$${cover.allowedAmount.toLocaleString()}.`;
+    }
+    return null;
+  }, [pk, fetchDependantCover]);
+
   // ── validateDependantRow ─────────────────────────────────────────────────
   /**
    * Called on "Add Dependant" press. Fetches Nedbank constraints for the
@@ -1043,29 +1166,28 @@ export function useFuneralApi({
     );
     const enteredCoverAmount = Number(row?.cover_amount ?? 0);
 
-    // ── Consumer cover check — BYO only, always blocking ────────────────────
+    // ── Consumer cover check — BYO only ─────────────────────────────────────
     // Runs before the other Nedbank calls so cover-limit errors take priority.
-    // Unlike the outer catch, failures here always block the add (never return null).
-    let consumerCoverData: { existingAmount: number; allowedAmount: number; maxAmount: number; minAmount: number } | null = null;
+    // The dependant identifier field accepts passports and birth certificate
+    // numbers, which Nedbank can't match to an existing policy — those come back
+    // as no_record and must not block the add. A failed lookup still blocks:
+    // not knowing the allowance is not the same as there being none.
+    let consumerCoverData: ConsumerCoverConstraints | null = null;
     if (pk === 'funeral_cover_tcs') {
       const dependantIdNumber = String(row?.id_number ?? '').trim();
       if (dependantIdNumber) {
-        try {
-          const { data: coverData } = await FuneralApi.consumerCoverCheckById(dependantIdNumber);
-          consumerCoverData = coverData;
-          if (coverData.allowedAmount === 0) {
-            return `This dependant already has the maximum allowable Nedbank funeral cover of N$${coverData.maxAmount.toLocaleString()}. No additional cover can be added.`;
+        const lookup = await fetchDependantCover(dependantIdNumber);
+        if (lookup.status === 'failed') {
+          return `Unable to verify this dependant's existing cover: ${lookup.message}. Please try again.`;
+        }
+        if (lookup.status === 'ok') {
+          consumerCoverData = lookup.constraints;
+          if (consumerCoverData.allowedAmount <= 0) {
+            return `This dependant already has the maximum allowable Nedbank funeral cover of N$${consumerCoverData.maxAmount.toLocaleString()}. No additional cover can be added.`;
           }
-          if (enteredCoverAmount > 0 && enteredCoverAmount > coverData.allowedAmount) {
-            return `This dependant already has N$${coverData.existingAmount.toLocaleString()} cover. Maximum additional cover allowed is N$${coverData.allowedAmount.toLocaleString()}.`;
+          if (enteredCoverAmount > 0 && enteredCoverAmount > consumerCoverData.allowedAmount) {
+            return `This dependant already has N$${consumerCoverData.existingAmount.toLocaleString()} cover. Maximum additional cover allowed is N$${consumerCoverData.allowedAmount.toLocaleString()}.`;
           }
-        } catch (err: any) {
-          const msg =
-            err?.response?.data?.error ||
-            err?.response?.data?.resultDescription ||
-            err?.message ||
-            'Cover limit check failed';
-          return `Unable to verify this dependant's existing cover: ${msg}. Please try again.`;
         }
       }
     }
@@ -1176,7 +1298,7 @@ export function useFuneralApi({
       logger.warn('FUNERAL_API', 'validateDependantRow failed (non-blocking)', { error: err?.message });
       return null;
     }
-  }, [active, pk, epcProductId, formData, mapRowCategoryToNedbank, ageFromDob, mapGenderFieldToNedbankCode]);
+  }, [active, pk, epcProductId, formData, fetchDependantCover, mapRowCategoryToNedbank, ageFromDob, mapGenderFieldToNedbankCode]);
 
   // ── revalidateDependants ─────────────────────────────────────────────────
   // Called by the "Re-validate Dependants" button in the stale-cover banner.
@@ -1448,6 +1570,7 @@ export function useFuneralApi({
     FUNERAL_EDUCATION_CONSENT_KEY,
     FUNERAL_EDUCATION_CONSENT_AT_KEY,
     validateDependantRow,
+    validateMemberCover,
     fetchDependantRelationTypes,
     fetchFamilyPackageRelationTypes,
     regularDependantsMaxItems,

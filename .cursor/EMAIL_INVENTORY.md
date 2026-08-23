@@ -63,6 +63,8 @@ Content templates live in:
 | 18 | `sendOfferAccepted` | `offer-accepted-content.hbs` | → `ACCEPTED` |
 | 19 | `sendOfferDeclined` | `offer-declined-content.hbs` | → `DECLINED` |
 | 20 | `sendApplicationProcessing` | `application-processing-content.hbs` | → `PROCESSING` |
+| 30 | `sendOfferExpired` | `offer-expired-content.hbs` | → `OFFER_EXPIRED` (USER apps — client) |
+| 31 | `sendOfferExpiredAgent` | `offer-expired-agent-content.hbs` | → `OFFER_EXPIRED` (AGENT apps — agent only) |
 
 ---
 
@@ -128,6 +130,8 @@ Content templates live in:
 | `emailservices/emails/offer-made-content.hbs` | #17 |
 | `emailservices/emails/offer-accepted-content.hbs` | #18 |
 | `emailservices/emails/offer-declined-content.hbs` | #19 |
+| `emailservices/emails/offer-expired-content.hbs` | #30 |
+| `emailservices/emails/offer-expired-agent-content.hbs` | #31 |
 | `emailservices/emails/application-processing-content.hbs` | #20 |
 | `emailservices/emails/income-verification-flagged-content.hbs` | #24 |
 | `emailservices/emails/account-deleted-content.hbs` | #25 |

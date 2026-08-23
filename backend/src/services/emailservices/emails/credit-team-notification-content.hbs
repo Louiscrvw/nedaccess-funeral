@@ -7,6 +7,13 @@
     <div><strong style="color: #374151;">Application ID:</strong> <span style="color: #6b7280; font-family: monospace;">{{applicationId}}</span></div>
     <div><strong style="color: #374151;">Client:</strong> <span style="color: #6b7280;">{{clientName}}</span></div>
     <div><strong style="color: #374151;">Requested Amount:</strong> <span style="color: #6b7280; font-weight: 600;">{{requestedAmountFormatted}}</span></div>
+    <div><strong style="color: #374151;">Nedbank Reference Number:</strong> <span style="color: #6b7280; font-family: monospace;">{{nedbankReferenceNumber}}</span></div>
+    {{#if agentName}}
+    <div><strong style="color: #374151;">Agent:</strong> <span style="color: #6b7280;">{{agentName}}</span></div>
+    {{/if}}
+    {{#if agentBranch}}
+    <div><strong style="color: #374151;">Branch:</strong> <span style="color: #6b7280;">{{agentBranch}}</span></div>
+    {{/if}}
     <div><strong style="color: #374151;">Status:</strong> <span style="color: #f59e0b; font-weight: 600; background: #fef3c7; padding: 4px 8px; border-radius: 4px;">PENDING CREDIT REVIEW</span></div>
   </div>
 </div>
@@ -23,5 +30,16 @@
 </div>
 {{/if}}
 
+{{#if incomeVerificationFlags}}
+<div style="background: #fffbeb; padding: 20px; border-radius: 8px; margin: 24px 0; border-left: 4px solid #f59e0b;">
+  <h4 style="margin: 0 0 12px 0; color: #92400e; font-size: 16px; font-weight: 600;">Income Verification Flags (Continue-Class)</h4>
+  <p style="margin: 0 0 12px 0; color: #6b7280; line-height: 1.6;">Automated income verification let this application through, but noted the following — no action required, informational only:</p>
+  <ul style="margin: 0; padding-left: 20px; color: #6b7280;">
+    {{#each incomeVerificationFlags}}
+    <li>{{this}}</li>
+    {{/each}}
+  </ul>
+</div>
+{{/if}}
 
 <p style="color: #6b7280; font-size: 14px;">This is an internal notification from the NedAccess application system. Please log in to the admin portal to review this application.</p>

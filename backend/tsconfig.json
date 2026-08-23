@@ -39,7 +39,7 @@
     "moduleDetection": "force",
     "skipLibCheck": true,
 
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "noEmit": false,
@@ -48,9 +48,8 @@
 
     // Redirect imports of packages whose "types" field points at raw,
     // non-strict .ts source (e.g. csv-writer) to a local shim declaration.
-    "baseUrl": ".",
     "paths": {
-      "csv-writer": ["src/types/csv-writer.d.ts"]
+      "csv-writer": ["./src/types/csv-writer.d.ts"]
     }
   },
   "include": ["src/**/*.ts"],

@@ -1,4 +1,4 @@
-import { notificationProviders as QProviders } from '../queries';
+import { notificationProviders as QProviders, users as QUsers } from '../queries';
 import { openSecret } from './secrets';
 import {
   renderEmailVerification,
@@ -23,11 +23,14 @@ import {
   renderOfferMade,
   renderOfferAccepted,
   renderOfferDeclined,
+  renderOfferExpired,
+  renderOfferExpiredAgent,
   renderCreditTeamNotification,
   renderClientApprovalNotification,
   renderSftpExportFailure,
   renderSftpExportSuccess,
   renderIncomeVerificationFlagged,
+  renderIncomeVerificationPassthrough,
   renderDataExportReady,
   renderAccountDeleted,
   renderAccountRestoration,
@@ -483,6 +486,32 @@ export async function sendOfferDeclined(opts: {
   await sendRendered({ to: opts.email }, rendered);
 }
 
+export async function sendOfferExpired(opts: {
+  email: string;
+  applicationId: number;
+  productName: string;
+}): Promise<void> {
+  const rendered = await renderOfferExpired({
+    email: opts.email,
+    applicationId: opts.applicationId,
+    productName: opts.productName,
+  });
+  await sendRendered({ to: opts.email }, rendered);
+}
+
+export async function sendOfferExpiredAgent(opts: {
+  email: string;
+  applicationId: number;
+  productName: string;
+}): Promise<void> {
+  const rendered = await renderOfferExpiredAgent({
+    email: opts.email,
+    applicationId: opts.applicationId,
+    productName: opts.productName,
+  });
+  await sendRendered({ to: opts.email }, rendered);
+}
+
 // ─── Internal / ops ──────────────────────────────────────────────────────────
 
 export async function sendCreditTeamNotification(opts: {
@@ -493,6 +522,10 @@ export async function sendCreditTeamNotification(opts: {
   productName: string;
   cdeDecision?: string;
   cdeRecommendedAmount?: number;
+  nedbankReferenceNumber?: string;
+  agentName?: string;
+  agentBranch?: string;
+  incomeVerificationFlags?: string[];
 }): Promise<void> {
   const rendered = await renderCreditTeamNotification({
     applicationId: opts.applicationId,
@@ -501,6 +534,10 @@ export async function sendCreditTeamNotification(opts: {
     productName: opts.productName,
     ...(opts.cdeDecision ? { cdeDecision: opts.cdeDecision } : {}),
     ...(opts.cdeRecommendedAmount !== undefined ? { cdeRecommendedAmount: opts.cdeRecommendedAmount } : {}),
+    nedbankReferenceNumber: opts.nedbankReferenceNumber ?? '',
+    ...(opts.agentName ? { agentName: opts.agentName } : {}),
+    ...(opts.agentBranch ? { agentBranch: opts.agentBranch } : {}),
+    ...(opts.incomeVerificationFlags && opts.incomeVerificationFlags.length > 0 ? { incomeVerificationFlags: opts.incomeVerificationFlags } : {}),
   });
   await sendRendered({ to: opts.email }, rendered);
 }
@@ -588,6 +625,33 @@ export async function sendIncomeVerificationFlagged(opts: {
     isAgentApplication: opts.isAgentApplication,
   });
   await sendRendered({ to: opts.email }, rendered);
+}
+
+/**
+ * FYI notification for continue-class (non-bounce) flags. Agent applications
+ * only — looks up the originating agent itself since the routing module has
+ * no recipient context, unlike the bounce email which is resolved upstream.
+ * No-op if the application has no agent (should not happen for agent apps).
+ */
+export async function sendIncomeVerificationPassthrough(opts: {
+  applicationId: number;
+  flags: string[];
+}): Promise<void> {
+  const agentQuery = await QUsers.getAgentContactByApplicationId(opts.applicationId);
+  if (agentQuery.length === 0) {
+    console.error(`[EMAIL] Cannot send income verification passthrough email: agent not found for application ${opts.applicationId}`);
+    return;
+  }
+
+  const recipientEmail = agentQuery[0].email;
+  const recipientName = [agentQuery[0].first_name, agentQuery[0].last_name].filter(Boolean).join(' ') || recipientEmail;
+
+  const rendered = await renderIncomeVerificationPassthrough({
+    recipientName,
+    applicationId: opts.applicationId,
+    flags: opts.flags,
+  });
+  await sendRendered({ to: recipientEmail }, rendered);
 }
 
 // ─── GDPR / POPIA ─────────────────────────────────────────────────────────────

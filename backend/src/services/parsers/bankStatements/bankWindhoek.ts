@@ -1,244 +1,253 @@
 /**
  * Bank Windhoek Statement Parser
- * 
- * Handles the specific table format used by Bank Windhoek.
- * Bank Windhoek statements typically have columns: Date | Description | Debit | Credit | Balance
+ *
+ * Layout: Date | Tran. Code | Origin Branch No | Description | Debit | Credit | Balance
+ *
+ * Textract emits one TABLE per page region and may wrap long descriptions
+ * across a variable number of cells, producing 5- to 8-column tables.  Column
+ * positions are therefore resolved from the RIGHT — balance is always last,
+ * credit second-last, debit third-last — and everything between the date and
+ * the money columns is description.
+ *
+ * Hardened against OCR parse artifacts the same way standardBank.ts is:
+ *   - Money cells parsed through parseMoneyCell (whole-cell shape gate +
+ *     8-integer-digit cap) rather than a raw normalizer call.
+ *   - Rows validated against the running balance (applyBalanceContinuity).
+ *   - No silent fallback to genericParser — returns [] so the caller surfaces
+ *     "No credit transactions found in statement" instead of silently using a
+ *     positional parser on the wrong table layout.
  */
 
 import type { BankStatementTransaction, BankParser } from './types';
-import { genericParser } from './generic';
-import { normalizeAmountString } from './amountParsing';
+import { parseMoneyCell } from './moneyCell';
+import { buildBlockMap, buildGridForTable } from './tableGrid';
+import { type DraftTransaction, applyBalanceContinuity } from './balanceContinuity';
+
+const MONTHS: Record<string, number> = {
+  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+  jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+};
+
+/** Minimum columns: at least date, description, debit/credit, balance. */
+const MIN_COLUMNS = 4;
 
 /**
- * Parse a date string in Bank Windhoek format
+ * Parse a date string in Bank Windhoek format.
+ * Supports DD/MM/YYYY, YYYY-MM-DD and DD MMM YYYY.
  */
-function parseBankWindhoekDate(dateStr: string): Date | null {
+export function parseBankWindhoekDate(dateStr: string): Date | null {
   if (!dateStr) return null;
-  
+
   const cleaned = dateStr.trim();
-  
-  // Bank Windhoek uses DD/MM/YYYY format
-  const match1 = cleaned.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-  if (match1) {
-    const day = parseInt(match1[1] || '1', 10);
-    const month = parseInt(match1[2] || '1', 10) - 1;
-    const year = parseInt(match1[3] || '2000', 10);
+
+  // DD/MM/YYYY or DD-MM-YYYY
+  const numericFull = cleaned.match(/^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})$/);
+  if (numericFull) {
+    const day = parseInt(numericFull[1] as string, 10);
+    const month = parseInt(numericFull[2] as string, 10) - 1;
+    const year = parseInt(numericFull[3] as string, 10);
     return new Date(year, month, day);
   }
-  
-  // YYYY-MM-DD format
-  const match2 = cleaned.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
-  if (match2) {
-    const year = parseInt(match2[1] || '2000', 10);
-    const month = parseInt(match2[2] || '1', 10) - 1;
-    const day = parseInt(match2[3] || '1', 10);
+
+  // YYYY-MM-DD or YYYY/MM/DD
+  const isoLike = cleaned.match(/^(\d{4})[/\-](\d{1,2})[/\-](\d{1,2})$/);
+  if (isoLike) {
+    const year = parseInt(isoLike[1] as string, 10);
+    const month = parseInt(isoLike[2] as string, 10) - 1;
+    const day = parseInt(isoLike[3] as string, 10);
     return new Date(year, month, day);
   }
-  
-  // DD MMM YYYY format
-  const months: Record<string, number> = {
-    'jan': 0, 'feb': 1, 'mar': 2, 'apr': 3, 'may': 4, 'jun': 5,
-    'jul': 6, 'aug': 7, 'sep': 8, 'oct': 9, 'nov': 10, 'dec': 11
-  };
-  
-  const match3 = cleaned.match(/^(\d{1,2})\s+(\w{3})\s+(\d{4})$/i);
-  if (match3) {
-    const day = parseInt(match3[1] || '1', 10);
-    const monthStr = (match3[2] || 'jan').toLowerCase();
-    const month = months[monthStr] ?? 0;
-    const year = parseInt(match3[3] || '2000', 10);
+
+  // DD MMM YYYY
+  const monthName = cleaned.match(/^(\d{1,2})\s+([A-Za-z]{3,})\.?\s+(\d{4})$/);
+  if (monthName) {
+    const day = parseInt(monthName[1] as string, 10);
+    const monthKey = (monthName[2] as string).slice(0, 3).toLowerCase();
+    const month = MONTHS[monthKey];
+    if (month === undefined) return null;
+    const year = parseInt(monthName[3] as string, 10);
     return new Date(year, month, day);
   }
-  
+
   return null;
 }
 
-/**
- * Parse an amount string in Bank Windhoek format.
- * Delegates locale-aware comma/period disambiguation to normalizeAmountString()
- * so both US-style ("1,462.56") and European-style ("1 380,26") amounts work.
- */
-function parseBankWindhoekAmount(amountStr: string): number | null {
-  if (!amountStr) return null;
-  
-  // Remove currency symbols
-  let cleaned = amountStr.replace(/N\$|NAD/gi, '').trim();
-  
-  // Check for negative indicator
-  const isNegative = cleaned.includes('(') || cleaned.startsWith('-');
-  cleaned = cleaned.replace(/[()]/g, '').replace(/^-/g, '');
-  
-  cleaned = normalizeAmountString(cleaned);
-  
-  const amount = parseFloat(cleaned);
-  if (isNaN(amount)) return null;
-  
-  return isNegative ? -amount : amount;
+/** True when a header row is present (contains "date" and "balance" or "debit"). */
+function isHeaderRow(row: string[] | undefined): boolean {
+  if (!row) return false;
+  const joined = row.join(' ').toLowerCase();
+  return joined.includes('date') && (joined.includes('balance') || joined.includes('debit'));
 }
 
 /**
- * Get text content from a Textract cell
+ * Resolve which columns carry date, description, debit, credit, and balance.
+ *
+ * When a labeled header is present, the Description column is read directly
+ * from the matching header cell.  This avoids including Bank Windhoek's
+ * fixed Tran.Code and Branch columns (which sit between date and description)
+ * in the description text.
+ *
+ * Falls back to right-anchored money columns when labels are not found.
  */
-function getCellText(cell: any, blockMap: Map<string, any>): string {
-  if (!cell.Relationships) return '';
-  
-  const wordRel = cell.Relationships.find((r: any) => r.Type === 'CHILD');
-  if (!wordRel) return '';
-  
-  const words: string[] = [];
-  for (const id of wordRel.Ids || []) {
-    const block = blockMap.get(id);
-    if (block && (block.BlockType === 'WORD' || block.BlockType === 'LINE')) {
-      words.push(block.Text || '');
-    }
+function resolveColumns(
+  header: string[],
+  n: number,
+): { dateCol: number; descCol: number | null; debitCol: number; creditCol: number; balanceCol: number } {
+  const h = header.map(x => x.toLowerCase());
+
+  let dateCol = h.findIndex(x => x.includes('date') || x.includes('datum'));
+  let descCol = h.findIndex(x => x.includes('description') || x.includes('beskrywing'));
+  let debitCol = h.findIndex(x => x.includes('debit') || x.includes('debiet'));
+  let creditCol = h.findIndex(x => x.includes('credit') || x.includes('krediet'));
+  let balanceCol = h.findIndex(x => x.includes('balance') || x.includes('saldo'));
+
+  // Right-anchored fallbacks for money columns
+  if (balanceCol === -1) balanceCol = n - 1;
+  if (creditCol === -1) creditCol = n - 2;
+  if (debitCol === -1) debitCol = n - 3;
+  if (dateCol === -1) dateCol = 0;
+  // descCol remains null when no header label is found — buildDescription handles that
+
+  return { dateCol, descCol: descCol === -1 ? null : descCol, debitCol, creditCol, balanceCol };
+}
+
+/**
+ * Build a description string.
+ *
+ * When a dedicated description column is known, use it directly.
+ * Otherwise concatenate all cells between dateCol (exclusive) and the first
+ * money column (exclusive), which matches Standard Bank's approach for
+ * variable-column tables where description wraps across multiple cells.
+ */
+function buildDescription(
+  row: string[],
+  descCol: number | null,
+  dateCol: number,
+  firstMoneyCol: number,
+): string {
+  if (descCol !== null && descCol < row.length) {
+    return (row[descCol] || '').trim();
   }
-  
-  return words.join(' ').trim();
+  return row
+    .slice(dateCol + 1, firstMoneyCol)
+    .map(c => (c || '').trim())
+    .filter(c => c !== '')
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /**
- * Bank Windhoek-specific parser implementation
+ * Parse one table's cell grid into transactions.
+ *
+ * Exposed separately from parseTable so tests can supply a plain string[][]
+ * fixture instead of Textract block JSON.
+ */
+export function parseBankWindhoekRows(rows: string[][]): BankStatementTransaction[] {
+  if (!rows || rows.length === 0) return [];
+
+  const headerPresent = isHeaderRow(rows[0]);
+  const dataRows = (headerPresent ? rows.slice(1) : rows).filter((r): r is string[] => Array.isArray(r));
+  if (dataRows.length === 0) return [];
+
+  const sampleWidth = (rows[0] || dataRows[0] || []).length;
+  const { dateCol, descCol, debitCol, creditCol, balanceCol } = resolveColumns(
+    headerPresent ? (rows[0] as string[]) : new Array(sampleWidth).fill(''),
+    sampleWidth,
+  );
+
+  const drafts: DraftTransaction[] = [];
+
+  for (const row of dataRows) {
+    if (!row) continue;
+    const n = row.length;
+    if (n < MIN_COLUMNS) continue;
+
+    const date = parseBankWindhoekDate(row[dateCol] || '');
+    if (!date) continue;
+
+    // Balance must parse as money; skip footer/summary rows.
+    const balanceCellIdx = balanceCol < n ? balanceCol : n - 1;
+    const balanceCell = parseMoneyCell(row[balanceCellIdx]);
+    if (!balanceCell) continue;
+    const balance = balanceCell.negative ? -balanceCell.value : balanceCell.value;
+
+    // Resolve per-row column positions when the row is wider or narrower than
+    // the header (Textract sometimes splits tables mid-page with different column counts).
+    const effectiveDebitCol = debitCol < n ? debitCol : n - 3;
+    const effectiveCreditCol = creditCol < n ? creditCol : n - 2;
+
+    const rawDebitText = (row[effectiveDebitCol] || '').trim();
+    const rawCreditText = (row[effectiveCreditCol] || '').trim();
+    const debit = parseMoneyCell(rawDebitText);
+    const credit = parseMoneyCell(rawCreditText);
+
+    let amount: number;
+    let type: 'credit' | 'debit';
+    let rawAmountText: string;
+    let ambiguousAmount: boolean;
+
+    if (credit && !debit) {
+      amount = credit.value;
+      type = 'credit';
+      rawAmountText = rawCreditText;
+      ambiguousAmount = credit.ambiguous;
+    } else if (debit && !credit) {
+      amount = debit.value;
+      type = 'debit';
+      rawAmountText = rawDebitText;
+      ambiguousAmount = debit.ambiguous;
+    } else if (debit && credit) {
+      // Both populated (ambiguous) — treat as debit; balance continuity corrects.
+      amount = debit.value;
+      type = 'debit';
+      rawAmountText = rawDebitText;
+      ambiguousAmount = debit.ambiguous;
+    } else {
+      continue;
+    }
+
+    if (amount === 0) continue;
+
+    const firstMoneyCol = Math.min(effectiveDebitCol, effectiveCreditCol, balanceCellIdx);
+    const description = buildDescription(row, descCol, dateCol, firstMoneyCol);
+
+    drafts.push({ date, description, amount, type, balance, rawAmountText, ambiguousAmount });
+  }
+
+  return applyBalanceContinuity(drafts);
+}
+
+/**
+ * Bank Windhoek-specific parser implementation.
+ *
+ * Deliberately does NOT fall back to genericParser.  That fallback silently
+ * handed whole statements to a positional parser that could map reference
+ * numbers as credits; returning [] lets income verification raise
+ * "No credit transactions found in statement" instead.
  */
 export const bankWindhoekParser: BankParser = {
   bankType: 'bank_windhoek',
   bankNames: ['bank windhoek', 'bankwindhoek', 'bw', 'bank windhoek namibia'],
-  
+
   parseTable(tableBlocks: any[]): BankStatementTransaction[] {
     const transactions: BankStatementTransaction[] = [];
-    
-    // Build block map
-    const blockMap = new Map<string, any>();
-    for (const block of tableBlocks) {
-      if (block.Id) {
-        blockMap.set(block.Id, block);
-      }
-    }
-    
-    // Find TABLE blocks
+
+    const blockMap = buildBlockMap(tableBlocks);
     const tables = tableBlocks.filter(b => b.BlockType === 'TABLE');
-    
+
     for (const table of tables) {
-      const cellRel = table.Relationships?.find((r: any) => r.Type === 'CHILD');
-      if (!cellRel) continue;
-      
-      const cells: any[] = [];
-      for (const id of cellRel.Ids || []) {
-        const cell = blockMap.get(id);
-        if (cell && cell.BlockType === 'CELL') {
-          cells.push(cell);
-        }
-      }
-      
-      if (cells.length === 0) continue;
-      
-      // Organize cells into rows
-      const rows = new Map<number, Map<number, string>>();
-      let maxCol = 0;
-      
-      for (const cell of cells) {
-        const rowIdx = cell.RowIndex || 1;
-        const colIdx = cell.ColumnIndex || 1;
-        maxCol = Math.max(maxCol, colIdx);
-        
-        if (!rows.has(rowIdx)) {
-          rows.set(rowIdx, new Map());
-        }
-        const row = rows.get(rowIdx);
-        if (row) {
-          row.set(colIdx, getCellText(cell, blockMap));
-        }
-      }
-      
-      // Convert to array
-      const rowArray: string[][] = [];
-      const sortedRowIndices = Array.from(rows.keys()).sort((a, b) => a - b);
-      
-      for (const rowIdx of sortedRowIndices) {
-        const row = rows.get(rowIdx);
-        if (!row) continue;
-        
-        const rowData: string[] = [];
-        for (let col = 1; col <= maxCol; col++) {
-          rowData.push(row.get(col) || '');
-        }
-        rowArray.push(rowData);
-      }
-      
-      if (rowArray.length < 2) continue;
-      
-      // Bank Windhoek layout: Date | Tran. Code | Origin Branch No | Description | Debit | Credit | Balance
-      const headerRow = rowArray[0] || [];
-      const headerLower = headerRow.map(h => (h || '').toLowerCase());
-      
-      // Identify columns
-      let dateCol = headerLower.findIndex(h => h.includes('date') || h.includes('datum'));
-      let tranCodeCol = headerLower.findIndex(h => h.includes('tran') && h.includes('code'));
-      let branchCol = headerLower.findIndex(h => h.includes('branch') || h.includes('origin'));
-      let descCol = headerLower.findIndex(h => h.includes('description') || h.includes('beskrywing'));
-      let debitCol = headerLower.findIndex(h => h.includes('debit') || h.includes('debiet'));
-      let creditCol = headerLower.findIndex(h => h.includes('credit') || h.includes('krediet'));
-      let balanceCol = headerLower.findIndex(h => h.includes('balance') || h.includes('saldo'));
-      
-      // Fallback positions for 7-column format
-      if (dateCol === -1) dateCol = 0;
-      if (tranCodeCol === -1) tranCodeCol = 1;
-      if (branchCol === -1) branchCol = 2;
-      if (descCol === -1) descCol = 3;
-      if (debitCol === -1) debitCol = 4;
-      if (creditCol === -1) creditCol = 5;
-      if (balanceCol === -1) balanceCol = 6;
-      
-      // Process data rows
-      for (let i = 1; i < rowArray.length; i++) {
-        const row = rowArray[i];
-        if (!row) continue;
-        
-        const dateStr = row[dateCol] || '';
-        const description = row[descCol] || '';
-        const debitStr = row[debitCol] || '';
-        const creditStr = row[creditCol] || '';
-        const balanceStr = row[balanceCol] || '';
-        
-        const date = parseBankWindhoekDate(dateStr);
-        if (!date) continue;
-        
-        const debit = parseBankWindhoekAmount(debitStr);
-        const credit = parseBankWindhoekAmount(creditStr);
-        const balance = parseBankWindhoekAmount(balanceStr);
-        
-        // Skip rows without valid balance (e.g., footer tables)
-        if (balance === null) {
-          continue;
-        }
-        
-        if (credit && credit > 0) {
-          transactions.push({
-            date,
-            description,
-            amount: credit,
-            type: 'credit',
-            balance: balance,
-          });
-        } else if (debit && debit > 0) {
-          transactions.push({
-            date,
-            description,
-            amount: debit,
-            type: 'debit',
-            balance: balance,
-          });
-        }
-      }
+      const grid = buildGridForTable(table, blockMap);
+      if (grid.length === 0) continue;
+      transactions.push(...parseBankWindhoekRows(grid));
     }
-    
-    // If Bank Windhoek-specific parsing didn't work, fall back to generic
+
     if (transactions.length === 0) {
-      return genericParser.parseTable(tableBlocks);
+      console.warn('[BANK_WINDHOEK_PARSER] No transactions parsed; not falling back to generic parser');
     }
-    
+
     return transactions;
-  }
+  },
 };
 
 export default bankWindhoekParser;
-

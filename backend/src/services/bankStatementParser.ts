@@ -71,8 +71,8 @@ export interface MonthCalculationTrace {
   amount: number;
   /** 1.0 = full weight, 0.5 = soft-weighted, 0 = hard-excluded. */
   weight: number;
-  status: 'full' | 'soft_weighted' | 'hard_excluded';
-  /** Present for soft_weighted/hard_excluded — e.g. "150% above median". */
+  status: 'full' | 'soft_weighted' | 'hard_excluded' | 'commission_removed' | 'commission_adjusted';
+  /** Present for soft_weighted/hard_excluded/commission_* — e.g. "150% above median". */
   reason?: string;
 }
 
@@ -99,6 +99,14 @@ export interface CalculationMetadata {
   payCycleConfig: PayCycleConfig;
   outlierConfig: OutlierConfig;
   streams: StreamCalculationTrace[];
+  /**
+   * How income cycles were selected for this calculation.
+   *   payer_cluster  — a recurring-payer cluster was identified and used.
+   *   window_walk    — no reliable cluster; fell back to the detectPayCycles window walk.
+   */
+  selectionMethod?: 'payer_cluster' | 'window_walk';
+  /** Dominant payer descriptor when selectionMethod = 'payer_cluster'. */
+  clusterDescriptor?: string;
 }
 
 export const DEFAULT_OUTLIER_CONFIG: OutlierConfig = {
@@ -106,6 +114,65 @@ export const DEFAULT_OUTLIER_CONFIG: OutlierConfig = {
   hardExcludePercent: 100,
   minMonthsAfterExclusion: 2,
 };
+
+/**
+ * Last line of defence against parser defects reaching the income maths.
+ *
+ * Outlier weighting is the wrong layer to catch these: a single mis-parsed
+ * credit large enough to matter still dominates the average after a 0.5x soft
+ * weight, and only one month may ever be hard-excluded. Implausible credits are
+ * therefore removed before pay-cycle selection, and their removal is surfaced as
+ * a flag so the application is reviewed rather than silently passed.
+ */
+export interface IncomeSanityConfig {
+  /** Absolute NAD ceiling for any single credit. Default: 10,000,000. */
+  maxCreditAmount: number;
+  /** Credits above declaredIncome x this multiple are implausible. Default: 50. */
+  maxDeclaredIncomeMultiple: number;
+  /** Omitted on the admin re-parse path, where only the absolute ceiling applies. */
+  declaredIncome?: number;
+}
+
+export const DEFAULT_INCOME_SANITY_CONFIG: IncomeSanityConfig = {
+  maxCreditAmount: 10_000_000,
+  maxDeclaredIncomeMultiple: 50,
+};
+
+/**
+ * Drop credits that cannot be genuine income, returning flags describing what
+ * was removed. Flags are non-INFO so they force a FLAGGED status upstream.
+ */
+export function filterImplausibleCredits(
+  credits: BankStatementTransaction[],
+  config: IncomeSanityConfig,
+): { credits: BankStatementTransaction[]; parseQualityFlags: string[] } {
+  const declaredCeiling =
+    config.declaredIncome && config.declaredIncome > 0
+      ? config.declaredIncome * config.maxDeclaredIncomeMultiple
+      : Infinity;
+  const ceiling = Math.min(config.maxCreditAmount, declaredCeiling);
+
+  const kept: BankStatementTransaction[] = [];
+  const rejected: BankStatementTransaction[] = [];
+
+  for (const credit of credits) {
+    if (credit.amount > ceiling) rejected.push(credit);
+    else kept.push(credit);
+  }
+
+  if (rejected.length === 0) {
+    return { credits: kept, parseQualityFlags: [] };
+  }
+
+  const largest = Math.max(...rejected.map(r => r.amount));
+  return {
+    credits: kept,
+    parseQualityFlags: [
+      `Statement parsing quality issue: ${rejected.length} implausible credit(s) excluded ` +
+      `(largest ${largest.toFixed(2)} exceeds ceiling ${ceiling.toFixed(2)}) - review raw statement manually`,
+    ],
+  };
+}
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -459,10 +526,16 @@ export function parseIncomeStreams(
   const bonusExclusionFlags: string[] = [];
   const traces: StreamCalculationTrace[] = [];
 
+  let aggregateSelectionMethod: 'payer_cluster' | 'window_walk' = 'payer_cluster';
+  const clusterDescs: string[] = [];
+
   streams.forEach((streamCredits, index) => {
     const label = multiStream ? `Stream ${index + 1}: ` : '';
 
-    const { cycles, gapFlags: streamGapFlags } = detectPayCycles(streamCredits, payCycleConfig);
+    const { cycles, gapFlags: streamGapFlags, selectionMethod: sm, clusterDesc } =
+      selectIncomeCycles(streamCredits, payCycleConfig);
+    if (sm === 'window_walk') aggregateSelectionMethod = 'window_walk';
+    if (clusterDesc) clusterDescs.push(clusterDesc);
     for (const flag of streamGapFlags) gapFlags.push(`${label}${flag}`);
 
     const { complete, partial } = filterIncompleteMonths(cycles, allTransactions);
@@ -484,6 +557,8 @@ export function parseIncomeStreams(
     payCycleConfig,
     outlierConfig,
     streams: traces,
+    selectionMethod: aggregateSelectionMethod,
+    ...(clusterDescs.length > 0 ? { clusterDescriptor: clusterDescs.join(' + ') } : {}),
   };
 
   return { totalAverage, largestCreditsPerMonth, partialMonths, gapFlags, bonusExclusionFlags, calculationMetadata };
@@ -638,16 +713,38 @@ export function calculateCommissionIncome(largestCredits: MonthlyCredit[]): {
   adjustedMonths: Array<{ month: string; rawAmount: number; adjustedAmount: number }>;
   removedHighest: MonthlyCredit | null;
   removedLowest: MonthlyCredit | null;
+  trace: StreamCalculationTrace;
 } {
+  const buildSimpleTrace = (months: MonthlyCredit[]): StreamCalculationTrace => ({
+    streamIndex: 0,
+    medianValue: 0,
+    streamAverage: 0,
+    months: months.map(c => ({
+      month: c.month,
+      amount: c.amount,
+      weight: 1,
+      status: 'full' as const,
+    })),
+  });
+
   if (largestCredits.length === 0) {
-    return { average: 0, adjustedMonths: [], removedHighest: null, removedLowest: null };
+    return {
+      average: 0,
+      adjustedMonths: [],
+      removedHighest: null,
+      removedLowest: null,
+      trace: buildSimpleTrace([]),
+    };
   }
 
   if (largestCredits.length < 3) {
-    // Not enough months to strip extremes — use simple average as fallback
+    // Not enough months to strip extremes — use simple average as fallback.
     const total = largestCredits.reduce((sum, c) => sum + c.amount, 0);
+    const avg = total / largestCredits.length;
+    const trace = buildSimpleTrace(largestCredits);
+    trace.streamAverage = avg;
     return {
-      average: total / largestCredits.length,
+      average: avg,
       adjustedMonths: largestCredits.map(c => ({
         month: c.month,
         rawAmount: c.amount,
@@ -655,23 +752,24 @@ export function calculateCommissionIncome(largestCredits: MonthlyCredit[]): {
       })),
       removedHighest: null,
       removedLowest: null,
+      trace,
     };
   }
 
-  // Sort by amount ascending to easily identify min and max
+  // Sort by amount ascending to easily identify min and max.
   const sorted = [...largestCredits].sort((a, b) => a.amount - b.amount);
 
-  const removedLowest = sorted[0]!;
+  const removedLowest  = sorted[0]!;
   const removedHighest = sorted[sorted.length - 1]!;
 
-  // Middle months (everything except first and last in sorted order)
+  // Middle months (everything except first and last in sorted order).
   const middle = sorted.slice(1, sorted.length - 1);
 
-  // Apply 80% factor to each remaining month
+  // Apply 80% factor to each remaining month.
   const adjustedMonths = middle.map(c => ({
-    month: c.month,
-    rawAmount: c.amount,
-    adjustedAmount: Math.round(c.amount * 0.8 * 100) / 100,
+    month:           c.month,
+    rawAmount:       c.amount,
+    adjustedAmount:  Math.round(c.amount * 0.8 * 100) / 100,
   }));
 
   const average =
@@ -679,11 +777,45 @@ export function calculateCommissionIncome(largestCredits: MonthlyCredit[]): {
       ? adjustedMonths.reduce((sum, m) => sum + m.adjustedAmount, 0) / adjustedMonths.length
       : 0;
 
+  // Build trace: removed months get weight 0, adjusted months record the 80% factor.
+  const traceMonths: MonthCalculationTrace[] = [
+    {
+      month:  removedLowest.month,
+      amount: removedLowest.amount,
+      weight: 0,
+      status: 'commission_removed',
+      reason: 'lowest month stripped (commission earner)',
+    },
+    {
+      month:  removedHighest.month,
+      amount: removedHighest.amount,
+      weight: 0,
+      status: 'commission_removed',
+      reason: 'highest month stripped (commission earner)',
+    },
+    ...adjustedMonths.map(m => ({
+      month:  m.month,
+      amount: m.rawAmount,
+      weight: 0.8,
+      status: 'commission_adjusted' as const,
+      reason: '80% commission factor applied',
+    })),
+  ];
+
+  const roundedAverage = Math.round(average * 100) / 100;
+  const trace: StreamCalculationTrace = {
+    streamIndex:   0,
+    medianValue:   0,
+    months:        traceMonths,
+    streamAverage: roundedAverage,
+  };
+
   return {
-    average: Math.round(average * 100) / 100,
+    average: roundedAverage,
     adjustedMonths,
     removedHighest,
     removedLowest,
+    trace,
   };
 }
 
@@ -863,14 +995,157 @@ export function validateStatementRecency(
   return { valid: true };
 }
 
+// ---------------------------------------------------------------------------
+// Cluster-first income cycle selection
+// ---------------------------------------------------------------------------
+
+/**
+ * Score a cluster of credits for how well it represents a recurring salary.
+ *
+ * Scoring axes:
+ *   distinctMonths  — fraction of calendar months covered (max 1.0)
+ *   dayRegularity   — how consistent the day-of-month is (month-end aware)
+ *   amountStability — 1 – (stddev / mean), floored at 0
+ *   memberCount     — relative member count as a soft prior
+ */
+function scoreCluster(cluster: BankStatementTransaction[]): number {
+  if (cluster.length === 0) return 0;
+
+  // Distinct months covered
+  const months = new Set(cluster.map(t =>
+    `${t.date.getFullYear()}-${t.date.getMonth()}`
+  ));
+  const distinctMonths = months.size / Math.max(1, cluster.length);
+
+  // Day-of-month regularity: month-end normalised to last day
+  const days = cluster.map(t => {
+    const d = t.date;
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    return d.getDate() >= lastDay - 2 ? 31 : d.getDate(); // month-end → virtual 31
+  });
+  const meanDay = days.reduce((s, v) => s + v, 0) / days.length;
+  const dayVariance = days.reduce((s, v) => s + (v - meanDay) ** 2, 0) / days.length;
+  const dayRegularity = Math.max(0, 1 - Math.sqrt(dayVariance) / 10);
+
+  // Amount stability
+  const amounts = cluster.map(t => t.amount);
+  const meanAmt = amounts.reduce((s, v) => s + v, 0) / amounts.length;
+  const amtStddev = Math.sqrt(amounts.reduce((s, v) => s + (v - meanAmt) ** 2, 0) / amounts.length);
+  const amountStability = meanAmt > 0 ? Math.max(0, 1 - amtStddev / meanAmt) : 0;
+
+  // Member count prior (log-scaled so more members always helps a bit)
+  const memberPrior = Math.log10(Math.max(1, cluster.length)) / 2;
+
+  return distinctMonths * 0.35 + dayRegularity * 0.30 + amountStability * 0.25 + memberPrior * 0.10;
+}
+
+/**
+ * Extract a representative descriptor for a cluster (the most common payer
+ * reference — useful for logging and CalculationMetadata).
+ */
+function clusterDescriptor(cluster: BankStatementTransaction[]): string {
+  const freq = new Map<string, number>();
+  for (const t of cluster) {
+    const key = t.description.split(/\s+/).slice(0, 3).join(' ').toUpperCase();
+    freq.set(key, (freq.get(key) ?? 0) + 1);
+  }
+  let best = '';
+  let bestCount = 0;
+  for (const [k, v] of freq) {
+    if (v > bestCount) { best = k; bestCount = v; }
+  }
+  return best;
+}
+
+/** Minimum cluster score to prefer payer_cluster over window_walk fallback. */
+const CLUSTER_SCORE_THRESHOLD = 0.4;
+
+/**
+ * Cluster-first income cycle selector.
+ *
+ * Replaces the window-walk anchor of detectPayCycles for the single-stream
+ * path.  The key fix: detectPayCycles anchors on the LARGEST credit in the
+ * initial window, which lets a stray ATM deposit (e.g. N$600) derail the
+ * entire cycle chain.  This function clusters by payer descriptor first — if
+ * a reliable cluster is found, only credits from that payer are considered;
+ * otherwise detectPayCycles runs as before over all credits.
+ *
+ * Also fixes the `declaredStreamCount <= 1` early return in clusterIncomeStreams
+ * by calling the union-find directly.
+ *
+ * Records selectionMethod in CalculationMetadata so the admin breakdown
+ * explains which path was taken.
+ */
+export function selectIncomeCycles(
+  credits: BankStatementTransaction[],
+  payCycleConfig: PayCycleConfig,
+): {
+  cycles: MonthlyCredit[];
+  gapFlags: string[];
+  selectionMethod: 'payer_cluster' | 'window_walk';
+  clusterDesc: string;
+} {
+  if (credits.length === 0) {
+    return { cycles: [], gapFlags: [], selectionMethod: 'window_walk', clusterDesc: '' };
+  }
+
+  // Cluster all credits by payer similarity (same logic as clusterIncomeStreams
+  // but without the declaredStreamCount <= 1 early return).
+  const n = credits.length;
+  const uf = new ClusterUnionFind(n);
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (combinedStreamSimilarity(credits[i]!, credits[j]!) >= STREAM_CLUSTERING_SIMILARITY_THRESHOLD) {
+        uf.union(i, j);
+      }
+    }
+  }
+
+  const groups = new Map<number, BankStatementTransaction[]>();
+  for (let i = 0; i < n; i++) {
+    const root = uf.find(i);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root)!.push(credits[i]!);
+  }
+
+  // Score all clusters with ≥2 members.
+  const scored = [...groups.values()]
+    .filter(g => g.length >= 2)
+    .map(g => ({ cluster: [...g].sort((a, b) => a.date.getTime() - b.date.getTime()), score: scoreCluster(g) }))
+    .sort((a, b) => b.score - a.score);
+
+  const best = scored[0];
+
+  if (best && best.score >= CLUSTER_SCORE_THRESHOLD) {
+    // Reliable payer cluster found — run detectPayCycles only over those credits.
+    const { cycles, gapFlags } = detectPayCycles(best.cluster, payCycleConfig);
+    return {
+      cycles,
+      gapFlags,
+      selectionMethod: 'payer_cluster',
+      clusterDesc: clusterDescriptor(best.cluster),
+    };
+  }
+
+  // Fallback: window-walk over all credits (original behaviour).
+  const { cycles, gapFlags } = detectPayCycles(credits, payCycleConfig);
+  return {
+    cycles,
+    gapFlags,
+    selectionMethod: 'window_walk',
+    clusterDesc: '',
+  };
+}
+
 /**
  * Main parsing function — combines all steps.
  *
- * Uses pay-cycle recurrence detection (detectPayCycles) instead of
- * calendar-month bucketing so that salary payments shifted across month
- * boundaries are handled correctly. The two-tier outlier config is forwarded
- * to calculateAverageIncome (used for salaried applicants; commission earners
- * override averageIncome via calculateCommissionIncome in the service layer).
+ * Uses pay-cycle recurrence detection (selectIncomeCycles → detectPayCycles)
+ * instead of calendar-month bucketing so that salary payments shifted across
+ * month boundaries are handled correctly. The two-tier outlier config is
+ * forwarded to calculateAverageIncome (used for salaried applicants;
+ * commission earners override averageIncome via calculateCommissionIncome in
+ * the service layer).
  *
  * `declaredStreamCount` (default 1) activates multi-income-stream detection
  * (see parseIncomeStreams / clusterIncomeStreams) when > 1 — credits are
@@ -890,6 +1165,8 @@ export function parseBankStatementForVerification(
   payCycleConfig?: PayCycleConfig,
   outlierConfig?: OutlierConfig,
   declaredStreamCount: number = 1,
+  sanityConfig?: IncomeSanityConfig,
+  incomeType?: 'salary' | 'commission' | string,
 ): {
   bankType: BankType;
   transactions: BankStatementTransaction[];
@@ -902,10 +1179,60 @@ export function parseBankStatementForVerification(
   partialMonths?: MonthlyCredit[];
   gapFlags: string[];
   bonusExclusionFlags: string[];
+  parseQualityFlags: string[];
   calculationMetadata: CalculationMetadata;
 } {
   const { bankType, transactions } = parseTransactionsAuto(tableBlocks, bankNameHint, queryResults);
-  const credits = extractCredits(transactions);
+
+  // -------------------------------------------------------------------------
+  // Derive parse quality flags from provenance set by balanceContinuity.
+  // -------------------------------------------------------------------------
+  const provenanceFlags: string[] = [];
+
+  const repairedCount     = transactions.filter(t => t.origin === 'repaired').length;
+  const signCorrectedCount = transactions.filter(t => t.origin === 'sign_corrected').length;
+  const ledgerGaps        = transactions.filter(t => t.origin === 'ledger_gap');
+
+  if (repairedCount > 0) {
+    provenanceFlags.push(
+      `INFO: ${repairedCount} transaction amount(s) corrected from ledger (OCR separator corruption) — amounts are correct`,
+    );
+  }
+  if (signCorrectedCount > 0) {
+    provenanceFlags.push(
+      `INFO: ${signCorrectedCount} transaction(s) reclassified (credit/debit sign corrected by running balance)`,
+    );
+  }
+
+  const declaredIncomeCeiling = (sanityConfig?.declaredIncome ?? 0) / 2;
+  const largeLedgerGapCredits = ledgerGaps.filter(
+    t => t.type === 'credit' && t.amount >= declaredIncomeCeiling && declaredIncomeCeiling > 0,
+  );
+  if (largeLedgerGapCredits.length > 0) {
+    provenanceFlags.push(
+      `Statement has ${largeLedgerGapCredits.length} unattributed ledger credit(s) at or above half declared income ` +
+      `(${largeLedgerGapCredits.map(t => `${t.date.toISOString().slice(0, 10)} N$${t.amount.toFixed(2)}`).join(', ')}) ` +
+      `— possible missing salary row; review raw statement manually`,
+    );
+  } else if (ledgerGaps.length > 0) {
+    const gapCreditCount = ledgerGaps.filter(t => t.type === 'credit').length;
+    const gapDebitCount  = ledgerGaps.filter(t => t.type === 'debit').length;
+    provenanceFlags.push(
+      `INFO: ${ledgerGaps.length} unattributed ledger movement(s) detected ` +
+      `(${gapCreditCount} credit, ${gapDebitCount} debit) — rows could not be reconciled with their stated amounts`,
+    );
+  }
+
+  // ledger_gap credits are excluded from income selection (no payer descriptor).
+  const allCreditsForIncome = extractCredits(transactions).filter(t => t.origin !== 'ledger_gap');
+
+  // Remove impossible credits before any income maths sees them.
+  const { credits, parseQualityFlags: implausibleFlags } = filterImplausibleCredits(
+    allCreditsForIncome,
+    sanityConfig ?? DEFAULT_INCOME_SANITY_CONFIG,
+  );
+
+  const parseQualityFlags = [...provenanceFlags, ...implausibleFlags];
 
   const resolvedPayCycleConfig = payCycleConfig ?? DEFAULT_PAY_CYCLE_CONFIG;
   const resolvedOutlierConfig = outlierConfig ?? DEFAULT_OUTLIER_CONFIG;
@@ -927,25 +1254,55 @@ export function parseBankStatementForVerification(
       ...(partialMonths.length ? { partialMonths } : {}),
       gapFlags,
       bonusExclusionFlags,
+      parseQualityFlags,
       calculationMetadata,
     };
   }
 
-  // Detect pay cycles via rolling window (replaces calendar-month bucketing)
-  const { cycles: allCycles, gapFlags } = detectPayCycles(credits, resolvedPayCycleConfig);
+  // Detect pay cycles: cluster-first selection, window-walk fallback.
+  const {
+    cycles: allCycles,
+    gapFlags,
+    selectionMethod,
+    clusterDesc,
+  } = selectIncomeCycles(credits, resolvedPayCycleConfig);
 
   // Filter partial months (statement cut mid-month, last pay cycle not yet complete)
   const { complete: largestCreditsPerMonth, partial: partialMonths } =
     filterIncompleteMonths(allCycles, transactions);
 
-  // Calculate weighted average with two-tier outlier handling
-  const { average: averageIncome, outliers, hardExcludedMonth, bonusExclusionFlags, trace } =
-    calculateAverageIncome(largestCreditsPerMonth, true, resolvedOutlierConfig);
+  let averageIncome: number;
+  let outliers: MonthlyCredit[] | undefined;
+  let hardExcludedMonth: MonthlyCredit | undefined;
+  let bonusExclusionFlags: string[];
+  let trace: StreamCalculationTrace;
+
+  if (incomeType === 'commission') {
+    // Commission earners: strip highest/lowest, apply 80% factor.  The trace
+    // is the record of the calculation that actually happened, so it is stored
+    // in CalculationMetadata rather than being overridden by the service layer.
+    const commResult = calculateCommissionIncome(largestCreditsPerMonth);
+    averageIncome        = commResult.average;
+    outliers             = undefined;
+    hardExcludedMonth    = undefined;
+    bonusExclusionFlags  = [];
+    trace                = commResult.trace;
+  } else {
+    // Salaried applicants: two-tier outlier handling.
+    const salariedResult = calculateAverageIncome(largestCreditsPerMonth, true, resolvedOutlierConfig);
+    averageIncome        = salariedResult.average;
+    outliers             = salariedResult.outliers;
+    hardExcludedMonth    = salariedResult.hardExcludedMonth;
+    bonusExclusionFlags  = salariedResult.bonusExclusionFlags;
+    trace                = salariedResult.trace;
+  }
 
   const calculationMetadata: CalculationMetadata = {
     payCycleConfig: resolvedPayCycleConfig,
     outlierConfig: resolvedOutlierConfig,
     streams: [trace],
+    selectionMethod,
+    ...(clusterDesc ? { clusterDescriptor: clusterDesc } : {}),
   };
 
   return {
@@ -960,6 +1317,7 @@ export function parseBankStatementForVerification(
     ...(partialMonths?.length ? { partialMonths } : {}),
     gapFlags,
     bonusExclusionFlags,
+    parseQualityFlags,
     calculationMetadata,
   };
 }
@@ -1000,6 +1358,150 @@ const TABLE_HEADER_KEYWORD_GROUPS: string[][] = [
  *
  * Returns null when no candidate meets the threshold.
  */
+/**
+ * Issuer markers that indicate a candidate string is a bank / company name
+ * rather than an individual account holder.
+ */
+const ISSUER_MARKERS = [
+  'LTD', 'PTY', 'LIMITED', 'BANK', 'BRANCH', 'REG NO', 'VAT NO',
+  'SWIFT', 'PO BOX', 'P O BOX', 'NAMIBIA', 'WINDHOEK',
+];
+
+/**
+ * Returns true when the candidate text is likely a bank or entity name rather
+ * than an individual's name.
+ *
+ * Logic:
+ *  1. If `detectedBankName` is known, reject candidates that share ≥1 significant
+ *     token with it (e.g. "BANK WINDHOEK LTD" shares "WINDHOEK" with the
+ *     detected bank "Bank Windhoek").
+ *  2. Reject any candidate that contains an issuer marker from ISSUER_MARKERS.
+ */
+function isIssuerName(candidate: string, detectedBankName: string): boolean {
+  const upper = candidate.toUpperCase();
+
+  if (ISSUER_MARKERS.some(m => upper.includes(m))) return true;
+
+  if (detectedBankName) {
+    const bankTokens = detectedBankName
+      .toUpperCase()
+      .split(/\s+/)
+      .filter(t => t.length > 3);
+    if (bankTokens.some(t => upper.includes(t))) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Resolve the account holder name from all available signals.
+ *
+ * The current two-site fallback pattern (`if (!accountHolder) { scan }`) only
+ * runs when Textract returned *nothing* — a wrong-but-confident answer like
+ * "WINDHOEK LTD" bypasses it entirely.  This function treats the Textract
+ * answer as one candidate among many and always runs the issuer filter.
+ *
+ *   1. Candidate set = the Textract query answer + every LINE block in the
+ *      header region (up to the first transaction-table boundary).
+ *   2. Issuer filter rejects candidates sharing a significant token with the
+ *      detected bank name, or carrying issuer markers (LTD, BANK, PTY, etc.).
+ *   3. Survivors are scored with compareNames(); the query answer wins ties so
+ *      a correct labelled answer is still preferred over the header scan.
+ *   4. The winning source is returned so the admin panel can show provenance.
+ *
+ * Both call sites in incomeVerification.ts collapse to one call to this
+ * function, removing the duplicated fallback logic.
+ */
+export function resolveAccountHolder(params: {
+  queryAnswer: string | undefined | null;
+  blocks: any[];
+  declaredName: string;
+  detectedBankName: string;
+}): {
+  name: string;
+  source: 'query' | 'header_scan' | 'none';
+  match: boolean;
+  similarity: number;
+  rejected: string[];
+} {
+  const { queryAnswer, blocks, declaredName, detectedBankName } = params;
+  const rejected: string[] = [];
+
+  // Build candidate list: Textract answer first, then header-region LINE blocks.
+  const lineBlocks = (blocks ?? []).filter(
+    (b: any) => b.BlockType === 'LINE' && typeof b.Text === 'string'
+  );
+
+  // Find the search boundary (same logic as findNameInRawBlocks).
+  let boundaryIdx = lineBlocks.length;
+  for (let i = 0; i < lineBlocks.length; i++) {
+    const lower = (lineBlocks[i].Text as string).toLowerCase();
+    const isHeader = TABLE_HEADER_KEYWORD_GROUPS.some(group =>
+      group.every(kw => lower.includes(kw))
+    );
+    if (isHeader) {
+      boundaryIdx = i;
+      break;
+    }
+  }
+  const searchLimit = Math.min(boundaryIdx, 40);
+
+  // Collect candidates: query answer + header LINE blocks.
+  const candidates: Array<{ text: string; source: 'query' | 'header_scan' }> = [];
+  if (queryAnswer && queryAnswer.trim()) {
+    candidates.push({ text: queryAnswer.trim(), source: 'query' });
+  }
+  for (let i = 0; i < searchLimit; i++) {
+    const text = (lineBlocks[i].Text as string).trim();
+    if (text) candidates.push({ text, source: 'header_scan' });
+  }
+
+  if (!declaredName || candidates.length === 0) {
+    return { name: queryAnswer?.trim() ?? '', source: 'none', match: false, similarity: 0, rejected };
+  }
+
+  // Filter issuer names and score survivors.
+  let best: { text: string; source: 'query' | 'header_scan'; similarity: number } | null = null;
+
+  for (const { text, source } of candidates) {
+    if (isIssuerName(text, detectedBankName)) {
+      rejected.push(text);
+      continue;
+    }
+    const { match, similarity } = compareNames(declaredName, text);
+    if (!match) continue;
+    // Query answer wins ties (prefer labelled answer over header scan).
+    if (
+      !best ||
+      similarity > best.similarity ||
+      (similarity === best.similarity && source === 'query' && best.source !== 'query')
+    ) {
+      best = { text, source, similarity };
+    }
+  }
+
+  if (best) {
+    return {
+      name: best.text,
+      source: best.source,
+      match: true,
+      similarity: best.similarity,
+      rejected,
+    };
+  }
+
+  // No survivor passed the filter + threshold.  Fall back to reporting the
+  // raw query answer (even if it's an issuer name) so the mismatch flag
+  // shows exactly what Textract returned.
+  return {
+    name: queryAnswer?.trim() ?? '',
+    source: queryAnswer?.trim() ? 'query' : 'none',
+    match: false,
+    similarity: 0,
+    rejected,
+  };
+}
+
 export function findNameInRawBlocks(
   blocks: any[],
   declaredName: string,

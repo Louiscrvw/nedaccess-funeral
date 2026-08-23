@@ -158,7 +158,8 @@
         "label": "Offer Made",
         "editableBy": [
           "user",
-          "agent"
+          "agent",
+          "system"
         ],
         "transitions": [
           {
@@ -168,6 +169,11 @@
           {
             "to": "OFFER_REJECTED",
             "action": "reject_offer"
+          },
+          {
+            "to": "OFFER_EXPIRED",
+            "action": "expire_offer",
+            "roles": ["system"]
           }
         ]
       },
@@ -211,6 +217,11 @@
       {
         "key": "OFFER_REJECTED",
         "label": "Offer Rejected",
+        "terminal": true
+      },
+      {
+        "key": "OFFER_EXPIRED",
+        "label": "Offer Expired",
         "terminal": true
       },
       {
@@ -1724,6 +1735,29 @@
       "description": "Complete the details below for: Declaration and Consent."
     },
     {
+      "key": "additional_notes",
+      "title": "Additional Application Notes",
+      "description": "Optional notes for the review team.",
+      "restrictedToRoles": [
+        "agent",
+        "admin",
+        "ops"
+      ],
+      "fields": [
+        {
+          "key": "additional_application_notes",
+          "label": "Additional Application Notes",
+          "type": "text",
+          "required": false,
+          "userside": false,
+          "multiline": true,
+          "rows": 5,
+          "maxLength": 1500,
+          "helpText": "Optional. Up to 1500 characters (about 250 words)."
+        }
+      ]
+    },
+    {
       "key": "admin_decision",
       "title": "Admin Decision",
       "description": "Approval or rejection details (Admin/Ops only)",
@@ -1837,6 +1871,7 @@
               "OFFERED",
               "ACCEPTED",
               "OFFER_REJECTED",
+              "OFFER_EXPIRED",
               "PROCESSING",
               "FULFILLMENT",
               "COMPLETED"
@@ -1995,6 +2030,7 @@
       "label": "Additional Supporting Documents",
       "required": false,
       "multiple": true,
+      "maxSizeMB": 30,
       "ocr": {
         "enabled": true,
         "mode": "DETECT_TEXT",

@@ -55,7 +55,7 @@ const EnvSchema = z.object({
   AWS_TEXTRACT_S3_PREFIX: z.string().default('textract-processing/'),
   AWS_TEXTRACT_CLEANUP_ENABLED: z.coerce.boolean().default(true),
   AWS_TEXTRACT_MAX_RETRIES: z.coerce.number().int().min(1).max(10).default(3),
-  AWS_TEXTRACT_TIMEOUT_MS: z.coerce.number().int().positive().default(120000),
+  AWS_TEXTRACT_TIMEOUT_MS: z.coerce.number().int().positive().default(30000), // timeout for StartDocumentAnalysis call only
   AWS_TEXTRACT_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(2000),
   AWS_TEXTRACT_POLL_MAX_ATTEMPTS: z.coerce.number().int().positive().default(60),
   USE_TEXTRACT_QUERIES: z.coerce.boolean().default(false),
@@ -175,6 +175,9 @@ const EnvSchema = z.object({
   // Income Verification
   INCOME_VERIFICATION_ENABLED: z.string().default('true').transform((val) => val.toLowerCase() === 'true'),
   INCOME_VERIFICATION_TOLERANCE_PERCENT: z.coerce.number().min(0).max(100).default(20),
+  // Variance above this percent is a bounce-class flag (PENDING_CORRECTION); at or below it, and above
+  // INCOME_VERIFICATION_TOLERANCE_PERCENT, it's continue-class (flagged, keeps flowing to RPA/credit).
+  INCOME_VERIFICATION_BOUNCE_VARIANCE_PERCENT: z.coerce.number().min(0).default(200),
   // Pay-cycle detection thresholds
   INCOME_VERIFICATION_NORMAL_GAP_MAX_DAYS: z.coerce.number().int().positive().default(32),
   INCOME_VERIFICATION_MISSED_INCOME_GAP_DAYS: z.coerce.number().int().positive().default(45),
@@ -183,6 +186,8 @@ const EnvSchema = z.object({
   INCOME_VERIFICATION_SOFT_OUTLIER_PERCENT: z.coerce.number().min(0).max(100).default(10),
   INCOME_VERIFICATION_HARD_EXCLUDE_PERCENT: z.coerce.number().min(0).default(100),
   INCOME_VERIFICATION_MIN_MONTHS_AFTER_EXCLUSION: z.coerce.number().int().positive().default(2),
+  // Minimum count of unpaid/dishonored debit orders (>=) that triggers a flag
+  INCOME_VERIFICATION_UNPAID_DEBIT_ORDER_THRESHOLD: z.coerce.number().int().positive().default(3),
   // Feature flags: disable OCR/KYC workers when AWS unavailable
   OCR_ENABLED: z.coerce.boolean().default(true),
   KYC_AUTOMATED_ENABLED: z.coerce.boolean().default(true),

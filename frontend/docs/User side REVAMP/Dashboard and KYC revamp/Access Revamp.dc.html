@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #EAF5EF; font-family: Manrope, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: #00654A; text-decoration: none; }
+  a:hover { color: #004431; text-decoration: underline; }
+  @keyframes scanline { 0% { top: 8%; } 100% { top: 88%; } }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes pulseRing { 0%,100% { opacity: .35; transform: scale(1); } 50% { opacity: .9; transform: scale(1.04); } }
+</style>
+</helmet>
+
+<div style="min-height: 100vh; display: flex; flex-direction: column; color: #12291F;">
+
+  <header style="background: #00452F; color: #fff; position: sticky; top: 0; z-index: 40;">
+    <div style="max-width: 1180px; margin: 0 auto; padding: 0 20px; display: flex; align-items: center; gap: 28px; min-height: 64px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 10px; margin-right: auto;">
+        <div style="width: 26px; height: 26px; border: 2px solid #fff; border-radius: 7px; display: grid; place-items: center;">
+          <div style="width: 8px; height: 8px; background: #fff; border-radius: 2px; transform: rotate(45deg);"></div>
+        </div>
+        <span style="font-weight: 800; letter-spacing: .16em; font-size: 13px;">ACCESS</span>
+      </div>
+      <sc-if value="{{ isDesktop }}" hint-placeholder-val="{{ true }}">
+        <nav style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap; order: 3; width: 100%; border-top: 1px solid rgba(255,255,255,.12); padding: 4px 0;">
+          <button onClick="{{ goDash }}" style="{{ tabDash }}" style-hover="color:#fff">Dashboard</button>
+          <button onClick="{{ goProducts }}" style="{{ tabProducts }}" style-hover="color:#fff">Banking Products</button>
+          <button onClick="{{ goVault }}" style="{{ tabVault }}" style-hover="color:#fff">Documents</button>
+          <button onClick="{{ goApps }}" style="{{ tabApps }}" style-hover="color:#fff">Applications</button>
+        </nav>
+      </sc-if>
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <sc-if value="{{ isDesktop }}" hint-placeholder-val="{{ true }}">
+          <div style="display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.1); border-radius: 999px; padding: 5px 6px 5px 12px;">
+            <span style="font-size: 12.5px; font-weight: 600; opacity: .9;">{{ firstName }}</span>
+            <div style="width: 28px; height: 28px; border-radius: 999px; background: #7FD3AE; color: #00402C; display: grid; place-items: center; font-size: 12px; font-weight: 800;">{{ initials }}</div>
+          </div>
+        </sc-if>
+        <sc-if value="{{ isMobile }}">
+          <button onClick="{{ openNav }}" aria-label="Open menu" style="display: flex; flex-direction: column; justify-content: center; gap: 5px; width: 48px; height: 48px; padding: 0 12px; background: rgba(255,255,255,.1); border: 0; border-radius: 12px; cursor: pointer;">
+            <span style="display: block; height: 2px; border-radius: 2px; background: #fff;"></span>
+            <span style="display: block; height: 2px; border-radius: 2px; background: #fff;"></span>
+            <span style="display: block; height: 2px; border-radius: 2px; background: #fff;"></span>
+          </button>
+        </sc-if>
+      </div>
+    </div>
+  </header>
+
+  <main style="flex: 1;">
+
+    <sc-if value="{{ isDash }}" hint-placeholder-val="{{ true }}">
+      <div>
+        <div style="background: linear-gradient(180deg,#00452F 0%,#005A3D 100%); color: #fff; padding: 34px 20px 84px;">
+          <div style="max-width: 1180px; margin: 0 auto;">
+            <div style="font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #8FD9B9; font-weight: 700;">Your account</div>
+            <h1 style="font-size: clamp(26px, 4vw, 38px); line-height: 1.1; margin: 10px 0 6px; font-weight: 800; letter-spacing: -.02em;">{{ heroTitle }}</h1>
+            <p style="margin: 0; color: #C6E7D7; font-size: 15.5px; max-width: 52ch; text-wrap: pretty;">{{ heroSub }}</p>
+          </div>
+        </div>
+
+        <div style="max-width: 1180px; margin: -60px auto 0; padding: 0 20px 56px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; align-items: start;">
+
+          <div style="grid-column: 1 / -1; background: #fff; border-radius: 20px; padding: 26px; box-shadow: 0 18px 44px rgba(0,58,38,.13); display: grid; grid-template-columns: {{ heroCardCols }}; gap: 28px;">
+            <div>
+              <div style="{{ pillStyle }}">
+                <span style="{{ pillDot }}"></span>{{ statusLabel }}
+              </div>
+              <h2 style="font-size: 22px; margin: 14px 0 8px; font-weight: 800; letter-spacing: -.01em;">{{ ctaTitle }}</h2>
+              <p style="margin: 0 0 18px; color: #4F6B60; font-size: 14.5px; line-height: 1.55; max-width: 44ch; text-wrap: pretty;">{{ ctaBody }}</p>
+              <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+                <button onClick="{{ ctaAction }}" style="background: #00654A; color: #fff; border: 0; border-radius: 12px; padding: 14px 22px; font-family: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; min-height: 48px;" style-hover="background:#004E38">{{ ctaButton }}</button>
+                <sc-if value="{{ showApprovalSim }}">
+                  <button onClick="{{ approveNow }}" style="background: none; border: 1.5px dashed #CBE3D7; color: #4F6B60; border-radius: 12px; padding: 14px 18px; font-family: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; min-height: 48px;" style-hover="border-color:#00654A">Demo: approve now</button>
+                </sc-if>
+                <sc-if value="{{ unverified }}" hint-placeholder-val="{{ true }}">
+                  <button onClick="{{ togglePhone }}" style="background: #fff; color: #00543B; border: 1.5px solid #CBE3D7; border-radius: 12px; padding: 14px 20px; font-family: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; min-height: 48px;" style-hover="border-color:#00654A">Continue on my phone</button>
+                </sc-if>
+              </div>
+              <sc-if value="{{ showPhone }}">
+                <div style="margin-top: 16px; display: flex; gap: 16px; align-items: center; background: #F1F8F4; border: 1px solid #D9EBE1; border-radius: 14px; padding: 14px;">
+                  <div style="width: 78px; height: 78px; border-radius: 10px; background: repeating-conic-gradient(#00452F 0% 25%, #ffffff 0% 50%) 50%/12px 12px; flex: none;"></div>
+                  <div style="font-size: 13px; color: #405C51; line-height: 1.5;">Scan to finish on your phone — better camera, fewer retries. Your progress carries over.</div>
+                </div>
+              </sc-if>
+            </div>
+
+            <sc-if value="{{ notApprovedState }}" hint-placeholder-val="{{ true }}">
+            <div style="background: #F5FAF7; border: 1px solid #E1EFE7; border-radius: 16px; padding: 18px;">
+              <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px;">
+                <span style="font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #4F6B60;">Verification</span>
+                <span style="font-size: 12.5px; font-weight: 700; color: #00654A;">{{ doneCount }} of 4 done</span>
+              </div>
+              <div style="height: 6px; border-radius: 999px; background: #DDEBE3; overflow: hidden; margin-bottom: 18px;">
+                <div style="height: 100%; border-radius: 999px; background: #00A06B; width: {{ pct }};"></div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 12px;">
+                <div style="display: flex; gap: 11px; align-items: center;">
+                  <div style="{{ dotConsent }}"><span style="{{ tickConsent }}">✓</span></div>
+                  <div style="font-size: 14px; font-weight: 600;">Agree to the checks</div>
+                </div>
+                <div style="display: flex; gap: 11px; align-items: center;">
+                  <div style="{{ dotDocs }}"><span style="{{ tickDocs }}">✓</span></div>
+                  <div style="font-size: 14px; font-weight: 600;">Photograph your ID<div style="font-size: 12.5px; font-weight: 500; color: #6B857A;">Front and back</div></div>
+                </div>
+                <div style="display: flex; gap: 11px; align-items: center;">
+                  <div style="{{ dotSelfie }}"><span style="{{ tickSelfie }}">✓</span></div>
+                  <div style="font-size: 14px; font-weight: 600;">Take a selfie<div style="font-size: 12.5px; font-weight: 500; color: #6B857A;">Plus one holding your ID</div></div>
+                </div>
+                <div style="display: flex; gap: 11px; align-items: center;">
+                  <div style="{{ dotLive }}"><span style="{{ tickLive }}">✓</span></div>
+                  <div style="font-size: 14px; font-weight: 600;">Quick liveness check<div style="font-size: 12.5px; font-weight: 500; color: #6B857A;">Around 10 seconds</div></div>
+                </div>
+              </div>
+            </div>
+            </sc-if>
+          </div>
+
+          <div style="background: #fff; border-radius: 18px; padding: 22px; box-shadow: 0 6px 20px rgba(0,58,38,.07);">
+            <div style="display: flex; gap: 13px; align-items: center; margin-bottom: 18px;">
+              <div style="width: 44px; height: 44px; border-radius: 12px; background: #00452F; color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 15px;">{{ initials }}</div>
+              <div>
+                <div style="font-weight: 800; font-size: 16px;">{{ fullName }}</div>
+                <div style="font-size: 12.5px; color: #6B857A;">National ID · 9205 1600 163</div>
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; border-top: 1px solid #EDF3EF; padding-top: 16px;">
+              <div><div style="font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: #7E9589; font-weight: 700;">Date of birth</div><div style="font-size: 14px; font-weight: 600; margin-top: 3px;">16 May 1992</div></div>
+              <div><div style="font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: #7E9589; font-weight: 700;">Country</div><div style="font-size: 14px; font-weight: 600; margin-top: 3px;">Namibia</div></div>
+              <div><div style="font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: #7E9589; font-weight: 700;">Mobile</div><div style="font-size: 14px; font-weight: 600; margin-top: 3px;">+264 81 ••• 4412</div></div>
+              <div><div style="font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: #7E9589; font-weight: 700;">Member since</div><div style="font-size: 14px; font-weight: 600; margin-top: 3px;">Apr 2026</div></div>
+            </div>
+            <button onClick="{{ noop }}" style="margin-top: 18px; width: 100%; background: #F2F8F5; border: 1px solid #E1EFE7; color: #00543B; border-radius: 11px; padding: 12px; font-family: inherit; font-weight: 700; font-size: 13.5px; cursor: pointer; min-height: 46px;" style-hover="background:#E8F3ED">Edit my details</button>
+          </div>
+
+          <sc-if value="{{ unverified }}" hint-placeholder-val="{{ true }}">
+          <div style="background: #fff; border-radius: 18px; padding: 22px; box-shadow: 0 6px 20px rgba(0,58,38,.07);">
+            <div style="font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #4F6B60;">Ready to have nearby</div>
+            <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 14px;">
+              <div style="display: flex; gap: 11px; align-items: flex-start;"><div style="width: 7px; height: 7px; border-radius: 999px; background: #00A06B; margin-top: 6px; flex: none;"></div><div style="font-size: 14px; line-height: 1.5;">Your <strong style="font-weight: 700;">Namibian ID card</strong> — physical, not a copy</div></div>
+              <div style="display: flex; gap: 11px; align-items: flex-start;"><div style="width: 7px; height: 7px; border-radius: 999px; background: #00A06B; margin-top: 6px; flex: none;"></div><div style="font-size: 14px; line-height: 1.5;">Good light, and no hat or sunglasses</div></div>
+              <div style="display: flex; gap: 11px; align-items: flex-start;"><div style="width: 7px; height: 7px; border-radius: 999px; background: #00A06B; margin-top: 6px; flex: none;"></div><div style="font-size: 14px; line-height: 1.5;">About three minutes, uninterrupted</div></div>
+            </div>
+            <div style="margin-top: 18px; background: #F1F8F4; border-radius: 12px; padding: 13px; font-size: 13px; color: #405C51; line-height: 1.5;">Reviews are done by our team, usually within one business day.</div>
+          </div>
+          </sc-if>
+          <sc-if value="{{ pending }}">
+          <div style="background: #fff; border-radius: 18px; padding: 22px; box-shadow: 0 6px 20px rgba(0,58,38,.07);">
+            <div style="font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #4F6B60;">What happens next</div>
+            <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 14px;">
+              <div style="display: flex; gap: 11px; align-items: flex-start;"><div style="width: 7px; height: 7px; border-radius: 999px; background: #00A06B; margin-top: 6px; flex: none;"></div><div style="font-size: 14px; line-height: 1.5;">A reviewer checks your ID against your selfie</div></div>
+              <div style="display: flex; gap: 11px; align-items: flex-start;"><div style="width: 7px; height: 7px; border-radius: 999px; background: #00A06B; margin-top: 6px; flex: none;"></div><div style="font-size: 14px; line-height: 1.5;">We SMS you the outcome on <strong style="font-weight: 700;">+264 81 &bull;&bull;&bull; 4412</strong></div></div>
+              <div style="display: flex; gap: 11px; align-items: flex-start;"><div style="width: 7px; height: 7px; border-radius: 999px; background: #00A06B; margin-top: 6px; flex: none;"></div><div style="font-size: 14px; line-height: 1.5;">Applications open the moment you're approved</div></div>
+            </div>
+            <div style="margin-top: 18px; background: #F1F8F4; border-radius: 12px; padding: 13px; font-size: 13px; color: #405C51; line-height: 1.5;">Nothing is needed from you right now &mdash; usually done within one business day.</div>
+          </div>
+          </sc-if>
+          <sc-if value="{{ approved }}">
+          <div style="background: #fff; border-radius: 18px; padding: 22px; box-shadow: 0 6px 20px rgba(0,58,38,.07);">
+            <div style="font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #4F6B60;">Verified on 29 Jul 2026</div>
+            <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 14px;">
+              <div style="display: flex; gap: 11px; align-items: flex-start;"><div style="width: 7px; height: 7px; border-radius: 999px; background: #00A06B; margin-top: 6px; flex: none;"></div><div style="font-size: 14px; line-height: 1.5;">Identity confirmed against your Namibian ID</div></div>
+              <div style="display: flex; gap: 11px; align-items: flex-start;"><div style="width: 7px; height: 7px; border-radius: 999px; background: #00A06B; margin-top: 6px; flex: none;"></div><div style="font-size: 14px; line-height: 1.5;">Every product below is open to you</div></div>
+              <div style="display: flex; gap: 11px; align-items: flex-start;"><div style="width: 7px; height: 7px; border-radius: 999px; background: #00A06B; margin-top: 6px; flex: none;"></div><div style="font-size: 14px; line-height: 1.5;">No need to re-upload &mdash; your documents are on file</div></div>
+            </div>
+            <button onClick="{{ goVault }}" style="margin-top: 18px; width: 100%; background: #F2F8F5; border: 1px solid #E1EFE7; color: #00543B; border-radius: 11px; padding: 12px; font-family: inherit; font-weight: 700; font-size: 13.5px; cursor: pointer; min-height: 46px;" style-hover="background:#E8F3ED">View my documents</button>
+          </div>
+          </sc-if>
+
+          <div style="grid-column: 1 / -1; margin-top: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; gap: 12px; flex-wrap: wrap;">
+              <h2 style="font-size: 19px; font-weight: 800; margin: 0; letter-spacing: -.01em;">{{ unlockHeading }}</h2>
+              <button onClick="{{ goProducts }}" style="background: none; border: 0; color: #00654A; font-family: inherit; font-weight: 700; font-size: 13.5px; cursor: pointer; padding: 6px;">See all products →</button>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;">
+              <div style="background: #fff; border-radius: 16px; padding: 20px; box-shadow: 0 4px 14px rgba(0,58,38,.06); opacity: {{ lockedOpacity }};">
+                <div style="font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #7E9589;">Everyday</div>
+                <div style="font-weight: 800; font-size: 16.5px; margin: 8px 0 6px;">Transactional account</div>
+                <div style="font-size: 13.5px; color: #5C7268; line-height: 1.5;">No monthly fee for the first year.</div>
+              </div>
+              <div style="background: #fff; border-radius: 16px; padding: 20px; box-shadow: 0 4px 14px rgba(0,58,38,.06); opacity: {{ lockedOpacity }};">
+                <div style="font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #7E9589;">Borrow</div>
+                <div style="font-weight: 800; font-size: 16.5px; margin: 8px 0 6px;">Personal loan</div>
+                <div style="font-size: 13.5px; color: #5C7268; line-height: 1.5;">N$5 000 – N$250 000, decision in minutes.</div>
+              </div>
+              <div style="background: #fff; border-radius: 16px; padding: 20px; box-shadow: 0 4px 14px rgba(0,58,38,.06); opacity: {{ lockedOpacity }};">
+                <div style="font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #7E9589;">Save</div>
+                <div style="font-weight: 800; font-size: 16.5px; margin: 8px 0 6px;">Savings pocket</div>
+                <div style="font-size: 13.5px; color: #5C7268; line-height: 1.5;">Interest from the first dollar, no notice.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ isProducts }}">
+      <div style="max-width: 1180px; margin: 0 auto; padding: 40px 20px 64px;">
+        <h1 style="font-size: clamp(24px, 3.4vw, 32px); font-weight: 800; margin: 0 0 6px; letter-spacing: -.02em;">Banking products</h1>
+        <p style="margin: 0 0 24px; color: #4F6B60; font-size: 15px; max-width: 56ch;">Nedbank Namibia accounts, credit and cover — apply in one sitting once you're verified.</p>
+
+        <sc-if value="{{ notApproved }}" hint-placeholder-val="{{ true }}">
+          <div style="background: #FFF8EE; border: 1px solid #F3DFC2; border-radius: 16px; padding: 18px 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 26px;">
+            <div style="width: 34px; height: 34px; border-radius: 999px; background: #E1780C; color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 16px; flex: none;">!</div>
+            <div style="flex: 1; min-width: 220px;">
+              <div style="font-weight: 800; font-size: 15px;">{{ bannerTitle }}</div>
+              <div style="font-size: 13.5px; color: #6C5836; margin-top: 3px;">{{ bannerBody }}</div>
+            </div>
+            <sc-if value="{{ showVerifyCta }}" hint-placeholder-val="{{ true }}">
+              <button onClick="{{ startKyc }}" style="background: #00654A; color: #fff; border: 0; border-radius: 11px; padding: 13px 20px; font-family: inherit; font-weight: 700; font-size: 14px; cursor: pointer; min-height: 46px;">Verify now</button>
+            </sc-if>
+          </div>
+        </sc-if>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
+          <div style="background: #fff; border-radius: 18px; padding: 24px; box-shadow: 0 6px 18px rgba(0,58,38,.07); display: flex; flex-direction: column; gap: 12px;">
+            <div style="font-size: 11.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #7E9589;">Everyday banking</div>
+            <div style="font-weight: 800; font-size: 19px; letter-spacing: -.01em;">Transactional account</div>
+            <div style="font-size: 14px; color: #5C7268; line-height: 1.55; flex: 1;">Card, tap payments and instant transfers. No monthly fee for the first twelve months.</div>
+            <div style="font-size: 13px; color: #00654A; font-weight: 700;">From N$0 / month</div>
+            <button onClick="{{ apply }}" style="{{ applyBtn }}">{{ applyLabel }}</button>
+          </div>
+          <div style="background: #fff; border-radius: 18px; padding: 24px; box-shadow: 0 6px 18px rgba(0,58,38,.07); display: flex; flex-direction: column; gap: 12px;">
+            <div style="font-size: 11.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #7E9589;">Borrowing</div>
+            <div style="font-weight: 800; font-size: 19px; letter-spacing: -.01em;">Personal loan</div>
+            <div style="font-size: 14px; color: #5C7268; line-height: 1.55; flex: 1;">N$5 000 to N$250 000 over 6 to 72 months. Fixed repayments, no early settlement penalty.</div>
+            <div style="font-size: 13px; color: #00654A; font-weight: 700;">From 11.75% p.a.</div>
+            <button onClick="{{ apply }}" style="{{ applyBtn }}">{{ applyLabel }}</button>
+          </div>
+          <div style="background: #fff; border-radius: 18px; padding: 24px; box-shadow: 0 6px 18px rgba(0,58,38,.07); display: flex; flex-direction: column; gap: 12px;">
+            <div style="font-size: 11.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #7E9589;">Credit</div>
+            <div style="font-weight: 800; font-size: 19px; letter-spacing: -.01em;">Credit facility</div>
+            <div style="font-size: 14px; color: #5C7268; line-height: 1.55; flex: 1;">A revolving limit you draw on when you need it. Interest only on what you use.</div>
+            <div style="font-size: 13px; color: #00654A; font-weight: 700;">Limits to N$100 000</div>
+            <button onClick="{{ apply }}" style="{{ applyBtn }}">{{ applyLabel }}</button>
+          </div>
+          <div style="background: #fff; border-radius: 18px; padding: 24px; box-shadow: 0 6px 18px rgba(0,58,38,.07); display: flex; flex-direction: column; gap: 12px;">
+            <div style="font-size: 11.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #7E9589;">Saving</div>
+            <div style="font-weight: 800; font-size: 19px; letter-spacing: -.01em;">Savings pocket</div>
+            <div style="font-size: 14px; color: #5C7268; line-height: 1.55; flex: 1;">Earn interest from the first dollar. Withdraw any time, no notice period.</div>
+            <div style="font-size: 13px; color: #00654A; font-weight: 700;">Up to 7.1% p.a.</div>
+            <button onClick="{{ apply }}" style="{{ applyBtn }}">{{ applyLabel }}</button>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ isVault }}">
+      <div style="max-width: 900px; margin: 0 auto; padding: 40px 20px 64px;">
+        <h1 style="font-size: clamp(24px, 3.4vw, 32px); font-weight: 800; margin: 0 0 6px; letter-spacing: -.02em;">Documents</h1>
+        <p style="margin: 0 0 26px; color: #4F6B60; font-size: 15px;">Everything you've submitted, in one place. {{ docCount }} on file.</p>
+
+        <div style="background: #fff; border-radius: 18px; box-shadow: 0 6px 18px rgba(0,58,38,.07); overflow: hidden;">
+          <div style="padding: 16px 20px; border-bottom: 1px solid #EDF3EF; display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-weight: 800; font-size: 15px;">Identity documents</span>
+            <span style="font-size: 12.5px; color: #6B857A; font-weight: 600;">{{ docCount }} of 4</span>
+          </div>
+          <sc-if value="{{ hasDocs }}">
+            <div>
+              <sc-for list="{{ docs }}" as="doc" hint-placeholder-count="2">
+                <div style="padding: 16px 20px; border-bottom: 1px solid #F2F7F4; display: flex; gap: 14px; align-items: center;">
+                  <div style="width: 44px; height: 32px; border-radius: 6px; flex: none; background: repeating-linear-gradient(45deg,#DCEDE4 0 6px,#EAF5EF 6px 12px); border: 1px solid #D2E6DA;"></div>
+                  <div style="flex: 1;">
+                    <div style="font-weight: 700; font-size: 14.5px;">{{ doc.label }}</div>
+                    <div style="font-size: 12.5px; color: #6B857A;">{{ doc.meta }}</div>
+                  </div>
+                  <span style="font-size: 12px; font-weight: 700; color: #00654A; background: #E9F6EF; border-radius: 999px; padding: 5px 10px;">{{ doc.status }}</span>
+                </div>
+              </sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{ noDocs }}">
+            <div style="padding: 48px 24px; text-align: center;">
+              <div style="width: 52px; height: 52px; border-radius: 14px; background: #F1F8F4; border: 1px solid #DFEDE6; margin: 0 auto 14px;"></div>
+              <div style="font-weight: 800; font-size: 16px;">Nothing here yet</div>
+              <div style="font-size: 13.5px; color: #6B857A; margin: 6px auto 18px; max-width: 34ch; line-height: 1.5;">Your ID photos and selfies appear here as soon as you complete verification.</div>
+              <button onClick="{{ startKyc }}" style="background: #00654A; color: #fff; border: 0; border-radius: 11px; padding: 13px 20px; font-family: inherit; font-weight: 700; font-size: 14px; cursor: pointer; min-height: 46px;">Start verification</button>
+            </div>
+          </sc-if>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ isApps }}">
+      <div style="max-width: 900px; margin: 0 auto; padding: 40px 20px 64px;">
+        <h1 style="font-size: clamp(24px, 3.4vw, 32px); font-weight: 800; margin: 0 0 6px; letter-spacing: -.02em;">Applications</h1>
+        <p style="margin: 0 0 26px; color: #4F6B60; font-size: 15px;">Track anything you've applied for and what it still needs from you.</p>
+        <div style="background: #fff; border-radius: 18px; box-shadow: 0 6px 18px rgba(0,58,38,.07); overflow: hidden;">
+          <sc-if value="{{ hasApps }}">
+            <div style="padding: 20px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap;">
+              <div style="width: 40px; height: 40px; border-radius: 11px; background: #00452F; flex: none;"></div>
+              <div style="flex: 1; min-width: 200px;">
+                <div style="font-weight: 800; font-size: 15.5px;">Transactional account</div>
+                <div style="font-size: 12.5px; color: #6B857A;">Submitted today · Reference AC-40218</div>
+              </div>
+              <span style="font-size: 12px; font-weight: 700; color: #A8560A; background: #FDF0E0; border-radius: 999px; padding: 6px 11px;">In review</span>
+            </div>
+          </sc-if>
+          <sc-if value="{{ noApps }}">
+            <div style="padding: 48px 24px; text-align: center;">
+              <div style="width: 52px; height: 52px; border-radius: 14px; background: #F1F8F4; border: 1px solid #DFEDE6; margin: 0 auto 14px;"></div>
+              <div style="font-weight: 800; font-size: 16px;">No applications yet</div>
+              <div style="font-size: 13.5px; color: #6B857A; margin: 6px auto 18px; max-width: 34ch; line-height: 1.5;">Once you apply for a product it'll show up here with its status.</div>
+              <button onClick="{{ goProducts }}" style="background: #00654A; color: #fff; border: 0; border-radius: 11px; padding: 13px 20px; font-family: inherit; font-weight: 700; font-size: 14px; cursor: pointer; min-height: 46px;">Browse products</button>
+            </div>
+          </sc-if>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ isKyc }}">
+      <div style="max-width: 720px; margin: 0 auto; padding: 26px 20px 64px;">
+        <div style="display: flex; align-items: center; gap: 14px; margin-bottom: 22px;">
+          <button onClick="{{ kycBack }}" style="background: #fff; border: 1px solid #DDEBE3; border-radius: 10px; width: 40px; height: 40px; cursor: pointer; color: #00543B; font-size: 16px; font-family: inherit;" style-hover="border-color:#00654A">←</button>
+          <div style="flex: 1;">
+            <div style="height: 5px; background: #D9E9E0; border-radius: 999px; overflow: hidden;">
+              <div style="height: 100%; background: #00A06B; border-radius: 999px; width: {{ kycPct }};"></div>
+            </div>
+          </div>
+          <div style="font-size: 12.5px; font-weight: 700; color: #4F6B60; white-space: nowrap;">{{ kycStepLabel }}</div>
+        </div>
+
+        <sc-if value="{{ kycConsent }}">
+          <div style="background: #fff; border-radius: 20px; padding: 28px; box-shadow: 0 10px 30px rgba(0,58,38,.09); animation: fadeUp .3s ease both;">
+            <h1 style="font-size: clamp(23px, 3.2vw, 29px); font-weight: 800; margin: 0 0 10px; letter-spacing: -.02em;">Let's check it's really you</h1>
+            <p style="margin: 0 0 22px; color: #4F6B60; font-size: 15px; line-height: 1.6; text-wrap: pretty;">Namibian law requires us to confirm your identity before we can open accounts. Four photos and a ten-second face check — that's it.</p>
+
+            <div style="display: grid; gap: 10px; margin-bottom: 20px;">
+              <div style="display: flex; gap: 13px; align-items: center; background: #F5FAF7; border-radius: 13px; padding: 14px 16px;">
+                <div style="width: 30px; height: 30px; border-radius: 999px; background: #00654A; color: #fff; display: grid; place-items: center; font-size: 13px; font-weight: 800; flex: none;">1</div>
+                <div style="font-size: 14.5px; font-weight: 600;">Photograph your ID card, front and back</div>
+              </div>
+              <div style="display: flex; gap: 13px; align-items: center; background: #F5FAF7; border-radius: 13px; padding: 14px 16px;">
+                <div style="width: 30px; height: 30px; border-radius: 999px; background: #00654A; color: #fff; display: grid; place-items: center; font-size: 13px; font-weight: 800; flex: none;">2</div>
+                <div style="font-size: 14.5px; font-weight: 600;">Take a selfie, then one holding your ID</div>
+              </div>
+              <div style="display: flex; gap: 13px; align-items: center; background: #F5FAF7; border-radius: 13px; padding: 14px 16px;">
+                <div style="width: 30px; height: 30px; border-radius: 999px; background: #00654A; color: #fff; display: grid; place-items: center; font-size: 13px; font-weight: 800; flex: none;">3</div>
+                <div style="font-size: 14.5px; font-weight: 600;">Turn your head so we know you're live</div>
+              </div>
+            </div>
+
+            <details style="border: 1px solid #E3EEE8; border-radius: 13px; padding: 14px 16px; margin-bottom: 18px;">
+              <summary style="cursor: pointer; font-size: 13.5px; font-weight: 700; color: #00543B;">What happens to my photos and face data</summary>
+              <div style="font-size: 13.5px; color: #5C7268; line-height: 1.6; margin-top: 12px;">
+                <p style="margin: 0 0 10px;">Your selfie is compared to the photo on your ID using Amazon Rekognition, which also performs the liveness check. Processing happens in AWS data centres in the EU or US.</p>
+                <p style="margin: 0 0 10px;">Photos and biometric templates are encrypted, used only to verify your identity and prevent fraud, and retained per our privacy policy. We never share them with third parties without your consent.</p>
+                <p style="margin: 0;"><a href="#">Read the full privacy policy</a></p>
+              </div>
+            </details>
+
+            <div style="background: #FFF8EE; border: 1px solid #F3DFC2; border-radius: 13px; padding: 14px 16px; font-size: 13.5px; color: #6C5836; line-height: 1.55; margin-bottom: 22px;">Automated checks are offline right now, so a person will review your submission — usually within one business day.</div>
+
+            <label style="display: flex; gap: 12px; align-items: flex-start; cursor: pointer; margin-bottom: 20px;">
+              <input type="checkbox" checked="{{ consented }}" onChange="{{ toggleConsent }}" style="width: 22px; height: 22px; accent-color: #00654A; margin: 0; flex: none; cursor: pointer;" />
+              <span style="font-size: 14px; line-height: 1.55; color: #33463D;">I agree to Access verifying my identity, including processing my face data for the liveness check.</span>
+            </label>
+
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <button onClick="{{ agree }}" disabled="{{ notConsented }}" style="{{ agreeBtn }}">Agree and continue</button>
+              <button onClick="{{ goDash }}" style="background: #fff; color: #4F6B60; border: 1.5px solid #DDEBE3; border-radius: 12px; padding: 14px 20px; font-family: inherit; font-weight: 700; font-size: 14.5px; cursor: pointer; min-height: 48px;">Not now</button>
+            </div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ kycCapture }}">
+          <div style="background: #fff; border-radius: 20px; padding: 28px; box-shadow: 0 10px 30px rgba(0,58,38,.09); animation: fadeUp .3s ease both;">
+            <h1 style="font-size: clamp(22px, 3vw, 27px); font-weight: 800; margin: 0 0 8px; letter-spacing: -.02em;">Four quick photos</h1>
+            <p style="margin: 0 0 20px; color: #4F6B60; font-size: 14.5px; line-height: 1.6;">Tap one to start — we move you to the next automatically. Retake any of them at any time.</p>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 22px;">
+              <button onClick="{{ shootIdFront }}" style="{{ tileIdFront }}">
+                <div style="{{ thumbIdFront }}"></div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <div style="{{ checkIdFront }}"><span style="{{ tickIdFront }}">✓</span></div>
+                  <span style="font-weight: 700; font-size: 14px;">ID card — front</span>
+                </div>
+                <span style="font-size: 12.5px; color: #6B857A;">{{ stateIdFront }}</span>
+              </button>
+              <button onClick="{{ shootIdBack }}" style="{{ tileIdBack }}">
+                <div style="{{ thumbIdBack }}"></div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <div style="{{ checkIdBack }}"><span style="{{ tickIdBack }}">✓</span></div>
+                  <span style="font-weight: 700; font-size: 14px;">ID card — back</span>
+                </div>
+                <span style="font-size: 12.5px; color: #6B857A;">{{ stateIdBack }}</span>
+              </button>
+              <button onClick="{{ shootSelfie }}" style="{{ tileSelfie }}">
+                <div style="{{ thumbSelfie }}"></div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <div style="{{ checkSelfie }}"><span style="{{ tickSelfie2 }}">✓</span></div>
+                  <span style="font-weight: 700; font-size: 14px;">Selfie</span>
+                </div>
+                <span style="font-size: 12.5px; color: #6B857A;">{{ stateSelfie }}</span>
+              </button>
+              <button onClick="{{ shootSelfieId }}" style="{{ tileSelfieId }}">
+                <div style="{{ thumbSelfieId }}"></div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <div style="{{ checkSelfieId }}"><span style="{{ tickSelfieId }}">✓</span></div>
+                  <span style="font-weight: 700; font-size: 14px;">Selfie holding ID</span>
+                </div>
+                <span style="font-size: 12.5px; color: #6B857A;">{{ stateSelfieId }}</span>
+              </button>
+            </div>
+
+            <div style="display: flex; gap: 14px; align-items: center; background: #F1F8F4; border: 1px solid #DFEDE6; border-radius: 14px; padding: 14px 16px; margin-bottom: 22px;">
+              <div style="width: 26px; height: 40px; border-radius: 5px; border: 2px solid #00654A; flex: none;"></div>
+              <div style="flex: 1; font-size: 13.5px; color: #405C51; line-height: 1.5;">On a laptop? Phone cameras pass first time far more often. <button onClick="{{ togglePhone }}" style="background: none; border: 0; padding: 0; color: #00654A; font-weight: 700; font-family: inherit; font-size: 13.5px; cursor: pointer; text-decoration: underline;">Switch to my phone</button></div>
+            </div>
+            <sc-if value="{{ showPhone }}">
+              <div style="display: flex; gap: 16px; align-items: center; background: #F5FAF7; border: 1px solid #E1EFE7; border-radius: 14px; padding: 14px; margin-bottom: 22px;">
+                <div style="width: 74px; height: 74px; border-radius: 10px; background: repeating-conic-gradient(#00452F 0% 25%, #ffffff 0% 50%) 50%/12px 12px; flex: none;"></div>
+                <div style="font-size: 13px; color: #405C51; line-height: 1.5;">Scan with your phone camera to carry on there. This page will follow along.</div>
+              </div>
+            </sc-if>
+
+            <button onClick="{{ toLiveness }}" disabled="{{ captureIncomplete }}" style="{{ captureBtn }}">{{ captureBtnLabel }}</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ kycLive }}">
+          <div style="background: #fff; border-radius: 20px; padding: 28px; box-shadow: 0 10px 30px rgba(0,58,38,.09); text-align: center; animation: fadeUp .3s ease both;">
+            <h1 style="font-size: clamp(22px, 3vw, 27px); font-weight: 800; margin: 0 0 8px; letter-spacing: -.02em;">{{ liveTitle }}</h1>
+            <p style="margin: 0 auto 24px; color: #4F6B60; font-size: 14.5px; line-height: 1.6; max-width: 38ch;">{{ liveBody }}</p>
+            <div style="position: relative; width: 230px; height: 230px; margin: 0 auto 24px;">
+              <div style="position: absolute; inset: 0; border-radius: 999px; background: repeating-linear-gradient(45deg,#E9F3ED 0 8px,#F5FAF7 8px 16px);"></div>
+              <div style="{{ liveRing }}"></div>
+            </div>
+            <div style="height: 6px; width: 230px; margin: 0 auto 22px; background: #E1EDE6; border-radius: 999px; overflow: hidden;">
+              <div style="height: 100%; background: #00A06B; width: {{ livePct }};"></div>
+            </div>
+            <button onClick="{{ liveAction }}" style="{{ liveBtn }}">{{ liveBtnLabel }}</button>
+            <sc-if value="{{ liveRunning }}">
+              <div style="margin-top: 14px;"><button onClick="{{ restartLive }}" style="background: none; border: 0; color: #4F6B60; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: underline; padding: 8px;">Stuck? Restart the check</button></div>
+            </sc-if>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ kycDone }}">
+          <div style="background: #fff; border-radius: 20px; padding: 34px 28px; box-shadow: 0 10px 30px rgba(0,58,38,.09); text-align: center; animation: fadeUp .3s ease both;">
+            <div style="width: 64px; height: 64px; border-radius: 999px; background: #E9F6EF; border: 2px solid #00A06B; margin: 0 auto 18px; display: grid; place-items: center; color: #00654A; font-size: 26px; font-weight: 800;">✓</div>
+            <h1 style="font-size: clamp(23px, 3.2vw, 28px); font-weight: 800; margin: 0 0 10px; letter-spacing: -.02em;">That's everything, {{ firstName }}</h1>
+            <p style="margin: 0 auto 22px; color: #4F6B60; font-size: 15px; line-height: 1.6; max-width: 40ch; text-wrap: pretty;">Your documents are with our team. Most reviews finish within one business day and we'll text you the moment it's done.</p>
+            <div style="background: #F5FAF7; border: 1px solid #E1EFE7; border-radius: 14px; padding: 16px; text-align: left; margin-bottom: 22px;">
+              <div style="font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #7E9589; margin-bottom: 10px;">Submitted</div>
+              <div style="display: grid; gap: 8px; font-size: 14px;">
+                <div style="display: flex; justify-content: space-between;"><span>ID card — front and back</span><span style="color: #00654A; font-weight: 700;">✓</span></div>
+                <div style="display: flex; justify-content: space-between;"><span>Selfie and selfie with ID</span><span style="color: #00654A; font-weight: 700;">✓</span></div>
+                <div style="display: flex; justify-content: space-between;"><span>Liveness check</span><span style="color: #00654A; font-weight: 700;">✓</span></div>
+              </div>
+            </div>
+            <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+              <button onClick="{{ goProducts }}" style="background: #00654A; color: #fff; border: 0; border-radius: 12px; padding: 14px 22px; font-family: inherit; font-weight: 700; font-size: 14.5px; cursor: pointer; min-height: 48px;">Browse products</button>
+              <button onClick="{{ goDash }}" style="background: #fff; color: #00543B; border: 1.5px solid #DDEBE3; border-radius: 12px; padding: 14px 20px; font-family: inherit; font-weight: 700; font-size: 14.5px; cursor: pointer; min-height: 48px;">Back to dashboard</button>
+            </div>
+          </div>
+        </sc-if>
+      </div>
+    </sc-if>
+  </main>
+
+  <footer style="background: #00452F; color: #A9D6C2; padding: 28px 20px;">
+    <div style="max-width: 1180px; margin: 0 auto; display: flex; gap: 20px; justify-content: space-between; flex-wrap: wrap; font-size: 13px;">
+      <div style="display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 700; letter-spacing: .1em; font-size: 11.5px;">POWERED BY NEDBANK NAMIBIA</div>
+      <div style="display: flex; gap: 22px; flex-wrap: wrap;">
+        <a href="#" style="color: #A9D6C2;">support@paytoday.com.na</a>
+        <a href="#" style="color: #A9D6C2;">Privacy</a>
+        <a href="#" style="color: #A9D6C2;">Terms</a>
+      </div>
+    </div>
+  </footer>
+
+  <sc-if value="{{ isMobile }}">
+    <div>
+      <div onClick="{{ closeNav }}" style="{{ scrimStyle }}"></div>
+      <aside style="{{ drawerStyle }}">
+        <div style="padding: 18px 18px 20px; border-bottom: 1px solid rgba(255,255,255,.14); display: flex; align-items: flex-start; gap: 12px;">
+          <div style="width: 44px; height: 44px; border-radius: 999px; background: #7FD3AE; color: #00402C; display: grid; place-items: center; font-size: 15px; font-weight: 800; flex: none;">{{ initials }}</div>
+          <div style="flex: 1; min-width: 0;">
+            <div style="color: #fff; font-weight: 800; font-size: 15.5px;">{{ fullName }}</div>
+            <div style="margin-top: 6px;"><span style="{{ drawerStatusStyle }}">{{ drawerStatus }}</span></div>
+          </div>
+          <button onClick="{{ closeNav }}" aria-label="Close menu" style="background: rgba(255,255,255,.12); border: 0; color: #fff; width: 40px; height: 40px; border-radius: 999px; cursor: pointer; font-size: 16px; font-family: inherit; flex: none;">✕</button>
+        </div>
+        <nav style="padding: 12px 12px; display: flex; flex-direction: column; gap: 4px; flex: 1; overflow-y: auto;">
+          <button onClick="{{ goDash }}" style="{{ drawerDash }}">Dashboard</button>
+          <button onClick="{{ goProducts }}" style="{{ drawerProducts }}">Banking Products</button>
+          <button onClick="{{ goVault }}" style="{{ drawerVault }}">Documents</button>
+          <button onClick="{{ goApps }}" style="{{ drawerApps }}">Applications</button>
+        </nav>
+        <div style="padding: 16px 18px 22px; border-top: 1px solid rgba(255,255,255,.14); display: flex; flex-direction: column; gap: 10px;">
+          <sc-if value="{{ unverified }}" hint-placeholder-val="{{ true }}">
+            <button onClick="{{ startKyc }}" style="background: #7FD3AE; color: #00402C; border: 0; border-radius: 12px; padding: 15px; font-family: inherit; font-weight: 800; font-size: 14.5px; cursor: pointer; min-height: 52px; width: 100%;">Verify my identity · 3 min</button>
+          </sc-if>
+          <a href="#" style="color: rgba(255,255,255,.72); font-size: 13px; font-weight: 600;">Help &amp; support</a>
+        </div>
+      </aside>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ camOpen }}">
+    <div style="position: fixed; inset: 0; background: rgba(6,26,18,.72); z-index: 60; display: grid; place-items: center; padding: 20px;">
+      <div style="width: 100%; max-width: 480px; background: #0B1F17; border-radius: 22px; overflow: hidden; box-shadow: 0 30px 70px rgba(0,0,0,.4);">
+        <div style="padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; color: #fff;">
+          <div>
+            <div style="font-weight: 800; font-size: 15px;">{{ camTitle }}</div>
+            <div style="font-size: 12.5px; color: #8FB8A5;">{{ camHint }}</div>
+          </div>
+          <button onClick="{{ closeCam }}" style="background: rgba(255,255,255,.12); border: 0; color: #fff; width: 34px; height: 34px; border-radius: 999px; cursor: pointer; font-size: 15px; font-family: inherit;">✕</button>
+        </div>
+        <div style="position: relative; aspect-ratio: 4 / 3; background: repeating-linear-gradient(45deg,#12352A 0 10px,#0E2A21 10px 20px); overflow: hidden;">
+          <div style="{{ camFrame }}"></div>
+          <div style="position: absolute; left: 6%; right: 6%; height: 2px; background: linear-gradient(90deg,transparent,#4FE3A6,transparent); animation: scanline 2s ease-in-out infinite alternate;"></div>
+        </div>
+        <div style="padding: 18px 20px 22px; display: flex; align-items: center; gap: 14px; justify-content: center;">
+          <button onClick="{{ capture }}" style="background: #00A06B; border: 4px solid rgba(255,255,255,.25); color: #fff; width: 66px; height: 66px; border-radius: 999px; cursor: pointer; font-family: inherit; font-weight: 800; font-size: 12px;">SNAP</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;accountName&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;Barend De Villiers&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;verificationState&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;none&quot;,&quot;pending&quot;,&quot;approved&quot;],&quot;default&quot;:&quot;none&quot;,&quot;tsType&quot;:&quot;'none' | 'pending' | 'approved'&quot;,&quot;section&quot;:&quot;Prototype state&quot;}}">
+const CAPS = [
+  { key: 'idFront', label: 'ID card — front', hint: 'Fill the frame, all four corners visible', frame: 'card' },
+  { key: 'idBack', label: 'ID card — back', hint: 'Flip it over — keep it flat and glare-free', frame: 'card' },
+  { key: 'selfie', label: 'Selfie', hint: 'Face the light, no hat or sunglasses', frame: 'face' },
+  { key: 'selfieId', label: 'Selfie holding ID', hint: 'Hold your ID beside your face', frame: 'face' }
+];
+
+class Component extends DCLogic {
+  state = {
+    screen: 'dash',
+    kycStep: 0,
+    caps: { idFront: false, idBack: false, selfie: false, selfieId: false },
+    camIndex: -1,
+    live: 'idle',
+    livePct: 0,
+    liveStart: 0,
+    consented: false,
+    navOpen: false,
+    vw: typeof window !== 'undefined' ? window.innerWidth : 1200,
+    showPhone: false,
+    verified: 'none',
+    applied: false
+  };
+
+  componentDidMount() {
+    this.syncTicker();
+    this._onResize = () => this.setState({ vw: window.innerWidth });
+    window.addEventListener('resize', this._onResize);
+  }
+  componentDidUpdate() { this.syncTicker(); this.syncScrollLock(); }
+  componentWillUnmount() {
+    clearInterval(this._t); this._t = null;
+    window.removeEventListener('resize', this._onResize);
+    document.body.style.overflow = '';
+  }
+
+  syncScrollLock() {
+    const lock = this.state.navOpen && this.state.vw < 760;
+    document.body.style.overflow = lock ? 'hidden' : '';
+  }
+
+  syncTicker() {
+    if (this.state.live === 'running') {
+      if (this._t) return;
+      this._t = setInterval(() => {
+        const start = this.state.liveStart || Date.now();
+        const pct = Math.min(100, Math.round((Date.now() - start) / 4200 * 100));
+        if (pct >= 100) { clearInterval(this._t); this._t = null; this.setState({ livePct: 100, live: 'done' }); }
+        else this.setState({ livePct: pct });
+      }, 100);
+    } else if (this._t) { clearInterval(this._t); this._t = null; }
+  }
+
+  go = (screen) => { this.setState({ screen, navOpen: false }); window.scrollTo(0, 0); };
+
+  openCam = (i) => this.setState({ camIndex: i });
+
+  capture = () => {
+    const i = this.state.camIndex;
+    const key = CAPS[i].key;
+    const caps = Object.assign({}, this.state.caps, { [key]: true });
+    let next = -1;
+    for (let j = 1; j <= CAPS.length; j++) {
+      const c = CAPS[(i + j) % CAPS.length];
+      if (!caps[c.key]) { next = CAPS.indexOf(c); break; }
+    }
+    this.setState({ caps, camIndex: next });
+  };
+
+  runLiveness = () => {
+    clearInterval(this._t); this._t = null;
+    this.setState({ live: 'running', livePct: 0, liveStart: Date.now() });
+  };
+
+  submit = () => this.setState({ kycStep: 3, verified: 'pending' });
+
+  kycBack = () => {
+    const s = this.state;
+    if (s.kycStep === 0) return this.go('dash');
+    this.setState({ kycStep: s.kycStep - 1 });
+  };
+
+  drawerItem(name) {
+    const active = this.state.screen === name || (name === 'dash' && this.state.screen === 'kyc');
+    return 'display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;background:' +
+      (active ? 'rgba(255,255,255,.12)' : 'transparent') + ';border:0;border-radius:12px;padding:16px 16px;cursor:pointer;' +
+      'font-family:inherit;font-size:16px;font-weight:' + (active ? '800' : '600') + ';color:' + (active ? '#fff' : 'rgba(255,255,255,.78)') + ';min-height:56px;';
+  }
+
+  tab(name) {
+    const active = this.state.screen === name || (name === 'dash' && this.state.screen === 'kyc');
+    return 'background:none;border:0;font-family:inherit;font-size:14px;font-weight:' + (active ? '800' : '600') +
+      ';color:' + (active ? '#fff' : 'rgba(255,255,255,.68)') + ';padding:10px 12px;cursor:pointer;border-radius:9px;position:relative;' +
+      (active ? 'box-shadow:inset 0 -2px 0 #4FE3A6;' : '');
+  }
+
+  tick(done) {
+    return 'font-size:12px;font-weight:800;line-height:1;' + (done ? '' : 'visibility:hidden;');
+  }
+
+  dot(done) {
+    return 'width:22px;height:22px;border-radius:999px;flex:none;display:grid;place-items:center;font-size:11px;font-weight:800;' +
+      (done ? 'background:#00A06B;color:#fff;' : 'background:#fff;border:1.5px solid #CDE0D6;color:#9DB3A8;');
+  }
+
+  tile(done, frame) {
+    return 'text-align:left;display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:15px;cursor:pointer;font-family:inherit;' +
+      'background:' + (done ? '#F3FAF6' : '#fff') + ';border:1.5px solid ' + (done ? '#B6E2CD' : '#E1EAE5') + ';';
+  }
+
+  thumb(done) {
+    return 'height:78px;border-radius:9px;' + (done
+      ? 'background:repeating-linear-gradient(45deg,#DCEDE4 0 7px,#EAF5EF 7px 14px);border:1px solid #C7E2D4;'
+      : 'background:#F4F8F6;border:1.5px dashed #D3E2DA;');
+  }
+
+  renderVals() {
+    const s = this.state;
+    const p = this.props;
+    const caps = s.caps;
+    const docsDone = CAPS.filter(c => caps[c.key]);
+    const captureAll = docsDone.length === 4;
+    const done = (s.kycStep > 0 ? 1 : 0) + (caps.idFront && caps.idBack ? 1 : 0) + (caps.selfie && caps.selfieId ? 1 : 0) + (s.live === 'done' ? 1 : 0);
+    const cam = s.camIndex >= 0 ? CAPS[s.camIndex] : null;
+    const vstate = s.verified === 'none' ? (p.verificationState ?? 'none') : s.verified;
+    const pending = vstate === 'pending';
+    const approved = vstate === 'approved';
+    const fullName = p.accountName ?? 'Barend De Villiers';
+    const firstName = fullName.split(' ')[0];
+
+    const primary = 'background:#00654A;color:#fff;border:0;border-radius:12px;padding:14px 22px;font-family:inherit;font-size:14.5px;font-weight:700;cursor:pointer;min-height:48px;';
+    const disabled = 'background:#E6EEEA;color:#9AAEA5;border:0;border-radius:12px;padding:14px 22px;font-family:inherit;font-size:14.5px;font-weight:700;cursor:not-allowed;min-height:48px;';
+
+    return {
+      firstName, fullName,
+      initials: firstName[0] + (fullName.split(' ').slice(-1)[0] || '')[0],
+      goDash: () => this.go('dash'), goProducts: () => this.go('products'),
+      goVault: () => this.go('vault'), goApps: () => this.go('apps'),
+      noop: () => {},
+      tabDash: this.tab('dash'), tabProducts: this.tab('products'), tabVault: this.tab('vault'), tabApps: this.tab('apps'),
+      isMobile: s.vw < 760, isDesktop: s.vw >= 760,
+      navOpen: s.navOpen,
+      openNav: () => this.setState({ navOpen: true }),
+      closeNav: () => this.setState({ navOpen: false }),
+      drawerStyle: 'position:fixed;top:0;right:0;bottom:0;width:min(320px,86vw);background:#00452F;z-index:71;display:flex;flex-direction:column;' +
+        'box-shadow:-20px 0 60px rgba(0,0,0,.35);transform:translateX(' + (s.navOpen ? '0' : '104%') + ');transition:transform .28s cubic-bezier(.4,0,.2,1);',
+      scrimStyle: 'position:fixed;inset:0;background:rgba(4,22,15,.55);z-index:70;transition:opacity .28s ease;' +
+        (s.navOpen ? 'opacity:1;' : 'opacity:0;pointer-events:none;'),
+      drawerDash: this.drawerItem('dash'), drawerProducts: this.drawerItem('products'),
+      drawerVault: this.drawerItem('vault'), drawerApps: this.drawerItem('apps'),
+      drawerStatus: approved ? 'Verified' : (pending ? 'In review' : 'Not verified'),
+      drawerStatusStyle: 'font-size:12px;font-weight:700;border-radius:999px;padding:4px 10px;' +
+        (approved ? 'background:#7FD3AE;color:#00402C;' : 'background:#E1780C;color:#fff;'),
+      isDash: s.screen === 'dash', isProducts: s.screen === 'products', isVault: s.screen === 'vault', isApps: s.screen === 'apps', isKyc: s.screen === 'kyc',
+
+      heroSub: approved
+        ? 'You are verified. Every product below is open to you — most applications take under five minutes.'
+        : (pending
+          ? 'Your documents are in review. We will text you as soon as it is approved — usually within one business day.'
+          : 'One short check unlocks accounts, loans and cover. Four photos, a ten-second face scan, about three minutes.'),
+      statusLabel: approved ? 'Verified' : (pending ? 'In review' : 'Verification needed'),
+      ctaTitle: approved ? 'You are ready to bank' : (pending ? 'We are reviewing your documents' : 'Finish verifying your identity'),
+      ctaBody: approved
+        ? 'Your identity is confirmed. Pick a product and apply — we already have your documents on file.'
+        : (pending
+          ? 'Nothing more is needed from you. You can browse products in the meantime and apply the moment you are approved.'
+          : 'Have your Namibian ID card with you. You can pause at any point and pick up where you left off.'),
+      ctaButton: approved ? 'Browse products' : (pending ? 'View what you submitted' : (s.kycStep > 0 || done > 0 ? 'Continue verification' : 'Start verification · 3 min')),
+      ctaAction: approved ? (() => this.go('products')) : (pending ? (() => this.go('vault')) : (() => this.go('kyc'))),
+      approved: approved, showApprovalSim: pending,
+      approveNow: () => this.setState({ verified: 'approved' }),
+      unlockHeading: approved ? 'Open to you now' : 'Unlocks after verification',
+      startKyc: () => this.go('kyc'),
+      togglePhone: () => this.setState({ showPhone: !s.showPhone }),
+      showPhone: s.showPhone,
+      doneCount: done, pct: (done / 4 * 100) + '%',
+      dotConsent: this.dot(s.kycStep > 0), dotDocs: this.dot(caps.idFront && caps.idBack),
+      dotSelfie: this.dot(caps.selfie && caps.selfieId), dotLive: this.dot(s.live === 'done'),
+      tickConsent: this.tick(s.kycStep > 0), tickDocs: this.tick(caps.idFront && caps.idBack),
+      tickSelfie: this.tick(caps.selfie && caps.selfieId), tickLive: this.tick(s.live === 'done'),
+      tickIdFront: this.tick(caps.idFront), tickIdBack: this.tick(caps.idBack),
+      tickSelfie2: this.tick(caps.selfie), tickSelfieId: this.tick(caps.selfieId),
+      pending: pending, notPending: !pending, unverified: !pending && !approved, notApprovedState: !approved,
+      heroCardCols: approved ? '1fr' : 'repeat(auto-fit, minmax(280px, 1fr))',
+      pillStyle: 'display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:700;' +
+        (approved ? 'background:#E9F6EF;color:#00654A;' : 'background:#FDF0E0;color:#A8560A;'),
+      pillDot: 'width:6px;height:6px;border-radius:999px;background:' + (approved ? '#00A06B' : '#E1780C') + ';',
+      heroTitle: approved
+        ? 'Hi ' + firstName + ' — you are verified'
+        : (pending ? 'Hi ' + firstName + ' — your verification is in review' : 'Hi ' + firstName + " — let's get you verified"),
+      lockedOpacity: approved ? 1 : 0.62,
+
+      notApproved: !approved,
+      bannerTitle: pending ? 'In review — applications open once approved' : 'Applications open once you are verified',
+      bannerBody: pending
+        ? 'A reviewer is checking your documents. Browse freely in the meantime; we will SMS you the outcome.'
+        : 'You can browse everything now — verification takes about three minutes.',
+      showVerifyCta: !pending,
+      applyLabel: approved ? 'Apply now' : (pending ? 'Available once approved' : 'Locked until verified'),
+      applyBtn: approved ? primary : disabled,
+      apply: () => { if (approved) this.setState({ applied: true, screen: 'apps' }); },
+
+      docs: docsDone.map(c => ({ label: c.label, meta: '29 Jul 2026 · 15:42', status: approved ? 'Verified' : (pending ? 'In review' : 'Captured') })),
+      docCount: docsDone.length, hasDocs: docsDone.length > 0, noDocs: docsDone.length === 0,
+      hasApps: s.applied, noApps: !s.applied,
+
+      kycPct: ((s.kycStep + 1) / 4 * 100) + '%',
+      kycStepLabel: 'Step ' + (s.kycStep + 1) + ' of 4',
+      kycBack: this.kycBack,
+      kycConsent: s.kycStep === 0, kycCapture: s.kycStep === 1, kycLive: s.kycStep === 2, kycDone: s.kycStep === 3,
+      consented: s.consented, notConsented: !s.consented,
+      toggleConsent: () => this.setState({ consented: !s.consented }),
+      agree: () => { if (s.consented) this.setState({ kycStep: 1 }); },
+      agreeBtn: s.consented ? primary : disabled,
+
+      shootIdFront: () => this.openCam(0), shootIdBack: () => this.openCam(1),
+      shootSelfie: () => this.openCam(2), shootSelfieId: () => this.openCam(3),
+      tileIdFront: this.tile(caps.idFront), tileIdBack: this.tile(caps.idBack),
+      tileSelfie: this.tile(caps.selfie), tileSelfieId: this.tile(caps.selfieId),
+      thumbIdFront: this.thumb(caps.idFront), thumbIdBack: this.thumb(caps.idBack),
+      thumbSelfie: this.thumb(caps.selfie), thumbSelfieId: this.thumb(caps.selfieId),
+      checkIdFront: this.dot(caps.idFront), checkIdBack: this.dot(caps.idBack),
+      checkSelfie: this.dot(caps.selfie), checkSelfieId: this.dot(caps.selfieId),
+      stateIdFront: caps.idFront ? 'Looks good · retake' : 'Tap to capture',
+      stateIdBack: caps.idBack ? 'Looks good · retake' : 'Tap to capture',
+      stateSelfie: caps.selfie ? 'Looks good · retake' : 'Tap to capture',
+      stateSelfieId: caps.selfieId ? 'Looks good · retake' : 'Tap to capture',
+      captureIncomplete: !captureAll,
+      captureBtn: captureAll ? primary + 'width:100%;' : disabled + 'width:100%;',
+      captureBtnLabel: captureAll ? 'Continue to face check' : (4 - docsDone.length) + ' photo' + (docsDone.length === 3 ? '' : 's') + ' to go',
+      toLiveness: () => { if (captureAll) this.setState({ kycStep: 2 }); },
+
+      camOpen: !!cam,
+      camTitle: cam ? cam.label : '',
+      camHint: cam ? cam.hint : '',
+      camFrame: cam
+        ? (cam.frame === 'card'
+          ? 'position:absolute;left:10%;right:10%;top:20%;bottom:20%;border:2px dashed rgba(255,255,255,.65);border-radius:12px;'
+          : 'position:absolute;left:27%;right:27%;top:10%;bottom:10%;border:2px dashed rgba(255,255,255,.65);border-radius:999px;')
+        : '',
+      capture: this.capture,
+      closeCam: () => this.setState({ camIndex: -1 }),
+
+      liveTitle: s.live === 'idle' ? 'Now a ten-second face check' : (s.live === 'running' ? 'Hold still' : 'Face check passed'),
+      liveBody: s.live === 'idle'
+        ? 'Look at your camera and slowly turn your head left, then right. No buttons to press.'
+        : (s.live === 'running' ? 'Turn your head slowly left, then right.' : 'We matched your face to the photo on your ID.'),
+      livePct: s.livePct + '%',
+      liveRing: 'position:absolute;inset:0;border-radius:999px;border:6px solid ' +
+        (s.live === 'done' ? '#00A06B' : '#4FE3A6') + ';' +
+        (s.live === 'running' ? 'animation:pulseRing 1.4s ease-in-out infinite;' : (s.live === 'idle' ? 'opacity:.4;' : '')),
+      liveBtnLabel: s.live === 'idle' ? 'Start face check' : (s.live === 'running' ? 'Scanning…' : 'Submit for review'),
+      liveBtn: s.live === 'running' ? disabled : primary,
+      liveAction: () => { if (s.live === 'running') return; if (s.live === 'done') this.submit(); else this.runLiveness(); },
+      liveRunning: s.live === 'running',
+      restartLive: this.runLiveness
+    };
+  }
+}
+
+</script>
+</body>
+</html>

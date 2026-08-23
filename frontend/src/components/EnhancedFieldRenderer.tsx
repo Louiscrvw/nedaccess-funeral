@@ -409,6 +409,8 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
             <FieldLabel label={field.label} required={required} ocrMetadata={ocrMetadata} />
             <TextField
               fullWidth
+              multiline={field.multiline === true}
+              minRows={field.multiline === true ? (field.rows ?? 5) : undefined}
               value={value || ''}
               onChange={(e) => handleChange(e.target.value)}
               onBlur={handleBlurEvent}
@@ -683,6 +685,8 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               render={({ field: rhf, fieldState }) => (
                 <TextField
                   fullWidth
+                  multiline={field.multiline === true}
+                  minRows={field.multiline === true ? (field.rows ?? 5) : undefined}
                   value={rhf.value || ''}
                   onChange={(e) => {
                     rhf.onChange(e);

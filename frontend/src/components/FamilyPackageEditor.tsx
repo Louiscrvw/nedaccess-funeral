@@ -97,6 +97,16 @@ export interface FamilyPackageEditorProps {
   isLoading?: boolean;
   epcProductId: string;
   /**
+   * Checks a member's remaining Nedbank funeral cover against the package cover
+   * amount. Returns an error string to block, or null to allow. Omitted for
+   * products where the check doesn't apply.
+   */
+  validateMemberCover?: (
+    idNumber: string,
+    coverAmount: number,
+    label?: string,
+  ) => Promise<string | null>;
+  /**
    * When true, the component is in "fixed single package" mode (funeral_fixed):
    * - auto-initialises to one package with cover_amount = 30 000 if empty
    * - hides add-package / remove-package / cover-amount controls
@@ -158,6 +168,9 @@ interface MemberFormProps {
   onSave: (member: FamilyPackageMember) => void;
   validating: boolean;
   setValidating: (v: boolean) => void;
+  validateMemberCover?: FamilyPackageEditorProps['validateMemberCover'];
+  /** Package cover amount every member in this package is covered for. */
+  packageCoverAmount: number;
 }
 
 interface MemberFormHandle {
@@ -176,6 +189,8 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
   onSave,
   validating,
   setValidating,
+  validateMemberCover,
+  packageCoverAmount,
 }: MemberFormProps, ref) {
   const [relationTypes, setRelationTypes] = useState<Array<{ code: string; description: string }>>([]);
   const [relationTypesLoading, setRelationTypesLoading] = useState(false);
@@ -327,6 +342,25 @@ const MemberForm = forwardRef<MemberFormHandle, MemberFormProps>(function Member
       // Non-blocking — proceed if API call fails
     } finally {
       setValidating(false);
+    }
+
+    // Every member of a package is covered for the package's shared cover amount,
+    // so that amount is what gets checked against this member's own allowance.
+    if (validateMemberCover && !member.no_id_available) {
+      setValidating(true);
+      try {
+        const coverError = await validateMemberCover(
+          member.id_number,
+          packageCoverAmount,
+          `${member.first_name} ${member.surname}`.trim() || 'This member',
+        );
+        if (coverError) {
+          onError(coverError);
+          return;
+        }
+      } finally {
+        setValidating(false);
+      }
     }
 
     onSave(member);
@@ -524,6 +558,7 @@ interface PackageDialogProps {
   availableSlots: number | null;
   fetchFamilyPackageRelationTypes: FamilyPackageEditorProps['fetchFamilyPackageRelationTypes'];
   epcProductId: string;
+  validateMemberCover?: FamilyPackageEditorProps['validateMemberCover'];
   onSave: (pkg: FamilyPackage) => void;
   onClose: () => void;
   hideCoverAmount?: boolean;
@@ -537,6 +572,7 @@ function PackageDialog({
   availableSlots,
   fetchFamilyPackageRelationTypes,
   epcProductId,
+  validateMemberCover,
   onSave,
   onClose,
   hideCoverAmount = false,
@@ -549,6 +585,7 @@ function PackageDialog({
   const [editingMember, setEditingMember] = useState<FamilyPackageMember>(emptyMember());
   const [editingMemberIndex, setEditingMemberIndex] = useState<number | null>(null);
   const [validating, setValidating] = useState(false);
+  const [savingPackage, setSavingPackage] = useState(false);
   const memberFormRef = useRef<MemberFormHandle>(null);
 
   const isNewPackage = packageIndex === null;
@@ -558,7 +595,7 @@ function PackageDialog({
     setCoverAmountError(null);
   };
 
-  const handleSavePackage = () => {
+  const handleSavePackage = async () => {
     let amount = Number(coverAmount);
     if (!hideCoverAmount) {
       if (!amount || isNaN(amount)) {
@@ -587,6 +624,30 @@ function PackageDialog({
       setMemberError('At least one family member is required');
       return;
     }
+
+    // The cover amount may have changed since members were added, and it applies
+    // to all of them, so re-check every member against the final amount. Done on
+    // save rather than as the amount is typed to avoid a call per keystroke.
+    if (validateMemberCover) {
+      setSavingPackage(true);
+      try {
+        for (const m of members) {
+          if (m.no_id_available) continue;
+          const coverError = await validateMemberCover(
+            m.id_number,
+            amount,
+            `${m.first_name} ${m.surname}`.trim() || 'A member of this package',
+          );
+          if (coverError) {
+            setMemberError(coverError);
+            return;
+          }
+        }
+      } finally {
+        setSavingPackage(false);
+      }
+    }
+
     onSave({ cover_amount: amount, members });
   };
 
@@ -723,6 +784,8 @@ function PackageDialog({
                   onSave={handleMemberSaved}
                   validating={validating}
                   setValidating={setValidating}
+                  validateMemberCover={validateMemberCover}
+                  packageCoverAmount={Number(coverAmount) || pkg.cover_amount || 0}
                 />
               </Box>
             ) : (
@@ -752,9 +815,11 @@ function PackageDialog({
           </>
         ) : (
           <>
-            <Button onClick={onClose}>Cancel</Button>
-            <Button variant="contained" onClick={handleSavePackage}>
-              {isNewPackage ? 'Add Package' : 'Save Package'}
+            <Button onClick={onClose} disabled={savingPackage}>Cancel</Button>
+            <Button variant="contained" onClick={handleSavePackage} disabled={savingPackage}>
+              {savingPackage
+                ? <><CircularProgress size={16} sx={{ mr: 1 }} />Validating…</>
+                : isNewPackage ? 'Add Package' : 'Save Package'}
             </Button>
           </>
         )}
@@ -775,6 +840,7 @@ export function FamilyPackageEditor({
   fetchFamilyPackageRelationTypes,
   isLoading = false,
   epcProductId,
+  validateMemberCover,
   fixedSinglePackage = false,
 }: FamilyPackageEditorProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -923,6 +989,7 @@ export function FamilyPackageEditor({
           availableSlots={availableSlotsForDialog}
           fetchFamilyPackageRelationTypes={fetchFamilyPackageRelationTypes}
           epcProductId={epcProductId}
+          validateMemberCover={validateMemberCover}
           onSave={handlePackageSaved}
           onClose={() => setDialogOpen(false)}
           hideCoverAmount={fixedSinglePackage}

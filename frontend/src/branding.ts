@@ -22,13 +22,14 @@ export type Branding = {
 
 const BRAND_NAME = (import.meta as any)?.env?.VITE_BRAND_NAME || '';
 
-// Nedbank brand colors (default)
+// "Access" brand colors (default) — dark-green Access palette, powered by Nedbank Namibia.
+// Still fully overridable via env vars for other white-label deployments.
 const NB_COLORS: BrandColors = {
-  primary: (import.meta as any)?.env?.VITE_BRAND_PRIMARY || '#006341',    // Nedbank Green
+  primary: (import.meta as any)?.env?.VITE_BRAND_PRIMARY || '#00452F',    // Access Dark Green
   secondary: (import.meta as any)?.env?.VITE_BRAND_SECONDARY || '#10a867', // Good Green
   accent: (import.meta as any)?.env?.VITE_BRAND_ACCENT || '#00e677',       // Go Green
-  contrast: (import.meta as any)?.env?.VITE_BRAND_CONTRAST || '#003a29',   // Contrast
-  tint: (import.meta as any)?.env?.VITE_BRAND_TINT || '#e7f7f1',           // Inspirational
+  contrast: (import.meta as any)?.env?.VITE_BRAND_CONTRAST || '#12291F',   // Contrast text
+  tint: (import.meta as any)?.env?.VITE_BRAND_TINT || '#EAF5EF',           // Page background tint
 };
 
 export const branding: Branding = {

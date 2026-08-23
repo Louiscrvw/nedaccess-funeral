@@ -30,6 +30,14 @@ export interface StatusTransitionOptions {
   notes?: string;
   force?: boolean; // Allow force mode for backward compatibility
   isAgentApplication?: boolean;
+  /**
+   * Declares that a third-party integration (RPA/CDE) has determined this
+   * application should be auto-approved without human credit review. Only
+   * meaningful when targetStatus is PENDING_CREDIT_APPROVAL — suppresses the
+   * credit-team notification email and is persisted on the workflow event
+   * for audit purposes. Route handlers are responsible for scope-gating this.
+   */
+  autoApproved?: boolean;
 }
 
 export interface StatusTransitionResult {
@@ -84,6 +92,7 @@ export async function transitionApplicationStatus(
     notes,
     force = false,
     isAgentApplication = false,
+    autoApproved = false,
   } = options;
 
   const warnings: string[] = [];
@@ -124,7 +133,13 @@ export async function transitionApplicationStatus(
       throw new WorkflowTransitionError(currentState, targetStatus, validTransitions);
     }
 
-    if (force && !transition) {
+    if (force) {
+      // Force mode always bypasses the guarded workflow path (role/capability/condition
+      // checks in transitionWorkflow), even when a matching transition exists in the
+      // workflow definition. Without this, "force" only helped when no transition was
+      // defined at all, so e.g. cancelling a draft application via the integration API
+      // still hit the `editableBy: ['user','agent']` role guard on the APPLICATION state
+      // and failed with "forbidden" despite force: true being set.
       warnings.push(
         `FORCED transition ${currentState} -> ${targetStatus} bypasses workflow validation. ` +
           `This may cause data inconsistencies.`
@@ -164,7 +179,7 @@ export async function transitionApplicationStatus(
             action: 'force_update',
             actorId,
             actorRolesJson: JSON.stringify(['integration_api']),
-            snapshotJson: JSON.stringify({ notes, forced: true }),
+            snapshotJson: JSON.stringify({ notes, forced: true, ...(autoApproved ? { autoApproved: true } : {}) }),
           },
           qr
         );
@@ -204,6 +219,7 @@ export async function transitionApplicationStatus(
     };
     if (transition!.action) workflowOptions.action = transition!.action;
     if (notes) workflowOptions.payload.notes = notes;
+    if (autoApproved) workflowOptions.payload.autoApproved = true;
     await transitionWorkflow(workflowOptions);
 
     return {

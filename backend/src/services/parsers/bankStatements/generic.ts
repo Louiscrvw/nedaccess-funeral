@@ -6,7 +6,7 @@
  */
 
 import type { BankStatementTransaction, BankParser } from './types';
-import { normalizeAmountString } from './amountParsing';
+import { parseMoneyCell } from './moneyCell';
 
 /**
  * Parse a date string in various formats
@@ -64,29 +64,19 @@ function parseDate(dateStr: string): Date | null {
 /**
  * Parse an amount string, handling various formats.
  * Returns both the amount and whether it's explicitly marked as a credit (with "Cr" suffix).
- * Delegates locale-aware comma/period disambiguation to normalizeAmountString().
+ *
+ * Gated on the whole cell looking like printed money. This parser's positional
+ * fallback assigns amount columns by index when header detection fails, so
+ * without the gate a reference or account number sitting in a description cell
+ * is read as a transaction amount.
  */
 function parseAmount(amountStr: string): { amount: number; isCredit: boolean } | null {
-  if (!amountStr) return null;
-  
-  // Check for "Cr" suffix (FNB and other banks use this to indicate credits)
-  const isCredit = /Cr$/i.test(amountStr.trim());
-  
-  // Remove "Cr" suffix, currency symbols and whitespace (including $ for USD)
-  let cleaned = amountStr.replace(/Cr$/gi, '').replace(/[N$R€£\s]/gi, '').trim();
-  
-  // Handle negative amounts (parentheses or minus sign)
-  const isNegative = cleaned.includes('(') || cleaned.startsWith('-');
-  cleaned = cleaned.replace(/[()]/g, '').replace(/^-/, '');
-  
-  cleaned = normalizeAmountString(cleaned);
-  
-  const amount = parseFloat(cleaned);
-  if (isNaN(amount)) return null;
-  
-  return { 
-    amount: isNegative ? -amount : amount,
-    isCredit
+  const cell = parseMoneyCell(amountStr);
+  if (!cell) return null;
+
+  return {
+    amount: cell.negative ? -cell.value : cell.value,
+    isCredit: cell.explicitCredit,
   };
 }
 
@@ -138,10 +128,11 @@ function identifyColumns(headerRow: string[]): {
                header.includes('transaction')) {
       descCol = i;
     } else if (header.includes('debit') || header.includes('withdraw') || 
-               header.includes('payment') || header.includes('out')) {
+               header.includes('payment') || /\bout\b/.test(header)) {
       debitCol = i;
     } else if (header.includes('credit') || header.includes('deposit') || 
-               header.includes('receipt') || header.includes('in')) {
+               header.includes('receipt') || /\bin\b/.test(header)) {
+      // Whole-word 'in'/'out' only: substring matching claimed headers like "Origin".
       creditCol = i;
     } else if (header.includes('balance') || header.includes('saldo')) {
       balanceCol = i;

@@ -58,6 +58,7 @@ sequenceDiagram
 | `ACCEPTED` | Accepted | Client accepted offer | admin, ops | No |
 | `COMPLETED` | Completed | Loan onboarded and disbursed | - | **Yes** |
 | `DECLINED` | Offer Declined | Client declined offer | - | **Yes** |
+| `OFFER_EXPIRED` | Offer Expired | Offer validity elapsed; auto-closed by system | - | **Yes** |
 | `REJECTED` | Rejected | Credit rejected (can reconsider) | admin, ops | No |
 | `REFERRED` | Referred | Referred for special review | admin, ops | No |
 | `PENDING_CORRECTION` | Pending Corrections | Corrections required | user, agent, admin, ops | No |
@@ -72,6 +73,7 @@ sequenceDiagram
 | → REFERRED | ❌ NO | ❌ NO | Credit team handles client communication manually |
 | → OFFERED | ❌ NO | ❌ NO | Client already notified on APPROVED |
 | → COMPLETED | ❌ NO | ❌ NO | RPA marks complete after external onboarding |
+| → OFFER_EXPIRED | ❌ NO | USER: ✅ YES / AGENT: ❌ NO (agent notified instead) | Auto-lapse; no credit-team email; not polled by RPA |
 | REJECTED/REFERRED → PENDING_CREDIT_APPROVAL | ❌ NO | ❌ NO | No duplicate emails on reconsideration |
 
 ### Configuring Credit Team Emails
@@ -449,34 +451,43 @@ X-API-Key: sk_xxxxxxxxxxxxx
     "id": 123,
     "user_id": 456,
     "product_id": 1,
-    "product_key": "personal_loan",
     "status": "SUBMITTED",
     "created_at": "2026-02-02T10:00:00.000Z",
-    "answers": {
-      "loan_details.loan_amount": 50000,
-      "loan_details.loan_term_in_months": 24,
-      "loan_details.loan_purpose": "Home Improvement",
-      "employment.employment_type": "Permanent Employee",
-      "employment.present_employer": "Company XYZ",
-      "income.gross_monthly_salary": 15000,
-      "income.net_salary": 12000,
-      "bank.bank_name": "Nedbank",
-      "bank.account_number": "1234567890"
-    }
+    "created_by_agent_id": 789
   },
-  "user": {
-    "id": 456,
-    "email": "client@example.com",
-    "cell_phone": "+264812345678"
+  "answers": {
+    "loan_details.loan_amount": 50000,
+    "loan_details.loan_term_in_months": 24,
+    "loan_details.loan_purpose": "Home Improvement",
+    "employment.employment_type": "Permanent Employee",
+    "employment.present_employer": "Company XYZ",
+    "income.gross_monthly_salary": 15000,
+    "income.net_salary": 12000,
+    "bank.bank_name": "Nedbank",
+    "bank.account_number": "1234567890"
   },
-  "identity": {
-    "first_name": "John",
-    "last_name": "Doe",
-    "id_number": "12345678901234",
-    "nationality": "Namibian"
-  }
+  "sections": [],
+  "documents": [],
+  "kyc": {
+    "session": null,
+    "identity": null,
+    "comparisons": [],
+    "documents": []
+  },
+  "addresses": [],
+  "employment": null,
+  "contact": null,
+  "agent": {
+    "name": "Jane Consultant",
+    "phone": "+264811234567",
+    "email": "jane@example.com",
+    "branch": "Windhoek"
+  },
+  "snapshot": null
 }
 ```
+
+> **Note:** `agent` is `null` when the application was submitted directly by the client (not via an agent). Individual agent profile fields (`name`, `phone`, `email`, `branch`) may also be `null` if the agent has not filled in their profile.
 
 ### Get Offer Details
 

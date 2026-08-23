@@ -15,7 +15,7 @@ Scope: Personal Loan product (`product_key = personal_loan`), as defined in `bac
 **System rule that satisfies it:**
 
 - The Personal Loan product definition (`PersonalLoan.json`) declares an explicit **workflow state machine** with these canonical states:
-  `APPLICATION → SUBMITTED → UNDER_REVIEW → PENDING_CREDIT_APPROVAL → APPROVED → OFFERED → ACCEPTED → FULFILLMENT → COMPLETED`, plus terminal/off-path states `CREDIT_DECLINED`, `OFFER_REJECTED`, `CANCELLED`, `REFERRED`, and `PENDING_CORRECTION`.
+  `APPLICATION → SUBMITTED → UNDER_REVIEW → PENDING_CREDIT_APPROVAL → APPROVED → OFFERED → ACCEPTED → FULFILLMENT → COMPLETED`, plus terminal/off-path states `CREDIT_DECLINED`, `OFFER_REJECTED`, `OFFER_EXPIRED`, `CANCELLED`, `REFERRED`, and `PENDING_CORRECTION`.
 - Every transition is enforced server-side by the **workflow service** (`services/workflow.ts`): only declared transitions are allowed, only authorised roles (`user`, `agent`, `admin`, `ops`) can perform them, and every state change is written to the audit log.
 - The corresponding business labels map as follows:
   - *Submitted* ⇒ `SUBMITTED`
@@ -23,7 +23,7 @@ Scope: Personal Loan product (`product_key = personal_loan`), as defined in `bac
   - *Corrections-required* ⇒ `PENDING_CORRECTION`
   - *Pending-credit-approval* ⇒ `PENDING_CREDIT_APPROVAL`
   - *Completed* ⇒ `COMPLETED`
-  - *Completed-rejected* ⇒ `CREDIT_DECLINED` / `OFFER_REJECTED` (terminal)
+  - *Completed-rejected* ⇒ `CREDIT_DECLINED` / `OFFER_REJECTED` / `OFFER_EXPIRED` (terminal)
 - Document-level verification outcomes are produced by the **OCR + Income Verification pipeline** and persisted in `document_ocr.status` (`PENDING / PROCESSING / COMPLETED / FAILED`) and `income_verifications.status` (`PASSED / FLAGGED / ERROR`), satisfying the *flagged / pending / passed / errors* requirement.
 - The frontend workflow controls and admin UI display only the actions valid for the current state, so users can never skip stages.
 
@@ -168,7 +168,7 @@ This algorithm also fixes the **double-payment-in-one-bucket** bug: when a payme
 
 ## 6. Unpaid Debit Order Detection
 
-**Business rule:** Applications with **more than 3 unique failed/unpaid debit-order patterns** must be flagged for manual review.
+**Business rule:** Applications with **3 or more unique failed/unpaid debit-order patterns** must be flagged for manual review.
 
 **System rule that satisfies it:**
 
@@ -176,7 +176,7 @@ This algorithm also fixes the **double-payment-in-one-bucket** bug: when a payme
 - It matches descriptions against a curated set of unpaid-pattern regexes (`unpaid`, `dishonoured`, `bounced`, `insufficient funds`, `ENDO collection unsuccessful`, `return(ed) debit order`, `debit order reversed`, etc.).
 - It de-duplicates by `month + normalised description` so the same recurring pattern is only counted once per month.
 - **The full unpaid detail (count + matched transactions) is always persisted** to `income_verifications.unpaid_debit_order_count` (INT) and `income_verifications.unpaid_debit_orders` (JSON), regardless of the count. This decouples data visibility from the auto-flag threshold.
-- If the unique count **exceeds 3**, the verification is additionally flagged with *"N unpaid/dishonored debit orders detected (max allowed: 3)"* and the application goes to `PENDING_CORRECTION` for ops to review.
+- If the unique count **reaches or exceeds the threshold** (system setting `income_verification_unpaid_debit_order_threshold`, default **3**), the verification is additionally flagged with *"N unpaid/dishonored debit orders detected (flag threshold: 3)"* and the application goes to `PENDING_CORRECTION` for ops to review. Ops can adjust the threshold in **Admin → System Settings** (category `income_verification`).
 - The unpaid detail is surfaced in:
   - The **admin ops verification panel** (`Admin → Income Verifications`): an "Unpaid" chip in the list table, a dedicated section in the detail dialog, and highlighted rows in the raw transaction table.
   - The **third-party integration API** (`GET /integrations/applications/:id/income-verification`): `unpaid_debit_order_count` (int) and `unpaid_debit_orders` (array) fields on every response.
@@ -218,9 +218,28 @@ This algorithm also fixes the **double-payment-in-one-bucket** bug: when a payme
 **System rule that satisfies it:**
 
 - On every `POST /applications` create call, `routes/applications.answers.ts` invokes `QApplications.getActiveApplicationForProduct(userId, productId)`.
-- That query returns any existing application for the same user + product whose status is **not** in the terminal set (`COMPLETED`, `CREDIT_DECLINED`, `OFFER_REJECTED`, `CANCELLED`).
+- That query returns any existing application for the same user + product whose status is **not** in the terminal set (`COMPLETED`, `CREDIT_DECLINED`, `OFFER_REJECTED`, `OFFER_EXPIRED`, `CANCELLED`, `DISBURSEMENT`, `ONBOARDED`).
 - If one exists, the API returns HTTP 409 with `error: 'active_application_exists'` and a message instructing the user to wait for it to complete or be cancelled.
+- `OFFER_EXPIRED` is included in the terminal set so that once a lapsed offer is auto-closed by the expiry worker, the user can immediately submit a new personal loan application without encountering a 409.
 - This guard runs before any data is written, preventing double-submission both from the user UI and from agent-driven flows.
+
+---
+
+## 9b. Offer Auto-Expiry (OFFERED → OFFER_EXPIRED)
+
+**Business rule:** A loan offer that is not accepted within its validity period must be automatically closed and the relevant party notified.
+
+**System rule that satisfies it:**
+
+- `PersonalLoan.json` declares the `OFFER_EXPIRED` terminal state and an `expire_offer` transition from `OFFERED` that is restricted to `roles: ["system"]`. Human actors (user, agent, admin) cannot trigger this transition.
+- An **in-process worker** (`workers/offerExpiryWorker.ts`) runs every **5 minutes** inside the main application process. On each tick it:
+  1. Queries all personal loan applications in `OFFERED` state that have an `offer_details.expires_at` answer stored.
+  2. Parses the JSON-encoded datetime; skips rows where the value is null, empty, or unparseable.
+  3. Transitions every row whose `expires_at < now` to `OFFER_EXPIRED` via `transitionWorkflow` with `actorId: 'system'`, `actorRoles: ['system']`. This produces a full audit trail.
+  4. If the accept/reject path wins the row lock first (`invalid_transition`), the worker logs and skips — no error.
+- **First run on deploy** backlaps all existing past-expiry `OFFERED` rows with no migration required.
+- **Notification routing:** USER applications notify the client; AGENT applications notify the agent only (never the client). No credit-team email is sent.
+- **Dead zone:** There is a maximum ~5-minute window after an offer lapses before the worker fires. During this window the respond API already returns `offer_expired` (the `expires_at` guard in `routes/applications.offer.ts`), so the application is functionally closed even before the state transitions.
 
 ---
 

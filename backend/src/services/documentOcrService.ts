@@ -2,7 +2,7 @@ import { getFileSource } from '../storage';
 import type { FileRef } from '../storage/FileSource';
 import { detectText, analyzeDocument, analyzeIdSmart, type OcrResult } from './textract';
 import { startDocumentTextDetection, startDocumentAnalysis, getDocumentTextDetection, getDocumentAnalysis } from './textractAsync';
-import { startQueriesAnalysis, pollQueriesResult, extractQueryAnswers, type QueryResultsV2 } from './textractQueries';
+import { startQueriesAnalysis, extractQueryAnswers, type QueryResultsV2 } from './textractQueries';
 
 /** Flatten V2 query results to the legacy { text, confidence } shape used by non-invoice consumers. */
 function flattenQueryResults(v2: QueryResultsV2 | null): Record<string, { text: string; confidence?: number }> {
@@ -191,8 +191,7 @@ export async function processDocument(
           throw new Error('QUERIES mode requires queries array');
         }
 
-        // For QUERIES mode, we need S3 bucket/key (async API requirement)
-        // If document is not in S3, we need to upload it first
+        // Ensure document is in S3 (required for async Textract API)
         let s3Bucket: string;
         let s3Key: string;
 
@@ -200,7 +199,6 @@ export async function processDocument(
           s3Bucket = fileRef.bucket;
           s3Key = fileRef.key;
         } else {
-          // Upload to S3 for async processing
           const bytes = await getFileSource().getBytes(fileRef);
           const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
           const uploadResult = await uploadToS3ForProcessing(applicationDocumentId, buffer, doc.mime_type);
@@ -209,31 +207,19 @@ export async function processDocument(
           s3Ref = { bucket: s3Bucket, key: s3Key };
         }
 
+        // Persist S3 reference so the polling worker can clean up after completion
+        await QDocs.updateOcrS3Reference(fkColumn, applicationDocumentId, s3Bucket, s3Key);
+
         // Start async Textract job
         const jobId = await startQueriesAnalysis(s3Bucket, s3Key, ocrConfig.queries);
-        
+
         // Update job_id in database
         await QDocs.updateOcrJobId(fkColumn, applicationDocumentId, jobId);
 
-        console.log(`[OCR] Started Textract job ${jobId} for document ${applicationDocumentId}`);
+        console.log(`[OCR] Started Textract job ${jobId} for document ${applicationDocumentId}, will be completed by background polling worker`);
 
-        // Poll for results (with timeout)
-        const jobResult = await pollQueriesResult(jobId, 120000); // 2 minute timeout
-
-        if (jobResult.status === 'FAILED') {
-          throw new Error('Textract job failed');
-        }
-
-        // Extract query answers into V2 grouped structure
-        queryResults = extractQueryAnswers(jobResult.blocks);
-
-        result = {
-          text: Object.entries(queryResults).map(([k, v]) => `${k}: ${v.winner.text}`).join('\n'),
-          pages: 1,
-          kv: queryResults,
-          raw: jobResult
-        };
-        break;
+        // Job will be completed by textract-polling-worker (same pattern as DETECT_TEXT/ANALYZE_DOCUMENT)
+        return;
       }
 
       default:
@@ -270,117 +256,6 @@ export async function processDocument(
     if (s3Ref) {
       cleanupProcessedDocument(s3Ref)
         .catch(err => console.warn(`[OCR] S3 cleanup failed for document ${applicationDocumentId}:`, err.message));
-    }
-
-    // Check confidence and create review if needed (non-blocking)
-    if (ocrConfig.mode === 'QUERIES' && queryResults) {
-      setImmediate(async () => {
-        try {
-          await checkAndCreateOcrReview(applicationDocumentId, flattenQueryResults(queryResults));
-        } catch (err) {
-          console.error(`[OCR] Failed to create review check for document ${applicationDocumentId}:`, err);
-        }
-      });
-    }
-
-    // Trigger income verification for bank_statement documents (QUERIES mode is synchronous)
-    // OCR results are already stored at this point, so verifyIncome can fetch them
-    // Only trigger for specific products that require income verification
-    const INCOME_VERIFICATION_PRODUCTS = ['personal_loan', 'vehicle_finance', 'test_income_verification'];
-    
-    if (ocrConfig.mode === 'QUERIES' && doc.doc_key === 'bank_statement' && doc.application_id) {
-      setImmediate(async () => {
-        try {
-          // Check product before triggering income verification
-          const { applications: QApps } = await import('../queries');
-          const productId = await QApps.getApplicationProductIdOnly(doc.application_id);
-          
-          if (!productId) {
-            console.log(`[OCR] Skipping income verification - application ${doc.application_id} not found`);
-            return;
-          }
-          
-          // Get product key
-          const productRows = await QProducts.getProductKeyById(productId);
-
-          const productKey = productRows[0]?.key_slug;
-          
-          if (!INCOME_VERIFICATION_PRODUCTS.includes(productKey)) {
-            console.log(`[OCR] Skipping income verification for product "${productKey}" (not in allowed list: ${INCOME_VERIFICATION_PRODUCTS.join(', ')})`);
-            return;
-          }
-          
-          console.log(`[OCR] Product "${productKey}" requires income verification - proceeding for application ${doc.application_id}`);
-          
-          const { verifyIncomeFromOcrResults } = await import('./incomeVerification');
-          
-          // Get the OCR record ID
-          const ocrRecord = await QDocs.getDocumentOcrIdByDocId(applicationDocumentId);
-          
-          if (ocrRecord && ocrRecord.length > 0) {
-            // Pass ALL blocks (TABLE, CELL, WORD) - parser needs them all to extract text
-            // The parser will filter to find TABLE blocks but needs WORD blocks in the map
-            const allBlocks = result.raw?.blocks || [];
-            
-            await verifyIncomeFromOcrResults(
-              doc.application_id,
-              ocrRecord[0].id,
-              flattenQueryResults(queryResults),
-              allBlocks
-            );
-            console.log(`[OCR] Income verification triggered for application ${doc.application_id}`);
-          }
-        } catch (err) {
-          console.error(`[OCR] Income verification failed for application ${doc.application_id}:`, err);
-        }
-      });
-    }
-
-    // Trigger invoice verification for vehicle_quote documents on vehicle_finance product
-    if (ocrConfig.mode === 'QUERIES' && doc.doc_key === 'vehicle_quote' && doc.application_id) {
-      setImmediate(async () => {
-        try {
-          const { applications: QApps } = await import('../queries');
-          const productId = await QApps.getApplicationProductIdOnly(doc.application_id);
-
-          if (!productId) {
-            console.log(`[OCR] Skipping invoice verification - application ${doc.application_id} not found`);
-            return;
-          }
-
-          const productRows = await QProducts.getProductKeyById(productId);
-          const productKey = productRows[0]?.key_slug;
-
-          if (productKey !== 'vehicle_finance') {
-            console.log(`[OCR] Skipping invoice verification for product "${productKey}" (only runs for vehicle_finance)`);
-            return;
-          }
-
-          console.log(`[OCR] Triggering invoice verification for application ${doc.application_id}`);
-
-          const { verifyInvoiceFromOcrResults } = await import('./invoiceVerification');
-          const { mergeInvoiceFields, extractTableCells, extractKvPairs, extractRawLines } = await import('./invoiceOcrExtractor');
-          const ocrRecord = await QDocs.getDocumentOcrIdByDocId(applicationDocumentId);
-
-          if (ocrRecord && ocrRecord.length > 0) {
-            // Multi-strategy extraction: QUERIES + TABLE cells + FORMS KV + raw text regex
-            const allBlocks = result.raw?.blocks || [];
-            const tableKvPairs = extractTableCells(allBlocks);
-            const kvPairs = extractKvPairs(allBlocks);
-            const rawText = extractRawLines(allBlocks);
-            const enrichedFields = await mergeInvoiceFields(queryResults || {}, tableKvPairs, kvPairs, rawText);
-
-            await verifyInvoiceFromOcrResults(
-              doc.application_id,
-              ocrRecord[0].id,
-              enrichedFields
-            );
-            console.log(`[OCR] Invoice verification triggered for application ${doc.application_id}`);
-          }
-        } catch (err) {
-          console.error(`[OCR] Invoice verification failed for application ${doc.application_id}:`, err);
-        }
-      });
     }
 
   } catch (error: any) {
@@ -521,7 +396,8 @@ export async function createPendingOcrRecord(
     'PENDING',
     ocrConfig.queries ? JSON.stringify(ocrConfig.queries) : null,
     docKey || null,
-    isAgent
+    isAgent,
+    applicationId ?? null
   );
 
   return result[0].id;
@@ -641,5 +517,105 @@ export async function clearExistingOcrResults(
     ocrCleared: ocrResult.rowsAffected,
     verificationsCleared: verificationResult.rowsAffected
   };
+}
+
+/**
+ * Finalize QUERIES-mode OCR after the Textract analysis job completes.
+ * Called by textract-polling-worker once it detects job completion and has
+ * already persisted the raw results to document_ocr. Triggers the same
+ * downstream processing (confidence review, income verification, invoice
+ * verification) that previously ran inline in the synchronous poll path.
+ */
+export async function finalizeQueriesOcrResult(params: {
+  applicationDocumentId: number;
+  applicationId: number;
+  docKey: string;
+  ocrRecordId: number;
+  queryResults: QueryResultsV2;
+  blocks: any[];
+}): Promise<void> {
+  const { applicationDocumentId, applicationId, docKey, ocrRecordId, queryResults, blocks } = params;
+  const { products: QProducts } = await import('../queries');
+
+  const INCOME_VERIFICATION_PRODUCTS = ['personal_loan', 'vehicle_finance', 'test_income_verification'];
+
+  // Confidence review check (non-blocking)
+  setImmediate(async () => {
+    try {
+      await checkAndCreateOcrReview(applicationDocumentId, flattenQueryResults(queryResults));
+    } catch (err) {
+      console.error(`[OCR] Failed to create review check for document ${applicationDocumentId}:`, err);
+    }
+  });
+
+  // Income verification for bank_statement
+  if (docKey === 'bank_statement' && applicationId) {
+    setImmediate(async () => {
+      try {
+        const { applications: QApps } = await import('../queries');
+        const productId = await QApps.getApplicationProductIdOnly(applicationId);
+
+        if (!productId) {
+          console.log(`[OCR] Skipping income verification - application ${applicationId} not found`);
+          return;
+        }
+
+        const productRows = await QProducts.getProductKeyById(productId);
+        const productKey = productRows[0]?.key_slug;
+
+        if (!INCOME_VERIFICATION_PRODUCTS.includes(productKey)) {
+          console.log(`[OCR] Skipping income verification for product "${productKey}" (not in allowed list: ${INCOME_VERIFICATION_PRODUCTS.join(', ')})`);
+          return;
+        }
+
+        console.log(`[OCR] Product "${productKey}" requires income verification - proceeding for application ${applicationId}`);
+
+        const { verifyIncomeFromOcrResults } = await import('./incomeVerification');
+        // Pass ALL blocks (TABLE, CELL, WORD) - parser needs them all to extract text
+        await verifyIncomeFromOcrResults(applicationId, ocrRecordId, flattenQueryResults(queryResults), blocks);
+        console.log(`[OCR] Income verification triggered for application ${applicationId}`);
+      } catch (err) {
+        console.error(`[OCR] Income verification failed for application ${applicationId}:`, err);
+      }
+    });
+  }
+
+  // Invoice verification for vehicle_quote (vehicle_finance product only)
+  if (docKey === 'vehicle_quote' && applicationId) {
+    setImmediate(async () => {
+      try {
+        const { applications: QApps } = await import('../queries');
+        const productId = await QApps.getApplicationProductIdOnly(applicationId);
+
+        if (!productId) {
+          console.log(`[OCR] Skipping invoice verification - application ${applicationId} not found`);
+          return;
+        }
+
+        const productRows = await QProducts.getProductKeyById(productId);
+        const productKey = productRows[0]?.key_slug;
+
+        if (productKey !== 'vehicle_finance') {
+          console.log(`[OCR] Skipping invoice verification for product "${productKey}" (only runs for vehicle_finance)`);
+          return;
+        }
+
+        console.log(`[OCR] Triggering invoice verification for application ${applicationId}`);
+
+        const { verifyInvoiceFromOcrResults } = await import('./invoiceVerification');
+        const { mergeInvoiceFields, extractTableCells, extractKvPairs, extractRawLines } = await import('./invoiceOcrExtractor');
+
+        const tableKvPairs = extractTableCells(blocks);
+        const kvPairs = extractKvPairs(blocks);
+        const rawText = extractRawLines(blocks);
+        const enrichedFields = await mergeInvoiceFields(queryResults, tableKvPairs, kvPairs, rawText);
+
+        await verifyInvoiceFromOcrResults(applicationId, ocrRecordId, enrichedFields);
+        console.log(`[OCR] Invoice verification triggered for application ${applicationId}`);
+      } catch (err) {
+        console.error(`[OCR] Invoice verification failed for application ${applicationId}:`, err);
+      }
+    });
+  }
 }
 

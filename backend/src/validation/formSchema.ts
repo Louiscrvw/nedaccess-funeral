@@ -100,6 +100,9 @@ export const textFieldSchema = baseField.extend({
   minLength: z.number().int().nonnegative().optional(),
   maxLength: z.number().int().positive().optional(),
   pattern: z.string().optional(),
+  // Render as a multi-line notes box instead of a single-line input.
+  multiline: z.boolean().optional(),
+  rows: z.number().int().positive().optional(),
 });
 
 export const numericFieldSchema = baseField.extend({

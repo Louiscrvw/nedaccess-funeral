@@ -497,6 +497,9 @@ router.post('/applications/:id/offer/respond', requireAuth, requireRole('agent')
     if (currentStatus === 'OFFER_REJECTED') {
       return res.status(400).json({ error: 'already_decided', message: 'Offer was already rejected' });
     }
+    if (currentStatus === 'OFFER_EXPIRED') {
+      return res.status(400).json({ error: 'offer_expired', message: 'This offer has expired' });
+    }
     if (currentStatus !== 'OFFERED') {
       return res.status(400).json({ error: 'offer_not_available', message: 'Application is not in OFFERED state' });
     }

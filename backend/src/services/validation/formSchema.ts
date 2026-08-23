@@ -59,6 +59,8 @@ export const fieldSchema: z.ZodType<any> = z.object({
   max: z.number().optional(),
   minLength: z.number().int().nonnegative().optional(),
   maxLength: z.number().int().nonnegative().optional(),
+  multiline: z.boolean().optional(),
+  rows: z.number().int().positive().optional(),
   decimals: z.number().int().nonnegative().optional(),
   format: z.enum([
     'email','currency','alphanumeric','phone','date','url','number','integer',

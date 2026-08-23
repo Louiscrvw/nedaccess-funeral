@@ -4,6 +4,10 @@
  * Background worker that polls for completion of async Textract jobs.
  * Checks document_ocr table for records with status='PROCESSING' and job_id,
  * then fetches results from AWS and updates the database.
+ *
+ * Handles all modes: DETECT_TEXT, ANALYZE_DOCUMENT, and QUERIES.
+ * For QUERIES mode, triggers downstream processing (confidence review,
+ * income verification, invoice verification) via finalizeQueriesOcrResult.
  */
 
 import { AppDataSource } from '../config/typeorm.ops';
@@ -13,12 +17,15 @@ import { getTextract } from '../config/aws';
 import { extractQueryAnswers, type QueryResultsV2 } from '../services/textractQueries';
 import { isOcrEnabled } from '../services/featureFlags';
 import { cleanupProcessedDocument, buildS3Reference } from '../services/s3Lifecycle';
+import { finalizeQueriesOcrResult } from '../services/documentOcrService';
+import { getAwsConfig } from '../services/awsConfig';
+import { bounceForFailure } from '../services/incomeVerificationRouting';
 
-// Polling interval in milliseconds (30 seconds)
-const POLL_INTERVAL_MS = 30000;
-
-// Maximum age of PROCESSING jobs to check (24 hours)
-const MAX_JOB_AGE_HOURS = 24;
+// Defaults — overridable at runtime via aws_config DB rows (no restart needed,
+// values are re-read once per polling cycle due to getAwsConfig's 5-min cache).
+const DEFAULT_POLL_INTERVAL_MS = 30000;
+const DEFAULT_MAX_JOB_AGE_HOURS = 24;
+const DEFAULT_POLL_CONCURRENCY = 5;
 
 interface ProcessingJob {
   id: string;
@@ -47,7 +54,8 @@ async function initializeDatabase(): Promise<void> {
  * Fetch all jobs in PROCESSING status with a job_id
  */
 async function getProcessingJobs(): Promise<ProcessingJob[]> {
-  const result = await QDocumentOcr.getProcessingDocumentOcrJobs(MAX_JOB_AGE_HOURS);
+  const maxAgeHours = await getAwsConfig('AWS_TEXTRACT_MAX_JOB_AGE_HOURS', DEFAULT_MAX_JOB_AGE_HOURS);
+  const result = await QDocumentOcr.getProcessingDocumentOcrJobs(maxAgeHours);
   return result as ProcessingJob[];
 }
 
@@ -211,6 +219,41 @@ async function updateJobFailed(job: ProcessingJob, errorMessage: string): Promis
   await QDocumentOcr.updateDocumentOcrJobFailed(Number(job.id), errorMessage);
   
   console.log(`[Textract Polling] ❌ Job ${job.job_id} failed for document ${job.application_document_id}: ${errorMessage}`);
+
+  await bounceOnBankStatementOcrFailure(job, errorMessage);
+}
+
+/**
+ * OCR FAILED on a personal-loan bank statement is a bounce-class failure —
+ * there's no income verification result to classify, so route it as BOUNCE
+ * directly. No-ops for any other doc_key/product.
+ */
+async function bounceOnBankStatementOcrFailure(job: ProcessingJob, errorMessage: string): Promise<void> {
+  if (job.doc_key !== 'bank_statement' || !job.application_id) return;
+
+  try {
+    const applicationId = Number(job.application_id);
+    const { applications: QApplications, products: QProducts } = await import('../queries');
+    const productId = await QApplications.getApplicationProductIdOnly(applicationId);
+    if (!productId) return;
+
+    const productQuery = await QProducts.getProductKeyById(productId);
+    const productKey = productQuery[0]?.key_slug;
+    if (productKey !== 'personal_loan') return;
+
+    const { isAgentInitiatedApplication } = await import('../queries/applications');
+    const isAgentApplication = await isAgentInitiatedApplication(applicationId);
+
+    await bounceForFailure({
+      applicationId,
+      productKey,
+      isAgentApplication,
+      reason: `Bank statement OCR failed: ${errorMessage}`,
+    });
+    console.log(`[Textract Polling] Bounced application ${applicationId} to PENDING_CORRECTION (bank statement OCR failed)`);
+  } catch (err: any) {
+    console.error(`[Textract Polling] Failed to bounce application ${job.application_id} on OCR failure:`, err?.message || err);
+  }
 }
 
 function cleanupS3(job: ProcessingJob): void {
@@ -257,12 +300,20 @@ async function processJob(job: ProcessingJob): Promise<void> {
     
     await updateJobCompleted(job, blocks, queryResults);
     cleanupS3(job);
-    
-    // Note: Income verification is triggered by the synchronous OCR path in documentOcrService.ts
-    // The polling worker only handles jobs that didn't complete within the sync timeout.
-    // We don't trigger income verification here to avoid duplicates - the deduplication check
-    // in incomeVerification.ts handles edge cases where both paths might run.
-    
+
+    // For QUERIES mode, trigger downstream processing (confidence review,
+    // income/invoice verification). All modes now complete via this poller.
+    if (job.textract_mode?.toUpperCase() === 'QUERIES' && queryResults) {
+      await finalizeQueriesOcrResult({
+        applicationDocumentId: Number(job.application_document_id),
+        applicationId: Number(job.application_id),
+        docKey: job.doc_key || '',
+        ocrRecordId: Number(job.id),
+        queryResults,
+        blocks,
+      });
+    }
+
   } catch (error: any) {
     console.error(`[Textract Polling] Error processing job ${job.job_id}:`, error.message);
     
@@ -294,12 +345,19 @@ async function runPollingCycle(): Promise<void> {
     }
     
     console.log(`[Textract Polling] Found ${jobs.length} jobs in PROCESSING status`);
-    
-    for (const job of jobs) {
-      await processJob(job);
-      
-      // Small delay between jobs to avoid rate limiting
-      await new Promise(r => setTimeout(r, 500));
+
+    // Process jobs in concurrent batches to handle burst backlogs (e.g. 100+ submissions).
+    // Batch size is configurable via AWS_TEXTRACT_POLL_CONCURRENCY (default 5).
+    // Keeps within AWS GetDocumentAnalysis TPS quota while still being much faster
+    // than purely sequential processing.
+    const concurrency = await getAwsConfig('AWS_TEXTRACT_POLL_CONCURRENCY', DEFAULT_POLL_CONCURRENCY);
+    for (let i = 0; i < jobs.length; i += concurrency) {
+      const batch = jobs.slice(i, i + concurrency);
+      await Promise.all(batch.map(job => processJob(job)));
+      // Small inter-batch delay to avoid bursting the AWS Get TPS quota
+      if (i + concurrency < jobs.length) {
+        await new Promise(r => setTimeout(r, 500));
+      }
     }
     
   } catch (error: any) {
@@ -312,19 +370,23 @@ async function runPollingCycle(): Promise<void> {
  */
 async function startWorker(): Promise<void> {
   console.log('[Textract Polling] Worker starting...');
-  console.log(`[Textract Polling] Poll interval: ${POLL_INTERVAL_MS}ms`);
-  console.log(`[Textract Polling] Max job age: ${MAX_JOB_AGE_HOURS} hours`);
-  
+
   await initializeDatabase();
-  
+
+  // Read poll interval from DB config at startup (requires restart to change).
+  const pollIntervalMs = await getAwsConfig('AWS_TEXTRACT_POLL_INTERVAL_MS_WORKER', DEFAULT_POLL_INTERVAL_MS);
+  const maxAgeHours = await getAwsConfig('AWS_TEXTRACT_MAX_JOB_AGE_HOURS', DEFAULT_MAX_JOB_AGE_HOURS);
+  const concurrency = await getAwsConfig('AWS_TEXTRACT_POLL_CONCURRENCY', DEFAULT_POLL_CONCURRENCY);
+  console.log(`[Textract Polling] Poll interval: ${pollIntervalMs}ms, max job age: ${maxAgeHours}h, concurrency: ${concurrency}`);
+
   // Run initial poll immediately
   await runPollingCycle();
-  
+
   // Set up interval for subsequent polls
   setInterval(async () => {
     await runPollingCycle();
-  }, POLL_INTERVAL_MS);
-  
+  }, pollIntervalMs);
+
   console.log('[Textract Polling] Worker started and polling for jobs');
 }
 

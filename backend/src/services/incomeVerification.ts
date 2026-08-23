@@ -10,14 +10,21 @@ import { env } from '../config/env';
 import { getIntegrationConfig } from './integrationConfig';
 import { audit } from './audit';
 import {
+  classifyFlags,
+  applyVerificationRouting,
+  bounceForFailure,
+  type ClassifiedFlag,
+} from './incomeVerificationRouting';
+import {
   parseBankStatementForVerification,
   calculateVariance,
   clampVarianceForStorage,
-  calculateCommissionIncome,
   compareNames,
   findNameInRawBlocks,
+  resolveAccountHolder,
   validateStatementPeriod,
   validateStatementRecency,
+  DEFAULT_INCOME_SANITY_CONFIG,
   type MonthlyCredit,
   type BankStatementTransaction,
   type PayCycleConfig,
@@ -27,6 +34,8 @@ import {
 
 export interface IncomeVerificationResult {
   status: 'PASSED' | 'FLAGGED' | 'ERROR';
+  /** Bounce/continue routing outcome — see incomeVerificationRouting.ts. */
+  outcome?: 'CLEAR' | 'CONTINUE_FLAGGED' | 'BOUNCE' | 'ERROR';
   declaredIncome: number;
   extractedAverage: number;
   variancePercent: number;
@@ -243,29 +252,54 @@ function compareAccountNumbers(
  * Counts unique descriptions per month
  * Exported so backfill scripts can reuse the exact matching logic.
  */
+// Outcome tokens: signals that a payment event failed/reversed.
+const UNPAID_OUTCOME_TOKENS = [
+  'unpaid',
+  'unsuccessful',
+  'returned',
+  'return',
+  'dishonoured',
+  'dishonored',
+  'reversed',
+  'reversal',
+  'failed',
+  'bounced',
+  'insufficient funds',
+  'not provided for',
+  'not paid',
+];
+
+// Instrument tokens: signals the payment was a debit-order type instrument.
+const UNPAID_INSTRUMENT_TOKENS = [
+  'debit order',
+  'debit ord',
+  'collection',
+  'endo',
+  ' do ',
+  'stop order',
+  'naedo',
+  'aedo',
+];
+
+/**
+ * Returns true when the description contains at least one outcome token AND
+ * at least one instrument token (case-insensitive substring match).
+ * This is the token-pair matcher that replaces the old literal-pattern list.
+ */
+function isUnpaidDebitOrderDescription(description: string): boolean {
+  const lower = ` ${description.toLowerCase()} `;
+  const hasOutcome = UNPAID_OUTCOME_TOKENS.some(t => lower.includes(t));
+  if (!hasOutcome) return false;
+  return UNPAID_INSTRUMENT_TOKENS.some(t => lower.includes(t));
+}
+
 export function detectUnpaidDebitOrders(transactions: BankStatementTransaction[]): {
   count: number;
   transactions: Array<{ date: Date; description: string; month: string }>;
 } {
-  const unpaidPatterns = [
-    /ENDO collection unsuccessful/i,
-    /unpaid/i,
-    /debit order not provided for/i,
-    /dishono?u?red/i,  // Handles dishonoured/dishonored
-    /failed debit order/i,
-    /unsuccessful collection/i,
-    /return(?:ed)? debit order/i,
-    /bounced/i,
-    /insufficient funds/i,
-    /debit order reversed/i,
-  ];
-
   const unpaidDebits = transactions.filter(t => {
-    // Only check debit transactions
     if (t.type !== 'debit') return false;
-    
-    // Check if description matches any unpaid pattern
-    return unpaidPatterns.some(pattern => pattern.test(t.description));
+    return isUnpaidDebitOrderDescription(t.description);
   });
 
   // Group by month and description (unique per month)
@@ -323,6 +357,7 @@ async function saveVerificationResult(
     unpaidDebitOrderCount: result.unpaidDebitOrders?.count ?? 0,
     unpaidDebitOrders: JSON.stringify(result.unpaidDebitOrders?.transactions ?? []),
     calculationMetadata: result.calculationMetadata ? JSON.stringify(result.calculationMetadata) : null,
+    outcome: result.outcome ?? null,
   };
 
   if (documentOcrId) {
@@ -337,6 +372,30 @@ async function saveVerificationResult(
   
   const insertResult = await QIncomeVerifications.insertIncomeVerification(applicationId, documentOcrId, verificationData);
   return insertResult[0]?.id ?? 0;
+}
+
+/**
+ * Bounce an application after an ERROR-status verification result (no OCR
+ * data, no table data, or an uncaught exception during verification).
+ * These never go through classifyFlags — they short-circuit before any
+ * flags are built — so they're routed as BOUNCE directly here. No-ops when
+ * the application can't be resolved (e.g. "Application not found").
+ */
+async function bounceOnVerificationFailure(applicationId: number, reason: string): Promise<void> {
+  const { applications: QApps } = await import('../queries');
+  const productId = await QApps.getApplicationProductIdOnly(applicationId);
+
+  if (!productId) {
+    console.warn(`[INCOME_VERIFY] Skipping bounce-on-failure routing for app ${applicationId}: application not found`);
+    return;
+  }
+
+  const productQuery = await QProducts.getProductKeyById(productId);
+  const productKey = productQuery[0]?.key_slug || 'personal_loan';
+  const { isAgentInitiatedApplication } = await import('../queries/applications');
+  const isAgentApplication = await isAgentInitiatedApplication(applicationId);
+
+  await bounceForFailure({ applicationId, productKey, isAgentApplication, reason });
 }
 
 /**
@@ -364,13 +423,18 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     };
   }
   
+  // Captured once ocrData is available so the catch block can also reference it
+  let latestDocumentOcrId: number | null = null;
+  let latestIncomeType: string = 'unknown';
+
   try {
     // Get application data
     const appData = await getApplicationData(applicationId);
     if (!appData) {
       console.log(`[INCOME_VERIFY] Application ${applicationId} not found`);
-      return {
-        status: 'ERROR',
+      const errorResult = {
+        status: 'ERROR' as const,
+        outcome: 'ERROR' as const,
         declaredIncome: 0,
         extractedAverage: 0,
         variancePercent: 0,
@@ -380,14 +444,21 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
         flags: ['Application not found'],
         rawTransactions: [],
       };
+      await saveVerificationResult(applicationId, null, errorResult, 'unknown').catch(e =>
+        console.error(`[INCOME_VERIFY] Failed to persist error result for app ${applicationId}:`, e)
+      );
+      return errorResult;
     }
-    
+
+    latestIncomeType = appData.incomeType || 'unknown';
+
     // Get OCR results
     const ocrData = await getBankStatementOcrResults(applicationId);
     if (!ocrData || ocrData.tableBlocks.length === 0) {
       console.log(`[INCOME_VERIFY] No OCR data found for application ${applicationId}`);
-      return {
-        status: 'ERROR',
+      const errorResult = {
+        status: 'ERROR' as const,
+        outcome: 'ERROR' as const,
         declaredIncome: appData.declaredIncome,
         extractedAverage: 0,
         variancePercent: 0,
@@ -397,7 +468,13 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
         flags: ['No OCR data available'],
         rawTransactions: [],
       };
+      await saveVerificationResult(applicationId, ocrData?.documentOcrId ?? null, errorResult, latestIncomeType).catch(e =>
+        console.error(`[INCOME_VERIFY] Failed to persist error result for app ${applicationId}:`, e)
+      );
+      return errorResult;
     }
+
+    latestDocumentOcrId = ocrData.documentOcrId;
     
     // Fetch pay-cycle and outlier thresholds (configurable via system_settings)
     const [
@@ -407,6 +484,7 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       softOutlierPercent,
       hardExcludePercent,
       minMonthsAfterExclusion,
+      unpaidDebitOrderThreshold,
     ] = await Promise.all([
       getIntegrationConfig('income_verification_normal_gap_max_days', env.INCOME_VERIFICATION_NORMAL_GAP_MAX_DAYS),
       getIntegrationConfig('income_verification_missed_income_gap_days', env.INCOME_VERIFICATION_MISSED_INCOME_GAP_DAYS),
@@ -414,6 +492,7 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       getIntegrationConfig('income_verification_soft_outlier_percent', env.INCOME_VERIFICATION_SOFT_OUTLIER_PERCENT),
       getIntegrationConfig('income_verification_hard_exclude_percent', env.INCOME_VERIFICATION_HARD_EXCLUDE_PERCENT),
       getIntegrationConfig('income_verification_min_months_after_exclusion', env.INCOME_VERIFICATION_MIN_MONTHS_AFTER_EXCLUSION),
+      getIntegrationConfig('income_verification_unpaid_debit_order_threshold', env.INCOME_VERIFICATION_UNPAID_DEBIT_ORDER_THRESHOLD),
     ]);
 
     const payCycleConfig: PayCycleConfig = { normalGapMaxDays, missedIncomeGapDays, minCycleGapDays };
@@ -423,7 +502,9 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     // single-series calculateCommissionIncome path regardless of the declared stream count.
     const declaredStreamCount = appData.incomeType === 'salary' ? appData.incomeStreamCount : 1;
 
-    // Parse bank statement
+    // Parse bank statement.  incomeType routes commission earners to
+    // calculateCommissionIncome inside parseBankStatementForVerification so
+    // the stored metadata always reflects the calculation that happened.
     const parsed = parseBankStatementForVerification(
       ocrData.tableBlocks,
       ocrData.bankName,
@@ -431,24 +512,15 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       payCycleConfig,
       outlierConfig,
       declaredStreamCount,
+      { ...DEFAULT_INCOME_SANITY_CONFIG, declaredIncome: appData.declaredIncome },
+      appData.incomeType,
     );
 
     // Determine required months based on income type
     const requiredMonths = appData.incomeType === 'commission' ? 6 : 3;
 
-    // For commission earners: strip highest/lowest month, apply 80% to remainder
-    let effectiveAverage = parsed.averageIncome;
-    let commissionCalcMeta: ReturnType<typeof calculateCommissionIncome> | undefined;
-
-    if (appData.incomeType === 'commission') {
-      commissionCalcMeta = calculateCommissionIncome(parsed.largestCreditsPerMonth);
-      effectiveAverage = commissionCalcMeta.average;
-      console.log(
-        `[INCOME_VERIFY] Commission calc: removed lowest=${commissionCalcMeta.removedLowest?.amount}, ` +
-        `highest=${commissionCalcMeta.removedHighest?.amount}, ` +
-        `adjusted average=${effectiveAverage}`
-      );
-    }
+    // effectiveAverage is already commission-adjusted when incomeType='commission'.
+    const effectiveAverage = parsed.averageIncome;
     
     // Validate statement period
     const periodValidation = validateStatementPeriod(parsed.transactions, requiredMonths);
@@ -456,38 +528,71 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     // Validate statement recency
     const recencyValidation = validateStatementRecency(parsed.transactions);
     
-    // Compare names — with raw-text fallback when the Textract QUERY returned no answer
-    let nameComparison = compareNames(appData.declaredName, ocrData.accountHolder);
-    let resolvedAccountHolder = ocrData.accountHolder;
-    const flags: string[] = [];
+    // Resolve account holder: treats Textract answer as one candidate among
+    // many, filters issuer names, and always checks the header-region LINE blocks.
+    const resolved = resolveAccountHolder({
+      queryAnswer:      ocrData.accountHolder,
+      blocks:           ocrData.tableBlocks,
+      declaredName:     appData.declaredName,
+      detectedBankName: parsed.bankType ?? '',
+    });
+    const nameComparison      = { match: resolved.match, similarity: resolved.similarity };
+    const resolvedAccountHolder = resolved.name;
+    const classifiedFlags: ClassifiedFlag[] = [];
 
-    if (!ocrData.accountHolder && !nameComparison.match) {
-      const fallback = findNameInRawBlocks(ocrData.tableBlocks, appData.declaredName);
-      if (fallback) {
-        nameComparison = { match: true, similarity: fallback.similarity };
-        resolvedAccountHolder = fallback.text;
-        flags.push(`INFO: Name matched via fallback text scan (Textract query returned no answer) - matched "${fallback.text}"`);
-        console.log(`[INCOME_VERIFY] Name fallback matched "${fallback.text}" (similarity=${fallback.similarity}) for app ${applicationId}`);
-      }
+    if (resolved.source === 'header_scan' && resolved.match) {
+      classifiedFlags.push({
+        code: 'name_header_scan_match',
+        class: 'INFO',
+        message:
+          `INFO: Name matched via header scan (Textract query returned "${ocrData.accountHolder || 'nothing'}") ` +
+          `— resolved "${resolved.name}" (similarity=${resolved.similarity})`,
+      });
+      console.log(`[INCOME_VERIFY] Name resolved via header scan "${resolved.name}" for app ${applicationId}`);
+    }
+    if (resolved.rejected.length > 0) {
+      console.log(`[INCOME_VERIFY] Rejected issuer candidates for app ${applicationId}: ${resolved.rejected.join(', ')}`);
     }
 
     if (parsed.partialMonths && parsed.partialMonths.length > 0) {
       const months = parsed.partialMonths.map(m => m.month).join(', ');
-      flags.push(`INFO: Partial month(s) excluded from income average (statement cut mid-month): ${months}`);
+      classifiedFlags.push({
+        code: 'partial_months_excluded',
+        class: 'INFO',
+        message: `INFO: Partial month(s) excluded from income average (statement cut mid-month): ${months}`,
+      });
       console.log(`[INCOME_VERIFY] Partial months excluded for app ${applicationId}: ${months}`);
     }
 
     // Pay-cycle gap flags (INFO-only, non-blocking)
     for (const gapFlag of parsed.gapFlags) {
-      flags.push(gapFlag);
+      classifiedFlags.push({ code: 'pay_cycle_gap', class: 'INFO', message: gapFlag });
     }
 
     // Bonus/outlier exclusion flags — salaried applicants only
     // (commission earners already strip highest/lowest via calculateCommissionIncome)
     if (appData.incomeType !== 'commission') {
       for (const bonusFlag of parsed.bonusExclusionFlags) {
-        flags.push(bonusFlag);
+        classifiedFlags.push({ code: 'bonus_exclusion', class: 'INFO', message: bonusFlag });
       }
+    }
+
+    // Non-INFO by design: an impossible credit means the statement was mis-parsed,
+    // so the application must be reviewed rather than passed on the remainder — but it
+    // can still proceed to RPA/credit flagged rather than bouncing back to the client.
+    for (const parseQualityFlag of parsed.parseQualityFlags) {
+      classifiedFlags.push({ code: 'parse_quality', class: 'CONTINUE', message: parseQualityFlag });
+    }
+
+    // Bank layout could not be identified — parsed using the generic fallback layout.
+    // Continue-class: the parse may be less reliable, but there's nothing for the
+    // client to correct, so it flows on to RPA/credit rather than bouncing.
+    if (parsed.bankType === 'generic') {
+      classifiedFlags.push({
+        code: 'generic_bank_parse',
+        class: 'CONTINUE',
+        message: 'Statement bank layout not recognized — parsed using generic fallback layout',
+      });
     }
 
     // Compare account numbers
@@ -498,51 +603,78 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     const { value: storableVariance, wasClamped } = clampVarianceForStorage(variance);
 
     if (!periodValidation.valid && periodValidation.message) {
-      flags.push(periodValidation.message);
+      classifiedFlags.push({ code: 'period_too_short', class: 'BOUNCE', message: periodValidation.message });
     }
     
     if (!recencyValidation.valid && recencyValidation.message) {
-      flags.push(recencyValidation.message);
+      classifiedFlags.push({ code: 'period_too_old', class: 'BOUNCE', message: recencyValidation.message });
     }
     
     if (!nameComparison.match) {
-      flags.push(`Name mismatch: declared "${appData.declaredName}" vs statement "${ocrData.accountHolder}"`);
+      classifiedFlags.push({
+        code: 'name_mismatch',
+        class: 'CONTINUE',
+        message: `Name mismatch: declared "${appData.declaredName}" vs statement "${resolvedAccountHolder || ocrData.accountHolder || '(none)'}"`,
+      });
     }
     
     if (!accountComparison.match && accountComparison.message) {
-      flags.push(accountComparison.message);
+      classifiedFlags.push({ code: 'account_mismatch', class: 'CONTINUE', message: accountComparison.message });
     }
 
     if (wasClamped) {
-      flags.push('Extracted income variance exceeds displayable range (likely a parsing/data issue) - review raw statement manually');
+      classifiedFlags.push({
+        code: 'variance_clamped',
+        class: 'CONTINUE',
+        message: 'Extracted income variance exceeds displayable range (likely a parsing/data issue) - review raw statement manually',
+      });
       console.warn(`[INCOME_VERIFY] variance_percent clamped for app ${applicationId}: raw=${variance}`);
     }
     
     const tolerancePercent = await getIntegrationConfig('income_verification_tolerance_percent', env.INCOME_VERIFICATION_TOLERANCE_PERCENT) as number;
-    if (variance > tolerancePercent) {
+    const bounceVariancePercent = await getIntegrationConfig('income_verification_bounce_variance_percent', env.INCOME_VERIFICATION_BOUNCE_VARIANCE_PERCENT) as number;
+    if (variance > bounceVariancePercent) {
       const calcNote = appData.incomeType === 'commission' ? ' (commission: stripped highest/lowest, 80% applied)' : '';
-      flags.push(`Income variance ${variance.toFixed(1)}% exceeds tolerance ${tolerancePercent}%${calcNote}`);
+      classifiedFlags.push({
+        code: 'variance_exceeds_bounce_threshold',
+        class: 'BOUNCE',
+        message: `Income variance ${variance.toFixed(1)}% exceeds bounce threshold ${bounceVariancePercent}%${calcNote}`,
+      });
+    } else if (variance > tolerancePercent) {
+      const calcNote = appData.incomeType === 'commission' ? ' (commission: stripped highest/lowest, 80% applied)' : '';
+      classifiedFlags.push({
+        code: 'variance_exceeds_tolerance',
+        class: 'CONTINUE',
+        message: `Income variance ${variance.toFixed(1)}% exceeds tolerance ${tolerancePercent}%${calcNote}`,
+      });
     }
     
     if (parsed.largestCreditsPerMonth.length === 0) {
-      flags.push('No credit transactions found in statement');
+      classifiedFlags.push({
+        code: parsed.bankType === 'generic' ? 'no_credits_generic_bank' : 'no_credits_known_bank',
+        class: parsed.bankType === 'generic' ? 'CONTINUE' : 'BOUNCE',
+        message: 'No credit transactions found in statement',
+      });
     }
     
     // Check for unpaid debit orders
     const unpaidDebitCheck = detectUnpaidDebitOrders(parsed.transactions);
-    if (unpaidDebitCheck.count > 3) {
-      flags.push(`${unpaidDebitCheck.count} unpaid/dishonored debit orders detected (max allowed: 3)`);
+    if (unpaidDebitCheck.count >= unpaidDebitOrderThreshold) {
+      classifiedFlags.push({
+        code: 'unpaid_debit_orders',
+        class: 'CONTINUE',
+        message: `${unpaidDebitCheck.count} unpaid/dishonored debit orders detected (flag threshold: ${unpaidDebitOrderThreshold})`,
+      });
       console.log(`[INCOME_VERIFY] Unpaid debit orders:`, unpaidDebitCheck.transactions);
     }
     
-    // INFO:-prefixed entries are informational only and do not affect status
-    let status: 'PASSED' | 'FLAGGED' | 'ERROR' = 'PASSED';
-    if (flags.some(f => !f.startsWith('INFO:'))) {
-      status = 'FLAGGED';
-    }
+    const flags: string[] = classifiedFlags.map(f => f.message);
+    const { outcome } = classifyFlags(classifiedFlags);
+    const status: 'PASSED' | 'FLAGGED' | 'ERROR' = outcome === 'CLEAR' ? 'PASSED' : 'FLAGGED';
     
     const result: any = {
       status,
+      outcome,
       declaredIncome: appData.declaredIncome,
       extractedAverage: Math.round(effectiveAverage * 100) / 100,
       variancePercent: storableVariance,
@@ -560,9 +692,6 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       unpaidDebitOrders: unpaidDebitCheck,
       calculationMetadata: parsed.calculationMetadata,
     };
-    if (commissionCalcMeta) {
-      result.commissionCalc = commissionCalcMeta;
-    }
     
     // Save to database
     const verificationId = await saveVerificationResult(
@@ -572,7 +701,7 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       appData.incomeType
     );
     
-    console.log(`[INCOME_VERIFY] Completed for application ${applicationId}: ${status}, variance=${variance.toFixed(1)}%, verificationId=${verificationId}`);
+    console.log(`[INCOME_VERIFY] Completed for application ${applicationId}: ${status}/${outcome}, variance=${variance.toFixed(1)}%, verificationId=${verificationId}`);
     
     // Audit log
     await audit({
@@ -616,9 +745,9 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
     
   } catch (error: any) {
     console.error(`[INCOME_VERIFY] Error for application ${applicationId}:`, error);
-    
-    return {
-      status: 'ERROR',
+    const errorResult = {
+      status: 'ERROR' as const,
+      outcome: 'ERROR' as const,
       declaredIncome: 0,
       extractedAverage: 0,
       variancePercent: 0,
@@ -628,6 +757,10 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       flags: [`Verification error: ${error.message}`],
       rawTransactions: [],
     };
+    await saveVerificationResult(applicationId, latestDocumentOcrId, errorResult, latestIncomeType).catch(e =>
+      console.error(`[INCOME_VERIFY] Failed to persist error result for app ${applicationId}:`, e)
+    );
+    return errorResult;
   }
 }
 
@@ -660,13 +793,16 @@ export async function verifyIncomeFromOcrResults(
     };
   }
   
+  let latestIncomeType2: string = 'unknown';
+
   try {
     // Get application data
     const appData = await getApplicationData(applicationId);
     if (!appData) {
       console.log(`[INCOME_VERIFY] Application ${applicationId} not found`);
-      return {
-        status: 'ERROR',
+      const errorResult = {
+        status: 'ERROR' as const,
+        outcome: 'ERROR' as const,
         declaredIncome: 0,
         extractedAverage: 0,
         variancePercent: 0,
@@ -676,8 +812,14 @@ export async function verifyIncomeFromOcrResults(
         flags: ['Application not found'],
         rawTransactions: [],
       };
+      await saveVerificationResult(applicationId, documentOcrId, errorResult, 'unknown').catch(e =>
+        console.error(`[INCOME_VERIFY] Failed to persist error result for app ${applicationId}:`, e)
+      );
+      return errorResult;
     }
-    
+
+    latestIncomeType2 = appData.incomeType || 'unknown';
+
     // Extract data from query results
     const bankName = queryResults.bank_name?.text || '';
     const accountHolder = queryResults.account_holder?.text || '';
@@ -685,8 +827,9 @@ export async function verifyIncomeFromOcrResults(
     
     if (tableBlocks.length === 0) {
       console.log(`[INCOME_VERIFY] No table blocks found for application ${applicationId}`);
-      return {
-        status: 'ERROR',
+      const errorResult = {
+        status: 'ERROR' as const,
+        outcome: 'ERROR' as const,
         declaredIncome: appData.declaredIncome,
         extractedAverage: 0,
         variancePercent: 0,
@@ -696,6 +839,13 @@ export async function verifyIncomeFromOcrResults(
         flags: ['No table data available for parsing'],
         rawTransactions: [],
       };
+      await saveVerificationResult(applicationId, documentOcrId, errorResult, latestIncomeType2).catch(e =>
+        console.error(`[INCOME_VERIFY] Failed to persist error result for app ${applicationId}:`, e)
+      );
+      await bounceOnVerificationFailure(applicationId, 'No table data available for parsing').catch(e =>
+        console.error(`[INCOME_VERIFY] Bounce-on-failure routing failed for app ${applicationId}:`, e)
+      );
+      return errorResult;
     }
     
     // Fetch pay-cycle and outlier thresholds (configurable via system_settings)
@@ -706,6 +856,7 @@ export async function verifyIncomeFromOcrResults(
       softOutlierPercent2,
       hardExcludePercent2,
       minMonthsAfterExclusion2,
+      unpaidDebitOrderThreshold2,
     ] = await Promise.all([
       getIntegrationConfig('income_verification_normal_gap_max_days', env.INCOME_VERIFICATION_NORMAL_GAP_MAX_DAYS),
       getIntegrationConfig('income_verification_missed_income_gap_days', env.INCOME_VERIFICATION_MISSED_INCOME_GAP_DAYS),
@@ -713,6 +864,7 @@ export async function verifyIncomeFromOcrResults(
       getIntegrationConfig('income_verification_soft_outlier_percent', env.INCOME_VERIFICATION_SOFT_OUTLIER_PERCENT),
       getIntegrationConfig('income_verification_hard_exclude_percent', env.INCOME_VERIFICATION_HARD_EXCLUDE_PERCENT),
       getIntegrationConfig('income_verification_min_months_after_exclusion', env.INCOME_VERIFICATION_MIN_MONTHS_AFTER_EXCLUSION),
+      getIntegrationConfig('income_verification_unpaid_debit_order_threshold', env.INCOME_VERIFICATION_UNPAID_DEBIT_ORDER_THRESHOLD),
     ]);
 
     const payCycleConfig2: PayCycleConfig = { normalGapMaxDays: normalGapMaxDays2, missedIncomeGapDays: missedIncomeGapDays2, minCycleGapDays: minCycleGapDays2 };
@@ -722,25 +874,27 @@ export async function verifyIncomeFromOcrResults(
     // single-series calculateCommissionIncome path regardless of the declared stream count.
     const declaredStreamCount2 = appData.incomeType === 'salary' ? appData.incomeStreamCount : 1;
 
-    // Parse bank statement using the table blocks
-    const parsed = parseBankStatementForVerification(tableBlocks, bankName, queryResults, payCycleConfig2, outlierConfig2, declaredStreamCount2);
+    // Parse bank statement using the table blocks.
+    // incomeType routes commission earners to calculateCommissionIncome inside
+    // parseBankStatementForVerification so the stored metadata always reflects
+    // the calculation that actually happened.
+    const parsed = parseBankStatementForVerification(
+      tableBlocks,
+      bankName,
+      queryResults,
+      payCycleConfig2,
+      outlierConfig2,
+      declaredStreamCount2,
+      { ...DEFAULT_INCOME_SANITY_CONFIG, declaredIncome: appData.declaredIncome },
+      appData.incomeType,
+    );
     
     // Determine required months based on income type
     const requiredMonths = appData.incomeType === 'commission' ? 6 : 3;
 
-    // For commission earners: strip highest/lowest month, apply 80% to remainder
-    let effectiveAverage = parsed.averageIncome;
-    let commissionCalcMeta: ReturnType<typeof calculateCommissionIncome> | undefined;
-
-    if (appData.incomeType === 'commission') {
-      commissionCalcMeta = calculateCommissionIncome(parsed.largestCreditsPerMonth);
-      effectiveAverage = commissionCalcMeta.average;
-      console.log(
-        `[INCOME_VERIFY] Commission calc: removed lowest=${commissionCalcMeta.removedLowest?.amount}, ` +
-        `highest=${commissionCalcMeta.removedHighest?.amount}, ` +
-        `adjusted average=${effectiveAverage}`
-      );
-    }
+    // effectiveAverage is already commission-adjusted when incomeType='commission'
+    // (calculateCommissionIncome ran inside parseBankStatementForVerification).
+    const effectiveAverage = parsed.averageIncome;
     
     // Validate statement period
     const periodValidation = validateStatementPeriod(parsed.transactions, requiredMonths);
@@ -748,38 +902,71 @@ export async function verifyIncomeFromOcrResults(
     // Validate statement recency
     const recencyValidation = validateStatementRecency(parsed.transactions);
     
-    // Compare names — with raw-text fallback when the Textract QUERY returned no answer
-    let nameComparison = compareNames(appData.declaredName, accountHolder);
-    let resolvedAccountHolder = accountHolder;
-    const flags: string[] = [];
+    // Resolve account holder: treats Textract answer as one candidate among
+    // many, filters issuer names, and always checks the header-region LINE blocks.
+    const resolved2 = resolveAccountHolder({
+      queryAnswer:      accountHolder,
+      blocks:           tableBlocks,
+      declaredName:     appData.declaredName,
+      detectedBankName: parsed.bankType ?? '',
+    });
+    const nameComparison        = { match: resolved2.match, similarity: resolved2.similarity };
+    const resolvedAccountHolder = resolved2.name;
+    const classifiedFlags: ClassifiedFlag[] = [];
 
-    if (!accountHolder && !nameComparison.match) {
-      const fallback = findNameInRawBlocks(tableBlocks, appData.declaredName);
-      if (fallback) {
-        nameComparison = { match: true, similarity: fallback.similarity };
-        resolvedAccountHolder = fallback.text;
-        flags.push(`INFO: Name matched via fallback text scan (Textract query returned no answer) - matched "${fallback.text}"`);
-        console.log(`[INCOME_VERIFY] Name fallback matched "${fallback.text}" (similarity=${fallback.similarity}) for app ${applicationId}`);
-      }
+    if (resolved2.source === 'header_scan' && resolved2.match) {
+      classifiedFlags.push({
+        code: 'name_header_scan_match',
+        class: 'INFO',
+        message:
+          `INFO: Name matched via header scan (Textract query returned "${accountHolder || 'nothing'}") ` +
+          `— resolved "${resolved2.name}" (similarity=${resolved2.similarity})`,
+      });
+      console.log(`[INCOME_VERIFY] Name resolved via header scan "${resolved2.name}" for app ${applicationId}`);
+    }
+    if (resolved2.rejected.length > 0) {
+      console.log(`[INCOME_VERIFY] Rejected issuer candidates for app ${applicationId}: ${resolved2.rejected.join(', ')}`);
     }
 
     if (parsed.partialMonths && parsed.partialMonths.length > 0) {
       const months = parsed.partialMonths.map(m => m.month).join(', ');
-      flags.push(`INFO: Partial month(s) excluded from income average (statement cut mid-month): ${months}`);
+      classifiedFlags.push({
+        code: 'partial_months_excluded',
+        class: 'INFO',
+        message: `INFO: Partial month(s) excluded from income average (statement cut mid-month): ${months}`,
+      });
       console.log(`[INCOME_VERIFY] Partial months excluded for app ${applicationId}: ${months}`);
     }
 
     // Pay-cycle gap flags (INFO-only, non-blocking)
     for (const gapFlag of parsed.gapFlags) {
-      flags.push(gapFlag);
+      classifiedFlags.push({ code: 'pay_cycle_gap', class: 'INFO', message: gapFlag });
     }
 
     // Bonus/outlier exclusion flags — salaried applicants only
     // (commission earners already strip highest/lowest via calculateCommissionIncome)
     if (appData.incomeType !== 'commission') {
       for (const bonusFlag of parsed.bonusExclusionFlags) {
-        flags.push(bonusFlag);
+        classifiedFlags.push({ code: 'bonus_exclusion', class: 'INFO', message: bonusFlag });
       }
+    }
+
+    // Non-INFO by design: an impossible credit means the statement was mis-parsed,
+    // so the application must be reviewed rather than passed on the remainder — but it
+    // can still proceed to RPA/credit flagged rather than bouncing back to the client.
+    for (const parseQualityFlag of parsed.parseQualityFlags) {
+      classifiedFlags.push({ code: 'parse_quality', class: 'CONTINUE', message: parseQualityFlag });
+    }
+
+    // Bank layout could not be identified — parsed using the generic fallback layout.
+    // Continue-class: the parse may be less reliable, but there's nothing for the
+    // client to correct, so it flows on to RPA/credit rather than bouncing.
+    if (parsed.bankType === 'generic') {
+      classifiedFlags.push({
+        code: 'generic_bank_parse',
+        class: 'CONTINUE',
+        message: 'Statement bank layout not recognized — parsed using generic fallback layout',
+      });
     }
 
     // Compare account numbers
@@ -790,53 +977,80 @@ export async function verifyIncomeFromOcrResults(
     const { value: storableVariance, wasClamped } = clampVarianceForStorage(variance);
 
     if (!periodValidation.valid && periodValidation.message) {
-      flags.push(periodValidation.message);
+      classifiedFlags.push({ code: 'period_too_short', class: 'BOUNCE', message: periodValidation.message });
     }
     
     if (!recencyValidation.valid && recencyValidation.message) {
-      flags.push(recencyValidation.message);
+      classifiedFlags.push({ code: 'period_too_old', class: 'BOUNCE', message: recencyValidation.message });
     }
     
     if (!nameComparison.match) {
-      flags.push(`Name mismatch: declared "${appData.declaredName}" vs statement "${accountHolder}"`);
+      classifiedFlags.push({
+        code: 'name_mismatch',
+        class: 'CONTINUE',
+        message: `Name mismatch: declared "${appData.declaredName}" vs statement "${resolvedAccountHolder || accountHolder || '(none)'}"`,
+      });
     }
     
     if (!accountComparison.match && accountComparison.message) {
-      flags.push(accountComparison.message);
+      classifiedFlags.push({ code: 'account_mismatch', class: 'CONTINUE', message: accountComparison.message });
     }
 
     if (wasClamped) {
-      flags.push('Extracted income variance exceeds displayable range (likely a parsing/data issue) - review raw statement manually');
+      classifiedFlags.push({
+        code: 'variance_clamped',
+        class: 'CONTINUE',
+        message: 'Extracted income variance exceeds displayable range (likely a parsing/data issue) - review raw statement manually',
+      });
       console.warn(`[INCOME_VERIFY] variance_percent clamped for app ${applicationId}: raw=${variance}`);
     }
     
     const tolerancePercent = await getIntegrationConfig('income_verification_tolerance_percent', env.INCOME_VERIFICATION_TOLERANCE_PERCENT) as number;
-    if (variance > tolerancePercent) {
+    const bounceVariancePercent2 = await getIntegrationConfig('income_verification_bounce_variance_percent', env.INCOME_VERIFICATION_BOUNCE_VARIANCE_PERCENT) as number;
+    if (variance > bounceVariancePercent2) {
       const calcNote = appData.incomeType === 'commission' ? ' (commission: stripped highest/lowest, 80% applied)' : '';
-      flags.push(`Income variance ${variance.toFixed(1)}% exceeds tolerance ${tolerancePercent}%${calcNote}`);
+      classifiedFlags.push({
+        code: 'variance_exceeds_bounce_threshold',
+        class: 'BOUNCE',
+        message: `Income variance ${variance.toFixed(1)}% exceeds bounce threshold ${bounceVariancePercent2}%${calcNote}`,
+      });
+    } else if (variance > tolerancePercent) {
+      const calcNote = appData.incomeType === 'commission' ? ' (commission: stripped highest/lowest, 80% applied)' : '';
+      classifiedFlags.push({
+        code: 'variance_exceeds_tolerance',
+        class: 'CONTINUE',
+        message: `Income variance ${variance.toFixed(1)}% exceeds tolerance ${tolerancePercent}%${calcNote}`,
+      });
     }
     
     if (parsed.largestCreditsPerMonth.length === 0) {
-      flags.push('No credit transactions found in statement');
+      classifiedFlags.push({
+        code: parsed.bankType === 'generic' ? 'no_credits_generic_bank' : 'no_credits_known_bank',
+        class: parsed.bankType === 'generic' ? 'CONTINUE' : 'BOUNCE',
+        message: 'No credit transactions found in statement',
+      });
     }
     
     // Check for unpaid debit orders
     const unpaidDebitCheck = detectUnpaidDebitOrders(parsed.transactions);
-    if (unpaidDebitCheck.count > 3) {
-      flags.push(`${unpaidDebitCheck.count} unpaid/dishonored debit orders detected (max allowed: 3)`);
+    if (unpaidDebitCheck.count >= unpaidDebitOrderThreshold2) {
+      classifiedFlags.push({
+        code: 'unpaid_debit_orders',
+        class: 'CONTINUE',
+        message: `${unpaidDebitCheck.count} unpaid/dishonored debit orders detected (flag threshold: ${unpaidDebitOrderThreshold2})`,
+      });
       console.log(`[INCOME_VERIFY] Unpaid debit orders:`, unpaidDebitCheck.transactions);
     }
     
-    // INFO:-prefixed entries are informational only and do not affect status
-    let status: 'PASSED' | 'FLAGGED' | 'ERROR' = 'PASSED';
-    if (flags.some(f => !f.startsWith('INFO:'))) {
-      status = 'FLAGGED';
-    }
+    const flags: string[] = classifiedFlags.map(f => f.message);
+    const { outcome, continueReasons } = classifyFlags(classifiedFlags);
+    const status: 'PASSED' | 'FLAGGED' | 'ERROR' = outcome === 'CLEAR' ? 'PASSED' : 'FLAGGED';
     
     console.log(`[INCOME_VERIFY] Creating result with ${tableBlocks.length} table blocks and ${parsed.transactions.length} transactions`);
     
     const result: any = {
       status,
+      outcome,
       declaredIncome: appData.declaredIncome,
       extractedAverage: Math.round(effectiveAverage * 100) / 100,
       variancePercent: storableVariance,
@@ -854,9 +1068,6 @@ export async function verifyIncomeFromOcrResults(
       unpaidDebitOrders: unpaidDebitCheck,
       calculationMetadata: parsed.calculationMetadata,
     };
-    if (commissionCalcMeta) {
-      result.commissionCalc = commissionCalcMeta;
-    }
     
     console.log(`[INCOME_VERIFY] Result object has rawTableBlocks:`, !!result.rawTableBlocks, 'length:', result.rawTableBlocks?.length);
     
@@ -868,7 +1079,7 @@ export async function verifyIncomeFromOcrResults(
       appData.incomeType
     );
     
-    console.log(`[INCOME_VERIFY] Completed for application ${applicationId}: ${status}, variance=${variance.toFixed(1)}%, verificationId=${verificationId}`);
+    console.log(`[INCOME_VERIFY] Completed for application ${applicationId}: ${status}/${outcome}, variance=${variance.toFixed(1)}%, verificationId=${verificationId}`);
     
     // Audit log
     await audit({
@@ -915,10 +1126,7 @@ export async function verifyIncomeFromOcrResults(
       }
     });
 
-    if (status === 'FLAGGED') {
-
-      // Determine product key — some products are flag-only and must not be pushed back
-      const { transitionWorkflow } = await import('./workflow');
+    if (outcome === 'BOUNCE' || outcome === 'CONTINUE_FLAGGED') {
       const { applications: QApps } = await import('../queries');
 
       const productId = await QApps.getApplicationProductIdOnly(applicationId);
@@ -926,76 +1134,28 @@ export async function verifyIncomeFromOcrResults(
         ? await QProducts.getProductKeyById(productId)
         : [];
       const productKey = productQuery[0]?.key_slug || 'personal_loan';
+      const isAgentApp = await import('../queries/applications').then(m => m.isAgentInitiatedApplication(applicationId));
 
-      // Products that should NOT be pushed to PENDING_CORRECTION on income verification flags
-      // (ops team reviews these manually via the verifications panel)
-      const FLAG_ONLY_PRODUCTS = ['vehicle_finance'];
-
-      if (FLAG_ONLY_PRODUCTS.includes(productKey)) {
-        console.log(
-          `[INCOME_VERIFY] Application ${applicationId} (${productKey}) income flagged with ${flags.length} issue(s) — flag-only product, no status change`
-        );
-      } else {
-        // Pre-check the corrections limit so that hitting it doesn't surface
-        // as an error in the income verification flow — the verification
-        // record itself must still save (FLAGGED) so ops can review it.
-        const { getIntegrationConfig } = await import('./integrationConfig');
-        const limitRaw = await getIntegrationConfig('max_correction_cycles', 3);
-        const limit = Number.isFinite(Number(limitRaw)) && Number(limitRaw) > 0 ? Number(limitRaw) : 3;
-        const count = await QApps.getCorrectionCount(applicationId);
-
-        if (count >= limit) {
-          console.warn(
-            `[INCOME_VERIFY] Application ${applicationId} already at corrections limit (${count}/${limit}) — flag recorded, no PENDING_CORRECTION transition`
-          );
-        } else {
-          console.log(`[INCOME_VERIFY] Application ${applicationId} flagged with ${flags.length} issues - transitioning to PENDING_CORRECTION`);
-
-          try {
-            await transitionWorkflow({
-              productKey,
-              applicationId,
-              actorId: 'system',
-              actorRoles: ['admin', 'ops'],
-              action: 'flag_for_correction'
-            });
-            console.log(`[INCOME_VERIFY] Application ${applicationId} successfully transitioned to PENDING_CORRECTION`);
-          } catch (transitionErr) {
-            console.error(`[INCOME_VERIFY] Failed to transition application ${applicationId} to PENDING_CORRECTION:`, transitionErr);
-          }
-        }
-      }
-      
-      // Send notification email to agent or user
-      try {
-        const { sendIncomeVerificationFlaggedEmail } = await import('./emailTemplates');
-        const { isAgentInitiatedApplication } = await import('../queries/applications');
-        
-        const isAgentApp = await isAgentInitiatedApplication(applicationId);
-        
-        await sendIncomeVerificationFlaggedEmail({
-          applicationId,
-          isAgentApplication: isAgentApp,
-          flags,
-          declaredIncome: appData.declaredIncome,
-          extractedAverage: Math.round(parsed.averageIncome * 100) / 100,
-          variancePercent: variance
-        });
-        
-        console.log(`[INCOME_VERIFY] Notification email sent for application ${applicationId}`);
-      } catch (emailErr) {
-        console.error(`[INCOME_VERIFY] Failed to send notification email for application ${applicationId}:`, emailErr);
-        // Don't throw - email failure shouldn't block the verification
-      }
+      await applyVerificationRouting({
+        applicationId,
+        productKey,
+        outcome,
+        allFlags: flags,
+        continueFlags: continueReasons,
+        isAgentApplication: isAgentApp,
+        declaredIncome: appData.declaredIncome,
+        extractedAverage: Math.round(parsed.averageIncome * 100) / 100,
+        variancePercent: variance,
+      });
     }
     
     return result;
     
   } catch (error: any) {
     console.error(`[INCOME_VERIFY] Error for application ${applicationId}:`, error);
-    
-    return {
-      status: 'ERROR',
+    const errorResult = {
+      status: 'ERROR' as const,
+      outcome: 'ERROR' as const,
       declaredIncome: 0,
       extractedAverage: 0,
       variancePercent: 0,
@@ -1005,6 +1165,13 @@ export async function verifyIncomeFromOcrResults(
       flags: [`Verification error: ${error.message}`],
       rawTransactions: [],
     };
+    await saveVerificationResult(applicationId, documentOcrId, errorResult, latestIncomeType2).catch(e =>
+      console.error(`[INCOME_VERIFY] Failed to persist error result for app ${applicationId}:`, e)
+    );
+    await bounceOnVerificationFailure(applicationId, `Verification error: ${error.message}`).catch(e =>
+      console.error(`[INCOME_VERIFY] Bounce-on-failure routing failed for app ${applicationId}:`, e)
+    );
+    return errorResult;
   }
 }
 

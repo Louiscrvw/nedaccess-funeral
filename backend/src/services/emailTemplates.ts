@@ -773,6 +773,50 @@ export async function renderOfferDeclined(data: OfferDeclinedData): Promise<{ su
   };
 }
 
+export interface OfferExpiredData {
+  email: string;
+  applicationId: number;
+  productName: string;
+  frontendUrl?: string;
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderOfferExpired(data: OfferExpiredData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('offer-expired-content');
+  const html = template({
+    applicationId: data.applicationId,
+    productName: data.productName,
+    frontendUrl: data.frontendUrl || 'https://nedaccess.today-ww.net',
+    emailType: data.emailType || 'OFFER EXPIRED',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+  });
+  return {
+    subject: `Offer Expired - ${data.productName} (#${data.applicationId})`,
+    html,
+    text: `Your loan offer for ${data.productName} application (ID: ${data.applicationId}) has expired and this application is now closed. You may submit a new application if you still require the loan.`,
+  };
+}
+
+export async function renderOfferExpiredAgent(data: OfferExpiredData): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('offer-expired-agent-content');
+  const html = template({
+    applicationId: data.applicationId,
+    productName: data.productName,
+    frontendUrl: data.frontendUrl || 'https://nedaccess.today-ww.net',
+    emailType: data.emailType || 'OFFER EXPIRED',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+  });
+  return {
+    subject: `Offer Expired (Agent) - ${data.productName} (#${data.applicationId})`,
+    html,
+    text: `A personal loan offer on application (ID: ${data.applicationId}) has expired. The client should submit a new application if they still require the loan.`,
+  };
+}
+
 type ApplicationProcessingData = {
   email: string;
   applicationId: number;
@@ -866,6 +910,46 @@ export async function sendIncomeVerificationFlaggedEmail(params: {
 
   console.log(`[EMAIL] Income verification flagged email sent to ${recipientEmail} for application ${applicationId}`);
 }
+// ============================================================================
+// Income verification passthrough (continue-class FYI to agent)
+// ============================================================================
+
+export interface IncomeVerificationPassthroughData {
+  recipientName: string;
+  applicationId: number;
+  /** Continue-class flag messages, already filtered (no INFO). */
+  flags: string[];
+  emailType?: string;
+  brandName?: string;
+  footerText?: string;
+}
+
+export async function renderIncomeVerificationPassthrough(
+  data: IncomeVerificationPassthroughData
+): Promise<{ subject: string; html: string; text: string }> {
+  const template = loadTemplate('income-verification-flagged-passthrough-content');
+  const flagsList = data.flags.map(f => `- ${f}`).join('\n');
+
+  const html = template({
+    recipientName: data.recipientName,
+    applicationId: data.applicationId,
+    flagsList: flagsList || '',
+    emailType: data.emailType || 'INCOME VERIFICATION',
+    brandName: data.brandName || 'NedAccess',
+    footerText: data.footerText || 'Powered by Nedbank Namibia',
+  });
+
+  const flagsText = data.flags.length > 0 ? `\n\nObservations recorded:\n${flagsList}` : '';
+  const text = `Income Verification Complete — No Action Needed\n\nDear ${data.recipientName},\n\nApplication #${data.applicationId} has passed automated income verification with some observations. The application will continue to credit review and no action is required from you.${flagsText}\n\nThe credit team will have access to these observations.`;
+
+  return {
+    subject: `Income Verification Complete — Application #${data.applicationId}`,
+    html,
+    text,
+  };
+}
+
+
 export async function renderDataExportReady(data: DataExportReadyData): Promise<{ subject: string; html: string; text: string }> {
   const template = loadTemplate('data-export-ready-content');
   const html = template({
@@ -1087,6 +1171,11 @@ export interface CreditTeamNotificationData {
   productName: string;
   cdeDecision?: string;
   cdeRecommendedAmount?: number;
+  nedbankReferenceNumber?: string;
+  agentName?: string;
+  agentBranch?: string;
+  /** Continue-class income verification flags (no INFO) — informational only, application was not bounced. */
+  incomeVerificationFlags?: string[];
   frontendUrl?: string;
   emailType?: string;
   brandName?: string;
@@ -1100,6 +1189,7 @@ export async function renderCreditTeamNotification(data: CreditTeamNotificationD
   const cdeRecommendedAmountFormatted = data.cdeRecommendedAmount !== undefined
     ? formatNad(data.cdeRecommendedAmount)
     : '';
+  const nedbankReferenceNumber = data.nedbankReferenceNumber ?? '';
 
   const html = template({
     applicationId: data.applicationId,
@@ -1108,6 +1198,10 @@ export async function renderCreditTeamNotification(data: CreditTeamNotificationD
     productName: data.productName,
     cdeDecision: data.cdeDecision,
     cdeRecommendedAmountFormatted,
+    nedbankReferenceNumber,
+    agentName: data.agentName,
+    agentBranch: data.agentBranch,
+    incomeVerificationFlags: data.incomeVerificationFlags,
     frontendUrl,
     emailType: data.emailType || 'CREDIT TEAM NOTIFICATION',
     brandName: data.brandName || 'NedAccess Credit Team',
@@ -1118,10 +1212,24 @@ export async function renderCreditTeamNotification(data: CreditTeamNotificationD
     ? `\n\nAutomated Decision Engine:\n- Decision: ${data.cdeDecision}${cdeRecommendedAmountFormatted ? `\n- Recommended Amount: ${cdeRecommendedAmountFormatted}` : ''}`
     : '';
 
-  const text = `Application #${data.applicationId} requires credit team review.\n\nProduct: ${data.productName}\nClient: ${data.clientName}\nRequested Amount: ${requestedAmountFormatted}${cdeLine}\n\nReview at: ${frontendUrl}/admin/applications/${data.applicationId}`;
+  const agentLines = [
+    data.agentName ? `Agent: ${data.agentName}` : '',
+    data.agentBranch ? `Branch: ${data.agentBranch}` : '',
+  ].filter(Boolean).join('\n');
+
+  const incomeFlagsLine = data.incomeVerificationFlags && data.incomeVerificationFlags.length > 0
+    ? `\n\nIncome Verification Flags (Continue-Class, informational only):\n${data.incomeVerificationFlags.map(f => `- ${f}`).join('\n')}`
+    : '';
+
+  const text = `Application #${data.applicationId} requires credit team review.\n\nProduct: ${data.productName}\nClient: ${data.clientName}\nRequested Amount: ${requestedAmountFormatted}\nNedbank Reference Number: ${nedbankReferenceNumber}${agentLines ? `\n${agentLines}` : ''}${cdeLine}${incomeFlagsLine}\n\nReview at: ${frontendUrl}/admin/applications/${data.applicationId}`;
+
+  const refTrimmed = nedbankReferenceNumber.trim();
+  const subject = refTrimmed
+    ? `Credit Review Required - ${data.clientName} (#${data.applicationId}) [REF: ${refTrimmed}]`
+    : `Credit Review Required - ${data.clientName} (#${data.applicationId})`;
 
   return {
-    subject: `Credit Review Required - ${data.clientName} (#${data.applicationId})`,
+    subject,
     html,
     text,
   };

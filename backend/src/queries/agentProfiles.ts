@@ -276,6 +276,31 @@ export async function getAgentProfileForPrefill(userId: number): Promise<Record<
 }
 
 /**
+ * Get fixed agent details for third-party integration response.
+ * Returns name, phone, email, branch from profile values; null for any unset field.
+ */
+export async function getAgentDetailsForIntegration(agentId: number): Promise<{
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+  branch: string | null;
+}> {
+  const rows = await runQuery<{ field_key: string; field_value: string | null }[]>(
+    `SELECT field_key, field_value FROM agent_profile_values
+     WHERE user_id = @0 AND field_key IN ('consultant_name', 'consultant_phone', 'consultant_email', 'branch')`,
+    [agentId]
+  );
+  const map: Record<string, string | null> = {};
+  for (const r of rows) map[r.field_key] = r.field_value;
+  return {
+    name: map['consultant_name'] ?? null,
+    phone: map['consultant_phone'] ?? null,
+    email: map['consultant_email'] ?? null,
+    branch: map['branch'] ?? null,
+  };
+}
+
+/**
  * Get profile with field definitions (for profile editor)
  */
 export async function getAgentProfileWithDefinitions(userId: number): Promise<{

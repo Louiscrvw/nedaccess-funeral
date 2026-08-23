@@ -1,0 +1,1139 @@
+{
+  "ocrId": 154,
+  "applicationId": null,
+  "tables": [
+    {
+      "tableIndex": 0,
+      "page": 1,
+      "rowCount": 3,
+      "colCount": 2,
+      "rows": [
+        [
+          "Account number:",
+          "01000000000"
+        ],
+        [
+          "Account holder:",
+          "MISS NOA PENDA"
+        ],
+        [
+          "Product name:",
+          "Prestige"
+        ]
+      ]
+    },
+    {
+      "tableIndex": 2,
+      "page": 2,
+      "rowCount": 33,
+      "colCount": 7,
+      "rows": [
+        [
+          "05 Aug 26",
+          "SAPMT/BLUEVOUCHER",
+          "ISSUANCE SAPP:",
+          "030000000000",
+          "1,600.00",
+          "",
+          "4,615.95"
+        ],
+        [
+          "05 Aug 26",
+          "POS PURCHASE",
+          "CHECKERS 6365",
+          "FNB BA",
+          "237.90",
+          "",
+          "6,215.95"
+        ],
+        [
+          "04 Aug 26",
+          "POS PURCHASE",
+          "AVANI WINDHOEK",
+          "RESTAUR WINDHO",
+          "39.00",
+          "",
+          "6,453.85"
+        ],
+        [
+          "03 Aug 26",
+          "Blue Wallet Transaction",
+          "FeeACC 01000000000",
+          "Tran I",
+          "15.00",
+          "",
+          "6,492.85"
+        ],
+        [
+          "03 Aug 26",
+          "SAPMT/MTU_Other",
+          "TN MOBILE SAPP:",
+          "040000000000",
+          "20.00",
+          "",
+          "6,507.85"
+        ],
+        [
+          "03 Aug 26",
+          "SAPMT/MTU_Other",
+          "TN MOBILE SAPP:",
+          "040000000000",
+          "100.00",
+          "",
+          "6,527.85"
+        ],
+        [
+          "03 Aug 26",
+          "SAPMT/BLUEVOUCHER",
+          "ISSUANCE SAPP:",
+          "030000000000",
+          "1,100.00",
+          "",
+          "6,627.85"
+        ],
+        [
+          "03 Aug 26",
+          "SAPMT/E&amp;water",
+          "CITY OF WINDHOEK",
+          "PRP SAPP: 07141",
+          "200.00",
+          "",
+          "7,727.85"
+        ],
+        [
+          "03 Aug 26",
+          "POS PURCHASE",
+          "CASH CHECKERS 5212",
+          "MAERUAMA FNB BA",
+          "931.70",
+          "",
+          "7,927.85"
+        ],
+        [
+          "03 Aug 26",
+          "POS PURCHASE",
+          "EDGARS 3410",
+          "FNB BA",
+          "399.90",
+          "",
+          "8,859.55"
+        ],
+        [
+          "03 Aug 26",
+          "POS PURCHASE",
+          "EDGARS 3410",
+          "FNB BA",
+          "200.00",
+          "",
+          "9,259.45"
+        ],
+        [
+          "01 Aug 26",
+          "POS PURCHASE",
+          "WOOLWORTHS",
+          "MAERUA MALL WINDHO",
+          "464.15",
+          "",
+          "9,459.45"
+        ],
+        [
+          "01 Aug 26",
+          "",
+          "GRNEFT/ATG/DSA/C/05000000000000000000000000000000",
+          "",
+          "",
+          "480.00",
+          "9,923.60"
+        ],
+        [
+          "01 Aug 26",
+          "POS PURCHASE",
+          "SUPERSPAR THE",
+          "GROVE FNB BA",
+          "198.92",
+          "",
+          "9,443.60"
+        ],
+        [
+          "01 Aug 26",
+          "POS PURCHASE",
+          "CASH CHECKERS 6365",
+          "FNB BA",
+          "369.48",
+          "",
+          "9,642.52"
+        ],
+        [
+          "01 Aug 26",
+          "POS PURCHASE",
+          "EDGARS 3543",
+          "FNB BA",
+          "510.30",
+          "",
+          "10,012.00"
+        ],
+        [
+          "31 Jul 26",
+          "DUTY PAID ON DEBIT",
+          "ENTRIESDUTY PAID",
+          "ON DEBIT ENTR",
+          "8.60",
+          "",
+          "10,522.30"
+        ],
+        [
+          "31 Jul 26",
+          "POS PURCHASE",
+          "FOREVER NEW GROVE",
+          "NAMI WINDHO",
+          "346.50",
+          "",
+          "10,530.90"
+        ],
+        [
+          "31 Jul 26",
+          "IBPMT/SONthis Funds",
+          "Transfer transactio06000000/7",
+          "",
+          "300.00",
+          "",
+          "10,877.40"
+        ],
+        [
+          "31 Jul 26",
+          "IBPMT/BODY",
+          "CORPORATE LEVIESthis Funds",
+          "Transfer tr",
+          "3,000.00",
+          "",
+          "11,177.40"
+        ],
+        [
+          "31 Jul 26",
+          "MONTHLY MANAGEMENT",
+          "FEEACC",
+          "01000000000",
+          "350.00",
+          "",
+          "14,177.40"
+        ],
+        [
+          "31 Jul 26",
+          "",
+          "P0700000000000/3555/080000BN090000000000000000000",
+          "",
+          "",
+          "13,897.17",
+          "14,527.40"
+        ],
+        [
+          "31 Jul 26",
+          "POS PURCHASE",
+          "CAFE SCHNEIDER",
+          "FNB BA",
+          "71.00",
+          "",
+          "630.23"
+        ],
+        [
+          "30 Jul 26",
+          "POS PURCHASE",
+          "INDOLICIOUS TAKE",
+          "AWAY FNB BA",
+          "58.00",
+          "",
+          "701.23"
+        ],
+        [
+          "30 Jul 26",
+          "POS PURCHASE",
+          "PNA NAM WERNHIL",
+          "SHOP 5",
+          "99.95",
+          "",
+          "759.23"
+        ],
+        [
+          "28 Jul 26",
+          "SAPMT/E&amp;water",
+          "CITY OF WINDHOEK",
+          "PRP SAPP: 07141",
+          "100.00",
+          "",
+          "859.18"
+        ],
+        [
+          "28 Jul 26",
+          "POS PURCHASE",
+          "LUISEN APOTHEKE",
+          "WINDHO",
+          "73.75",
+          "",
+          "959.18"
+        ],
+        [
+          "28 Jul 26",
+          "POS PURCHASE",
+          "MODEL WERNHIL",
+          "NAMIBI",
+          "27.09",
+          "",
+          "1,032.93"
+        ],
+        [
+          "28 Jul 26",
+          "POS PURCHASE",
+          "CHECKERS 6365",
+          "FNB BA",
+          "251.87",
+          "",
+          "1,060.02"
+        ],
+        [
+          "26 Jul 26",
+          "Blue Wallet Transaction",
+          "FeeACC 01000000000",
+          "Tran I",
+          "15.00",
+          "",
+          "1,311.89"
+        ],
+        [
+          "26 Jul 26",
+          "SAPMT/MTU_Other",
+          "TN MOBILE SAPP:",
+          "040000000000",
+          "10.00",
+          "",
+          "1,326.89"
+        ],
+        [
+          "26 Jul 26",
+          "SAPMT/MTU_Other",
+          "TN MOBILE SAPP:",
+          "040000000000",
+          "50.00",
+          "",
+          "1,336.89"
+        ],
+        [
+          "26 Jul 26",
+          "POS PURCHASE",
+          "OK Foods Karibib",
+          "Karibi",
+          "29.00",
+          "",
+          "1,386.89"
+        ]
+      ]
+    },
+    {
+      "tableIndex": 12,
+      "page": 11,
+      "rowCount": 33,
+      "colCount": 5,
+      "rows": [
+        [
+          "06 Apr 26",
+          "Blue Wallet Transaction FeeACC 01000000000 Tran I",
+          "15.00",
+          "",
+          "3,974.40"
+        ],
+        [
+          "06 Apr 26",
+          "SAPMT/BLUEVOUCHER ISSUANCE SAPP: 350000000000",
+          "600.00",
+          "",
+          "3,989.40"
+        ],
+        [
+          "05 Apr 26",
+          "POS PURCHASE GOOGLE Spotify Music MOUNTA",
+          "56.71",
+          "",
+          "4,589.40"
+        ],
+        [
+          "04 Apr 26",
+          "Blue Wallet Transaction FeeACC 01000000000 Tran I",
+          "12.00",
+          "",
+          "4,646.11"
+        ],
+        [
+          "04 Apr 26",
+          "SAPMT/BLUEVOUCHER ISSUANCE SAPP: 140000000000",
+          "230.00",
+          "",
+          "4,658.11"
+        ],
+        [
+          "04 Apr 26",
+          "POS PURCHASE FLM WERNHILL FNB BA",
+          "258.61",
+          "",
+          "4,888.11"
+        ],
+        [
+          "04 Apr 26",
+          "POS PURCHASE CHECKERS 60317 WERNHIL FNB BA",
+          "954.96",
+          "",
+          "5,146.72"
+        ],
+        [
+          "03 Apr 26",
+          "SAPMT/E&amp;water CITY OF WINDHOEK PRP SAPP: 07141",
+          "200.00",
+          "",
+          "6,101.68"
+        ],
+        [
+          "02 Apr 26",
+          "POS PURCHASE LUISEN APOTHEKE WINDHO",
+          "75.30",
+          "",
+          "6,301.68"
+        ],
+        [
+          "02 Apr 26",
+          "POS PURCHASE LUISEN APOTHEKE WINDHO",
+          "71.90",
+          "",
+          "6,376.98"
+        ],
+        [
+          "02 Apr 26",
+          "POS PURCHASE GOOGLE Google One MOUNTA",
+          "34.27",
+          "",
+          "6,448.88"
+        ],
+        [
+          "02 Apr 26",
+          "POS PURCHASE FLM WERNHILL FNB BA",
+          "226.66",
+          "",
+          "6,483.15"
+        ],
+        [
+          "02 Apr 26",
+          "POS PURCHASE CASH CHECKERS 6365 FNB BA",
+          "606.09",
+          "",
+          "6,709.81"
+        ],
+        [
+          "02 Apr 26",
+          "POS PURCHASE S 3064 EDG WERNHIL8915 FNB BA",
+          "264.94",
+          "",
+          "7,315.90"
+        ],
+        [
+          "01 Apr 26",
+          "Blue Wallet Transaction FeeACC 01000000000 Tran I",
+          "12.00",
+          "",
+          "7,580.84"
+        ],
+        [
+          "01 Apr 26",
+          "POS PURCHASE Kalahari Pharmacy Windho",
+          "80.00",
+          "",
+          "7,592.84"
+        ],
+        [
+          "01 Apr 26",
+          "SAPMT/BLUEVOUCHER ISSUANCE SAPP: 360000000000",
+          "400.00",
+          "",
+          "7,672.84"
+        ],
+        [
+          "01 Apr 26",
+          "POS PURCHASE WOOLWORTHS WERNHILL WINDHO",
+          "360.50",
+          "",
+          "8,072.84"
+        ],
+        [
+          "01 Apr 26",
+          "SAPMT/MTU_Other TN MOBILE SAPP: 040000000000",
+          "20.00",
+          "",
+          "8,433.34"
+        ],
+        [
+          "01 Apr 26",
+          "SAPMT/MTU_Other TN MOBILE SAPP: 040000000000",
+          "100.00",
+          "",
+          "8,453.34"
+        ],
+        [
+          "01 Apr 26",
+          "SAPMT/SONthis Funds Transfer transactio37000000/6",
+          "300.00",
+          "",
+          "8,553.34"
+        ],
+        [
+          "01 Apr 26",
+          "POS PURCHASE LS MAERUA MALL FNB BA",
+          "24.99",
+          "",
+          "8,853.34"
+        ],
+        [
+          "01 Apr 26",
+          "POS PURCHASE CASH CHECKERS 6365 FNB BA",
+          "375.59",
+          "",
+          "8,878.33"
+        ],
+        [
+          "01 Apr 26",
+          "POS PURCHASE EDGARS 3410 FNB BA",
+          "650.00",
+          "",
+          "9,253.92"
+        ],
+        [
+          "01 Apr 26",
+          "POS PURCHASE EDGARS 3410 FNB BA",
+          "400.00",
+          "",
+          "9,903.92"
+        ],
+        [
+          "31 Mar 26",
+          "01000000000:IntColl:01-03-2026 to 31-03-2026Inter",
+          "",
+          "0.02",
+          "10,303.92"
+        ],
+        [
+          "31 Mar 26",
+          "DUTY PAID ON DEBIT ENTRIESDUTY PAID ON DEBIT ENTR",
+          "8.00",
+          "",
+          "10,303.90"
+        ],
+        [
+          "31 Mar 26",
+          "SAPMT/BODY CORPORATE LEVIESthis Funds Transfer tr",
+          "3,000.00",
+          "",
+          "10,311.90"
+        ],
+        [
+          "31 Mar 26",
+          "POS PURCHASE Pionier Cash CC Windho",
+          "99.00",
+          "",
+          "13,311.90"
+        ],
+        [
+          "31 Mar 26",
+          "MONTHLY MANAGEMENT FEEACC 01000000000",
+          "350.00",
+          "",
+          "13,410.90"
+        ],
+        [
+          "31 Mar 26",
+          "P0700000000000/3555/380000BN390000000000000000000",
+          "",
+          "13,754.37",
+          "13,760.90"
+        ],
+        [
+          "30 Mar 26",
+          "SAPMT/MTU_Other MTC SAPP: 030000000000",
+          "10.00",
+          "",
+          "6.53"
+        ],
+        [
+          "24 Mar 26",
+          "POS PURCHASE CASH CHECKERS 6365 FNB BA",
+          "121.47",
+          "",
+          "16.53"
+        ]
+      ]
+    },
+    {
+      "tableIndex": 16,
+      "page": 15,
+      "rowCount": 33,
+      "colCount": 7,
+      "rows": [
+        [
+          "20 Feb 26",
+          "POS PURCHASE",
+          "CLICKS GUSTAV",
+          "VOIGTS 1 FNB BA",
+          "59.08",
+          "",
+          "315.72"
+        ],
+        [
+          "19 Feb 26",
+          "POS PURCHASE",
+          "LUISEN APOTHEKE",
+          "WINDHO",
+          "21.50",
+          "",
+          "374.80"
+        ],
+        [
+          "19 Feb 26",
+          "POS PURCHASE",
+          "AVANI HOTEL PANTRYEL",
+          "WINDHO",
+          "39.00",
+          "",
+          "396.30"
+        ],
+        [
+          "19 Feb 26",
+          "POS PURCHASE",
+          "CHECKERS 6365",
+          "FNB BA",
+          "99.97",
+          "",
+          "435.30"
+        ],
+        [
+          "19 Feb 26",
+          "POS PURCHASE",
+          "CHECKERS 6365",
+          "FNB BA",
+          "75.97",
+          "",
+          "535.27"
+        ],
+        [
+          "19 Feb 26",
+          "POS PURCHASE",
+          "PNA NAM MAERUA",
+          "P O B",
+          "97.94",
+          "",
+          "611.24"
+        ],
+        [
+          "18 Feb 26",
+          "POS PURCHASE",
+          "Pionier Cash CC",
+          "Windho",
+          "69.00",
+          "",
+          "709.18"
+        ],
+        [
+          "18 Feb 26",
+          "POS PURCHASE",
+          "CHECKERS 6365",
+          "FNB BA",
+          "208.93",
+          "",
+          "778.18"
+        ],
+        [
+          "18 Feb 26",
+          "POS PURCHASE",
+          "WOOLWORTHS MAERUA",
+          "MALL FNB BA",
+          "128.80",
+          "",
+          "987.11"
+        ],
+        [
+          "17 Feb 26",
+          "Cr to Xfer Ac",
+          ":22000000000",
+          "",
+          "",
+          "1,000.00",
+          "1,115.91"
+        ],
+        [
+          "17 Feb 26",
+          "POS PURCHASE",
+          "GRACE MEDICAL",
+          "PRACTICE FNB BA",
+          "20.00",
+          "",
+          "115.91"
+        ],
+        [
+          "16 Feb 26",
+          "URewards Feb26",
+          "",
+          "",
+          "",
+          "28.00",
+          "135.91"
+        ],
+        [
+          "16 Feb 26",
+          "POS PURCHASE",
+          "CASH MODEL WERNHIL",
+          "NAMIBI",
+          "178.41",
+          "",
+          "107.91"
+        ],
+        [
+          "14 Feb 26",
+          "SAPMT/E&amp;water",
+          "CITY OF WINDHOEK",
+          "PRP SAPP: 07141",
+          "100.00",
+          "",
+          "286.32"
+        ],
+        [
+          "14 Feb 26",
+          "POS PURCHASE",
+          "CLICKS GUSTAV",
+          "VOIGTS 1 FNB BA",
+          "66.98",
+          "",
+          "386.32"
+        ],
+        [
+          "14 Feb 26",
+          "POS PURCHASE",
+          "CHECKERS 6365",
+          "FNB BA",
+          "166.44",
+          "",
+          "453.30"
+        ],
+        [
+          "13 Feb 26",
+          "POS PURCHASE",
+          "LUISEN APOTHEKE",
+          "WINDHO",
+          "60.45",
+          "",
+          "619.74"
+        ],
+        [
+          "13 Feb 26",
+          "POS PURCHASE",
+          "NUST WINDHOEK",
+          "WINDHO",
+          "110.00",
+          "",
+          "680.19"
+        ],
+        [
+          "11 Feb 26",
+          "FEE POS PURCHASE",
+          "(INTERNATIONAL)ACC",
+          "01000000000",
+          "6.07",
+          "",
+          "790.19"
+        ],
+        [
+          "11 Feb 26",
+          "FEE POS PURCHASE",
+          "(INTERNATIONAL)ACC",
+          "01000000000",
+          "6.62",
+          "",
+          "796.26"
+        ],
+        [
+          "11 Feb 26",
+          "FEE POS PURCHASE",
+          "(INTERNATIONAL)ACC",
+          "01000000000",
+          "6.67",
+          "",
+          "802.88"
+        ],
+        [
+          "11 Feb 26",
+          "FEE POS PURCHASE",
+          "(INTERNATIONAL)ACC",
+          "01000000000",
+          "6.60",
+          "",
+          "809.55"
+        ],
+        [
+          "11 Feb 26",
+          "FEE POS PURCHASE",
+          "(INTERNATIONAL)ACC",
+          "01000000000",
+          "6.11",
+          "",
+          "816.15"
+        ],
+        [
+          "11 Feb 26",
+          "FEE - POS PURCHASE",
+          "(INTERNATIONAL)ACC",
+          "01000000000",
+          "6.66",
+          "",
+          "822.26"
+        ],
+        [
+          "11 Feb 26",
+          "FEE POS PURCHASE",
+          "(INTERNATIONAL)ACC",
+          "01000000000",
+          "6.07",
+          "",
+          "828.92"
+        ],
+        [
+          "10 Feb 26",
+          "POS PURCHASE",
+          "FLM WERNHILL",
+          "FNB BA",
+          "357.29",
+          "",
+          "834.99"
+        ],
+        [
+          "10 Feb 26",
+          "POS PURCHASE",
+          "CASH CHECKERS 60317",
+          "WERNHIL FNB BA",
+          "750.78",
+          "",
+          "1,192.28"
+        ],
+        [
+          "09 Feb 26",
+          "Blue Wallet Transaction",
+          "FeeACC 01000000000",
+          "Tran",
+          "12.00",
+          "",
+          "1,943.06"
+        ],
+        [
+          "09 Feb 26",
+          "SAPMT/BLUEVOUCHER",
+          "ISSUANCE SAPP:",
+          "500000000000",
+          "200.00",
+          "",
+          "1,955.06"
+        ],
+        [
+          "09 Feb 26",
+          "POS PURCHASE",
+          "LUISEN APOTHEKE",
+          "WINDHO",
+          "56.30",
+          "",
+          "2,155.06"
+        ],
+        [
+          "06 Feb 26",
+          "POS PURCHASE",
+          "TGG Investment Cc",
+          "Windho",
+          "32.00",
+          "",
+          "2,211.36"
+        ],
+        [
+          "06 Feb 26",
+          "POS PURCHASE",
+          "Rand Street Central",
+          "Windho",
+          "430.14",
+          "",
+          "2,243.36"
+        ],
+        [
+          "06 Feb 26",
+          "POS PURCHASE",
+          "CASH CHECKERS 6365",
+          "FNB BA",
+          "446.56",
+          "",
+          "2,673.50"
+        ]
+      ]
+    },
+    {
+      "tableIndex": 17,
+      "page": 16,
+      "rowCount": 32,
+      "colCount": 6,
+      "rows": [
+        [
+          "06 Feb 26",
+          "POS PURCHASE",
+          "GRACE MEDICAL PRACTICE FNB BA",
+          "20.00",
+          "",
+          "3,120.06"
+        ],
+        [
+          "06 Feb 26",
+          "POS PURCHASE",
+          "FOSCHINIWERNHILL510000 FNB BA",
+          "149.25",
+          "",
+          "3,140.06"
+        ],
+        [
+          "06 Feb 26",
+          "POS PURCHASE",
+          "KFC MAERUA MALL OVER MAERUA",
+          "77.80",
+          "",
+          "3,289.31"
+        ],
+        [
+          "05 Feb 26",
+          "POS PURCHASE",
+          "LUISEN APOTHEKE WINDHO",
+          "18.00",
+          "",
+          "3,367.11"
+        ],
+        [
+          "05 Feb 26",
+          "POS PURCHASE",
+          "WOOLWORTHS WERNHILL WINDHO",
+          "53.95",
+          "",
+          "3,385.11"
+        ],
+        [
+          "04 Feb 26",
+          "POS PURCHASE",
+          "MrPriceH 2505 Maerua M NAMPHM",
+          "35.99",
+          "",
+          "3,439.06"
+        ],
+        [
+          "04 Feb 26",
+          "POS PURCHASE",
+          "WOOLWORTHS MAERUA MALL WINDHO",
+          "81.40",
+          "",
+          "3,475.05"
+        ],
+        [
+          "04 Feb 26",
+          "POS PURCHASE",
+          "GOOGLE Spotify Music MOUNTA",
+          "52.88",
+          "",
+          "3,556.45"
+        ],
+        [
+          "04 Feb 26",
+          "POS PURCHASE",
+          "CLICKS GUSTAV VOIGTS 1 FNB BA",
+          "356.99",
+          "",
+          "3,609.33"
+        ],
+        [
+          "04 Feb 26",
+          "POS PURCHASE",
+          "PNA NAM WERNHIL P o BO",
+          "291.89",
+          "",
+          "3,966.32"
+        ],
+        [
+          "03 Feb 26",
+          "Blue Wallet Transaction",
+          "FeeACC 01000000000 Tran I",
+          "12.00",
+          "",
+          "4,258.21"
+        ],
+        [
+          "03 Feb 26",
+          "POS PURCHASE",
+          "LUISEN APOTHEKE WINDHO",
+          "265.85",
+          "",
+          "4,270.21"
+        ],
+        [
+          "03 Feb 26",
+          "SAPMT/BLUEVOUCHER",
+          "ISSUANCE SAPP: 140000000000",
+          "300.00",
+          "",
+          "4,536.06"
+        ],
+        [
+          "03 Feb 26",
+          "POS PURCHASE",
+          "MrPrice 1816 Gustav V NAMPGV",
+          "110.00",
+          "",
+          "4,836.06"
+        ],
+        [
+          "03 Feb 26",
+          "BOL PAYMENTMUTUAL/HNP",
+          "/BPA /5200000000000",
+          "",
+          "250.13",
+          "4,946.06"
+        ],
+        [
+          "03 Feb 26",
+          "POS PURCHASE",
+          "PEP 6624 GUSTAV VOIGTS FNB BA",
+          "286.44",
+          "",
+          "4,695.93"
+        ],
+        [
+          "02 Feb 26",
+          "POS PURCHASE",
+          "CASH MODEL WERNHIL NAMIBI",
+          "417.56",
+          "",
+          "4,982.37"
+        ],
+        [
+          "02 Feb 26",
+          "POS PURCHASE",
+          "CLICKS 1713 THE GROVE FNB BA",
+          "389.80",
+          "",
+          "5,399.93"
+        ],
+        [
+          "02 Feb 26",
+          "POS PURCHASE",
+          "CHECKERS 64913 GROVE FNB BA",
+          "878.56",
+          "",
+          "5,789.73"
+        ],
+        [
+          "02 Feb 26",
+          "POS PURCHASE",
+          "EDGARS 3543 FNB BA",
+          "102.99",
+          "",
+          "6,668.29"
+        ],
+        [
+          "01 Feb 26",
+          "SAPMT/E&amp;water",
+          "CITY OF WINDHOEK PRP SAPP: 07141",
+          "200.00",
+          "",
+          "6,771.28"
+        ],
+        [
+          "31 Jan 26",
+          "01000000000:IntColl:01-01-2026",
+          "to 31-01-2026Inter",
+          "",
+          "0.03",
+          "6,971.28"
+        ],
+        [
+          "31 Jan 26",
+          "Blue Wallet Transaction",
+          "FeeACC 01000000000 Tran I",
+          "15.00",
+          "",
+          "6,971.25"
+        ],
+        [
+          "31 Jan 26",
+          "DUTY PAID ON DEBIT",
+          "ENTRIESDUTY PAID ON DEBIT ENTR",
+          "8.20",
+          "",
+          "6,986.25"
+        ],
+        [
+          "31 Jan 26",
+          "POS PURCHASE",
+          "WOOLWORTHS GROVE MALLY WINDHO",
+          "106.90",
+          "",
+          "6,994.45"
+        ],
+        [
+          "31 Jan 26",
+          "POS PURCHASE",
+          "MrPrice 8506 Grove Mal NAMPGM",
+          "372.48",
+          "",
+          "7,101.35"
+        ],
+        [
+          "31 Jan 26",
+          "SAPMT/BODY",
+          "CORPORATE LEVIESthis Funds Transfer tr",
+          "3,000.00",
+          "",
+          "7,473.83"
+        ],
+        [
+          "31 Jan 26",
+          "SAPMT/BLUEVOUCHER",
+          "ISSUANCE SAPP: 350000000000",
+          "1,200.00",
+          "",
+          "10,473.83"
+        ],
+        [
+          "31 Jan 26",
+          "MONTHLY MANAGEMENT",
+          "FEEACC 01000000000",
+          "350.00",
+          "",
+          "11,673.83"
+        ],
+        [
+          "31 Jan 26",
+          "POS PURCHASE",
+          "CASH CHECKERS 6365 FNB BA",
+          "344.97",
+          "",
+          "12,023.83"
+        ],
+        [
+          "31 Jan 26",
+          "POS PURCHASE",
+          "EDGARS 3410 FNB BA",
+          "520.00",
+          "",
+          "12,368.80"
+        ],
+        [
+          "31 Jan 26",
+          "POS PURCHASE",
+          "EDGARS 3410 FNB BA",
+          "241.50",
+          "",
+          "12,888.80"
+        ]
+      ]
+    }
+  ]
+}

@@ -240,7 +240,7 @@ export default function UsersPage() {
       if (role === 'ops') {
         // Get current product access
         const currentAccess = await AdminApi.getUserProductAccess(userId);
-        const currentProductIds = currentAccess.data.products.map((p: any) => p.product_id);
+        const currentProductIds = currentAccess.data.products.map((p: any) => p.id);
         
         // Revoke products no longer selected
         for (const pid of currentProductIds) {
@@ -259,7 +259,7 @@ export default function UsersPage() {
         // If changing from OPS to another role, revoke all product access
         const currentAccess = await AdminApi.getUserProductAccess(userId);
         for (const access of currentAccess.data.products) {
-          await AdminApi.revokeProductAccess(userId, access.product_id);
+          await AdminApi.revokeProductAccess(userId, access.id);
         }
       }
     },

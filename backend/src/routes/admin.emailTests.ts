@@ -3,7 +3,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
 import * as notifications from '../services/notificationsService';
-import { renderCreditLifeLead } from '../services/emailTemplates';
+import { renderCreditLifeLead, renderIncomeVerificationPassthrough } from '../services/emailTemplates';
 
 const router = Router();
 
@@ -49,6 +49,7 @@ export const EMAIL_SCENARIOS: EmailScenario[] = [
   { scenario: 'ops/sftp-export-failure', category: 'Internal / Ops', label: 'SFTP Export Failure', description: 'Sent to ops when an SFTP export fails after all retries.' },
   // Income
   { scenario: 'income-verification-flagged', category: 'Income Verification', label: 'Income Verification Flagged', description: 'Sent when income verification results are flagged for manual review.' },
+  { scenario: 'income-verification/passthrough', category: 'Income Verification', label: 'Income Verification Passthrough (FYI)', description: 'Sent to the agent when continue-class flags are noted but the application still proceeds.' },
   // Data rights
   { scenario: 'account-deleted', category: 'Data Rights (POPIA)', label: 'Account Deleted', description: 'Sent to confirm that a POPIA account deletion request has been processed.' },
   { scenario: 'data-export-ready', category: 'Data Rights (POPIA)', label: 'Data Export Ready', description: 'Sent when a POPIA data export is ready to download.' },
@@ -186,6 +187,12 @@ async function sendScenarioByName(scenario: string, email: string): Promise<void
     case 'offer-declined':
       return notifications.sendOfferDeclined({ email, applicationId: appId, productName });
 
+    case 'offer-expired':
+      return notifications.sendOfferExpired({ email, applicationId: appId, productName });
+
+    case 'offer-expired-agent':
+      return notifications.sendOfferExpiredAgent({ email, applicationId: appId, productName });
+
     // Ops
     case 'ops/credit-team-notification':
       return notifications.sendCreditTeamNotification({
@@ -196,6 +203,9 @@ async function sendScenarioByName(scenario: string, email: string): Promise<void
         productName,
         cdeDecision: 'REFER',
         cdeRecommendedAmount: 20000,
+        nedbankReferenceNumber: 'NB-REF-12345',
+        agentName: 'Test Consultant',
+        agentBranch: 'Windhoek Main',
       });
     case 'ops/client-approval-notification':
       return notifications.sendClientApprovalNotification({
@@ -231,6 +241,24 @@ async function sendScenarioByName(scenario: string, email: string): Promise<void
         variancePercent: 33.3,
         isAgentApplication: false,
       });
+    case 'income-verification/passthrough': {
+      const rendered = await renderIncomeVerificationPassthrough({
+        recipientName: 'Test Agent',
+        applicationId: appId,
+        flags: [
+          'Statement bank layout not recognized — parsed using generic fallback layout',
+          'Name mismatch: declared "John Smith" vs statement "J. Smith"',
+          '2 unpaid/dishonored debit orders detected (flag threshold: 3)',
+        ],
+      });
+      await notifications.sendCustomEmail({
+        to: email,
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+      });
+      return;
+    }
 
     // Data rights
     case 'account-deleted':

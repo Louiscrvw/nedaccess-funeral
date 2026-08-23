@@ -528,16 +528,20 @@ export default function AgentApplicationDetailPage() {
       )}
 
       {/* Decision Confirmation Card — shown once workflow has moved past OFFERED */}
-      {(appQuery.data?.status === 'ACCEPTED' || appQuery.data?.status === 'OFFER_REJECTED') && (
+      {(appQuery.data?.status === 'ACCEPTED' || appQuery.data?.status === 'OFFER_REJECTED' || appQuery.data?.status === 'OFFER_EXPIRED') && (
         <Alert
-          severity={appQuery.data.status === 'ACCEPTED' ? 'success' : 'info'}
+          severity={appQuery.data.status === 'ACCEPTED' ? 'success' : appQuery.data.status === 'OFFER_EXPIRED' ? 'error' : 'info'}
           sx={{ mb: 3 }}
         >
           <AlertTitle sx={{ fontWeight: 700 }}>
-            Offer {appQuery.data.status === 'ACCEPTED' ? 'Accepted' : 'Rejected'}
+            {appQuery.data.status === 'ACCEPTED' ? 'Offer Accepted' : appQuery.data.status === 'OFFER_EXPIRED' ? 'Offer Expired' : 'Offer Rejected'}
           </AlertTitle>
           <Typography>
-            The offer was {appQuery.data.status === 'ACCEPTED' ? 'accepted' : 'rejected'} on behalf of your client.
+            {appQuery.data.status === 'ACCEPTED'
+              ? 'The offer was accepted on behalf of your client.'
+              : appQuery.data.status === 'OFFER_EXPIRED'
+              ? 'This offer has expired and the application is closed. Please advise the client to submit a new application if the loan is still required.'
+              : 'The offer was rejected on behalf of your client.'}
           </Typography>
         </Alert>
       )}

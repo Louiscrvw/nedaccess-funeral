@@ -1190,6 +1190,8 @@ router.get('/applications/:id/workflow-actions', requireAuth, requireRole('admin
           availableTransitions = state.transitions
             .filter(t => {
               if (t.when) return false; // Only show manual transitions
+              // Hide system-only transitions (e.g. expire_offer fired by the worker)
+              if (t.roles && t.roles.includes('system')) return false;
               // Hide transitions that require a capability the actor doesn't hold
               if (t.requiresCapability && !isAdminActor) {
                 return actorCapabilities.includes(t.requiresCapability);
@@ -1224,7 +1226,7 @@ router.get('/applications/:id/workflow-actions', requireAuth, requireRole('admin
         productKey,
         currentState,
         availableTransitions: [],
-        isTerminal: ['COMPLETED', 'CREDIT_DECLINED', 'CANCELLED', 'DISBURSEMENT', 'OFFER_REJECTED'].includes(currentState),
+        isTerminal: ['COMPLETED', 'CREDIT_DECLINED', 'CANCELLED', 'DISBURSEMENT', 'OFFER_REJECTED', 'OFFER_EXPIRED'].includes(currentState),
         noWorkflow: true
       });
     }

@@ -389,13 +389,14 @@ export async function insertOcrRecord(
   status: string,
   queries: string | null,
   docKey: string | null,
-  isAgent: boolean
+  isAgent: boolean,
+  applicationId?: number | null
 ) {
   const fkColumn = isAgent ? 'agent_application_document_id' : 'application_document_id';
-  const insertQuery = `INSERT INTO document_ocr (${fkColumn}, textract_mode, status, queries, doc_key, created_at, updated_at)
+  const insertQuery = `INSERT INTO document_ocr (${fkColumn}, textract_mode, status, queries, doc_key, application_id, created_at, updated_at)
        OUTPUT INSERTED.id
-       VALUES (@0, @1, @2, @3, @4, GETUTCDATE(), GETUTCDATE())`;
-  return runQuery<any>(insertQuery, [documentId, mode, status, queries, docKey]);
+       VALUES (@0, @1, @2, @3, @4, @5, GETUTCDATE(), GETUTCDATE())`;
+  return runQuery<any>(insertQuery, [documentId, mode, status, queries, docKey, applicationId ?? null]);
 }
 
 /**

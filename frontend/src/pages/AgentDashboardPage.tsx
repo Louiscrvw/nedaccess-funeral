@@ -133,7 +133,7 @@ function AgentMyStats() {
   const STATUS_COLOURS: Record<string, string> = {
     APPLICATION: '#9e9e9e', SUBMITTED: '#1976d2', UNDER_REVIEW: '#f57c00',
     APPROVED: '#2e7d32', OFFERED: '#00bcd4', ACCEPTED: '#3f51b5',
-    COMPLETED: '#2e7d32', CREDIT_DECLINED: '#c62828', OFFER_REJECTED: '#ad1457',
+    COMPLETED: '#2e7d32', CREDIT_DECLINED: '#c62828', OFFER_REJECTED: '#ad1457', OFFER_EXPIRED: '#ad1457',
     CANCELLED: '#546e7a',
   };
 
@@ -487,7 +487,7 @@ export function AgentDashboardPage() {
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
           <StatCard icon={<PeopleIcon />} value={clientTotal} label="Total Clients" color="primary" />
           <StatCard icon={<DescriptionIcon />} value={appTotal} label="Applications" color="info" />
-          <StatCard icon={<PendingIcon />} value={applications.filter(a => !['COMPLETED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'CANCELLED', 'DISBURSEMENT'].includes(a.status)).length} label="In Progress" color="warning" />
+          <StatCard icon={<PendingIcon />} value={applications.filter(a => !['COMPLETED', 'OFFER_REJECTED', 'OFFER_EXPIRED', 'CREDIT_DECLINED', 'CANCELLED', 'DISBURSEMENT'].includes(a.status)).length} label="In Progress" color="warning" />
         </Stack>
       </Box>
 

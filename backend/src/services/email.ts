@@ -240,6 +240,14 @@ export async function sendOfferDeclined(data: any): Promise<void> {
   await notifications.sendOfferDeclined({ email: data.email, applicationId: data.applicationId, productName: data.productName || '' });
 }
 
+export async function sendOfferExpired(data: any): Promise<void> {
+  await notifications.sendOfferExpired({ email: data.email, applicationId: data.applicationId, productName: data.productName || '' });
+}
+
+export async function sendOfferExpiredAgent(data: any): Promise<void> {
+  await notifications.sendOfferExpiredAgent({ email: data.email, applicationId: data.applicationId, productName: data.productName || '' });
+}
+
 export async function sendApplicationProcessing(data: any): Promise<void> {
   await notifications.sendApplicationProcessing({
     email: data.email,

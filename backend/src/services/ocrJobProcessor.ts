@@ -3,6 +3,7 @@ import { documentOcr as QDocumentOcr } from '../queries';
 import { processDocument, type OcrConfig } from './documentOcrService';
 import { audit } from './audit';
 import { isOcrEnabled } from './featureFlags';
+import { bounceForFailure } from './incomeVerificationRouting';
 
 export interface OcrJobData {
   applicationDocumentId: number;
@@ -91,9 +92,44 @@ export async function onOcrJobFailed(job: Job<OcrJobData>, err: Error): Promise<
   } catch (e) {
     console.error('[OCR Job] Failed to update status:', e);
   }
+
+  await bounceOnBankStatementOcrJobFailed(job, err);
+}
+
+/**
+ * OCR FAILED on a personal-loan bank statement is a bounce-class failure —
+ * there's no income verification result to classify, so route it as BOUNCE
+ * directly. No-ops for any other doc_key/product.
+ */
+async function bounceOnBankStatementOcrJobFailed(job: Job<OcrJobData>, err: Error): Promise<void> {
+  if (job.data.docKey !== 'bank_statement' || !job.data.applicationId) return;
+
+  try {
+    const applicationId = job.data.applicationId;
+    const { applications: QApplications, products: QProducts } = await import('../queries');
+    const productId = await QApplications.getApplicationProductIdOnly(applicationId);
+    if (!productId) return;
+
+    const productQuery = await QProducts.getProductKeyById(productId);
+    const productKey = productQuery[0]?.key_slug;
+    if (productKey !== 'personal_loan') return;
+
+    const { isAgentInitiatedApplication } = await import('../queries/applications');
+    const isAgentApplication = await isAgentInitiatedApplication(applicationId);
+
+    await bounceForFailure({
+      applicationId,
+      productKey,
+      isAgentApplication,
+      reason: `Bank statement OCR failed: ${err.message}`,
+    });
+    console.log(`[OCR Job] Bounced application ${applicationId} to PENDING_CORRECTION (bank statement OCR job failed)`);
+  } catch (bounceErr: any) {
+    console.error(`[OCR Job] Failed to bounce application ${job.data.applicationId} on OCR job failure:`, bounceErr?.message || bounceErr);
+  }
 }
 
 function isRetryableError(error: any): boolean {
-  const patterns = ['ThrottlingException', 'LimitExceededException', 'ECONNREFUSED', 'ETIMEDOUT', 'ServiceUnavailable'];
+  const patterns = ['ThrottlingException', 'LimitExceededException', 'ECONNREFUSED', 'ETIMEDOUT', 'ServiceUnavailable', 'textract_timeout'];
   return patterns.some(p => String(error.message || error.code || '').includes(p));
 }

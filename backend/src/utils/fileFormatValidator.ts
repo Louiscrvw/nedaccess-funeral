@@ -218,9 +218,13 @@ export const BLOCKED_EXTENSIONS = [
 ];
 
 /**
- * Maximum file size: 10MB
+ * Maximum file size. Driven by the same FILE_MAX_MB used for the multer limit
+ * in routes/uploads.ts so the two cannot drift apart.
+ * Read from process.env directly to keep this module free of config/env, which
+ * throws at import time when database variables are absent.
  */
-export const MAX_FILE_SIZE = 10 * 1024 * 1024;
+export const MAX_FILE_SIZE_MB = Number(process.env.FILE_MAX_MB) || 10;
+export const MAX_FILE_SIZE = MAX_FILE_SIZE_MB * 1024 * 1024;
 
 /**
  * Comprehensive file validation for security
@@ -235,7 +239,7 @@ export function validateUploadSecurity(
     return {
       isValid: false,
       error: 'file_too_large',
-      suggestion: `File size exceeds maximum of 10MB. Current size: ${(buffer.length / 1024 / 1024).toFixed(2)}MB`,
+      suggestion: `File size exceeds maximum of ${MAX_FILE_SIZE_MB}MB. Current size: ${(buffer.length / 1024 / 1024).toFixed(2)}MB`,
     };
   }
 

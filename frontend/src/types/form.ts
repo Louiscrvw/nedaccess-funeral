@@ -152,6 +152,8 @@ export interface FieldBase {
   maxAge?: number;                                // For date fields: max allowed age in years (blocks repeater save if exceeded)
   maxLength?: number;                             // For text fields: maximum character length (enforced via HTML maxlength)
   minLength?: number;                             // For text fields: minimum character length
+  multiline?: boolean;                            // For text fields: render as a multi-line notes box
+  rows?: number;                                  // For multiline text fields: visible row count
   /**
    * Short, user-facing guidance copy rendered as MUI helperText under the input.
    * This is the canonical key going forward. The renderer also accepts the

@@ -10,6 +10,8 @@ import { scheduleLogRetentionCleanup } from './services/logRetentionService';
 // import { startTextractWorker } from './workers/textractWorker';
 import { validateTextractBucket } from './services/s3Lifecycle';
 import { getSftpRetryWorker } from './workers/sftpRetryWorker';
+import { getOfferExpiryWorker } from './workers/offerExpiryWorker';
+import { getIncomeVerificationTimeoutWorker } from './workers/incomeVerificationTimeoutWorker';
 import { getSftpScheduleWorker } from './workers/sftpScheduleWorker';
 import { getSftpExportQueue } from './config/queue';
 import { processSftpExportJob } from './services/sftpExportProcessor';
@@ -108,6 +110,17 @@ async function bootstrap(): Promise<void> {
   // Run as: node dist/workers/textractWorker.js
   // Or via PM2: pm2 start ecosystem.config.js --only ocr-worker-staging
   console.log('📄 OCR processing via Bull queue (run textractWorker separately)');
+
+  // Start offer expiry worker (polls every 5 minutes for personal loan OFFERED rows past expires_at)
+  const offerExpiryWorker = getOfferExpiryWorker();
+  offerExpiryWorker.start(5);
+  console.log('⏳ Offer expiry worker started (poll every 5 minutes)');
+
+  // Start income verification timeout worker (polls every 30 minutes for personal loan
+  // SUBMITTED rows whose verification never completed within the Textract job-age window)
+  const incomeVerificationTimeoutWorker = getIncomeVerificationTimeoutWorker();
+  incomeVerificationTimeoutWorker.start(30);
+  console.log('⏳ Income verification timeout worker started (poll every 30 minutes)');
 
   // Start SFTP retry worker (polls every minute for failed exports)
   if (env.SFTP_ENABLED) {

@@ -4,6 +4,17 @@
  * Common interfaces used across all bank-specific parsers
  */
 
+/**
+ * How the transaction value was determined by the balance-continuity pass.
+ *   parsed          — amount cell and ledger agree; value taken from amount cell.
+ *   repaired        — amount cell was corrupted (separators mangled); amount
+ *                     replaced by the ledger delta, confirmed by digit match.
+ *   sign_corrected  — credit/debit type was flipped; amount is correct.
+ *   ledger_gap      — no row could explain the balance movement; synthesized
+ *                     from the delta.  Excluded from income selection.
+ */
+export type TransactionOrigin = 'parsed' | 'repaired' | 'sign_corrected' | 'ledger_gap';
+
 export interface BankStatementTransaction {
   date: Date;
   description: string;
@@ -11,6 +22,13 @@ export interface BankStatementTransaction {
   type: 'credit' | 'debit';
   balance?: number;
   reference?: string;
+  /** Set by the balance-continuity pass. Undefined on rows that bypassed it. */
+  origin?: TransactionOrigin;
+  /**
+   * True when the amount normaliser was uncertain about the separator role.
+   * The balance-continuity pass uses this to prioritise ledger validation.
+   */
+  ambiguousAmount?: boolean;
 }
 
 export interface ParsedBankStatement {
@@ -59,7 +77,7 @@ export interface IncomeVerificationResult {
   rawTransactions: BankStatementTransaction[];
 }
 
-export type BankType = 'fnb' | 'standard_bank' | 'nedbank' | 'bank_windhoek' | 'nedbank_otc' | 'generic';
+export type BankType = 'fnb' | 'standard_bank' | 'nedbank' | 'bank_windhoek' | 'nedbank_otc' | 'fnb_otc' | 'generic';
 
 export interface BankParser {
   bankType: BankType;

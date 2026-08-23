@@ -3168,6 +3168,7 @@ export function UnifiedApplicationFormPage() {
     FUNERAL_EDUCATION_CONSENT_KEY,
     FUNERAL_EDUCATION_CONSENT_AT_KEY,
     validateDependantRow,
+    validateMemberCover,
     fetchDependantRelationTypes,
     fetchFamilyPackageRelationTypes,
     regularDependantsMaxItems,
@@ -3203,9 +3204,13 @@ export function UnifiedApplicationFormPage() {
     navigateToSection: setCurrentSectionIndex,
   });
 
-  // True while the consumer cover check is blocking the BYO setup_plan section
+  // True while the consumer cover check is blocking the BYO setup_plan section.
+  // Only applies once the main member is known to be covered — a dependants_only
+  // plan requests no cover on the main member, so their ceiling can't block it.
   const funeralCoverCheckGateActive =
     (formSchema?.productKey ?? selectedProduct?.key) === 'funeral_cover_tcs' &&
+    !!formData['setup_plan.cover_plan'] &&
+    formData['setup_plan.cover_plan'] !== 'dependants_only' &&
     (consumerCoverCheckLoading ||
       !!consumerCoverCheckError ||
       (consumerCoverConstraints !== null && consumerCoverConstraints.allowedAmount === 0));
@@ -5096,6 +5101,7 @@ export function UnifiedApplicationFormPage() {
                           fetchFamilyPackageRelationTypes={fetchFamilyPackageRelationTypes}
                           isLoading={false}
                           epcProductId={epcId}
+                          validateMemberCover={pkgProductKey === 'funeral_cover_tcs' ? validateMemberCover : undefined}
                           fixedSinglePackage={pkgProductKey === 'funeral_fixed'}
                         />
                       </Box>
@@ -5303,12 +5309,27 @@ export function UnifiedApplicationFormPage() {
                             </Alert>
                           )}
 
-                          {/* Max cover reached — block application */}
+                          {/* Max cover reached — main member can't be covered, but
+                              dependants still can, so point the way out instead of
+                              dead-ending the application. */}
                           {!consumerCoverCheckLoading && maxCoverReached && (
-                            <Alert severity="warning" sx={{ mb: 2 }}>
+                            <Alert
+                              severity="warning"
+                              sx={{ mb: 2 }}
+                              action={
+                                <Button
+                                  color="inherit"
+                                  size="small"
+                                  onClick={() => handleFieldChange('setup_plan.cover_plan', 'dependants_only')}
+                                >
+                                  Cover dependants only
+                                </Button>
+                              }
+                            >
                               This client already has{' '}
                               <strong>{fmt(consumerCoverConstraints!.existingAmount)}</strong>
-                              {' '}of Nedbank funeral cover, which meets or exceeds the maximum allowed. No additional cover can be added.
+                              {' '}of Nedbank funeral cover, which meets or exceeds the maximum allowed.
+                              No additional cover can be added for them, but you can still cover their dependants.
                             </Alert>
                           )}
 
@@ -5326,13 +5347,14 @@ export function UnifiedApplicationFormPage() {
                             </Alert>
                           )}
 
-                          {/* Fields — hidden when max cover reached */}
-                          {!maxCoverReached && (
-                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: { xs: 2, sm: 2.5, md: 3 } }}>
-                              {(Array.isArray(currentSection.fields) ? currentSection.fields : []).map((field: any) => {
+                          {/* Fields — when max cover is reached only cover_plan stays
+                              rendered, so the user can switch to dependants_only. */}
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: { xs: 2, sm: 2.5, md: 3 } }}>
+                            {(Array.isArray(currentSection.fields) ? currentSection.fields : []).map((field: any) => {
                                 const fieldPath = `${currentSection.key}.${field.key}`;
                                 const isVisible = fieldVisibility.get(fieldPath);
                                 if (isVisible === false) return null;
+                                if (maxCoverReached && field.key !== 'cover_plan') return null;
 
                                 const resolvedField = (isAgentMode && field.agentLabel)
                                   ? { ...field, label: field.agentLabel }
@@ -5373,9 +5395,8 @@ export function UnifiedApplicationFormPage() {
                                     )}
                                   </Box>
                                 );
-                              })}
-                            </Box>
-                          )}
+                            })}
+                          </Box>
                         </CardContent>
                       </Card>
                     );

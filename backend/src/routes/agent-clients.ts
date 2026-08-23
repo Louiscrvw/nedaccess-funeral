@@ -274,7 +274,7 @@ router.post('/agent-clients/:id/reset-kyc', requireAuth, requireRole('agent', 'a
 
     // Block if client has any active (non-terminal) applications
     const allApps = await QApplications.getApplicationsByClientId(String(agentId), String(clientId));
-    const terminalStates = ['COMPLETED', 'CANCELLED', 'OFFER_REJECTED', 'CREDIT_DECLINED', 'DISBURSEMENT', 'ONBOARDED'];
+    const terminalStates = ['COMPLETED', 'CANCELLED', 'OFFER_REJECTED', 'OFFER_EXPIRED', 'CREDIT_DECLINED', 'DISBURSEMENT', 'ONBOARDED'];
     const activeApps = allApps.filter((app: any) => {
       const state = app.current_state || app.status;
       return state && !terminalStates.includes(state);

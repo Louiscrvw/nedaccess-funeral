@@ -61,6 +61,7 @@ Client/Agent                NedAccess                  Blue Prism (RPA)         
 | `FULFILLMENT` | Fulfillment (RPA Processing) | Admin, Ops | No | RPA completing onboarding and disbursement |
 | `COMPLETED` | Completed | — | **Yes** | Loan disbursed — workflow complete |
 | `DECLINED` | Offer Declined | — | **Yes** | Client declined the offer |
+| `OFFER_EXPIRED` | Offer Expired | — | **Yes** | Offer validity period elapsed; auto-closed by the system |
 | `REJECTED` | Credit Declined | Admin, Ops | No | Credit assessment was declined (can be reconsidered) |
 | `REFERRED` | Referred | Admin, Ops | No | Referred for special review |
 | `PENDING_CORRECTION` | Pending Corrections | User, Agent, Admin, Ops | No | Corrections required before proceeding |
@@ -139,6 +140,10 @@ Client/Agent                NedAccess                  Blue Prism (RPA)         
 - Available actions (user/agent):
   - **Accept Offer** → moves to `ACCEPTED`
   - **Decline Offer** → moves to `DECLINED` *(terminal)*
+- **Auto-expiry (system):** The `OfferExpiryWorker` runs every 5 minutes. If `offer_details.expires_at` has passed and the offer has not been accepted or declined, the system fires `expire_offer` → `OFFER_EXPIRED` *(terminal)*. Null `expires_at` values are skipped.
+  - USER apps: client is notified by email.
+  - AGENT apps: agent is notified; client is not notified.
+  - Once `OFFER_EXPIRED`, the user or agent may start a new application.
 
 > **Agent applications**: Auto-accept — applications submitted by an agent automatically transition `OFFERED` → `ACCEPTED` without client input.
 

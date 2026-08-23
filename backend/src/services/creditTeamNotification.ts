@@ -8,6 +8,14 @@ export interface CreditTeamEmailData {
   productName: string;
   cdeDecision?: string;
   cdeRecommendedAmount?: number;
+  /** Always included in the email body; may be blank. */
+  nedbankReferenceNumber?: string;
+  /** Submitting agent display name; omit when no agent. */
+  agentName?: string;
+  /** Resolved branch label; omit when empty. */
+  agentBranch?: string;
+  /** Continue-class income verification flags (no INFO) — informational only, application was not bounced. */
+  incomeVerificationFlags?: string[];
 }
 
 export async function sendCreditTeamNotification(
@@ -44,6 +52,10 @@ export async function sendCreditTeamNotification(
         productName: emailData.productName,
         ...(emailData.cdeDecision ? { cdeDecision: emailData.cdeDecision } : {}),
         ...(emailData.cdeRecommendedAmount !== undefined ? { cdeRecommendedAmount: emailData.cdeRecommendedAmount } : {}),
+        nedbankReferenceNumber: emailData.nedbankReferenceNumber ?? '',
+        ...(emailData.agentName ? { agentName: emailData.agentName } : {}),
+        ...(emailData.agentBranch ? { agentBranch: emailData.agentBranch } : {}),
+        ...(emailData.incomeVerificationFlags && emailData.incomeVerificationFlags.length > 0 ? { incomeVerificationFlags: emailData.incomeVerificationFlags } : {}),
       });
       console.log(`[CREDIT_NOTIFICATION] Sent email to ${email} for application ${emailData.applicationId}`);
     } catch (err) {

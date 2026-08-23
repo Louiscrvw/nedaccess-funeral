@@ -28,6 +28,8 @@ export interface IncomeVerificationRow {
   review_notes: string | null;
   reviewed_by: number | null;
   reviewed_at: Date | null;
+  /** Routing outcome computed by incomeVerificationRouting.classifyFlags — CLEAR | CONTINUE_FLAGGED | BOUNCE | ERROR. */
+  outcome: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -444,6 +446,7 @@ export async function updateIncomeVerification(
 		unpaidDebitOrderCount?: number;
 		unpaidDebitOrders?: string;
 		calculationMetadata?: string | null;
+		outcome?: string | null;
 	}
 ): Promise<void> {
 	await runQuery<any>(
@@ -464,15 +467,16 @@ export async function updateIncomeVerification(
 		   unpaid_debit_order_count  = @13,
 		   unpaid_debit_orders       = @14,
 		   calculation_metadata      = @15,
+		   outcome                   = @16,
 		   updated_at                = GETUTCDATE()
-		 WHERE id = @16`,
+		 WHERE id = @17`,
 		[
 			data.incomeType, data.declaredIncome, data.extractedAverage,
 			data.variancePercent, data.monthlyCredits, data.detectedBank,
 			data.nameMatchStatus, data.declaredName, data.extractedName,
 			data.status, data.flags, data.rawTableData, data.allTransactions,
 			data.unpaidDebitOrderCount ?? 0, data.unpaidDebitOrders ?? '[]',
-			data.calculationMetadata ?? null, id,
+			data.calculationMetadata ?? null, data.outcome ?? null, id,
 		]
 	);
 }
@@ -500,6 +504,7 @@ export async function insertIncomeVerification(
 		unpaidDebitOrderCount?: number;
 		unpaidDebitOrders?: string;
 		calculationMetadata?: string | null;
+		outcome?: string | null;
 	}
 ): Promise<any[]> {
 	return runQuery<any[]>(
@@ -507,15 +512,16 @@ export async function insertIncomeVerification(
 		   application_id, document_ocr_id, income_type, declared_income, extracted_average,
 		   variance_percent, monthly_credits, detected_bank, name_match_status, declared_name,
 		   extracted_name, status, flags, raw_table_data, all_transactions,
-		   unpaid_debit_order_count, unpaid_debit_orders, calculation_metadata,
+		   unpaid_debit_order_count, unpaid_debit_orders, calculation_metadata, outcome,
 		   created_at, updated_at
 		 ) OUTPUT INSERTED.id
-		 VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, @14, @15, @16, @17, GETUTCDATE(), GETUTCDATE())`,
+		 VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, @10, @11, @12, @13, @14, @15, @16, @17, @18, GETUTCDATE(), GETUTCDATE())`,
 		[
 			applicationId, documentOcrId, data.incomeType, data.declaredIncome, data.extractedAverage,
 			data.variancePercent, data.monthlyCredits, data.detectedBank, data.nameMatchStatus,
 			data.declaredName, data.extractedName, data.status, data.flags, data.rawTableData, data.allTransactions,
 			data.unpaidDebitOrderCount ?? 0, data.unpaidDebitOrders ?? '[]', data.calculationMetadata ?? null,
+			data.outcome ?? null,
 		]
 	);
 }

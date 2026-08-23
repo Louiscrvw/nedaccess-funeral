@@ -23,10 +23,17 @@ export function TransactionDetailsPanel({ verificationId }: Props) {
     queryFn: () => AdminIncomeVerificationApi.getTransactionData(verificationId).then(r => r.data)
   });
 
+  // Raw Textract blocks are large; only fetch them once the admin expands the card.
+  const { data: rawData, isLoading: rawDataLoading, error: rawDataError } = useQuery({
+    queryKey: ['incomeVerification', 'rawTableData', verificationId],
+    queryFn: () => AdminIncomeVerificationApi.getRawTableData(verificationId).then(r => r.data),
+    enabled: rawDataExpanded,
+  });
+
   if (isLoading) return <CircularProgress />;
   if (error || !data) return <Alert severity="error">Failed to load transaction data</Alert>;
 
-  const { rawTableData, allTransactions, calculationBreakdown, detectedBank, unpaidDebitOrders = [] } = data;
+  const { allTransactions, calculationBreakdown, detectedBank, unpaidDebitOrders = [], unpaidDebitOrderThreshold } = data;
 
   // Build a Set of "date|description" keys for O(1) lookup when rendering the transactions table
   const unpaidKeys = new Set(
@@ -48,11 +55,11 @@ export function TransactionDetailsPanel({ verificationId }: Props) {
 
       {/* Unpaid debit orders banner */}
       {unpaidDebitOrders.length > 0 && (
-        <Alert severity={unpaidDebitOrders.length > 3 ? 'error' : 'warning'}>
+        <Alert severity={unpaidDebitOrders.length >= unpaidDebitOrderThreshold ? 'error' : 'warning'}>
           <strong>{unpaidDebitOrders.length} unpaid/dishonored debit order{unpaidDebitOrders.length !== 1 ? 's' : ''} detected</strong>
-          {unpaidDebitOrders.length <= 3
-            ? ' — below the auto-flag threshold of 3. Highlighted in the transactions table below.'
-            : ' — exceeds the threshold of 3. Highlighted in the transactions table below.'}
+          {unpaidDebitOrders.length < unpaidDebitOrderThreshold
+            ? ` — below the flag threshold of ${unpaidDebitOrderThreshold}. Highlighted in the transactions table below.`
+            : ` — reaches or exceeds the flag threshold of ${unpaidDebitOrderThreshold}. Highlighted in the transactions table below.`}
         </Alert>
       )}
 
@@ -239,8 +246,12 @@ export function TransactionDetailsPanel({ verificationId }: Props) {
               This shows the raw table structure extracted by AWS Textract before any bank-specific parsing.
               This data is identical regardless of which parser was used.
             </Alert>
-            {rawTableData ? (
-              <RawTableBlocksView tableBlocks={rawTableData} />
+            {rawDataLoading ? (
+              <CircularProgress size={24} />
+            ) : rawDataError ? (
+              <Alert severity="error">Failed to load raw table data</Alert>
+            ) : rawData?.rawTableData ? (
+              <RawTableBlocksView tableBlocks={rawData.rawTableData} />
             ) : (
               <Alert severity="warning">No raw table data available</Alert>
             )}

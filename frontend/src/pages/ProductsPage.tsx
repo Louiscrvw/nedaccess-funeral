@@ -1,9 +1,10 @@
 import { Typography, Box, Stack, Skeleton, Card, CardContent, CardActions, Button, Dialog, DialogTitle, DialogContent, DialogActions, Alert, CircularProgress } from '@mui/material';
 // import ProtectedLayout from '../components/ProtectedLayout'; // Now provided by router
 import { useAuthStore } from '../app/auth';
-import { ApplicationsApi, ProductsApi, ProfileApi, FormsApi, FuneralApi } from '../lib/api';
+import { ApplicationsApi, ProductsApi, FormsApi, FuneralApi } from '../lib/api';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import axios from 'axios';
 import ProductCard from '../components/ProductCard';
 import { useKycStatus } from '../hooks/useKycStatus';
 import logger from '../lib/logger';
@@ -11,10 +12,16 @@ import { useLoading } from '../contexts/LoadingContext';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useState, useCallback } from 'react';
 
-const mockProducts = [
-  { key: 'loan_basic', name: 'Basic Loan', description: 'Quick loan application', requiresKyc: true },
-  { key: 'loan_premium', name: 'Premium Loan', description: 'Higher limits and benefits', requiresKyc: true },
-];
+/** Shape of the `{ error, message, missing, details }` error body the applications/forms APIs return. */
+interface ProductsApiErrorData {
+  error?: string;
+  message?: string;
+  missing?: string[];
+  details?: {
+    applicationId?: number | string;
+    status?: string;
+  };
+}
 
 export function ProductsPage() {
   const setCurrentApplication = useAuthStore((s) => s.setCurrentApplication);
@@ -43,9 +50,9 @@ export function ProductsPage() {
   }, [educationContent]);
 
   // Use the custom KYC status hook
-  const { isVerified, kycStatusLoading } = useKycStatus();
-  
-  console.log('[PRODUCTS] isVerified:', isVerified, 'loading:', kycStatusLoading);
+  const { isVerified, kycStatusLoading, kycStatusData } = useKycStatus();
+  // 3-state gating model (PRD 03 §4.2/§4.3): unverified / pending review / verified.
+  const isPending = kycStatusData?.kycStatus === 'PENDING';
   
   const productsQuery = useQuery({
     queryKey: ['products'],
@@ -61,7 +68,7 @@ export function ProductsPage() {
   async function handleDuplicateOrCreate(productKey: string, productName: string) {
     try {
       // Step 1: Fetch prefill data BEFORE creating app
-      let prefilledData: Record<string, any> = {};
+      let prefilledData: Record<string, unknown> = {};
       try {
         logger.info('PREFILL', 'Fetching prefill data before creating application', { productKey });
         const prefillResponse = await FormsApi.getPrefill(productKey);
@@ -73,10 +80,15 @@ export function ProductsPage() {
           fieldsCount: Object.keys(prefilledData).length,
           appliedFields 
         });
-      } catch (prefillError: any) {
+      } catch (prefillError) {
         // Log but don't block - allow user to fill manually
-        const prefillStatus = prefillError?.response?.status;
-        const prefillErrorMsg = prefillError?.response?.data?.message || prefillError?.message;
+        const isAxiosErr = axios.isAxiosError<ProductsApiErrorData>(prefillError);
+        const prefillStatus = isAxiosErr ? prefillError.response?.status : undefined;
+        const prefillErrorMsg = isAxiosErr
+          ? prefillError.response?.data?.message || prefillError.message
+          : prefillError instanceof Error
+            ? prefillError.message
+            : undefined;
         
         logger.warn('PREFILL', 'Prefill failed, continuing with empty form', { 
           productKey, 
@@ -112,31 +124,33 @@ export function ProductsPage() {
       setCurrentApplication(appId);
       navigate(`/applications/${appId}/form`);
       
-    } catch (error: any) {
-      if (error?.response?.status === 409 && error?.response?.data?.error === 'draft_exists_for_product') {
-        // Handle duplicate draft
-        const existingAppId = Number(error.response.data.details.applicationId);
-        const status = 'DRAFT';
-        
-        logger.info('APPLICATION', 'Existing draft found', { existingAppId, productKey });
-        
-        setDupInfo({ applicationId: existingAppId, productName, status });
-        setDupOpen(true);
-        return;
+    } catch (error) {
+      if (axios.isAxiosError<ProductsApiErrorData>(error)) {
+        if (error.response?.status === 409 && error.response?.data?.error === 'draft_exists_for_product') {
+          // Handle duplicate draft
+          const existingAppId = Number(error.response.data.details?.applicationId);
+          const status = 'DRAFT';
+
+          logger.info('APPLICATION', 'Existing draft found', { existingAppId, productKey });
+
+          setDupInfo({ applicationId: existingAppId, productName, status });
+          setDupOpen(true);
+          return;
+        }
+
+        if (error.response?.status === 409 && error.response?.data?.error === 'active_application_exists') {
+          // Handle active application (SUBMITTED, APPROVED, etc.)
+          const existingAppId = Number(error.response.data.details?.applicationId);
+          const status = error.response.data.details?.status || 'SUBMITTED';
+
+          logger.info('APPLICATION', 'Active application found', { existingAppId, productKey, status });
+
+          setDupInfo({ applicationId: existingAppId, productName, status });
+          setDupOpen(true);
+          return;
+        }
       }
-      
-      if (error?.response?.status === 409 && error?.response?.data?.error === 'active_application_exists') {
-        // Handle active application (SUBMITTED, APPROVED, etc.)
-        const existingAppId = Number(error.response.data.details.applicationId);
-        const status = error.response.data.details.status || 'SUBMITTED';
-        
-        logger.info('APPLICATION', 'Active application found', { existingAppId, productKey, status });
-        
-        setDupInfo({ applicationId: existingAppId, productName, status });
-        setDupOpen(true);
-        return;
-      }
-      
+
       // Re-throw other errors to be caught by the outer try-catch
       throw error;
     }
@@ -145,51 +159,70 @@ export function ProductsPage() {
   return (
     <Stack spacing={3}>
         <Box sx={{ textAlign: { xs: 'left', md: 'center' } }}>
-          <Typography sx={{ 
-            typography: { xs: 'h5', md: 'h4' }, 
-            fontWeight: 700,
-            background: (t) => t.palette.gradients.primary,
-            backgroundClip: 'text',
-            WebkitBackgroundClip: 'text',
-            WebkitTextFillColor: 'transparent',
-            mb: 1
+          <Typography sx={{
+            typography: { xs: 'h5', md: 'h4' },
+            fontWeight: 800,
+            letterSpacing: '-0.02em',
+            color: 'text.primary',
+            mb: 0.75,
           }}>
             Banking Products
           </Typography>
-          <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-            Choose from Nedbank Namibia's range of banking products including loans, credit facilities, and other financial services
+          <Typography variant="body1" color="text.secondary" sx={{ mb: 3, maxWidth: '56ch', mx: { xs: 0, md: 'auto' } }}>
+            Nedbank Namibia accounts, loans, credit facilities and cover — apply in one sitting once you're verified.
           </Typography>
         </Box>
 
         {!isVerified && !kycStatusLoading && (
-          <Card sx={{ 
-            background: (t) => t.palette.gradients.highlight,
-            color: 'white',
-            p: 3,
-            textAlign: 'center',
-            mb: 3
-          }}>
-            <Typography variant="h6" sx={{ mb: 1, fontWeight: 600 }}>
-              Complete KYC Verification
-            </Typography>
-            <Typography variant="body2" sx={{ mb: 2, opacity: 0.9 }}>
-              Please complete your KYC verification to apply for products.
-            </Typography>
-            <Button 
-              variant="contained" 
-              size="large"
-              sx={{ 
-                background: 'rgba(255,255,255,0.2)',
-                color: 'white',
-                '&:hover': {
-                  background: 'rgba(255,255,255,0.3)',
-                }
+          <Box
+            sx={{
+              bgcolor: (t) => t.palette.surfaces.warningBannerBg,
+              border: '1px solid',
+              borderColor: (t) => t.palette.surfaces.warningBannerBorder,
+              borderRadius: '16px',
+              p: { xs: 2, sm: 2.25 },
+              display: 'flex',
+              gap: 2,
+              alignItems: 'center',
+              flexWrap: 'wrap',
+            }}
+          >
+            <Box
+              sx={{
+                width: 34,
+                height: 34,
+                borderRadius: '50%',
+                bgcolor: (t) => t.palette.surfaces.warningBannerIcon,
+                color: 'common.white',
+                display: 'grid',
+                placeItems: 'center',
+                fontWeight: 800,
+                fontSize: 16,
+                flexShrink: 0,
               }}
-              onClick={() => navigate('/kyc-verify')}
             >
-              Go to KYC Profile
-            </Button>
-          </Card>
+              !
+            </Box>
+            <Box sx={{ flex: 1, minWidth: 220 }}>
+              <Typography sx={{ fontWeight: 800, fontSize: 15 }}>
+                {isPending ? 'Verification in review' : 'Complete KYC to apply'}
+              </Typography>
+              <Typography sx={{ fontSize: 13.5, color: (t) => t.palette.surfaces.warningBannerText, mt: 0.375 }}>
+                {isPending
+                  ? 'Applications open once your verification is approved — usually within one business day.'
+                  : 'Verify your identity to unlock loans, cover and the other products below.'}
+              </Typography>
+            </Box>
+            {!isPending && (
+              <Button
+                variant="contained"
+                onClick={() => navigate('/kyc-verify')}
+                sx={{ minHeight: 46, px: 2.5 }}
+              >
+                Verify now
+              </Button>
+            )}
+          </Box>
         )}
 
         {productsQuery.data?.accreditationStatus?.error && (
@@ -212,16 +245,17 @@ export function ProductsPage() {
             <Typography variant="body2" color="text.secondary">
               Checking available products and accreditation status...
             </Typography>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: 3, mt: 3 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 2, mt: 3 }}>
               {Array.from({ length: 2 }).map((_, i) => (
-                <Card key={`sk-${i}`} sx={{ background: (t) => t.palette.gradients.neutral, height: 200 }}>
+                <Card key={`sk-${i}`} elevation={0} sx={{ borderRadius: '18px', boxShadow: (t) => t.palette.surfaces.cardShadowSoft, height: 220 }}>
                   <CardContent>
-                    <Skeleton variant="text" width="60%" height={28} />
+                    <Skeleton variant="text" width="40%" height={18} />
+                    <Skeleton variant="text" width="60%" height={28} sx={{ mt: 1 }} />
                     <Skeleton variant="text" width="90%" />
                     <Skeleton variant="text" width="70%" />
                   </CardContent>
                   <CardActions>
-                    <Skeleton variant="rectangular" width={120} height={40} />
+                    <Skeleton variant="rectangular" width="100%" height={44} sx={{ borderRadius: '14px', mx: 2 }} />
                   </CardActions>
                 </Card>
               ))}
@@ -254,14 +288,16 @@ export function ProductsPage() {
                 </Typography>
               </Box>
             )}
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: 3 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 2 }}>
               {(productsQuery.data?.products ?? []).map((p) => (
                 <ProductCard
                   key={p.key}
                   name={p.name}
                   description={p.description}
+                  category={p.category}
                   productKey={p.key}
                   isVerified={isVerified}
+                  isPending={isPending}
                   educationContent={educationContent[p.key] || null}
                   onExpandEducation={() => fetchEducationContent(p.key)}
                   onApply={async () => {
@@ -271,14 +307,18 @@ export function ProductsPage() {
                     setCurrentProductKey(p.key);
                     try {
                       await handleDuplicateOrCreate(p.key, p.name);
-                    } catch (error: any) {
-                      if (error?.response?.status === 422 && error?.response?.data?.error === 'profile_incomplete') {
-                        const missing = error?.response?.data?.missing || [];
+                    } catch (error) {
+                      const isAxiosErr = axios.isAxiosError<ProductsApiErrorData>(error);
+                      if (isAxiosErr && error.response?.status === 422 && error.response?.data?.error === 'profile_incomplete') {
+                        const missing = error.response?.data?.missing || [];
                         showWarning('KYC Incomplete', `Please complete KYC fields: ${missing.join(', ')}`);
                         navigate('/kyc-verify');
                         return;
                       }
-                      logger.error('APP', 'Application creation failed', { productKey: p.key, error: error?.response?.data || error?.message });
+                      logger.error('APP', 'Application creation failed', {
+                        productKey: p.key,
+                        error: isAxiosErr ? error.response?.data ?? error.message : error instanceof Error ? error.message : error,
+                      });
                     } finally {
                       hideLoading();
                     }

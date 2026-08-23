@@ -404,7 +404,7 @@ export function ApplicationReviewPage() {
       logger.info('ADMIN', 'OCR retry for all documents queued', { applicationId, stats: result.stats });
       showInfo('OCR Retry Queued', `Processing queued for ${result.stats.documentsQueued} document(s). Cleared ${result.stats.ocrRecordsCleared} old record(s).`);
       refetchOcr();
-      queryClient.invalidateQueries({ queryKey: ['incomeVerification', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['applicationIncomeVerification', applicationId] });
     },
     onError: (rawError: unknown) => {
       const error = rawError as { response?: { data?: { message?: string; error?: string } }; message?: string };
@@ -928,7 +928,7 @@ export function ApplicationReviewPage() {
                                   }}>
                                     {fieldName?.replace(/_/g, ' ') || 'N/A'}
                                   </TableCell>
-                                  <TableCell>
+                                  <TableCell sx={{ whiteSpace: 'pre-wrap' }}>
                                     {formattedValue}
                                   </TableCell>
                                 </TableRow>

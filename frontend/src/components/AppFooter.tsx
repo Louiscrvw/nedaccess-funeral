@@ -1,4 +1,4 @@
-import { Box, Container, Typography, Link, Stack } from '@mui/material';
+import { Box, Container, Typography, Link, Stack, alpha, type SxProps, type Theme } from '@mui/material';
 import { EmailOutlined, PhoneOutlined, LocationOnOutlined } from '@mui/icons-material';
 import branding from '../branding';
 import { useCookieConsentContext } from '../contexts/CookieConsentContext';
@@ -12,16 +12,16 @@ function ContactItem({
   href?: string;
   children: React.ReactNode;
 }) {
-  const sx = {
+  const sx: SxProps<Theme> = {
     display: 'flex',
     alignItems: 'center',
     gap: 1.25,
-    color: 'rgba(255,255,255,0.72)',
+    color: (t) => t.palette.footer.muted,
     fontSize: '0.875rem',
     lineHeight: 1.5,
     textDecoration: 'none',
     transition: 'color 0.18s',
-    '&:hover': { color: '#fff' },
+    '&:hover': { color: (t) => t.palette.footer.text },
   };
 
   return href ? (
@@ -48,16 +48,10 @@ export function AppFooter() {
     <Box
       component="footer"
       sx={{
-        background: 'linear-gradient(160deg, #006341 0%, #004028 100%)',
-        color: '#fff',
+        bgcolor: (t) => t.palette.footer.bg,
+        color: (t) => t.palette.footer.text,
         position: 'relative',
         zIndex: 2,
-        '&::before': {
-          content: '""',
-          display: 'block',
-          height: 3,
-          background: 'linear-gradient(90deg, #00e677 0%, #10a867 60%, #006341 100%)',
-        },
       }}
     >
       <Container maxWidth="lg" sx={{ py: { xs: 5, md: 6 } }}>
@@ -80,7 +74,18 @@ export function AppFooter() {
             />
             <Typography
               sx={{
-                color: 'rgba(255,255,255,0.6)',
+                color: (t) => t.palette.footer.text,
+                fontWeight: 700,
+                fontSize: '0.7rem',
+                letterSpacing: '0.1em',
+                textTransform: 'uppercase',
+              }}
+            >
+              Powered by Nedbank Namibia
+            </Typography>
+            <Typography
+              sx={{
+                color: (t) => t.palette.footer.muted,
                 fontSize: '0.875rem',
                 lineHeight: 1.75,
                 letterSpacing: 0.1,
@@ -95,7 +100,7 @@ export function AppFooter() {
           <Stack spacing={1.75}>
             <Typography
               sx={{
-                color: 'rgba(255,255,255,0.35)',
+                color: (t) => alpha(t.palette.footer.muted, 0.75),
                 fontSize: '0.7rem',
                 fontWeight: 700,
                 letterSpacing: 1.4,
@@ -125,7 +130,7 @@ export function AppFooter() {
           sx={{
             mt: { xs: 5, md: 6 },
             pt: 3,
-            borderTop: '1px solid rgba(255,255,255,0.1)',
+            borderTop: (t) => `1px solid ${alpha(t.palette.footer.muted, 0.2)}`,
             display: 'flex',
             flexDirection: { xs: 'column', sm: 'row' },
             alignItems: { xs: 'flex-start', sm: 'center' },
@@ -133,7 +138,7 @@ export function AppFooter() {
             gap: 2,
           }}
         >
-          <Typography sx={{ color: 'rgba(255,255,255,0.35)', fontSize: '0.78rem' }}>
+          <Typography sx={{ color: (t) => alpha(t.palette.footer.muted, 0.75), fontSize: '0.78rem' }}>
             © {new Date().getFullYear()} {branding.brandName}. All rights reserved.
           </Typography>
 
@@ -146,12 +151,12 @@ export function AppFooter() {
                 key={href}
                 href={href}
                 sx={{
-                  color: 'rgba(255,255,255,0.5)',
+                  color: (t) => t.palette.footer.muted,
                   fontSize: '0.78rem',
                   textDecoration: 'none',
                   letterSpacing: 0.2,
                   transition: 'color 0.18s',
-                  '&:hover': { color: '#fff' },
+                  '&:hover': { color: (t) => t.palette.footer.text },
                 }}
               >
                 {label}
@@ -161,7 +166,7 @@ export function AppFooter() {
               component="button"
               onClick={openPreferences}
               sx={{
-                color: 'rgba(255,255,255,0.5)',
+                color: (t) => t.palette.footer.muted,
                 fontSize: '0.78rem',
                 textDecoration: 'none',
                 letterSpacing: 0.2,
@@ -170,7 +175,7 @@ export function AppFooter() {
                 border: 'none',
                 cursor: 'pointer',
                 p: 0,
-                '&:hover': { color: '#fff' },
+                '&:hover': { color: (t) => t.palette.footer.text },
               }}
             >
               Cookie Preferences
