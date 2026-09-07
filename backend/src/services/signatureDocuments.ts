@@ -217,6 +217,46 @@ function flattenFormData(data: CollectedData): Record<string, any> {
   return flattened;
 }
 
+function buildLifeCoverApplicantExtras(
+  flattenedData: Record<string, any>,
+  formatCurrency: (amount: string | number | null | undefined) => string,
+): Record<string, any> {
+  let familyMembers: any[] = [];
+  try {
+    familyMembers = JSON.parse(flattenedData.funeral_family_members_json || '[]');
+  } catch {
+    familyMembers = [];
+  }
+  let deathBeneficiaries: any[] = [];
+  try {
+    deathBeneficiaries = JSON.parse(flattenedData.death_beneficiaries_json || '[]');
+  } catch {
+    deathBeneficiaries = [];
+  }
+  return {
+    death_cover_death_cover_amount_formatted: formatCurrency(flattenedData.death_cover_death_cover_amount),
+    death_cover_accidental_death_cover_amount_formatted: formatCurrency(flattenedData.death_cover_accidental_death_cover_amount),
+    death_cover_funeral_rider_cover_amount_formatted: formatCurrency(flattenedData.death_cover_funeral_rider_cover_amount),
+    death_cover_grocery_cover_amount_formatted: formatCurrency(flattenedData.death_cover_grocery_cover_amount),
+    funeral_main_cover_amount_formatted: formatCurrency(flattenedData.funeral_main_cover_amount),
+    funeral_family_cover_cover_amount_formatted: formatCurrency(flattenedData.funeral_family_cover_cover_amount),
+    review_quote_gross_premium_formatted: formatCurrency(flattenedData.review_quote_gross_premium),
+    review_quote_discount_amount_formatted: formatCurrency(flattenedData.review_quote_discount_amount),
+    review_quote_admin_fee_formatted: formatCurrency(flattenedData.review_quote_admin_fee),
+    review_quote_total_premium_formatted: formatCurrency(flattenedData.review_quote_total_premium),
+    has_death_adb: flattenedData.death_cover_add_accidental_death === true || flattenedData.death_cover_add_accidental_death === 'true',
+    has_funeral_rider: flattenedData.death_cover_add_funeral_rider === true || flattenedData.death_cover_add_funeral_rider === 'true',
+    has_funeral_main: flattenedData.funeral_main_include_funeral_main === true || flattenedData.funeral_main_include_funeral_main === 'true',
+    has_grocery: flattenedData.death_cover_add_grocery === true || flattenedData.death_cover_add_grocery === 'true',
+    has_funeral_family: flattenedData.death_cover_add_funeral_family === true || flattenedData.death_cover_add_funeral_family === 'true',
+    funeral_family_members_list: familyMembers,
+    has_funeral_family_members: familyMembers.length > 0,
+    death_beneficiaries_list: deathBeneficiaries,
+    has_death_beneficiaries: deathBeneficiaries.length > 0,
+    debit_is_nedbank: String(flattenedData.payment_bank || '').toLowerCase() === 'nedbank',
+  };
+}
+
 /**
  * Extract signature fields and convert to HTML img tags
  */
@@ -1156,6 +1196,45 @@ function buildPersonalLoanContext(
   };
 }
 
+const OVERDRAFT_APPLICATION_TYPE_LABELS: Record<string, string> = {
+  NEW: 'New overdraft facility',
+  INCREASE: 'Increase existing overdraft limit',
+};
+
+/**
+ * Build the overdraft-specific Mustache context. The overdraft form shares the
+ * employment/income/payslip/household/other-debt/assets/consent sections with
+ * personal_loan, so we reuse that context and swap the loan-only namespaces
+ * (loan_details, asset_details, bank) for facility_details.
+ */
+function buildOverdraftContext(
+  formData: CollectedData,
+  applicantProfile: any,
+  formatCurrency: (v: string | number | null | undefined) => string
+): Record<string, any> {
+  const shared = buildPersonalLoanContext(formData, applicantProfile, formatCurrency);
+  delete shared.loan_details;
+  delete shared.asset_details;
+  delete shared.bank;
+
+  const scalars = (formData?.scalars || {}) as Record<string, any>;
+  const toStr = (v: any): string => (v == null ? '' : String(v));
+  const applicationType = toStr(scalars['facility_details.application_type']);
+
+  shared.facility_details = {
+    nedbank_reference_number: toStr(scalars['facility_details.nedbank_reference_number']),
+    application_type: applicationType,
+    application_type_label: OVERDRAFT_APPLICATION_TYPE_LABELS[applicationType] || applicationType,
+    is_increase: applicationType === 'INCREASE',
+    // bare numbers; the template prepends "N$ " literally
+    requested_limit: toStr(scalars['facility_details.requested_limit']),
+    current_limit: toStr(scalars['facility_details.current_limit']),
+    existing_account_number: toStr(scalars['facility_details.existing_account_number']),
+  };
+
+  return shared;
+}
+
 /**
  * Main entry point: Generate signature documents for an application
  */
@@ -1428,10 +1507,16 @@ export async function generateSignatureDocuments(
         });
       }
 
-      // Inject personal_loan context with section namespaces and computed financial data
-      if (productKey === 'personal_loan') {
-        const plContext = buildPersonalLoanContext(formData, applicantProfile, formatCurrency);
-        const { _personal_loan_applicant_extras, ...topLevelSections } = plContext;
+      if (productKey === 'life_cover') {
+        Object.assign(templateData.applicant, buildLifeCoverApplicantExtras(flattenedData, formatCurrency));
+      }
+
+      // Inject personal_loan / overdraft context with section namespaces and computed financial data
+      if (productKey === 'personal_loan' || productKey === 'overdraft') {
+        const sectionContext = productKey === 'overdraft'
+          ? buildOverdraftContext(formData, applicantProfile, formatCurrency)
+          : buildPersonalLoanContext(formData, applicantProfile, formatCurrency);
+        const { _personal_loan_applicant_extras, ...topLevelSections } = sectionContext;
         Object.assign(templateData, topLevelSections);
         Object.assign(templateData.application, {
           application_date: new Date().toISOString().split('T')[0],
@@ -1741,10 +1826,16 @@ export async function previewSignatureDocument(
     });
   }
 
-  // Inject personal_loan context with section namespaces and computed financial data
-  if (productKey === 'personal_loan') {
-    const plContext = buildPersonalLoanContext(formData, applicantProfile, formatCurrency);
-    const { _personal_loan_applicant_extras, ...topLevelSections } = plContext;
+  if (productKey === 'life_cover') {
+    Object.assign(templateData.applicant, buildLifeCoverApplicantExtras(flattenedData, formatCurrency));
+  }
+
+  // Inject personal_loan / overdraft context with section namespaces and computed financial data
+  if (productKey === 'personal_loan' || productKey === 'overdraft') {
+    const sectionContext = productKey === 'overdraft'
+      ? buildOverdraftContext(formData, applicantProfile, formatCurrency)
+      : buildPersonalLoanContext(formData, applicantProfile, formatCurrency);
+    const { _personal_loan_applicant_extras, ...topLevelSections } = sectionContext;
     Object.assign(templateData, topLevelSections);
     Object.assign(templateData.application, {
       application_date: new Date().toISOString().split('T')[0],

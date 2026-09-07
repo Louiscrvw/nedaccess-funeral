@@ -286,7 +286,7 @@ export default function ReviewQuoteSection({
 
   const discountLabel = 'Discount';
 
-  const coverages: Array<{ id: string; currentAmt: number; modalPremAmt: number; covType?: string }> =
+  const coverages: Array<{ id: string; currentAmt: number; modalPremAmt: number; covType?: string; label?: string }> =
     Array.isArray(formData['review_quote.coverages']) ? formData['review_quote.coverages'] : [];
 
   const depIndex = buildDependantIndex(sectionDataMap?.['dependants'] ?? []);
@@ -314,6 +314,44 @@ export default function ReviewQuoteSection({
             )}
             {coverPlanLabel && (
               <SummaryRow label="Cover plan" value={coverPlanLabel} />
+            )}
+            {productKey === 'life_cover' && (
+              <>
+                <SummaryRow
+                  label="Death cover"
+                  value={formatCurrency(formData['death_cover.death_cover_amount'])}
+                />
+                {formData['death_cover.add_accidental_death'] && (
+                  <SummaryRow
+                    label="Accidental Death (Death)"
+                    value={formatCurrency(formData['death_cover.accidental_death_cover_amount'])}
+                  />
+                )}
+                {formData['death_cover.add_funeral_rider'] && (
+                  <SummaryRow
+                    label="Funeral rider"
+                    value={formatCurrency(formData['death_cover.funeral_rider_cover_amount'])}
+                  />
+                )}
+                {formData['funeral_main.include_funeral_main'] && (
+                  <SummaryRow
+                    label="Funeral main"
+                    value={formatCurrency(formData['funeral_main.cover_amount'])}
+                  />
+                )}
+                {formData['death_cover.add_grocery'] && (
+                  <SummaryRow
+                    label="Grocery"
+                    value={formatCurrency(formData['death_cover.grocery_cover_amount'])}
+                  />
+                )}
+                {formData['death_cover.add_funeral_family'] && (
+                  <SummaryRow
+                    label="Funeral Family"
+                    value={formatCurrency(formData['funeral_family_cover.cover_amount'])}
+                  />
+                )}
+              </>
             )}
             {hasSelfCover && selfCoverAmount !== undefined && (
               <SummaryRow
@@ -424,13 +462,14 @@ export default function ReviewQuoteSection({
                     <TableBody>
                       {coverages.map((cov, i) => {
                         const isRider = RIDER_COV_TYPES.has(cov.covType ?? '');
+                        const showCover = productKey === 'life_cover' || !isRider;
                         return (
                           <TableRow key={`${cov.id}-${i}`}>
                             <TableCell sx={{ py: 0.5, pl: 0, fontSize: '0.8125rem', borderBottom: 'none' }}>
-                              {resolveCoverageLabel(cov, depIndex, familyPackages)}
+                              {cov.label || resolveCoverageLabel(cov, depIndex, familyPackages)}
                             </TableCell>
                             <TableCell align="right" sx={{ py: 0.5, fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums', borderBottom: 'none' }}>
-                              {isRider ? '—' : formatCurrency(cov.currentAmt)}
+                              {showCover ? formatCurrency(cov.currentAmt) : '—'}
                             </TableCell>
                             <TableCell align="right" sx={{ py: 0.5, pr: 0, fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums', borderBottom: 'none' }}>
                               {formatCurrency(cov.modalPremAmt)}

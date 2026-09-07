@@ -36,8 +36,8 @@ afterEach(() => {
 });
 
 describe('getSubmittedPersonalLoanApplicationsAwaitingVerification', () => {
-  it('restricts to personal loans in SUBMITTED', () => {
-    expect(sql).toContain("p.key_slug = 'personal_loan'");
+  it('restricts to personal loan and overdraft applications in SUBMITTED', () => {
+    expect(sql).toContain("p.key_slug IN ('personal_loan', 'overdraft')");
     expect(sql).toContain("wi.current_state = 'SUBMITTED'");
   });
 

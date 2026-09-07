@@ -1,6 +1,48 @@
 import { z } from 'zod';
-import type { FormJson, BaseSection } from '../types/form';
+import type { FormJson, BaseSection, FieldBase } from '../types/form';
 import { isSectionVisible, isFieldVisible, isFieldRequired } from './formConditions';
+
+/** Scalar field types accepted by PATCH /applications/:id/answers (matches backend). */
+const SCALAR_FIELD_TYPES = new Set([
+  'text',
+  'numeric',
+  'boolean',
+  'date',
+  'dropdown',
+  'radio',
+  'alphanumeric',
+  'signature',
+]);
+
+function walkScalarFields(fields: FieldBase[], prefix: string, acc: Map<string, FieldBase>): void {
+  for (const field of fields) {
+    if ((field.type as string) === 'group') {
+      walkScalarFields((field as any).fields || [], `${prefix}.${field.key}`, acc);
+      continue;
+    }
+    if ((field.type as string) === 'repeater') continue;
+    if (SCALAR_FIELD_TYPES.has(field.type)) {
+      acc.set(`${prefix}.${field.key}`, field);
+    }
+  }
+}
+
+/**
+ * Map of scalar answer paths (section.field) to their field definitions.
+ * Excludes repeater sections, info/display fields, and family_packages sections.
+ */
+export function flattenScalarFieldMap(form: FormJson | null): Map<string, FieldBase> {
+  const map = new Map<string, FieldBase>();
+  if (!form) return map;
+
+  for (const section of form.sections) {
+    if (section.type === 'repeater' || section.type === 'family_packages') continue;
+    if (!('fields' in section) || !section.fields?.length) continue;
+    walkScalarFields(section.fields, section.key, map);
+  }
+
+  return map;
+}
 
 /**
  * Build Zod schema from form definition with dynamic visibility and required logic
@@ -138,6 +180,46 @@ export function convertFormValuesToCorrectTypes(
   return convertedValues;
 }
 
+/** Today's date in YYYY-MM-DD format (for readonly date prefills). */
+export function getTodayDateString(): string {
+  return new Date().toISOString().split('T')[0];
+}
+
+/** Resolve sections from agent or user form schema payloads. */
+export function getFormSections(
+  formSchema: { sections?: BaseSection[]; schema?: { sections?: BaseSection[] } } | null | undefined
+): BaseSection[] {
+  if (!formSchema) return [];
+  return formSchema.sections || formSchema.schema?.sections || [];
+}
+
+/** Map a signature field path to its paired date field path. */
+export function resolveSignatureDateFieldKey(signatureFieldKey: string): string | null {
+  if (signatureFieldKey.endsWith('.signature') || signatureFieldKey.endsWith('_signature')) {
+    return `${signatureFieldKey}_date`;
+  }
+  return null;
+}
+
+/** Whether a readonly date field should auto-fill with today's date. */
+export function shouldAutoPrefillToday(field: { type?: string; readonly?: boolean; key?: string; prefillToday?: boolean }): boolean {
+  if (field.type !== 'date' || !field.readonly) return false;
+  if (field.prefillToday === true) return true;
+  if (field.key === 'signature_date' || field.key?.endsWith('_signature_date')) return true;
+  return false;
+}
+
+/** Check whether a scalar field path exists in the form schema. */
+export function fieldExistsInSchema(formSchema: any, fieldPath: string): boolean {
+  for (const section of getFormSections(formSchema)) {
+    if (section.type === 'repeater' || section.type === 'group') continue;
+    for (const field of (section as any).fields || []) {
+      if (`${section.key}.${field.key}` === fieldPath) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Extract default values from form schema
  * Returns object with fieldName: defaultValue for fields that have defaults
@@ -156,6 +238,8 @@ export function extractSchemaDefaults(formSections: BaseSection[]): Record<strin
         // Apply default value if defined in schema
         if (field.defaultValue !== undefined) {
           defaults[formFieldName] = field.defaultValue;
+        } else if (shouldAutoPrefillToday(field)) {
+          defaults[formFieldName] = getTodayDateString();
         }
       });
     }

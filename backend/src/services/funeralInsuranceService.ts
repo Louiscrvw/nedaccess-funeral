@@ -8,6 +8,7 @@ import { getPayloadTemplateJson } from './funeralPayloadTemplateCache';
 import { buildTemplateContext, resolveTemplateJson } from './payloadTemplateResolver';
 import { buildGenerateQuotePayload } from './funeralQuoteBuilder';
 import { buildIssuePolicyPayload } from './funeralIssuePolicyBuilder';
+import { getFuneralLocalMock, isFuneralApiLive } from './funeralLocalDev';
 import { maybeFireNedbankApiAlert } from './nedbankApiAlertService';
 import type {
   IssuePolicyOLifEPayload,
@@ -151,6 +152,10 @@ class FuneralInsuranceService {
       body?: unknown;
     };
   }): Promise<T> {
+    if (!isFuneralApiLive(this.config['BASE_URL'] || '')) {
+      return getFuneralLocalMock(params.operation) as T;
+    }
+
     const start = Date.now();
     const logContext = {
       applicationId: params.templateContext?.applicationId ?? null,

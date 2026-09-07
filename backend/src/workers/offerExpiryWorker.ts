@@ -5,11 +5,11 @@ import { logger } from '../utils/logger';
 /**
  * Offer Expiry Worker
  *
- * Polls every 5 minutes for personal loan applications stuck in OFFERED state
+ * Polls every 5 minutes for personal loan and overdraft applications stuck in OFFERED state
  * whose offer_details.expires_at has passed, then auto-transitions them to the
  * terminal OFFER_EXPIRED state.
  *
- * The worker is gated to personal_loan only. Other products that have an offer
+ * The worker is gated to personal_loan and overdraft. Other products that have an offer
  * flow keep the existing "block on respond, state never changes" behaviour until
  * explicitly opted in.
  *
@@ -84,7 +84,7 @@ export class OfferExpiryWorker {
         candidates.push(row);
       }
 
-      logger.info(`[OfferExpiryWorker] Found ${candidates.length} expired offer(s) out of ${rows.length} OFFERED personal loan(s)`);
+      logger.info(`[OfferExpiryWorker] Found ${candidates.length} expired offer(s) out of ${rows.length} OFFERED application(s)`);
 
       let lapsed = 0;
       let skipped = 0;
@@ -92,7 +92,7 @@ export class OfferExpiryWorker {
       for (const row of candidates) {
         try {
           await transitionWorkflow({
-            productKey: 'personal_loan',
+            productKey: row.product_key,
             applicationId: Number(row.id),
             actorId: 'system',
             actorRoles: ['system'],

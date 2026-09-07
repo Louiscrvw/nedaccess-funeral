@@ -366,14 +366,16 @@ export async function getFlaggedCount(runner?: QueryRunner): Promise<{ count: nu
  */
 export async function getApplicationDataForVerification(applicationId: number): Promise<any[]> {
 	return runQuery<any[]>(
-		`SELECT 
+		`		 SELECT 
 		   aa_income.field_value as declared_income,
 		   aa_income_type.field_value as income_type,
 		   aa_stream_count.field_value as income_stream_count,
-		   aa_account.field_value as account_number,
+		   COALESCE(aa_account.field_value, aa_facility_account.field_value) as account_number,
+		   p.key_slug as product_key,
 		   i.first_name,
 		   i.last_name
 		 FROM applications a
+		 LEFT JOIN products p ON p.id = a.product_id
 		 LEFT JOIN application_answers aa_income ON aa_income.application_id = a.id 
 		   AND aa_income.field_key = 'income.net_salary'
 		 LEFT JOIN application_answers aa_income_type ON aa_income_type.application_id = a.id 
@@ -382,6 +384,8 @@ export async function getApplicationDataForVerification(applicationId: number): 
 		   AND aa_stream_count.field_key = 'income.income_stream_count'
 		 LEFT JOIN application_answers aa_account ON aa_account.application_id = a.id 
 		   AND aa_account.field_key = 'bank.account_number'
+		 LEFT JOIN application_answers aa_facility_account ON aa_facility_account.application_id = a.id 
+		   AND aa_facility_account.field_key = 'facility_details.existing_account_number'
 		 LEFT JOIN identities i ON i.user_id = a.user_id
 		 WHERE a.id = @0`,
 		[applicationId]

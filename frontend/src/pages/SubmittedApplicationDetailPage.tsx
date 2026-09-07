@@ -15,7 +15,7 @@ import { useNotificationHelpers } from '../contexts/NotificationContext';
 import { useEffect, useState } from 'react';
 import { getFormDefinition, getFieldLabel, getSectionTitle, getFieldDefinition, formatFieldValue, formatFieldKey } from '../lib/formFieldMapper';
 import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
-import { formatValueForDisplay, findFieldInForm, resolveSectionMeta } from '../lib/displayFormatters';
+import { formatValueForDisplay, findFieldInForm, isInternalAnswerField, resolveSectionMeta } from '../lib/displayFormatters';
 import { RefreshButton } from '../components/RefreshButton';
 
 function renderValue(val: any) {
@@ -389,7 +389,7 @@ export default function SubmittedApplicationDetailPage() {
                 <Box sx={{ bgcolor: 'rgba(255,255,255,0.2)', p: 2, borderRadius: 2, mb: 2 }}>
                   <Stack spacing={1.5}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
-                      <Typography variant="body2" sx={{ opacity: 0.9 }}>Approved Amount:</Typography>
+                      <Typography variant="body2" sx={{ opacity: 0.9 }}>{productKey === 'overdraft' ? 'Approved Limit:' : 'Approved Amount:'}</Typography>
                       <Typography variant="h6" sx={{ fontWeight: 700 }}>
                         N$ {Number(offerData.approved_amount).toLocaleString('en-NA', { minimumFractionDigits: 2 })}
                       </Typography>
@@ -398,10 +398,14 @@ export default function SubmittedApplicationDetailPage() {
                       <Typography variant="body2" sx={{ opacity: 0.9 }}>Interest Rate:</Typography>
                       <Typography variant="body1" sx={{ fontWeight: 600 }}>{offerData.interest_rate}% per annum</Typography>
                     </Box>
+                    {offerData.loan_term_months != null && (
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
                       <Typography variant="body2" sx={{ opacity: 0.9 }}>Loan Term:</Typography>
                       <Typography variant="body1" sx={{ fontWeight: 600 }}>{offerData.loan_term_months} months</Typography>
                     </Box>
+                    )}
+                    {offerData.monthly_payment != null && (
+                    <>
                     <Divider sx={{ borderColor: 'rgba(255,255,255,0.3)', my: 1 }} />
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
                       <Typography variant="body2" sx={{ opacity: 0.9 }}>Monthly Payment:</Typography>
@@ -409,6 +413,8 @@ export default function SubmittedApplicationDetailPage() {
                         N$ {Number(offerData.monthly_payment).toLocaleString('en-NA', { minimumFractionDigits: 2 })}
                       </Typography>
                     </Box>
+                    </>
+                    )}
                   </Stack>
                 </Box>
                 
@@ -554,6 +560,7 @@ export default function SubmittedApplicationDetailPage() {
                         {Object.entries(fields).map(([fieldName, value]: [string, any]) => {
                           const fullKey = `${section}.${fieldName}`;
                           const field = findFieldInForm(formDef, fullKey);
+                          if (isInternalAnswerField(fullKey, field)) return null;
                           const formattedValue = formatValueForDisplay(value, field);
                           
                           return (
@@ -564,9 +571,9 @@ export default function SubmittedApplicationDetailPage() {
                                 width: '40%',
                                 pl: 2
                               }}>
-                                {fieldName?.replace(/_/g, ' ') || 'N/A'}
+                                {field?.label || fieldName?.replace(/_/g, ' ') || 'N/A'}
                               </TableCell>
-                              <TableCell>
+                              <TableCell sx={{ whiteSpace: 'pre-wrap' }}>
                                 {formattedValue || 'N/A'}
                               </TableCell>
                             </TableRow>

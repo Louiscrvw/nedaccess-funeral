@@ -12,12 +12,9 @@ Set-Location $PSScriptRoot
 $ServerIP   = "192.168.0.197"
 $SshUser    = "crvw-ai"
 $SshPort    = 22
-$SshKeyPath = "$HOME\.ssh\id_ed25519"
+# Password auth (no SSH key). Set DEV_SSH_PASSWORD to skip the prompt.
 
 $RemoteUpload = "/var/www/frontend-dev/uploads/build.tgz"
-
-$sshExe  = "ssh"
-$sshArgs = @("-i", $SshKeyPath, "-p", $SshPort, "-o", "StrictHostKeyChecking=no", "$SshUser@$ServerIP")
 
 # --- Build Phase (Local) ---
 Write-Host "Building application..." -ForegroundColor Green
@@ -38,9 +35,50 @@ tar -czf build.tgz dist
 
 # --- Upload to Server ---
 Write-Host "Uploading to server..." -ForegroundColor Green
+
+if ($env:DEV_SSH_PASSWORD) {
+  $sshPassword = $env:DEV_SSH_PASSWORD
+} else {
+  $secure = Read-Host "Password for ${SshUser}@${ServerIP}" -AsSecureString
+  $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+  try {
+    $sshPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+  } finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+  }
+}
+if ([string]::IsNullOrWhiteSpace($sshPassword)) {
+  throw "SSH password is required (set DEV_SSH_PASSWORD or enter it when prompted)."
+}
+
+$askPassPath = Join-Path $env:TEMP "nedaccess-ssh-askpass.cmd"
+$askPassBody = "@echo off`r`npowershell.exe -NoProfile -Command `"[Console]::Out.Write([Environment]::GetEnvironmentVariable('NEDACCESS_SSH_PASSWORD','Process'))`"`r`n"
+[System.IO.File]::WriteAllText($askPassPath, $askPassBody, [System.Text.UTF8Encoding]::new($false))
+$env:NEDACCESS_SSH_PASSWORD = $sshPassword
+$env:SSH_ASKPASS = $askPassPath
+$env:SSH_ASKPASS_REQUIRE = "force"
+$env:DISPLAY = "localhost:0"
+
+$sshExe  = "ssh"
+$sshArgs = @(
+  "-p", $SshPort,
+  "-o", "StrictHostKeyChecking=no",
+  "-o", "PreferredAuthentications=password",
+  "-o", "PubkeyAuthentication=no",
+  "-o", "NumberOfPasswordPrompts=1",
+  "$SshUser@$ServerIP"
+)
+$scpArgs = @(
+  "-P", $SshPort,
+  "-o", "StrictHostKeyChecking=no",
+  "-o", "PreferredAuthentications=password",
+  "-o", "PubkeyAuthentication=no",
+  "-o", "NumberOfPasswordPrompts=1"
+)
+
+try {
 & $sshExe @sshArgs "mkdir -p /var/www/frontend-dev/uploads"
-scp -i $SshKeyPath -P $SshPort -o StrictHostKeyChecking=no `
-  build.tgz "$SshUser@$ServerIP`:$RemoteUpload"
+& scp @scpArgs build.tgz "$SshUser@$ServerIP`:$RemoteUpload"
 
 # --- Deploy on Server ---
 Write-Host "Deploying on server..." -ForegroundColor Green
@@ -70,9 +108,15 @@ $tempScript = [System.IO.Path]::GetTempFileName() + ".sh"
 $remoteScriptLF = $remoteScript -replace "`r`n", "`n"
 [System.IO.File]::WriteAllText($tempScript, $remoteScriptLF, [System.Text.UTF8Encoding]::new($false))
 
-scp -i $SshKeyPath -P $SshPort -o StrictHostKeyChecking=no $tempScript "$SshUser@$ServerIP`:/tmp/deploy-frontend-dev.sh"
+& scp @scpArgs $tempScript "$SshUser@$ServerIP`:/tmp/deploy-frontend-dev.sh"
 & $sshExe @sshArgs "chmod +x /tmp/deploy-frontend-dev.sh && /tmp/deploy-frontend-dev.sh"
 Remove-Item $tempScript -Force
+} finally {
+  Remove-Item Env:NEDACCESS_SSH_PASSWORD -ErrorAction SilentlyContinue
+  Remove-Item Env:SSH_ASKPASS -ErrorAction SilentlyContinue
+  Remove-Item Env:SSH_ASKPASS_REQUIRE -ErrorAction SilentlyContinue
+  if (Test-Path $askPassPath) { Remove-Item $askPassPath -Force }
+}
 
 Write-Host "Deployment completed successfully!" -ForegroundColor Green
 Write-Host "Visit http://$ServerIP/" -ForegroundColor Cyan

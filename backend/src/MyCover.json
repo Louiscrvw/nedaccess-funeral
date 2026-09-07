@@ -1,0 +1,842 @@
+{
+  "version": 4,
+  "productKey": "life_cover",
+  "icon": "Security",
+  "title": "MyCover Life Application Form",
+  "description": "Application for MyCover Life whole-life death cover, with optional Funeral main cover and MVP1 riders",
+  "shortDescription": "MyCover Life whole-life death cover with optional Funeral, Accidental Death, Funeral Family and Grocery benefits",
+  "userside": true,
+  "workflow": {
+    "initial": "APPLICATION",
+    "states": [
+      {
+        "key": "APPLICATION",
+        "label": "Application",
+        "editableBy": ["user", "agent"],
+        "transitions": [
+          { "to": "SUBMITTED", "action": "submit" },
+          { "to": "CANCELLED", "action": "cancel" }
+        ]
+      },
+      {
+        "key": "SUBMITTED",
+        "label": "Submitted",
+        "editableBy": ["admin", "ops"],
+        "transitions": [
+          { "to": "COMPLETED", "action": "complete" },
+          { "to": "PENDING_CORRECTION", "action": "flag_for_correction" },
+          { "to": "CANCELLED", "action": "cancel" }
+        ]
+      },
+      {
+        "key": "PENDING_CORRECTION",
+        "label": "Corrections Required",
+        "editableBy": ["user", "agent"],
+        "transitions": [
+          { "to": "APPLICATION", "action": "start_corrections" }
+        ]
+      },
+      { "key": "COMPLETED", "label": "Completed", "terminal": true },
+      { "key": "CANCELLED", "label": "Cancelled", "terminal": true }
+    ]
+  },
+  "sections": [
+    {
+      "key": "life_assured",
+      "title": "Life Assured / Policy Owner Details",
+      "description": "The life assured is the sole policyholder and must be at least 18 and not older than 64 (age last birthday) when the policy starts",
+      "fields": [
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "dropdown",
+          "optionsCategory": "title",
+          "required": true,
+          "prefillFromKyc": "identities.title",
+          "helperText": "Choose the option that best describes you."
+        },
+        {
+          "key": "first_name",
+          "label": "First Name",
+          "type": "text",
+          "required": true,
+          "maxLength": 50,
+          "prefillFromKyc": "identities.first_name",
+          "helperText": "As shown on the ID document."
+        },
+        {
+          "key": "surname",
+          "label": "Surname",
+          "type": "text",
+          "required": true,
+          "maxLength": 50,
+          "prefillFromKyc": "identities.last_name",
+          "helperText": "As shown on the ID document."
+        },
+        {
+          "key": "id_number",
+          "label": "ID Number",
+          "type": "text",
+          "required": true,
+          "maxLength": 11,
+          "prefillFromKyc": "identities.id_number",
+          "validation": { "pattern": "^[0-9]{11}$", "message": "ID number must be exactly 11 digits" },
+          "helperText": "11-digit Namibian ID number"
+        },
+        {
+          "key": "date_of_birth",
+          "label": "Date of Birth",
+          "type": "date",
+          "required": true,
+          "readonly": true,
+          "prefillFromKyc": "identities.date_of_birth",
+          "helperText": "Auto-calculated from ID number. Age last birthday is used for rating."
+        },
+        {
+          "key": "gender",
+          "label": "Gender",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "gender",
+          "prefillFromKyc": "identities.sex",
+          "helperText": "Select male or female."
+        },
+        {
+          "key": "cell",
+          "label": "Cell Number",
+          "type": "text",
+          "required": true,
+          "prefillFromKyc": "contact.mobile_number",
+          "helperText": "Include the country code if outside Namibia."
+        },
+        {
+          "key": "email",
+          "label": "Email Address",
+          "type": "text",
+          "required": false,
+          "prefillFromKyc": "contact.email",
+          "helperText": "Used for policy correspondence if selected below."
+        }
+      ]
+    },
+    {
+      "key": "rating_inputs",
+      "title": "Rating information",
+      "description": "These factors are used to rate the Death benefit. Smoker status cannot be changed later by endorsement.",
+      "fields": [
+        {
+          "key": "smoker_status",
+          "label": "Are you a smoker?",
+          "type": "boolean",
+          "required": true,
+          "helperText": "Smoker status is a rating factor and cannot be changed on the policy later."
+        },
+        {
+          "key": "income",
+          "label": "Monthly income band",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "income_bands",
+          "helperText": "Used as a Death rating factor. Provisional bands pending actuarial confirmation."
+        },
+        {
+          "key": "education",
+          "label": "Highest education level",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "education_levels",
+          "helperText": "Used as a Death rating factor."
+        },
+        {
+          "key": "occupation",
+          "label": "Occupation category",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "occupation_categories",
+          "helperText": "Used as a Death rating factor."
+        }
+      ]
+    },
+    {
+      "key": "death_cover",
+      "title": "Death benefit (mandatory)",
+      "description": "Whole-of-life lump-sum Death cover. Cover amount N$100,000 to N$3,000,000. No waiting period. Underwriting applies above N$100,000.",
+      "fields": [
+        {
+          "key": "death_cover_amount",
+          "label": "Death benefit cover amount (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": true,
+          "min": 100000,
+          "max": 3000000,
+          "step": 1000,
+          "helperText": "Minimum N$100,000, maximum N$3,000,000."
+        },
+        {
+          "key": "add_accidental_death",
+          "label": "Add Accidental Death rider?",
+          "type": "boolean",
+          "helperText": "Optional rider. Cover cannot exceed 100% of the Death benefit."
+        },
+        {
+          "key": "accidental_death_cover_amount",
+          "label": "Accidental Death cover amount (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "min": 1,
+          "max": 3000000,
+          "step": 1000,
+          "visibleWhen": {
+            "all": [{ "fieldKey": "death_cover.add_accidental_death", "operator": "eq", "value": true }]
+          },
+          "requiredWhen": {
+            "all": [{ "fieldKey": "death_cover.add_accidental_death", "operator": "eq", "value": true }]
+          },
+          "helperText": "Must not exceed the Death cover amount."
+        },
+        {
+          "key": "add_funeral_rider",
+          "label": "Add Funeral as a rider on Death?",
+          "type": "boolean",
+          "helperText": "Do not select this if you will take Funeral as a separate main cover. Cover N$10,000 to N$75,000 with a 6-month waiting period."
+        },
+        {
+          "key": "funeral_rider_cover_amount",
+          "label": "Funeral rider cover amount (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "min": 10000,
+          "max": 75000,
+          "step": 1000,
+          "visibleWhen": {
+            "all": [{ "fieldKey": "death_cover.add_funeral_rider", "operator": "eq", "value": true }]
+          },
+          "requiredWhen": {
+            "all": [{ "fieldKey": "death_cover.add_funeral_rider", "operator": "eq", "value": true }]
+          },
+          "helperText": "Minimum N$10,000, maximum N$75,000."
+        },
+        {
+          "key": "add_grocery",
+          "label": "Add Grocery rider?",
+          "type": "boolean",
+          "helperText": "Death only. Monthly grocery benefit paid for 6 months. Cover N$100 to N$5,000 and at most 10% of Death cover."
+        },
+        {
+          "key": "grocery_cover_amount",
+          "label": "Grocery monthly cover amount (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "min": 100,
+          "max": 5000,
+          "step": 50,
+          "visibleWhen": {
+            "all": [{ "fieldKey": "death_cover.add_grocery", "operator": "eq", "value": true }]
+          },
+          "requiredWhen": {
+            "all": [{ "fieldKey": "death_cover.add_grocery", "operator": "eq", "value": true }]
+          },
+          "helperText": "Capped at the lower of N$5,000 and 10% of the Death cover amount."
+        },
+        {
+          "key": "add_funeral_family",
+          "label": "Add Funeral Family rider?",
+          "type": "boolean",
+          "helperText": "Covers 1 spouse and up to 4 children. Capture members in the Funeral Family section."
+        }
+      ]
+    },
+    {
+      "key": "funeral_main",
+      "title": "Funeral as a main cover (optional)",
+      "description": "Optional second main cover. Hidden if Funeral is already added as a Death rider.",
+      "visibleWhen": {
+        "any": [
+          { "fieldKey": "death_cover.add_funeral_rider", "operator": "neq", "value": true }
+        ]
+      },
+      "fields": [
+        {
+          "key": "include_funeral_main",
+          "label": "Add Funeral as a separate main cover?",
+          "type": "boolean",
+          "helperText": "Standalone Funeral main cover N$10,000 to N$75,000 with a 6-month waiting period."
+        },
+        {
+          "key": "cover_amount",
+          "label": "Funeral main cover amount (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "min": 10000,
+          "max": 75000,
+          "step": 1000,
+          "visibleWhen": {
+            "all": [{ "fieldKey": "funeral_main.include_funeral_main", "operator": "eq", "value": true }]
+          },
+          "requiredWhen": {
+            "all": [{ "fieldKey": "funeral_main.include_funeral_main", "operator": "eq", "value": true }]
+          }
+        },
+        {
+          "key": "add_accidental_death",
+          "label": "Add Accidental Death rider on Funeral?",
+          "type": "boolean",
+          "visibleWhen": {
+            "all": [{ "fieldKey": "funeral_main.include_funeral_main", "operator": "eq", "value": true }]
+          },
+          "helperText": "Cover cannot exceed 100% of the Funeral main cover."
+        },
+        {
+          "key": "accidental_death_cover_amount",
+          "label": "Funeral Accidental Death cover amount (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "min": 1,
+          "max": 75000,
+          "step": 1000,
+          "visibleWhen": {
+            "all": [
+              { "fieldKey": "funeral_main.include_funeral_main", "operator": "eq", "value": true },
+              { "fieldKey": "funeral_main.add_accidental_death", "operator": "eq", "value": true }
+            ]
+          },
+          "requiredWhen": {
+            "all": [
+              { "fieldKey": "funeral_main.include_funeral_main", "operator": "eq", "value": true },
+              { "fieldKey": "funeral_main.add_accidental_death", "operator": "eq", "value": true }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "funeral_family_members",
+      "title": "Funeral Family members",
+      "description": "Primary life is covered automatically. Add 1 spouse (entry 18–64) and up to 4 children (entry 0–18, expiry 21).",
+      "type": "repeater",
+      "itemLabel": "Family member",
+      "maxItems": 5,
+      "visibleWhen": {
+        "all": [{ "fieldKey": "death_cover.add_funeral_family", "operator": "eq", "value": true }]
+      },
+      "fields": [
+        {
+          "key": "relationship",
+          "label": "Relationship",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "funeral_family_relationship"
+        },
+        { "key": "title", "label": "Title", "type": "dropdown", "required": true, "optionsCategory": "title" },
+        { "key": "initials", "label": "Initials", "type": "text", "required": true, "maxLength": 5 },
+        { "key": "first_name", "label": "First name", "type": "text", "required": true, "maxLength": 50 },
+        { "key": "surname", "label": "Surname", "type": "text", "required": true, "maxLength": 50 },
+        {
+          "key": "id_number",
+          "label": "ID / Passport / Birth certificate number",
+          "type": "text",
+          "required": true,
+          "minLength": 5,
+          "maxLength": 11
+        },
+        { "key": "date_of_birth", "label": "Date of birth", "type": "date", "required": true },
+        { "key": "gender", "label": "Gender", "type": "dropdown", "required": true, "optionsCategory": "gender" }
+      ]
+    },
+    {
+      "key": "funeral_family_cover",
+      "title": "Funeral Family cover amount",
+      "description": "Cover N$10,000 to N$75,000 and not more than the parent Funeral cover where Funeral is selected.",
+      "visibleWhen": {
+        "all": [{ "fieldKey": "death_cover.add_funeral_family", "operator": "eq", "value": true }]
+      },
+      "fields": [
+        {
+          "key": "cover_amount",
+          "label": "Funeral Family cover amount (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": true,
+          "min": 10000,
+          "max": 75000,
+          "step": 1000
+        }
+      ]
+    },
+    {
+      "key": "underwriting",
+      "title": "Underwriting questions",
+      "description": "Required when Death cover is more than N$100,000. A yes answer is referred to the insurer; it does not block this application.",
+      "visibleWhen": {
+        "all": [{ "fieldKey": "death_cover.death_cover_amount", "operator": "gt", "value": 100000 }]
+      },
+      "fields": [
+        {
+          "key": "heart_condition",
+          "label": "Have you ever had a heart attack or stroke, or been diagnosed with angina, cardiomyopathy, heart failure or peripheral vascular disease?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        },
+        {
+          "key": "cancer",
+          "label": "Have you ever been diagnosed with or had symptoms of cancer, growths or tumours?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        },
+        {
+          "key": "hiv_hepatitis_std",
+          "label": "Are you, or have you ever been, infected with HIV/Aids, Hepatitis B or a sexually transmitted disease?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        },
+        {
+          "key": "prescribed_medication",
+          "label": "Are you currently taking any prescribed medication for longer than 2 weeks?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        },
+        {
+          "key": "planned_doctor_visit",
+          "label": "Do you plan, or have you been advised, to see a doctor in the next 6 months for symptoms or conditions other than routine check-ups, or are you aware of any health issue for which you plan or have been advised to see a doctor?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        }
+      ]
+    },
+    {
+      "key": "financial_needs",
+      "title": "Financial Needs Analysis",
+      "description": "Please answer these questions to ensure this product meets your needs",
+      "fields": [
+        {
+          "key": "product_explained",
+          "label": "Has this product been explained to you adequately?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        },
+        {
+          "key": "have_dependents",
+          "label": "Do you have any dependents?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        }
+      ]
+    },
+    {
+      "key": "discounts",
+      "title": "Discounts",
+      "description": "Staff discount 7.5% (staff number required). Nedbank account holders receive 5% once a Nedbank debit-order account is selected.",
+      "fields": [
+        {
+          "key": "staff_application",
+          "label": "Staff application?",
+          "type": "boolean",
+          "helperText": "Staff discount of 7.5% applies after staff number validation."
+        },
+        {
+          "key": "staff_number",
+          "label": "Staff number",
+          "type": "text",
+          "visibleWhen": {
+            "all": [{ "fieldKey": "discounts.staff_application", "operator": "eq", "value": true }]
+          },
+          "requiredWhen": {
+            "all": [{ "fieldKey": "discounts.staff_application", "operator": "eq", "value": true }]
+          },
+          "helperText": "Validated against the staff register when that integration is available."
+        }
+      ]
+    },
+    {
+      "key": "payment",
+      "title": "Payment Options",
+      "description": "Banking details for the monthly debit order",
+      "fields": [
+        {
+          "key": "account_holder",
+          "label": "Account Holder Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "source_of_funds",
+          "label": "Source of Funds/Income",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "bank",
+          "label": "Bank Name",
+          "type": "dropdown",
+          "optionsCategory": "bank_name",
+          "required": true
+        },
+        {
+          "key": "branch",
+          "label": "Branch Name",
+          "type": "dropdown",
+          "optionsCategory": "bank_branch",
+          "dependsOn": "payment.bank",
+          "required": true,
+          "helperText": "Select your bank first to see available branches"
+        },
+        {
+          "key": "account_number",
+          "label": "Account Number",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "account_type",
+          "label": "Account Type",
+          "type": "dropdown",
+          "optionsCategory": "account_types",
+          "required": true
+        },
+        {
+          "key": "deduction_date",
+          "label": "Preferred Deduction Date",
+          "type": "date",
+          "minDate": "today",
+          "maxDate": "today+60",
+          "required": true,
+          "helperText": "Select the date you want your first debit to be collected (within the next 60 days)."
+        }
+      ]
+    },
+    {
+      "key": "review_quote",
+      "title": "Review your quote",
+      "description": "Confirm cover selections and the monthly premium returned by the insurer",
+      "fields": [
+        { "key": "policy_name", "label": "Policy name", "type": "text", "readonly": true, "defaultValue": "MyCover Life" },
+        { "key": "gross_premium", "label": "Gross premium", "type": "numeric", "format": "currency", "readonly": true },
+        { "key": "discount_amount", "label": "Discount amount", "type": "numeric", "format": "currency", "readonly": true },
+        { "key": "discount_percentage", "label": "Discount (%)", "type": "text", "readonly": true },
+        { "key": "admin_fee", "label": "Policy / administration fee", "type": "numeric", "format": "currency", "readonly": true },
+        { "key": "total_premium", "label": "Total monthly premium", "type": "numeric", "format": "currency", "readonly": true },
+        { "key": "tracking_id", "label": "Tracking ID", "type": "text", "readonly": true, "hidden": true },
+        {
+          "key": "accept_tcs",
+          "label": "I can afford the quoted premiums and I understand the benefits",
+          "agentLabel": "Can the client afford the quoted premiums and have you explained the benefits?",
+          "type": "boolean",
+          "required": true
+        }
+      ]
+    },
+    {
+      "key": "death_beneficiaries",
+      "title": "Nominated beneficiaries — Death and Accidental Death",
+      "description": "Nominate up to 10 beneficiaries. Percentages must add up to 100% if anyone is nominated. If none are nominated, proceeds are paid into the Nedbank transactional account.",
+      "type": "repeater",
+      "itemLabel": "Beneficiary",
+      "maxItems": 10,
+      "visibleWhen": {
+        "all": [{ "fieldKey": "review_quote.accept_tcs", "operator": "eq", "value": true }]
+      },
+      "fields": [
+        { "key": "first_name", "label": "First name", "type": "text", "required": true, "maxLength": 50 },
+        { "key": "surname", "label": "Surname", "type": "text", "required": true, "maxLength": 50 },
+        {
+          "key": "id_number",
+          "label": "ID number",
+          "type": "text",
+          "required": true,
+          "maxLength": 11
+        },
+        {
+          "key": "relationship",
+          "label": "Relationship to life assured",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "beneficiary_relationships"
+        },
+        { "key": "cell", "label": "Cell number", "type": "text", "required": true },
+        {
+          "key": "percentage_of_proceeds",
+          "label": "Percentage of proceeds",
+          "type": "numeric",
+          "required": true,
+          "min": 1,
+          "max": 100,
+          "stats": { "aggregate": ["sum"], "label": "Percentage of Proceeds" }
+        }
+      ]
+    },
+    {
+      "key": "funeral_beneficiary",
+      "title": "Funeral beneficiary",
+      "description": "One beneficiary is required for Funeral cover.",
+      "visibleWhen": {
+        "any": [
+          { "fieldKey": "death_cover.add_funeral_rider", "operator": "eq", "value": true },
+          { "fieldKey": "funeral_main.include_funeral_main", "operator": "eq", "value": true }
+        ]
+      },
+      "fields": [
+        { "key": "beneficiary_id_number", "label": "Beneficiary ID / Passport number", "type": "text", "required": true, "minLength": 5, "maxLength": 11 },
+        { "key": "beneficiary_title", "label": "Title", "type": "dropdown", "required": true, "optionsCategory": "title" },
+        { "key": "beneficiary_first_name", "label": "First name", "type": "text", "required": true },
+        { "key": "beneficiary_last_name", "label": "Surname", "type": "text", "required": true },
+        { "key": "beneficiary_date_of_birth", "label": "Date of birth", "type": "date", "required": true, "helperText": "Beneficiaries must be 18 years or older." },
+        { "key": "beneficiary_gender", "label": "Gender", "type": "dropdown", "required": true, "optionsCategory": "gender" },
+        { "key": "beneficiary_relationship", "label": "Relationship", "type": "dropdown", "required": true, "optionsCategory": "beneficiary_relationships" }
+      ]
+    },
+    {
+      "key": "declaration_of_health",
+      "title": "Declaration of Health",
+      "description": "Confirm the Declaration of Health annexure. Provide details if you cannot confirm it in full.",
+      "fields": [
+        {
+          "key": "health_declaration_confirm",
+          "label": "Can you make the health declaration in Annexure A in its entirety?",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "yes_no"
+        },
+        {
+          "key": "health_declaration_details",
+          "label": "Health declaration — additional details",
+          "type": "text",
+          "multiline": true,
+          "visibleWhen": {
+            "all": [{ "fieldKey": "declaration_of_health.health_declaration_confirm", "operator": "eq", "value": "no" }]
+          },
+          "requiredWhen": {
+            "all": [{ "fieldKey": "declaration_of_health.health_declaration_confirm", "operator": "eq", "value": "no" }]
+          }
+        },
+        {
+          "key": "medical_disclosure_consent",
+          "label": "Medical disclosure consent",
+          "type": "boolean",
+          "required": true,
+          "helperText": "Authorise any doctor, person or institute to disclose information about your health and habits to the insurer."
+        }
+      ]
+    },
+    {
+      "key": "declaration",
+      "title": "Declaration",
+      "description": "Please read and confirm",
+      "fields": [
+        {
+          "key": "correspondence",
+          "label": "Preferred correspondence method",
+          "type": "dropdown",
+          "required": true,
+          "optionsCategory": "correspondence_preference"
+        },
+        {
+          "key": "monthly_expenditure",
+          "label": "Monthly expenditure (N$)",
+          "type": "numeric",
+          "format": "currency",
+          "required": true,
+          "userside": true
+        },
+        {
+          "key": "confirm",
+          "label": "Declaration Confirmed",
+          "type": "boolean",
+          "hidden": true,
+          "readonly": true
+        },
+        {
+          "key": "signature",
+          "label": "Applicant Signature",
+          "type": "signature",
+          "required": true,
+          "userside": true,
+          "helperText": "By signing, I confirm that I have read and understood all declarations",
+          "signatureWidth": 500,
+          "signatureHeight": 150
+        },
+        {
+          "key": "signature_date",
+          "label": "Signature Date",
+          "type": "date",
+          "required": true,
+          "readonly": true,
+          "userside": true
+        }
+      ]
+    },
+    {
+      "key": "consultant",
+      "title": "Consultant Details",
+      "description": "Agent/consultant information",
+      "restrictedToRoles": ["agent", "admin", "ops"],
+      "fields": [
+        {
+          "key": "consultant_name",
+          "label": "Consultant Name",
+          "type": "text",
+          "required": true,
+          "userside": false,
+          "prefillFrom": "agent_profile.consultant_name"
+        },
+        {
+          "key": "staff_code",
+          "label": "Staff Code",
+          "type": "text",
+          "userside": false,
+          "prefillFrom": "agent_profile.cc_number"
+        },
+        {
+          "key": "phone",
+          "label": "Consultant Phone",
+          "type": "text",
+          "userside": false,
+          "prefillFrom": "agent_profile.consultant_phone"
+        },
+        {
+          "key": "email",
+          "label": "Consultant Email",
+          "type": "text",
+          "userside": false,
+          "prefillFrom": "agent_profile.consultant_email"
+        },
+        {
+          "key": "namfisa_registered",
+          "label": "Namfisa Registered?",
+          "type": "dropdown",
+          "optionsCategory": "yes_no",
+          "required": true,
+          "userside": false,
+          "prefillFrom": "agent_profile.namfisa_registered"
+        },
+        {
+          "key": "namfisa_license",
+          "label": "Namfisa License Number",
+          "type": "text",
+          "userside": false,
+          "prefillFrom": "agent_profile.namfisa_license",
+          "visibleWhen": {
+            "all": [{ "fieldKey": "consultant.namfisa_registered", "operator": "eq", "value": "yes" }]
+          },
+          "requiredWhen": {
+            "all": [{ "fieldKey": "consultant.namfisa_registered", "operator": "eq", "value": "yes" }]
+          }
+        },
+        {
+          "key": "signature",
+          "label": "Consultant Signature",
+          "type": "signature",
+          "required": true,
+          "userside": false,
+          "signatureWidth": 500,
+          "signatureHeight": 150
+        },
+        {
+          "key": "signature_date",
+          "label": "Date",
+          "type": "date",
+          "required": true,
+          "readonly": true,
+          "userside": false,
+          "prefillToday": true
+        }
+      ]
+    }
+  ],
+  "optionsCategories": {
+    "yes_no": [
+      { "value": "yes", "label": "Yes" },
+      { "value": "no", "label": "No" }
+    ],
+    "title": [
+      { "value": "mr", "label": "Mr" },
+      { "value": "mrs", "label": "Mrs" },
+      { "value": "ms", "label": "Ms" },
+      { "value": "dr", "label": "Dr" },
+      { "value": "prof", "label": "Prof" }
+    ],
+    "gender": [
+      { "value": "M", "label": "Male" },
+      { "value": "F", "label": "Female" }
+    ],
+    "income_bands": [
+      { "value": "0_15000", "label": "Up to N$15,000" },
+      { "value": "15001_30000", "label": "N$15,001 – N$30,000" },
+      { "value": "30001_60000", "label": "N$30,001 – N$60,000" },
+      { "value": "60001_plus", "label": "More than N$60,000" }
+    ],
+    "education_levels": [
+      { "value": "none", "label": "No formal qualification" },
+      { "value": "secondary", "label": "Secondary / matric" },
+      { "value": "diploma", "label": "Diploma / certificate" },
+      { "value": "degree", "label": "Undergraduate degree" },
+      { "value": "postgraduate", "label": "Postgraduate" }
+    ],
+    "occupation_categories": [
+      { "value": "professional", "label": "Professional" },
+      { "value": "clerical", "label": "Clerical / administrative" },
+      { "value": "skilled", "label": "Skilled / technical" },
+      { "value": "semi_skilled", "label": "Semi-skilled" },
+      { "value": "unskilled", "label": "Unskilled / labour" },
+      { "value": "self_employed", "label": "Self-employed" },
+      { "value": "other", "label": "Other" }
+    ],
+    "funeral_family_relationship": [
+      { "value": "spouse", "label": "Spouse" },
+      { "value": "child", "label": "Child" }
+    ],
+    "beneficiary_relationships": [
+      { "value": "mother", "label": "Mother" },
+      { "value": "father", "label": "Father" },
+      { "value": "spouse", "label": "Spouse" },
+      { "value": "son", "label": "Son" },
+      { "value": "daughter", "label": "Daughter" },
+      { "value": "brother", "label": "Brother" },
+      { "value": "sister", "label": "Sister" },
+      { "value": "aunt", "label": "Aunt" },
+      { "value": "uncle", "label": "Uncle" },
+      { "value": "niece", "label": "Niece" },
+      { "value": "nephew", "label": "Nephew" },
+      { "value": "cousin", "label": "Cousin" },
+      { "value": "grandmother", "label": "Grandmother" },
+      { "value": "grandfather", "label": "Grandfather" },
+      { "value": "child", "label": "Child" },
+      { "value": "other", "label": "Other" }
+    ],
+    "account_types": [
+      { "value": "current", "label": "Current" },
+      { "value": "savings", "label": "Savings" }
+    ],
+    "correspondence_preference": [
+      { "value": "email", "label": "Email" },
+      { "value": "postal", "label": "Postal Service" }
+    ]
+  },
+  "documents": [
+    {
+      "key": "banking_details",
+      "label": "Proof of Banking Details",
+      "required": true,
+      "helperText": "Upload a clear photo or scan in PDF, JPG or PNG."
+    },
+    {
+      "key": "id_document",
+      "label": "Copy of Life Assured's ID Document",
+      "required": true,
+      "helperText": "Upload a clear photo or scan in PDF, JPG or PNG."
+    }
+  ],
+  "termsAndConditions": {
+    "key": "terms_and_conditions",
+    "title": "Terms and Conditions",
+    "content": "Important information about your MyCover Life Policy\n\nThis document, together with your application, declarations, policy schedule and any written updates, forms the contract between you and Nedbank Insurance Namibia (NNLA).\n\nPOLICY START AND PREMIUMS\nYour policy starts on the policy start date in the schedule. Full cover starts then, but waiting periods apply to some benefits. A premium is paid only once our bank account has been credited and the payment is not reversed. Anyone may pay premiums, but you remain responsible for on-time payment.\n\nDEBIT ORDERS\nWe may change the debit-order date. If it falls on a Saturday, Sunday or public holiday, we debit on the preceding business day. If the first premium is not paid within 30 days of the policy start date, the policy is treated as not taken up. Subsequent premiums have a 30-day grace period as set out in the All Benefits wording; if the next premium is not paid within that period, the policy and all benefits stop.\n\nDEATH BENEFIT\nA lump sum is paid on death of the life insured. There is no waiting period for Death. Suicide, attempted suicide or self-inflicted injury within 12 months of start (and after reinstatement or an increase in sum assured) is excluded. Other exclusions include driving over the legal alcohol limit, narcotic drugs unless prescribed, criminal acts, war and terrorism, ionising radiation, and listed hazardous activities.\n\nACCIDENTAL DEATH\nPaid on unnatural death. Cover may not exceed 100% of the parent main benefit.\n\nFUNERAL AND FUNERAL FAMILY\nLump-sum funeral expenses cover with a 6-month waiting period. Funeral Family may include one spouse and up to four children. Child claim percentages and regulatory limits for younger children apply as set out in the policy schedule.\n\nGROCERY\nStandalone rider on Death only. Paid monthly for a maximum of 6 months, one claim per policy life. Waiting period 6 months. Cover is the lower of N$5,000 and 10% of Death cover.\n\nCOOLING OFF\nYou may cancel within 35 days of the policy start date (blocked if a claim has been submitted) as specified for this product.\n\nDATA PROTECTION\nYou consent to processing of personal and health information for underwriting and administration, including disclosure by doctors before and after death.\n\nI confirm that I have read, understood and agree to be bound by these terms and the All Benefits wording.",
+    "agreementText": "I confirm that I have read and understood all terms and conditions"
+  }
+}

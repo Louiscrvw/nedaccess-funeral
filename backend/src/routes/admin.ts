@@ -1300,22 +1300,31 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
         const amap: Record<string, string> = {};
         for (const r of answers) amap[r.field_key] = r.field_value;
 
-        const amt  = parseFloat(amap['admin_decision.approved_amount'] ?? '0');
+		const amt  = parseFloat(amap['admin_decision.approved_amount'] ?? '0');
         const rate = parseFloat(amap['admin_decision.interest_rate'] ?? '0');
         const term = parseInt(amap['admin_decision.loan_term_months'] ?? '0', 10);
 
-        if (amt > 0 && rate >= 0 && term > 0) {
-          const { calculateMonthlyPayment } = await import('../services/loanCalculations');
-          const monthly = parseFloat(amap['admin_decision.monthly_payment'] ?? '0') ||
-            calculateMonthlyPayment(amt, rate, term);
+        if (amt > 0 && rate >= 0 && (productKey === 'overdraft' || term > 0)) {
+          const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+          if (productKey === 'overdraft') {
+            await QApplications.saveOfferToApplication(params.data.id, {
+              approved_amount: amt,
+              interest_rate: rate,
+              expires_at: expiresAt,
+            });
+          } else {
+            const { calculateMonthlyPayment } = await import('../services/loanCalculations');
+            const monthly = parseFloat(amap['admin_decision.monthly_payment'] ?? '0') ||
+              calculateMonthlyPayment(amt, rate, term);
 
-          await QApplications.saveOfferToApplication(params.data.id, {
-            approved_amount: amt,
-            interest_rate:   rate,
-            loan_term_months: term,
-            monthly_payment:  monthly,
-            expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-          });
+            await QApplications.saveOfferToApplication(params.data.id, {
+              approved_amount: amt,
+              interest_rate:   rate,
+              loan_term_months: term,
+              monthly_payment:  monthly,
+              expires_at: expiresAt,
+            });
+          }
 
           const { attemptAutoTransition } = await import('../services/workflow');
           await attemptAutoTransition(productKey, params.data.id, String(req.user!.id), req.user!.roles || []);
@@ -1326,16 +1335,17 @@ router.post('/applications/:id/transition', requireAuth, requireRole('admin', 'o
       }
     }
 
-    // Clear stale quote data and signatures when flagging a funeral application for corrections
+    // Clear stale quote data and signatures when flagging a quoted insurance
+    // application for corrections
     if (
       transition.to === 'PENDING_CORRECTION' &&
-      ['funeral_cover_tcs', 'funeral_fixed'].includes(productKey)
+      ['funeral_cover_tcs', 'funeral_fixed', 'life_cover'].includes(productKey)
     ) {
       try {
         const { applications: QApps } = await import('../queries');
         await QApps.clearFuneralQuoteAnswers(params.data.id);
       } catch (clearErr) {
-        logger.warn('Could not clear funeral quote answers on PENDING_CORRECTION', { err: clearErr, applicationId: params.data.id });
+        logger.warn('Could not clear quote answers on PENDING_CORRECTION', { err: clearErr, applicationId: params.data.id });
         // Non-fatal — transition already succeeded; admin can retry if needed
       }
     }
@@ -1424,7 +1434,7 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 		// Validate request body
 		const approvalSchema = z.object({
 			interest_rate: z.number().min(0).max(100),
-			monthly_payment: z.number().positive(),
+			monthly_payment: z.number().positive().optional(),
 			approved_amount: z.number().positive().optional(),
 			loan_term_months: z.number().int().positive().optional(),
 			notes: z.string().optional(),
@@ -1458,14 +1468,24 @@ router.post('/applications/:id/approve', requireAuth, requireRole('admin', 'ops'
 		const productKey = productKeyRows.length > 0 ? productKeyRows[0].key_slug : 'personal_loan';
 		const productRows = await QProducts.getProductByKey(productKey);
 		const productName = productRows.length > 0 ? productRows[0].name : 'Personal Loan';
-		
+		const isOverdraft = productKey === 'overdraft';
+
+		if (!isOverdraft && (monthly_payment == null || monthly_payment <= 0)) {
+			return res.status(400).json({
+				error: 'invalid_body',
+				message: 'monthly_payment is required for this product',
+			});
+		}
+
 		// 1. Save loan terms to application_answers as offer_details.* fields
 		const offerData = {
 			approved_amount: approved_amount || 0,
 			interest_rate,
-			loan_term_months: loan_term_months || 12,
-			monthly_payment,
 			expires_at: expires_at ?? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+			...(isOverdraft ? {} : {
+				loan_term_months: loan_term_months || 12,
+				monthly_payment,
+			}),
 		};
 		
 		await QApplications.saveOfferToApplication(applicationId, offerData);
@@ -1555,7 +1575,7 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'),
 		const offerSchema = z.object({
 			approved_amount: z.number().positive(),
 			interest_rate: z.number().min(0).max(100),
-			loan_term_months: z.number().int().positive(),
+			loan_term_months: z.number().int().positive().optional(),
 			expires_at: z.string().datetime(),
 		});
 		
@@ -1566,11 +1586,10 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'),
 		
 		const { approved_amount, interest_rate, loan_term_months, expires_at } = parsed.data;
 		
-		// Additional validation for business rules
-		if (approved_amount <= 0 || interest_rate < 0 || loan_term_months <= 0) {
+		if (approved_amount <= 0 || interest_rate < 0) {
 			return res.status(400).json({ 
 				error: 'invalid_offer_data',
-				message: 'Offer must have positive amount, non-negative rate, and positive term'
+				message: 'Offer must have positive amount and non-negative rate'
 			});
 		}
 		
@@ -1583,10 +1602,6 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'),
 			});
 		}
 		
-		// Calculate monthly payment
-		const { calculateMonthlyPayment } = await import('../services/loanCalculations');
-		const monthly_payment = calculateMonthlyPayment(approved_amount, interest_rate, loan_term_months);
-		
 		// Check application exists
 		const { getApplicationForOffer, getApplicationTypeInfo } = await import('../queries/applications');
 		const result = await getApplicationForOffer(applicationId);
@@ -1598,21 +1613,32 @@ router.post('/applications/:id/offer', requireAuth, requireRole('admin', 'ops'),
 		const typeInfo = await getApplicationTypeInfo(applicationId);
 		const isAgentApplication = typeInfo && typeInfo.length > 0 && typeInfo[0].application_type === 'AGENT'; // Will be false after migration
 		
-	// Save offer to application_answers
-	await QApplications.saveOfferToApplication(applicationId, {
-		approved_amount,
-		interest_rate,
-		loan_term_months,
-		monthly_payment,
-		expires_at,
-	});
-	
-	// Get product key for workflow
 	const productKeyRows = await QProducts.getProductKeyById(app.product_id);
 	if (!productKeyRows.length) {
 		return res.status(404).json({ error: 'product_not_found' });
 	}
 	const productKey = productKeyRows[0].key_slug;
+	const isOverdraft = productKey === 'overdraft';
+
+	if (!isOverdraft && (!loan_term_months || loan_term_months <= 0)) {
+		return res.status(400).json({
+			error: 'invalid_offer_data',
+			message: 'Offer must have a positive term',
+		});
+	}
+
+	let monthly_payment: number | undefined;
+	if (!isOverdraft && loan_term_months) {
+		const { calculateMonthlyPayment } = await import('../services/loanCalculations');
+		monthly_payment = calculateMonthlyPayment(approved_amount, interest_rate, loan_term_months);
+	}
+
+	await QApplications.saveOfferToApplication(applicationId, {
+		approved_amount,
+		interest_rate,
+		expires_at,
+		...(isOverdraft ? {} : { loan_term_months, monthly_payment }),
+	});
 	
 	// Transition to OFFERED using workflow engine
 	const { transitionWorkflow } = await import('../services/workflow');

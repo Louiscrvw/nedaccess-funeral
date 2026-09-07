@@ -159,14 +159,19 @@ router.patch('/:id/answers', requireAuth, verifyApplicationStatus(['DRAFT', 'RET
       // Allow system fields to bypass form validation
       const isSystemField = SYSTEM_FIELDS.has(key);
       
-      const field = fieldMap.get(key);
-      if (!field && !isSystemField) {
-        errors[key] = 'unknown_or_non_scalar_field';
-        continue;
-      }
-      // Handle null values (for clearing/deleting answers)
+      // Handle null values (for clearing/deleting answers). Checked before the
+      // unknown-key skip below so that answers left behind by a retired section
+      // can still be cleared — otherwise they are unreachable through the API.
       if (value === null || value === undefined) {
         updates.push({ key, value: null });
+        continue;
+      }
+
+      const field = fieldMap.get(key);
+      if (!field && !isSystemField) {
+        // Silently skip unknown field keys — the form schema may have evolved
+        // (e.g. repeater row fields, info headers) and draft data should not
+        // block saving. Unknown keys are dropped rather than causing a 400.
         continue;
       }
       

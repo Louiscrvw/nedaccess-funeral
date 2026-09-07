@@ -613,7 +613,8 @@
           "type": "date",
           "required": true,
           "readonly": true,
-          "helperText": "Sign in the box using your mouse, finger or stylus."
+          "prefillToday": true,
+          "helperText": "Set automatically to today's date."
         }
       ]
     }

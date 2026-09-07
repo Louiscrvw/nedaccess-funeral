@@ -14,6 +14,16 @@ const PERSONAL_LOAN_TEMPLATE_FROM_FILE = fs.readFileSync(
   'utf8'
 );
 
+const OVERDRAFT_TEMPLATE = fs.readFileSync(
+  path.join(TEMPLATES_DIR, 'Overdraft_Application_Signature_Document.html'),
+  'utf8'
+);
+
+const MYCOVER_LIFE_TEMPLATE = fs.readFileSync(
+  path.join(TEMPLATES_DIR, 'mycover_life_signature.html'),
+  'utf8'
+);
+
 const FUNERAL_COVER_TEMPLATE_LEGACY = `<!DOCTYPE html>
 <html>
 <head>
@@ -775,6 +785,41 @@ async function main() {
       console.log('   ✅ Created Personal Loan template');
     }
 
+    // Seed Overdraft template
+    console.log('\n2b. Seeding Overdraft signature template...');
+    const overdraftRequiredFields = JSON.stringify(['consent.information_consent', 'consent.credit_bureau_consent']);
+    const overdraftExists = await AppDataSource.query(
+      'SELECT TOP 1 id FROM signature_templates WHERE product_key=@0 AND template_key=@1',
+      ['overdraft', 'overdraft_agreement']
+    );
+
+    if (overdraftExists.length > 0) {
+      console.log('   ⚠️  Overdraft template already exists, updating...');
+      await AppDataSource.query(
+        'UPDATE signature_templates SET template_html=@0, required_fields=@1, is_active=1, updated_at=GETUTCDATE() WHERE product_key=@2 AND template_key=@3',
+        [
+          OVERDRAFT_TEMPLATE,
+          overdraftRequiredFields,
+          'overdraft',
+          'overdraft_agreement',
+        ]
+      );
+      console.log('   ✅ Updated Overdraft template');
+    } else {
+      await AppDataSource.query(
+        'INSERT INTO signature_templates (product_key, template_key, doc_key, template_html, required_fields, is_active) VALUES (@0, @1, @2, @3, @4, @5)',
+        [
+          'overdraft',
+          'overdraft_agreement',
+          'signature_overdraft_agreement',
+          OVERDRAFT_TEMPLATE,
+          overdraftRequiredFields,
+          1,
+        ]
+      );
+      console.log('   ✅ Created Overdraft template');
+    }
+
     // Seed Vehicle Asset Finance (VAF) template
     console.log('\n3. Seeding Vehicle Asset Finance (VAF) signature template...');
     const vafExists = await AppDataSource.query(
@@ -807,6 +852,40 @@ async function main() {
         ]
       );
       console.log('   ✅ Created VAF template');
+    }
+
+    // Seed MyCover Life template (same declaration pattern as Funeral Cover)
+    console.log('\n4. Seeding MyCover Life signature template...');
+    const lifeCoverExists = await AppDataSource.query(
+      'SELECT TOP 1 id FROM signature_templates WHERE product_key=@0 AND template_key=@1',
+      ['life_cover', 'applicant_declaration']
+    );
+
+    if (lifeCoverExists.length > 0) {
+      console.log('   ⚠️  MyCover Life template already exists, updating...');
+      await AppDataSource.query(
+        'UPDATE signature_templates SET template_html=@0, required_fields=@1, updated_at=GETUTCDATE() WHERE product_key=@2 AND template_key=@3',
+        [
+          MYCOVER_LIFE_TEMPLATE,
+          JSON.stringify(['declaration.signature', 'declaration.signature_date']),
+          'life_cover',
+          'applicant_declaration',
+        ]
+      );
+      console.log('   ✅ Updated MyCover Life template');
+    } else {
+      await AppDataSource.query(
+        'INSERT INTO signature_templates (product_key, template_key, doc_key, template_html, required_fields, is_active) VALUES (@0, @1, @2, @3, @4, @5)',
+        [
+          'life_cover',
+          'applicant_declaration',
+          'signature_applicant_declaration',
+          MYCOVER_LIFE_TEMPLATE,
+          JSON.stringify(['declaration.signature', 'declaration.signature_date']),
+          1,
+        ]
+      );
+      console.log('   ✅ Created MyCover Life template');
     }
 
     // Verify templates

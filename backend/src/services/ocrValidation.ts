@@ -143,6 +143,8 @@ export function validateOcrDataByProduct(productKey: string, data: Record<string
     
     case 'personal-loan':
     case 'personal-loan-v2':
+    case 'personal_loan':
+    case 'overdraft':
       return validatePersonalLoanOcr(data);
     
     default:

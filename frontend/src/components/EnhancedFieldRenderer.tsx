@@ -8,7 +8,7 @@
  * Enhancements from: FieldRenderer (OCR badges, accessibility, formatting)
  */
 
-import { memo, type ReactNode } from 'react';
+import { memo, useEffect, type ReactNode } from 'react';
 import { Controller, type Control } from 'react-hook-form';
 import {
   TextField,
@@ -33,6 +33,7 @@ import SignatureField from './SignatureField';
 import { PreFilledFieldBadge } from './PreFilledFieldBadge';
 import FormattedTextField from './FormattedTextField';
 import { DependentDropdownField } from './DependentDropdownField';
+import { getTodayDateString, shouldAutoPrefillToday } from '../lib/formSchemaUtils';
 import type { FieldBase } from '../types/form';
 
 /**
@@ -323,6 +324,24 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
   const required = requiredProp ?? field.required;
   const isReadonly = readOnly || (field as any).readonly;
   const isDisabled = disabled || isReadonly;
+
+  // Readonly single-option dropdowns (e.g. locked Nedbank bank) — set the value in form state
+  useEffect(() => {
+    if (mode !== 'form' || field.type !== 'dropdown' || !isReadonly || value || !onChange) return;
+    const inlineOptions = (field as any).options;
+    if (Array.isArray(inlineOptions) && inlineOptions.length === 1) {
+      onChange(fieldPath, inlineOptions[0].value);
+    } else if ((field as any).defaultValue !== undefined) {
+      onChange(fieldPath, (field as any).defaultValue);
+    }
+  }, [mode, field, fieldPath, isReadonly, value, onChange]);
+
+  // Readonly signature dates are not user-editable — prefill today when first shown
+  useEffect(() => {
+    if (mode !== 'form' || field.type !== 'date' || !isReadonly || value || !onChange) return;
+    if (!shouldAutoPrefillToday(field as any)) return;
+    onChange(fieldPath, getTodayDateString());
+  }, [mode, field, fieldPath, isReadonly, value, onChange]);
 
   // Handlers for numeric fields (from Agent page - source of truth)
   const handleNumericChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>, updateFn: (value: any) => void) => {

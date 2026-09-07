@@ -33,6 +33,7 @@ import {
   FormControlLabel,
   RadioGroup,
   Radio,
+  FormHelperText,
   Tabs,
   Tab,
   LinearProgress,
@@ -58,7 +59,9 @@ import {
   Favorite as FavoriteIcon,
   Shield as ShieldIcon,
   AccountBalanceWallet as AccountBalanceWalletIcon,
-  Assessment as AssessmentIcon
+  Assessment as AssessmentIcon,
+  Security as SecurityIcon,
+  CreditCard as CreditCardIcon,
 } from '@mui/icons-material';
 import { AgentApi, ProductsApi, LookupsApi, FormsApi, UploadsApi, DocumentsApi, ApplicationsApi, AgentProfileApi, FuneralApi } from '../lib/api';
 import logger from '../lib/logger';
@@ -75,10 +78,19 @@ import { useVafFinanceCalculations } from '../hooks/useVafFinanceCalculations';
 import { useVafNetSalaryCalculation } from '../hooks/useVafNetSalaryCalculation';
 import { useFeatureFlag } from '../hooks/useFeatureFlags';
 import { useFuneralApi, mapCategoryToNedbank, type FixedSectionEligibility } from '../hooks/useFuneralApi';
-import { validateAnswerKeys, validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
+import { useLifeCoverApi } from '../hooks/useLifeCoverApi';
+import { validateAnswerKeys, pruneStaleAnswerKeys, validateFormSection, validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
 import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
 import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
-import { extractSchemaDefaults, mergeDefaultsWithAnswers } from '../lib/formSchemaUtils';
+import {
+  extractSchemaDefaults,
+  mergeDefaultsWithAnswers,
+  flattenScalarFieldMap,
+  getFormSections,
+  getTodayDateString,
+  resolveSignatureDateFieldKey,
+  fieldExistsInSchema,
+} from '../lib/formSchemaUtils';
 import type { FormJson, DocumentDefinition } from '../types/form';
 import { useAuthStore } from '../app/auth';
 import { extractDOBFromNamibianID, validateDOBMatchesID, isValidNamibianID } from '../lib/idNumberUtils';
@@ -94,6 +106,8 @@ const PRODUCT_ICON_MAP: Record<string, React.ComponentType<any>> = {
   Shield: ShieldIcon,
   AccountBalanceWallet: AccountBalanceWalletIcon,
   Assessment: AssessmentIcon,
+  Security: SecurityIcon,
+  CreditCard: CreditCardIcon,
 };
 
 // Helper to get icon component
@@ -149,16 +163,41 @@ function DependentDropdownFieldWrapper({
   onFieldChange: (path: string, value: any) => void;
 }) {
   const parentFieldPath = (field as any).dependsOn;
-  const parentValue = formData[parentFieldPath];
-  const currentValue = formData[fieldPath] || '';
+  const rawParentValue = formData[parentFieldPath];
   const prevParentValueRef = useRef<string | undefined>(undefined);
 
-  const { data, isLoading } = useQuery({
+  const isBankParent = parentFieldPath?.endsWith('.bank');
+  const { data: bankOptions } = useQuery({
+    queryKey: ['lookups', 'bank_name'],
+    queryFn: async () => (await LookupsApi.list('bank_name')).data || [],
+    enabled: isBankParent && !!rawParentValue,
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const parentValue = useMemo(() => {
+    if (!rawParentValue) return rawParentValue;
+    if (!isBankParent) return rawParentValue;
+    const banks = bankOptions || [];
+    if (banks.some((b: any) => b.value === rawParentValue)) return rawParentValue;
+    const byLabel = banks.find((b: any) => b.label === rawParentValue);
+    if (byLabel) return byLabel.value;
+    if (rawParentValue === 'Nedbank Namibia') return 'Nedbank';
+    return rawParentValue;
+  }, [rawParentValue, isBankParent, bankOptions]);
+
+  const currentValue = formData[fieldPath] || '';
+
+  const { data, isLoading, isError } = useQuery({
     queryKey: ['lookups', field.optionsCategory, parentValue],
     queryFn: async () => {
       if (!field.optionsCategory) return [];
-      const response = await LookupsApi.list(field.optionsCategory, '', parentValue || undefined);
-      return response.data || [];
+      try {
+        const response = await LookupsApi.list(field.optionsCategory, '', parentValue || undefined);
+        return response.data || [];
+      } catch (err: any) {
+        if (err?.response?.status === 404) return [];
+        throw err;
+      }
     },
     enabled: !!field.optionsCategory && !!parentValue,
     staleTime: 5 * 60 * 1000,
@@ -192,17 +231,24 @@ function DependentDropdownFieldWrapper({
     return (
       <FormControl fullWidth>
         <InputLabel>{field.label}</InputLabel>
-        <Select value="" fullWidth disabled>
+        <Select value="" fullWidth disabled label={field.label}>
           <MenuItem value="">
             <em>Select {parentFieldPath?.split('.').pop() || 'parent'} first</em>
           </MenuItem>
         </Select>
+        <FormHelperText>{field.helperText || `Select ${parentFieldPath?.split('.').pop() || 'bank'} first to see branches`}</FormHelperText>
       </FormControl>
     );
   }
 
+  const branchHelperText = isError
+    ? 'Unable to load branches. Please try again.'
+    : (!isLoading && options.length === 0)
+      ? 'No branches found for the selected bank. Please contact support if this persists.'
+      : field.helperText;
+
   return (
-    <FormControl fullWidth>
+    <FormControl fullWidth error={isError || (!isLoading && options.length === 0 && field.required)}>
       <InputLabel>{field.label}</InputLabel>
       <Select
         value={currentValue}
@@ -223,12 +269,19 @@ function DependentDropdownFieldWrapper({
         label={field.label}
         disabled={isLoading || field.readonly === true}
       >
-        {options.map((option) => (
-          <MenuItem key={option.value} value={option.value}>
-            {option.label}
+        {options.length === 0 && !isLoading ? (
+          <MenuItem value="" disabled>
+            <em>No branches available</em>
           </MenuItem>
-        ))}
+        ) : (
+          options.map((option) => (
+            <MenuItem key={option.value} value={option.value}>
+              {option.label}
+            </MenuItem>
+          ))
+        )}
       </Select>
+      {branchHelperText && <FormHelperText>{branchHelperText}</FormHelperText>}
     </FormControl>
   );
 }
@@ -2014,6 +2067,7 @@ export function UnifiedApplicationFormPage() {
   }>({ open: false, correctionCount: 0, limit: 0 });
   const [isDraftSaving, setIsDraftSaving] = useState(false);
   const [currentSectionIndex, setCurrentSectionIndex] = useState(0);
+  const [sectionFieldErrors, setSectionFieldErrors] = useState<Record<string, string>>({});
   const [duplicateDraftConfirm, setDuplicateDraftConfirm] = useState<{ open: boolean; productName?: string; existingAppId?: number; status?: string }>({ open: false });
   const [sectionDataMap, setSectionDataMap] = useState<Record<string, any[]>>({});
   
@@ -2137,19 +2191,41 @@ export function UnifiedApplicationFormPage() {
       // Set form data from existing answers - answers are already in flat "section.field" format
       // Load answers even if formData has defaults - answers should override defaults
       if (app.answers && Object.keys(app.answers).length > 0) {
+        // Drop answers whose section was retired by a form schema change. The
+        // application is pinned to the form version it was started on, but the
+        // wizard always renders the active version, so a long-lived draft can
+        // carry keys the current schema knows nothing about.
+        const { answers: liveAnswers, removedKeys: staleAnswerKeys } = formSchema
+          ? pruneStaleAnswerKeys(app.answers, formSchema)
+          : { answers: app.answers, removedKeys: [] as string[] };
+
         // Don't nest the data - answers are already in the correct format!
-        setFormData(app.answers);
+        setFormData(liveAnswers);
         logger.info('AGENT_WIZARD', 'Form data loaded from existing application', { 
-          fieldCount: Object.keys(app.answers).length,
-          sampleKeys: Object.keys(app.answers).slice(0, 5),
-          sampleValues: Object.keys(app.answers).slice(0, 3).map(k => ({ [k]: app.answers[k] }))
+          fieldCount: Object.keys(liveAnswers).length,
+          sampleKeys: Object.keys(liveAnswers).slice(0, 5),
+          sampleValues: Object.keys(liveAnswers).slice(0, 3).map(k => ({ [k]: liveAnswers[k] }))
         });
-        
+
+        if (staleAnswerKeys.length > 0) {
+          logger.warn('AGENT_WIZARD', 'Dropped answers from a retired form section', {
+            applicationId: app.id,
+            staleKeys: staleAnswerKeys,
+          });
+          // Persist the removal so the stale rows do not linger on the application
+          ApplicationsApi.patchAnswers(
+            String(app.id),
+            Object.fromEntries(staleAnswerKeys.map((key) => [key, null]))
+          ).catch((err: any) => {
+            logger.warn('AGENT_WIZARD', 'Could not clear stale answers (non-blocking)', { error: err?.message });
+          });
+        }
+
         // Clean up orphaned conditional field values on form load
         // (values that exist but whose visibleWhen conditions are not met)
         if (formSchema?.sections) {
           const fieldsToClean: string[] = [];
-          const loadedAnswers = { ...app.answers };
+          const loadedAnswers = { ...liveAnswers };
           
           for (const section of formSchema.sections) {
             if (section.type !== 'repeater' && section.type !== 'family_packages' && Array.isArray(section.fields)) {
@@ -2381,8 +2457,8 @@ export function UnifiedApplicationFormPage() {
 
   // Apply schema default values when form schema loads
   useEffect(() => {
-    if (formSchema && formSchema.sections) {
-      const sections = formSchema.sections;
+    const sections = getFormSections(formSchema);
+    if (sections.length > 0) {
       
       // Extract defaults from schema
       const schemaDefaults = extractSchemaDefaults(sections);
@@ -2934,7 +3010,7 @@ export function UnifiedApplicationFormPage() {
   }, []);
 
   // Get product key and ID from form schema or selected product
-  const productKey = selectedProduct?.key || formSchema?.product_key;
+  const productKey = selectedProduct?.key || formSchema?.productKey || formSchema?.product_key;
   const productId = formSchema?.product_id || selectedProduct?.id;
 
   // Enhance formData with application metadata for conditional visibility
@@ -3203,6 +3279,29 @@ export function UnifiedApplicationFormPage() {
     preFetchedSectionEligibility,
     navigateToSection: setCurrentSectionIndex,
   });
+
+  const {
+    lifeQuoteLoading,
+    lifeQuoteError,
+    lifeQuoteIsTimeout,
+    retryQuote: retryLifeQuote,
+    issueLifePolicy,
+  } = useLifeCoverApi({
+    productKey,
+    applicationId,
+    formSchema,
+    selectedProduct,
+    currentSectionIndex,
+    visibleSections,
+    onFieldChange: (key: string, value: any) => handleFieldChangeRef.current?.(key, value),
+    saveDraft: () => saveDraftRef.current?.() ?? Promise.resolve(),
+  });
+
+  const quoteLoading = funeralQuoteLoading || lifeQuoteLoading;
+  const quoteError = funeralQuoteError || lifeQuoteError;
+  const quoteIsTimeout = funeralQuoteIsTimeout || lifeQuoteIsTimeout;
+  const retryCurrentQuote =
+    (formSchema?.productKey ?? selectedProduct?.key) === 'life_cover' ? retryLifeQuote : retryQuote;
 
   // True while the consumer cover check is blocking the BYO setup_plan section.
   // Only applies once the main member is known to be covered — a dependants_only
@@ -3487,14 +3586,13 @@ export function UnifiedApplicationFormPage() {
   const performDraftSave = async () => {
     if (!applicationId) throw new Error('No application ID');
 
-    // 1. Save scalar answers - convert empty strings to null for proper deletion
-    // Filter to only include fields that are visible (to avoid saving agent-only fields as users)
+    // 1. Save scalar answers - only valid scalar paths (not repeater/info fields)
+    const scalarFieldMap = flattenScalarFieldMap(formSchema);
     const processedAnswers: Record<string, any> = {};
     for (const [key, value] of Object.entries(formData)) {
+      if (!scalarFieldMap.has(key)) continue;
       // Skip fields that are not visible (e.g., agent-only fields for users)
-      if (fieldVisibility.get(key) === false) {
-        continue;
-      }
+      if (fieldVisibility.get(key) === false) continue;
 
       // Convert empty strings to null (intentional field deletion)
       if (value === '' || value === null || value === undefined) {
@@ -3505,17 +3603,12 @@ export function UnifiedApplicationFormPage() {
     }
 
     // Coerce boolean fields: a switch that was never clicked is semantically false.
-    // Without this, the key is absent from formData and the backend receives nothing.
-    if (formSchema?.sections) {
-      for (const section of formSchema.sections as any[]) {
-        for (const field of section.fields || []) {
-          if (field.type === 'boolean') {
-            const path = `${section.key}.${field.key}`;
-            if (!(path in processedAnswers)) {
-              processedAnswers[path] = false;
-            }
-          }
-        }
+    // Only for visible scalar booleans — not repeater or agent-only fields.
+    for (const [path, field] of scalarFieldMap.entries()) {
+      if (field.type !== 'boolean') continue;
+      if (fieldVisibility.get(path) === false) continue;
+      if (!(path in processedAnswers)) {
+        processedAnswers[path] = false;
       }
     }
 
@@ -3571,7 +3664,15 @@ export function UnifiedApplicationFormPage() {
     },
     onError: (error: any) => {
       logger.error('AGENT_WIZARD', 'Failed to save draft', { error });
-      showError('Draft Save Failed', error?.response?.data?.message || error.message);
+      const data = error?.response?.data;
+      let message = data?.message || error.message;
+      if (data?.error === 'validation_failed' && data?.details) {
+        const fields = Object.keys(data.details);
+        message = fields.length
+          ? `Validation failed for: ${fields.slice(0, 3).join(', ')}${fields.length > 3 ? ` (+${fields.length - 3} more)` : ''}`
+          : 'Some fields have invalid values';
+      }
+      showError('Draft Save Failed', message);
     },
   });
 
@@ -3875,6 +3976,13 @@ export function UnifiedApplicationFormPage() {
         );
         return;
       }
+
+      if (validation.staleKeys.length > 0) {
+        logger.warn('AGENT_WIZARD', 'Dropping answers from retired form sections before save', {
+          staleKeys: validation.staleKeys,
+        });
+        setFormData(prev => pruneStaleAnswerKeys(prev, formSchema).answers);
+      }
       
       // Log key format for debugging
       logger.info('AGENT_WIZARD_SAVE', 'Saving form data', {
@@ -3903,13 +4011,53 @@ export function UnifiedApplicationFormPage() {
     }
   };
 
+  const validateCurrentSection = (): boolean => {
+    if (!formSchema) return true;
+    const currentSection = visibleSections[currentSectionIndex];
+    if (!currentSection) return true;
+
+    const combinedFormData = { ...formData, ...sectionDataMap };
+    const errors = validateFormSection(
+      formSchema,
+      currentSection.key,
+      combinedFormData,
+      user?.roles || []
+    );
+
+    const nextErrors = Object.fromEntries(errors.map((error) => [error.path, error.message]));
+    setSectionFieldErrors(nextErrors);
+
+    if (errors.length === 0) return true;
+
+    logger.warn('AGENT_WIZARD', 'Current section validation failed', {
+      applicationId,
+      sectionKey: currentSection.key,
+      errors,
+    });
+    showError(
+      `Check ${currentSection.title}`,
+      errors.map((error) => `• ${error.message}`).join('\n')
+    );
+    setTimeout(() => scrollToFirstError(errors[0]!.path), 0);
+    return false;
+  };
+
   const handleSectionForward = async () => {
+    if (!validateCurrentSection()) return;
+
     const nextIndex = Math.min(visibleSections.length - 1, currentSectionIndex + 1);
     const nextSectionKey = visibleSections[nextIndex]?.key;
     if (nextSectionKey === 'review_quote' && !validateBeforeReviewQuote()) return;
     if (applicationId) {
-      try { await saveDraftMutation.mutateAsync(); } catch {}
+      try {
+        await saveDraftMutation.mutateAsync();
+      } catch {
+        // The mutation displays the server validation error. Do not advance
+        // while the current section failed to persist.
+        return;
+      }
     }
+    setSectionFieldErrors({});
     setCurrentSectionIndex(nextIndex);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -3938,6 +4086,13 @@ export function UnifiedApplicationFormPage() {
         );
         setSubmitDialogOpen(false);
         return;
+      }
+
+      if (validation.staleKeys.length > 0) {
+        logger.warn('AGENT_WIZARD', 'Dropping answers from retired form sections before submit', {
+          staleKeys: validation.staleKeys,
+        });
+        setFormData(prev => pruneStaleAnswerKeys(prev, formSchema).answers);
       }
       
       // Log key format for debugging
@@ -3998,9 +4153,23 @@ export function UnifiedApplicationFormPage() {
         const errorMessage = formatValidationErrors(validationErrors);
         showError('Please Complete Required Fields', errorMessage);
         
-        // Scroll to first error
-        if (validationErrors[0]) {
-          scrollToFirstError(validationErrors[0].path);
+        // Return to the first invalid section and show the same inline red
+        // errors used by per-section navigation.
+        const firstError = validationErrors[0];
+        if (firstError) {
+          const firstErrorSectionIndex = visibleSections.findIndex(
+            (section: any) => section.key === firstError.sectionKey
+          );
+          const visibleSectionErrors = validationErrors.filter(
+            (error) => error.sectionKey === firstError.sectionKey
+          );
+          setSectionFieldErrors(
+            Object.fromEntries(visibleSectionErrors.map((error) => [error.path, error.message]))
+          );
+          if (firstErrorSectionIndex >= 0) {
+            setCurrentSectionIndex(firstErrorSectionIndex);
+          }
+          setTimeout(() => scrollToFirstError(firstError.path), 0);
         }
         
         setSubmitDialogOpen(false);
@@ -4027,8 +4196,10 @@ export function UnifiedApplicationFormPage() {
     }
     
     // Funeral Cover (TCS/Fixed): Issue policy via Nedbank API before final submission
-    const proceed = await issueFuneralPolicy();
-    if (!proceed) return;
+    const proceedFuneral = await issueFuneralPolicy();
+    if (!proceedFuneral) return;
+    const proceedLife = await issueLifePolicy();
+    if (!proceedLife) return;
 
     try {
       await submitMutation.mutateAsync();
@@ -4038,6 +4209,13 @@ export function UnifiedApplicationFormPage() {
   };
 
   const handleFieldChange = (fieldKey: string, value: any) => {
+    setSectionFieldErrors(prev => {
+      if (!prev[fieldKey]) return prev;
+      const next = { ...prev };
+      delete next[fieldKey];
+      return next;
+    });
+
     setFormData(prev => {
       // First, update the changed field
       const updated = {
@@ -4047,15 +4225,10 @@ export function UnifiedApplicationFormPage() {
       
       // Auto-populate signature date when signature is captured
       if ((fieldKey.endsWith('.signature') || fieldKey.endsWith('_signature')) && value) {
-        const dateFieldKey = `${fieldKey}_date`;
-        const currentDate = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
-        
-        // Check if the date field exists in the form schema
-        const sectionKey = fieldKey.split('.').slice(0, -1).join('.');
-        const section = formSchema?.sections?.find((s: any) => s.key === sectionKey);
-        const hasDateField = section?.fields?.some((f: any) => f.key === `${fieldKey.split('.').pop()}_date`);
-        
-        if (hasDateField) {
+        const dateFieldKey = resolveSignatureDateFieldKey(fieldKey);
+        const currentDate = getTodayDateString();
+
+        if (dateFieldKey && fieldExistsInSchema(formSchema, dateFieldKey)) {
           logger.info('AGENT_WIZARD', 'Auto-populating signature date', {
             signatureField: fieldKey,
             dateField: dateFieldKey,
@@ -4066,6 +4239,8 @@ export function UnifiedApplicationFormPage() {
         }
 
         // Auto-confirm declaration when applicant signature is captured
+        const sectionKey = fieldKey.split('.').slice(0, -1).join('.');
+        const section = getFormSections(formSchema).find((s: any) => s.key === sectionKey);
         const hasConfirmField = section?.fields?.some((f: any) => f.key === 'confirm');
         if (hasConfirmField) {
           updated[`${sectionKey}.confirm`] = true;
@@ -4805,6 +4980,8 @@ export function UnifiedApplicationFormPage() {
                       if (funeralQuoteGateActive && reviewQuoteIndex !== -1 && newValue > reviewQuoteIndex) return;
                       if (dependantsCoverStale && reviewQuoteIndex !== -1 && newValue >= reviewQuoteIndex) return;
                       if (dependantsQuoteStale && reviewQuoteIndex !== -1 && newValue > reviewQuoteIndex) return;
+                      if (newValue > currentSectionIndex && !validateCurrentSection()) return;
+                      setSectionFieldErrors({});
                       setCurrentSectionIndex(newValue);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
@@ -4825,6 +5002,21 @@ export function UnifiedApplicationFormPage() {
                     ))}
                   </Tabs>
                 </Paper>
+
+                {Object.keys(sectionFieldErrors).length > 0 && (
+                  <Alert severity="error" sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                      Please correct the highlighted fields before continuing:
+                    </Typography>
+                    <Box component="ul" sx={{ my: 0, pl: 2.5 }}>
+                      {[...new Set(Object.values(sectionFieldErrors))].map((message) => (
+                        <Typography component="li" variant="body2" key={message}>
+                          {message}
+                        </Typography>
+                      ))}
+                    </Box>
+                  </Alert>
+                )}
 
                 {/* Current Section Content */}
                 {(() => {
@@ -5390,8 +5582,12 @@ export function UnifiedApplicationFormPage() {
                                         fieldPath={fieldPath}
                                         formData={formData}
                                         onFieldChange={handleFieldChange}
+                                        errors={sectionFieldErrors}
                                         disabled={fieldDisabled}
                                       />
+                                    )}
+                                    {field.type === 'dropdown' && (field as any).dependsOn && sectionFieldErrors[fieldPath] && (
+                                      <FormHelperText error>{sectionFieldErrors[fieldPath]}</FormHelperText>
                                     )}
                                   </Box>
                                 );
@@ -5408,11 +5604,11 @@ export function UnifiedApplicationFormPage() {
                       <ReviewQuoteSection
                         formData={formData}
                         sectionDataMap={sectionDataMap}
-                        funeralQuoteLoading={funeralQuoteLoading}
-                        funeralQuoteError={funeralQuoteError}
-                        funeralQuoteIsTimeout={funeralQuoteIsTimeout}
+                        funeralQuoteLoading={quoteLoading}
+                        funeralQuoteError={quoteError}
+                        funeralQuoteIsTimeout={quoteIsTimeout}
                         onFieldChange={handleFieldChange}
-                        onRetryQuote={retryQuote}
+                        onRetryQuote={retryCurrentQuote}
                         productKey={productKey}
                       />
                     );
@@ -5428,7 +5624,7 @@ export function UnifiedApplicationFormPage() {
                           >
                             {currentSection.title}
                           </Typography>
-                          {currentSection.key === 'review_quote' && funeralQuoteLoading && (
+                          {currentSection.key === 'review_quote' && quoteLoading && (
                             <CircularProgress size={18} thickness={4} />
                           )}
                         </Box>
@@ -5544,8 +5740,12 @@ export function UnifiedApplicationFormPage() {
                                     fieldPath={fieldPath}
                                     formData={formData}
                                     onFieldChange={handleFieldChange}
+                                    errors={sectionFieldErrors}
                                     disabled={(finalField as any).disabled}
                                   />
+                                )}
+                                {field.type === 'dropdown' && (field as any).dependsOn && sectionFieldErrors[fieldPath] && (
+                                  <FormHelperText error>{sectionFieldErrors[fieldPath]}</FormHelperText>
                                 )}
                               </Box>
                             );
@@ -5980,6 +6180,7 @@ export function UnifiedApplicationFormPage() {
                   }
                   onClick={() => {
                     if (isOnFormStep && currentSectionIndex > 0) {
+                      setSectionFieldErrors({});
                       setCurrentSectionIndex(currentSectionIndex - 1);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     } else {

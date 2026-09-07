@@ -30,10 +30,53 @@ function extractDropdownValues(formJson: any): Array<{ category: string; value: 
   return results;
 }
 
+function humanizeCategoryKey(key: string): string {
+  return key
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(' ');
+}
+
+// dropdown_values.category is FK-constrained to dropdown_categories.category_key, so a
+// form introducing a brand-new category needs the category row before any of its values.
+async function ensureCategories(categories: string[]): Promise<number> {
+  let created = 0;
+
+  for (const category of categories) {
+    try {
+      const existing = await AppDataSource.query(
+        'SELECT TOP 1 category_key FROM dropdown_categories WHERE category_key=@0',
+        [category]
+      );
+
+      if (existing.length === 0) {
+        await AppDataSource.query(
+          `INSERT INTO dropdown_categories (category_key, label, created_by, updated_by)
+           VALUES (@0, @1, @2, @2)`,
+          [category, humanizeCategoryKey(category), 'syncFormDropdowns']
+        );
+        created++;
+      }
+    } catch (error) {
+      console.error(`Error ensuring dropdown category ${category}:`, error);
+    }
+  }
+
+  return created;
+}
+
 // Sync dropdown values to database
 async function syncDropdownValues(dropdownValues: Array<{ category: string; value: string; label: string; sortOrder: number }>): Promise<{ inserted: number; updated: number }> {
   let inserted = 0;
   let updated = 0;
+
+  const created = await ensureCategories([...new Set(dropdownValues.map((d) => d.category))]);
+  if (created > 0) {
+    console.log(`   Created ${created} new dropdown categories`);
+  }
 
   for (const item of dropdownValues) {
     try {
@@ -114,7 +157,9 @@ async function main(): Promise<void> {
     const formFiles = [
       'Funeral Cover.json',
       'Funeral Cover_TCS.json',
+      'MyCover.json',
       'PersonalLoan.json',
+      'Overdraft.json',
       'CASAACCOUNT.json',
       'OutgoingPaymentOrder.json'
     ];

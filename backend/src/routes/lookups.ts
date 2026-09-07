@@ -24,11 +24,11 @@ router.get('/:category', requireAuth, async (req, res) => {
   if (!category) return res.status(400).json({ error: 'category_required' });
 
   const cached = getCachedLookup(category, parentValue);
-  if (cached) {
+  // Never serve cached empty parent-filtered results — allows branch seeding to take effect immediately
+  if (cached && !(parentValue && cached.data.length === 0)) {
     const filtered = q
       ? cached.data.filter((i) => i.label.toLowerCase().includes(q) || i.value.toLowerCase().includes(q))
       : cached.data;
-    if (!filtered.length) return res.status(404).json([]);
     return res.json(filtered);
   }
 
@@ -44,10 +44,11 @@ router.get('/:category', requireAuth, async (req, res) => {
     }
   }
 
-  setCachedLookup(category, parentValue, data);
+  if (!(parentValue && data.length === 0)) {
+    setCachedLookup(category, parentValue, data);
+  }
 
   const filtered = q ? data.filter((i) => i.label.toLowerCase().includes(q) || i.value.toLowerCase().includes(q)) : data;
-  if (!filtered.length) return res.status(404).json([]);
   return res.json(filtered);
 });
 

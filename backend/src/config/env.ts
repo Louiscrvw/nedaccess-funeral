@@ -70,6 +70,8 @@ const EnvSchema = z.object({
   LIVENESS_CONFIDENCE_THRESHOLD: z.coerce.number().min(0).max(100).default(80),
   REQUIRE_LIVENESS: z.coerce.boolean().default(false),
   BYPASS_LIVELINESS: z.coerce.boolean().default(false),
+  // Local/test: skip email verification for self-registered customers
+  AUTO_VERIFY_EMAIL: z.coerce.boolean().default(false),
   // KYC capture policy
   ALLOW_ID_UPLOADS: z.coerce.boolean().default(false),
   ALLOW_KYC_RESET: z.coerce.boolean().default(false),

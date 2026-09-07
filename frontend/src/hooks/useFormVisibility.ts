@@ -75,6 +75,22 @@ export function useFormVisibility({
         continue;
       }
 
+      const restrictedToRoles = (section as any).restrictedToRoles as string[] | undefined;
+      if (restrictedToRoles?.length) {
+        const allowed = (userRoles || []).some((role) => restrictedToRoles.includes(role));
+        if (!allowed) {
+          continue;
+        }
+      }
+
+      // Repeater sections store rows via PUT /section/:key — not scalar field paths
+      if (section.type === 'repeater') {
+        if (isSectionVisible(section, formData)) {
+          visibleSections.push(section);
+        }
+        continue;
+      }
+
       // Custom section types (family_packages, financial_summary, multi_group) manage
       // their own data and have no top-level fields array — handle them separately.
       const isFieldlessSection =

@@ -17,6 +17,7 @@ interface CreateOfferDialogProps {
   onClose: () => void;
   applicationId: number;
   onSuccess: () => void;
+  productKey?: string;
 }
 
 // Loan calculation function (matches backend)
@@ -36,7 +37,8 @@ function calculateMonthlyPayment(
   return Math.round(monthlyPayment * 100) / 100;
 }
 
-export function CreateOfferDialog({ open, onClose, applicationId, onSuccess }: CreateOfferDialogProps) {
+export function CreateOfferDialog({ open, onClose, applicationId, onSuccess, productKey }: CreateOfferDialogProps) {
+  const isOverdraft = productKey === 'overdraft';
   const [approvedAmount, setApprovedAmount] = useState<string>('');
   const [interestRate, setInterestRate] = useState<string>('');
   const [loanTermMonths, setLoanTermMonths] = useState<string>('');
@@ -50,8 +52,12 @@ export function CreateOfferDialog({ open, onClose, applicationId, onSuccess }: C
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Calculate monthly payment when inputs change
+  // Calculate monthly payment when inputs change (term products only)
   useEffect(() => {
+    if (isOverdraft) {
+      setMonthlyPayment(0);
+      return;
+    }
     const amount = parseFloat(approvedAmount);
     const rate = parseFloat(interestRate);
     const months = parseInt(loanTermMonths);
@@ -62,7 +68,7 @@ export function CreateOfferDialog({ open, onClose, applicationId, onSuccess }: C
     } else {
       setMonthlyPayment(0);
     }
-  }, [approvedAmount, interestRate, loanTermMonths]);
+  }, [approvedAmount, interestRate, loanTermMonths, isOverdraft]);
 
   const handleSubmit = async () => {
     setError(null);
@@ -82,7 +88,7 @@ export function CreateOfferDialog({ open, onClose, applicationId, onSuccess }: C
       return;
     }
 
-    if (isNaN(months) || months <= 0) {
+    if (!isOverdraft && (isNaN(months) || months <= 0)) {
       setError('Please enter a valid loan term in months');
       return;
     }
@@ -110,8 +116,8 @@ export function CreateOfferDialog({ open, onClose, applicationId, onSuccess }: C
         body: JSON.stringify({
           approved_amount: amount,
           interest_rate: rate,
-          loan_term_months: months,
           expires_at: new Date(expiresAt).toISOString(),
+          ...(isOverdraft ? {} : { loan_term_months: months }),
         }),
       });
 
@@ -145,7 +151,7 @@ export function CreateOfferDialog({ open, onClose, applicationId, onSuccess }: C
 
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Create Loan Offer</DialogTitle>
+      <DialogTitle>{isOverdraft ? 'Create Overdraft Offer' : 'Create Loan Offer'}</DialogTitle>
       <DialogContent>
         <Box sx={{ pt: 2, display: 'flex', flexDirection: 'column', gap: 3 }}>
           {error && (
@@ -155,7 +161,7 @@ export function CreateOfferDialog({ open, onClose, applicationId, onSuccess }: C
           )}
 
           <TextField
-            label="Approved Amount (N$)"
+            label={isOverdraft ? 'Approved Limit (N$)' : 'Approved Amount (N$)'}
             type="number"
             fullWidth
             value={approvedAmount}
@@ -174,6 +180,7 @@ export function CreateOfferDialog({ open, onClose, applicationId, onSuccess }: C
             inputProps={{ min: 0, max: 100, step: 0.1 }}
           />
 
+          {!isOverdraft && (
           <TextField
             label="Loan Term (months)"
             type="number"
@@ -183,6 +190,7 @@ export function CreateOfferDialog({ open, onClose, applicationId, onSuccess }: C
             placeholder="e.g., 60"
             inputProps={{ min: 1, step: 1 }}
           />
+          )}
 
           <TextField
             label="Offer Expires At"
@@ -194,7 +202,7 @@ export function CreateOfferDialog({ open, onClose, applicationId, onSuccess }: C
             slotProps={{ inputLabel: { shrink: true } }}
           />
 
-          {monthlyPayment > 0 && (
+          {!isOverdraft && monthlyPayment > 0 && (
             <Box
               sx={{
                 p: 2,
@@ -228,7 +236,7 @@ export function CreateOfferDialog({ open, onClose, applicationId, onSuccess }: C
         <Button
           onClick={handleSubmit}
           variant="contained"
-          disabled={loading || monthlyPayment === 0}
+          disabled={loading || (isOverdraft ? !approvedAmount || !interestRate : monthlyPayment === 0)}
           startIcon={loading && <CircularProgress size={16} />}
         >
           {loading ? 'Creating...' : 'Create Offer'}

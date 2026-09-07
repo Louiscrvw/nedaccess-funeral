@@ -66,6 +66,7 @@ async function getApplicationData(applicationId: number): Promise<{
   incomeType: 'salary' | 'commission';
   incomeStreamCount: number;
   accountNumber: string;
+  productKey: string;
 } | null> {
   const rows = await QIncomeVerifications.getApplicationDataForVerification(applicationId);
   
@@ -140,6 +141,7 @@ async function getApplicationData(applicationId: number): Promise<{
     incomeType,
     incomeStreamCount,
     accountNumber,
+    productKey: String(row.product_key || ''),
   };
 }
 
@@ -215,11 +217,36 @@ async function getBankStatementOcrResults(applicationId: number): Promise<{
   };
 }
 
+const NEDBANK_STATEMENT_BANK_TYPES = new Set(['nedbank', 'nedbank_otc']);
+
+/** True when OCR identified a Nedbank (or Nedbank OTC) statement layout. */
+export function isNedbankStatementBank(bankType: string | undefined | null): boolean {
+  return !!bankType && NEDBANK_STATEMENT_BANK_TYPES.has(bankType);
+}
+
+/**
+ * Overdraft facilities sit on Nedbank accounts only. Non-Nedbank layouts are
+ * CONTINUE so ops can review without bouncing the applicant solely for parser ID.
+ */
+export function overdraftNonNedbankStatementFlag(
+  productKey: string | undefined | null,
+  bankType: string | undefined | null
+): ClassifiedFlag | null {
+  if (productKey !== 'overdraft' || isNedbankStatementBank(bankType)) {
+    return null;
+  }
+  return {
+    code: 'not_nedbank_statement',
+    class: 'CONTINUE',
+    message: `Statement bank is not Nedbank (detected "${bankType || 'unknown'}") — overdraft requires a Nedbank statement for the facility account`,
+  };
+}
+
 /**
  * Compare account numbers between declared and extracted values
  * Normalizes both numbers before comparison
  */
-function compareAccountNumbers(
+export function compareAccountNumbers(
   declared: string, 
   extracted: string
 ): { match: boolean; message?: string } {
@@ -595,21 +622,17 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       });
     }
 
-    // Compare account numbers
-    const accountComparison = compareAccountNumbers(appData.accountNumber, ocrData.accountNumber);
-    
-    // Calculate variance against the effective average
     const variance = calculateVariance(appData.declaredIncome, effectiveAverage);
     const { value: storableVariance, wasClamped } = clampVarianceForStorage(variance);
 
     if (!periodValidation.valid && periodValidation.message) {
       classifiedFlags.push({ code: 'period_too_short', class: 'BOUNCE', message: periodValidation.message });
     }
-    
+
     if (!recencyValidation.valid && recencyValidation.message) {
       classifiedFlags.push({ code: 'period_too_old', class: 'BOUNCE', message: recencyValidation.message });
     }
-    
+
     if (!nameComparison.match) {
       classifiedFlags.push({
         code: 'name_mismatch',
@@ -617,9 +640,15 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
         message: `Name mismatch: declared "${appData.declaredName}" vs statement "${resolvedAccountHolder || ocrData.accountHolder || '(none)'}"`,
       });
     }
-    
+
+    const accountComparison = compareAccountNumbers(appData.accountNumber, ocrData.accountNumber);
     if (!accountComparison.match && accountComparison.message) {
       classifiedFlags.push({ code: 'account_mismatch', class: 'CONTINUE', message: accountComparison.message });
+    }
+
+    const nedbankFlag = overdraftNonNedbankStatementFlag(appData.productKey, parsed.bankType);
+    if (nedbankFlag) {
+      classifiedFlags.push(nedbankFlag);
     }
 
     if (wasClamped) {
@@ -969,21 +998,17 @@ export async function verifyIncomeFromOcrResults(
       });
     }
 
-    // Compare account numbers
-    const accountComparison = compareAccountNumbers(appData.accountNumber, accountNumber);
-    
-    // Calculate variance against the effective average
     const variance = calculateVariance(appData.declaredIncome, effectiveAverage);
     const { value: storableVariance, wasClamped } = clampVarianceForStorage(variance);
 
     if (!periodValidation.valid && periodValidation.message) {
       classifiedFlags.push({ code: 'period_too_short', class: 'BOUNCE', message: periodValidation.message });
     }
-    
+
     if (!recencyValidation.valid && recencyValidation.message) {
       classifiedFlags.push({ code: 'period_too_old', class: 'BOUNCE', message: recencyValidation.message });
     }
-    
+
     if (!nameComparison.match) {
       classifiedFlags.push({
         code: 'name_mismatch',
@@ -991,9 +1016,15 @@ export async function verifyIncomeFromOcrResults(
         message: `Name mismatch: declared "${appData.declaredName}" vs statement "${resolvedAccountHolder || accountHolder || '(none)'}"`,
       });
     }
-    
-    if (!accountComparison.match && accountComparison.message) {
-      classifiedFlags.push({ code: 'account_mismatch', class: 'CONTINUE', message: accountComparison.message });
+
+    const accountComparison2 = compareAccountNumbers(appData.accountNumber, accountNumber);
+    if (!accountComparison2.match && accountComparison2.message) {
+      classifiedFlags.push({ code: 'account_mismatch', class: 'CONTINUE', message: accountComparison2.message });
+    }
+
+    const nedbankFlag2 = overdraftNonNedbankStatementFlag(appData.productKey, parsed.bankType);
+    if (nedbankFlag2) {
+      classifiedFlags.push(nedbankFlag2);
     }
 
     if (wasClamped) {

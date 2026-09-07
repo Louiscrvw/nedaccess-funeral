@@ -1640,19 +1640,23 @@ export async function saveOfferToApplication(
 	offerData: {
 		approved_amount: number;
 		interest_rate: number;
-		loan_term_months: number;
-		monthly_payment: number;
+		loan_term_months?: number;
+		monthly_payment?: number;
 		expires_at: string;
 	},
 	runner?: QueryRunner
 ) {
-	const fields = [
+	const fields: Array<{ key: string; value: string }> = [
 		{ key: 'offer_details.approved_amount', value: JSON.stringify(offerData.approved_amount) },
 		{ key: 'offer_details.interest_rate', value: JSON.stringify(offerData.interest_rate) },
-		{ key: 'offer_details.loan_term_months', value: JSON.stringify(offerData.loan_term_months) },
-		{ key: 'offer_details.monthly_payment', value: JSON.stringify(offerData.monthly_payment) },
 		{ key: 'offer_details.expires_at', value: JSON.stringify(offerData.expires_at) },
 	];
+	if (offerData.loan_term_months != null) {
+		fields.push({ key: 'offer_details.loan_term_months', value: JSON.stringify(offerData.loan_term_months) });
+	}
+	if (offerData.monthly_payment != null) {
+		fields.push({ key: 'offer_details.monthly_payment', value: JSON.stringify(offerData.monthly_payment) });
+	}
 	
 	for (const field of fields) {
 		await runQuery(
@@ -2811,12 +2815,13 @@ function parseAnswerValue(raw: string | null | undefined): unknown {
 
 /**
  * Clear quote-derived answer fields and stored quote data when an application
- * is flagged for corrections. Applies to Funeral TCS and Funeral Fixed products.
+ * is flagged for corrections. Applies to Funeral TCS, Funeral Fixed and MyCover Life.
  *
  * Wiped fields:
  *   - review_quote.tracking_id       (Nedbank quote reference number)
  *   - review_quote.accept_tcs        (agent affordability attestation)
  *   - review_quote.gross_premium / discount_amount / discount_percentage / admin_fee / total_premium
+ *   - review_quote.coverages         (per-benefit premium breakdown)
  *   - declaration.signature / signature_date / confirm
  *   - consultant.signature / signature_date
  *   - applications.api_metadata      (raw Nedbank quote API response)
@@ -2837,6 +2842,7 @@ export async function clearFuneralQuoteAnswers(
 		     'review_quote.discount_percentage',
 		     'review_quote.admin_fee',
 		     'review_quote.total_premium',
+		     'review_quote.coverages',
 		     'review_quote.dependants_fingerprint',
 		     'declaration.signature',
 		     'declaration.signature_date',
@@ -2973,7 +2979,7 @@ export async function getApplicationCreditCheckStatus(applicationId: number | st
 }
 
 /**
- * Get personal loan applications currently in OFFERED state that have a stored
+ * Get personal loan and overdraft applications currently in OFFERED state that have a stored
  * offer_details.expires_at answer. The worker parses the JSON value and decides
  * which rows have actually passed their expiry — SQL cannot reliably parse the
  * JSON-encoded datetime stored in field_value.
@@ -2981,12 +2987,13 @@ export async function getApplicationCreditCheckStatus(applicationId: number | st
 export async function getOfferedPersonalLoanApplicationsWithExpiry(): Promise<Array<{
 	id: number;
 	application_type: string;
+	product_key: string;
 	expires_at_value: string | null;
 }>> {
 	return runQuery<any[]>(
-		`SELECT a.id, a.application_type, aa.field_value AS expires_at_value
+		`SELECT a.id, a.application_type, p.key_slug AS product_key, aa.field_value AS expires_at_value
 		 FROM applications a
-		 JOIN products p ON p.id = a.product_id AND p.key_slug = 'personal_loan'
+		 JOIN products p ON p.id = a.product_id AND p.key_slug IN ('personal_loan', 'overdraft')
 		 JOIN workflow_instances wi ON wi.application_id = a.id AND wi.current_state = 'OFFERED'
 		 LEFT JOIN application_answers aa
 		   ON aa.application_id = a.id AND aa.field_key = 'offer_details.expires_at'`
@@ -2994,7 +3001,7 @@ export async function getOfferedPersonalLoanApplicationsWithExpiry(): Promise<Ar
 }
 
 /**
- * Personal-loan applications stuck in SUBMITTED whose income verification
+ * Personal-loan and overdraft applications stuck in SUBMITTED whose income verification
  * never completed (no result row, or only a row still 'PENDING') more than
  * `cutoffHours` after they were submitted. Used by incomeVerificationTimeoutWorker
  * to bounce applications whose bank-statement OCR/verification silently stalled —
@@ -3011,11 +3018,12 @@ export async function getSubmittedPersonalLoanApplicationsAwaitingVerification(
 ): Promise<Array<{
 	id: number;
 	application_type: string;
+	product_key: string;
 }>> {
 	return runQuery<any[]>(
-		`SELECT a.id, a.application_type
+		`SELECT a.id, a.application_type, p.key_slug AS product_key
 		 FROM applications a
-		 JOIN products p ON p.id = a.product_id AND p.key_slug = 'personal_loan'
+		 JOIN products p ON p.id = a.product_id AND p.key_slug IN ('personal_loan', 'overdraft')
 		 JOIN workflow_instances wi ON wi.application_id = a.id AND wi.current_state = 'SUBMITTED'
 		 WHERE a.submitted_at IS NOT NULL
 		   AND a.submitted_at < DATEADD(hour, -@0, GETUTCDATE())

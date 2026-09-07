@@ -10,6 +10,7 @@ export * from './registry';
 
 // Import orchestrators here as they are created
 import { NedbankFuneralCoverOrchestrator } from './nedbankFuneralCover';
+import { NedbankMyCoverLifeOrchestrator } from './nedbankMyCoverLife';
 import { registerOrchestrator } from './registry';
 
 /**
@@ -19,10 +20,8 @@ import { registerOrchestrator } from './registry';
 export function registerAllOrchestrators(): void {
   console.log('🔄 Registering orchestrators...');
   
-  // Register orchestrators here
   registerOrchestrator('nedbank_funeral', new NedbankFuneralCoverOrchestrator());
-  
-  // More orchestrators will be added here in the future
+  registerOrchestrator('nedbank_life', new NedbankMyCoverLifeOrchestrator());
   
   console.log('✅ All orchestrators registered');
 }

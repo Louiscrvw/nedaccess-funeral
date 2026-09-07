@@ -223,7 +223,7 @@ router.post(
 			const offerSchema = z.object({
 				approved_amount: z.number().positive(),
 				interest_rate: z.number().min(0).max(100),
-				loan_term_months: z.number().int().positive(),
+				loan_term_months: z.number().int().positive().optional(),
 				expires_at: z.string().datetime(),
 			});
 			
@@ -234,11 +234,10 @@ router.post(
 			
 			const { approved_amount, interest_rate, loan_term_months, expires_at } = parsed.data;
 			
-			// Additional validation for business rules
-			if (approved_amount <= 0 || interest_rate < 0 || loan_term_months <= 0) {
+			if (approved_amount <= 0 || interest_rate < 0) {
 				return res.status(400).json({ 
 					error: 'invalid_offer_data',
-					message: 'Offer must have positive amount, non-negative rate, and positive term'
+					message: 'Offer must have positive amount and non-negative rate'
 				});
 			}
 			
@@ -251,11 +250,6 @@ router.post(
 				});
 			}
 			
-			// Calculate monthly payment
-			const { calculateMonthlyPayment } = await import('../services/loanCalculations');
-			const monthly_payment = calculateMonthlyPayment(approved_amount, interest_rate, loan_term_months);
-			
-		// Check application exists
 		const { applications: QApplications } = await import('../queries');
 		const { getApplicationWithStatus, getApplicationTypeInfo } = await import('../queries/applications');
 		const appResult = await getApplicationWithStatus(applicationId);
@@ -263,26 +257,36 @@ router.post(
 			return res.status(404).json({ error: 'application_not_found' });
 		}
 		
-		// Get application type to determine if agent application
 		const typeInfo = await getApplicationTypeInfo(applicationId);
 		const isAgentApplication = typeInfo.length > 0 && typeInfo[0].application_type === 'AGENT';
 		
-		// Save offer
-		await QApplications.saveOfferToApplication(applicationId, {
-			approved_amount,
-			interest_rate,
-			loan_term_months,
-			monthly_payment,
-			expires_at,
-		});
-		
-		// Get product key for workflow
 		const { products: QProducts } = await import('../queries');
 		const productKeyRows = await QProducts.getProductKeyById(appResult[0].product_id);
 		if (!productKeyRows.length) {
 			return res.status(400).json({ error: 'product_not_found' });
 		}
 		const productKey = productKeyRows[0].key_slug;
+		const isOverdraft = productKey === 'overdraft';
+
+		if (!isOverdraft && (!loan_term_months || loan_term_months <= 0)) {
+			return res.status(400).json({
+				error: 'invalid_offer_data',
+				message: 'Offer must have a positive term',
+			});
+		}
+
+		let monthly_payment: number | undefined;
+		if (!isOverdraft && loan_term_months) {
+			const { calculateMonthlyPayment } = await import('../services/loanCalculations');
+			monthly_payment = calculateMonthlyPayment(approved_amount, interest_rate, loan_term_months);
+		}
+
+		await QApplications.saveOfferToApplication(applicationId, {
+			approved_amount,
+			interest_rate,
+			expires_at,
+			...(isOverdraft ? {} : { loan_term_months, monthly_payment }),
+		});
 		
 		// Transition to OFFERED using workflow engine
 		const { transitionWorkflow } = await import('../services/workflow');
@@ -502,7 +506,7 @@ router.post(
 			// Validate request body
 			const approvalSchema = z.object({
 				interest_rate: z.number().min(0).max(100),
-				monthly_payment: z.number().positive(),
+				monthly_payment: z.number().positive().optional(),
 				approved_amount: z.number().positive().optional(),
 				loan_term_months: z.number().int().positive().optional(),
 				notes: z.string().optional(),
@@ -540,14 +544,24 @@ router.post(
 			const productKey = productKeyRows.length > 0 ? productKeyRows[0].key_slug : 'personal_loan';
 			const productRows = await QProducts.getProductByKey(productKey);
 			const productName = productRows.length > 0 ? productRows[0].name : 'Personal Loan';
-			
+			const isOverdraft = productKey === 'overdraft';
+
+			if (!isOverdraft && (monthly_payment == null || monthly_payment <= 0)) {
+				return res.status(400).json({
+					error: 'invalid_body',
+					message: 'monthly_payment is required for this product',
+				});
+			}
+
 			// Save loan terms to application_answers as offer_details.* fields
 			const offerData = {
 				approved_amount: approved_amount || 0,
 				interest_rate,
-				loan_term_months: loan_term_months || 12,
-				monthly_payment,
 				expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+				...(isOverdraft ? {} : {
+					loan_term_months: loan_term_months || 12,
+					monthly_payment,
+				}),
 			};
 			
 			await saveOfferToApplication(applicationId, offerData);

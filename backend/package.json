@@ -24,6 +24,7 @@
     "titles:correct": "ts-node src/scripts/correctTitleRenames.ts",
     "seed:superadmin": "ts-node src/scripts/seedSuperadmin.ts",
     "load:all": "ts-node src/scripts/loadAllProductsAndDropdowns.ts",
+    "load:bank-branches": "ts-node src/scripts/loadBankBranches.ts",
     "sync:form-dropdowns": "ts-node src/scripts/syncFormDropdowns.ts",
     "seed:signature-templates": "ts-node src/scripts/seedSignatureTemplates.ts",
     "fix:funeral-signature-template": "ts-node src/scripts/fixFuneralSignatureTemplate.ts",

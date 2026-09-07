@@ -3,6 +3,7 @@ import { TextractClient } from '@aws-sdk/client-textract';
 import { S3Client } from '@aws-sdk/client-s3';
 import { STSClient, AssumeRoleCommand } from '@aws-sdk/client-sts';
 import { env } from './env';
+import { AppDataSource } from './typeorm.ops';
 import { awsConfig as QAwsConfig } from '../queries';
 import { openSecret } from '../services/secrets';
 
@@ -33,6 +34,9 @@ async function loadAwsCredentials(): Promise<AwsCredentials | null> {
   }
 
   try {
+    if (!AppDataSource.isInitialized) {
+      return null;
+    }
     // Load active AWS credentials from database
     const rows = await QAwsConfig.getActiveAwsCredential();
 

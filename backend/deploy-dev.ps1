@@ -1,6 +1,7 @@
 # Deploys the backend to the shared Ubuntu dev machine on the LAN, following
 # the same build -> package -> scp -> remote-release pattern as deploy-staging.ps1,
 # just pointed at the dev box instead of the staging server, and without TLS.
+# SSH uses password auth (prompt once, or DEV_SSH_PASSWORD). No key file.
 #
 # One-time server prep (Node/Yarn/Docker/Nginx/dir structure/.env) is handled by
 # deploy/dev/setup-dev-server.sh - run that once before the first deploy.
@@ -9,7 +10,7 @@
 $ServerIP    = "192.168.0.197"
 $SshUser     = "crvw-ai"
 $SshPort     = 22
-$SshKeyPath  = "$HOME\.ssh\id_ed25519"
+# Password auth (no SSH key). Set DEV_SSH_PASSWORD to skip the prompt.
 
 $RemoteUpload = "/var/www/backend-dev/uploads/build.tgz"
 $RemoteBase   = "/var/www/backend-dev"
@@ -25,6 +26,7 @@ yarn -v
 Set-Location (Join-Path $ScriptDir "..")
 yarn install
 Set-Location $ScriptDir
+$env:Path = "$(Join-Path $ScriptDir 'node_modules\.bin');$(Join-Path $ScriptDir '..\node_modules\.bin');$env:Path"
 yarn build
 
 # --- package only what runtime needs ---
@@ -104,18 +106,50 @@ tar -czf build.tgz `
 # Clean up the temporary copy
 Remove-Item (Join-Path $ScriptDir "ecosystem.config.js") -Force
 
-# --- upload over LAN ---
+# --- password for LAN SSH (prompt once; do not use a key) ---
+if ($env:DEV_SSH_PASSWORD) {
+  $sshPassword = $env:DEV_SSH_PASSWORD
+} else {
+  $secure = Read-Host "Password for ${SshUser}@${ServerIP}" -AsSecureString
+  $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+  try {
+    $sshPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+  } finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+  }
+}
+if ([string]::IsNullOrWhiteSpace($sshPassword)) {
+  throw "SSH password is required (set DEV_SSH_PASSWORD or enter it when prompted)."
+}
+
+$askPassPath = Join-Path $env:TEMP "nedaccess-ssh-askpass.cmd"
+$askPassBody = "@echo off`r`npowershell.exe -NoProfile -Command `"[Console]::Out.Write([Environment]::GetEnvironmentVariable('NEDACCESS_SSH_PASSWORD','Process'))`"`r`n"
+[System.IO.File]::WriteAllText($askPassPath, $askPassBody, [System.Text.UTF8Encoding]::new($false))
+$env:NEDACCESS_SSH_PASSWORD = $sshPassword
+$env:SSH_ASKPASS = $askPassPath
+$env:SSH_ASKPASS_REQUIRE = "force"
+$env:DISPLAY = "localhost:0"
+
 $sshExe  = "ssh"
 $sshArgs = @(
-  "-i", $SshKeyPath,
   "-p", $SshPort,
   "-o", "StrictHostKeyChecking=no",
+  "-o", "PreferredAuthentications=password",
+  "-o", "PubkeyAuthentication=no",
+  "-o", "NumberOfPasswordPrompts=1",
   "$SshUser@$ServerIP"
 )
+$scpArgs = @(
+  "-P", $SshPort,
+  "-o", "StrictHostKeyChecking=no",
+  "-o", "PreferredAuthentications=password",
+  "-o", "PubkeyAuthentication=no",
+  "-o", "NumberOfPasswordPrompts=1"
+)
 
+try {
 & $sshExe @sshArgs "mkdir -p /var/www/backend-dev/uploads /var/www/backend-dev/shared /var/www/backend-dev/releases"
-scp -i $SshKeyPath -P $SshPort -o StrictHostKeyChecking=no `
-  build.tgz "$SshUser@$ServerIP`:$RemoteUpload"
+& scp @scpArgs build.tgz "$SshUser@$ServerIP`:$RemoteUpload"
 
 # --- activate release + PM2 reload on server ---
 $tempScript = [System.IO.Path]::GetTempFileName() + ".sh"
@@ -213,6 +247,12 @@ echo "[REMOTE] DEV deploy finished successfully at $(date -Is)"
 
 $remoteScriptLF = $remoteScript -replace "`r`n", "`n"
 [System.IO.File]::WriteAllText($tempScript, $remoteScriptLF, [System.Text.UTF8Encoding]::new($false))
-scp -i $SshKeyPath -P $SshPort -o StrictHostKeyChecking=no $tempScript "$SshUser@$ServerIP`:/tmp/deploy-dev.sh"
+& scp @scpArgs $tempScript "$SshUser@$ServerIP`:/tmp/deploy-dev.sh"
 & $sshExe @sshArgs "chmod +x /tmp/deploy-dev.sh && /tmp/deploy-dev.sh"
 Remove-Item $tempScript -Force
+} finally {
+  Remove-Item Env:NEDACCESS_SSH_PASSWORD -ErrorAction SilentlyContinue
+  Remove-Item Env:SSH_ASKPASS -ErrorAction SilentlyContinue
+  Remove-Item Env:SSH_ASKPASS_REQUIRE -ErrorAction SilentlyContinue
+  if (Test-Path $askPassPath) { Remove-Item $askPassPath -Force }
+}

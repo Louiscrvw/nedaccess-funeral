@@ -21,6 +21,8 @@ interface LookupEntry {
   label: string;
   is_active: number;
   sort_order: number;
+  parent_category?: string | null;
+  parent_value?: string | null;
 }
 
 async function main() {
@@ -80,15 +82,15 @@ async function main() {
       if (exists.length > 0) {
         // Update existing entry
         await AppDataSource.query(
-          'UPDATE dropdown_values SET label = @0, sort_order = @1, is_active = @2 WHERE id = @3',
-          [lookup.label, lookup.sort_order, lookup.is_active, exists[0].id]
+          'UPDATE dropdown_values SET label = @0, sort_order = @1, is_active = @2, parent_category = @3, parent_value = @4 WHERE id = @5',
+          [lookup.label, lookup.sort_order, lookup.is_active, lookup.parent_category ?? null, lookup.parent_value ?? null, exists[0].id]
         );
         updateCount++;
       } else {
         // Insert new entry
         await AppDataSource.query(
-          'INSERT INTO dropdown_values (category, value, label, sort_order, is_active) VALUES (@0, @1, @2, @3, @4)',
-          [lookup.category, lookup.value, lookup.label, lookup.sort_order, lookup.is_active]
+          'INSERT INTO dropdown_values (category, value, label, sort_order, is_active, parent_category, parent_value) VALUES (@0, @1, @2, @3, @4, @5, @6)',
+          [lookup.category, lookup.value, lookup.label, lookup.sort_order, lookup.is_active, lookup.parent_category ?? null, lookup.parent_value ?? null]
         );
         insertCount++;
       }

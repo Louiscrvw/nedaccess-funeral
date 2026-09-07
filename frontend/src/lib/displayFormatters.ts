@@ -3,8 +3,71 @@
  * Helper functions for formatting field values in admin and display contexts
  */
 
-import { formatFieldValue } from './formatters';
+import { formatCurrency, formatFieldValue } from './formatters';
 import type { FieldBase, FormJson } from '../types/form';
+
+/**
+ * Answer keys written by quote orchestration rather than captured on the form.
+ * They have no field definition in the schema, so review tables would otherwise
+ * render them as raw plumbing (a JSON fingerprint blob, `[object Object]`).
+ */
+const INTERNAL_ANSWER_KEYS = new Set(['review_quote.dependants_fingerprint']);
+
+/**
+ * Whether an answer row should be omitted from read-only review tables, either
+ * because the schema marks the field `hidden` or because it is internal quote
+ * plumbing rather than an answer a reviewer needs to see.
+ * @param fullKey - Dot-notation answer key, e.g. "review_quote.tracking_id"
+ * @param field - Field definition, when one exists in the schema
+ */
+export function isInternalAnswerField(fullKey: string, field?: FieldBase): boolean {
+  return INTERNAL_ANSWER_KEYS.has(fullKey) || field?.hidden === true;
+}
+
+/**
+ * Parse a value that may already be an object or may still be the JSON string
+ * it was persisted as in application_answers.
+ */
+function parseMaybeJson(value: any): any {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) return value;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return value;
+  }
+}
+
+type CoverageLine = { label?: string; id?: string; currentAmt?: number; modalPremAmt?: number };
+
+function isCoverageList(value: any): value is CoverageLine[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
+      (line) =>
+        line !== null &&
+        typeof line === 'object' &&
+        ('currentAmt' in line || 'modalPremAmt' in line)
+    )
+  );
+}
+
+/**
+ * Render a quote's per-benefit breakdown as one readable line per benefit,
+ * e.g. "Death — N$ 500,000.00 — N$ 82.50 / month".
+ */
+function formatCoverageList(lines: CoverageLine[]): string {
+  return lines
+    .map((line) => {
+      const parts = [line.label || line.id || 'Benefit'];
+      if (line.currentAmt !== undefined) parts.push(formatCurrency(line.currentAmt));
+      if (line.modalPremAmt !== undefined) parts.push(`${formatCurrency(line.modalPremAmt)} / month`);
+      return parts.join(' — ');
+    })
+    .join('\n');
+}
 
 /**
  * Format a field value based on its field definition
@@ -15,32 +78,39 @@ import type { FieldBase, FormJson } from '../types/form';
 export function formatValueForDisplay(value: any, field?: FieldBase): string {
   if (value === null || value === undefined || value === '') return '';
 
+  // Objects and arrays are handled before the field definition is consulted:
+  // quote-derived values such as the coverage breakdown have no field def, and
+  // String(value) on them yields "[object Object]".
+  const parsed = parseMaybeJson(value);
+  if (isCoverageList(parsed)) {
+    return formatCoverageList(parsed);
+  }
+  if (typeof parsed === 'object') {
+    return JSON.stringify(parsed, null, 2);
+  }
+
   // If no field definition, return string representation
-  if (!field) return String(value);
+  if (!field) return String(parsed);
 
   // Check for format specification
   const format = (field as any).format;
   const formatOptions = (field as any).formatOptions;
 
   if (format) {
-    return formatFieldValue(value, format, formatOptions);
+    return formatFieldValue(parsed, format, formatOptions);
   }
 
   // Handle field types without explicit format
   switch (field.type) {
     case 'boolean':
-      return value === true ? 'Yes' : value === false ? 'No' : '';
+      return parsed === true ? 'Yes' : parsed === false ? 'No' : '';
     case 'date':
       // Default date formatting if no format specified
-      return formatFieldValue(value, 'date-short');
+      return formatFieldValue(parsed, 'date-short');
     case 'signature':
-      return value ? 'SIGNED' : 'NOT SIGNED';
+      return parsed ? 'SIGNED' : 'NOT SIGNED';
     default:
-      // Handle arrays and objects
-      if (typeof value === 'object') {
-        return JSON.stringify(value, null, 2);
-      }
-      return String(value);
+      return String(parsed);
   }
 }
 

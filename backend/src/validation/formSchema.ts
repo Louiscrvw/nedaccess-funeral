@@ -78,6 +78,7 @@ const baseField = z.object({
   label: z.string().min(1),
   agentLabel: z.string().optional(),
   helpText: z.string().optional(),
+  helperText: z.string().optional(),
   placeholder: z.string().optional(),
   required: z.boolean().optional(),
   requiredWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),
@@ -87,6 +88,9 @@ const baseField = z.object({
   userside: z.boolean().optional(),
   // Whether this field is readonly
   readonly: z.boolean().optional(),
+  // Whether this field's value is stored but never rendered (internal plumbing,
+  // e.g. quote tracking ids that reviewers should not see)
+  hidden: z.boolean().optional(),
   // Prefill mapping from KYC data
   prefillFromKyc: z.string().optional(),
   // Prefill mapping from agent profile (format: "agent_profile.field_key")

@@ -2041,7 +2041,7 @@ export const AdminApi = {
     api.post<{ ok: boolean; from: string; to: string; applicationId: number }>(`/admin/applications/${applicationId}/transition`, body),
   approveApplication: (applicationId: number | string, body?: { interest_rate?: number; monthly_payment?: number; approved_amount?: number; loan_term_months?: number; notes?: string; expires_at?: string }) =>
     api.post(`/admin/applications/${applicationId}/approve`, body),
-  createOffer: (applicationId: number | string, body: { approved_amount: number; interest_rate: number; loan_term_months: number; expires_at: string }) =>
+  createOffer: (applicationId: number | string, body: { approved_amount: number; interest_rate: number; loan_term_months?: number; expires_at: string }) =>
     api.post(`/admin/applications/${applicationId}/offer`, body),
   rejectApplication: (applicationId: number | string, body: { reason: string; notes?: string; action?: string }) =>
     api.post(`/admin/applications/${applicationId}/transition`, { action: body.action || 'decline', notes: `${body.reason}${body.notes ? ` - ${body.notes}` : ''}` }),
@@ -3085,6 +3085,14 @@ export const FuneralApi = {
 
   clearQuoteForApplication: (applicationId: number) =>
     api.post<{ ok: boolean }>('/funeral/clear-quote-for-application', { applicationId }),
+};
+
+export const LifeApi = {
+  generateQuoteForApplication: (applicationId: number, productCode = 'LIFE') =>
+    api.post('/life/generate-quote-for-application', { applicationId, productCode }),
+
+  issuePolicyForApplication: (applicationId: number, productCode = 'LIFE') =>
+    api.post('/life/issue-policy-for-application', { applicationId, productCode }),
 };
 
 // ─── Agent Groups API ─────────────────────────────────────────────────────────

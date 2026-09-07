@@ -5,6 +5,7 @@ import {
   isValidNamibianID,
   validateDOBMatchesID,
 } from '../utils/namibiaIdUtils';
+import { validateLifeCoverRules } from './lifeCoverRules';
 
 /**
  * Business Rules Validation Layer
@@ -49,6 +50,8 @@ export function validateBusinessRules(
   // Product-specific business rules
   if (productKey === 'personal_loan') {
     failures.push(...validatePersonalLoanRules(data));
+  } else if (productKey === 'overdraft') {
+    failures.push(...validateOverdraftRules(data));
   } else if (productKey === 'funeral_cover') {
     failures.push(...validateFuneralCoverRules(data));
   } else if (productKey === 'funeral_cover_tcs') {
@@ -59,6 +62,8 @@ export function validateBusinessRules(
     failures.push(...validateCasaAccountRules(data));
   } else if (productKey === 'outgoing_payment_order') {
     failures.push(...validateOutgoingPaymentOrderRules(data));
+  } else if (productKey === 'life_cover') {
+    failures.push(...validateLifeCoverRules(data));
   }
 
   return failures;
@@ -88,14 +93,14 @@ function validatePersonalLoanRules(data: CollectedData): ValidationFailure[] {
     });
   }
 
-  // Debt-to-income ratio validation
+  // Debt-to-income ratio validation (same other_debt_obligations scalars as Overdraft)
   if (grossIncome > 0) {
-    const totalMonthlyDebt = calculateTotalMonthlyDebt(data);
+    const totalMonthlyDebt = calculateOtherDebtMonthlyPayments(data);
     const dti = totalMonthlyDebt / grossIncome;
     
     if (dti > 0.4) {
       failures.push({
-        path: 'debt_obligations',
+        path: 'other_debt_obligations',
         message: 'debt_to_income_ratio_exceeds_40_percent'
       });
     }
@@ -118,19 +123,60 @@ function validatePersonalLoanRules(data: CollectedData): ValidationFailure[] {
 }
 
 /**
- * Calculate total monthly debt from debt obligations repeater section
+ * Overdraft Business Rules
  */
-function calculateTotalMonthlyDebt(data: CollectedData): number {
-  const debtObligations = data.sections['debt_obligations'] || [];
-  
-  if (!Array.isArray(debtObligations)) {
-    return 0;
+function validateOverdraftRules(data: CollectedData): ValidationFailure[] {
+  const failures: ValidationFailure[] = [];
+
+  const grossIncome = Number(data.scalars['income.gross_monthly_salary'] || 0);
+  if (grossIncome > 0 && grossIncome < 5000) {
+    failures.push({
+      path: 'income.gross_monthly_salary',
+      message: 'minimum_monthly_income_5000_required'
+    });
   }
 
-  return debtObligations.reduce((sum, debt) => {
-    const installment = Number(debt.installment || 0);
-    return sum + installment;
-  }, 0);
+  if (grossIncome > 0) {
+    const totalMonthlyDebt = calculateOtherDebtMonthlyPayments(data);
+    const dti = totalMonthlyDebt / grossIncome;
+    if (dti > 0.4) {
+      failures.push({
+        path: 'other_debt_obligations',
+        message: 'debt_to_income_ratio_exceeds_40_percent'
+      });
+    }
+  }
+
+  const requestedLimit = Number(data.scalars['facility_details.requested_limit'] || 0);
+  if (requestedLimit > 0 && grossIncome > 0) {
+    const maxLimit = grossIncome * 2;
+    if (requestedLimit > maxLimit) {
+      failures.push({
+        path: 'facility_details.requested_limit',
+        message: 'requested_limit_exceeds_two_times_monthly_income'
+      });
+    }
+  }
+
+  const applicationType = String(data.scalars['facility_details.application_type'] || '');
+  if (applicationType === 'INCREASE') {
+    const currentLimit = Number(data.scalars['facility_details.current_limit'] || 0);
+    if (requestedLimit > 0 && requestedLimit <= currentLimit) {
+      failures.push({
+        path: 'facility_details.requested_limit',
+        message: 'requested_limit_must_exceed_current_limit'
+      });
+    }
+  }
+
+  return failures;
+}
+
+function calculateOtherDebtMonthlyPayments(data: CollectedData): number {
+  const overdraft = Number(data.scalars['other_debt_obligations.overdraft_monthly_payment'] || 0);
+  const personalLoan = Number(data.scalars['other_debt_obligations.personal_loan_monthly_instalment'] || 0);
+  const retail = Number(data.scalars['other_debt_obligations.retail_credit_monthly_payment'] || 0);
+  return overdraft + personalLoan + retail;
 }
 
 /**

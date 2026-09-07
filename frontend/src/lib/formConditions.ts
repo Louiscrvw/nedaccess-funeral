@@ -99,29 +99,26 @@ export function evaluateConditionRule(
       // Value is not in array
       return Array.isArray(rule.value) && !rule.value.includes(fieldValue);
       
-    case 'gt':
-      // Greater than (numeric only)
-      return typeof fieldValue === 'number' && 
-             typeof rule.value === 'number' && 
-             fieldValue > rule.value;
-      
-    case 'lt':
-      // Less than (numeric only)
-      return typeof fieldValue === 'number' && 
-             typeof rule.value === 'number' && 
-             fieldValue < rule.value;
-      
-    case 'gte':
-      // Greater than or equal (numeric only)
-      return typeof fieldValue === 'number' && 
-             typeof rule.value === 'number' && 
-             fieldValue >= rule.value;
-      
-    case 'lte':
-      // Less than or equal (numeric only)
-      return typeof fieldValue === 'number' && 
-             typeof rule.value === 'number' && 
-             fieldValue <= rule.value;
+    case 'gt': {
+      const left = Number(fieldValue);
+      const right = Number(rule.value);
+      return Number.isFinite(left) && Number.isFinite(right) && left > right;
+    }
+    case 'lt': {
+      const left = Number(fieldValue);
+      const right = Number(rule.value);
+      return Number.isFinite(left) && Number.isFinite(right) && left < right;
+    }
+    case 'gte': {
+      const left = Number(fieldValue);
+      const right = Number(rule.value);
+      return Number.isFinite(left) && Number.isFinite(right) && left >= right;
+    }
+    case 'lte': {
+      const left = Number(fieldValue);
+      const right = Number(rule.value);
+      return Number.isFinite(left) && Number.isFinite(right) && left <= right;
+    }
       
     case 'truthy':
       // Truthy check (no value required)

@@ -79,18 +79,26 @@ function evaluateConditionRule(
       return Array.isArray(rule.value) && rule.value.includes(fieldValue as FormPrimitive);
     case 'nin':
       return Array.isArray(rule.value) && !rule.value.includes(fieldValue as FormPrimitive);
-    case 'gt':
-      return typeof fieldValue === 'number' && typeof rule.value === 'number' 
-        && fieldValue > rule.value;
-    case 'lt':
-      return typeof fieldValue === 'number' && typeof rule.value === 'number' 
-        && fieldValue < rule.value;
-    case 'gte':
-      return typeof fieldValue === 'number' && typeof rule.value === 'number' 
-        && fieldValue >= rule.value;
-    case 'lte':
-      return typeof fieldValue === 'number' && typeof rule.value === 'number' 
-        && fieldValue <= rule.value;
+    case 'gt': {
+      const left = Number(fieldValue);
+      const right = Number(rule.value);
+      return Number.isFinite(left) && Number.isFinite(right) && left > right;
+    }
+    case 'lt': {
+      const left = Number(fieldValue);
+      const right = Number(rule.value);
+      return Number.isFinite(left) && Number.isFinite(right) && left < right;
+    }
+    case 'gte': {
+      const left = Number(fieldValue);
+      const right = Number(rule.value);
+      return Number.isFinite(left) && Number.isFinite(right) && left >= right;
+    }
+    case 'lte': {
+      const left = Number(fieldValue);
+      const right = Number(rule.value);
+      return Number.isFinite(left) && Number.isFinite(right) && left <= right;
+    }
     case 'truthy':
       return !!fieldValue;
     case 'falsy':

@@ -6,7 +6,7 @@ import { logger } from '../utils/logger';
 /**
  * Income Verification Timeout Worker
  *
- * Polls every 30 minutes for personal loan applications stuck in SUBMITTED
+ * Polls every 30 minutes for personal loan and overdraft applications stuck in SUBMITTED
  * whose income verification never completed (no result row saved, or only
  * one still 'PENDING') within AWS_TEXTRACT_MAX_JOB_AGE_HOURS plus a 1-hour
  * grace window. Records an ERROR verification row and bounces them to
@@ -69,7 +69,7 @@ export class IncomeVerificationTimeoutWorker {
 
       if (candidates.length === 0) return;
 
-      logger.info(`[IncomeVerificationTimeoutWorker] Found ${candidates.length} personal loan application(s) with no completed verification after ${cutoffHours}h`);
+      logger.info(`[IncomeVerificationTimeoutWorker] Found ${candidates.length} application(s) with no completed verification after ${cutoffHours}h`);
 
       let bounced = 0;
       let failed = 0;
@@ -79,7 +79,7 @@ export class IncomeVerificationTimeoutWorker {
           await recordTimeoutVerification(Number(row.id));
           await bounceForFailure({
             applicationId: Number(row.id),
-            productKey: 'personal_loan',
+            productKey: row.product_key,
             isAgentApplication: row.application_type === 'AGENT',
             reason: TIMEOUT_REASON,
           });

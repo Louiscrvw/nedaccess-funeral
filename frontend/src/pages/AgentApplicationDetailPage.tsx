@@ -40,7 +40,7 @@ import logger from '../lib/logger';
 import { getStatusColor, getStatusLabel } from '../lib/statusHelpers';
 import { RefreshButton } from '../components/RefreshButton';
 import { getFormDefinition } from '../lib/formFieldMapper';
-import { formatValueForDisplay, findFieldInForm, resolveSectionMeta } from '../lib/displayFormatters';
+import { formatValueForDisplay, findFieldInForm, isInternalAnswerField, resolveSectionMeta } from '../lib/displayFormatters';
 import { useWorkflowHistory } from '../hooks/useWorkflowHistory';
 
 interface ApplicationDetail {
@@ -434,7 +434,7 @@ export default function AgentApplicationDetailPage() {
                 <Typography variant="h4" sx={{ fontWeight: 700 }}>
                   N${offerQuery.data.approved_amount?.toLocaleString()}
                 </Typography>
-                <Typography>Approved Amount</Typography>
+                <Typography>{appQuery.data?.productKey === 'overdraft' ? 'Approved Limit' : 'Approved Amount'}</Typography>
               </Box>
               
               <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
@@ -444,18 +444,22 @@ export default function AgentApplicationDetailPage() {
                     {offerQuery.data.interest_rate}%
                   </Typography>
                 </Box>
+                {offerQuery.data.loan_term_months != null && (
                 <Box>
                   <Typography variant="body2" sx={{ opacity: 0.9 }}>Loan Term</Typography>
                   <Typography variant="h6" sx={{ fontWeight: 700 }}>
                     {offerQuery.data.loan_term_months} months
                   </Typography>
                 </Box>
+                )}
+                {offerQuery.data.monthly_payment != null && (
                 <Box>
                   <Typography variant="body2" sx={{ opacity: 0.9 }}>Monthly Payment</Typography>
                   <Typography variant="h6" sx={{ fontWeight: 700 }}>
                     N${offerQuery.data.monthly_payment?.toLocaleString()}
                   </Typography>
                 </Box>
+                )}
                 <Box>
                   <Typography variant="body2" sx={{ opacity: 0.9 }}>Expires</Typography>
                   <Typography variant="h6" sx={{ fontWeight: 700 }}>
@@ -707,22 +711,28 @@ export default function AgentApplicationDetailPage() {
                 <Box sx={{ bgcolor: 'success.50', border: '1px solid', borderColor: 'success.200', borderRadius: 1, p: 2, mt: 2 }}>
                   <Stack spacing={1}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <Typography variant="body2" color="text.secondary">Approved Amount</Typography>
+                      <Typography variant="body2" color="text.secondary">{appQuery.data?.productKey === 'overdraft' ? 'Approved Limit' : 'Approved Amount'}</Typography>
                       <Typography variant="body2" fontWeight={700}>N$ {Number(offerQuery.data.approved_amount).toLocaleString('en-NA', { minimumFractionDigits: 2 })}</Typography>
                     </Box>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                       <Typography variant="body2" color="text.secondary">Interest Rate</Typography>
                       <Typography variant="body2" fontWeight={600}>{offerQuery.data.interest_rate}% per annum</Typography>
                     </Box>
+                    {offerQuery.data.loan_term_months != null && (
                     <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                       <Typography variant="body2" color="text.secondary">Loan Term</Typography>
                       <Typography variant="body2" fontWeight={600}>{offerQuery.data.loan_term_months} months</Typography>
                     </Box>
+                    )}
+                    {offerQuery.data.monthly_payment != null && (
+                    <>
                     <Divider />
                     <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                       <Typography variant="body2" color="text.secondary">Monthly Payment</Typography>
                       <Typography variant="body1" fontWeight={700} color="success.dark">N$ {Number(offerQuery.data.monthly_payment).toLocaleString('en-NA', { minimumFractionDigits: 2 })}</Typography>
                     </Box>
+                    </>
+                    )}
                   </Stack>
                 </Box>
               )}
@@ -811,13 +821,14 @@ export default function AgentApplicationDetailPage() {
                           {Object.entries(fields as Record<string, any>).map(([fieldName, value]) => {
                             const fullKey = `${section}.${fieldName}`;
                             const field = findFieldInForm(formDef, fullKey);
+                            if (isInternalAnswerField(fullKey, field)) return null;
                             const formattedValue = formatValueForDisplay(value, field);
                             return (
                               <TableRow key={fieldName}>
                                 <TableCell sx={{ fontWeight: 500, width: '40%', pl: 2, textTransform: 'capitalize' }}>
                                   {field?.label || fieldName.replace(/_/g, ' ')}
                                 </TableCell>
-                                <TableCell>{formattedValue || 'N/A'}</TableCell>
+                                <TableCell sx={{ whiteSpace: 'pre-wrap' }}>{formattedValue || 'N/A'}</TableCell>
                               </TableRow>
                             );
                           })}

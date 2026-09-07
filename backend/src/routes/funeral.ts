@@ -8,6 +8,8 @@ import { persistIconData } from '../services/iconDataPersistence';
 import { logger } from '../utils/logger';
 import { applications as QApplications, identities as QIdentities, agentProfiles as QAgentProfiles, users as QUsers } from '../queries';
 import { withTransaction } from '../queries/base';
+import { env } from '../config/env';
+import { LOCAL_FUNERAL_AGENT_CODE } from '../services/funeralLocalDev';
 import type { ClientLookupResult, ParsedQuoteData, FixedSectionEligibility, PolicySectionItem } from '../types/nedbank/funeral.types';
 
 /**
@@ -139,6 +141,31 @@ function parseNedbankQuoteResponse(raw: any): ParsedQuoteData {
 
 const FUNERAL_AGE_MIN = 18;
 const FUNERAL_AGE_MAX = 75;
+
+/** Resolve TCS agent code: caller profile → application's agent → local dev fallback. */
+async function resolveAgentUserCode(
+  callerUserId: number,
+  applicationId?: number
+): Promise<string | null> {
+  const callerRow = await QAgentProfiles.getAgentProfileValue(callerUserId, 'tcs_agent_code');
+  if (callerRow?.field_value) return callerRow.field_value;
+
+  if (applicationId) {
+    const appRows = await QApplications.getApplicationOwnership(applicationId);
+    const agentId = appRows?.[0]?.created_by_agent_id;
+    if (agentId) {
+      const agentRow = await QAgentProfiles.getAgentProfileValue(Number(agentId), 'tcs_agent_code');
+      if (agentRow?.field_value) return agentRow.field_value;
+    }
+  }
+
+  if (!env.NEDBANK_API_ENABLED) {
+    logger.info('[Funeral] Using local dev agent code fallback', { callerUserId, applicationId });
+    return LOCAL_FUNERAL_AGENT_CODE;
+  }
+
+  return null;
+}
 
 /** Computes completed years of age from a date-of-birth string. */
 function computeMainMemberAge(dob: string): number {
@@ -348,8 +375,8 @@ router.post('/generate-quote-for-application', wrap(async (req, res) => {
   }
 
   try {
-    const agentCodeRow = await QAgentProfiles.getAgentProfileValue(Number((req as any).user!.id), 'tcs_agent_code');
-    if (!agentCodeRow?.field_value) {
+    const agentUserCode = await resolveAgentUserCode(Number((req as any).user!.id), applicationId);
+    if (!agentUserCode) {
       res.status(400).json({ error: 'agent_code_missing', message: 'Your agent profile does not have a TCS agent code configured. Please contact your administrator.' });
       return;
     }
@@ -377,7 +404,7 @@ router.post('/generate-quote-for-application', wrap(async (req, res) => {
     const rawResponse = await funeralInsuranceService.generateQuoteForApplication(
       applicationId,
       productCode,
-      agentCodeRow.field_value
+      agentUserCode
     );
 
     // Parse key premium fields out of the raw Nedbank oLife structure
@@ -478,8 +505,8 @@ router.post('/issue-policy-for-application', wrap(async (req, res) => {
   }
 
   try {
-    const agentCodeRow = await QAgentProfiles.getAgentProfileValue(Number((req as any).user!.id), 'tcs_agent_code');
-    if (!agentCodeRow?.field_value) {
+    const agentUserCode = await resolveAgentUserCode(Number((req as any).user!.id), applicationId);
+    if (!agentUserCode) {
       res.status(400).json({ error: 'agent_code_missing', message: 'Your agent profile does not have a TCS agent code configured. Please contact your administrator.' });
       return;
     }
@@ -571,7 +598,7 @@ router.post('/issue-policy-for-application', wrap(async (req, res) => {
       return;
     }
 
-    const policyResponse = await funeralInsuranceService.issuePolicyProgrammatic(applicationId, productCode, agentCodeRow.field_value);
+    const policyResponse = await funeralInsuranceService.issuePolicyProgrammatic(applicationId, productCode, agentUserCode);
 
     // Treat any non-R00 result as a business error — same pattern as generate-quote-for-application.
     const resultCode: string =

@@ -40,15 +40,22 @@ async function loadFormJson(productKey: string): Promise<any> {
   const row = await QWorkflow.getLatestActiveFormSchemaByProductKey(productKey);
   if (row.length) return JSON.parse(row[0].json_schema);
   
-  // Filesystem fallback for known products only
-  if (productKey === 'personal_loan') {
-    const raw = readFileSync(path.join(process.cwd(), 'src', 'PersonalLoan.json'), 'utf8');
-    return JSON.parse(raw);
-  } else if (productKey === 'funeral_cover') {
-    const raw = readFileSync(path.join(process.cwd(), 'src', 'FuneralCover.json'), 'utf8');
+  const formJsonByProductKey: Record<string, string> = {
+    personal_loan: 'PersonalLoan.json',
+    overdraft: 'Overdraft.json',
+    funeral_cover: 'Funeral Cover.json',
+    funeral_cover_tcs: 'Funeral Cover_TCS.json',
+    funeral_fixed: 'FuneralFixed.json',
+    life_cover: 'MyCover.json',
+    vehicle_finance: 'VehicleFinance.json',
+    casa_account: 'CASAACCOUNT.json',
+  };
+  const filename = formJsonByProductKey[productKey];
+  if (filename) {
+    const raw = readFileSync(path.join(process.cwd(), 'src', filename), 'utf8');
     return JSON.parse(raw);
   }
-  
+
   throw new Error(`Product form not found: ${productKey}. KYC is no longer a product form.`);
 }
 
@@ -1086,6 +1093,7 @@ export function getAllWorkflowStates(): WorkflowStateInfo[] {
     require('../Funeral Cover.json'),
     require('../Funeral Cover_TCS.json'),
     require('../FuneralFixed.json'),
+    require('../MyCover.json'),
     require('../CASAACCOUNT.json'),
     require('../VehicleFinance.json'),
   ];

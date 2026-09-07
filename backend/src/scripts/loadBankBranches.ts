@@ -45,15 +45,14 @@ async function parseCSV(filePath: string): Promise<BranchEntry[]> {
   return entries;
 }
 
-async function loadBankBranches(): Promise<void> {
+async function seedBankBranchesFromCsv(): Promise<{ banksInserted: number; banksUpdated: number; branchesInserted: number; branchesUpdated: number }> {
   console.log('Loading bank branches from CSV...');
   
   // Path to CSV file
   const csvPath = path.join(process.cwd(), 'NAMIBIAN BANK BRANCHES  CODES.csv');
   
   if (!fs.existsSync(csvPath)) {
-    console.error(`CSV file not found: ${csvPath}`);
-    process.exit(1);
+    throw new Error(`CSV file not found: ${csvPath}`);
   }
   
   // Parse CSV
@@ -185,13 +184,27 @@ async function loadBankBranches(): Promise<void> {
   for (const b of sampleBranches) {
     console.log(`  ${b.label} -> Parent: ${b.parent_value}`);
   }
-  
-  await AppDataSource.destroy();
+
+  return { banksInserted, banksUpdated, branchesInserted, branchesUpdated };
 }
 
+async function loadBankBranches(): Promise<void> {
+  try {
+    await seedBankBranchesFromCsv();
+  } catch (error) {
+    console.error('Script failed:', error);
+    process.exit(1);
+  } finally {
+    if (AppDataSource.isInitialized) {
+      await AppDataSource.destroy();
+    }
+  }
+}
+
+export { seedBankBranchesFromCsv };
+
 // Run the script
-loadBankBranches().catch((error) => {
-  console.error('Script failed:', error);
-  process.exit(1);
-});
+if (require.main === module) {
+  loadBankBranches();
+}
 

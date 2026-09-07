@@ -236,9 +236,9 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
     
     const formDefinitionId = formDef[0].id;
 
-    // Age gate: main member must be 18–55 for funeral_fixed, 18–74 for funeral_cover_tcs
+    // Age gate: funeral_fixed 18–55, funeral_cover_tcs 18–74, life_cover 18–64
     const FUNERAL_PRODUCTS = ['funeral_cover_tcs', 'funeral_fixed'];
-    if (pkey && FUNERAL_PRODUCTS.includes(pkey)) {
+    if (pkey && (FUNERAL_PRODUCTS.includes(pkey) || pkey === 'life_cover')) {
       const identityRows = await QIdentities.getIdentityDetailsByUserId(clientUserId);
       const dob: string | undefined = identityRows?.[0]?.date_of_birth;
       if (dob) {
@@ -248,7 +248,7 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
         const m = today.getMonth() - birth.getMonth();
         if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
         const isFixed = pkey === 'funeral_fixed';
-        const maxAge = isFixed ? 55 : 74;
+        const maxAge = pkey === 'life_cover' ? 64 : isFixed ? 55 : 74;
         const tooOld = isFixed ? age > maxAge : age > maxAge;
         if (age < 18 || tooOld) {
           return res.status(422).json({
@@ -258,7 +258,7 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
             maxAge,
             message: age < 18
               ? 'The main member must be at least 18 years old to apply for this product.'
-              : isFixed
+              : isFixed || pkey === 'life_cover'
                 ? `The main member must be ${maxAge} years or younger to apply for this product.`
                 : `The main member must not yet have turned ${maxAge + 1} to apply for this product.`,
           });

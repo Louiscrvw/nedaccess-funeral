@@ -8,80 +8,110 @@
 import { isFieldVisible, isFieldRequired, isSectionVisible, getFieldValue, evaluateVisibilityCondition } from './formConditions';
 import type { FieldBase, BaseSection, FormJson } from '../types/form';
 
+/** Whitelist of system fields that bypass answer-key validation */
+const SYSTEM_ANSWER_KEYS = new Set([
+  'app.status',
+  'verification.status',
+  'verification.flags',
+  'verification.notes',
+  'verification.reviewed_by',
+  'verification.reviewed_at',
+  'invoice_verification.status',
+  'invoice_verification.flags',
+  'offer_details.approved_amount',
+  'offer_details.interest_rate',
+  'offer_details.loan_term_months',
+  'offer_details.monthly_payment',
+  'offer_details.expires_at',
+]);
+
+/** Section keys declared by a schema, including multi_group group keys */
+function collectSectionKeys(schema: any): Set<string> {
+  const sectionKeys = new Set<string>();
+  if (schema?.sections) {
+    schema.sections.forEach((section: any) => {
+      sectionKeys.add(section.key);
+      if (section.type === 'multi_group' && Array.isArray(section.groups)) {
+        section.groups.forEach((g: any) => sectionKeys.add(g.key));
+      }
+    });
+  }
+  return sectionKeys;
+}
+
 /**
  * Validate that answer keys follow the correct format (section.field)
  * Used by agent application wizard to ensure keys are correctly formatted
+ *
+ * Keys are sorted into three buckets:
+ *  - valid:     the key's section exists in the current schema
+ *  - stale:     well-formed "section.field", but the section was retired by a
+ *               schema change (a draft started on an older form version). These
+ *               do not fail validation — an agent has no way to act on them, so
+ *               blocking would leave the application permanently unsubmittable.
+ *               Prune them with `pruneStaleAnswerKeys` instead.
+ *  - malformed: not a usable key at all (no section part), which indicates a
+ *               real bug in the calling code and does fail validation.
  */
 export function validateAnswerKeys(
   formData: Record<string, any>,
   schema: any
-): { valid: boolean; invalidKeys: string[]; validKeys: string[] } {
+): { valid: boolean; invalidKeys: string[]; staleKeys: string[]; validKeys: string[] } {
   const invalidKeys: string[] = [];
+  const staleKeys: string[] = [];
   const validKeys: string[] = [];
-  
-  // Whitelist of system fields that bypass format validation
-  const SYSTEM_FIELDS = new Set([
-    'app.status',
-    'verification.status',
-    'verification.flags',
-    'verification.notes',
-    'verification.reviewed_by',
-    'verification.reviewed_at',
-    'invoice_verification.status',
-    'invoice_verification.flags',
-    'offer_details.approved_amount',
-    'offer_details.interest_rate',
-    'offer_details.loan_term_months',
-    'offer_details.monthly_payment',
-    'offer_details.expires_at',
-  ]);
-  
-  // Extract valid section keys from schema (including multi_group group keys)
-  const validSectionKeys = new Set<string>();
-  if (schema?.sections) {
-    schema.sections.forEach((section: any) => {
-      validSectionKeys.add(section.key);
-      if (section.type === 'multi_group' && Array.isArray(section.groups)) {
-        section.groups.forEach((g: any) => validSectionKeys.add(g.key));
-      }
-    });
-  }
-  
-  // Check each key in formData
+
+  const validSectionKeys = collectSectionKeys(schema);
+
   Object.keys(formData).forEach(key => {
     // System fields are always valid
-    if (SYSTEM_FIELDS.has(key)) {
+    if (SYSTEM_ANSWER_KEYS.has(key)) {
       validKeys.push(key);
       return;
     }
-    
+
     // Valid formats:
     // 1. section.field (e.g., "employment.employer_name")
     // 2. section (for repeater sections, e.g., "assets", "liabilities")
-    
-    if (key.includes('.')) {
-      // Format: section.field
-      const sectionKey = key.split('.')[0];
-      if (validSectionKeys.has(sectionKey)) {
-        validKeys.push(key);
-      } else {
-        invalidKeys.push(key);
-      }
+
+    const sectionKey = key.includes('.') ? key.split('.')[0] : key;
+    if (validSectionKeys.has(sectionKey)) {
+      validKeys.push(key);
+    } else if (key.includes('.') && sectionKey) {
+      staleKeys.push(key);
     } else {
-      // Format: section (for repeater or object sections)
-      if (validSectionKeys.has(key)) {
-        validKeys.push(key);
-      } else {
-        invalidKeys.push(key);
-      }
+      invalidKeys.push(key);
     }
   });
-  
+
   return {
     valid: invalidKeys.length === 0,
     invalidKeys,
+    staleKeys,
     validKeys: validKeys.slice(0, 5), // Return sample of valid keys
   };
+}
+
+/**
+ * Strip answers whose section no longer exists in the schema, so a draft started
+ * on an older form version can still be saved and submitted.
+ *
+ * @returns the pruned answers plus the keys that were removed. Removed keys are
+ * mapped to null so callers can persist the deletion through PATCH /answers.
+ */
+export function pruneStaleAnswerKeys(
+  formData: Record<string, any>,
+  schema: any
+): { answers: Record<string, any>; removedKeys: string[] } {
+  const { staleKeys } = validateAnswerKeys(formData, schema);
+  if (staleKeys.length === 0) return { answers: formData, removedKeys: [] };
+
+  const answers = { ...formData };
+  for (const key of staleKeys) {
+    delete answers[key];
+  }
+
+  return { answers, removedKeys: staleKeys };
 }
 
 export interface ValidationError {
@@ -117,27 +147,63 @@ function validateField(
     return null; // Not visible = not validated
   }
 
-  // Check if field is required
-  if (!isFieldRequired(field, formData)) {
-    return null; // Not required = not validated
-  }
-
-  // Get field value (handle nested paths)
+  const required = isFieldRequired(field, formData);
   const fieldPath = `${sectionKey}.${field.key}`;
   const value = getFieldValue(formData, fieldPath) ?? getFieldValue(formData, field.key);
 
-  // Boolean toggle fields: undefined means the user never clicked the switch,
-  // which is semantically identical to false (off). Never block on this.
-  if (field.type === 'boolean' && (value === undefined || value === null)) {
-    return null;
+  // Optional empty fields are valid, but populated optional fields must still
+  // satisfy their configured constraints.
+  if (isFieldEmpty(value)) {
+    return required
+      ? {
+          path: fieldPath,
+          label: field.label || field.key,
+          message: `${field.label || field.key} is required`,
+          sectionTitle,
+          sectionKey,
+        }
+      : null;
   }
 
-  // Check if value is empty
-  if (isFieldEmpty(value)) {
+  const constrainedField = field as FieldBase & {
+    min?: number;
+    max?: number;
+    minLength?: number;
+    maxLength?: number;
+    pattern?: string;
+  };
+
+  let message: string | null = null;
+  if (field.type === 'numeric') {
+    const numericValue = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(numericValue)) {
+      message = `${field.label} must be a valid number`;
+    } else if (constrainedField.min !== undefined && numericValue < constrainedField.min) {
+      message = `${field.label} must be at least ${constrainedField.min.toLocaleString()}`;
+    } else if (constrainedField.max !== undefined && numericValue > constrainedField.max) {
+      message = `${field.label} must not exceed ${constrainedField.max.toLocaleString()}`;
+    }
+  } else if (typeof value === 'string') {
+    if (constrainedField.minLength !== undefined && value.length < constrainedField.minLength) {
+      message = `${field.label} must be at least ${constrainedField.minLength} characters`;
+    } else if (constrainedField.maxLength !== undefined && value.length > constrainedField.maxLength) {
+      message = `${field.label} must not exceed ${constrainedField.maxLength} characters`;
+    } else if (constrainedField.pattern) {
+      try {
+        if (!new RegExp(constrainedField.pattern).test(value)) {
+          message = `${field.label} has an invalid format`;
+        }
+      } catch {
+        // Invalid schema regexes are a configuration issue, not a user error.
+      }
+    }
+  }
+
+  if (message) {
     return {
       path: fieldPath,
       label: field.label || field.key,
-      message: `${field.label || field.key} is required`,
+      message,
       sectionTitle,
       sectionKey,
     };
@@ -185,20 +251,51 @@ function validateRepeaterSection(
         return;
       }
 
-      // Check if field is required for this item
-      if (!isFieldRequired(field, item)) {
+      const required = isFieldRequired(field, item);
+      const value = item[field.key];
+
+      if (isFieldEmpty(value)) {
+        if (required) {
+          errors.push({
+            path: `${section.key}.${field.key}`, // Don't include index in user-facing path
+            label: field.label || field.key,
+            message: `${field.label || field.key} is required in ${section.itemLabel || 'item'} #${index + 1}`,
+            sectionTitle: section.title,
+            sectionKey: section.key,
+          });
+        }
         return;
       }
 
-      // Get field value from item
-      const value = item[field.key];
+      const constrainedField = field as FieldBase & {
+        min?: number;
+        max?: number;
+        minLength?: number;
+        maxLength?: number;
+      };
+      let constraintMessage: string | null = null;
+      if (field.type === 'numeric') {
+        const numericValue = Number(value);
+        if (!Number.isFinite(numericValue)) {
+          constraintMessage = `${field.label} must be a valid number`;
+        } else if (constrainedField.min !== undefined && numericValue < constrainedField.min) {
+          constraintMessage = `${field.label} must be at least ${constrainedField.min.toLocaleString()}`;
+        } else if (constrainedField.max !== undefined && numericValue > constrainedField.max) {
+          constraintMessage = `${field.label} must not exceed ${constrainedField.max.toLocaleString()}`;
+        }
+      } else if (typeof value === 'string') {
+        if (constrainedField.minLength !== undefined && value.length < constrainedField.minLength) {
+          constraintMessage = `${field.label} must be at least ${constrainedField.minLength} characters`;
+        } else if (constrainedField.maxLength !== undefined && value.length > constrainedField.maxLength) {
+          constraintMessage = `${field.label} must not exceed ${constrainedField.maxLength} characters`;
+        }
+      }
 
-      // Check if value is empty
-      if (isFieldEmpty(value)) {
+      if (constraintMessage) {
         errors.push({
-          path: `${section.key}.${field.key}`, // Don't include index in user-facing path
+          path: `${section.key}.${field.key}`,
           label: field.label || field.key,
-          message: `${field.label || field.key} is required in ${section.itemLabel || 'item'} #${index + 1}`,
+          message: `${constraintMessage} in ${section.itemLabel || 'item'} #${index + 1}`,
           sectionTitle: section.title,
           sectionKey: section.key,
         });
@@ -207,6 +304,204 @@ function validateRepeaterSection(
   });
 
   return errors;
+}
+
+function ageLastBirthday(value: unknown): number | null {
+  if (!value) return null;
+  const dob = new Date(String(value));
+  if (Number.isNaN(dob.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const month = today.getMonth() - dob.getMonth();
+  if (month < 0 || (month === 0 && today.getDate() < dob.getDate())) age--;
+  return age;
+}
+
+function validateLifeCoverSectionRules(
+  sectionKey: string,
+  formData: Record<string, any>,
+  sectionTitle: string
+): ValidationError[] {
+  const errors: ValidationError[] = [];
+  const add = (path: string, label: string, message: string) => {
+    errors.push({ path, label, message, sectionTitle, sectionKey });
+  };
+  const number = (key: string) => {
+    const parsed = Number(formData[key]);
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  const enabled = (key: string) => formData[key] === true || formData[key] === 'true' || formData[key] === 1;
+
+  if (sectionKey === 'life_assured') {
+    const age = ageLastBirthday(formData['life_assured.date_of_birth']);
+    if (age !== null && (age < 18 || age > 64)) {
+      add('life_assured.date_of_birth', 'Date of birth', 'Life assured must be between 18 and 64 years old');
+    }
+  }
+
+  if (sectionKey === 'death_cover') {
+    const deathCover = number('death_cover.death_cover_amount');
+    if (
+      enabled('death_cover.add_accidental_death') &&
+      number('death_cover.accidental_death_cover_amount') > deathCover
+    ) {
+      add(
+        'death_cover.accidental_death_cover_amount',
+        'Accidental Death cover amount',
+        'Accidental Death cover cannot exceed the Death benefit cover'
+      );
+    }
+
+    if (enabled('death_cover.add_grocery')) {
+      const grocery = number('death_cover.grocery_cover_amount');
+      const cap = Math.min(5000, deathCover * 0.1);
+      if (grocery > cap) {
+        add(
+          'death_cover.grocery_cover_amount',
+          'Grocery monthly cover amount',
+          `Grocery cover cannot exceed N$${cap.toLocaleString()} (10% of Death cover, capped at N$5,000)`
+        );
+      }
+    }
+
+    if (enabled('death_cover.add_funeral_rider') && enabled('funeral_main.include_funeral_main')) {
+      add(
+        'death_cover.add_funeral_rider',
+        'Funeral rider',
+        'Funeral cannot be selected as both a Death rider and a main cover'
+      );
+    }
+  }
+
+  if (sectionKey === 'funeral_main') {
+    const mainCover = number('funeral_main.cover_amount');
+    if (enabled('death_cover.add_funeral_rider') && enabled('funeral_main.include_funeral_main')) {
+      add(
+        'funeral_main.include_funeral_main',
+        'Funeral main cover',
+        'Funeral cannot be selected as both a Death rider and a main cover'
+      );
+    }
+    if (
+      enabled('funeral_main.add_accidental_death') &&
+      number('funeral_main.accidental_death_cover_amount') > mainCover
+    ) {
+      add(
+        'funeral_main.accidental_death_cover_amount',
+        'Accidental Death cover amount',
+        'Accidental Death cover cannot exceed the Funeral main cover'
+      );
+    }
+  }
+
+  if (sectionKey === 'funeral_family_members') {
+    const members = Array.isArray(formData.funeral_family_members) ? formData.funeral_family_members : [];
+    const relationships = members.map((member: any) => String(member?.relationship ?? '').toLowerCase());
+    if (relationships.filter((relationship: string) => relationship === 'spouse').length > 1) {
+      add('funeral_family_members', 'Funeral family members', 'Only one spouse may be added');
+    }
+    if (relationships.filter((relationship: string) => relationship === 'child').length > 4) {
+      add('funeral_family_members', 'Funeral family members', 'No more than four children may be added');
+    }
+    if (members.length + 1 > 10) {
+      add('funeral_family_members', 'Funeral family members', 'A policy may cover no more than ten lives');
+    }
+    members.forEach((member: any, index: number) => {
+      const relationship = String(member?.relationship ?? '').toLowerCase();
+      const age = ageLastBirthday(member?.date_of_birth);
+      if (relationship === 'spouse' && age !== null && (age < 18 || age > 64)) {
+        add('funeral_family_members', 'Funeral family members', `Spouse #${index + 1} must be between 18 and 64 years old`);
+      }
+      if (relationship === 'child' && age !== null && age > 18) {
+        add('funeral_family_members', 'Funeral family members', `Child #${index + 1} must be 18 years old or younger`);
+      }
+    });
+  }
+
+  if (sectionKey === 'funeral_family_cover') {
+    const familyCover = number('funeral_family_cover.cover_amount');
+    const parentCover = enabled('death_cover.add_funeral_rider')
+      ? number('death_cover.funeral_rider_cover_amount')
+      : enabled('funeral_main.include_funeral_main')
+        ? number('funeral_main.cover_amount')
+        : number('death_cover.death_cover_amount');
+    if (parentCover > 0 && familyCover > parentCover) {
+      add(
+        'funeral_family_cover.cover_amount',
+        'Funeral Family cover amount',
+        'Funeral Family cover cannot exceed its parent cover'
+      );
+    }
+  }
+
+  if (sectionKey === 'discounts' && enabled('discounts.staff_application')) {
+    if (!String(formData['discounts.staff_number'] ?? '').trim()) {
+      add('discounts.staff_number', 'Staff number', 'Staff number is required for a staff application');
+    }
+  }
+
+  if (sectionKey === 'death_beneficiaries') {
+    const beneficiaries = Array.isArray(formData.death_beneficiaries) ? formData.death_beneficiaries : [];
+    if (beneficiaries.length > 0) {
+      const total = beneficiaries.reduce(
+        (sum: number, beneficiary: any) => sum + Number(beneficiary?.percentage_of_proceeds || 0),
+        0
+      );
+      if (Math.abs(total - 100) > 0.01) {
+        add('death_beneficiaries', 'Death beneficiaries', 'Beneficiary percentages must total 100%');
+      }
+    }
+  }
+
+  if (sectionKey === 'funeral_beneficiary') {
+    const age = ageLastBirthday(formData['funeral_beneficiary.beneficiary_date_of_birth']);
+    if (age !== null && age < 18) {
+      add(
+        'funeral_beneficiary.beneficiary_date_of_birth',
+        'Beneficiary date of birth',
+        'Funeral beneficiary must be 18 years or older'
+      );
+    }
+  }
+
+  return errors;
+}
+
+/**
+ * Validate one visible section before allowing forward navigation.
+ * Final submission still validates the complete form and the backend remains
+ * authoritative for all business rules.
+ */
+export function validateFormSection(
+  formDefinition: any,
+  sectionKey: string,
+  formData: Record<string, any>,
+  userRoles?: string[]
+): ValidationError[] {
+  const section = formDefinition?.sections?.find((candidate: any) => candidate.key === sectionKey);
+  if (!section || !isSectionVisible(section, formData)) return [];
+
+  let errors: ValidationError[] = [];
+  if (section.type === 'repeater') {
+    errors = validateRepeaterSection(section, formData, userRoles);
+  } else if (!['financial_summary', 'multi_group', 'family_packages'].includes(section.type)) {
+    for (const field of section.fields || []) {
+      const error = validateField(field, formData, section.key, section.title, userRoles);
+      if (error) errors.push(error);
+    }
+  }
+
+  if (formDefinition.productKey === 'life_cover') {
+    errors.push(...validateLifeCoverSectionRules(sectionKey, formData, section.title));
+  }
+
+  const seen = new Set<string>();
+  return errors.filter((error) => {
+    const key = `${error.path}:${error.message}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**

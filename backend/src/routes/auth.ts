@@ -297,10 +297,11 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
     const isCreatedByAdmin = !!creatingAdminId;
     const requiresPasswordChange = isCreatedByAdmin;
     
-    // Generate email verification token (auto-verify admin-created users, agents, and ops)
-    const verificationToken = (role === 'agent' || role === 'ops' || isCreatedByAdmin) ? null : generateVerificationToken();
-    const verificationExpiresAt = (role === 'agent' || role === 'ops' || isCreatedByAdmin) ? null : new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
-    const emailVerifiedAt = (role === 'agent' || role === 'ops' || isCreatedByAdmin) ? new Date() : null; // Auto-verify agents, ops, and admin-created users
+    // Generate email verification token (auto-verify admin-created users, agents, ops, and local test)
+    const autoVerifyEmail = role === 'agent' || role === 'ops' || isCreatedByAdmin || env.AUTO_VERIFY_EMAIL;
+    const verificationToken = autoVerifyEmail ? null : generateVerificationToken();
+    const verificationExpiresAt = autoVerifyEmail ? null : new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+    const emailVerifiedAt = autoVerifyEmail ? new Date() : null;
     
     // Generate a unique username if none provided
     let finalUsername: string = username || '';
@@ -431,8 +432,8 @@ router.post('/auth/register', idempotency(), limiter, async (req, res) => {
       }
       
       // SECURITY: Return same structure as "email exists" case for consistency
-      // Note: For admin/agent/ops users, we still return details for immediate login
-      if (role === 'admin' || role === 'agent' || role === 'ops' || isCreatedByAdmin) {
+      // Note: For admin/agent/ops users (and local auto-verify), return details for immediate login
+      if (role === 'admin' || role === 'agent' || role === 'ops' || isCreatedByAdmin || env.AUTO_VERIFY_EMAIL) {
         return res.status(201).json({ 
           id: userId, 
           email, 
@@ -912,10 +913,16 @@ router.post('/auth/login', idempotency(), limiter, async (req, res) => {
       }
     }
 
-    // Check email verification for local users
+    // Check email verification for local users (auto-verify in local/test when enabled)
     if (authSource === 'local' && !user.email_verified_at) {
-      logger.warn('Login blocked: email not verified', { email: user.email });
-      return res.status(401).json(AUTH_ERROR);
+      if (env.AUTO_VERIFY_EMAIL) {
+        await QUsers.markEmailVerified(Number(user.id));
+        user.email_verified_at = new Date();
+        logger.info('Auto-verified email for local/test login', { email: user.email });
+      } else {
+        logger.warn('Login blocked: email not verified', { email: user.email });
+        return res.status(401).json(AUTH_ERROR);
+      }
     }
 
     // Get roles from JSON column

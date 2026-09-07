@@ -141,6 +141,7 @@ export interface FieldBase {
   signatureWidth?: number;                        // For signature fields
   signatureHeight?: number;                       // For signature fields
   userside?: boolean;                             // If false, only visible to agents/admins
+  hidden?: boolean;                               // If true, value is stored but never rendered (internal plumbing, e.g. quote tracking ids)
   fields?: FieldBase[];                           // For group fields and modal_group (nested fields)
   /** For modal_group: label on the trigger button when no data is set yet */
   triggerLabel?: string;

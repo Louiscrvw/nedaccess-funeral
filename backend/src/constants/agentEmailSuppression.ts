@@ -5,7 +5,7 @@
  * sent to the client automatically.
  */
 
-export const AGENT_EMAIL_SUPPRESSED_PRODUCT_KEYS = ['personal_loan', 'vehicle_finance'] as const;
+export const AGENT_EMAIL_SUPPRESSED_PRODUCT_KEYS = ['personal_loan', 'vehicle_finance', 'overdraft'] as const;
 
 /** States for which the client email is KEPT even on agent-created applications. */
 export const AGENT_EMAIL_KEPT_STATES = ['APPROVED', 'COMPLETED', 'ONBOARDED'] as const;

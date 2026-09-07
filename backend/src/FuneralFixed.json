@@ -150,6 +150,7 @@
           "label": "Bank Name",
           "type": "dropdown",
           "options": [{ "value": "Nedbank", "label": "Nedbank Namibia" }],
+          "defaultValue": "Nedbank",
           "readonly": true,
           "required": true,
           "userside": true
@@ -432,7 +433,8 @@
           "type": "date",
           "required": true,
           "readonly": true,
-          "helperText": "Sign in the box using your mouse, finger or stylus."
+          "prefillToday": true,
+          "helperText": "Set automatically to today's date."
         }
       ]
     }

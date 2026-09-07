@@ -70,6 +70,10 @@ function redactPII(data: any, depth = 0): any {
     return data.map(item => redactPII(item, depth + 1)).filter(v => v !== null);
   }
   
+  if (typeof data === 'string' && looksLikePII(data)) {
+    return '[REDACTED]';
+  }
+
   if (typeof data === 'object' && data !== null) {
     const result: any = {};
     for (const [key, value] of Object.entries(data)) {

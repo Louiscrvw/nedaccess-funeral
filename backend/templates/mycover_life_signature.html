@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      font-family: Arial, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #1a1a2e;
+      padding: 32px 40px;
+      max-width: 920px;
+      margin: 0 auto;
+    }
+    .doc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      padding-bottom: 20px;
+      border-bottom: 4px solid #009e60;
+      margin-bottom: 28px;
+    }
+    .doc-header .brand h1 {
+      color: #009e60;
+      font-size: 20px;
+      margin: 0 0 4px 0;
+    }
+    .doc-header .brand h2 {
+      color: #1a1a2e;
+      font-size: 13px;
+      font-weight: 600;
+      margin: 0;
+    }
+    h3 { font-size: 15px; margin: 24px 0 10px; color: #009e60; }
+    table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e5e5; font-size: 12px; }
+    th { color: #666; font-weight: 600; }
+    .sig { border: 1px solid #ccc; padding: 12px; margin: 12px 0; }
+    .sig img { max-width: 360px; max-height: 120px; }
+    .fine { font-size: 11px; color: #555; }
+  </style>
+</head>
+<body>
+  <div class="doc-header">
+    <div class="brand">
+      <h1>Nedbank Insurance Namibia</h1>
+      <h2>MyCover Life — application, quotation and schedule summary</h2>
+    </div>
+    <div>
+      <div class="fine">Application #{{application.id}}</div>
+      {{#application.trackingId}}<div class="fine">Quote {{application.trackingId}}</div>{{/application.trackingId}}
+      <div class="fine">{{application.submittedAt}}</div>
+    </div>
+  </div>
+
+  <h3>Policy owner / life assured</h3>
+  <table>
+    <tr><th>Name</th><td>{{applicant.life_assured_title}} {{applicant.life_assured_first_name}} {{applicant.life_assured_surname}}</td></tr>
+    <tr><th>ID number</th><td>{{applicant.life_assured_id_number}}</td></tr>
+    <tr><th>Date of birth</th><td>{{applicant.life_assured_date_of_birth}}</td></tr>
+    <tr><th>Gender</th><td>{{applicant.life_assured_gender}}</td></tr>
+    <tr><th>Smoker</th><td>{{applicant.rating_inputs_smoker_status}}</td></tr>
+    <tr><th>Income / education / occupation</th><td>{{applicant.rating_inputs_income}} / {{applicant.rating_inputs_education}} / {{applicant.rating_inputs_occupation}}</td></tr>
+  </table>
+
+  <h3>Benefits (policy schedule)</h3>
+  <table>
+    <tr><th>Benefit</th><th>Cover</th></tr>
+    <tr><td>Death (main)</td><td>{{applicant.death_cover_death_cover_amount_formatted}}</td></tr>
+    {{#applicant.has_death_adb}}<tr><td>Accidental Death (Death)</td><td>{{applicant.death_cover_accidental_death_cover_amount_formatted}}</td></tr>{{/applicant.has_death_adb}}
+    {{#applicant.has_funeral_rider}}<tr><td>Funeral (rider)</td><td>{{applicant.death_cover_funeral_rider_cover_amount_formatted}}</td></tr>{{/applicant.has_funeral_rider}}
+    {{#applicant.has_funeral_main}}<tr><td>Funeral (main)</td><td>{{applicant.funeral_main_cover_amount_formatted}}</td></tr>{{/applicant.has_funeral_main}}
+    {{#applicant.has_grocery}}<tr><td>Grocery</td><td>{{applicant.death_cover_grocery_cover_amount_formatted}}</td></tr>{{/applicant.has_grocery}}
+    {{#applicant.has_funeral_family}}<tr><td>Funeral Family</td><td>{{applicant.funeral_family_cover_cover_amount_formatted}}</td></tr>{{/applicant.has_funeral_family}}
+  </table>
+
+  {{#applicant.has_funeral_family_members}}
+  <h3>Funeral Family members</h3>
+  <table>
+    <tr><th>Relationship</th><th>Name</th><th>ID</th><th>Date of birth</th></tr>
+    {{#applicant.funeral_family_members_list}}
+    <tr><td>{{relationship}}</td><td>{{first_name}} {{surname}}</td><td>{{id_number}}</td><td>{{date_of_birth}}</td></tr>
+    {{/applicant.funeral_family_members_list}}
+  </table>
+  {{/applicant.has_funeral_family_members}}
+
+  <h3>Premium quotation</h3>
+  <table>
+    <tr><th>Gross premium</th><td>{{applicant.review_quote_gross_premium_formatted}}</td></tr>
+    <tr><th>Discount</th><td>{{applicant.review_quote_discount_amount_formatted}} ({{applicant.review_quote_discount_percentage}}%)</td></tr>
+    <tr><th>Policy fee</th><td>{{applicant.review_quote_admin_fee_formatted}}</td></tr>
+    <tr><th>Total monthly premium</th><td>{{applicant.review_quote_total_premium_formatted}}</td></tr>
+  </table>
+
+  <h3>Debit order</h3>
+  <table>
+    <tr><th>Bank</th><td>{{applicant.payment_bank}}</td></tr>
+    <tr><th>Branch</th><td>{{applicant.payment_branch}}</td></tr>
+    <tr><th>Account type</th><td>{{applicant.payment_account_type}}</td></tr>
+    <tr><th>Account number</th><td>{{applicant.payment_account_number}}</td></tr>
+    <tr><th>Deduction date</th><td>{{applicant.payment_deduction_date}}</td></tr>
+  </table>
+
+  {{#applicant.has_death_beneficiaries}}
+  <h3>Nominated beneficiaries — Death</h3>
+  <table>
+    <tr><th>Name</th><th>ID</th><th>Relationship</th><th>%</th></tr>
+    {{#applicant.death_beneficiaries_list}}
+    <tr><td>{{first_name}} {{surname}}</td><td>{{id_number}}</td><td>{{relationship}}</td><td>{{percentage_of_proceeds}}</td></tr>
+    {{/applicant.death_beneficiaries_list}}
+  </table>
+  {{/applicant.has_death_beneficiaries}}
+
+  <h3>Declaration of Health</h3>
+  <p>Health declaration confirmed: {{applicant.declaration_of_health_health_declaration_confirm}}. Medical disclosure consent: {{applicant.declaration_of_health_medical_disclosure_consent}}.</p>
+  <p class="fine">The full Declaration of Health annexure (DOH MyCover Life) and MyCover Life All Benefits wording form part of this policy together with this schedule.</p>
+
+  <h3>Child cover limits (Funeral Family)</h3>
+  <p class="fine">Claim percentages: life assured and spouse 100%; child 14 to under 25 — 100%; 6 to under 14 — 50%; 1 to under 6 — 25%; under 1 — 12.5%; stillborn/foetus (max 2 claims) — 10%, subject to regulatory rand limits in the policy schedule.</p>
+
+  <div class="sig">
+    <strong>Life assured signature</strong>
+    <div>{{{signatures.declaration_signature}}}</div>
+    <div class="fine">Date: {{applicant.declaration_signature_date}}</div>
+  </div>
+  <div class="sig">
+    <strong>Consultant signature</strong>
+    <div>{{{signatures.consultant_signature}}}</div>
+    <div class="fine">{{applicant.consultant_consultant_name}} — {{applicant.consultant_signature_date}}</div>
+  </div>
+</body>
+</html>

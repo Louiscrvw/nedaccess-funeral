@@ -18,7 +18,7 @@ export class AddProductCategory1750000000000 implements MigrationInterface {
         // Seed known product categories
         await queryRunner.query(`
             UPDATE products SET category = 'credit'
-            WHERE key_slug IN ('personal_loan', 'vehicle_finance')
+            WHERE key_slug IN ('personal_loan', 'vehicle_finance', 'overdraft')
               AND category IS NULL
         `);
         await queryRunner.query(`

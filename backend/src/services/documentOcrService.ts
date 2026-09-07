@@ -537,7 +537,7 @@ export async function finalizeQueriesOcrResult(params: {
   const { applicationDocumentId, applicationId, docKey, ocrRecordId, queryResults, blocks } = params;
   const { products: QProducts } = await import('../queries');
 
-  const INCOME_VERIFICATION_PRODUCTS = ['personal_loan', 'vehicle_finance', 'test_income_verification'];
+  const INCOME_VERIFICATION_PRODUCTS = ['personal_loan', 'vehicle_finance', 'overdraft', 'test_income_verification'];
 
   // Confidence review check (non-blocking)
   setImmediate(async () => {

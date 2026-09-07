@@ -10,6 +10,7 @@
 export const INCOME_VERIFICATION_PRODUCT_KEYS = [
   'personal_loan',
   'vehicle_finance',
+  'overdraft',
 ] as const;
 
 export type IncomeVerificationProductKey =

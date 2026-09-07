@@ -16,6 +16,8 @@ interface DropdownValue {
   label: string;
   is_active: number;
   sort_order: number;
+  parent_category?: string | null;
+  parent_value?: string | null;
 }
 
 async function loadProduct(productFile: string): Promise<void> {
@@ -119,15 +121,15 @@ async function loadDropdownValues(dropdownFile: string): Promise<void> {
       if (existing.length === 0) {
         // Insert new dropdown value
         await AppDataSource.query(
-          'INSERT INTO dropdown_values (category, value, label, is_active, sort_order) VALUES (@0, @1, @2, @3, @4)',
-          [item.category, item.value, item.label, item.is_active, item.sort_order]
+          'INSERT INTO dropdown_values (category, value, label, is_active, sort_order, parent_category, parent_value) VALUES (@0, @1, @2, @3, @4, @5, @6)',
+          [item.category, item.value, item.label, item.is_active, item.sort_order, item.parent_category ?? null, item.parent_value ?? null]
         );
         inserted++;
       } else {
         // Update existing dropdown value
         await AppDataSource.query(
-          'UPDATE dropdown_values SET label=@0, is_active=@1, sort_order=@2 WHERE id=@3',
-          [item.label, item.is_active, item.sort_order, existing[0].id]
+          'UPDATE dropdown_values SET label=@0, is_active=@1, sort_order=@2, parent_category=@3, parent_value=@4 WHERE id=@5',
+          [item.label, item.is_active, item.sort_order, item.parent_category ?? null, item.parent_value ?? null, existing[0].id]
         );
         updated++;
       }
@@ -150,16 +152,77 @@ async function main(): Promise<void> {
     // Load products
     console.log('\n=== Loading Products ===');
     await loadProduct('PersonalLoan.json');
+    await loadProduct('Overdraft.json');
     await loadProduct('VehicleFinance.json');
     await loadProduct('Funeral Cover.json');
     await loadProduct('Funeral Cover_TCS.json');
+    await loadProduct('MyCover.json');
     await loadProduct('CASAACCOUNT.json');
-    await loadProduct('TestIncomeVerification.json');
     await loadProduct('FuneralFixed.json');
+
+    // Insurance category for MyCover (migration only backfilled existing funeral products)
+    const categoryCol = await AppDataSource.query(`
+      SELECT 1 AS ok
+      FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_NAME = 'products' AND COLUMN_NAME = 'category'
+    `);
+    if (categoryCol.length) {
+      await AppDataSource.query(
+        `UPDATE products SET category = 'insurance', updated_at = GETUTCDATE() WHERE key_slug = @0 AND (category IS NULL OR category <> 'insurance')`,
+        ['life_cover']
+      );
+      await AppDataSource.query(
+        `UPDATE products SET category = 'credit', updated_at = GETUTCDATE() WHERE key_slug = @0 AND (category IS NULL OR category <> 'credit')`,
+        ['overdraft']
+      );
+    } else {
+      console.log('Skipping category update — products.category column not present in this DB');
+    }
+
+    // Grant Internal Staff agents access to any newly loaded active products
+    const internalGroup = await AppDataSource.query(
+      `SELECT TOP 1 id FROM agent_groups WHERE name = @0 AND is_active = 1`,
+      ['Internal Staff']
+    );
+    if (internalGroup.length) {
+      const groupId = internalGroup[0].id;
+      const activeProducts = await AppDataSource.query(`SELECT id FROM products WHERE is_active = 1`);
+      let linked = 0;
+      for (const product of activeProducts) {
+        const already = await AppDataSource.query(
+          `SELECT TOP 1 id FROM agent_group_products WHERE group_id = @0 AND product_id = @1`,
+          [groupId, product.id]
+        );
+        if (!already.length) {
+          await AppDataSource.query(
+            `INSERT INTO agent_group_products (group_id, product_id) VALUES (@0, @1)`,
+            [groupId, product.id]
+          );
+          linked++;
+        }
+      }
+      if (linked > 0) {
+        console.log(`Linked ${linked} product(s) to Internal Staff agent group`);
+      }
+    }
 
     // Load dropdown values
     console.log('\n=== Loading Dropdown Values ===');
     await loadDropdownValues('dropdown_values.json');
+
+    // Bank branches need parent_value linkage — seed from CSV when Nedbank branches are missing
+    console.log('\n=== Loading Bank Branches ===');
+    const nedbankBranchCount = await AppDataSource.query(
+      `SELECT COUNT(*) as cnt FROM dropdown_values WHERE category = 'bank_branch' AND parent_value = 'Nedbank'`
+    );
+    if ((nedbankBranchCount[0]?.cnt || 0) === 0) {
+      console.log('Nedbank branches not found — seeding from CSV...');
+      const { seedBankBranchesFromCsv } = await import('./loadBankBranches');
+      const result = await seedBankBranchesFromCsv();
+      console.log(`Bank branches seeded: ${result.branchesInserted} inserted, ${result.branchesUpdated} updated`);
+    } else {
+      console.log(`Nedbank branches already present (${nedbankBranchCount[0].cnt})`);
+    }
 
     // Sync form-embedded dropdown options
     console.log('\n=== Syncing Form Dropdowns ===');
@@ -167,7 +230,9 @@ async function main(): Promise<void> {
     const { totalInserted, totalUpdated } = await syncFormDropdownsFromFiles([
       'Funeral Cover.json',
       'Funeral Cover_TCS.json',
+      'MyCover.json',
       'PersonalLoan.json',
+      'Overdraft.json',
       'VehicleFinance.json',
       'CASAACCOUNT.json',
       'FuneralFixed.json'

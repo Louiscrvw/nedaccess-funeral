@@ -224,7 +224,7 @@ async function updateJobFailed(job: ProcessingJob, errorMessage: string): Promis
 }
 
 /**
- * OCR FAILED on a personal-loan bank statement is a bounce-class failure —
+ * OCR FAILED on a personal-loan or overdraft bank statement is a bounce-class failure —
  * there's no income verification result to classify, so route it as BOUNCE
  * directly. No-ops for any other doc_key/product.
  */
@@ -239,7 +239,7 @@ async function bounceOnBankStatementOcrFailure(job: ProcessingJob, errorMessage:
 
     const productQuery = await QProducts.getProductKeyById(productId);
     const productKey = productQuery[0]?.key_slug;
-    if (productKey !== 'personal_loan') return;
+    if (productKey !== 'personal_loan' && productKey !== 'overdraft') return;
 
     const { isAgentInitiatedApplication } = await import('../queries/applications');
     const isAgentApplication = await isAgentInitiatedApplication(applicationId);

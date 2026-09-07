@@ -43,7 +43,7 @@ import logger from '../../lib/logger';
 import { OcrResultsPanel } from '../../components/OcrResultsPanel';
 import { canViewOcr } from '../../lib/permissions';
 import { useNotificationHelpers } from '../../contexts/NotificationContext';
-import { formatValueForDisplay, findFieldInForm, resolveSectionMeta } from '../../lib/displayFormatters';
+import { formatValueForDisplay, findFieldInForm, isInternalAnswerField, resolveSectionMeta } from '../../lib/displayFormatters';
 import { useFeatureFlag } from '../../hooks/useFeatureFlags';
 import { useWorkflowHistory } from '../../hooks/useWorkflowHistory';
 import { RefreshButton } from '../../components/RefreshButton';
@@ -157,8 +157,26 @@ export function ApplicationReviewPage() {
   // Check OCR permissions
   const canAccessOcr = canViewOcr(user);
 
-  // Auto-calculate monthly payment when loan terms change
+  // Fetch application details — staleTime: 0 ensures data is always fresh on mount,
+  // bypassing the global 5-minute staleTime so CDE-written answers are always visible.
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['adminApplicationDetails', applicationId],
+    queryFn: async () => {
+      const response = await AdminApi.getApplicationFull(applicationId!);
+      return response.data;
+    },
+    enabled: !!applicationId,
+    staleTime: 0,
+  });
+
+  const isOverdraft = data?.application?.product_key === 'overdraft';
+
+  // Auto-calculate monthly payment when loan terms change (term products only)
   useEffect(() => {
+    if (isOverdraft) {
+      setApprovalData(prev => (prev.monthly_payment === '' ? prev : { ...prev, monthly_payment: '' }));
+      return;
+    }
     const amount = parseFloat(approvalData.approved_amount);
     const rate = parseFloat(approvalData.interest_rate);
     const months = parseInt(approvalData.loan_term_months);
@@ -176,19 +194,7 @@ export function ApplicationReviewPage() {
     } else {
       setApprovalData(prev => ({ ...prev, monthly_payment: '' }));
     }
-  }, [approvalData.approved_amount, approvalData.interest_rate, approvalData.loan_term_months]);
-
-  // Fetch application details — staleTime: 0 ensures data is always fresh on mount,
-  // bypassing the global 5-minute staleTime so CDE-written answers are always visible.
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['adminApplicationDetails', applicationId],
-    queryFn: async () => {
-      const response = await AdminApi.getApplicationFull(applicationId!);
-      return response.data;
-    },
-    enabled: !!applicationId,
-    staleTime: 0,
-  });
+  }, [approvalData.approved_amount, approvalData.interest_rate, approvalData.loan_term_months, isOverdraft]);
 
   // Fetch form schema for formatting
   const { data: formSchema } = useQuery<FormJson>({
@@ -296,9 +302,9 @@ export function ApplicationReviewPage() {
   const approveMutation = useMutation({
     mutationFn: async (data: {
       interest_rate: number;
-      monthly_payment: number;
+      monthly_payment?: number;
       approved_amount: number;
-      loan_term_months: number;
+      loan_term_months?: number;
       notes?: string;
       expires_at?: string;
     }) => {
@@ -330,7 +336,7 @@ export function ApplicationReviewPage() {
 
   // Create offer mutation — used when app is already APPROVED (no offer data yet)
   const createOfferMutation = useMutation({
-    mutationFn: async (data: { interest_rate: number; approved_amount: number; loan_term_months: number; expires_at: string }) => {
+    mutationFn: async (data: { interest_rate: number; approved_amount: number; loan_term_months?: number; expires_at: string }) => {
       await AdminApi.createOffer(applicationId!, {
         approved_amount: data.approved_amount,
         interest_rate: data.interest_rate,
@@ -418,8 +424,13 @@ export function ApplicationReviewPage() {
     const rate = parseFloat(approvalData.interest_rate);
     const term = parseInt(approvalData.loan_term_months);
 
-    if (!amount || !rate || !term) {
-      showWarning('Missing Loan Terms', 'Please provide approved amount, interest rate, and loan term');
+    if (!amount || rate === undefined || isNaN(rate) || (!isOverdraft && !term)) {
+      showWarning(
+        isOverdraft ? 'Missing Offer Terms' : 'Missing Loan Terms',
+        isOverdraft
+          ? 'Please provide approved limit and interest rate'
+          : 'Please provide approved amount, interest rate, and loan term'
+      );
       return;
     }
 
@@ -437,7 +448,22 @@ export function ApplicationReviewPage() {
 
     // When app is APPROVED or UNDER_REVIEW, call createOffer to save offer + move directly to OFFERED
     if (data?.application?.status === 'APPROVED' || data?.application?.status === 'UNDER_REVIEW') {
-      createOfferMutation.mutate({ approved_amount: amount, interest_rate: rate, loan_term_months: term, expires_at: expiresAt });
+      createOfferMutation.mutate({
+        approved_amount: amount,
+        interest_rate: rate,
+        expires_at: expiresAt,
+        ...(isOverdraft ? {} : { loan_term_months: term }),
+      });
+      return;
+    }
+
+    if (isOverdraft) {
+      approveMutation.mutate({
+        interest_rate: rate,
+        approved_amount: amount,
+        notes: approvalData.notes || undefined,
+        expires_at: expiresAt,
+      });
       return;
     }
 
@@ -916,6 +942,7 @@ export function ApplicationReviewPage() {
                             {Object.entries(fields).map(([fieldName, value]: [string, any]) => {
                               const fullKey = `${section}.${fieldName}`;
                               const field = findFieldInForm(formSchema || null, fullKey);
+                              if (isInternalAnswerField(fullKey, field)) return null;
                               const formattedValue = formatValueForDisplay(value, field);
                               
                               return (
@@ -926,7 +953,7 @@ export function ApplicationReviewPage() {
                                     width: '40%',
                                     pl: 2
                                   }}>
-                                    {fieldName?.replace(/_/g, ' ') || 'N/A'}
+                                    {field?.label || fieldName?.replace(/_/g, ' ') || 'N/A'}
                                   </TableCell>
                                   <TableCell sx={{ whiteSpace: 'pre-wrap' }}>
                                     {formattedValue}
@@ -2174,18 +2201,18 @@ export function ApplicationReviewPage() {
 
         {/* Approve Dialog */}
         <Dialog open={approveDialogOpen} onClose={() => setApproveDialogOpen(false)} maxWidth="sm" fullWidth>
-          <DialogTitle>Approve Application with Loan Terms</DialogTitle>
+          <DialogTitle>{isOverdraft ? 'Approve Application with Facility Terms' : 'Approve Application with Loan Terms'}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
               <TextField
-                label="Approved Loan Amount (N$)"
+                label={isOverdraft ? 'Approved Limit (N$)' : 'Approved Loan Amount (N$)'}
                 type="number"
                 required
                 fullWidth
                 value={approvalData.approved_amount}
                 onChange={(e) => setApprovalData({ ...approvalData, approved_amount: e.target.value })}
                 inputProps={{ min: 0, step: 100 }}
-                helperText="The approved loan amount"
+                helperText={isOverdraft ? 'The approved overdraft limit' : 'The approved loan amount'}
               />
               <TextField
                 label="Interest Rate (% per annum)"
@@ -2197,6 +2224,7 @@ export function ApplicationReviewPage() {
                 inputProps={{ min: 0, max: 100, step: 0.1 }}
                 helperText="Annual interest rate"
               />
+              {!isOverdraft && (
               <TextField
                 label="Loan Term (Months)"
                 type="number"
@@ -2207,7 +2235,8 @@ export function ApplicationReviewPage() {
                 inputProps={{ min: 1, max: 240, step: 1 }}
                 helperText="Repayment period in months"
               />
-              {approvalData.monthly_payment && (
+              )}
+              {!isOverdraft && approvalData.monthly_payment && (
                 <Alert severity="info">
                   <Typography variant="body2">
                     <strong>Calculated Monthly Payment:</strong> N$ {parseFloat(approvalData.monthly_payment).toLocaleString('en-NA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -2244,7 +2273,7 @@ export function ApplicationReviewPage() {
               variant="contained"
               color="success"
               onClick={handleApprove}
-              disabled={(approveMutation.isPending || createOfferMutation.isPending) || !approvalData.approved_amount || !approvalData.interest_rate || !approvalData.loan_term_months || !approvalData.offer_expires_at}
+              disabled={(approveMutation.isPending || createOfferMutation.isPending) || !approvalData.approved_amount || !approvalData.interest_rate || (!isOverdraft && !approvalData.loan_term_months) || !approvalData.offer_expires_at}
             >
               {(approveMutation.isPending || createOfferMutation.isPending) ? 'Processing...' : (['APPROVED', 'UNDER_REVIEW'].includes(data?.application?.status) ? 'Create Offer' : 'Approve with Terms')}
             </Button>
