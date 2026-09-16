@@ -23,6 +23,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AdminLayout } from '../../components/AdminLayout';
 import { ApiConfigApi, ExternalApiLogsApi, FuneralApiTestApi, FuneralPayloadTemplatesApi } from '../../lib/api';
 import { FUNERAL_ENDPOINTS } from '../../lib/funeralApiRegistry';
+import { formatDateTimeDMY } from '../../lib/date';
 
 // ── Types ──
 
@@ -274,7 +275,7 @@ function PayloadTemplatesTab() {
           </Button>
           {currentTemplateRow && (
             <Typography variant="caption" color="text.secondary">
-              Last updated {new Date(currentTemplateRow.updated_at).toLocaleString()} by {currentTemplateRow.updated_by}
+              Last updated {formatDateTimeDMY(currentTemplateRow.updated_at)} by {currentTemplateRow.updated_by}
             </Typography>
           )}
         </Stack>
@@ -462,7 +463,7 @@ function ConfigurationTab() {
                   <TableCell>{row.is_secret ? <Chip label="Secret" size="small" color="warning" /> : <Chip label="Plain" size="small" />}</TableCell>
                   <TableCell sx={{ maxWidth: 200 }}>{row.description}</TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                    {row.updated_at ? new Date(row.updated_at).toLocaleString() : '-'}
+                    {row.updated_at ? formatDateTimeDMY(row.updated_at) : '-'}
                     <br /><Typography variant="caption">by {row.updated_by}</Typography>
                   </TableCell>
                   <TableCell align="right">
@@ -502,7 +503,7 @@ function ConfigurationTab() {
                       <TableCell sx={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.previous_value ?? '-'}</TableCell>
                       <TableCell sx={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.new_value}</TableCell>
                       <TableCell>{a.changed_by}</TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{new Date(a.changed_at).toLocaleString()}</TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDateTimeDMY(a.changed_at)}</TableCell>
                       <TableCell>{a.change_reason ?? '-'}</TableCell>
                     </TableRow>
                   ))}
@@ -723,7 +724,7 @@ function ApiTestingTab() {
                 <>
                   <br />
                   <span style={{ opacity: 0.85 }}>
-                    Last updated {new Date(templateInfo.updated_at).toLocaleString()} by {templateInfo.updated_by}
+                    Last updated {formatDateTimeDMY(templateInfo.updated_at)} by {templateInfo.updated_by}
                   </span>
                 </>
               )}
@@ -854,7 +855,7 @@ function ApiTestingTab() {
                       <TableCell>{h.endpoint}</TableCell>
                       <TableCell><Chip label={h.success ? 'OK' : 'ERR'} color={h.success ? 'success' : 'error'} size="small" /></TableCell>
                       <TableCell>{h.durationMs}ms</TableCell>
-                      <TableCell>{new Date(h.ts).toLocaleTimeString()}</TableCell>
+                      <TableCell>{formatDateTimeDMY(h.ts)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -1224,7 +1225,7 @@ function LogsTab() {
               <TableBody>
                 {logsQuery.data.rows.map((r) => (
                   <TableRow key={r.id} hover>
-                    <TableCell>{new Date(r.created_at).toLocaleString()}</TableCell>
+                    <TableCell>{formatDateTimeDMY(r.created_at)}</TableCell>
                     <TableCell><strong>{r.operation}</strong></TableCell>
                     <TableCell><Chip label={r.method} size="small" /></TableCell>
                     <TableCell>
@@ -1282,7 +1283,7 @@ function LogsTab() {
             <Stack spacing={2}>
               {/* Summary row */}
               <Stack direction="row" spacing={3} flexWrap="wrap" useFlexGap>
-                <Typography variant="body2"><strong>Time:</strong> {new Date(selectedRow.created_at).toLocaleString()}</Typography>
+                <Typography variant="body2"><strong>Time:</strong> {formatDateTimeDMY(selectedRow.created_at)}</Typography>
                 <Typography variant="body2"><strong>Method:</strong> {selectedRow.method}</Typography>
                 <Typography variant="body2"><strong>Env:</strong> {selectedRow.environment}</Typography>
                 {selectedRow.duration_ms != null && (

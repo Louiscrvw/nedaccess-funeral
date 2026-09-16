@@ -35,7 +35,7 @@ import {
 } from '@mui/icons-material';
 import { AdminApi } from '../../lib/api';
 import { formatDistanceToNow } from 'date-fns';
-import { formatDateTimeDMY } from '../../lib/date';
+import { formatDateTimeDMY, parseDisplayDate } from '../../lib/date';
 import AdminLayout from '../../components/AdminLayout';
 import { AVAILABLE_SCOPES } from './ApiKeysPage';
 
@@ -81,7 +81,9 @@ function getStatusBadge(status: KeyStatus) {
 function formatLastUsed(date: string | null): string {
   if (!date) return 'Never';
   try {
-    return formatDistanceToNow(new Date(date), { addSuffix: true });
+    const parsed = parseDisplayDate(date);
+    if (!parsed) return 'Invalid date';
+    return formatDistanceToNow(parsed, { addSuffix: true });
   } catch {
     return 'Invalid date';
   }

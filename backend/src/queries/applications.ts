@@ -1283,7 +1283,9 @@ export async function getSubmittedApplicationsWithPagination(
 	params.push(size);
 	
 	const combinedQuery = `
-		SELECT a.id, a.user_id, a.product_id, wi.current_state AS status, a.created_at, a.updated_at,
+		SELECT a.id, a.user_id, a.product_id, wi.current_state AS status,
+		       COALESCE(a.submitted_at, a.created_at) as submitted_at,
+		       a.created_at, a.updated_at,
 		       u.email AS user_email,
 		       p.key_slug AS product_key, p.name AS product_name,
 		       CASE WHEN a.application_type = 'AGENT' THEN 'agent' ELSE 'user' END as source
@@ -1292,7 +1294,7 @@ export async function getSubmittedApplicationsWithPagination(
 		JOIN users u ON u.id = a.user_id
 		JOIN products p ON p.id = a.product_id
 		${whereSql}
-		ORDER BY updated_at DESC
+		ORDER BY COALESCE(a.submitted_at, a.updated_at) DESC
 		OFFSET @${offsetIdx} ROWS FETCH NEXT @${sizeIdx} ROWS ONLY
 	`;
 	
@@ -2794,15 +2796,18 @@ function parseAnswerValue(raw: string | null | undefined): unknown {
 	const trimmed = raw.trim();
 	if (trimmed === '') return '';
 	const first = trimmed.charAt(0);
+	// Only attempt JSON.parse for values that are actually JSON-shaped.
+	// Do NOT treat codes like "0_5999" / "6000_10000" as numbers — a leading
+	// digit alone is not enough (JSON.parse would fail, and parseFloat would
+	// wrongly coerce "0_5999" → 0).
 	const isJsonLike =
 		first === '{' ||
 		first === '[' ||
 		first === '"' ||
-		first === '-' ||
-		(first >= '0' && first <= '9') ||
 		trimmed === 'true' ||
 		trimmed === 'false' ||
-		trimmed === 'null';
+		trimmed === 'null' ||
+		/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(trimmed);
 	if (isJsonLike) {
 		try {
 			return JSON.parse(trimmed);
@@ -3035,4 +3040,85 @@ export async function getSubmittedPersonalLoanApplicationsAwaitingVerification(
 		   )`,
 		[cutoffHours]
 	);
+}
+
+/**
+ * NedAccess-side existing cover totals for MyCover Life cover-over-max checks.
+ * Life: other life_cover apps' death benefit.
+ * Funeral: Life funeral rider/main + funeral_cover_tcs (BYO) only.
+ * Explicitly excludes funeral_fixed / Fixed R30k products from the N$100k funeral aggregate.
+ * Upstream BaNCS in-force totals (when available) should be added on top by the caller.
+ */
+export async function getExistingLifeAndFuneralCoverForUser(
+	userId: number | string,
+	excludeApplicationId?: number | null,
+): Promise<{ existingLifeCover: number; existingFuneralCover: number; source: 'nedaccess_applications' }> {
+	const detailed = await runQuery<Array<{ application_id: number; product_key: string; field_key: string; field_value: string }>>(
+		`SELECT a.id AS application_id, p.key_slug AS product_key, aa.field_key, aa.field_value
+		 FROM applications a
+		 JOIN products p ON p.id = a.product_id
+		 JOIN application_answers aa ON aa.application_id = a.id
+		 LEFT JOIN workflow_instances wi ON wi.application_id = a.id
+		 WHERE a.user_id = @0
+		   AND (@1 IS NULL OR a.id <> @1)
+		   AND ISNULL(wi.current_state, '') NOT IN ('CANCELLED')
+		   AND p.key_slug IN ('life_cover', 'funeral_cover_tcs')
+		   AND aa.field_key IN (
+		     'death_cover.death_cover_amount',
+		     'death_cover.funeral_rider_cover_amount',
+		     'death_cover.add_funeral_rider',
+		     'funeral_main.cover_amount',
+		     'funeral_main.include_funeral_main',
+		     'setup_plan.self_cover_amount'
+		   )`,
+		[userId, excludeApplicationId ?? null],
+	);
+
+	const parseNum = (raw: string | undefined): number => {
+		if (raw == null) return 0;
+		try {
+			const v = JSON.parse(String(raw));
+			const n = Number(v);
+			return Number.isFinite(n) ? n : 0;
+		} catch {
+			const n = Number(raw);
+			return Number.isFinite(n) ? n : 0;
+		}
+	};
+	const parseTruthy = (raw: string | undefined): boolean => {
+		if (raw == null) return false;
+		try {
+			const v = JSON.parse(String(raw));
+			return v === true || v === 'true' || v === 1 || v === '1' || v === 'yes';
+		} catch {
+			const s = String(raw).trim().toLowerCase();
+			return s === 'true' || s === '1' || s === 'yes';
+		}
+	};
+
+	const byApp = new Map<number, { product_key: string; answers: Record<string, string> }>();
+	for (const r of detailed) {
+		const id = Number(r.application_id);
+		if (!byApp.has(id)) byApp.set(id, { product_key: r.product_key, answers: {} });
+		byApp.get(id)!.answers[r.field_key] = r.field_value;
+	}
+
+	let existingLifeCover = 0;
+	let existingFuneralCover = 0;
+	for (const { product_key, answers } of byApp.values()) {
+		if (product_key === 'life_cover') {
+			existingLifeCover += parseNum(answers['death_cover.death_cover_amount']);
+			if (parseTruthy(answers['death_cover.add_funeral_rider'])) {
+				existingFuneralCover += parseNum(answers['death_cover.funeral_rider_cover_amount']);
+			}
+			if (parseTruthy(answers['funeral_main.include_funeral_main'])) {
+				existingFuneralCover += parseNum(answers['funeral_main.cover_amount']);
+			}
+		} else if (product_key === 'funeral_cover_tcs') {
+			// BYO only — funeral_fixed deliberately omitted from this query
+			existingFuneralCover += parseNum(answers['setup_plan.self_cover_amount']);
+		}
+	}
+
+	return { existingLifeCover, existingFuneralCover, source: 'nedaccess_applications' };
 }

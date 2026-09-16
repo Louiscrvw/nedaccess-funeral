@@ -47,6 +47,10 @@ export function validateBusinessRules(
     }
   }
 
+  if (productKey === 'personal_loan' || productKey === 'overdraft') {
+    failures.push(...validateCreditIncomeRules(data));
+  }
+
   // Product-specific business rules
   if (productKey === 'personal_loan') {
     failures.push(...validatePersonalLoanRules(data));
@@ -69,54 +73,166 @@ export function validateBusinessRules(
   return failures;
 }
 
+const PAYSLIP_DEDUCTION_KEYS = [
+  'payslip.taxation',
+  'payslip.union_fees',
+  'payslip.pension_provident',
+  'payslip.medical_aid',
+  'payslip.assurance',
+  'payslip.payslip_admin_orders',
+  'payslip.garnishee_orders',
+  'payslip.other_deductions',
+  'payslip.housing_deductions',
+  'payslip.vehicle_deductions',
+  'payslip.non_current_month_deductions',
+] as const;
+
+const NET_INCOME_KEYS = [
+  'income.gross_monthly_salary',
+  'income.permanent_allowances',
+  'income.pension_or_retirement_annuities',
+  'income.disability_grant',
+  'income.overtime_and_non_recurring_income',
+  'income.commission_six_months_average',
+  'income.maintenance',
+] as const;
+
+/** User-entered income amounts — defaults to 0; at least one must be > 0. */
+const INCOME_AMOUNT_KEYS = [
+  ...NET_INCOME_KEYS,
+  'income.thirteenth_cheque_bonus',
+  'income.rental_income',
+  'income.other_income',
+] as const;
+
+const PAYSLIP_COVERED_EMPLOYMENT = new Set([
+  'Permanent Employee',
+  'Fixed Term',
+  'Contractor',
+]);
+
+function numericScalar(data: CollectedData, key: string): number {
+  const value = Number(data.scalars[key] ?? 0);
+  return Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * Submit-time income consistency rules shared by Personal Loan and Overdraft.
+ * Primary income driver, minimum N$5,000 monthly income, net after deductions > 0,
+ * and at least one payslip deduction > 0 when the payslip section applies.
+ */
+function validateCreditIncomeRules(data: CollectedData): ValidationFailure[] {
+  const failures: ValidationFailure[] = [];
+  const incomeType = String(data.scalars['income.income_type'] ?? '').toLowerCase();
+  const employmentType = String(data.scalars['employment.employment_type'] ?? '');
+  const grossIncome = numericScalar(data, 'income.gross_monthly_salary');
+  const commissionAverage = numericScalar(data, 'income.commission_six_months_average');
+  const storedNetSalary = numericScalar(data, 'income.net_salary');
+  const totalPayslipDeductions = PAYSLIP_DEDUCTION_KEYS.reduce(
+    (sum, key) => sum + numericScalar(data, key),
+    0
+  );
+  const calculatedNetSalary =
+    NET_INCOME_KEYS.reduce((sum, key) => sum + numericScalar(data, key), 0) -
+    totalPayslipDeductions;
+  const payslipVisible =
+    incomeType === 'salary' || PAYSLIP_COVERED_EMPLOYMENT.has(employmentType);
+  const monthlyDriver =
+    incomeType === 'commission' ? commissionAverage : grossIncome;
+
+  const hasPositiveIncomeAmount = INCOME_AMOUNT_KEYS.some(
+    (key) => numericScalar(data, key) > 0
+  );
+  if (!hasPositiveIncomeAmount) {
+    failures.push({
+      path: 'income.gross_monthly_salary',
+      message: 'at_least_one_income_amount_must_be_greater_than_zero',
+    });
+  }
+
+  if (incomeType === 'salary' && grossIncome <= 0) {
+    failures.push({
+      path: 'income.gross_monthly_salary',
+      message: 'gross_monthly_salary_must_be_greater_than_zero',
+    });
+  }
+
+  if (incomeType === 'commission' && commissionAverage <= 0) {
+    failures.push({
+      path: 'income.commission_six_months_average',
+      message: 'commission_six_month_average_must_be_greater_than_zero',
+    });
+  }
+
+  if (monthlyDriver > 0 && monthlyDriver < 5000) {
+    failures.push({
+      path:
+        incomeType === 'commission'
+          ? 'income.commission_six_months_average'
+          : 'income.gross_monthly_salary',
+      message: 'minimum_monthly_income_5000_required',
+    });
+  }
+
+  if (payslipVisible && totalPayslipDeductions <= 0) {
+    failures.push({
+      path: 'payslip.taxation',
+      message: 'payslip_deductions_must_not_all_be_zero',
+    });
+  }
+
+  if (storedNetSalary <= 0 || calculatedNetSalary <= 0) {
+    failures.push({
+      path: 'income.net_salary',
+      message: 'net_salary_must_be_greater_than_zero_after_deductions',
+    });
+  }
+
+  return failures;
+}
+
 /**
  * Personal Loan Business Rules
+ * Aligns with Nedbank Namibia personal loan product limits:
+ * amount N$5,000–N$250,000, term 12–60 months. Min income is enforced in
+ * validateCreditIncomeRules for both salary and commission.
  */
 function validatePersonalLoanRules(data: CollectedData): ValidationFailure[] {
   const failures: ValidationFailure[] = [];
 
-  // Minimum income requirement
+  const incomeType = String(data.scalars['income.income_type'] ?? '').toLowerCase();
   const grossIncome = Number(data.scalars['income.gross_monthly_salary'] || 0);
-  if (grossIncome > 0 && grossIncome < 5000) {
-    failures.push({
-      path: 'income.gross_monthly_salary',
-      message: 'minimum_monthly_income_5000_required'
-    });
-  }
-
-  // Net salary cannot exceed gross salary
-  const netSalary = Number(data.scalars['income.net_salary'] || 0);
-  if (netSalary > 0 && grossIncome > 0 && netSalary > grossIncome) {
-    failures.push({
-      path: 'income.net_salary',
-      message: 'net_salary_cannot_exceed_gross_salary'
-    });
-  }
+  const commissionAverage = Number(data.scalars['income.commission_six_months_average'] || 0);
+  const effectiveMonthlyIncome =
+    incomeType === 'commission' ? commissionAverage : grossIncome;
 
   // Debt-to-income ratio validation (same other_debt_obligations scalars as Overdraft)
-  if (grossIncome > 0) {
+  if (effectiveMonthlyIncome > 0) {
     const totalMonthlyDebt = calculateOtherDebtMonthlyPayments(data);
-    const dti = totalMonthlyDebt / grossIncome;
-    
+    const dti = totalMonthlyDebt / effectiveMonthlyIncome;
+
     if (dti > 0.4) {
       failures.push({
         path: 'other_debt_obligations',
-        message: 'debt_to_income_ratio_exceeds_40_percent'
+        message: 'debt_to_income_ratio_exceeds_40_percent',
       });
     }
   }
 
-  // Loan amount validation
   const loanAmount = Number(data.scalars['loan_details.loan_amount'] || 0);
-  if (loanAmount > 0 && grossIncome > 0) {
-    // Maximum loan amount should not exceed 6x gross annual income
-    const maxLoanAmount = grossIncome * 12 * 6;
-    if (loanAmount > maxLoanAmount) {
-      failures.push({
-        path: 'loan_details.loan_amount',
-        message: 'loan_amount_exceeds_maximum_based_on_income'
-      });
-    }
+  if (loanAmount > 0 && (loanAmount < 5000 || loanAmount > 250000)) {
+    failures.push({
+      path: 'loan_details.loan_amount',
+      message: 'loan_amount_must_be_between_5000_and_250000',
+    });
+  }
+
+  const loanTerm = Number(data.scalars['loan_details.loan_term_in_months'] || 0);
+  if (loanTerm > 0 && (loanTerm < 12 || loanTerm > 60)) {
+    failures.push({
+      path: 'loan_details.loan_term_in_months',
+      message: 'loan_term_must_be_between_12_and_60_months',
+    });
   }
 
   return failures;
@@ -124,36 +240,35 @@ function validatePersonalLoanRules(data: CollectedData): ValidationFailure[] {
 
 /**
  * Overdraft Business Rules
+ * Min income is enforced in validateCreditIncomeRules for salary and commission.
  */
 function validateOverdraftRules(data: CollectedData): ValidationFailure[] {
   const failures: ValidationFailure[] = [];
 
+  const incomeType = String(data.scalars['income.income_type'] ?? '').toLowerCase();
   const grossIncome = Number(data.scalars['income.gross_monthly_salary'] || 0);
-  if (grossIncome > 0 && grossIncome < 5000) {
-    failures.push({
-      path: 'income.gross_monthly_salary',
-      message: 'minimum_monthly_income_5000_required'
-    });
-  }
+  const commissionAverage = Number(data.scalars['income.commission_six_months_average'] || 0);
+  const effectiveMonthlyIncome =
+    incomeType === 'commission' ? commissionAverage : grossIncome;
 
-  if (grossIncome > 0) {
+  if (effectiveMonthlyIncome > 0) {
     const totalMonthlyDebt = calculateOtherDebtMonthlyPayments(data);
-    const dti = totalMonthlyDebt / grossIncome;
+    const dti = totalMonthlyDebt / effectiveMonthlyIncome;
     if (dti > 0.4) {
       failures.push({
         path: 'other_debt_obligations',
-        message: 'debt_to_income_ratio_exceeds_40_percent'
+        message: 'debt_to_income_ratio_exceeds_40_percent',
       });
     }
   }
 
   const requestedLimit = Number(data.scalars['facility_details.requested_limit'] || 0);
-  if (requestedLimit > 0 && grossIncome > 0) {
-    const maxLimit = grossIncome * 2;
+  if (requestedLimit > 0 && effectiveMonthlyIncome > 0) {
+    const maxLimit = effectiveMonthlyIncome * 2;
     if (requestedLimit > maxLimit) {
       failures.push({
         path: 'facility_details.requested_limit',
-        message: 'requested_limit_exceeds_two_times_monthly_income'
+        message: 'requested_limit_exceeds_two_times_monthly_income',
       });
     }
   }
@@ -164,7 +279,7 @@ function validateOverdraftRules(data: CollectedData): ValidationFailure[] {
     if (requestedLimit > 0 && requestedLimit <= currentLimit) {
       failures.push({
         path: 'facility_details.requested_limit',
-        message: 'requested_limit_must_exceed_current_limit'
+        message: 'requested_limit_must_exceed_current_limit',
       });
     }
   }

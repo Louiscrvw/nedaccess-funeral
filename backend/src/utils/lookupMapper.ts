@@ -76,10 +76,10 @@ export async function getLabelToCodeMap(category: string): Promise<Map<string, s
  * await codeToLabel('gender', 'INVALID'); // "INVALID" (returns code if not found)
  */
 export async function codeToLabel(category: string, code: string | null | undefined): Promise<string> {
-  if (!code) return '';
+  if (code === null || code === undefined || code === '') return '';
   
   const map = await getCodeToLabelMap(category);
-  return map.get(code) || code;
+  return map.get(String(code)) || String(code);
 }
 
 /**
@@ -94,7 +94,7 @@ export async function codeToLabel(category: string, code: string | null | undefi
  * await labelToCode('gender', 'Invalid'); // "Invalid" (returns label if not found)
  */
 export async function labelToCode(category: string, label: string | null | undefined): Promise<string> {
-  if (!label) return '';
+  if (label === null || label === undefined || label === '') return '';
   
   const map = await getLabelToCodeMap(category);
   return map.get(label) || label;
@@ -115,7 +115,11 @@ export async function codesToLabels(
   codes: (string | null | undefined)[]
 ): Promise<string[]> {
   const map = await getCodeToLabelMap(category);
-  return codes.map(code => code ? (map.get(code) || code) : '');
+  return codes.map(code =>
+    code === null || code === undefined || code === ''
+      ? ''
+      : (map.get(String(code)) || String(code))
+  );
 }
 
 /**

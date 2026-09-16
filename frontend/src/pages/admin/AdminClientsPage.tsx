@@ -21,6 +21,7 @@ import {
   CircularProgress,
 } from '@mui/material';
 import PersonSearchIcon from '@mui/icons-material/PersonSearch';
+import { formatDateDMY } from '../../lib/date';
 
 type KycStatus = 'PASSED' | 'FAILED' | 'PENDING_REVIEW' | 'EXPIRED' | 'CREATED' | 'PROCESSING';
 
@@ -145,7 +146,7 @@ export default function AdminClientsPage() {
                       </TableCell>
                       <TableCell>
                         {client.kyc_valid_until
-                          ? new Date(client.kyc_valid_until).toLocaleDateString('en-ZA')
+                          ? formatDateDMY(client.kyc_valid_until)
                           : '—'}
                       </TableCell>
                     </TableRow>

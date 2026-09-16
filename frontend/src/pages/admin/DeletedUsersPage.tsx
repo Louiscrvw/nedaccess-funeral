@@ -23,6 +23,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { formatDistanceToNow } from 'date-fns';
 import AdminLayout from '../../components/AdminLayout';
+import { parseDisplayDate } from '../../lib/date';
 
 interface DeletedUser {
   id: number;
@@ -158,7 +159,12 @@ export default function DeletedUsersPage() {
                       </Typography>
                     </TableCell>
                     <TableCell>
-                      {formatDistanceToNow(new Date(user.deleted_at), { addSuffix: true })}
+                      {(() => {
+                        const parsed = parseDisplayDate(user.deleted_at);
+                        return parsed
+                          ? formatDistanceToNow(parsed, { addSuffix: true })
+                          : '—';
+                      })()}
                     </TableCell>
                     <TableCell>{user.days_since_deletion} days</TableCell>
                     <TableCell>

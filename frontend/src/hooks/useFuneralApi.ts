@@ -11,6 +11,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FuneralApi, LookupsApi } from '../lib/api';
+import { resolveFuneralMaxDependentsCap } from '../lib/funeralMaxDependents';
 import logger from '../lib/logger';
 import { useNotificationHelpers } from '../contexts/NotificationContext';
 
@@ -492,9 +493,12 @@ export function useFuneralApi({
   }, [isOnFormStep, applicationId, active, pk, packageType, epcProductId]);
 
   // ── 3b. PolicySectionCount — once when client ID number is available ────
-  // Not applicable to BYO (funeral_cover_tcs) or funeral_fixed (uses dedicated
-  // fixed-section-check endpoint instead). Kept for any future non-TCS product
-  // that exposes personal_details.id_number in formData.
+  // Intentional deviation (FUNERAL_API_TIMING_ANSWERS §1 "on create/draft open"):
+  // • funeral_fixed — satisfied by fixedSectionCheck (same Nedbank PolicySectionCount
+  //   under the hood; maps sectionIds → individual_30k / family_package eligibility).
+  // • funeral_cover_tcs (BYO) — no fixed plan sections; main-member eligibility uses
+  //   consumerCoverCheck (CoverAmountDetails) instead.
+  // Kept for any future non-API product that exposes personal_details.id_number.
   useEffect(() => {
     if (!isOnFormStep || !applicationId || !active) return;
     if (pk === 'funeral_cover_tcs' || pk === 'funeral_fixed') return;
@@ -619,13 +623,12 @@ export function useFuneralApi({
   }, [isOnFormStep, applicationId, pk]);
 
   // ── 3e. Consumer Cover Check — BYO only, fires once cover_plan is chosen ──
-  // Fetches the client's existing Nedbank funeral cover and allowed additional
-  // cover range from the backend (which looks up the ID number server-side).
-  //
-  // A `dependants_only` policy requests no cover on the main member, so their
-  // personal Nedbank ceiling is irrelevant and the call must not fire. Because
-  // cover_plan lives inside the same setup_plan section this check gates, the
-  // effect waits for the selection rather than firing on form open.
+  // Form-facing CoverAmountDetails path (FUNERAL_API_TIMING_ANSWERS §3).
+  // Backend looks up the onboarded client ID and calls CoverAmountDetails.
+  // Slight delay vs "when identity available": cover_plan lives in the same
+  // setup_plan section this check gates, and dependants_only skips the call
+  // (main-member ceiling is irrelevant). Dependant IDs use consumerCoverCheckById
+  // on Add / validateMemberCover instead.
   const coverPlanForCoverCheck = String(formData?.['setup_plan.cover_plan'] ?? '');
   useEffect(() => {
     if (!isOnFormStep || !applicationId || pk !== 'funeral_cover_tcs') return;
@@ -712,10 +715,10 @@ export function useFuneralApi({
     };
   }, [isOnFormStep, applicationId, pk, coverPlanForCoverCheck]);
 
-  // ── 3d. MaximumDependents — when navigating to dependants/children section ──
-  // ── 3b. Post-step-1 fetch: MaximumDependents + FamilyPackage CoverAmountRanges ──
-  // Fires as soon as cover_plan is set (after the user completes setup_plan).
-  // Both results are needed before the user reaches the dependants or family_packages sections.
+  // ── 3d. MaximumDependents + FamilyPackage CoverAmountRanges ──────────────
+  // Timing (plan + misfiled answer under DependentList in FUNERAL_API_TIMING_ANSWERS §5):
+  // fire once cover_plan / package_type is known so isMMCovered is correct.
+  // API value replaces schema maxItems:29; on failure use Nedbank documented defaults.
   useEffect(() => {
     if (!isOnFormStep || !applicationId || !active) return;
 
@@ -736,13 +739,18 @@ export function useFuneralApi({
     const maxDepsPromise = FuneralApi.maximumDependents(epcProductId, isMMCovered)
       .then(({ data }) => {
         if (cancelled) return;
-        const max = data?.maximumDependents ?? data?.data ?? null;
-        if (max != null) {
-          setFuneralMaxDependents(max);
-          logger.info('FUNERAL_API', 'MaximumDependents loaded', { max });
-        }
+        const raw = data?.maximumDependents ?? data?.data ?? null;
+        const max = resolveFuneralMaxDependentsCap(raw, isMMCovered);
+        setFuneralMaxDependents(max);
+        logger.info('FUNERAL_API', 'MaximumDependents loaded', { max, fromApi: raw != null });
       })
-      .catch(() => { /* non-blocking */ })
+      .catch(() => {
+        if (cancelled) return;
+        // Non-blocking: fall back so the dependants section does not hang on null.
+        const max = resolveFuneralMaxDependentsCap(null, isMMCovered);
+        setFuneralMaxDependents(max);
+        logger.warn('FUNERAL_API', 'MaximumDependents failed — using Nedbank default', { max });
+      })
       .finally(() => { if (!cancelled) setFuneralMaxDependentsLoading(false); });
 
     // Only fetch FamilyPackage cover range when main member is covered and amount is known
@@ -928,6 +936,9 @@ export function useFuneralApi({
    * Calls Nedbank DependentList for the given category + DOB + gender.
    * Returns the array of valid relationship types ({ code, description }), or null on failure.
    * Also caches maxCountsAllowed per category in funeralCategoryLimits state.
+   * Prefetches CoverAmountRanges for the selected category (timing: dependant
+   * section open + category selected; age from DOB). Authoritative re-check
+   * still runs in validateDependantRow on Add.
    */
   const fetchDependantRelationTypes = useCallback(async ({
     category,
@@ -952,6 +963,38 @@ export function useFuneralApi({
     const coverPlan =
       formData?.['setup_plan.cover_plan'] || formData?.['package_selection.package_type'];
     const isMMCovered = coverPlan ? coverPlan !== 'dependants_only' : true;
+    const mmCoverAmount = Number(
+      formData?.['setup_plan.self_cover_amount'] || formData?.['self_cover_amount'] || 0
+    );
+    const existingRows = sectionDataMap?.['dependants'] ?? sectionDataMap?.['children'] ?? [];
+    const existingCount = existingRows.filter(
+      (r) => String(mapCategoryToNedbank(r?.relationship_to_you ?? r?.category) ?? '').toLowerCase()
+        === nedbankCategory.toLowerCase()
+    ).length;
+
+    // Prefetch cover ranges as soon as category (+ DOB for age) is selected.
+    // Non-blocking — relation-type UX must not wait on ranges.
+    void FuneralApi.coverAmountRanges(epcProductId, {
+      CategoryType: [nedbankCategory],
+      mainMemberCoverAmount: mmCoverAmount,
+      dependentAge: age,
+      dependentsCount: existingCount,
+    }, applicationId ?? undefined)
+      .then(({ data }) => {
+        const ranges: any[] = data?.coverAmountRanges ?? data?.data ?? [];
+        const entry = ranges.find(
+          (r: any) =>
+            String(r.dependentType ?? r.categoryType ?? '').toLowerCase() === nedbankCategory.toLowerCase()
+        );
+        if (entry) {
+          logger.info('FUNERAL_API', 'CoverAmountRanges prefetched on category select', {
+            category: nedbankCategory,
+            min: entry.minCoverAmount ?? entry.minimumCoverAmount,
+            max: entry.maxCoverAmount ?? entry.maximumCoverAmount,
+          });
+        }
+      })
+      .catch(() => { /* non-blocking prefetch */ });
 
     try {
       const { data } = await FuneralApi.dependentList({
@@ -1003,7 +1046,7 @@ export function useFuneralApi({
       logger.warn('FUNERAL_API', 'fetchDependantRelationTypes failed', { error: err?.message });
       return null;
     }
-  }, [active, epcProductId, formData]);
+  }, [active, epcProductId, formData, applicationId, sectionDataMap]);
 
   // ── fetchFamilyPackageRelationTypes ─────────────────────────────────────
   /**

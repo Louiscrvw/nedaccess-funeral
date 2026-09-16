@@ -3,19 +3,37 @@ import type { CollectedData, ValidationFailure } from './validation';
 export const LIFE_COVER = {
   DEATH_MIN: 100_000,
   DEATH_MAX: 3_000_000,
-  FUNERAL_MIN: 10_000,
+  FUNERAL_MIN: 5_000,
   FUNERAL_MAX: 75_000,
+  FUNERAL_ACROSS_PRODUCTS_MAX: 100_000,
   GROCERY_MIN: 100,
   GROCERY_MAX: 5_000,
   GROCERY_PCT: 0.1,
   UW_THRESHOLD: 100_000,
   MAX_LIVES: 10,
   ENTRY_MIN: 18,
-  DEATH_ENTRY_MAX: 64,
-  CHILD_ENTRY_MAX: 18,
-  STAFF_DISCOUNT: 0.075,
+  /** Age last birthday max for life assured / spouse (guide: 63y364d). */
+  DEATH_ENTRY_MAX: 63,
+  /** Child onboarding: age last birthday must be < 18 (0–17y364d). */
+  CHILD_ENTRY_MAX_EXCLUSIVE: 18,
+  /** Child remain covered until < 21 (20y364d) — documented; entry uses CHILD_ENTRY_MAX_EXCLUSIVE. */
+  CHILD_REMAIN_MAX_EXCLUSIVE: 21,
+  PARENT_ENTRY_MAX: 74,
+  MAX_SPOUSES: 1,
+  MAX_CHILDREN: 5,
+  MAX_PARENTS: 4,
   NEDBANK_DISCOUNT: 0.05,
+  DIGITAL_DISCOUNT: 0.05,
 } as const;
+
+/** Income bands that do not meet the MyCover Life minimum (N$6,000 / month). */
+const INCOME_BELOW_MINIMUM = new Set(['under_6000', '0_5999']);
+
+export function isIncomeBelowLifeCoverMinimum(incomeBand: string): boolean {
+  return INCOME_BELOW_MINIMUM.has(String(incomeBand ?? '').trim());
+}
+
+const PARENT_RELATIONSHIPS = new Set(['parent', 'father_in_law', 'mother_in_law', 'father', 'mother']);
 
 export type LifeCoverSelections = {
   deathCover: number;
@@ -32,9 +50,17 @@ export type LifeCoverSelections = {
   funeralMainAdb: boolean;
   funeralMainAdbCover: number;
   smoker: boolean;
-  staffApplication: boolean;
-  staffNumber: string;
+  smokerAnswered: boolean;
+  education: string;
+  income: string;
+  occupation: string;
+  digitalDiscount: boolean;
+  commissionPercent: number;
+  cessionApplicable: boolean;
+  cessionInstitution: string;
+  cessionReference: string;
   bank: string;
+  gender: string;
   dob: string;
   funeralFamilyMembers: Array<Record<string, unknown>>;
   deathBeneficiaries: Array<Record<string, unknown>>;
@@ -46,10 +72,10 @@ function num(value: unknown): number {
 }
 
 function truthy(value: unknown): boolean {
-  return value === true || value === 'true' || value === 1;
+  return value === true || value === 'true' || value === 1 || value === 'yes';
 }
 
-function ageLastBirthday(dateOfBirth: unknown): number {
+export function ageLastBirthday(dateOfBirth: unknown): number {
   if (!dateOfBirth) return 0;
   const dob = new Date(String(dateOfBirth));
   if (Number.isNaN(dob.getTime())) return 0;
@@ -60,6 +86,10 @@ function ageLastBirthday(dateOfBirth: unknown): number {
   return Math.max(0, age);
 }
 
+function isParentRelationship(rel: string): boolean {
+  return PARENT_RELATIONSHIPS.has(rel);
+}
+
 export function extractLifeCoverSelections(data: CollectedData): LifeCoverSelections {
   const s = data.scalars;
   const members = Array.isArray(data.sections['funeral_family_members'])
@@ -68,6 +98,10 @@ export function extractLifeCoverSelections(data: CollectedData): LifeCoverSelect
   const beneficiaries = Array.isArray(data.sections['death_beneficiaries'])
     ? (data.sections['death_beneficiaries'] as Array<Record<string, unknown>>)
     : [];
+
+  const smokerRaw = s['rating_inputs.smoker_status'];
+  const smokerAnswered =
+    smokerRaw !== undefined && smokerRaw !== null && String(smokerRaw).trim() !== '';
 
   return {
     deathCover: num(s['death_cover.death_cover_amount']),
@@ -83,10 +117,20 @@ export function extractLifeCoverSelections(data: CollectedData): LifeCoverSelect
     funeralMainCover: num(s['funeral_main.cover_amount']),
     funeralMainAdb: truthy(s['funeral_main.add_accidental_death']),
     funeralMainAdbCover: num(s['funeral_main.accidental_death_cover_amount']),
-    smoker: truthy(s['rating_inputs.smoker_status']),
-    staffApplication: truthy(s['discounts.staff_application']),
-    staffNumber: String(s['discounts.staff_number'] ?? '').trim(),
+    smoker: truthy(smokerRaw),
+    smokerAnswered,
+    education: String(s['rating_inputs.education'] ?? '').trim(),
+    income: String(s['rating_inputs.income'] ?? '').trim(),
+    occupation: String(
+      s['life_assured.occupation'] ?? s['rating_inputs.occupation'] ?? ''
+    ).trim(),
+    digitalDiscount: truthy(s['discounts.digital_discount']),
+    commissionPercent: num(s['consultant.commission_percent']),
+    cessionApplicable: truthy(s['cession.cession_applicable']),
+    cessionInstitution: String(s['cession.cession_institution'] ?? '').trim(),
+    cessionReference: String(s['cession.cession_reference'] ?? '').trim(),
     bank: String(s['payment.bank'] ?? ''),
+    gender: String(s['life_assured.gender'] ?? '').trim().toUpperCase(),
     dob: String(s['life_assured.date_of_birth'] ?? ''),
     funeralFamilyMembers: members,
     deathBeneficiaries: beneficiaries,
@@ -103,6 +147,38 @@ export function countLivesAssured(sel: LifeCoverSelections): number {
   return 1 + sel.funeralFamilyMembers.length;
 }
 
+/**
+ * Aggregate cover checks for Life (N$3M) and Funeral across products (N$100k).
+ * existingLifeCover / existingFuneralCover are sums from other policies.
+ *
+ * Funeral aggregate (UID10924): MyCover Life funeral rider/main + MyCover Funeral BYO only.
+ * MyCover Funeral Fixed (R30k / Fixed Family) must NOT be included in existingFuneralCover.
+ */
+export function validateCoverOverMax(params: {
+  proposedLifeCover: number;
+  proposedFuneralCover: number;
+  existingLifeCover?: number;
+  existingFuneralCover?: number;
+}): ValidationFailure[] {
+  const failures: ValidationFailure[] = [];
+  const lifeTotal = (params.existingLifeCover ?? 0) + params.proposedLifeCover;
+  const funeralTotal = (params.existingFuneralCover ?? 0) + params.proposedFuneralCover;
+
+  if (lifeTotal > LIFE_COVER.DEATH_MAX) {
+    failures.push({
+      path: 'death_cover.death_cover_amount',
+      message: 'life_cover_exceeds_max_across_policies',
+    });
+  }
+  if (funeralTotal > LIFE_COVER.FUNERAL_ACROSS_PRODUCTS_MAX) {
+    failures.push({
+      path: 'funeral_main.cover_amount',
+      message: 'funeral_cover_exceeds_max_across_products',
+    });
+  }
+  return failures;
+}
+
 export function validateLifeCoverRules(data: CollectedData): ValidationFailure[] {
   const failures: ValidationFailure[] = [];
   const sel = extractLifeCoverSelections(data);
@@ -111,8 +187,23 @@ export function validateLifeCoverRules(data: CollectedData): ValidationFailure[]
   if (sel.dob && (age < LIFE_COVER.ENTRY_MIN || age > LIFE_COVER.DEATH_ENTRY_MAX)) {
     failures.push({
       path: 'life_assured.date_of_birth',
-      message: 'life_assured_must_be_18_to_64',
+      message: 'life_assured_must_be_18_to_63',
     });
+  }
+
+  if (!sel.smokerAnswered) {
+    failures.push({ path: 'rating_inputs.smoker_status', message: 'smoker_status_required' });
+  }
+  if (!sel.education) {
+    failures.push({ path: 'rating_inputs.education', message: 'education_required' });
+  }
+  if (!sel.income) {
+    failures.push({ path: 'rating_inputs.income', message: 'income_band_required' });
+  } else if (isIncomeBelowLifeCoverMinimum(sel.income)) {
+    failures.push({ path: 'rating_inputs.income', message: 'income_band_below_minimum' });
+  }
+  if (!sel.occupation) {
+    failures.push({ path: 'life_assured.occupation', message: 'occupation_required' });
   }
 
   if (sel.deathCover > 0 && (sel.deathCover < LIFE_COVER.DEATH_MIN || sel.deathCover > LIFE_COVER.DEATH_MAX)) {
@@ -184,27 +275,62 @@ export function validateLifeCoverRules(data: CollectedData): ValidationFailure[]
 
     const spouses = sel.funeralFamilyMembers.filter((m) => String(m.relationship ?? '').toLowerCase() === 'spouse');
     const children = sel.funeralFamilyMembers.filter((m) => String(m.relationship ?? '').toLowerCase() === 'child');
-    if (spouses.length > 1) {
+    const parents = sel.funeralFamilyMembers.filter((m) =>
+      isParentRelationship(String(m.relationship ?? '').toLowerCase())
+    );
+
+    if (spouses.length > LIFE_COVER.MAX_SPOUSES) {
       failures.push({ path: 'funeral_family_members', message: 'funeral_family_max_one_spouse' });
     }
-    if (children.length > 4) {
-      failures.push({ path: 'funeral_family_members', message: 'funeral_family_max_four_children' });
+    if (children.length > LIFE_COVER.MAX_CHILDREN) {
+      failures.push({ path: 'funeral_family_members', message: 'funeral_family_max_five_children' });
+    }
+    if (parents.length > LIFE_COVER.MAX_PARENTS) {
+      failures.push({ path: 'funeral_family_members', message: 'funeral_family_max_four_parents' });
     }
 
     for (let i = 0; i < sel.funeralFamilyMembers.length; i++) {
       const member = sel.funeralFamilyMembers[i]!;
       const memberAge = ageLastBirthday(member.date_of_birth);
       const rel = String(member.relationship ?? '').toLowerCase();
+      const memberGender = String(member.gender ?? '').trim().toUpperCase();
+
       if (rel === 'spouse' && (memberAge < LIFE_COVER.ENTRY_MIN || memberAge > LIFE_COVER.DEATH_ENTRY_MAX)) {
         failures.push({
           path: `funeral_family_members.${i}.date_of_birth`,
-          message: 'funeral_family_spouse_must_be_18_to_64',
+          message: 'funeral_family_spouse_must_be_18_to_63',
         });
       }
-      if (rel === 'child' && memberAge > LIFE_COVER.CHILD_ENTRY_MAX) {
+      if (rel === 'child' && memberAge >= LIFE_COVER.CHILD_ENTRY_MAX_EXCLUSIVE) {
         failures.push({
           path: `funeral_family_members.${i}.date_of_birth`,
-          message: 'funeral_family_child_must_be_18_or_younger',
+          message: 'funeral_family_child_must_be_under_18',
+        });
+      }
+      if (isParentRelationship(rel) && (memberAge < LIFE_COVER.ENTRY_MIN || memberAge > LIFE_COVER.PARENT_ENTRY_MAX)) {
+        failures.push({
+          path: `funeral_family_members.${i}.date_of_birth`,
+          message: 'funeral_family_parent_must_be_18_to_74',
+        });
+      }
+
+      // Relation / gender alignment (basic local checks)
+      if (rel === 'spouse' && sel.gender && memberGender && memberGender === sel.gender) {
+        failures.push({
+          path: `funeral_family_members.${i}.gender`,
+          message: 'funeral_family_spouse_gender_must_differ',
+        });
+      }
+      if (rel === 'father_in_law' && memberGender && memberGender !== 'M') {
+        failures.push({
+          path: `funeral_family_members.${i}.gender`,
+          message: 'funeral_family_relation_gender_mismatch',
+        });
+      }
+      if (rel === 'mother_in_law' && memberGender && memberGender !== 'F') {
+        failures.push({
+          path: `funeral_family_members.${i}.gender`,
+          message: 'funeral_family_relation_gender_mismatch',
         });
       }
     }
@@ -230,8 +356,16 @@ export function validateLifeCoverRules(data: CollectedData): ValidationFailure[]
     }
   }
 
-  if (sel.staffApplication && !sel.staffNumber) {
-    failures.push({ path: 'discounts.staff_number', message: 'staff_number_required' });
+  // Staff discount is not allowed on MyCover Life digital
+  if (truthy(data.scalars['discounts.staff_application'])) {
+    failures.push({ path: 'discounts.staff_application', message: 'staff_discount_not_allowed' });
+  }
+
+  if (sel.commissionPercent < 0 || sel.commissionPercent > 100) {
+    failures.push({
+      path: 'consultant.commission_percent',
+      message: 'commission_percent_must_be_0_to_100',
+    });
   }
 
   if (sel.deathBeneficiaries.length > 0) {
@@ -265,6 +399,8 @@ export function mockLifePremiumBreakdown(sel: LifeCoverSelections): {
   discountPercentage: number;
   adminFee: number;
   netPremium: number;
+  commissionPercent: number;
+  commissionPayable: boolean;
 } {
   const lines: Array<{ id: string; label: string; cover: number; premium: number }> = [];
   const ratePerThousand = (cover: number, rate: number) => Math.round((cover / 1000) * rate * 100) / 100;
@@ -322,11 +458,12 @@ export function mockLifePremiumBreakdown(sel: LifeCoverSelections): {
 
   const grossPremium = Math.round(lines.reduce((acc, l) => acc + l.premium, 0) * 100) / 100;
   let discountPct = 0;
-  if (sel.staffApplication && sel.staffNumber) discountPct += LIFE_COVER.STAFF_DISCOUNT;
-  if (sel.bank.toLowerCase() === 'nedbank') discountPct += LIFE_COVER.NEDBANK_DISCOUNT;
+  if (sel.digitalDiscount) discountPct += LIFE_COVER.DIGITAL_DISCOUNT;
+  if (sel.bank.toLowerCase().includes('nedbank')) discountPct += LIFE_COVER.NEDBANK_DISCOUNT;
   const discountAmount = Math.round(grossPremium * discountPct * 100) / 100;
   const adminFee = 0;
   const netPremium = Math.round((grossPremium - discountAmount + adminFee) * 100) / 100;
+  const commissionPercent = Math.min(100, Math.max(0, sel.commissionPercent || 0));
 
   return {
     lines,
@@ -335,5 +472,7 @@ export function mockLifePremiumBreakdown(sel: LifeCoverSelections): {
     discountPercentage: Math.round(discountPct * 10000) / 100,
     adminFee,
     netPremium,
+    commissionPercent,
+    commissionPayable: commissionPercent > 0,
   };
 }

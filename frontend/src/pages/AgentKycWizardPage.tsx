@@ -72,7 +72,48 @@ const steps = [
   'Residential Address',
   'Postal Address',
   'Employment Details',
+  'Health & Waiting Period',
   'Review & Submit'
+];
+
+type YesNoAnswer = 'yes' | 'no';
+
+interface LifeHealthScreeningData {
+  cancelledPreviousFuneralPolicy?: YesNoAnswer;
+  bpCholesterolDiabetes?: YesNoAnswer;
+  tbOrHiv?: YesNoAnswer;
+  declinedLifeMedical?: YesNoAnswer;
+  lungsLiverKidneysEpilepsy?: YesNoAnswer;
+  heartStrokeCancerParalysis?: YesNoAnswer;
+}
+
+const LIFE_HEALTH_QUESTIONS: Array<{ key: keyof LifeHealthScreeningData; label: string; helper?: string }> = [
+  {
+    key: 'cancelledPreviousFuneralPolicy',
+    label: 'Waiting Period Question for Policy Owner',
+    helper:
+      'To benefit from a reduced waiting period on your new funeral policy, please confirm if you or any member has cancelled a previous funeral policy in the last 31 days, and that you can provide us with proof of cancellation.',
+  },
+  {
+    key: 'bpCholesterolDiabetes',
+    label: 'Have you ever been advised by your doctor or nurse to take medicine for high blood pressure, high cholesterol, high sugar levels, or diabetes?',
+  },
+  {
+    key: 'tbOrHiv',
+    label: 'Have you ever had Tuberculosis (TB) or HIV/AIDS?',
+  },
+  {
+    key: 'declinedLifeMedical',
+    label: 'Has any other insurance company declined your application for life insurance due to medical reasons?',
+  },
+  {
+    key: 'lungsLiverKidneysEpilepsy',
+    label: 'Have you been advised by a doctor or nurse to take medicine for your lungs, liver, kidneys, or ongoing epileptic attacks?',
+  },
+  {
+    key: 'heartStrokeCancerParalysis',
+    label: 'Have you ever had heart problems, a stroke, cancer or paralysis?',
+  },
 ];
 
 interface Client {
@@ -329,6 +370,9 @@ export default function AgentKycWizardPage() {
     srcfundsOther: false,
     srcfundsOtherDescription: ''
   });
+
+  // Step 7: MyCover Life health / waiting-period screening
+  const [lifeHealthScreening, setLifeHealthScreening] = useState<LifeHealthScreeningData>({});
 
   // Step 6: Contact Details
   const [contactData, setContactData] = useState<ContactData>({
@@ -1401,6 +1445,14 @@ export default function AgentKycWizardPage() {
             ...(employmentData.srcfundsOtherDescription && { srcfundsOtherDescription: employmentData.srcfundsOtherDescription }),
           }
         }),
+        lifeHealthScreening: {
+          cancelledPreviousFuneralPolicy: lifeHealthScreening.cancelledPreviousFuneralPolicy!,
+          bpCholesterolDiabetes: lifeHealthScreening.bpCholesterolDiabetes!,
+          tbOrHiv: lifeHealthScreening.tbOrHiv!,
+          declinedLifeMedical: lifeHealthScreening.declinedLifeMedical!,
+          lungsLiverKidneysEpilepsy: lifeHealthScreening.lungsLiverKidneysEpilepsy!,
+          heartStrokeCancerParalysis: lifeHealthScreening.heartStrokeCancerParalysis!,
+        },
         // Contact details
         contact: {
           mobileCountryCode: contactData.mobileCountryCode,
@@ -1458,7 +1510,7 @@ export default function AgentKycWizardPage() {
         hasEmployment: hasEmploymentData
       });
       
-      setActiveStep(6); // Move to review/result step
+      setActiveStep(7); // Stay on review step showing success result
     } catch (err: any) {
       logger.error('AGENT_KYC_WIZARD', 'KYC submission failed', { error: err });
       
@@ -1628,7 +1680,14 @@ export default function AgentKycWizardPage() {
         setError('Please select a Designation that matches your occupation');
         return;
       }
-      setActiveStep(6); // Move to review
+      setActiveStep(6); // Move to health & waiting period
+    } else if (activeStep === 6) {
+      const missingHealth = LIFE_HEALTH_QUESTIONS.filter((q) => !lifeHealthScreening[q.key]);
+      if (missingHealth.length > 0) {
+        setError('Please answer all waiting-period and underwriting health questions');
+        return;
+      }
+      setActiveStep(7); // Move to review
     }
     
     // Scroll to top when moving to next step
@@ -1690,6 +1749,8 @@ export default function AgentKycWizardPage() {
           />
         );
       case 6:
+        return renderHealthScreeningForm();
+      case 7:
         return renderReviewAndSubmit();
       default:
         return null;
@@ -2700,7 +2761,72 @@ export default function AgentKycWizardPage() {
     );
   };
 
-  // Step 4: Review and Submit
+  // Step 7: Health & Waiting Period (MyCover Life gate)
+  const renderHealthScreeningForm = () => {
+    const anyYes = LIFE_HEALTH_QUESTIONS.some((q) => lifeHealthScreening[q.key] === 'yes');
+    return (
+      <Card
+        variant="outlined"
+        sx={{
+          border: '1px solid',
+          borderColor: 'divider',
+          borderRadius: 3,
+        }}
+      >
+        <CardContent sx={{ p: { xs: 2, sm: 4 } }}>
+          <Stack spacing={3}>
+            <Box>
+              <Typography variant="h6">MyCover Life — Waiting Period & Underwriting</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                Answer all questions. If any answer is Yes, this client can still be onboarded and use other products,
+                but MyCover Life will be unavailable.
+              </Typography>
+            </Box>
+
+            {anyYes && (
+              <Alert severity="warning">
+                One or more answers are Yes. MyCover Life will be restricted for this client after onboarding.
+              </Alert>
+            )}
+
+            {LIFE_HEALTH_QUESTIONS.map((q, index) => (
+              <FormControl key={q.key} component="fieldset" required fullWidth>
+                <FormLabel component="legend" sx={{ mb: 1, fontWeight: 600, color: 'text.primary' }}>
+                  {index === 0 ? q.label : `Underwriting — Insured Life 1`}
+                </FormLabel>
+                {index === 0 && q.helper && (
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                    {q.helper}
+                  </Typography>
+                )}
+                {index > 0 && (
+                  <Typography variant="body2" sx={{ mb: 1.5 }}>
+                    {q.label}
+                  </Typography>
+                )}
+                <RadioGroup
+                  row
+                  value={lifeHealthScreening[q.key] ?? ''}
+                  onChange={(e) =>
+                    setLifeHealthScreening((prev) => ({
+                      ...prev,
+                      [q.key]: e.target.value as YesNoAnswer,
+                    }))
+                  }
+                >
+                  <FormControlLabel value="yes" control={<Radio />} label="Yes" />
+                  <FormControlLabel value="no" control={<Radio />} label="No" />
+                </RadioGroup>
+                {index === 0 && <Divider sx={{ mt: 2 }} />}
+              </FormControl>
+            ))}
+          </Stack>
+        </CardContent>
+      </Card>
+    );
+  };
+
+  // Step 8: Review and Submit
   const renderReviewAndSubmit = () => {
     if (kycResult) {
       // Success screen
@@ -2934,6 +3060,32 @@ export default function AgentKycWizardPage() {
             )}
 
             <Divider />
+            <Typography variant="subtitle1" fontWeight={600}>Health & Waiting Period</Typography>
+            <Paper sx={{ p: 2, bgcolor: 'background.default' }}>
+              <Stack spacing={1}>
+                {LIFE_HEALTH_QUESTIONS.map((q) => (
+                  <Typography key={q.key} variant="body2">
+                    <strong>
+                      {q.key === 'cancelledPreviousFuneralPolicy'
+                        ? 'Waiting period (previous funeral policy):'
+                        : q.label}
+                    </strong>{' '}
+                    {lifeHealthScreening[q.key] === 'yes'
+                      ? 'Yes'
+                      : lifeHealthScreening[q.key] === 'no'
+                        ? 'No'
+                        : '—'}
+                  </Typography>
+                ))}
+                {LIFE_HEALTH_QUESTIONS.some((q) => lifeHealthScreening[q.key] === 'yes') && (
+                  <Alert severity="warning" sx={{ mt: 1 }}>
+                    MyCover Life will be restricted for this client based on these answers.
+                  </Alert>
+                )}
+              </Stack>
+            </Paper>
+
+            <Divider />
             <Typography variant="subtitle1" fontWeight={600}>Contact Details</Typography>
             <Paper sx={{ p: 2, bgcolor: 'background.default' }}>
               <Stack spacing={1}>
@@ -2959,7 +3111,7 @@ export default function AgentKycWizardPage() {
               <Button
                 variant="outlined"
                 size="large"
-                onClick={() => setActiveStep(5)}
+                onClick={() => setActiveStep(6)}
                 disabled={loading}
                 startIcon={<ArrowBack />}
                 sx={{
@@ -3095,7 +3247,7 @@ export default function AgentKycWizardPage() {
       </Box>
 
               {/* Navigation Footer — hidden when VerifyExistingClientStep is shown (it has its own actions) */}
-      {activeStep < 6 && !(activeStep === 1 && showVerificationStep) && (
+      {activeStep < 7 && !(activeStep === 1 && showVerificationStep) && (
                 <Box 
                   sx={{ 
                     p: { xs: 2, sm: 4 }, 
@@ -3137,7 +3289,7 @@ export default function AgentKycWizardPage() {
                         py: 1.5
                       }}
                     >
-                      {activeStep === 5 ? 'Continue to Review' : 'Next'}
+                      {activeStep === 6 ? 'Continue to Review' : 'Next'}
             </Button>
         </Stack>
                 </Box>

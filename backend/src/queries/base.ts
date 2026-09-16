@@ -4,17 +4,23 @@ import { AppDataSource } from '../config/typeorm.ops';
 export type SqlParams = Array<string | number | boolean | null | Date>;
 
 // SQL Server datetime2 columns arrive as strings like "2026-06-09T07:59:22.2800000"
-// (no timezone suffix). Without the Z the browser interprets them as local time,
-// showing timestamps 2 hours behind in UTC+2. We normalise every bare ISO datetime
-// string in raw query results to include the Z so consumers always get UTC-aware values.
-const ISO_DATETIME_NO_TZ = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
+// or "2026-06-09 07:59:22.2800000" (no timezone suffix). Without the Z the browser
+// interprets them as local time, showing timestamps 2 hours behind in UTC+2.
+// We normalise every bare datetime string (and Date objects) to UTC ISO with Z.
+const ISO_DATETIME_NO_TZ = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/;
+
+function toUtcIsoString(value: string): string {
+	const withT = value.includes('T') ? value : value.replace(' ', 'T');
+	if (withT.endsWith('Z') || /[+\-]\d{2}:\d{2}$/.test(withT)) return withT;
+	return `${withT}Z`;
+}
 
 function normalizeDatetimeStrings<T>(rows: T): T {
 	if (Array.isArray(rows)) {
 		return rows.map(normalizeDatetimeStrings) as unknown as T;
 	}
 	if (rows instanceof Date) {
-		return rows;
+		return rows.toISOString() as unknown as T;
 	}
 	if (Buffer.isBuffer(rows)) {
 		return rows;
@@ -22,8 +28,10 @@ function normalizeDatetimeStrings<T>(rows: T): T {
 	if (rows !== null && typeof rows === 'object') {
 		const normalized: Record<string, unknown> = {};
 		for (const [k, v] of Object.entries(rows as Record<string, unknown>)) {
-			if (typeof v === 'string' && ISO_DATETIME_NO_TZ.test(v) && !v.endsWith('Z') && !/[+\-]\d{2}:\d{2}$/.test(v)) {
-				normalized[k] = v + 'Z';
+			if (v instanceof Date) {
+				normalized[k] = v.toISOString();
+			} else if (typeof v === 'string' && ISO_DATETIME_NO_TZ.test(v) && !v.endsWith('Z') && !/[+\-]\d{2}:\d{2}$/.test(v)) {
+				normalized[k] = toUtcIsoString(v);
 			} else {
 				normalized[k] = normalizeDatetimeStrings(v);
 			}

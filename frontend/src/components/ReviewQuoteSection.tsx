@@ -283,6 +283,7 @@ export default function ReviewQuoteSection({
   const discountPct     = formData['review_quote.discount_percentage'];
   const adminFee        = formData['review_quote.admin_fee'];
   const totalPremium    = formData['review_quote.total_premium'];
+  const commissionPct   = formData['review_quote.commission_percent'] ?? formData['consultant.commission_percent'];
 
   const discountLabel = 'Discount';
 
@@ -499,6 +500,12 @@ export default function ReviewQuoteSection({
                   label="Policy fee"
                   value={formatCurrency(adminFee)}
                 />
+                {productKey === 'life_cover' && Number(commissionPct) > 0 && (
+                  <SummaryRow
+                    label="Commission"
+                    value={`${Number(commissionPct)}%`}
+                  />
+                )}
               </Stack>
 
               <Divider sx={{ my: 1.5 }} />

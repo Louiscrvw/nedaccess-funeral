@@ -15,6 +15,13 @@ export function isLifeCoverProduct(pk?: string): boolean {
   return pk === 'life_cover';
 }
 
+const COVER_OVER_MAX_SECTIONS = new Set([
+  'death_cover',
+  'funeral_main',
+  'funeral_family_cover',
+  'review_quote',
+]);
+
 interface UseLifeCoverApiOptions {
   productKey: string | undefined;
   applicationId: number | null;
@@ -44,7 +51,10 @@ export function useLifeCoverApi({
   const [lifeQuoteError, setLifeQuoteError] = useState<string | null>(null);
   const [lifeQuoteIsTimeout, setLifeQuoteIsTimeout] = useState(false);
   const [isPolicyIssuing, setIsPolicyIssuing] = useState(false);
+  const [coverOverMaxFailures, setCoverOverMaxFailures] = useState<Array<{ path: string; message: string }>>([]);
+  const [coverOverMaxChecking, setCoverOverMaxChecking] = useState(false);
   const fetchedRef = useRef<number | null>(null);
+  const coverCheckKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     const isOnReviewQuote = visibleSections[currentSectionIndex]?.key === 'review_quote';
@@ -55,6 +65,49 @@ export function useLifeCoverApi({
     }
   }, [currentSectionIndex, visibleSections, lifeQuoteError, lifeQuoteIsTimeout]);
 
+  const runCoverOverMaxCheck = useCallback(async (): Promise<boolean> => {
+    if (!active || !applicationId) return true;
+    setCoverOverMaxChecking(true);
+    try {
+      const { data } = await LifeApi.validateCoverOverMax(applicationId);
+      const failures = Array.isArray(data?.failures) ? data.failures : [];
+      setCoverOverMaxFailures(failures);
+      if (!data?.valid && failures.length > 0) {
+        const msg = failures
+          .map((f: { message: string }) => {
+            if (f.message === 'life_cover_exceeds_max_across_policies') {
+              return 'Combined Death cover across MyCover Life policies cannot exceed N$3,000,000.';
+            }
+            if (f.message === 'funeral_cover_exceeds_max_across_products') {
+              return 'Combined Funeral cover (Life funeral rider/main + Funeral BYO) cannot exceed N$100,000. Fixed funeral products are excluded from this limit.';
+            }
+            return f.message;
+          })
+          .join(' ');
+        showError('Cover limit exceeded', msg);
+        return false;
+      }
+      return true;
+    } catch (err: any) {
+      logger.warn('LIFE_API', 'Cover-over-max check failed', { error: err?.message });
+      // Non-blocking on transport errors — backend submit still re-validates rules.
+      return true;
+    } finally {
+      setCoverOverMaxChecking(false);
+    }
+  }, [active, applicationId, showError]);
+
+  // Fire when entering cover / review sections so agents see cross-policy limits early.
+  useEffect(() => {
+    if (!active || !applicationId) return;
+    const sectionKey = visibleSections[currentSectionIndex]?.key;
+    if (!sectionKey || !COVER_OVER_MAX_SECTIONS.has(sectionKey)) return;
+    const key = `${applicationId}|${sectionKey}`;
+    if (coverCheckKeyRef.current === key) return;
+    coverCheckKeyRef.current = key;
+    void runCoverOverMaxCheck();
+  }, [active, applicationId, currentSectionIndex, visibleSections, runCoverOverMaxCheck]);
+
   const runQuote = useCallback(() => {
     if (!active || !applicationId) return;
     setLifeQuoteLoading(true);
@@ -62,8 +115,17 @@ export function useLifeCoverApi({
     setLifeQuoteIsTimeout(false);
 
     (saveDraft ? saveDraft() : Promise.resolve())
-      .then(() => LifeApi.generateQuoteForApplication(applicationId))
-      .then(({ data }) => {
+      .then(() => runCoverOverMaxCheck())
+      .then((ok) => {
+        if (!ok) {
+          setLifeQuoteError('Cover amounts exceed the maximum allowed across existing policies.');
+          return null;
+        }
+        return LifeApi.generateQuoteForApplication(applicationId);
+      })
+      .then((resp) => {
+        if (!resp) return;
+        const { data } = resp;
         setLifeQuoteError(null);
         setLifeQuoteIsTimeout(false);
         if (onFieldChange) {
@@ -89,7 +151,7 @@ export function useLifeCoverApi({
         logger.warn('LIFE_API', 'Quote failed', { error: err?.message });
       })
       .finally(() => setLifeQuoteLoading(false));
-  }, [active, applicationId, onFieldChange, saveDraft]);
+  }, [active, applicationId, onFieldChange, saveDraft, runCoverOverMaxCheck]);
 
   useEffect(() => {
     if (!active || !applicationId) return;
@@ -138,5 +200,8 @@ export function useLifeCoverApi({
     retryQuote: runQuote,
     issueLifePolicy,
     isPolicyIssuing,
+    coverOverMaxFailures,
+    coverOverMaxChecking,
+    runCoverOverMaxCheck,
   };
 }

@@ -38,7 +38,7 @@ import AdminLayout from '../../components/AdminLayout';
 import { AdminApi, FormsApi, AdminIncomeVerificationApi, AdminInvoiceVerificationApi } from '../../lib/api';
 import type { ApplicationOcrSummary, WorkflowActionsResponse } from '../../lib/api';
 import type { FormJson } from '../../types/form';
-import { formatDateTimeDMY } from '../../lib/date';
+import { formatDateDMY, formatDateTimeDMY } from '../../lib/date';
 import logger from '../../lib/logger';
 import { OcrResultsPanel } from '../../components/OcrResultsPanel';
 import { canViewOcr } from '../../lib/permissions';
@@ -1380,7 +1380,7 @@ export function ApplicationReviewPage() {
                         <TableRow>
                           <TableCell sx={{ fontWeight: 600 }}>Date of Birth</TableCell>
                           <TableCell>
-                            {application?.date_of_birth ? formatDateTimeDMY(application.date_of_birth) : 'N/A'}
+                            {application?.date_of_birth ? formatDateDMY(application.date_of_birth) : 'N/A'}
                           </TableCell>
                         </TableRow>
                         <TableRow>

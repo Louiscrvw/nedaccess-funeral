@@ -28,7 +28,7 @@ import {
   Visibility as VisibilityIcon,
 } from '@mui/icons-material';
 import { AdminApi } from '../../lib/api';
-import { formatDateTimeDMY } from '../../lib/date';
+import { formatDateTimeDMY, parseDisplayDate } from '../../lib/date';
 
 const STATUS_COLORS: Record<string, 'default' | 'success' | 'error' | 'warning' | 'info'> = {
   SUCCESS: 'success',
@@ -40,7 +40,10 @@ const STATUS_COLORS: Record<string, 'default' | 'success' | 'error' | 'warning' 
 
 function durationLabel(started: string | null, finished: string | null): string {
   if (!started || !finished) return '—';
-  const ms = new Date(finished).getTime() - new Date(started).getTime();
+  const start = parseDisplayDate(started);
+  const end = parseDisplayDate(finished);
+  if (!start || !end) return '—';
+  const ms = end.getTime() - start.getTime();
   if (ms < 0) return '—';
   if (ms < 1000) return `${ms}ms`;
   if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;

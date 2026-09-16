@@ -23,6 +23,8 @@ export function getLifeLocalMock(
           discountPercentage: 0,
           adminFee: 0,
           netPremium: 0,
+          commissionPercent: 0,
+          commissionPayable: false,
         };
     const trackingId = `LIFE-LOCAL-${Date.now()}`;
     return {
@@ -33,6 +35,8 @@ export function getLifeLocalMock(
       discountAmount: breakdown.discountAmount,
       discountPercentage: breakdown.discountPercentage,
       adminFee: breakdown.adminFee,
+      commissionPercent: breakdown.commissionPercent,
+      commissionPayable: breakdown.commissionPayable,
       coverages: breakdown.lines.map((l) => ({
         id: l.id,
         label: l.label,

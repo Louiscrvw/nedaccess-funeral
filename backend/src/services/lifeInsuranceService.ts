@@ -18,6 +18,8 @@ export type LifeQuoteResult = {
   discountAmount: number;
   discountPercentage: number;
   adminFee: number;
+  commissionPercent: number;
+  commissionPayable: boolean;
   coverages: Array<{ id: string; label: string; currentAmt: number; modalPremAmt: number }>;
   live: boolean;
 };
@@ -95,6 +97,8 @@ class LifeInsuranceService {
         discountAmount: mock.discountAmount,
         discountPercentage: mock.discountPercentage,
         adminFee: mock.adminFee,
+        commissionPercent: Number((mock as any).commissionPercent ?? selections.commissionPercent ?? 0),
+        commissionPayable: Boolean((mock as any).commissionPayable ?? Number((mock as any).commissionPercent ?? 0) > 0),
         coverages: mock.coverages ?? [],
         live: false,
       };
@@ -162,6 +166,8 @@ class LifeInsuranceService {
         discountAmount: 0,
         discountPercentage: 0,
         adminFee: 0,
+        commissionPercent: 0,
+        commissionPayable: false,
         coverages: [],
         live: true,
       };
@@ -177,6 +183,11 @@ class LifeInsuranceService {
       discountAmount: Number(raw?.discountAmount ?? mockFallback.discountAmount),
       discountPercentage: Number(raw?.discountPercentage ?? mockFallback.discountPercentage),
       adminFee: Number(raw?.adminFee ?? mockFallback.adminFee),
+      commissionPercent: Number(raw?.commissionPercent ?? mockFallback.commissionPercent ?? sel.commissionPercent ?? 0),
+      commissionPayable: Boolean(
+        raw?.commissionPayable ??
+          Number(raw?.commissionPercent ?? mockFallback.commissionPercent ?? sel.commissionPercent ?? 0) > 0
+      ),
       coverages: Array.isArray(raw?.coverages) ? raw.coverages : mockFallback.coverages,
       live: true,
     };

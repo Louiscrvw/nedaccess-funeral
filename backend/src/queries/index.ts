@@ -14,6 +14,7 @@ export * as kycSessions from './kycSessions';
 export * as kycDocuments from './kycDocuments';
 export * as kycReviews from './kycReviews';
 export * as identities from './identities';
+export * as clientLifeHealthScreening from './clientLifeHealthScreening';
 export * as dropdownValues from './dropdownValues';
 export * as dropdownCategories from './dropdownCategories';
 export * as signatureTemplates from './signatureTemplates';

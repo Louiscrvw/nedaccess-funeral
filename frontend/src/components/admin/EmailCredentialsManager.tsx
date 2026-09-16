@@ -35,7 +35,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminApi } from '../../lib/api';
 import { formatDistanceToNow } from 'date-fns';
-import { formatDateTimeDMY } from '../../lib/date';
+import { formatDateTimeDMY, parseDisplayDate } from '../../lib/date';
 
 interface EmailCredential {
   name: string;
@@ -243,7 +243,12 @@ export default function EmailCredentialsManager() {
                         {cred.validated_at ? (
                           <Tooltip title={formatDateTimeDMY(cred.validated_at)}>
                             <Typography variant="body2" color="text.secondary">
-                              {formatDistanceToNow(new Date(cred.validated_at), { addSuffix: true })}
+                              {(() => {
+                                const parsed = parseDisplayDate(cred.validated_at);
+                                return parsed
+                                  ? formatDistanceToNow(parsed, { addSuffix: true })
+                                  : 'Invalid date';
+                              })()}
                             </Typography>
                           </Tooltip>
                         ) : (

@@ -26,9 +26,16 @@ export type LifeQuotePayload = {
     };
   };
   discounts: {
-    staff: boolean;
-    staffNumber: string;
+    digital: boolean;
     nedbankAccountHolder: boolean;
+  };
+  commission: {
+    percent: number;
+  };
+  cession?: {
+    applicable: boolean;
+    institution?: string;
+    reference?: string;
   };
   underwriting: Record<string, unknown>;
 };
@@ -66,14 +73,16 @@ export async function buildLifeGenerateQuotePayload(params: {
       smoker: sel.smoker,
       income: s['rating_inputs.income'],
       education: s['rating_inputs.education'],
-      occupation: s['rating_inputs.occupation'],
+      occupation: s['life_assured.occupation'] ?? s['rating_inputs.occupation'],
       distributionChannel: params.distributionChannelCode,
     },
     covers,
     discounts: {
-      staff: sel.staffApplication,
-      staffNumber: sel.staffNumber,
-      nedbankAccountHolder: sel.bank.toLowerCase() === 'nedbank',
+      digital: sel.digitalDiscount,
+      nedbankAccountHolder: sel.bank.toLowerCase().includes('nedbank'),
+    },
+    commission: {
+      percent: Math.min(100, Math.max(0, sel.commissionPercent || 0)),
     },
     underwriting: {
       heart_condition: s['underwriting.heart_condition'] ?? null,
@@ -83,6 +92,14 @@ export async function buildLifeGenerateQuotePayload(params: {
       planned_doctor_visit: s['underwriting.planned_doctor_visit'] ?? null,
     },
   };
+
+  if (sel.cessionApplicable) {
+    payload.cession = {
+      applicable: true,
+      institution: sel.cessionInstitution || undefined,
+      reference: sel.cessionReference || undefined,
+    };
+  }
 
   return { payload, selections: sel };
 }

@@ -122,6 +122,206 @@ export interface ValidationError {
   sectionKey: string;    // Section key for navigation
 }
 
+const CREDIT_INCOME_PRODUCTS = new Set(['personal_loan', 'overdraft']);
+const CREDIT_NET_INCOME_KEYS = [
+  'income.gross_monthly_salary',
+  'income.permanent_allowances',
+  'income.pension_or_retirement_annuities',
+  'income.disability_grant',
+  'income.overtime_and_non_recurring_income',
+  'income.commission_six_months_average',
+  'income.maintenance',
+];
+/** All user-entered income amounts (defaults to 0; at least one must be > 0). */
+const CREDIT_INCOME_AMOUNT_KEYS = [
+  ...CREDIT_NET_INCOME_KEYS,
+  'income.thirteenth_cheque_bonus',
+  'income.rental_income',
+  'income.other_income',
+];
+const CREDIT_PAYSLIP_DEDUCTION_KEYS = [
+  'payslip.taxation',
+  'payslip.union_fees',
+  'payslip.pension_provident',
+  'payslip.medical_aid',
+  'payslip.assurance',
+  'payslip.payslip_admin_orders',
+  'payslip.garnishee_orders',
+  'payslip.other_deductions',
+  'payslip.housing_deductions',
+  'payslip.vehicle_deductions',
+  'payslip.non_current_month_deductions',
+];
+const CREDIT_PAYSLIP_COVERED_EMPLOYMENT = new Set([
+  'Permanent Employee',
+  'Fixed Term',
+  'Contractor',
+]);
+
+function numericFormValue(formData: Record<string, any>, key: string): number {
+  const value = Number(formData[key] ?? 0);
+  return Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * Personal Loan and Overdraft submit/step validation. The calculated amount
+ * mirrors useNetSalaryCalculation and deliberately excludes rental income,
+ * other income and the 13th cheque from payslip net salary.
+ */
+export function validateCreditIncomeRules(
+  productKey: string | undefined,
+  formData: Record<string, any>,
+  sectionKey?: string
+): ValidationError[] {
+  if (!productKey || !CREDIT_INCOME_PRODUCTS.has(productKey)) return [];
+  if (sectionKey && sectionKey !== 'income' && sectionKey !== 'payslip') return [];
+
+  const errors: ValidationError[] = [];
+  const incomeType = String(formData['income.income_type'] ?? '').toLowerCase();
+  const employmentType = String(formData['employment.employment_type'] ?? '');
+  const grossIncome = numericFormValue(formData, 'income.gross_monthly_salary');
+  const commissionAverage = numericFormValue(formData, 'income.commission_six_months_average');
+  const storedNetSalary = numericFormValue(formData, 'income.net_salary');
+  const totalPayslipDeductions = CREDIT_PAYSLIP_DEDUCTION_KEYS.reduce(
+    (sum, key) => sum + numericFormValue(formData, key),
+    0
+  );
+  const calculatedNetSalary =
+    CREDIT_NET_INCOME_KEYS.reduce((sum, key) => sum + numericFormValue(formData, key), 0) -
+    totalPayslipDeductions;
+  const payslipVisible =
+    incomeType === 'salary' || CREDIT_PAYSLIP_COVERED_EMPLOYMENT.has(employmentType);
+  const monthlyDriver =
+    incomeType === 'commission' ? commissionAverage : grossIncome;
+  const sectionTitle = sectionKey === 'payslip' ? 'Payslip Details' : 'Income';
+  const add = (path: string, label: string, message: string, errorSectionKey?: string) => {
+    errors.push({
+      path,
+      label,
+      message,
+      sectionTitle: errorSectionKey === 'payslip' ? 'Payslip Details' : sectionTitle,
+      sectionKey: errorSectionKey || sectionKey || 'income',
+    });
+  };
+
+  if (sectionKey !== 'payslip') {
+    const hasPositiveIncomeAmount = CREDIT_INCOME_AMOUNT_KEYS.some(
+      (key) => numericFormValue(formData, key) > 0
+    );
+    if (!hasPositiveIncomeAmount) {
+      add(
+        'income.gross_monthly_salary',
+        'Income amounts',
+        'At least one income amount must be greater than 0'
+      );
+    }
+    if (incomeType === 'salary' && grossIncome <= 0) {
+      add(
+        'income.gross_monthly_salary',
+        'Gross Monthly Salary',
+        'Gross monthly salary must be greater than 0'
+      );
+    }
+    if (incomeType === 'commission' && commissionAverage <= 0) {
+      add(
+        'income.commission_six_months_average',
+        'Commission (6-month average)',
+        'Commission 6-month average must be greater than 0'
+      );
+    }
+    if (monthlyDriver > 0 && monthlyDriver < 5000) {
+      if (incomeType === 'commission') {
+        add(
+          'income.commission_six_months_average',
+          'Commission (6-month average)',
+          'Minimum monthly income of N$5,000 is required'
+        );
+      } else if (incomeType === 'salary' || grossIncome > 0) {
+        add(
+          'income.gross_monthly_salary',
+          'Gross Monthly Salary',
+          'Minimum monthly income of N$5,000 is required'
+        );
+      }
+    }
+  }
+
+  // Payslip deductions are entered on Payslip Details — do not block Income Next.
+  if (sectionKey !== 'income' && payslipVisible && totalPayslipDeductions <= 0) {
+    add(
+      'payslip.taxation',
+      'Payslip Details',
+      'At least one payslip deduction must be greater than 0'
+    );
+  }
+
+  // Net depends on payslip deductions — do not block Income Next before Payslip.
+  if (sectionKey !== 'income') {
+    if (storedNetSalary <= 0 || calculatedNetSalary <= 0) {
+      add(
+        'income.net_salary',
+        'Net Salary',
+        'Net salary must be greater than 0 after deductions'
+      );
+    }
+  }
+
+  return errors;
+}
+
+/**
+ * Nedbank Namibia Personal Loan product limits for Loan Details.
+ * Amount N$5,000–N$250,000, term 12–60 months.
+ * Min income is enforced in validateCreditIncomeRules for PL and Overdraft.
+ */
+export function validatePersonalLoanProductRules(
+  productKey: string | undefined,
+  formData: Record<string, any>,
+  sectionKey?: string
+): ValidationError[] {
+  if (productKey !== 'personal_loan') return [];
+  if (sectionKey && sectionKey !== 'loan_details') {
+    return [];
+  }
+
+  const errors: ValidationError[] = [];
+  const loanAmount = numericFormValue(formData, 'loan_details.loan_amount');
+  const loanTerm = numericFormValue(formData, 'loan_details.loan_term_in_months');
+
+  const add = (
+    path: string,
+    label: string,
+    message: string,
+    errorSectionKey: string,
+    sectionTitle: string
+  ) => {
+    errors.push({ path, label, message, sectionTitle, sectionKey: errorSectionKey });
+  };
+
+  if (!sectionKey || sectionKey === 'loan_details') {
+    if (loanAmount > 0 && (loanAmount < 5000 || loanAmount > 250000)) {
+      add(
+        'loan_details.loan_amount',
+        'Loan Amount',
+        'Loan amount must be between N$5,000 and N$250,000',
+        'loan_details',
+        'Loan Details'
+      );
+    }
+    if (loanTerm > 0 && (loanTerm < 12 || loanTerm > 60)) {
+      add(
+        'loan_details.loan_term_in_months',
+        'Term',
+        'Loan term must be between 12 and 60 months',
+        'loan_details',
+        'Loan Details'
+      );
+    }
+  }
+
+  return errors;
+}
+
 /**
  * Check if a field value is empty
  */
@@ -150,6 +350,21 @@ function validateField(
   const required = isFieldRequired(field, formData);
   const fieldPath = `${sectionKey}.${field.key}`;
   const value = getFieldValue(formData, fieldPath) ?? getFieldValue(formData, field.key);
+  const label = field.label || field.key;
+
+  // Required booleans (consent toggles with *) must be explicitly switched on
+  if (field.type === 'boolean') {
+    if (required && value !== true) {
+      return {
+        path: fieldPath,
+        label,
+        message: `${label} is required`,
+        sectionTitle,
+        sectionKey,
+      };
+    }
+    return null;
+  }
 
   // Optional empty fields are valid, but populated optional fields must still
   // satisfy their configured constraints.
@@ -157,8 +372,8 @@ function validateField(
     return required
       ? {
           path: fieldPath,
-          label: field.label || field.key,
-          message: `${field.label || field.key} is required`,
+          label,
+          message: `${label} is required`,
           sectionTitle,
           sectionKey,
         }
@@ -177,32 +392,40 @@ function validateField(
   if (field.type === 'numeric') {
     const numericValue = typeof value === 'number' ? value : Number(value);
     if (!Number.isFinite(numericValue)) {
-      message = `${field.label} must be a valid number`;
+      message = `${label} must be a valid number`;
     } else if (constrainedField.min !== undefined && numericValue < constrainedField.min) {
-      message = `${field.label} must be at least ${constrainedField.min.toLocaleString()}`;
+      message = `${label} must be at least ${constrainedField.min.toLocaleString()}`;
     } else if (constrainedField.max !== undefined && numericValue > constrainedField.max) {
-      message = `${field.label} must not exceed ${constrainedField.max.toLocaleString()}`;
+      message = `${label} must not exceed ${constrainedField.max.toLocaleString()}`;
     }
   } else if (typeof value === 'string') {
-    if (constrainedField.minLength !== undefined && value.length < constrainedField.minLength) {
-      message = `${field.label} must be at least ${constrainedField.minLength} characters`;
-    } else if (constrainedField.maxLength !== undefined && value.length > constrainedField.maxLength) {
-      message = `${field.label} must not exceed ${constrainedField.maxLength} characters`;
+    const trimmed = value.trim();
+    if (constrainedField.minLength !== undefined && trimmed.length < constrainedField.minLength) {
+      message = `${label} must be at least ${constrainedField.minLength} characters`;
+    } else if (constrainedField.maxLength !== undefined && trimmed.length > constrainedField.maxLength) {
+      message = `${label} must not exceed ${constrainedField.maxLength} characters`;
     } else if (constrainedField.pattern) {
       try {
-        if (!new RegExp(constrainedField.pattern).test(value)) {
-          message = `${field.label} has an invalid format`;
+        if (!new RegExp(constrainedField.pattern).test(trimmed)) {
+          message = formatPatternError(field, label);
         }
       } catch {
         // Invalid schema regexes are a configuration issue, not a user error.
       }
+    }
+
+    // Hard rules even if schema pattern is missing/stale in the client cache
+    if (!message && isWorkContactNumberField(field) && !/^[0-9]{10}$/.test(trimmed)) {
+      message = `${label} must be exactly 10 digits`;
+    } else if (!message && isEmailField(field) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      message = `${label} must be a valid email address that includes @`;
     }
   }
 
   if (message) {
     return {
       path: fieldPath,
-      label: field.label || field.key,
+      label,
       message,
       sectionTitle,
       sectionKey,
@@ -210,6 +433,31 @@ function validateField(
   }
 
   return null;
+}
+
+function isEmailField(field: FieldBase): boolean {
+  const key = (field.key || '').toLowerCase();
+  const label = (field.label || '').toLowerCase();
+  return key.includes('email') || label.includes('email');
+}
+
+function isWorkContactNumberField(field: FieldBase): boolean {
+  const key = (field.key || '').toLowerCase();
+  return key === 'work_contact_number' || key.endsWith('.work_contact_number');
+}
+
+function formatPatternError(field: FieldBase, label: string): string {
+  if (isEmailField(field)) {
+    return `${label} must be a valid email address that includes @`;
+  }
+  if (isWorkContactNumberField(field)) {
+    return `${label} must be exactly 10 digits`;
+  }
+  const pattern = (field as FieldBase & { pattern?: string }).pattern || '';
+  if (pattern.includes('{10}') || pattern.includes('[0-9]{10}')) {
+    return `${label} must be exactly 10 digits`;
+  }
+  return `${label} has an invalid format`;
 }
 
 /**
@@ -253,13 +501,27 @@ function validateRepeaterSection(
 
       const required = isFieldRequired(field, item);
       const value = item[field.key];
+      const label = field.label || field.key;
+
+      if (field.type === 'boolean') {
+        if (required && value !== true) {
+          errors.push({
+            path: `${section.key}.${field.key}`,
+            label,
+            message: `${label} is required in ${section.itemLabel || 'item'} #${index + 1}`,
+            sectionTitle: section.title,
+            sectionKey: section.key,
+          });
+        }
+        return;
+      }
 
       if (isFieldEmpty(value)) {
         if (required) {
           errors.push({
             path: `${section.key}.${field.key}`, // Don't include index in user-facing path
-            label: field.label || field.key,
-            message: `${field.label || field.key} is required in ${section.itemLabel || 'item'} #${index + 1}`,
+            label,
+            message: `${label} is required in ${section.itemLabel || 'item'} #${index + 1}`,
             sectionTitle: section.title,
             sectionKey: section.key,
           });
@@ -272,29 +534,43 @@ function validateRepeaterSection(
         max?: number;
         minLength?: number;
         maxLength?: number;
+        pattern?: string;
       };
       let constraintMessage: string | null = null;
       if (field.type === 'numeric') {
         const numericValue = Number(value);
         if (!Number.isFinite(numericValue)) {
-          constraintMessage = `${field.label} must be a valid number`;
+          constraintMessage = `${label} must be a valid number`;
         } else if (constrainedField.min !== undefined && numericValue < constrainedField.min) {
-          constraintMessage = `${field.label} must be at least ${constrainedField.min.toLocaleString()}`;
+          constraintMessage = `${label} must be at least ${constrainedField.min.toLocaleString()}`;
         } else if (constrainedField.max !== undefined && numericValue > constrainedField.max) {
-          constraintMessage = `${field.label} must not exceed ${constrainedField.max.toLocaleString()}`;
+          constraintMessage = `${label} must not exceed ${constrainedField.max.toLocaleString()}`;
         }
       } else if (typeof value === 'string') {
-        if (constrainedField.minLength !== undefined && value.length < constrainedField.minLength) {
-          constraintMessage = `${field.label} must be at least ${constrainedField.minLength} characters`;
-        } else if (constrainedField.maxLength !== undefined && value.length > constrainedField.maxLength) {
-          constraintMessage = `${field.label} must not exceed ${constrainedField.maxLength} characters`;
+        const trimmed = value.trim();
+        if (constrainedField.minLength !== undefined && trimmed.length < constrainedField.minLength) {
+          constraintMessage = `${label} must be at least ${constrainedField.minLength} characters`;
+        } else if (constrainedField.maxLength !== undefined && trimmed.length > constrainedField.maxLength) {
+          constraintMessage = `${label} must not exceed ${constrainedField.maxLength} characters`;
+        } else if (constrainedField.pattern) {
+          try {
+            if (!new RegExp(constrainedField.pattern).test(trimmed)) {
+              constraintMessage = formatPatternError(field, label);
+            }
+          } catch {
+            // Invalid schema regexes are a configuration issue, not a user error.
+          }
+        } else if (isEmailField(field) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+          constraintMessage = `${label} must be a valid email address that includes @`;
+        } else if (isWorkContactNumberField(field) && !/^[0-9]{10}$/.test(trimmed)) {
+          constraintMessage = `${label} must be exactly 10 digits`;
         }
       }
 
       if (constraintMessage) {
         errors.push({
           path: `${section.key}.${field.key}`,
-          label: field.label || field.key,
+          label,
           message: `${constraintMessage} in ${section.itemLabel || 'item'} #${index + 1}`,
           sectionTitle: section.title,
           sectionKey: section.key,
@@ -334,8 +610,30 @@ function validateLifeCoverSectionRules(
 
   if (sectionKey === 'life_assured') {
     const age = ageLastBirthday(formData['life_assured.date_of_birth']);
-    if (age !== null && (age < 18 || age > 64)) {
-      add('life_assured.date_of_birth', 'Date of birth', 'Life assured must be between 18 and 64 years old');
+    if (age !== null && (age < 18 || age > 63)) {
+      add('life_assured.date_of_birth', 'Date of birth', 'Life assured must be between 18 and 63 years old');
+    }
+    if (!String(formData['life_assured.occupation'] ?? '').trim()) {
+      add('life_assured.occupation', 'Occupation', 'Occupation is required');
+    }
+  }
+
+  if (sectionKey === 'rating_inputs') {
+    if (!String(formData['rating_inputs.smoker_status'] ?? '').trim()) {
+      add('rating_inputs.smoker_status', 'Are you a smoker?', 'Smoker status is required');
+    }
+    if (!String(formData['rating_inputs.education'] ?? '').trim()) {
+      add('rating_inputs.education', 'Highest education level', 'Education is required');
+    }
+    const incomeBand = String(formData['rating_inputs.income'] ?? '').trim();
+    if (!incomeBand) {
+      add('rating_inputs.income', 'Monthly income band', 'Income band is required');
+    } else if (incomeBand === 'under_6000' || incomeBand === '0_5999') {
+      add(
+        'rating_inputs.income',
+        'Monthly income band',
+        'Monthly income must be at least N$6,000 to apply for MyCover Life. Please select a higher income band. You may return after 30 days with a higher income band.'
+      );
     }
   }
 
@@ -371,6 +669,15 @@ function validateLifeCoverSectionRules(
         'Funeral cannot be selected as both a Death rider and a main cover'
       );
     }
+
+    const funeralRider = number('death_cover.funeral_rider_cover_amount');
+    if (enabled('death_cover.add_funeral_rider') && funeralRider > 0 && (funeralRider < 5000 || funeralRider > 75000)) {
+      add(
+        'death_cover.funeral_rider_cover_amount',
+        'Funeral rider cover amount',
+        'Funeral cover must be between N$5,000 and N$75,000'
+      );
+    }
   }
 
   if (sectionKey === 'funeral_main') {
@@ -392,28 +699,47 @@ function validateLifeCoverSectionRules(
         'Accidental Death cover cannot exceed the Funeral main cover'
       );
     }
+    if (enabled('funeral_main.include_funeral_main') && mainCover > 0 && (mainCover < 5000 || mainCover > 75000)) {
+      add(
+        'funeral_main.cover_amount',
+        'Funeral main cover amount',
+        'Funeral cover must be between N$5,000 and N$75,000'
+      );
+    }
   }
 
   if (sectionKey === 'funeral_family_members') {
     const members = Array.isArray(formData.funeral_family_members) ? formData.funeral_family_members : [];
     const relationships = members.map((member: any) => String(member?.relationship ?? '').toLowerCase());
+    const parentRels = new Set(['parent', 'father_in_law', 'mother_in_law', 'father', 'mother']);
     if (relationships.filter((relationship: string) => relationship === 'spouse').length > 1) {
       add('funeral_family_members', 'Funeral family members', 'Only one spouse may be added');
     }
-    if (relationships.filter((relationship: string) => relationship === 'child').length > 4) {
-      add('funeral_family_members', 'Funeral family members', 'No more than four children may be added');
+    if (relationships.filter((relationship: string) => relationship === 'child').length > 5) {
+      add('funeral_family_members', 'Funeral family members', 'No more than five children may be added');
+    }
+    if (relationships.filter((relationship: string) => parentRels.has(relationship)).length > 4) {
+      add('funeral_family_members', 'Funeral family members', 'No more than four parents may be added');
     }
     if (members.length + 1 > 10) {
       add('funeral_family_members', 'Funeral family members', 'A policy may cover no more than ten lives');
     }
+    const mainGender = String(formData['life_assured.gender'] ?? '').trim().toUpperCase();
     members.forEach((member: any, index: number) => {
       const relationship = String(member?.relationship ?? '').toLowerCase();
       const age = ageLastBirthday(member?.date_of_birth);
-      if (relationship === 'spouse' && age !== null && (age < 18 || age > 64)) {
-        add('funeral_family_members', 'Funeral family members', `Spouse #${index + 1} must be between 18 and 64 years old`);
+      const memberGender = String(member?.gender ?? '').trim().toUpperCase();
+      if (relationship === 'spouse' && age !== null && (age < 18 || age > 63)) {
+        add('funeral_family_members', 'Funeral family members', `Spouse #${index + 1} must be between 18 and 63 years old`);
       }
-      if (relationship === 'child' && age !== null && age > 18) {
-        add('funeral_family_members', 'Funeral family members', `Child #${index + 1} must be 18 years old or younger`);
+      if (relationship === 'child' && age !== null && age >= 18) {
+        add('funeral_family_members', 'Funeral family members', `Child #${index + 1} must be under 18 years old at onboarding`);
+      }
+      if (parentRels.has(relationship) && age !== null && (age < 18 || age > 74)) {
+        add('funeral_family_members', 'Funeral family members', `Parent #${index + 1} must be between 18 and 74 years old`);
+      }
+      if (relationship === 'spouse' && mainGender && memberGender && memberGender === mainGender) {
+        add('funeral_family_members', 'Funeral family members', `Spouse #${index + 1} gender must differ from the life assured`);
       }
     });
   }
@@ -425,6 +751,13 @@ function validateLifeCoverSectionRules(
       : enabled('funeral_main.include_funeral_main')
         ? number('funeral_main.cover_amount')
         : number('death_cover.death_cover_amount');
+    if (familyCover > 0 && (familyCover < 5000 || familyCover > 75000)) {
+      add(
+        'funeral_family_cover.cover_amount',
+        'Funeral Family cover amount',
+        'Funeral Family cover must be between N$5,000 and N$75,000'
+      );
+    }
     if (parentCover > 0 && familyCover > parentCover) {
       add(
         'funeral_family_cover.cover_amount',
@@ -435,8 +768,13 @@ function validateLifeCoverSectionRules(
   }
 
   if (sectionKey === 'discounts' && enabled('discounts.staff_application')) {
-    if (!String(formData['discounts.staff_number'] ?? '').trim()) {
-      add('discounts.staff_number', 'Staff number', 'Staff number is required for a staff application');
+    add('discounts.staff_application', 'Staff application', 'Staff discount is not available on MyCover Life');
+  }
+
+  if (sectionKey === 'consultant') {
+    const commission = number('consultant.commission_percent');
+    if (formData['consultant.commission_percent'] !== undefined && formData['consultant.commission_percent'] !== '' && (commission < 0 || commission > 100)) {
+      add('consultant.commission_percent', 'Commission percentage', 'Commission must be between 0 and 100');
     }
   }
 
@@ -494,6 +832,8 @@ export function validateFormSection(
   if (formDefinition.productKey === 'life_cover') {
     errors.push(...validateLifeCoverSectionRules(sectionKey, formData, section.title));
   }
+  errors.push(...validateCreditIncomeRules(formDefinition.productKey, formData, sectionKey));
+  errors.push(...validatePersonalLoanProductRules(formDefinition.productKey, formData, sectionKey));
 
   const seen = new Set<string>();
   return errors.filter((error) => {
@@ -600,7 +940,16 @@ export function validateFormSubmission(
     }
   }
 
-  return errors;
+  errors.push(...validateCreditIncomeRules(formDefinition.productKey, formData));
+  errors.push(...validatePersonalLoanProductRules(formDefinition.productKey, formData));
+
+  const seen = new Set<string>();
+  return errors.filter((error) => {
+    const key = `${error.path}:${error.message}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**
@@ -706,46 +1055,14 @@ export class FormValidationEngine {
     formData: Record<string, any>,
     userRoles?: string[]
   ): string | null {
-    // Check if field is visible
-    if (!isFieldVisible(field, formData, userRoles)) {
-      return null; // Not visible = not validated
-    }
-
-    // Check if field is required
-    if (!isFieldRequired(field, formData)) {
-      return null; // Not required = not validated
-    }
-
-    // Boolean toggle fields: undefined means the switch was never clicked (= off = false).
-    // Never block on this.
-    if (field.type === 'boolean' && (value === undefined || value === null)) {
-      return null;
-    }
-
-    // Check if value is empty
-    if (isFieldEmpty(value)) {
-      return `${field.label || field.key} is required`;
-    }
-
-    // Field-specific validation can be added here
-    // (e.g., min/max for numeric, pattern for text, etc.)
-    const fieldWithConstraints = field as any;
-
-    // Numeric min/max validation
-    if (field.type === 'numeric' && value !== null && value !== undefined && value !== '') {
-      const numValue = typeof value === 'string' ? parseFloat(value) : value;
-      
-      if (!isNaN(numValue)) {
-        if (fieldWithConstraints.min !== undefined && numValue < fieldWithConstraints.min) {
-          return `${field.label} must be at least ${fieldWithConstraints.min}`;
-        }
-        if (fieldWithConstraints.max !== undefined && numValue > fieldWithConstraints.max) {
-          return `${field.label} must not exceed ${fieldWithConstraints.max}`;
-        }
-      }
-    }
-
-    return null;
+    // Prefer the shared section-aware validator so required/format rules stay in sync.
+    // Temporarily inject the value under field.key for getFieldValue lookups.
+    const dataWithValue = {
+      ...formData,
+      [field.key]: value,
+    };
+    const error = validateField(field, dataWithValue, '', '', userRoles);
+    return error?.message ?? null;
   }
 
   /**

@@ -235,9 +235,18 @@ export function extractSchemaDefaults(formSections: BaseSection[]): Record<strin
       section.fields.forEach((field: any) => {
         const formFieldName = `${section.key}.${field.key}`;
         
-        // Apply default value if defined in schema
+        // Apply default value if defined in schema.
+        // Skip numeric 0 defaults except Income/Payslip — those tabs intentionally
+        // start at 0 and enforce "at least one field > 0" in validateCreditIncomeRules.
         if (field.defaultValue !== undefined) {
-          defaults[formFieldName] = field.defaultValue;
+          const isNumericZeroDefault =
+            (field.type === 'numeric' || typeof field.defaultValue === 'number') &&
+            field.defaultValue === 0;
+          const allowZeroDefault =
+            section.key === 'income' || section.key === 'payslip';
+          if (!isNumericZeroDefault || allowZeroDefault) {
+            defaults[formFieldName] = field.defaultValue;
+          }
         } else if (shouldAutoPrefillToday(field)) {
           defaults[formFieldName] = getTodayDateString();
         }

@@ -34,6 +34,7 @@ import { PreFilledFieldBadge } from './PreFilledFieldBadge';
 import FormattedTextField from './FormattedTextField';
 import { DependentDropdownField } from './DependentDropdownField';
 import { getTodayDateString, shouldAutoPrefillToday } from '../lib/formSchemaUtils';
+import { isFieldRequired } from '../lib/formConditions';
 import type { FieldBase } from '../types/form';
 
 /**
@@ -183,20 +184,23 @@ const DropdownFieldInternal = memo(function DropdownFieldInternal({
   
   const sourceOptions: any[] = (field as any).options?.length ? (field as any).options : (q.data || []);
 
-  // Map and deduplicate options
-  const rawOptions: Array<{ value: any; label: string }> = sourceOptions.map((o: any) => ({
-    value: o.value ?? o.key ?? o.id ?? o.label,
-    label: o.label ?? String(o.value ?? o.key ?? o.id)
+  // Map and deduplicate options — always stringify values so codes like
+  // "under_6000" / legacy "0_5999" never coerce through numeric parsers.
+  const rawOptions: Array<{ value: string; label: string }> = sourceOptions.map((o: any) => ({
+    value: String(o.value ?? o.key ?? o.id ?? o.label ?? ''),
+    label: String(o.label ?? o.value ?? o.key ?? o.id ?? ''),
   }));
-  const seen = new Set<string | number>();
+  const seen = new Set<string>();
   const options = rawOptions.filter((opt) => {
     const val = opt.value;
-    if (seen.has(val)) return false;
+    if (!val || seen.has(val)) return false;
     seen.add(val);
     return true;
   });
 
   const schemaHelper = resolveSchemaHelper(field);
+  const selectValue =
+    value === null || value === undefined || value === '' ? '' : String(value);
 
   return (
     <FieldWrapper isPreFilled={ocrMetadata?.isPreFilled}>
@@ -205,8 +209,8 @@ const DropdownFieldInternal = memo(function DropdownFieldInternal({
         <TextField 
           select 
           fullWidth
-          value={value ?? ''} 
-          onChange={(e) => onChange(e.target.value)} 
+          value={selectValue} 
+          onChange={(e) => onChange(String(e.target.value))} 
           required={required}
           disabled={disabled || readOnly}
           error={!!error}
@@ -321,9 +325,17 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
     ocrMetadata,
   } = props;
 
-  const required = requiredProp ?? field.required;
+  const required = requiredProp !== undefined ? requiredProp : isFieldRequired(field, formData || {});
   const isReadonly = readOnly || (field as any).readonly;
   const isDisabled = disabled || isReadonly;
+  const fieldPattern = (field as FieldBase & { pattern?: string }).pattern;
+  const isEmailInput =
+    field.key.toLowerCase().includes('email') ||
+    (field.label || '').toLowerCase().includes('email') ||
+    (fieldPattern || '').includes('@');
+  const digitsOnlyInput =
+    !!fieldPattern &&
+    (/\[0-9\]\{\d+\}/.test(fieldPattern) || /\\d\{\d+\}/.test(fieldPattern));
 
   // Readonly single-option dropdowns (e.g. locked Nedbank bank) — set the value in form state
   useEffect(() => {
@@ -371,8 +383,16 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
 
     let numValue = typeof currentValue === 'string' ? parseFloat(currentValue) : currentValue;
 
+    // Never auto-fill 0/min on untouched fields — except Income/Payslip, which
+    // intentionally default to 0 and enforce at least one amount > 0.
+    const allowZeroFill =
+      fieldPath.startsWith('income.') || fieldPath.startsWith('payslip.');
     if (currentValue === '' || currentValue === null || currentValue === undefined || isNaN(numValue)) {
-      updateFn(f.min !== undefined ? f.min : '');
+      if (allowZeroFill) {
+        updateFn(f.min !== undefined ? f.min : 0);
+      } else {
+        updateFn('');
+      }
       return;
     }
 
@@ -430,19 +450,30 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               fullWidth
               multiline={field.multiline === true}
               minRows={field.multiline === true ? (field.rows ?? 5) : undefined}
+              type={isEmailInput ? 'email' : 'text'}
               value={value || ''}
-              onChange={(e) => handleChange(e.target.value)}
+              onChange={(e) => {
+                let next = e.target.value;
+                if (digitsOnlyInput) {
+                  next = next.replace(/\D/g, '').slice(0, field.maxLength ?? 10);
+                }
+                handleChange(next);
+              }}
               onBlur={handleBlurEvent}
               required={required}
               disabled={isDisabled}
               error={!!error}
               helperText={error || schemaHelper}
+              placeholder={(field as any).placeholder}
               sx={isReadonly ? { 
                 bgcolor: 'grey.200',
                 '& .MuiInputBase-input': { cursor: 'not-allowed' }
               } : undefined}
               inputProps={{
                 maxLength: field.maxLength,
+                minLength: field.minLength,
+                inputMode: digitsOnlyInput ? 'numeric' : isEmailInput ? 'email' : undefined,
+                pattern: fieldPattern,
                 'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
               }}
             />
@@ -542,13 +573,17 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   disabled={isDisabled}
                   inputProps={{
                     'aria-label': field.label,
+                    'aria-required': required || undefined,
                     'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
                   }}
                 />
               }
               label={
-                <Stack direction="row" spacing={1} alignItems="center">
+                <Stack direction="row" spacing={0.5} alignItems="center">
                   <span>{field.label}</span>
+                  {required && (
+                    <Typography component="span" color="error.main">*</Typography>
+                  )}
                   {ocrMetadata?.isPreFilled && (
                     <PreFilledFieldBadge 
                       confidence={ocrMetadata.confidence}
@@ -559,9 +594,9 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
               }
               disabled={isDisabled}
             />
-            {schemaHelper && (
-              <FormHelperText sx={{ mt: 0.5, ml: 0 }}>
-                {schemaHelper}
+            {(error || schemaHelper) && (
+              <FormHelperText error={!!error} sx={{ mt: 0.5, ml: 0 }}>
+                {error || schemaHelper}
               </FormHelperText>
             )}
           </Box>
@@ -706,22 +741,31 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
                   fullWidth
                   multiline={field.multiline === true}
                   minRows={field.multiline === true ? (field.rows ?? 5) : undefined}
+                  type={isEmailInput ? 'email' : 'text'}
                   value={rhf.value || ''}
                   onChange={(e) => {
-                    rhf.onChange(e);
-                    if (onPatch) onPatch(fieldPath, e.target.value);
+                    let next = e.target.value;
+                    if (digitsOnlyInput) {
+                      next = next.replace(/\D/g, '').slice(0, field.maxLength ?? 10);
+                    }
+                    rhf.onChange(next);
+                    if (onPatch) onPatch(fieldPath, next);
                   }}
                   onBlur={rhf.onBlur}
                   required={required}
                   disabled={isDisabled}
                   error={!!fieldState.error}
                   helperText={fieldState.error?.message || schemaHelper}
+                  placeholder={(field as any).placeholder}
                   sx={isReadonly ? { 
                     bgcolor: 'grey.200',
                     '& .MuiInputBase-input': { cursor: 'not-allowed' }
                   } : undefined}
                   inputProps={{
                     maxLength: field.maxLength,
+                    minLength: field.minLength,
+                    inputMode: digitsOnlyInput ? 'numeric' : isEmailInput ? 'email' : undefined,
+                    pattern: fieldPattern,
                     'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
                   }}
                 />
@@ -839,42 +883,48 @@ export function EnhancedFieldRenderer(props: EnhancedFieldRendererProps) {
             <Controller
               name={fieldPath}
               control={control}
-              render={({ field: rhf }) => (
-                <FormControlLabel
-                  control={
-                    <Switch
-                      checked={!!rhf.value}
-                      onChange={(e) => {
-                        rhf.onChange(e.target.checked);
-                        if (onPatch) onPatch(fieldPath, e.target.checked);
-                      }}
-                      disabled={isDisabled}
-                      inputProps={{
-                        'aria-label': field.label,
-                        'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
-                      }}
-                    />
-                  }
-                  label={
-                    <Stack direction="row" spacing={1} alignItems="center">
-                      <span>{field.label}</span>
-                      {ocrMetadata?.isPreFilled && (
-                        <PreFilledFieldBadge 
-                          confidence={ocrMetadata.confidence}
-                          source={ocrMetadata.source}
-                        />
-                      )}
-                    </Stack>
-                  }
-                  disabled={isDisabled}
-                />
+              render={({ field: rhf, fieldState }) => (
+                <>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={!!rhf.value}
+                        onChange={(e) => {
+                          rhf.onChange(e.target.checked);
+                          if (onPatch) onPatch(fieldPath, e.target.checked);
+                        }}
+                        disabled={isDisabled}
+                        inputProps={{
+                          'aria-label': field.label,
+                          'aria-required': required || undefined,
+                          'aria-describedby': ocrMetadata?.isPreFilled ? `${fieldPath}-ocr-hint` : undefined
+                        }}
+                      />
+                    }
+                    label={
+                      <Stack direction="row" spacing={0.5} alignItems="center">
+                        <span>{field.label}</span>
+                        {required && (
+                          <Typography component="span" color="error.main">*</Typography>
+                        )}
+                        {ocrMetadata?.isPreFilled && (
+                          <PreFilledFieldBadge 
+                            confidence={ocrMetadata.confidence}
+                            source={ocrMetadata.source}
+                          />
+                        )}
+                      </Stack>
+                    }
+                    disabled={isDisabled}
+                  />
+                  {(fieldState.error?.message || schemaHelper) && (
+                    <FormHelperText error={!!fieldState.error} sx={{ mt: 0.5, ml: 0 }}>
+                      {fieldState.error?.message || schemaHelper}
+                    </FormHelperText>
+                  )}
+                </>
               )}
             />
-            {schemaHelper && (
-              <FormHelperText sx={{ mt: 0.5, ml: 0 }}>
-                {schemaHelper}
-              </FormHelperText>
-            )}
           </Box>
         </FieldWrapper>
       );

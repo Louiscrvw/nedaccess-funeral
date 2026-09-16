@@ -46,6 +46,7 @@ interface Application {
   product_name: string;
   status: string;
   source: 'user' | 'agent';
+  submitted_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -296,7 +297,7 @@ export function SubmittedApplicationsPage() {
                           </TableCell>
                           <TableCell>
                             <Typography variant="body2">
-                              {formatDateTimeDMY(app.updated_at || app.created_at)}
+                              {formatDateTimeDMY(app.submitted_at || app.created_at || app.updated_at)}
                             </Typography>
                           </TableCell>
                           <TableCell align="right" onClick={(e) => e.stopPropagation()}>

@@ -34,7 +34,12 @@ export interface ParsedValidationError {
 export function parseValidationError(error: any): ParsedValidationError | null {
   // Check if this is a validation error
   const responseData = error?.response?.data;
-  if (!responseData || responseData.error !== 'invalid_body') {
+  if (!responseData) {
+    return null;
+  }
+
+  const errorCode = responseData.error;
+  if (errorCode !== 'invalid_body' && errorCode !== 'validation_failed') {
     return null;
   }
 
@@ -51,23 +56,23 @@ export function parseValidationError(error: any): ParsedValidationError | null {
     generalErrors.push(...details._errors);
   }
 
-  // Extract field-specific errors
+  // Extract field-specific errors (including section.field keys from answers PATCH)
   Object.keys(details).forEach(key => {
     if (key === '_errors') return; // Skip root errors, already handled
 
     const fieldData = details[key];
-    
-    // Handle nested error structure
+
+    // Zod format(): { _errors: [...] } or nested
     if (fieldData && typeof fieldData === 'object') {
       if (Array.isArray(fieldData._errors) && fieldData._errors.length > 0) {
         fieldErrors.set(key, fieldData._errors);
       }
-      
+
       // Handle deeply nested fields (e.g., address.city)
       if (Object.keys(fieldData).some(k => k !== '_errors')) {
         Object.keys(fieldData).forEach(nestedKey => {
           if (nestedKey === '_errors') return;
-          
+
           const nestedData = fieldData[nestedKey];
           if (nestedData && typeof nestedData === 'object' && Array.isArray(nestedData._errors)) {
             const fullPath = `${key}.${nestedKey}`;
@@ -75,14 +80,20 @@ export function parseValidationError(error: any): ParsedValidationError | null {
           }
         });
       }
+    } else if (typeof fieldData === 'string') {
+      fieldErrors.set(key, [fieldData]);
     }
   });
+
+  if (generalErrors.length === 0 && fieldErrors.size === 0) {
+    return null;
+  }
 
   return {
     type: 'validation',
     generalErrors,
     fieldErrors,
-    hasErrors: generalErrors.length > 0 || fieldErrors.size > 0
+    hasErrors: true,
   };
 }
 

@@ -20,11 +20,13 @@ import { getCodeToLabelMap, isValidCode } from './lookupMapper';
  */
 export async function validateDropdownValue(
   category: string,
-  value: string | null | undefined
+  value: string | number | null | undefined
 ): Promise<boolean> {
-  if (!value) return true; // null/undefined is valid (not required)
-  
-  return await isValidCode(category, value);
+  // Only treat null/undefined/'' as "not provided". Do NOT use truthiness —
+  // numeric 0 and codes like "0_5999" must still be validated against lookups.
+  if (value === null || value === undefined || value === '') return true;
+
+  return await isValidCode(category, String(value));
 }
 
 /**
@@ -52,15 +54,15 @@ export async function validateDropdownValues(
   let validCount = 0;
   
   for (const value of values) {
-    if (!value) {
-      validCount++; // null/undefined is valid
+    if (value === null || value === undefined || value === '') {
+      validCount++; // null/undefined/'' is valid (not required)
       continue;
     }
     
-    if (map.has(value)) {
+    if (map.has(String(value))) {
       validCount++;
     } else {
-      invalidValues.push(value);
+      invalidValues.push(String(value));
     }
   }
   
@@ -118,7 +120,7 @@ export async function suggestDropdownValue(
   category: string,
   value: string | null | undefined
 ): Promise<string | null> {
-  if (!value) return null;
+  if (value === null || value === undefined || value === '') return null;
   
   const map = await getCodeToLabelMap(category);
   

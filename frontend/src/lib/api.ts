@@ -1857,6 +1857,14 @@ export const AgentApi = {
       srcfundsOther?: boolean;
       srcfundsOtherDescription?: string;
     };
+    lifeHealthScreening: {
+      cancelledPreviousFuneralPolicy: 'yes' | 'no';
+      bpCholesterolDiabetes: 'yes' | 'no';
+      tbOrHiv: 'yes' | 'no';
+      declinedLifeMedical: 'yes' | 'no';
+      lungsLiverKidneysEpilepsy: 'yes' | 'no';
+      heartStrokeCancerParalysis: 'yes' | 'no';
+    };
   }) =>
     api.post('/agents/kyc/run', body),
   getKycStatus: (userId: string) => api.get(`/agents/kyc/status/${userId}`),
@@ -1865,6 +1873,44 @@ export const AgentApi = {
   // Agent KYC Verification (existing clients)
   getClientVerificationStatus: (clientUserId: number) => 
     api.get(`/agents/kyc/verify-status/${clientUserId}`),
+  getLifeHealthScreening: (clientUserId: number) =>
+    api.get<{
+      complete: boolean;
+      lifeCoverRestricted: boolean;
+      reason: string | null;
+      answers: {
+        cancelledPreviousFuneralPolicy: 'yes' | 'no';
+        bpCholesterolDiabetes: 'yes' | 'no';
+        tbOrHiv: 'yes' | 'no';
+        declinedLifeMedical: 'yes' | 'no';
+        lungsLiverKidneysEpilepsy: 'yes' | 'no';
+        heartStrokeCancerParalysis: 'yes' | 'no';
+      } | null;
+    }>(`/agents/clients/${clientUserId}/life-health-screening`),
+  upsertLifeHealthScreening: (
+    clientUserId: number,
+    body: {
+      cancelledPreviousFuneralPolicy: 'yes' | 'no';
+      bpCholesterolDiabetes: 'yes' | 'no';
+      tbOrHiv: 'yes' | 'no';
+      declinedLifeMedical: 'yes' | 'no';
+      lungsLiverKidneysEpilepsy: 'yes' | 'no';
+      heartStrokeCancerParalysis: 'yes' | 'no';
+    }
+  ) =>
+    api.put<{
+      complete: boolean;
+      lifeCoverRestricted: boolean;
+      reason: string | null;
+      answers: {
+        cancelledPreviousFuneralPolicy: 'yes' | 'no';
+        bpCholesterolDiabetes: 'yes' | 'no';
+        tbOrHiv: 'yes' | 'no';
+        declinedLifeMedical: 'yes' | 'no';
+        lungsLiverKidneysEpilepsy: 'yes' | 'no';
+        heartStrokeCancerParalysis: 'yes' | 'no';
+      } | null;
+    }>(`/agents/clients/${clientUserId}/life-health-screening`, body),
   verifyExistingClient: (body: { clientUserId: number; confirmed: boolean; notes?: string }) =>
     api.post('/agents/kyc/verify-existing', body),
   getClientDocumentUrl: (clientUserId: number, docKey: 'id_front' | 'id_back') =>
@@ -3093,6 +3139,23 @@ export const LifeApi = {
 
   issuePolicyForApplication: (applicationId: number, productCode = 'LIFE') =>
     api.post('/life/issue-policy-for-application', { applicationId, productCode }),
+
+  validateCoverOverMax: (applicationId: number, existingLifeCover = 0, existingFuneralCover = 0) =>
+    api.post<{
+      valid: boolean;
+      failures: Array<{ path: string; message: string }>;
+      limits: {
+        lifeMaxAcrossPolicies: number;
+        funeralMaxAcrossProducts: number;
+        funeralExcludesFixedProducts?: boolean;
+      };
+      totals: { life: number; funeral: number };
+      existing?: { life: number; funeral: number };
+    }>('/life/validate-cover-over-max', {
+      applicationId,
+      existingLifeCover,
+      existingFuneralCover,
+    }),
 };
 
 // ─── Agent Groups API ─────────────────────────────────────────────────────────

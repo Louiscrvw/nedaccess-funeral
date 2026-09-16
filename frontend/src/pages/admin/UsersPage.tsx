@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import { AdminApi, AuthApi, type BulkUploadResponse } from '../../lib/api';
 import { Box, Typography, Paper, Stack, TextField, Button, MenuItem, Table, TableHead, TableRow, TableCell, TableBody, Pagination, Dialog, DialogTitle, DialogContent, DialogActions, Alert, TableContainer, Chip, FormControlLabel, Checkbox, RadioGroup, Radio, FormControl, FormLabel, Select, OutlinedInput, type SelectChangeEvent, LinearProgress, Tooltip, IconButton, Menu, ListItemIcon, ListItemText, Divider } from '@mui/material';
-import { formatDateDMY } from '../../lib/date';
+import { formatDateDMY, formatDateTimeDMY, parseDisplayDate } from '../../lib/date';
 import { useAuthStore } from '../../app/auth';
 import Papa from 'papaparse';
 import CloudUploadIcon from '@mui/icons-material/CloudUpload';
@@ -502,8 +502,8 @@ export default function UsersPage() {
                   <TableCell>
                     {u.disabled_at ? (
                       <Chip size="small" label="Disabled" color="default" />
-                    ) : u.account_locked_until && new Date(u.account_locked_until) > new Date() ? (
-                      <Tooltip title={`Locked until ${new Date(u.account_locked_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}>
+                    ) : u.account_locked_until && (parseDisplayDate(u.account_locked_until)?.getTime() ?? 0) > Date.now() ? (
+                      <Tooltip title={`Locked until ${formatDateTimeDMY(u.account_locked_until)}`}>
                         <Chip size="small" label="Locked" color="error" />
                       </Tooltip>
                     ) : (
@@ -823,7 +823,7 @@ export default function UsersPage() {
             <ListItemText>Reset Password</ListItemText>
           </MenuItem>
 
-          {actionMenu?.user.account_locked_until && new Date(actionMenu.user.account_locked_until) > new Date() && (
+          {actionMenu?.user.account_locked_until && (parseDisplayDate(actionMenu.user.account_locked_until)?.getTime() ?? 0) > Date.now() && (
             <MenuItem
               onClick={() => {
                 if (!actionMenu) return;

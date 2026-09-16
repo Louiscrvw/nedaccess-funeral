@@ -80,6 +80,7 @@ import { useFeatureFlag } from '../hooks/useFeatureFlags';
 import { useFuneralApi, mapCategoryToNedbank, type FixedSectionEligibility } from '../hooks/useFuneralApi';
 import { useLifeCoverApi } from '../hooks/useLifeCoverApi';
 import { validateAnswerKeys, pruneStaleAnswerKeys, validateFormSection, validateFormSubmission, formatValidationErrors, scrollToFirstError } from '../lib/formValidation';
+import { parseValidationError } from '../lib/validationErrorParser';
 import { evaluateCondition, isFieldVisible } from '../lib/formConditions';
 import { calculateTotalPremium } from '../lib/funeralPremiumCalculator';
 import {
@@ -114,6 +115,19 @@ const PRODUCT_ICON_MAP: Record<string, React.ComponentType<any>> = {
 function getProductIcon(iconName?: string) {
   if (!iconName) return AccountBalanceIcon; // default
   return PRODUCT_ICON_MAP[iconName] || AccountBalanceIcon;
+}
+
+/** Map backend Zod draft-save errors to user-facing section messages */
+function humanizeDraftFieldError(path: string, messages: string[]): string {
+  const lower = path.toLowerCase();
+  if (lower.includes('work_contact_number')) {
+    return 'Work Contact Number (HR or Line Manager) must be exactly 10 digits';
+  }
+  if (lower.includes('email')) {
+    return 'Work Contact Email must be a valid address that includes @';
+  }
+  const first = messages.find((m) => typeof m === 'string' && m.trim()) || 'Invalid value';
+  return `${path}: ${first}`;
 }
 
 // ── Family Supporter Benefit — cover cap helpers ──────────────────────────────
@@ -341,10 +355,37 @@ function handleNumericBlur(
   field: any,
   onChange: (value: any) => void
 ) {
-  // If empty, set to min or 0
+  const incomePayslipZeroFillKeys = new Set([
+    'gross_monthly_salary',
+    'permanent_allowances',
+    'pension_or_retirement_annuities',
+    'thirteenth_cheque_bonus',
+    'disability_grant',
+    'overtime_and_non_recurring_income',
+    'commission_six_months_average',
+    'maintenance',
+    'rental_income',
+    'other_income',
+    'taxation',
+    'union_fees',
+    'pension_provident',
+    'medical_aid',
+    'assurance',
+    'payslip_admin_orders',
+    'garnishee_orders',
+    'other_deductions',
+    'housing_deductions',
+    'vehicle_deductions',
+    'non_current_month_deductions',
+  ]);
+
+  // Income/Payslip restore 0; other sections stay blank so required * can fail
   if (currentValue === '' || currentValue === null || currentValue === undefined) {
-    const defaultValue = field.min !== undefined ? field.min : 0;
-    onChange(defaultValue);
+    if (incomePayslipZeroFillKeys.has(field.key)) {
+      onChange(field.min !== undefined ? field.min : 0);
+      return;
+    }
+    onChange('');
     return;
   }
   
@@ -352,8 +393,11 @@ function handleNumericBlur(
   const numValue = typeof currentValue === 'string' ? parseFloat(currentValue) : currentValue;
   
   if (isNaN(numValue)) {
-    const defaultValue = field.min !== undefined ? field.min : 0;
-    onChange(defaultValue);
+    if (incomePayslipZeroFillKeys.has(field.key)) {
+      onChange(field.min !== undefined ? field.min : 0);
+      return;
+    }
+    onChange('');
     return;
   }
   
@@ -409,16 +453,19 @@ function DropdownField({ field, value, onChange, disabled }: {
     return true;
   });
 
-  // Ensure value exists in options before using it, otherwise use empty string
-  const valueExists = options.some((opt: any) => (opt.value || opt) === value);
-  const safeValue = (value && valueExists) ? value : '';
+  // Ensure value exists in options before using it, otherwise use empty string.
+  // Do not use truthiness — numeric 0 / codes starting with "0_" are valid values.
+  const normalizedValue =
+    value === null || value === undefined || value === '' ? '' : String(value);
+  const valueExists = options.some((opt: any) => String(opt.value ?? opt) === normalizedValue);
+  const safeValue = normalizedValue && valueExists ? normalizedValue : '';
 
   return (
     <FormControl fullWidth>
       <InputLabel>{field.label}</InputLabel>
       <Select
         value={safeValue}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(String(e.target.value))}
         label={field.label}
         disabled={lookupLoading || disabled}
         sx={disabled ? { 
@@ -2404,6 +2451,32 @@ export function UnifiedApplicationFormPage() {
   });
   const productsLoading = productsStatus === 'pending';
 
+  // MyCover Life health gate from KYC Step 7 (agent + selected client only).
+  // Hard-block only when THIS client has completed screening and is restricted (any Yes).
+  // Incomplete screening must not block other clients or poison the product picker.
+  const clientIdForLifeGate = selectedClient?.id;
+  const { data: lifeHealthScreening, isFetching: lifeHealthFetching } = useQuery({
+    queryKey: ['lifeHealthScreening', clientIdForLifeGate],
+    queryFn: async () => {
+      const res = await AgentApi.getLifeHealthScreening(Number(clientIdForLifeGate));
+      return res.data;
+    },
+    enabled: isAgentMode && !!clientIdForLifeGate && !editMode,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const lifeCoverBlocked =
+    !lifeHealthFetching &&
+    lifeHealthScreening?.complete === true &&
+    lifeHealthScreening.lifeCoverRestricted === true;
+  const lifeCoverBlockReason =
+    lifeHealthScreening?.reason ||
+    'This client is not eligible for MyCover Life based on their waiting-period / health answers.';
+  const lifeHealthIncomplete =
+    !lifeHealthFetching &&
+    !!lifeHealthScreening &&
+    lifeHealthScreening.complete === false;
+
   // Fetch form schema when product is selected
   const { data: formSchema, isLoading: schemaLoading, error: schemaError } = useQuery({
     queryKey: [isAgentMode ? 'agentFormSchema' : 'userFormSchema', selectedProduct?.key],
@@ -3190,13 +3263,13 @@ export function UnifiedApplicationFormPage() {
       if (field.required) {
         const value = formData[fieldPath];
         
-        // Field is incomplete if:
-        // - value is null, undefined, or empty string
-        // - for boolean fields, false is valid (so only check null/undefined)
+        // Field is incomplete if value is null, undefined, or empty string.
+        // Do not use truthiness — 0 is valid for numeric fields, and dropdown
+        // codes like "under_6000" / legacy "0_5999" must count as filled.
         if (field.type === 'boolean') {
           if (value === null || value === undefined) return false;
-        } else {
-          if (!value && value !== 0 && value !== false) return false;
+        } else if (value === null || value === undefined || value === '') {
+          return false;
         }
       }
     }
@@ -3594,9 +3667,12 @@ export function UnifiedApplicationFormPage() {
       // Skip fields that are not visible (e.g., agent-only fields for users)
       if (fieldVisibility.get(key) === false) continue;
 
-      // Convert empty strings to null (intentional field deletion)
-      if (value === '' || value === null || value === undefined) {
+      // Convert empty / whitespace-only strings to null (intentional field deletion)
+      if (value === null || value === undefined) {
         processedAnswers[key] = null;
+      } else if (typeof value === 'string') {
+        const trimmed = value.trim();
+        processedAnswers[key] = trimmed === '' ? null : trimmed;
       } else {
         processedAnswers[key] = value;
       }
@@ -3665,6 +3741,23 @@ export function UnifiedApplicationFormPage() {
     onError: (error: any) => {
       logger.error('AGENT_WIZARD', 'Failed to save draft', { error });
       const data = error?.response?.data;
+      const parsed = parseValidationError(error);
+
+      if (parsed?.hasErrors && parsed.fieldErrors.size > 0) {
+        const nextErrors: Record<string, string> = {};
+        const bullets: string[] = [];
+        parsed.fieldErrors.forEach((messages, path) => {
+          const friendly = humanizeDraftFieldError(path, messages);
+          nextErrors[path] = friendly;
+          bullets.push(`• ${friendly}`);
+        });
+        setSectionFieldErrors((prev) => ({ ...prev, ...nextErrors }));
+        const firstPath = Object.keys(nextErrors)[0];
+        showError('Check this section', bullets.join('\n'));
+        if (firstPath) setTimeout(() => scrollToFirstError(firstPath), 0);
+        return;
+      }
+
       let message = data?.message || error.message;
       if (data?.error === 'validation_failed' && data?.details) {
         const fields = Object.keys(data.details);
@@ -3798,6 +3891,12 @@ export function UnifiedApplicationFormPage() {
       }
       if (activeStep === 1 && selectedClient && selectedProduct) {
         const isFixedProduct = selectedProduct.key === 'funeral_fixed';
+
+        if (selectedProduct.key === 'life_cover' && lifeCoverBlocked) {
+          setPreCreationError(lifeCoverBlockReason);
+          showWarning('MyCover Life Unavailable', lifeCoverBlockReason);
+          return;
+        }
 
         if (isFixedProduct) {
           // ── Pre-creation eligibility gate (funeral_fixed) ─────────────────
@@ -4644,7 +4743,11 @@ export function UnifiedApplicationFormPage() {
               options={Array.isArray(clients) ? clients : []}
               getOptionLabel={(option) => formatClientLabel(option)}
               value={selectedClient}
-              onChange={(_, newValue) => setSelectedClient(newValue)}
+              onChange={(_, newValue) => {
+                setSelectedClient(newValue);
+                setSelectedProduct(null);
+                setPreCreationError(null);
+              }}
               loading={clientsLoading}
               renderInput={(params) => (
                 <TextField
@@ -4726,6 +4829,18 @@ export function UnifiedApplicationFormPage() {
               </Alert>
             )}
 
+            {lifeCoverBlocked && (
+              <Alert severity="warning" sx={{ mb: 2 }}>
+                <strong>MyCover Life unavailable:</strong> {lifeCoverBlockReason}
+              </Alert>
+            )}
+            {!lifeCoverBlocked && lifeHealthIncomplete && (
+              <Alert severity="info" sx={{ mb: 2 }}>
+                MyCover Life health questions are not on file for this client yet. You can still
+                start the application; complete the answers on the client KYC detail page when possible.
+              </Alert>
+            )}
+
             {productsLoading && (
               <Box sx={{ textAlign: 'center', py: 3 }}>
                 <CircularProgress size={28} sx={{ mb: 1.5 }} />
@@ -4760,23 +4875,35 @@ export function UnifiedApplicationFormPage() {
               {products.map((product: any) => {
                 const IconComponent = getProductIcon(product.icon);
                 const isSelected = selectedProduct?.key === product.key;
+                const isLifeBlocked = product.key === 'life_cover' && lifeCoverBlocked;
                 
                 return (
                   <Card
                     key={product.key}
                     sx={{
-                      cursor: 'pointer',
+                      cursor: isLifeBlocked ? 'not-allowed' : 'pointer',
                       transition: 'all 0.2s ease',
                       border: isSelected ? 2 : 1,
                       borderColor: isSelected ? 'primary.main' : 'divider',
                       bgcolor: isSelected ? 'action.selected' : 'background.paper',
-                      '&:hover': {
-                        boxShadow: 3,
-                        borderColor: 'primary.main',
-                        transform: 'translateY(-4px)',
-                      },
+                      opacity: isLifeBlocked ? 0.55 : 1,
+                      '&:hover': isLifeBlocked
+                        ? {}
+                        : {
+                            boxShadow: 3,
+                            borderColor: 'primary.main',
+                            transform: 'translateY(-4px)',
+                          },
                     }}
-                    onClick={() => { setSelectedProduct(product); setPreCreationError(null); }}
+                    onClick={() => {
+                      if (isLifeBlocked) {
+                        setPreCreationError(lifeCoverBlockReason);
+                        setSelectedProduct(null);
+                        return;
+                      }
+                      setSelectedProduct(product);
+                      setPreCreationError(null);
+                    }}
                   >
                     <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
                       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
@@ -4807,6 +4934,11 @@ export function UnifiedApplicationFormPage() {
                           >
                             {product.name}
                           </Typography>
+                          {isLifeBlocked ? (
+                            <Typography variant="body2" color="warning.main">
+                              {lifeCoverBlockReason}
+                            </Typography>
+                          ) : (
                           <Typography 
                             variant="body2" 
                             color="text.secondary"
@@ -4820,6 +4952,7 @@ export function UnifiedApplicationFormPage() {
                           >
                             {product.description || product.shortDescription}
                           </Typography>
+                          )}
                         </Box>
                       </Box>
                     </CardContent>
@@ -5312,10 +5445,8 @@ export function UnifiedApplicationFormPage() {
                       (currentSection.key === 'dependants' || currentSection.key === 'children');
 
                     // Funeral dependants/children: pause until MaximumDependents resolves
-                    if (
-                      isFuneralDepRepeater &&
-                      (funeralMaxDependentsLoading || funeralMaxDependents == null)
-                    ) {
+                    // (API value, or Nedbank documented fallback after a failed fetch).
+                    if (isFuneralDepRepeater && funeralMaxDependentsLoading) {
                       return (
                         <Box>
                           <Typography variant="h6" sx={{ mb: 3 }}>{currentSection.title}</Typography>
@@ -5338,9 +5469,10 @@ export function UnifiedApplicationFormPage() {
                       );
                     }
 
-                    // Compute maxItems respecting the shared dependant pool
+                    // Compute maxItems respecting the shared dependant pool; schema
+                    // maxItems (29) is only the static ceiling when API/fallback unset.
                     const computedMaxItems: number | undefined = isFuneralDepRepeater
-                      ? (regularDependantsMaxItems ?? undefined)
+                      ? (regularDependantsMaxItems ?? (currentSection as any).maxItems)
                       : (currentSection as any).maxItems;
 
                     return (

@@ -13,6 +13,7 @@ import {
   Avatar, Checkbox, FormControlLabel, Stack, Card, CardContent,
   CardHeader, IconButton, Tooltip, FormGroup, Switch,
   LinearProgress, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions,
+  Radio, RadioGroup, FormLabel,
 } from '@mui/material';
 import {
   Edit as EditIcon, Save as SaveIcon, Cancel as CancelIcon,
@@ -93,6 +94,19 @@ interface KycDetail {
     hasForeignTaxObligations?: boolean;
     complianceDetails?: string;
   };
+  lifeHealthScreening?: {
+    complete: boolean;
+    lifeCoverRestricted: boolean;
+    reason: string | null;
+    answers: {
+      cancelledPreviousFuneralPolicy: 'yes' | 'no';
+      bpCholesterolDiabetes: 'yes' | 'no';
+      tbOrHiv: 'yes' | 'no';
+      declinedLifeMedical: 'yes' | 'no';
+      lungsLiverKidneysEpilepsy: 'yes' | 'no';
+      heartStrokeCancerParalysis: 'yes' | 'no';
+    } | null;
+  };
   documents: Array<{ id: number; docKey: string; mimeType: string; sizeBytes: number; capturedAt: string }>;
   addresses: {
     residential: KycAddressApiRow | null;
@@ -104,6 +118,26 @@ interface KycDetail {
   isExpired: boolean;
   hasAnotherAgent: boolean;
 }
+
+type YesNoAnswer = 'yes' | 'no';
+
+type LifeHealthEdit = {
+  cancelledPreviousFuneralPolicy: YesNoAnswer | '';
+  bpCholesterolDiabetes: YesNoAnswer | '';
+  tbOrHiv: YesNoAnswer | '';
+  declinedLifeMedical: YesNoAnswer | '';
+  lungsLiverKidneysEpilepsy: YesNoAnswer | '';
+  heartStrokeCancerParalysis: YesNoAnswer | '';
+};
+
+const LIFE_HEALTH_DETAIL_QUESTIONS: Array<{ key: keyof LifeHealthEdit; label: string }> = [
+  { key: 'cancelledPreviousFuneralPolicy', label: 'Cancelled previous funeral policy in last 31 days (with proof)?' },
+  { key: 'bpCholesterolDiabetes', label: 'Advised medicine for high BP / cholesterol / sugar / diabetes?' },
+  { key: 'tbOrHiv', label: 'Ever had TB or HIV/AIDS?' },
+  { key: 'declinedLifeMedical', label: 'Declined life insurance for medical reasons?' },
+  { key: 'lungsLiverKidneysEpilepsy', label: 'Advised medicine for lungs / liver / kidneys / epilepsy?' },
+  { key: 'heartStrokeCancerParalysis', label: 'Ever had heart problems, stroke, cancer or paralysis?' },
+];
 
 // ─── helpers ────────────────────────────────────────────────────────────────────
 function apiEmploymentToForm(emp: EmploymentApiRow | null): EmploymentFormData {
@@ -273,6 +307,15 @@ export default function AgentClientKycDetailPage() {
     complianceDetails: string;
   }>({ hasMultipleCitizenships: false, isUsCitizen: false, hasForeignTaxObligations: false, complianceDetails: '' });
 
+  const [lifeHealthEdit, setLifeHealthEdit] = useState<LifeHealthEdit>({
+    cancelledPreviousFuneralPolicy: '',
+    bpCholesterolDiabetes: '',
+    tbOrHiv: '',
+    declinedLifeMedical: '',
+    lungsLiverKidneysEpilepsy: '',
+    heartStrokeCancerParalysis: '',
+  });
+
   type DocSlot = 'id_front' | 'id_back';
   const [docUploadState, setDocUploadState] = useState<Record<DocSlot, { uploading: boolean; progress: number; error: string | null }>>({
     id_front: { uploading: false, progress: 0, error: null },
@@ -380,6 +423,17 @@ export default function AgentClientKycDetailPage() {
         isUsCitizen: data.compliance.isUsCitizen ?? false,
         hasForeignTaxObligations: data.compliance.hasForeignTaxObligations ?? false,
         complianceDetails: data.compliance.complianceDetails ?? '',
+      });
+    }
+    if (section === 'lifeHealth') {
+      const a = data.lifeHealthScreening?.answers;
+      setLifeHealthEdit({
+        cancelledPreviousFuneralPolicy: a?.cancelledPreviousFuneralPolicy ?? '',
+        bpCholesterolDiabetes: a?.bpCholesterolDiabetes ?? '',
+        tbOrHiv: a?.tbOrHiv ?? '',
+        declinedLifeMedical: a?.declinedLifeMedical ?? '',
+        lungsLiverKidneysEpilepsy: a?.lungsLiverKidneysEpilepsy ?? '',
+        heartStrokeCancerParalysis: a?.heartStrokeCancerParalysis ?? '',
       });
     }
   }
@@ -509,6 +563,21 @@ export default function AgentClientKycDetailPage() {
           has_foreign_tax_obligations: complianceEdit.hasForeignTaxObligations,
           compliance_details: complianceEdit.complianceDetails || undefined,
         });
+      } else if (section === 'lifeHealth') {
+        const missing = LIFE_HEALTH_DETAIL_QUESTIONS.filter((q) => !lifeHealthEdit[q.key]);
+        if (missing.length > 0) {
+          setSaveError('Please answer all MyCover Life health questions');
+          setSaving(false);
+          return;
+        }
+        await AgentApi.upsertLifeHealthScreening(Number(clientId), {
+          cancelledPreviousFuneralPolicy: lifeHealthEdit.cancelledPreviousFuneralPolicy as YesNoAnswer,
+          bpCholesterolDiabetes: lifeHealthEdit.bpCholesterolDiabetes as YesNoAnswer,
+          tbOrHiv: lifeHealthEdit.tbOrHiv as YesNoAnswer,
+          declinedLifeMedical: lifeHealthEdit.declinedLifeMedical as YesNoAnswer,
+          lungsLiverKidneysEpilepsy: lifeHealthEdit.lungsLiverKidneysEpilepsy as YesNoAnswer,
+          heartStrokeCancerParalysis: lifeHealthEdit.heartStrokeCancerParalysis as YesNoAnswer,
+        });
       }
       setEditingSection(null);
       await load();
@@ -538,7 +607,7 @@ export default function AgentClientKycDetailPage() {
     );
   }
 
-  const { client, identity, compliance, documents, addresses, employment, contact } = data;
+  const { client, identity, compliance, documents, addresses, employment, contact, lifeHealthScreening } = data;
   const fullName = [identity.title, identity.firstName, identity.middleName, identity.lastName]
     .filter(Boolean).join(' ');
   const initials = [identity.firstName, identity.lastName]
@@ -576,6 +645,17 @@ export default function AgentClientKycDetailPage() {
       {saveError && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setSaveError(null)}>
           {saveError}
+        </Alert>
+      )}
+
+      {lifeHealthScreening && !lifeHealthScreening.complete && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          MyCover Life health questions are incomplete. Complete them below before starting a MyCover Life application.
+        </Alert>
+      )}
+      {lifeHealthScreening?.lifeCoverRestricted && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {lifeHealthScreening.reason || 'This client is not eligible for MyCover Life based on their waiting-period / health answers.'}
         </Alert>
       )}
 
@@ -771,6 +851,59 @@ export default function AgentClientKycDetailPage() {
                   <InfoRow label="Details" value={compliance.complianceDetails} />
                 )}
               </>
+            )}
+          </SectionCard>
+
+          <SectionCard
+            title="MyCover Life Health"
+            icon={<span style={{ fontSize: 20 }}>♥</span>}
+            onEdit={() => startEdit('lifeHealth')}
+            editing={editingSection === 'lifeHealth'}
+            onSave={() => saveSection('lifeHealth')}
+            onCancel={cancelEdit}
+            saving={saving}
+          >
+            {editingSection === 'lifeHealth' ? (
+              <Stack spacing={2}>
+                {LIFE_HEALTH_DETAIL_QUESTIONS.map((q) => (
+                  <FormControl key={q.key} component="fieldset" required fullWidth>
+                    <FormLabel component="legend" sx={{ mb: 0.5, color: 'text.primary' }}>
+                      {q.label}
+                    </FormLabel>
+                    <RadioGroup
+                      row
+                      value={lifeHealthEdit[q.key]}
+                      onChange={(e) =>
+                        setLifeHealthEdit((prev) => ({
+                          ...prev,
+                          [q.key]: e.target.value as YesNoAnswer,
+                        }))
+                      }
+                    >
+                      <FormControlLabel value="yes" control={<Radio size="small" />} label="Yes" />
+                      <FormControlLabel value="no" control={<Radio size="small" />} label="No" />
+                    </RadioGroup>
+                  </FormControl>
+                ))}
+              </Stack>
+            ) : lifeHealthScreening?.complete && lifeHealthScreening.answers ? (
+              <>
+                {LIFE_HEALTH_DETAIL_QUESTIONS.map((q) => (
+                  <InfoRow
+                    key={q.key}
+                    label={q.label}
+                    value={lifeHealthScreening.answers![q.key] === 'yes' ? 'Yes' : 'No'}
+                  />
+                ))}
+                <InfoRow
+                  label="MyCover Life status"
+                  value={lifeHealthScreening.lifeCoverRestricted ? 'Restricted' : 'Eligible'}
+                />
+              </>
+            ) : (
+              <Typography variant="body2" color="text.secondary">
+                Not completed yet. Click Edit to capture waiting-period and underwriting answers.
+              </Typography>
             )}
           </SectionCard>
 

@@ -104,8 +104,11 @@ function ModalDropdownField({
     return true;
   });
 
-  const valueExists = options.some((o: any) => o.value === value);
-  const safeValue = value && valueExists ? value : '';
+  const valueExists = options.some((o: any) => o.value === String(value ?? ''));
+  const safeValue =
+    value !== null && value !== undefined && value !== '' && valueExists
+      ? String(value)
+      : '';
 
   return (
     <FormControl fullWidth required={field.required}>

@@ -10,7 +10,7 @@ import { validateCountry } from '../services/dropdownValidation';
 import { validateFileType } from '../utils/fileValidation';
 import { sanitizeFilename } from '../utils/filenameSanitizer';
 import { scanFileContent } from '../utils/contentScanner';
-import { users as QUsers, agentKyc as QAgentKyc, identities as QIdentities, kycDocuments as QKycDocuments, kycSessions as QKycSessions, employmentDetails as QEmploymentDetails, contactDetails as QContactDetails, systemSettings as QSystemSettings } from '../queries';
+import { users as QUsers, agentKyc as QAgentKyc, identities as QIdentities, kycDocuments as QKycDocuments, kycSessions as QKycSessions, employmentDetails as QEmploymentDetails, contactDetails as QContactDetails, systemSettings as QSystemSettings, clientLifeHealthScreening as QLifeHealth } from '../queries';
 
 const router = Router();
 
@@ -176,6 +176,15 @@ const runKycSchema = z.object({
     srcfundsPension: z.boolean().optional(),
     srcfundsOther: z.boolean().optional(),
     srcfundsOtherDescription: z.string().optional()
+  }),
+  // MyCover Life health / waiting-period screening (KYC Step 7)
+  lifeHealthScreening: z.object({
+    cancelledPreviousFuneralPolicy: z.enum(['yes', 'no']),
+    bpCholesterolDiabetes: z.enum(['yes', 'no']),
+    tbOrHiv: z.enum(['yes', 'no']),
+    declinedLifeMedical: z.enum(['yes', 'no']),
+    lungsLiverKidneysEpilepsy: z.enum(['yes', 'no']),
+    heartStrokeCancerParalysis: z.enum(['yes', 'no']),
   })
 });
 // Passport validation removed - only National ID cards are accepted
@@ -184,7 +193,7 @@ router.post('/agents/kyc/run', requireAuth, requireRole('agent', 'admin'), async
   const parse = await runKycSchema.safeParseAsync(req.body);
   if (!parse.success) return res.status(400).json({ error: 'invalid_body', details: parse.error.format() });
   
-  const { clientUserId, documentType, documents, identity, contact, address, employment } = parse.data;
+  const { clientUserId, documentType, documents, identity, contact, address, employment, lifeHealthScreening } = parse.data;
   
   try {
     const agentId = req.user?.id;
@@ -262,6 +271,11 @@ router.post('/agents/kyc/run', requireAuth, requireRole('agent', 'admin'), async
       runParams.employmentData = employment;
     }
     const result = await AgentKycService.runForClient(runParams);
+
+    // Persist Life health screening after successful KYC (does not fail KYC if restricted)
+    if (result.status === 'PASSED' && lifeHealthScreening) {
+      await QLifeHealth.upsertScreening(clientUserId, lifeHealthScreening, agentId);
+    }
     
     await audit({
       actorId: String(agentId),
@@ -277,7 +291,8 @@ router.post('/agents/kyc/run', requireAuth, requireRole('agent', 'admin'), async
         documentCount: documents.length,
         hasContact: !!contact,
         hasAddress: !!address,
-        hasEmployment: !!employment
+        hasEmployment: !!employment,
+        hasLifeHealthScreening: !!lifeHealthScreening
       }
     });
 
@@ -720,6 +735,8 @@ router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireRole('
     // Get contact details
     const contactRows = await QContactDetails.getContactDetailsByUserId(Number(clientUserId));
     const contact = contactRows[0] || null;
+
+    const lifeHealthScreening = await QLifeHealth.getLifeCoverEligibility(Number(clientUserId));
     
     // Parse addresses into residential and postal
     const residential = addresses.find((a: any) => a.addressType === 'RESIDENTIAL');
@@ -825,6 +842,7 @@ router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireRole('
         allowPhone: contact.allow_phone,
         allowDirectMail: contact.allow_direct_mail
       } : null,
+      lifeHealthScreening,
       canVerify,
       isExpired,
       hasAnotherAgent,
@@ -841,6 +859,84 @@ router.get('/agents/kyc/verify-status/:clientUserId', requireAuth, requireRole('
     });
   } catch (error) {
     logger.error('Error fetching client verification status', { err: error, userId: req.user?.id, path: req.path });
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+const lifeHealthScreeningBodySchema = z.object({
+  cancelledPreviousFuneralPolicy: z.enum(['yes', 'no']),
+  bpCholesterolDiabetes: z.enum(['yes', 'no']),
+  tbOrHiv: z.enum(['yes', 'no']),
+  declinedLifeMedical: z.enum(['yes', 'no']),
+  lungsLiverKidneysEpilepsy: z.enum(['yes', 'no']),
+  heartStrokeCancerParalysis: z.enum(['yes', 'no']),
+});
+
+// GET /agents/clients/:clientUserId/life-health-screening
+router.get('/agents/clients/:clientUserId/life-health-screening', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
+  const clientUserId = Number(req.params.clientUserId);
+  if (!Number.isFinite(clientUserId) || clientUserId <= 0) {
+    return res.status(400).json({ error: 'invalid_client_user_id' });
+  }
+  try {
+    const agentId = req.user?.id;
+    if (!agentId) return res.status(401).json({ error: 'unauthorized' });
+
+    const clientRows = await QUsers.getUserById(clientUserId);
+    if (!clientRows.length) return res.status(404).json({ error: 'client_not_found' });
+
+    const eligibility = await QLifeHealth.getLifeCoverEligibility(clientUserId);
+    return res.json(eligibility);
+  } catch (error) {
+    logger.error('Error fetching life health screening', { err: error, userId: req.user?.id, path: req.path });
+    return res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// PUT /agents/clients/:clientUserId/life-health-screening
+router.put('/agents/clients/:clientUserId/life-health-screening', requireAuth, requireRole('agent', 'admin'), async (req, res) => {
+  const clientUserId = Number(req.params.clientUserId);
+  if (!Number.isFinite(clientUserId) || clientUserId <= 0) {
+    return res.status(400).json({ error: 'invalid_client_user_id' });
+  }
+  const parsed = lifeHealthScreeningBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'invalid_body', details: parsed.error.format() });
+  }
+  try {
+    const agentId = req.user?.id;
+    if (!agentId) return res.status(401).json({ error: 'unauthorized' });
+
+    const clientRows = await QUsers.getUserById(clientUserId);
+    if (!clientRows.length) return res.status(404).json({ error: 'client_not_found' });
+
+    const client = clientRows[0];
+    const clientHasAgent = client.onboarded_by_agent_id !== null;
+    const clientBelongsToThisAgent = client.onboarded_by_agent_id === agentId;
+    const isAdmin = (req.user?.roles || []).includes('admin') || (req.user?.roles || []).includes('super_admin');
+    if (clientHasAgent && !clientBelongsToThisAgent && !isAdmin) {
+      return res.status(403).json({ error: 'client_belongs_to_another_agent' });
+    }
+
+    await QLifeHealth.upsertScreening(clientUserId, parsed.data, agentId);
+    const eligibility = await QLifeHealth.getLifeCoverEligibility(clientUserId);
+
+    await audit({
+      actorId: String(agentId),
+      action: 'agent.client.life_health_screening.upsert',
+      resourceType: 'client_life_health_screening',
+      resourceId: String(clientUserId),
+      applicationId: null,
+      ip: req.ip || null,
+      meta: {
+        clientUserId,
+        lifeCoverRestricted: eligibility.lifeCoverRestricted,
+      },
+    });
+
+    return res.json(eligibility);
+  } catch (error) {
+    logger.error('Error saving life health screening', { err: error, userId: req.user?.id, path: req.path });
     return res.status(500).json({ error: 'internal_error' });
   }
 });

@@ -41,6 +41,26 @@ export class NedbankMyCoverLifeOrchestrator extends BaseOrchestrator {
         });
       }
 
+      if (action === 'validateCoverOverMax') {
+        const data = await (await import('../services/validation')).collectCurrentAnswers(context.applicationId);
+        const sel = (await import('../services/lifeCoverRules')).extractLifeCoverSelections(data);
+        const { validateCoverOverMax } = await import('../services/lifeCoverRules');
+        const proposedFuneral =
+          (sel.funeralRider ? sel.funeralRiderCover : 0) ||
+          (sel.funeralMain ? sel.funeralMainCover : 0) ||
+          (sel.funeralFamily ? sel.funeralFamilyCover : 0);
+        const failures = validateCoverOverMax({
+          proposedLifeCover: sel.deathCover,
+          proposedFuneralCover: proposedFuneral,
+          existingLifeCover: Number(params.existingLifeCover) || 0,
+          existingFuneralCover: Number(params.existingFuneralCover) || 0,
+        });
+        if (failures.length) {
+          return this.error(failures.map((f) => ({ field: f.path, message: f.message })), { failures });
+        }
+        return this.success({ valid: true });
+      }
+
       return this.error([{ message: `Unknown action: ${action}` }]);
     } catch (error) {
       console.error(`MyCover Life orchestrator error [${action}]:`, error);

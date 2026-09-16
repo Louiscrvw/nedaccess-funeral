@@ -36,6 +36,7 @@ import AddIcon from '@mui/icons-material/Add';
 import { AdminApi, api } from '../../lib/api';
 import { useNotificationHelpers } from '../../contexts/NotificationContext';
 import AdminLayout from '../../components/AdminLayout';
+import { formatDateDMY } from '../../lib/date';
 
 // ─── Main Page ──────────────────────────────────────────────────────────────────
 
@@ -786,7 +787,7 @@ function OpsUserAccessDialog({ open, product, onClose }: OpsUserAccessDialogProp
                         {user.email}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        User ID: {user.id} &bull; Granted: {new Date(user.granted_at).toLocaleDateString()}
+                        User ID: {user.id} &bull; Granted: {formatDateDMY(user.granted_at)}
                       </Typography>
                     </Box>
                     <Button

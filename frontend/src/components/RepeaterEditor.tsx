@@ -100,10 +100,9 @@ function handleNumericBlur(
   field: any,
   onChange: (value: any) => void
 ) {
-  // If empty, set to min or 0
+  // Never auto-fill 0/min on untouched or cleared fields — that bypasses required *
   if (currentValue === '' || currentValue === null || currentValue === undefined) {
-    const defaultValue = field.min !== undefined ? field.min : 0;
-    onChange(defaultValue);
+    onChange('');
     return;
   }
   
@@ -111,8 +110,7 @@ function handleNumericBlur(
   const numValue = typeof currentValue === 'string' ? parseFloat(currentValue) : currentValue;
   
   if (isNaN(numValue)) {
-    const defaultValue = field.min !== undefined ? field.min : 0;
-    onChange(defaultValue);
+    onChange('');
     return;
   }
   
@@ -170,16 +168,19 @@ function DropdownField({ field, value, onChange, disabled }: {
     return true;
   });
 
-  // Ensure value exists in options before using it, otherwise use empty string
-  const valueExists = options.some((opt: any) => (opt.value || opt) === value);
-  const safeValue = (value && valueExists) ? value : '';
+  // Ensure value exists in options before using it, otherwise use empty string.
+  // Do not use truthiness — numeric 0 / codes starting with "0_" are valid values.
+  const normalizedValue =
+    value === null || value === undefined || value === '' ? '' : String(value);
+  const valueExists = options.some((opt: any) => String(opt.value ?? opt) === normalizedValue);
+  const safeValue = normalizedValue && valueExists ? normalizedValue : '';
 
   return (
     <FormControl fullWidth>
       <InputLabel>{field.label}</InputLabel>
       <Select
         value={safeValue}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(String(e.target.value))}
         label={field.label}
         disabled={lookupLoading || disabled}
         sx={disabled ? { 

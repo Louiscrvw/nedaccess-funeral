@@ -6,7 +6,7 @@ import { withTransaction } from '../queries/base';
 import { handleNedbankError } from '../services/nedbankErrorHandler';
 import { lifeInsuranceService } from '../services/lifeInsuranceService';
 import { collectCurrentAnswers } from '../services/validation';
-import { extractLifeCoverSelections } from '../services/lifeCoverRules';
+import { extractLifeCoverSelections, validateCoverOverMax } from '../services/lifeCoverRules';
 
 const router = Router();
 
@@ -27,7 +27,8 @@ function lifeFingerprint(applicationId: number, selections: ReturnType<typeof ex
       rel: String(m.relationship ?? ''),
       dob: String(m.date_of_birth ?? ''),
     })),
-    staff: selections.staffApplication,
+    digital: selections.digitalDiscount,
+    commission: selections.commissionPercent,
     bank: selections.bank,
     applicationId,
   });
@@ -68,6 +69,7 @@ router.post('/generate-quote-for-application', requireAuth, wrap(async (req, res
         ['review_quote.discount_amount', String(quoted.discountAmount)],
         ['review_quote.discount_percentage', JSON.stringify(String(quoted.discountPercentage))],
         ['review_quote.admin_fee', String(quoted.adminFee)],
+        ['review_quote.commission_percent', String(quoted.commissionPercent ?? 0)],
         ['review_quote.tracking_id', JSON.stringify(quoted.trackingId)],
         ['review_quote.coverages', JSON.stringify(quoted.coverages)],
         ['review_quote.dependants_fingerprint', JSON.stringify(fingerprint)],
@@ -142,6 +144,81 @@ router.post('/issue-policy-for-application', requireAuth, wrap(async (req, res) 
     const apiErr = handleNedbankError(err);
     res.status(apiErr.statusCode).json(apiErr);
   }
+}));
+
+router.post('/validate-cover-over-max', requireAuth, wrap(async (req, res) => {
+  const {
+    applicationId,
+    existingLifeCover: bodyLife,
+    existingFuneralCover: bodyFuneral,
+  } = req.body as {
+    applicationId?: number;
+    existingLifeCover?: number;
+    existingFuneralCover?: number;
+  };
+
+  if (!applicationId) {
+    res.status(400).json({ error: 'applicationId is required' });
+    return;
+  }
+
+  const ownership = await QApplications.getApplicationOwnership(applicationId);
+  const userId = ownership?.[0]?.user_id;
+  if (!userId) {
+    res.status(404).json({ error: 'Application not found' });
+    return;
+  }
+
+  // Prefer NedAccess-resolved totals (excludes funeral_fixed). Explicit body values
+  // are treated as additional upstream/BaNCS in-force amounts when provided.
+  const fromApps = await QApplications.getExistingLifeAndFuneralCoverForUser(userId, applicationId);
+  const existingLifeCover = fromApps.existingLifeCover + (Number(bodyLife) || 0);
+  const existingFuneralCover = fromApps.existingFuneralCover + (Number(bodyFuneral) || 0);
+
+  const data = await collectCurrentAnswers(applicationId);
+  const sel = extractLifeCoverSelections(data);
+  const proposedFuneral =
+    (sel.funeralRider ? sel.funeralRiderCover : 0) +
+    (sel.funeralMain ? sel.funeralMainCover : 0);
+
+  const failures = validateCoverOverMax({
+    proposedLifeCover: sel.deathCover,
+    proposedFuneralCover: proposedFuneral,
+    existingLifeCover,
+    existingFuneralCover,
+  });
+
+  // Dependant cover may not exceed main member (family share vs death/funeral parent)
+  const parent = sel.funeralRider
+    ? sel.funeralRiderCover
+    : sel.funeralMain
+      ? sel.funeralMainCover
+      : sel.deathCover;
+  if (sel.funeralFamily && parent > 0 && sel.funeralFamilyCover > parent) {
+    failures.push({
+      path: 'funeral_family_cover.cover_amount',
+      message: 'funeral_family_exceeds_parent_cover',
+    });
+  }
+
+  res.json({
+    valid: failures.length === 0,
+    failures,
+    limits: {
+      lifeMaxAcrossPolicies: 3_000_000,
+      funeralMaxAcrossProducts: 100_000,
+      funeralExcludesFixedProducts: true,
+    },
+    totals: {
+      life: existingLifeCover + sel.deathCover,
+      funeral: existingFuneralCover + proposedFuneral,
+    },
+    existing: {
+      life: existingLifeCover,
+      funeral: existingFuneralCover,
+      nedaccess: fromApps,
+    },
+  });
 }));
 
 export default router;

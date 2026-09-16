@@ -50,7 +50,7 @@ import {
 } from '@mui/icons-material';
 import { AdminApi } from '../../lib/api';
 import { formatDistanceToNow } from 'date-fns';
-import { formatDateDMY } from '../../lib/date';
+import { formatDateDMY, parseDisplayDate } from '../../lib/date';
 import AdminLayout from '../../components/AdminLayout';
 import { useNavigate } from 'react-router-dom';
 
@@ -125,7 +125,9 @@ function getStatusBadge(status: KeyStatus) {
 function formatLastUsed(date: string | null): string {
   if (!date) return 'Never';
   try {
-    return formatDistanceToNow(new Date(date), { addSuffix: true });
+    const parsed = parseDisplayDate(date);
+    if (!parsed) return 'Invalid date';
+    return formatDistanceToNow(parsed, { addSuffix: true });
   } catch {
     return 'Invalid date';
   }
