@@ -371,6 +371,8 @@ export async function getApplicationDataForVerification(applicationId: number): 
 		   aa_income_type.field_value as income_type,
 		   aa_stream_count.field_value as income_stream_count,
 		   COALESCE(aa_account.field_value, aa_facility_account.field_value) as account_number,
+		   aa_asset_purchase.field_value as is_asset_purchase,
+		   aa_asset_vendor.field_value as asset_vendor,
 		   p.key_slug as product_key,
 		   i.first_name,
 		   i.last_name
@@ -386,6 +388,10 @@ export async function getApplicationDataForVerification(applicationId: number): 
 		   AND aa_account.field_key = 'bank.account_number'
 		 LEFT JOIN application_answers aa_facility_account ON aa_facility_account.application_id = a.id 
 		   AND aa_facility_account.field_key = 'facility_details.existing_account_number'
+		 LEFT JOIN application_answers aa_asset_purchase ON aa_asset_purchase.application_id = a.id
+		   AND aa_asset_purchase.field_key = 'loan_details.is_asset_purchase'
+		 LEFT JOIN application_answers aa_asset_vendor ON aa_asset_vendor.application_id = a.id
+		   AND aa_asset_vendor.field_key = 'asset_details.asset_vendor'
 		 LEFT JOIN identities i ON i.user_id = a.user_id
 		 WHERE a.id = @0`,
 		[applicationId]

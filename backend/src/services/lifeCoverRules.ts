@@ -3,28 +3,56 @@ import type { CollectedData, ValidationFailure } from './validation';
 export const LIFE_COVER = {
   DEATH_MIN: 100_000,
   DEATH_MAX: 3_000_000,
-  FUNERAL_MIN: 5_000,
+  /** NSRP BaNCS Funeral Ind. / Family cover floor. */
+  FUNERAL_MIN: 10_000,
   FUNERAL_MAX: 75_000,
   FUNERAL_ACROSS_PRODUCTS_MAX: 100_000,
+  /** NSRP BaNCS Accidental Death minimum on Death. */
+  ADB_MIN: 100_000,
   GROCERY_MIN: 100,
   GROCERY_MAX: 5_000,
   GROCERY_PCT: 0.1,
   UW_THRESHOLD: 100_000,
   MAX_LIVES: 10,
   ENTRY_MIN: 18,
-  /** Age last birthday max for life assured / spouse (guide: 63y364d). */
-  DEATH_ENTRY_MAX: 63,
+  /** NSRP BaNCS entry age last birthday max (18–64). */
+  DEATH_ENTRY_MAX: 64,
   /** Child onboarding: age last birthday must be < 18 (0–17y364d). */
   CHILD_ENTRY_MAX_EXCLUSIVE: 18,
   /** Child remain covered until < 21 (20y364d) — documented; entry uses CHILD_ENTRY_MAX_EXCLUSIVE. */
   CHILD_REMAIN_MAX_EXCLUSIVE: 21,
-  PARENT_ENTRY_MAX: 74,
+  /** NSRP BaNCS FUN parent max entry age. */
+  PARENT_ENTRY_MAX: 84,
   MAX_SPOUSES: 1,
   MAX_CHILDREN: 5,
   MAX_PARENTS: 4,
   NEDBANK_DISCOUNT: 0.05,
   DIGITAL_DISCOUNT: 0.05,
 } as const;
+
+/** BaNCS NSRP smoker status values (rating factor; cannot change after issue). */
+export const SMOKER_STATUS = {
+  NEVER: 'never',
+  CURRENTLY: 'currently',
+  NOT_IN_6_MONTHS: 'not_in_6_months',
+  NOT_IN_18_MONTHS: 'not_in_18_months',
+  MORE_THAN_18_MONTHS: 'more_than_18_months',
+} as const;
+
+const NON_SMOKER_STATUS = new Set<string>([
+  SMOKER_STATUS.NEVER,
+  SMOKER_STATUS.MORE_THAN_18_MONTHS,
+]);
+
+/** True when status attracts smoker rates (anything except never / quit >18 months). */
+export function isSmokerStatusForRating(status: string): boolean {
+  const s = String(status ?? '').trim().toLowerCase();
+  if (!s) return false;
+  // Legacy yes/no from earlier form versions
+  if (s === 'yes') return true;
+  if (s === 'no') return false;
+  return !NON_SMOKER_STATUS.has(s);
+}
 
 /** Income bands that do not meet the MyCover Life minimum (N$6,000 / month). */
 const INCOME_BELOW_MINIMUM = new Set(['under_6000', '0_5999']);
@@ -51,6 +79,7 @@ export type LifeCoverSelections = {
   funeralMainAdbCover: number;
   smoker: boolean;
   smokerAnswered: boolean;
+  smokerStatus: string;
   education: string;
   income: string;
   occupation: string;
@@ -100,8 +129,8 @@ export function extractLifeCoverSelections(data: CollectedData): LifeCoverSelect
     : [];
 
   const smokerRaw = s['rating_inputs.smoker_status'];
-  const smokerAnswered =
-    smokerRaw !== undefined && smokerRaw !== null && String(smokerRaw).trim() !== '';
+  const smokerStatus = String(smokerRaw ?? '').trim().toLowerCase();
+  const smokerAnswered = smokerStatus !== '';
 
   return {
     deathCover: num(s['death_cover.death_cover_amount']),
@@ -117,8 +146,9 @@ export function extractLifeCoverSelections(data: CollectedData): LifeCoverSelect
     funeralMainCover: num(s['funeral_main.cover_amount']),
     funeralMainAdb: truthy(s['funeral_main.add_accidental_death']),
     funeralMainAdbCover: num(s['funeral_main.accidental_death_cover_amount']),
-    smoker: truthy(smokerRaw),
+    smoker: isSmokerStatusForRating(smokerStatus),
     smokerAnswered,
+    smokerStatus,
     education: String(s['rating_inputs.education'] ?? '').trim(),
     income: String(s['rating_inputs.income'] ?? '').trim(),
     occupation: String(
@@ -187,7 +217,7 @@ export function validateLifeCoverRules(data: CollectedData): ValidationFailure[]
   if (sel.dob && (age < LIFE_COVER.ENTRY_MIN || age > LIFE_COVER.DEATH_ENTRY_MAX)) {
     failures.push({
       path: 'life_assured.date_of_birth',
-      message: 'life_assured_must_be_18_to_63',
+      message: 'life_assured_must_be_18_to_64',
     });
   }
 
@@ -213,11 +243,19 @@ export function validateLifeCoverRules(data: CollectedData): ValidationFailure[]
     });
   }
 
-  if (sel.deathAdb && sel.deathAdbCover > sel.deathCover) {
-    failures.push({
-      path: 'death_cover.accidental_death_cover_amount',
-      message: 'accidental_death_exceeds_parent_cover',
-    });
+  if (sel.deathAdb) {
+    if (sel.deathAdbCover < LIFE_COVER.ADB_MIN) {
+      failures.push({
+        path: 'death_cover.accidental_death_cover_amount',
+        message: 'accidental_death_below_minimum',
+      });
+    }
+    if (sel.deathAdbCover > sel.deathCover) {
+      failures.push({
+        path: 'death_cover.accidental_death_cover_amount',
+        message: 'accidental_death_exceeds_parent_cover',
+      });
+    }
   }
 
   if (sel.funeralRider && sel.funeralMain) {
@@ -298,7 +336,7 @@ export function validateLifeCoverRules(data: CollectedData): ValidationFailure[]
       if (rel === 'spouse' && (memberAge < LIFE_COVER.ENTRY_MIN || memberAge > LIFE_COVER.DEATH_ENTRY_MAX)) {
         failures.push({
           path: `funeral_family_members.${i}.date_of_birth`,
-          message: 'funeral_family_spouse_must_be_18_to_63',
+          message: 'funeral_family_spouse_must_be_18_to_64',
         });
       }
       if (rel === 'child' && memberAge >= LIFE_COVER.CHILD_ENTRY_MAX_EXCLUSIVE) {
@@ -310,7 +348,7 @@ export function validateLifeCoverRules(data: CollectedData): ValidationFailure[]
       if (isParentRelationship(rel) && (memberAge < LIFE_COVER.ENTRY_MIN || memberAge > LIFE_COVER.PARENT_ENTRY_MAX)) {
         failures.push({
           path: `funeral_family_members.${i}.date_of_birth`,
-          message: 'funeral_family_parent_must_be_18_to_74',
+          message: 'funeral_family_parent_must_be_18_to_84',
         });
       }
 

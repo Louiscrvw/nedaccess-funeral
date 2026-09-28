@@ -3656,14 +3656,29 @@ export function UnifiedApplicationFormPage() {
 
   // Core save logic extracted so it can be called silently (e.g. before quote
   // generation) without triggering the user-visible toasts from saveDraftMutation.
-  const performDraftSave = async () => {
+  // Optional sectionKeys scopes the payload to those sections only — used by
+  // "Next Section" so incomplete / invalid later pages do not block navigation.
+  const performDraftSave = async (opts?: { sectionKeys?: string[] }) => {
     if (!applicationId) throw new Error('No application ID');
+
+    const scopedSections =
+      opts?.sectionKeys && opts.sectionKeys.length > 0
+        ? new Set(opts.sectionKeys)
+        : null;
+    const isInScope = (fieldPathOrSectionKey: string) => {
+      if (!scopedSections) return true;
+      const sectionKey = fieldPathOrSectionKey.includes('.')
+        ? fieldPathOrSectionKey.split('.')[0]!
+        : fieldPathOrSectionKey;
+      return scopedSections.has(sectionKey);
+    };
 
     // 1. Save scalar answers - only valid scalar paths (not repeater/info fields)
     const scalarFieldMap = flattenScalarFieldMap(formSchema);
     const processedAnswers: Record<string, any> = {};
     for (const [key, value] of Object.entries(formData)) {
       if (!scalarFieldMap.has(key)) continue;
+      if (!isInScope(key)) continue;
       // Skip fields that are not visible (e.g., agent-only fields for users)
       if (fieldVisibility.get(key) === false) continue;
 
@@ -3682,17 +3697,20 @@ export function UnifiedApplicationFormPage() {
     // Only for visible scalar booleans — not repeater or agent-only fields.
     for (const [path, field] of scalarFieldMap.entries()) {
       if (field.type !== 'boolean') continue;
+      if (!isInScope(path)) continue;
       if (fieldVisibility.get(path) === false) continue;
       if (!(path in processedAnswers)) {
         processedAnswers[path] = false;
       }
     }
 
-    // Use correct API based on mode
-    if (isAgentMode) {
-      await AgentApi.updateApplication(String(applicationId), { answers: processedAnswers });
-    } else {
-      await ApplicationsApi.patchAnswers(applicationId, processedAnswers);
+    // Use correct API based on mode (skip when scoped save has no scalars)
+    if (Object.keys(processedAnswers).length > 0) {
+      if (isAgentMode) {
+        await AgentApi.updateApplication(String(applicationId), { answers: processedAnswers });
+      } else {
+        await ApplicationsApi.patchAnswers(applicationId, processedAnswers);
+      }
     }
 
     // 2. Save visible repeater sections only — hidden sections were already cleaned
@@ -3700,7 +3718,12 @@ export function UnifiedApplicationFormPage() {
     // would re-insert orphaned data for sections that are currently hidden.
     const visibleSectionKeys = new Set(visibleSections.map((s) => s.key));
     const sectionSavePromises = Object.entries(sectionDataMap)
-      .filter(([sectionKey, data]) => Array.isArray(data) && visibleSectionKeys.has(sectionKey))
+      .filter(
+        ([sectionKey, data]) =>
+          Array.isArray(data) &&
+          visibleSectionKeys.has(sectionKey) &&
+          isInScope(sectionKey)
+      )
       .map(([sectionKey, data]) =>
         ApplicationsApi.updateSection(applicationId, sectionKey, data)
       );
@@ -3708,10 +3731,10 @@ export function UnifiedApplicationFormPage() {
     if (sectionSavePromises.length > 0) {
       await Promise.all(sectionSavePromises);
       logger.info('AGENT_WIZARD', 'Saved repeater sections', {
-        sectionKeys: Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k])),
+        sectionKeys: Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k]) && isInScope(k)),
         sectionCounts: Object.fromEntries(
           Object.entries(sectionDataMap)
-            .filter(([_, data]) => Array.isArray(data))
+            .filter(([k, data]) => Array.isArray(data) && isInScope(k))
             .map(([k, v]) => [k, Array.isArray(v) ? v.length : 0])
         )
       });
@@ -3720,7 +3743,7 @@ export function UnifiedApplicationFormPage() {
 
   // Save draft
   const saveDraftMutation = useMutation({
-    mutationFn: performDraftSave,
+    mutationFn: (opts?: { sectionKeys?: string[] }) => performDraftSave(opts),
     onSuccess: () => {
       const sectionCount = Object.keys(sectionDataMap).filter(k => Array.isArray(sectionDataMap[k]) && sectionDataMap[k].length > 0).length;
       const message = sectionCount > 0
@@ -4144,12 +4167,15 @@ export function UnifiedApplicationFormPage() {
   const handleSectionForward = async () => {
     if (!validateCurrentSection()) return;
 
+    const currentSection = visibleSections[currentSectionIndex];
     const nextIndex = Math.min(visibleSections.length - 1, currentSectionIndex + 1);
     const nextSectionKey = visibleSections[nextIndex]?.key;
     if (nextSectionKey === 'review_quote' && !validateBeforeReviewQuote()) return;
-    if (applicationId) {
+    if (applicationId && currentSection?.key) {
       try {
-        await saveDraftMutation.mutateAsync();
+        // Persist only this page — full-form draft save would re-validate later
+        // sections (mins, dropdowns, stale values) and block Next incorrectly.
+        await saveDraftMutation.mutateAsync({ sectionKeys: [currentSection.key] });
       } catch {
         // The mutation displays the server validation error. Do not advance
         // while the current section failed to persist.

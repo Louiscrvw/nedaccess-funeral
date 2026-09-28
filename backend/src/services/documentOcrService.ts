@@ -19,6 +19,7 @@ import { uploadForTextractProcessing, cleanupProcessedDocument, type S3Reference
 import { audit } from './audit';
 import { config } from '../config/config';
 import { env } from '../config/env';
+import { buildDemoBankStatementOcr } from './ocrDemoBankStatement';
 
 export interface OcrConfig {
   mode: 'DETECT_TEXT' | 'ANALYZE_DOCUMENT' | 'ANALYZE_ID' | 'QUERIES';
@@ -41,6 +42,131 @@ export interface DocumentOcrResult {
   processedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/**
+ * DEMO/LOCAL: complete OCR without AWS and trigger the same downstream
+ * income-verification path as production Textract completion.
+ */
+async function processDocumentDemo(
+  applicationDocumentId: number,
+  ocrConfig: OcrConfig,
+  isAgent: boolean,
+  fkColumn: string,
+  docsTable: string
+): Promise<void> {
+  const t0 = Date.now();
+  const { documents: QDocs, applicationAnswers: QAnswers, identities: QIdentities, applications: QApps } =
+    await import('../queries');
+
+  console.log(
+    `[OCR_DEMO] Processing document ${applicationDocumentId} in demo mode (mode=${ocrConfig.mode}) — AWS Textract skipped`
+  );
+
+  await QDocs.updateOcrStatusToProcessing(fkColumn, applicationDocumentId);
+
+  const docs = await QDocs.getDocumentForOcrProcessing(docsTable, applicationDocumentId);
+  if (!docs || docs.length === 0) {
+    throw new Error(`Document ${applicationDocumentId} not found in ${docsTable}`);
+  }
+  const doc = docs[0];
+  const applicationId = Number(doc.application_id);
+  const docKey = String(doc.doc_key || '');
+
+  let queryResults: QueryResultsV2 | null = null;
+  let features: { blocks: any[] } | null = null;
+  let text = `[OCR_DEMO] Synthetic result for ${docKey || 'document'}`;
+
+  if (docKey === 'bank_statement' && applicationId) {
+    const answerRows = await QAnswers.getApplicationScalarAnswers(applicationId);
+    const answers: Record<string, unknown> = {};
+    for (const row of answerRows) {
+      try {
+        answers[row.field_key] = JSON.parse(row.field_value);
+      } catch {
+        answers[row.field_key] = row.field_value;
+      }
+    }
+
+    const appRows = await QApps.getApplicationById(applicationId);
+    const userId = appRows?.[0]?.user_id ? Number(appRows[0].user_id) : null;
+    let holder = '';
+    if (userId) {
+      const idRows = await QIdentities.getIdentityByUserId(userId);
+      if (Array.isArray(idRows) && idRows[0]) {
+        holder = `${idRows[0].first_name || ''} ${idRows[0].last_name || ''}`.trim();
+      }
+    }
+    if (!holder) {
+      holder = String(
+        answers['personal_details.full_name'] ||
+          answers['life_assured.full_name'] ||
+          'Demo Account Holder'
+      );
+    }
+
+    const bankName = String(
+      answers['bank.bank_name'] ||
+        answers['debit_order.bank'] ||
+        answers['debit_order.bank_name'] ||
+        'Unknown Bank'
+    );
+    const accountNumber = String(answers['bank.account_number'] || '11001234567');
+    const declaredIncome = Number(answers['income.net_salary'] || 15000);
+
+    const demo = buildDemoBankStatementOcr({
+      bankName,
+      accountHolder: holder,
+      accountNumber,
+      declaredIncome: Number.isFinite(declaredIncome) ? declaredIncome : 15000,
+    });
+    queryResults = demo.queryResults;
+    features = { blocks: demo.blocks };
+    text = demo.text;
+    console.log(
+      `[OCR_DEMO] Synthetic bank statement for app ${applicationId}: bank="${bankName}", income=${declaredIncome}`
+    );
+  } else {
+    // Non-bank docs: mark complete with empty payload so workflow is not blocked
+    queryResults = {};
+    features = { blocks: [] };
+  }
+
+  await QDocs.updateOcrExtractionResults(
+    fkColumn,
+    applicationDocumentId,
+    'COMPLETED',
+    1,
+    text,
+    JSON.stringify({ demo: true }),
+    queryResults ? JSON.stringify(queryResults) : null,
+    features ? JSON.stringify(features) : null
+  );
+
+  const ocrRows = await QDocs.checkOcrRecordExists(fkColumn, applicationDocumentId);
+  const ocrRecordId = ocrRows?.[0]?.id ? Number(ocrRows[0].id) : 0;
+
+  const dt = Date.now() - t0;
+  console.log(`[OCR_DEMO] Completed document ${applicationDocumentId} in ${dt}ms (ocrId=${ocrRecordId})`);
+
+  await audit({
+    actorId: 'system',
+    action: 'document.ocr.completed',
+    resourceType: 'application_document',
+    resourceId: String(applicationDocumentId),
+    meta: { mode: ocrConfig.mode, demo: true, durationMs: dt },
+  });
+
+  if (docKey === 'bank_statement' && applicationId && ocrRecordId && queryResults) {
+    await finalizeQueriesOcrResult({
+      applicationDocumentId,
+      applicationId,
+      docKey,
+      ocrRecordId,
+      queryResults,
+      blocks: features?.blocks || [],
+    });
+  }
 }
 
 /**
@@ -72,6 +198,12 @@ export async function processDocument(
   let s3Ref: S3Reference | null = null;
 
   try {
+
+    // ── Local demo OCR (no AWS) ─────────────────────────────────────────────
+    if (env.OCR_DEMO_MODE) {
+      await processDocumentDemo(applicationDocumentId, ocrConfig, isAgent, fkColumn, docsTable);
+      return;
+    }
 
     // Update status to PROCESSING
     await QDocs.updateOcrStatusToProcessing(fkColumn, applicationDocumentId);

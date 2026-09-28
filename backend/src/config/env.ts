@@ -192,6 +192,12 @@ const EnvSchema = z.object({
   INCOME_VERIFICATION_UNPAID_DEBIT_ORDER_THRESHOLD: z.coerce.number().int().positive().default(3),
   // Feature flags: disable OCR/KYC workers when AWS unavailable
   OCR_ENABLED: z.coerce.boolean().default(true),
+  /**
+   * Local demo OCR — skips AWS Textract and synthesizes bank-statement OCR
+   * so income verification (and PL vendor/Nedbank flags) can run without AWS.
+   * Never enable in production.
+   */
+  OCR_DEMO_MODE: z.coerce.boolean().default(false),
   KYC_AUTOMATED_ENABLED: z.coerce.boolean().default(true),
   // OCR Queue Configuration
   OCR_QUEUE_CONCURRENCY: z.coerce.number().int().positive().default(5),

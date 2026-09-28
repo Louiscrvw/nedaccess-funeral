@@ -610,8 +610,8 @@ function validateLifeCoverSectionRules(
 
   if (sectionKey === 'life_assured') {
     const age = ageLastBirthday(formData['life_assured.date_of_birth']);
-    if (age !== null && (age < 18 || age > 63)) {
-      add('life_assured.date_of_birth', 'Date of birth', 'Life assured must be between 18 and 63 years old');
+    if (age !== null && (age < 18 || age > 64)) {
+      add('life_assured.date_of_birth', 'Date of birth', 'Life assured must be between 18 and 64 years old');
     }
     if (!String(formData['life_assured.occupation'] ?? '').trim()) {
       add('life_assured.occupation', 'Occupation', 'Occupation is required');
@@ -620,7 +620,7 @@ function validateLifeCoverSectionRules(
 
   if (sectionKey === 'rating_inputs') {
     if (!String(formData['rating_inputs.smoker_status'] ?? '').trim()) {
-      add('rating_inputs.smoker_status', 'Are you a smoker?', 'Smoker status is required');
+      add('rating_inputs.smoker_status', 'Smoker status', 'Smoker status is required');
     }
     if (!String(formData['rating_inputs.education'] ?? '').trim()) {
       add('rating_inputs.education', 'Highest education level', 'Education is required');
@@ -639,15 +639,22 @@ function validateLifeCoverSectionRules(
 
   if (sectionKey === 'death_cover') {
     const deathCover = number('death_cover.death_cover_amount');
-    if (
-      enabled('death_cover.add_accidental_death') &&
-      number('death_cover.accidental_death_cover_amount') > deathCover
-    ) {
-      add(
-        'death_cover.accidental_death_cover_amount',
-        'Accidental Death cover amount',
-        'Accidental Death cover cannot exceed the Death benefit cover'
-      );
+    if (enabled('death_cover.add_accidental_death')) {
+      const adb = number('death_cover.accidental_death_cover_amount');
+      if (adb > 0 && adb < 100000) {
+        add(
+          'death_cover.accidental_death_cover_amount',
+          'Accidental Death cover amount',
+          'Accidental Death cover must be at least N$100,000'
+        );
+      }
+      if (adb > deathCover) {
+        add(
+          'death_cover.accidental_death_cover_amount',
+          'Accidental Death cover amount',
+          'Accidental Death cover cannot exceed the Death benefit cover'
+        );
+      }
     }
 
     if (enabled('death_cover.add_grocery')) {
@@ -671,11 +678,11 @@ function validateLifeCoverSectionRules(
     }
 
     const funeralRider = number('death_cover.funeral_rider_cover_amount');
-    if (enabled('death_cover.add_funeral_rider') && funeralRider > 0 && (funeralRider < 5000 || funeralRider > 75000)) {
+    if (enabled('death_cover.add_funeral_rider') && funeralRider > 0 && (funeralRider < 10000 || funeralRider > 75000)) {
       add(
         'death_cover.funeral_rider_cover_amount',
         'Funeral rider cover amount',
-        'Funeral cover must be between N$5,000 and N$75,000'
+        'Funeral cover must be between N$10,000 and N$75,000'
       );
     }
   }
@@ -699,11 +706,11 @@ function validateLifeCoverSectionRules(
         'Accidental Death cover cannot exceed the Funeral main cover'
       );
     }
-    if (enabled('funeral_main.include_funeral_main') && mainCover > 0 && (mainCover < 5000 || mainCover > 75000)) {
+    if (enabled('funeral_main.include_funeral_main') && mainCover > 0 && (mainCover < 10000 || mainCover > 75000)) {
       add(
         'funeral_main.cover_amount',
         'Funeral main cover amount',
-        'Funeral cover must be between N$5,000 and N$75,000'
+        'Funeral cover must be between N$10,000 and N$75,000'
       );
     }
   }
@@ -729,14 +736,14 @@ function validateLifeCoverSectionRules(
       const relationship = String(member?.relationship ?? '').toLowerCase();
       const age = ageLastBirthday(member?.date_of_birth);
       const memberGender = String(member?.gender ?? '').trim().toUpperCase();
-      if (relationship === 'spouse' && age !== null && (age < 18 || age > 63)) {
-        add('funeral_family_members', 'Funeral family members', `Spouse #${index + 1} must be between 18 and 63 years old`);
+      if (relationship === 'spouse' && age !== null && (age < 18 || age > 64)) {
+        add('funeral_family_members', 'Funeral family members', `Spouse #${index + 1} must be between 18 and 64 years old`);
       }
       if (relationship === 'child' && age !== null && age >= 18) {
         add('funeral_family_members', 'Funeral family members', `Child #${index + 1} must be under 18 years old at onboarding`);
       }
-      if (parentRels.has(relationship) && age !== null && (age < 18 || age > 74)) {
-        add('funeral_family_members', 'Funeral family members', `Parent #${index + 1} must be between 18 and 74 years old`);
+      if (parentRels.has(relationship) && age !== null && (age < 18 || age > 84)) {
+        add('funeral_family_members', 'Funeral family members', `Parent #${index + 1} must be between 18 and 84 years old`);
       }
       if (relationship === 'spouse' && mainGender && memberGender && memberGender === mainGender) {
         add('funeral_family_members', 'Funeral family members', `Spouse #${index + 1} gender must differ from the life assured`);
@@ -751,11 +758,11 @@ function validateLifeCoverSectionRules(
       : enabled('funeral_main.include_funeral_main')
         ? number('funeral_main.cover_amount')
         : number('death_cover.death_cover_amount');
-    if (familyCover > 0 && (familyCover < 5000 || familyCover > 75000)) {
+    if (familyCover > 0 && (familyCover < 10000 || familyCover > 75000)) {
       add(
         'funeral_family_cover.cover_amount',
         'Funeral Family cover amount',
-        'Funeral Family cover must be between N$5,000 and N$75,000'
+        'Funeral Family cover must be between N$10,000 and N$75,000'
       );
     }
     if (parentCover > 0 && familyCover > parentCover) {

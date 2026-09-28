@@ -56,6 +56,8 @@ export async function isUserPortalEnabled(): Promise<boolean> {
  */
 export async function isOcrEnabled(): Promise<boolean> {
   const { env } = await import('../config/env');
+  // Demo mode forces OCR on locally without AWS Textract
+  if (env.OCR_DEMO_MODE) return true;
   return isFeatureEnabled('ocr_enabled', env.OCR_ENABLED);
 }
 

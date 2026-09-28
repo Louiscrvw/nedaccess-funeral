@@ -8,6 +8,7 @@ export type LifeQuotePayload = {
   rating: {
     dateOfBirth: string;
     smoker: boolean;
+    smokerStatus?: string;
     income?: unknown;
     education?: unknown;
     occupation?: unknown;
@@ -71,6 +72,7 @@ export async function buildLifeGenerateQuotePayload(params: {
     rating: {
       dateOfBirth: sel.dob,
       smoker: sel.smoker,
+      smokerStatus: sel.smokerStatus || undefined,
       income: s['rating_inputs.income'],
       education: s['rating_inputs.education'],
       occupation: s['life_assured.occupation'] ?? s['rating_inputs.occupation'],

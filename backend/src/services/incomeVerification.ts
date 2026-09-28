@@ -67,6 +67,8 @@ async function getApplicationData(applicationId: number): Promise<{
   incomeStreamCount: number;
   accountNumber: string;
   productKey: string;
+  isAssetPurchase: boolean;
+  assetVendor: string;
 } | null> {
   const rows = await QIncomeVerifications.getApplicationDataForVerification(applicationId);
   
@@ -129,6 +131,29 @@ async function getApplicationData(applicationId: number): Promise<{
   } catch {
     // Default to empty string
   }
+
+  // Personal Loan asset-purchase answers (stored as JSON strings)
+  let isAssetPurchase = false;
+  try {
+    const raw = row.is_asset_purchase;
+    if (raw !== null && raw !== undefined && raw !== '') {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      isAssetPurchase = parsed === true || parsed === 'true' || parsed === 1 || parsed === '1';
+    }
+  } catch {
+    isAssetPurchase = false;
+  }
+
+  let assetVendor = '';
+  try {
+    const raw = row.asset_vendor;
+    if (raw !== null && raw !== undefined && raw !== '') {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      assetVendor = String(parsed ?? '').trim().toLowerCase();
+    }
+  } catch {
+    assetVendor = '';
+  }
   
   // Build declared name
   const firstName = row.first_name || '';
@@ -142,6 +167,8 @@ async function getApplicationData(applicationId: number): Promise<{
     incomeStreamCount,
     accountNumber,
     productKey: String(row.product_key || ''),
+    isAssetPurchase,
+    assetVendor,
   };
 }
 
@@ -239,6 +266,33 @@ export function overdraftNonNedbankStatementFlag(
     code: 'not_nedbank_statement',
     class: 'CONTINUE',
     message: `Statement bank is not Nedbank (detected "${bankType || 'unknown'}") — overdraft requires a Nedbank statement for the facility account`,
+  };
+}
+
+/**
+ * Personal Loan: CONTINUE-flag when the statement is not Nedbank and either
+ * asset purchase is off, or asset purchase is on with Approved Vendor = N/A.
+ * Does not bounce — credit can still review continue-flagged apps.
+ */
+export function personalLoanNonNedbankVendorFlag(
+  productKey: string | undefined | null,
+  bankType: string | undefined | null,
+  isAssetPurchase: boolean,
+  assetVendor: string | undefined | null
+): ClassifiedFlag | null {
+  if (productKey !== 'personal_loan' || isNedbankStatementBank(bankType)) {
+    return null;
+  }
+  const vendor = String(assetVendor ?? '').trim().toLowerCase();
+  const shouldFlag = !isAssetPurchase || vendor === 'n/a';
+  if (!shouldFlag) {
+    return null;
+  }
+  return {
+    code: 'pl_non_nedbank_unapproved_vendor',
+    class: 'CONTINUE',
+    message:
+      'Client is not a Nedbank client and the approved vendor is not one approved by Nedbank.',
   };
 }
 
@@ -651,6 +705,16 @@ export async function verifyIncome(applicationId: number): Promise<IncomeVerific
       classifiedFlags.push(nedbankFlag);
     }
 
+    const plVendorFlag = personalLoanNonNedbankVendorFlag(
+      appData.productKey,
+      parsed.bankType,
+      appData.isAssetPurchase,
+      appData.assetVendor
+    );
+    if (plVendorFlag) {
+      classifiedFlags.push(plVendorFlag);
+    }
+
     if (wasClamped) {
       classifiedFlags.push({
         code: 'variance_clamped',
@@ -1025,6 +1089,16 @@ export async function verifyIncomeFromOcrResults(
     const nedbankFlag2 = overdraftNonNedbankStatementFlag(appData.productKey, parsed.bankType);
     if (nedbankFlag2) {
       classifiedFlags.push(nedbankFlag2);
+    }
+
+    const plVendorFlag2 = personalLoanNonNedbankVendorFlag(
+      appData.productKey,
+      parsed.bankType,
+      appData.isAssetPurchase,
+      appData.assetVendor
+    );
+    if (plVendorFlag2) {
+      classifiedFlags.push(plVendorFlag2);
     }
 
     if (wasClamped) {

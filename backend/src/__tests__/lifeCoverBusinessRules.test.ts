@@ -32,14 +32,14 @@ describe('validateBusinessRules — life_cover', () => {
     expect(failures).toEqual([]);
   });
 
-  it('fails when life assured is older than 63', () => {
+  it('fails when life assured is older than 64', () => {
     const failures = validateBusinessRules(
       'life_cover',
       data(baseDeath({ 'life_assured.date_of_birth': '1950-01-01' })),
     );
     expect(failures).toEqual(
       expect.arrayContaining([
-        { path: 'life_assured.date_of_birth', message: 'life_assured_must_be_18_to_63' },
+        { path: 'life_assured.date_of_birth', message: 'life_assured_must_be_18_to_64' },
       ]),
     );
   });
@@ -69,6 +69,17 @@ describe('validateBusinessRules — life_cover', () => {
     );
   });
 
+  it('accepts BaNCS smoker status values without last_smoked', () => {
+    for (const status of ['never', 'currently', 'not_in_6_months', 'not_in_18_months', 'more_than_18_months']) {
+      const failures = validateBusinessRules(
+        'life_cover',
+        data(baseDeath({ 'rating_inputs.smoker_status': status })),
+      );
+      expect(failures.find((f) => f.path === 'rating_inputs.smoker_status')).toBeUndefined();
+      expect(failures.find((f) => f.path === 'rating_inputs.last_smoked')).toBeUndefined();
+    }
+  });
+
   it('rejects staff discount', () => {
     const failures = validateBusinessRules(
       'life_cover',
@@ -81,7 +92,7 @@ describe('validateBusinessRules — life_cover', () => {
     );
   });
 
-  it('allows funeral cover at N$5,000', () => {
+  it('allows funeral cover at N$10,000', () => {
     const failures = validateBusinessRules(
       'life_cover',
       data(
@@ -92,6 +103,44 @@ describe('validateBusinessRules — life_cover', () => {
       ),
     );
     expect(failures.filter((f) => f.message === 'funeral_cover_amount_out_of_range')).toEqual([]);
+  });
+
+  it('rejects funeral cover below N$10,000', () => {
+    const failures = validateBusinessRules(
+      'life_cover',
+      data(
+        baseDeath({
+          'death_cover.add_funeral_rider': true,
+          'death_cover.funeral_rider_cover_amount': 5000,
+        }),
+      ),
+    );
+    expect(failures).toEqual(
+      expect.arrayContaining([
+        { path: 'death_cover.funeral_rider_cover_amount', message: 'funeral_cover_amount_out_of_range' },
+      ]),
+    );
+  });
+
+  it('fails Accidental Death cover below N$100,000', () => {
+    const failures = validateBusinessRules(
+      'life_cover',
+      data(
+        baseDeath({
+          'death_cover.death_cover_amount': 200000,
+          'death_cover.add_accidental_death': true,
+          'death_cover.accidental_death_cover_amount': 50000,
+        }),
+      ),
+    );
+    expect(failures).toEqual(
+      expect.arrayContaining([
+        {
+          path: 'death_cover.accidental_death_cover_amount',
+          message: 'accidental_death_below_minimum',
+        },
+      ]),
+    );
   });
 
   it('fails Accidental Death cover above the Death parent', () => {
@@ -187,6 +236,52 @@ describe('validateBusinessRules — life_cover', () => {
       ),
     );
     expect(failures).toEqual([]);
+  });
+
+  it('accepts parents up to age 84 and rejects age 85', () => {
+    const ok = validateBusinessRules(
+      'life_cover',
+      data(
+        baseDeath({
+          'death_cover.add_funeral_rider': true,
+          'death_cover.funeral_rider_cover_amount': 20000,
+          'death_cover.add_funeral_family': true,
+          'funeral_family_cover.cover_amount': 20000,
+        }),
+        {
+          funeral_family_members: [
+            { relationship: 'parent', date_of_birth: '1942-01-01', gender: 'F' },
+          ],
+        },
+      ),
+    );
+    // 1942 → age depends on today (2026) ≈ 84
+    expect(ok.filter((f) => f.message === 'funeral_family_parent_must_be_18_to_84')).toEqual([]);
+
+    const tooOld = validateBusinessRules(
+      'life_cover',
+      data(
+        baseDeath({
+          'death_cover.add_funeral_rider': true,
+          'death_cover.funeral_rider_cover_amount': 20000,
+          'death_cover.add_funeral_family': true,
+          'funeral_family_cover.cover_amount': 20000,
+        }),
+        {
+          funeral_family_members: [
+            { relationship: 'parent', date_of_birth: '1940-01-01', gender: 'F' },
+          ],
+        },
+      ),
+    );
+    expect(tooOld).toEqual(
+      expect.arrayContaining([
+        {
+          path: 'funeral_family_members.0.date_of_birth',
+          message: 'funeral_family_parent_must_be_18_to_84',
+        },
+      ]),
+    );
   });
 
   it('requires Death beneficiary percentages to sum to 100', () => {

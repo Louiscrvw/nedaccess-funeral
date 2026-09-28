@@ -237,7 +237,7 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
     
     const formDefinitionId = formDef[0].id;
 
-    // Age gate: funeral_fixed 18–55, funeral_cover_tcs 18–74, life_cover 18–63
+    // Age gate: funeral_fixed 18–55, funeral_cover_tcs 18–74, life_cover 18–64
     const FUNERAL_PRODUCTS = ['funeral_cover_tcs', 'funeral_fixed'];
     if (pkey && (FUNERAL_PRODUCTS.includes(pkey) || pkey === 'life_cover')) {
       const identityRows = await QIdentities.getIdentityDetailsByUserId(clientUserId);
@@ -249,7 +249,7 @@ router.post('/applications', requireAuth, requireRole('agent', 'admin'), idempot
         const m = today.getMonth() - birth.getMonth();
         if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
         const isFixed = pkey === 'funeral_fixed';
-        const maxAge = pkey === 'life_cover' ? 63 : isFixed ? 55 : 74;
+        const maxAge = pkey === 'life_cover' ? 64 : isFixed ? 55 : 74;
         const tooOld = isFixed ? age > maxAge : age > maxAge;
         if (age < 18 || tooOld) {
           return res.status(422).json({
