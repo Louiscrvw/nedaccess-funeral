@@ -693,7 +693,9 @@ router.put('/profile/identity', requireAuth, async (req, res) => {
 const contactSchema = z.object({
   mobileCountryCode: z.string().max(10).optional(),
   mobileNumber: z.string().max(30).optional(),
-  email: z.string().email().optional(),
+  // Blank is allowed: the contact form shows account email as read-only and
+  // sends "" when contact_details.email has not been filled yet.
+  email: z.union([z.literal(''), z.string().email()]).optional(),
   allowEmail: z.boolean().optional(),
   allowSms: z.boolean().optional(),
   allowPhone: z.boolean().optional(),
@@ -712,7 +714,7 @@ router.put('/profile/contact', requireAuth, async (req, res) => {
     // Filter out undefined values for exactOptionalPropertyTypes
     const contactData: any = {};
     for (const [key, value] of Object.entries(parsed.data)) {
-      if (value !== undefined) {
+      if (value !== undefined && value !== '') {
         contactData[key] = value;
       }
     }

@@ -236,6 +236,8 @@ export const repeaterSectionSchema = z.object({
   description: z.string().optional(),
   type: z.literal('repeater'),
   itemLabel: z.string().optional(),
+  required: z.boolean().optional(),
+  minItems: z.number().int().nonnegative().optional(),
   maxItems: z.number().int().positive().optional(),
   restrictedToRoles: z.array(z.string()).optional(),
   visibleWhen: z.union([conditionSchema, simpleWhenSchema]).optional(),

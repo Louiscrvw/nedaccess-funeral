@@ -127,9 +127,11 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
         // are now in unified application_documents table (use application_document_id FK)
         await createPendingOcrRecord(uploadedDoc.id, ocrConfig, uploadedDoc.doc_key, applicationId, false);
 
-        // Try to enqueue to Bull queue, fallback to setImmediate if Redis unavailable
+        // Demo mode runs in-process so local yarn dev can complete income
+        // verification without the separate textract worker. Otherwise enqueue
+        // to Bull, and fall back to setImmediate when Redis is unavailable.
         const ocrQueue = getOcrQueue();
-        if (ocrQueue && isOcrQueueAvailable()) {
+        if (!env.OCR_DEMO_MODE && ocrQueue && isOcrQueueAvailable()) {
           // Use Bull queue with priority (bank_statement/payslip = high priority)
           const priority = ['bank_statement', 'payslip'].includes(uploadedDoc.doc_key) ? 1 : 5;
           await ocrQueue.add({
@@ -155,7 +157,11 @@ export async function triggerDocumentOcr(applicationId: number, newState: string
             console.error(`[OCR_TRIGGER] Background processing failed for document ${uploadedDoc.id}:`, err);
           }
         });
-          console.log(`[OCR_TRIGGER] Queued OCR via setImmediate for document ${uploadedDoc.id} (Redis unavailable)`);
+          console.log(
+            env.OCR_DEMO_MODE
+              ? `[OCR_TRIGGER] Demo OCR in-process for document ${uploadedDoc.id} (${uploadedDoc.doc_key})`
+              : `[OCR_TRIGGER] Queued OCR via setImmediate for document ${uploadedDoc.id} (Redis unavailable)`
+          );
         }
 
         processedCount++;

@@ -330,7 +330,7 @@
           "key": "is_asset_purchase",
           "label": "Is this loan for an asset purchase? (e.g., Phone, Electronics, etc.)",
           "helperText": "Switch on if this applies to you.",
-          "required": true,
+          "required": false,
           "defaultValue": false,
           "userside": true,
           "type": "boolean"
@@ -1192,6 +1192,8 @@
       "title": "Assets",
       "description": "Tell us about assets you own. Select the type first, then fill in the relevant details.",
       "type": "repeater",
+      "required": false,
+      "minItems": 0,
       "itemLabel": "Asset",
       "fields": [
         {

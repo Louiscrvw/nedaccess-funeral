@@ -372,18 +372,17 @@ export default function ProfileSettingsPage() {
         });
       }
 
-      // Populate contact form
-      if (data.contact) {
-        setContactForm({
-          mobileCountryCode: data.contact.mobile_country_code || '+264',
-          mobileNumber: data.contact.mobile_number || '',
-          email: data.contact.email || '',
-          allowEmail: data.contact.allow_email ?? true,
-          allowSms: data.contact.allow_sms ?? true,
-          allowPhone: data.contact.allow_phone ?? true,
-          allowDirectMail: data.contact.allow_direct_mail ?? false
-        });
-      }
+      // Populate contact form. Email falls back to the login email so a
+      // missing contact_details row does not submit a blank address.
+      setContactForm({
+        mobileCountryCode: data.contact?.mobile_country_code || '+264',
+        mobileNumber: data.contact?.mobile_number || '',
+        email: data.contact?.email || data.user?.email || '',
+        allowEmail: data.contact?.allow_email ?? true,
+        allowSms: data.contact?.allow_sms ?? true,
+        allowPhone: data.contact?.allow_phone ?? true,
+        allowDirectMail: data.contact?.allow_direct_mail ?? false
+      });
 
       // Populate address forms
       const residential = data.addresses?.find(a => a.address_type === 'RESIDENTIAL');
@@ -568,7 +567,11 @@ export default function ProfileSettingsPage() {
         }
       }
 
-      await ProfileApi.updateContact(contactForm);
+      const payload = { ...contactForm };
+      if (!payload.email.trim()) {
+        delete (payload as { email?: string }).email;
+      }
+      await ProfileApi.updateContact(payload);
       setSuccess('Contact information updated successfully');
       await loadProfile();
     } catch (err: any) {
